@@ -1,0 +1,338 @@
+//! `yidam propose accept` — take named drafts onto the current branch, gated (#2537).
+//!
+//! A cherry-pick with the gate on the end of it, and one promise: **either every named draft
+//! lands, or the branch is where it was.** A non-zero exit always means the second.
+//!
+//! | What it meets | What it does |
+//! |---|---|
+//! | `.yidam/` uncommitted, or anything staged | refuses before it starts. The gate reads the working tree, and would judge an edit no draft made |
+//! | An unstaged edit elsewhere | leaves it alone. git refuses the pick if a draft touches that file |
+//! | A conflict | aborts the pick. Resolving one is a person's |
+//! | A failure the drafts bring | puts the branch back |
+//! | A failure that was already reported | takes the drafts and says the gate is still red |
+//!
+//! The last row is not leniency. An `open:` draft records a finding that is failing the gate
+//! and does not answer it, so refusing on any red gate would refuse most of what `propose`
+//! drafts. A finding that was a warning and has escalated counts as already reported: the
+//! clock moved it, and any commit would have.
+//!
+//! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
+//! their branch throughout, so nothing this does can lose one.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::Path;
+
+use anyhow::{bail, Context, Result};
+
+use super::decline::Declines;
+use super::list::{open, OpenDraft, OpenProposal};
+use super::write::{current_branch, git, head, short_of};
+
+/// What landed.
+#[derive(Debug)]
+pub(super) struct Accepted {
+    branch: String,
+    before: String,
+    after: String,
+    drafts: Vec<OpenDraft>,
+    /// `(check, node)` still failing the gate, none of them brought by the drafts.
+    failing: Vec<(String, String)>,
+}
+
+pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
+    crate::projection::refuse_if_projection(root, "propose accept")?;
+    crate::paths::require_yidam_repo(root)?;
+    let branch = require_ready(root)?;
+    let proposals = open(root, &Declines::default())?;
+    let drafts = named(&proposals, names, &branch)?;
+    let gate_before = Gate::read(root)?;
+    let (before, before_short) = head(root)?;
+
+    pick(root, &proposals, &drafts, &before)
+        .with_context(|| format!("nothing was taken: `{branch}` is at {before_short}"))?;
+
+    let tip = head(root)?.0;
+    let gate = Gate::read(root);
+    let brought = match &gate {
+        Ok(gate) => gate.brought(&gate_before),
+        Err(e) => vec![format!("the gate could not be read: {e:#}")],
+    };
+    if !brought.is_empty() {
+        put_back(root, &branch, &before, &tip)?;
+        bail!(
+            "these drafts would fail the gate:\n{}\n\n  Nothing was taken: `{branch}` was put \
+             back to {before_short}, and the drafts still stand on their branch.",
+            brought.join("\n")
+        );
+    }
+    Ok(Accepted {
+        branch,
+        before: before_short,
+        after: short_of(root, &tip),
+        drafts,
+        failing: gate?.failing.into_keys().collect(),
+    })
+}
+
+/// The branch the drafts would land on, once nothing in the checkout stands in the way.
+fn require_ready(root: &Path) -> Result<String> {
+    let Some(branch) = current_branch(root) else {
+        bail!(
+            "HEAD is detached, so there is no branch to take a draft onto. Switch to one first. \
+             Nothing was changed."
+        );
+    };
+    if let Some(what) = in_progress(root)? {
+        bail!(
+            "git is in the middle of another operation here ({what} exists). Finish or abort it \
+             first. Nothing was changed."
+        );
+    }
+    let corpus = git(root, None, &["status", "--porcelain", "--", ".yidam"], None)?;
+    let staged = git(root, None, &["diff", "--cached", "--name-status"], None)?;
+    if !corpus.is_empty() || !staged.is_empty() {
+        let files: BTreeSet<&str> = corpus
+            .lines()
+            .chain(staged.lines())
+            .map(str::trim)
+            .collect();
+        bail!(
+            "`.yidam/` has uncommitted changes, or something is staged, and the gate would judge \
+             those with the drafts:\n  {}\n\n  Commit or stash them first. Nothing was changed.",
+            files.into_iter().collect::<Vec<_>>().join("\n  ")
+        );
+    }
+    Ok(branch)
+}
+
+/// The state file of a merge, pick, revert or rebase somebody has not finished.
+fn in_progress(root: &Path) -> Result<Option<&'static str>> {
+    for name in [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "sequencer",
+        "rebase-merge",
+        "rebase-apply",
+    ] {
+        let path = git(root, None, &["rev-parse", "--git-path", name], None)?;
+        if root.join(path).exists() {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
+/// The drafts `names` picks out, in the order their branches hold them.
+///
+/// That order and not the caller's: drafts on one file build on one another.
+fn named(proposals: &[OpenProposal], names: &[String], onto: &str) -> Result<Vec<OpenDraft>> {
+    let all = || {
+        proposals
+            .iter()
+            .flat_map(|p| p.drafts.iter().map(move |d| (p, d)))
+    };
+    let mut wanted = BTreeSet::new();
+    for name in names {
+        // A branch name is refused rather than read as its tip, which is one draft of several.
+        let hex = name.len() >= 4 && name.bytes().all(|b| b.is_ascii_hexdigit());
+        let lower = name.to_ascii_lowercase();
+        let found: BTreeSet<&str> = all()
+            .filter(|(_, d)| hex && d.sha.starts_with(&lower))
+            .map(|(_, d)| d.sha.as_str())
+            .collect();
+        let sha = match found.len() {
+            1 => *found.first().context("one draft was found")?,
+            0 => bail!(
+                "`{name}` is not a draft on any open proposal. `yidam propose list` names each \
+                 one by its commit. Nothing was changed."
+            ),
+            n => bail!("`{name}` names {n} drafts; give more of the sha. Nothing was changed."),
+        };
+        wanted.insert(sha.to_string());
+    }
+    let mut out: Vec<OpenDraft> = Vec::new();
+    for (p, d) in all().filter(|(_, d)| wanted.contains(&d.sha)) {
+        if d.taken {
+            bail!(
+                "{} is already on `{onto}`: {}. Nothing was changed.",
+                d.commit,
+                d.subject
+            );
+        }
+        // A seat's position is held on `ma/<seat>`, by whoever answers for the seat.
+        if p.branch.starts_with("propose/elector/") {
+            bail!(
+                "{} is an elector's position, which is taken onto its own `ma/` branch as the \
+                 commit's message says (`git show {}`). Nothing was changed.",
+                d.commit,
+                d.commit
+            );
+        }
+        if !out.iter().any(|seen| seen.sha == d.sha) {
+            out.push(d.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Cherry-pick every draft, or leave the branch at `before`.
+fn pick(root: &Path, proposals: &[OpenProposal], drafts: &[OpenDraft], before: &str) -> Result<()> {
+    let out = crate::git::Git::new(root)
+        .arg("cherry-pick")
+        .args(drafts.iter().map(|d| &d.sha))
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    // Read before the abort, which clears all three.
+    let stopped = git(root, None, &["rev-parse", "CHERRY_PICK_HEAD"], None).ok();
+    let stopped = drafts.iter().find(|d| Some(&d.sha) == stopped.as_ref());
+    let conflicts = git(
+        root,
+        None,
+        &["diff", "--name-only", "--diff-filter=U"],
+        None,
+    )?;
+    let empty = git(root, None, &["diff", "--cached", "--quiet"], None).is_ok();
+    // `require_ready` found no pick in progress, so one that stands now is this one.
+    if in_progress(root)?.is_some() {
+        git(root, None, &["cherry-pick", "--abort"], None).context(
+            "the pick stopped and could not be aborted, so it is still in progress. `git status` \
+             shows it, and `git cherry-pick --abort` ends it",
+        )?;
+    }
+    let now = head(root)?.0;
+    if now != before {
+        bail!(
+            "the pick stopped and left the branch at {now}. `git reset --keep {before}` puts it \
+             back"
+        );
+    }
+    match stopped {
+        Some(d) if !conflicts.is_empty() => bail!(
+            "{} ({}: {}) conflicts in {}.{}",
+            d.commit,
+            d.verb,
+            d.subject,
+            conflicts.lines().collect::<Vec<_>>().join(", "),
+            builds_on(proposals, drafts, d),
+        ),
+        Some(d) if empty => bail!(
+            "{} ({}: {}) changes nothing here: the branch already holds it",
+            d.commit,
+            d.verb,
+            d.subject
+        ),
+        _ => bail!(
+            "git would not pick them:\n{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
+}
+
+/// The earlier drafts on `d`'s branch that write a file `d` writes and were not named.
+fn builds_on(proposals: &[OpenProposal], named: &[OpenDraft], d: &OpenDraft) -> String {
+    let earlier: Vec<&str> = proposals
+        .iter()
+        .find(|p| p.drafts.iter().any(|x| x.sha == d.sha))
+        .into_iter()
+        .flat_map(|p| p.drafts.iter().take_while(|x| x.sha != d.sha))
+        .filter(|x| !x.taken && !named.iter().any(|n| n.sha == x.sha))
+        .filter(|x| x.paths.iter().any(|path| d.paths.contains(path)))
+        .map(|x| x.commit.as_str())
+        .collect();
+    if earlier.is_empty() {
+        return String::new();
+    }
+    format!(
+        " It was drafted on top of {}, which writes the same file and was not named.",
+        earlier.join(", ")
+    )
+}
+
+fn put_back(root: &Path, branch: &str, before: &str, tip: &str) -> Result<()> {
+    let undo = format!("`git reset --keep {before}` undoes them");
+    if head(root)?.0 != tip {
+        bail!("the drafts fail the gate, but `{branch}` moved while it was read. {undo}");
+    }
+    git(root, None, &["reset", "--keep", before], None).with_context(|| {
+        format!("the drafts fail the gate and are still on `{branch}`, at {tip}. {undo}")
+    })?;
+    Ok(())
+}
+
+/// The gate at one moment, by `(check, node)`.
+struct Gate {
+    /// What fails it, and the finding's words.
+    failing: BTreeMap<(String, String), String>,
+    /// Every finding, gating or not.
+    reported: BTreeSet<(String, String)>,
+}
+
+impl Gate {
+    fn read(root: &Path) -> Result<Self> {
+        let checks = super::checks(root)?;
+        let gating = super::gating(root, &checks)?;
+        let mut words: BTreeMap<(String, String), String> = BTreeMap::new();
+        for c in &checks {
+            for v in &c.violations {
+                words
+                    .entry((c.id.to_string(), v.node.clone()))
+                    .or_insert_with(|| v.detail.clone());
+            }
+        }
+        Ok(Self {
+            failing: gating
+                .into_iter()
+                .map(|k| {
+                    let said = words.get(&k).cloned().unwrap_or_default();
+                    (k, said)
+                })
+                .collect(),
+            reported: words.into_keys().collect(),
+        })
+    }
+
+    /// What fails now and was not reported at all `before`, one line each.
+    fn brought(&self, before: &Self) -> Vec<String> {
+        self.failing
+            .iter()
+            .filter(|(k, _)| !before.reported.contains(k))
+            .map(|((check, node), said)| format!("  [{check}] {node} — {said}"))
+            .collect()
+    }
+}
+
+pub(super) fn render(a: &Accepted) -> String {
+    let mut out = format!(
+        "Took {} draft(s) onto `{}`, {}..{}:\n",
+        a.drafts.len(),
+        a.branch,
+        a.before,
+        a.after
+    );
+    for d in &a.drafts {
+        let _ = writeln!(out, "  {}: {}", d.verb, d.subject);
+    }
+    if a.failing.is_empty() {
+        out.push_str("\nThe gate passes. Nothing was pushed.\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "\nThe gate is still red on {} finding(s) reported before these drafts:",
+            a.failing.len()
+        );
+        for (check, node) in &a.failing {
+            let _ = writeln!(out, "  [{check}] {node}");
+        }
+        out.push_str("Nothing was pushed.\n");
+    }
+    let _ = write!(
+        out,
+        "`git reset --keep {}` undoes this. `yidam propose list` shows what is left.",
+        a.before
+    );
+    out
+}

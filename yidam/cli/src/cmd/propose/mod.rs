@@ -28,9 +28,16 @@
 //!
 //! [`write`] builds commits against a temporary index, so a run changes nothing a person can
 //! see and is safe mid-edit. The branch is reviewed as commits and rejected by deleting it.
+//!
+//! # What a reviewer does with it
+//!
+//! [`list`] shows every open proposal, [`accept`] takes named drafts and gates the result, and
+//! [`decline`] keeps a refused one from being drafted again (#2537).
 
+pub mod accept;
 pub mod decline;
 pub mod draft;
+pub mod list;
 pub mod ontology;
 pub mod write;
 
@@ -54,9 +61,43 @@ pub struct Options {
     pub format: crate::report::Format,
 }
 
+#[derive(clap::Subcommand, Debug)]
+pub enum ProposeCommand {
+    /// Show every open proposal: its drafts, what each touches, and whether its base still holds
+    ///
+    /// One block per `propose/*` branch, whoever wrote it. Each draft is one line with its
+    /// commit, verb and subject, then every path it changes. A draft the current branch
+    /// already holds is marked taken, and one a decision record declined names the record.
+    ///
+    /// Reads only.
+    List {
+        #[command(flatten)]
+        format: crate::cmd::FormatArg,
+    },
+    /// Take the named draft commits onto the current branch and run the gate over the result
+    ///
+    /// Either every named draft lands or the branch is left where it was, and a non-zero exit
+    /// always means the second. A conflict aborts. A finding the drafts bring to the gate
+    /// undoes them. A gate that was already red does not: the drafts land, and the findings
+    /// still failing are listed.
+    ///
+    /// Refuses while `.yidam/` is uncommitted or anything is staged. An unstaged edit
+    /// elsewhere is left alone. Nothing is pushed, and the proposal branch is not touched.
+    Accept {
+        /// Draft commits to take, as `yidam propose list` names them
+        #[arg(required = true, value_name = "COMMIT")]
+        commits: Vec<String>,
+    },
+}
+
 /// `yidam propose`'s arguments (#1629).
+//
+// The subcommand is an `Option` because `yidam propose` alone is a command: it drafts.
 #[derive(clap::Args, Debug)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct ProposeArgs {
+    #[command(subcommand)]
+    sub: Option<ProposeCommand>,
     /// Draft everything and write nothing
     #[arg(long)]
     dry_run: bool,
@@ -70,11 +111,25 @@ pub struct ProposeArgs {
 impl ProposeArgs {
     /// Run `yidam propose` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        propose(Options {
-            dry_run: self.dry_run,
-            force: self.force,
-            format: self.format.value,
-        })
+        match self.sub {
+            None => propose(Options {
+                dry_run: self.dry_run,
+                force: self.force,
+                format: self.format.value,
+            }),
+            Some(ProposeCommand::List { format }) => {
+                let root = crate::paths::working_root()?;
+                let report = list::report(&root)?;
+                crate::report::finish(&root, format.value, report, |r| {
+                    println!("{}", list::render(r))
+                })
+            }
+            Some(ProposeCommand::Accept { commits }) => {
+                let root = crate::paths::working_root()?;
+                println!("{}", accept::render(&accept::accept(&root, &commits)?));
+                Ok(())
+            }
+        }
     }
 }
 
@@ -109,6 +164,25 @@ mod args_tests {
         assert!(a.dry_run && !a.force);
         let a = parse(&["--force", "--format", "json"]);
         assert!(a.force && !a.dry_run && a.format.value.is_json());
+    }
+
+    #[test]
+    fn accept_needs_a_commit_and_a_drafting_flag_does_not_reach_a_subcommand() {
+        let refused = |argv: &[&str]| {
+            Harness::try_parse_from(std::iter::once("propose").chain(argv.iter().copied())).is_err()
+        };
+        assert!(refused(&["accept"]));
+        assert!(refused(&["--dry-run", "accept", "abc1234"]));
+        let Some(super::ProposeCommand::Accept { commits }) =
+            parse(&["accept", "abc1234", "def5678"]).sub
+        else {
+            panic!("accept is a subcommand")
+        };
+        assert_eq!(commits, ["abc1234", "def5678"]);
+        assert!(matches!(
+            parse(&["list", "--format", "json"]).sub,
+            Some(super::ProposeCommand::List { format }) if format.value.is_json()
+        ));
     }
 }
 
@@ -591,7 +665,8 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
 
     let tail = match (&r.written, dry_run) {
         (Some(w), _) => format!(
-            "\nReview them as commits: `git log --reverse HEAD..{}`.\nReject them by deleting the branch: `git \
+            "\nReview them as commits: `git log --reverse HEAD..{}`.\nTake the ones you want: \
+             `yidam propose accept <commit>...`.\nReject them by deleting the branch: `git \
              branch -D {}`.\nA rejected draft comes back at the next HEAD unless a decision \
              record names its node and\nfinding under `declines:`.\n",
             w.branch, w.branch
