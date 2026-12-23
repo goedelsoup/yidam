@@ -218,4 +218,15 @@ fn a_declaration_with_anything_beside_it_is_not_one() {
     );
     assert_ne!(inward, edges);
     assert!(!only_declares(UNDECLARED, WELL, &inward));
+    let more = edges.replacen(
+        "target: aquifer\n    direction: out",
+        "target: aquifer\n    required: true\n    direction: out",
+        1,
+    );
+    assert_ne!(more, edges);
+    assert!(!only_declares(UNDECLARED, WELL, &more), "a fifth key");
+    // A policy already there is changed, not declared.
+    let was = policy.replacen("edge_policy: characteristic", "edge_policy: exhaustive", 1);
+    assert_ne!(was, policy);
+    assert!(!only_declares(POLICY, &was, &policy));
 }

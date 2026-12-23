@@ -152,6 +152,7 @@ fn a_record_that_is_not_what_the_message_says_is_refused() {
     with(honest()).check().unwrap();
     with(Finding::open("dangling", DETAIL, &BASE[..7])).refused("not the finding its message");
     with(Finding::open("orphan-in", DETAIL, "1234567")).refused("not the finding its message");
+    with(Finding::open("orphan-in", DETAIL, &BASE[..3])).refused("not the finding its message");
     with(Finding {
         id: "0123456789ab".into(),
         ..honest()
@@ -246,8 +247,10 @@ fn a_paragraph_from_an_earlier_release_is_closed() {
         draft::MARKER
     );
     let m = draft::marked(&before).remove(0);
-    let d = Drafted::of(&draft::close_proposal(NODE, &before, &m), &before);
+    let mut d = Drafted::of(&draft::close_proposal(NODE, &before, &m), &before);
     d.check().unwrap();
+    d.after = d.after.map(|a| a.replace("A claim.", "Another."));
+    d.refused("removes one question");
 }
 
 #[test]

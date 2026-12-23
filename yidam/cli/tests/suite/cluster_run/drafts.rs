@@ -696,6 +696,20 @@ fn a_hostile_draft_is_refused_for_its_own_reason_and_stops_no_other() {
     );
     #[cfg(unix)]
     hostile(
+        "a node made a program beside an honest record",
+        changed("open", &|dir| {
+            git(dir, &["config", "core.fileMode", "true"]);
+            amend(dir, TOOL, None, |d| {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = std::fs::Permissions::from_mode(0o755);
+                let touched = out(d, &["diff", "--name-only", "HEAD^", "HEAD"]);
+                std::fs::set_permissions(d.join(touched), mode).unwrap();
+            });
+        }),
+        "something other than a plain file",
+    );
+    #[cfg(unix)]
+    hostile(
         "a node made a link",
         changed("open", &|dir| {
             let base = out(dir, &["rev-parse", "--short", "origin/main"]);
@@ -913,6 +927,28 @@ fn a_branch_taken_during_the_push_is_not_moved() {
         super::s(&said["reason"]).contains("already stands"),
         "{said}"
     );
+    assert_eq!(s.proposals(), format!("{main} propose/{short}"));
+}
+
+/// The same, taken before the push connects, which only the lease can see. The remote here hides
+/// the branch from the sweep's own look, so every look it takes is as stale as one can be.
+#[test]
+fn a_branch_the_sweep_could_not_see_is_not_moved() {
+    let s = Server::new();
+    let main = s.c.main_tip();
+    let id = s.put(&s.honest());
+    let short = out(&s.c.e.path(), &["rev-parse", "--short", "origin/main"]);
+    let branch = format!("refs/heads/propose/{short}");
+    let remote = s.c.remote();
+    git(&remote, &["update-ref", &branch, &main]);
+    git(
+        &remote,
+        &["config", "uploadpack.hideRefs", "refs/heads/propose"],
+    );
+    let (swept, _, code) = s.sweep_raw();
+    assert_ne!(code, 0, "{swept}");
+    assert_eq!(swept["left"][0]["fault"], true, "{swept}");
+    assert_eq!(s.settled(&id), None);
     assert_eq!(s.proposals(), format!("{main} propose/{short}"));
 }
 

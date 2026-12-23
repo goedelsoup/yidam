@@ -217,5 +217,9 @@ mod tests {
             panic!("the link was followed")
         };
         assert!(why.contains("not a regular file"), "{why}");
+        // Nor is a directory a failure to try again on every sweep.
+        std::fs::create_dir(area.join("b.json")).unwrap();
+        let found = store.read(Area::Incoming, "b.json", 100).unwrap();
+        assert!(matches!(found, Found::Unreadable(_)), "{found:?}");
     }
 }

@@ -524,9 +524,8 @@ pub(super) fn only_declares(check: &str, before: &str, after: &str) -> bool {
             one_set(&properties(&mut was), &properties(&mut is))
         }
         POLICY => {
-            !was.contains_key("edge_policy")
-                && is.remove("edge_policy").as_ref().and_then(Value::as_str)
-                    == Some("characteristic")
+            // Where `was` held a policy already, taking this one away leaves the two unequal.
+            is.remove("edge_policy").as_ref().and_then(Value::as_str) == Some("characteristic")
         }
         _ => false,
     };
@@ -559,9 +558,8 @@ fn one_set(was: &[Value], is: &[Value]) -> bool {
     let (Some(a), Some(mut b)) = (a.as_mapping(), b.as_mapping().cloned()) else {
         return false;
     };
-    !a.contains_key("values")
-        && matches!(b.remove("values"), Some(Value::Sequence(v)) if !v.is_empty())
-        && *a == b
+    // Equal without `b`'s set, so `a` had none.
+    matches!(b.remove("values"), Some(Value::Sequence(v)) if !v.is_empty()) && *a == b
 }
 
 /// Every line of `before`, in order, among the lines of `after`. `edges: []` may become the

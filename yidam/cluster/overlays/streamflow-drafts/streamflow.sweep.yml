@@ -59,7 +59,7 @@ spec:
         emptyDir: {}
       # A file:// vault: a content-addressed store of immutable bundles, mounted at
       # /var/yidam/vault on every pod. This is not a corpus checkout on a shared volume — nothing
-      # in it is a working tree, and no pod writes anything but a new digest into it.
+      # in it is a working tree, and no pod writes anything but a draft's outcome into it.
       - name: vault
         persistentVolumeClaim:
           claimName: "yidam-streamflow-vault"

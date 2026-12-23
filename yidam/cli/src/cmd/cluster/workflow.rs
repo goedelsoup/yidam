@@ -851,8 +851,12 @@ fn store_volumes(y: &mut String, s: &Settings) {
             y,
             "  # A file:// vault: a content-addressed store of immutable bundles, mounted at\n  \
              # {mount} on every pod. This is not a corpus checkout on a shared volume — nothing\n  \
-             # in it is a working tree, and no pod writes anything but a new digest into it.\n  \
+             # in it is a working tree, and no pod writes anything but {} into it.\n  \
              - name: vault\n    persistentVolumeClaim:\n      claimName: {}",
+            match s.sweep {
+                Some(_) => "a draft's outcome",
+                None => "a new digest",
+            },
             quote(&s.names.vault_claim)
         );
     }

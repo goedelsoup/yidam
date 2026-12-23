@@ -1,4 +1,5 @@
-//! The S3 backend — three verbs and the drafts area, signed, over the `reqwest` already in the default build.
+//! The S3 backend — three verbs and the drafts area, signed, over the `reqwest` already in the
+//! default build.
 //!
 //! # It blocks on the runtime, and does not own one
 //!
