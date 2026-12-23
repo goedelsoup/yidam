@@ -780,6 +780,8 @@ Two rules for that reconstruction:
    **Amended by [RFC-0084](0084-a-step-counts-its-links.md):** a node's count of links, as a
    filter on its step (`finding[#supported-by=1]`), is in no report, so it is not that second
    way. Totals, `count` and `group by` stay out.
+   **[RFC-0097](0097-an-edge-declares-a-link-qualifier.md)** adds a filter on the hop itself
+   (`-permits[status=pending]->`), read from the link. It aggregates nothing.
 4. **No negation over paths** — "reaches with no `measured-by`" is not expressible. That
    question is `orphan-out`; "edges landing on the wrong class" is `edge-target-class`. **The
    questions a query would need negation for are already checks** — computed once, dated,

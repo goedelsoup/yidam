@@ -175,14 +175,15 @@ pub const FINDINGS_MALFORMED: CheckSpec = CheckSpec {
 /// `propose` and `migrate-findings` write under `yidam:`, so there is no corpus whose authors
 /// ever declared a block of this shape acceptable, and no judgement call to weigh.
 ///
-/// # Both populations, because findings live on both
+/// # Every population findings live on
 ///
-/// Instances and catalog entries: `propose` walks both, so a check over one of them would be
-/// half a report. The catalog arm is what [`crate::corpus::Source::text`] was added for.
-pub fn findings_malformed(nodes: &[Node], sources: &[Source]) -> Check {
+/// Instances, class files and catalog entries: `propose` writes to all three, so a check over
+/// fewer would be part of a report. The catalog arm is what [`crate::corpus::Source::text`] was added for.
+pub fn findings_malformed(nodes: &[Node], classes: &[Class], sources: &[Source]) -> Check {
     let violations = nodes
         .iter()
         .map(|n| (n.rel.as_str(), n.text.as_str()))
+        .chain(classes.iter().map(|c| (c.rel.as_str(), c.text.as_str())))
         .chain(sources.iter().map(|s| (s.rel.as_str(), s.text.as_str())))
         .filter_map(|(rel, text)| {
             let why = crate::findings::parse_reporting(text).1?;
@@ -361,11 +362,10 @@ mod tests {
 
     // ── findings-malformed ───────────────────────────────────────────────────
 
-    /// Both populations, and the shape that makes this a second check: the two documents below
-    /// parse — `Node::malformed` and `Source::malformed` are both `None` — so `malformed-yaml`
-    /// reports neither of them.
+    /// Every population, and the shape that makes this a second check: the three documents below
+    /// parse, so `malformed-yaml` reports none of them.
     #[test]
-    fn a_findings_block_that_does_not_read_is_reported_on_both_populations() {
+    fn a_findings_block_that_does_not_read_is_reported_on_every_population() {
         // An entry with an `id:` and nothing else is not a `Finding`.
         const BROKEN: &str = "yidam:\n  findings:\n    - id: 7f3a1c94b2e1\n";
         let bad_node = node("c/x.yml", &format!("class: c\n{BROKEN}"));
@@ -373,12 +373,14 @@ mod tests {
             "cat/bad.md",
             &format!("---\nobtained: true\n{BROKEN}---\nb\n"),
         );
+        let bad_class = Class::parse("c.ont.yml", format!("class: c\n{BROKEN}"));
         assert_eq!(bad_node.malformed, None, "the instance parses");
+        assert_eq!(bad_class.malformed, None, "the class parses");
         assert_eq!(bad_entry.malformed, None, "the entry parses");
 
-        let c = findings_malformed(&[bad_node], &[bad_entry]);
+        let c = findings_malformed(&[bad_node], &[bad_class], &[bad_entry]);
         let named: Vec<&str> = c.violations.iter().map(|v| v.node.as_str()).collect();
-        assert_eq!(named, vec!["c/x.yml", "cat/bad.md"]);
+        assert_eq!(named, vec!["c/x.yml", "c.ont.yml", "cat/bad.md"]);
         assert!(
             c.violations[0].detail.starts_with("`yidam:` block"),
             "{:?}",
@@ -398,6 +400,7 @@ mod tests {
         .expect("the tool writes its own block");
         let c = findings_malformed(
             &[node("c/x.yml", "class: c\n"), node("c/y.yml", &written)],
+            &[Class::parse("c.ont.yml", written.as_str())],
             &[catalog("cat/ok.md", "---\nobtained: true\n---\nbody\n")],
         );
         assert!(c.violations.is_empty(), "{:?}", c.violations);

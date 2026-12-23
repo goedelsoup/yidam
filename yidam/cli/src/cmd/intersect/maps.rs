@@ -112,6 +112,12 @@ pub(crate) fn translate(query: &lang::Query, maps: &Maps) -> Translation {
         {
             unbound.push(hop.relationship.clone());
         }
+        // The maps bind classes, properties and relationships, and no link qualifier
+        // (RFC-0097). Asked without its filter the hop would be a wider question than the one
+        // written, so the filter is a term with no binding.
+        if !hop.filter.is_empty() {
+            unbound.push(hop.spelled_filter());
+        }
     }
     if !unbound.is_empty() {
         return Translation::Unaligned(unbound);
@@ -139,6 +145,7 @@ pub(crate) fn translate(query: &lang::Query, maps: &Maps) -> Translation {
             Some(lang::Hop {
                 relationship: b.relationship.clone(),
                 direction: b.direction.apply(h.direction),
+                filter: h.filter.clone(),
             })
         })
         .collect();
@@ -227,6 +234,28 @@ mod tests {
                 queries: vec![expected],
                 unasked: BTreeSet::new(),
             }
+        );
+    }
+
+    /// No map binds a link qualifier (RFC-0097). The filtered hop is unaligned and names the
+    /// filter: translated without it, the peer would answer about every permit.
+    #[test]
+    fn a_filter_on_a_hop_is_a_term_with_no_binding() {
+        let peer: Correspondence = toml::from_str(
+            r#"
+            classes = { agency = "authority", site = "place" }
+            relationships = { permits = { relationship = "licenses", direction = "same" } }
+            "#,
+        )
+        .expect("the peer table parses");
+        let ask = |text: &str| translate(&lang::parse(text).expect("it parses"), &peer.maps());
+        assert!(matches!(
+            ask("agency -permits-> site"),
+            Translation::Translated { .. }
+        ));
+        assert_eq!(
+            ask("agency -permits[status=pending]-> site"),
+            Translation::Unaligned(vec!["status=pending".to_string()])
         );
     }
 

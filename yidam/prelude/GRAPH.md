@@ -104,7 +104,7 @@ against it:
 | `undeclared-property` | a property the class never declared | yes |
 | `property-type` | a value contradicting the declared `type` | yes |
 | `unlicensed-edge` | a relationship the class does not declare | only under `edge_policy: exhaustive` |
-| `edge-key-undeclared` | an edge key beyond `target`, `relationship`, `note`, `claim_tag` and `source`, which no tool reads | no |
+| `edge-key-undeclared` | an edge key beyond `target`, `relationship`, `note`, `claim_tag` and `source` that no class declares under `qualifiers:` | no |
 | `edge-target-class` | an edge resolving to a node of the wrong class | yes |
 | `interval-overlap` | more instances holding one target at once than it seats, or an end before its start | only where the class declares `interval:` |
 | `interval-gap` | a span inside a finished line of holders that fewer hold than it seats | no, and only on a target marking its line finished |
@@ -119,6 +119,8 @@ against it:
 | `edge-target-not-a-string` | an edge `target:` that is a number, a boolean, a list or a mapping, which names no class | yes |
 | `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
 | `edge-cardinality-unmet` | an instance reaching no node through a `one` or `one-or-more` edge | no |
+| `edge-qualifier-invalid` | an edge `qualifiers:` entry that is not a `name` and a closed list of string `values`, or two ends listing different values | yes |
+| `edge-qualifier-value` | a link's qualifier holding a value outside its declared `values` | yes |
 | `edge-cycle` | nodes reaching one another through an edge declared `acyclic: true` | yes |
 
 A standing in an undeclared property is counted by nothing. `claim-property-undeclared` never

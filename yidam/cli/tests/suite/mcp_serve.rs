@@ -901,6 +901,56 @@ fn the_mcp_tool_and_the_cli_answer_the_same_query() {
     }
 }
 
+/// The MCP tools take the query text their contract freezes, and a hop's filter on its link
+/// (RFC-0097) is not in it. All three that take a query refuse one with the code it always
+/// got, and name the command that reads it.
+#[test]
+fn a_link_qualifier_is_refused_by_every_tool_that_takes_a_query() {
+    let repo = make_fixture_repo();
+    let mut client = McpClient::spawn(repo.path());
+    for tool in ["query", "pack", "estimate"] {
+        let served = client.tool_json(tool, json!({"query": "concept -enables[s=x]-> concept"}));
+        let rejected = find_rejection(&served)
+            .unwrap_or_else(|| panic!("`{tool}` did not refuse the filter: {served}"));
+        assert_eq!(rejected["code"], "parse", "{tool}");
+        assert_eq!(rejected["step"], 1, "{tool}: the token the filter is in");
+        let message = rejected["message"].as_str().unwrap();
+        assert!(message.contains("yidam query"), "{tool}: {message}");
+    }
+    let across = client.tool_json(
+        "query",
+        json!({"query": "concept -enables[s=x]-> concept", "across": true}),
+    );
+    assert_eq!(
+        find_rejection(&across).unwrap()["code"],
+        "parse",
+        "{across}"
+    );
+    // The CLI reads the text, and refuses it for the name instead.
+    let cli = crate::common::run(
+        repo.path(),
+        &[
+            "query",
+            "concept -enables[s=x]-> concept",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(cli.json()["rejected"]["code"], "undeclared-property");
+}
+
+/// The first `rejected` object anywhere in a tool's answer.
+fn find_rejection(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Object(map) => map
+            .get("rejected")
+            .filter(|r| r.is_object())
+            .or_else(|| map.values().find_map(find_rejection)),
+        Value::Array(items) => items.iter().find_map(find_rejection),
+        _ => None,
+    }
+}
+
 pub(super) fn contract_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/mcp")
 }

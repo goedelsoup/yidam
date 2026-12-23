@@ -153,6 +153,29 @@ pub enum Dir {
 pub struct Hop {
     pub relationship: String,
     pub direction: Dir,
+    /// Predicates on the link's own qualifiers (RFC-0097), all of which one link must satisfy.
+    /// Only `=`, `!=` and `?`, and never a degree: [`parse_hop`] refuses the rest.
+    pub filter: Vec<Pred>,
+}
+
+impl Hop {
+    /// The hop as it would be written.
+    pub fn spelled(&self) -> String {
+        let filter = match self.filter.is_empty() {
+            true => String::new(),
+            false => format!("[{}]", self.spelled_filter()),
+        };
+        match self.direction {
+            Dir::Out => format!("-{}{filter}->", self.relationship),
+            Dir::In => format!("<-{}{filter}-", self.relationship),
+        }
+    }
+
+    /// The predicates alone, comma-separated, as they sit between the brackets.
+    pub fn spelled_filter(&self) -> String {
+        let preds: Vec<String> = self.filter.iter().map(Pred::spelled).collect();
+        preds.join(",")
+    }
 }
 
 /// A path: `steps.len() == hops.len() + 1`, always.
@@ -256,7 +279,11 @@ fn shape(token: &str) -> Shape<'_> {
 
 // ── parsing ───────────────────────────────────────────────────────────────────
 
-fn ident_ok(name: &str) -> bool {
+/// [`ident_ok`] as a JSON Schema pattern, for a declaration that names what a query will write.
+pub(crate) const IDENT_PATTERN: &str = "^[A-Za-z_][A-Za-z0-9_-]*$";
+
+/// Whether a query can write this as a property's name, or a link qualifier's.
+pub(crate) fn ident_ok(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
         Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
@@ -554,6 +581,55 @@ fn parse_step(raw: &str, token: usize) -> Result<Step, ParseError> {
     })
 }
 
+/// A hop's inside: the relationship, then a filter on the link's qualifiers if it has one.
+///
+/// The arrows are already off, so the first `[` can only open the filter: no relationship this
+/// surface writes holds one, and [`relationship_ok`] keeps it so.
+fn parse_hop(raw: &str, direction: Dir, token: usize) -> Result<Hop, ParseError> {
+    let (relationship, filter) = match raw.split_once('[') {
+        Some((relationship, rest)) => {
+            let body = rest.strip_suffix(']').ok_or_else(|| {
+                err(
+                    format!(
+                        "a hop's filter goes between its relationship and its arrow, as \
+                         `-rel[name=value]->` or `<-rel[name=value]-` (in `{raw}`)"
+                    ),
+                    Some(token),
+                )
+            })?;
+            (relationship, parse_filter(body, token)?)
+        }
+        None => (raw, Vec::new()),
+    };
+    if relationship.is_empty() || !relationship_ok(relationship) {
+        return Err(err(
+            format!(
+                "`{relationship}` cannot be written as a hop: a relationship name may not \
+                 begin or end with `-`, or contain whitespace, `<`, `>`, `[`, `]`, `\"` or `~`"
+            ),
+            Some(token),
+        ));
+    }
+    if let Some(p) = filter
+        .iter()
+        .find(|p| p.degree.is_some() || !matches!(p.op, Op::Eq | Op::Ne | Op::Absent))
+    {
+        return Err(err(
+            format!(
+                "`{}` is not a filter a hop takes: a link qualifier holds one of a closed set \
+                 of values, so it takes `=`, `!=` or `?`",
+                p.spelled()
+            ),
+            Some(token),
+        ));
+    }
+    Ok(Hop {
+        relationship: relationship.to_string(),
+        direction,
+        filter,
+    })
+}
+
 pub fn parse(query: &str) -> Result<Query, ParseError> {
     let tokens = tokens(query);
     if tokens.is_empty() {
@@ -582,23 +658,11 @@ pub fn parse(query: &str) -> Result<Query, ParseError> {
                         Some(index),
                     ));
                 }
-                if !relationship_ok(rel) {
-                    return Err(err(
-                        format!(
-                            "`{rel}` cannot be written as a hop: a relationship name may not \
-                             begin or end with `-`, or contain whitespace, `<`, `>`, `[`, \
-                             `]`, `\"` or `~`"
-                        ),
-                        Some(index),
-                    ));
-                }
-                hops.push(Hop {
-                    relationship: rel.to_string(),
-                    direction: match shape(token) {
-                        Shape::Backward(_) => Dir::In,
-                        _ => Dir::Out,
-                    },
-                });
+                let direction = match shape(token) {
+                    Shape::Backward(_) => Dir::In,
+                    _ => Dir::Out,
+                };
+                hops.push(parse_hop(rel, direction, index)?);
             }
         }
     }
@@ -640,7 +704,8 @@ mod tests {
             q.hops,
             vec![Hop {
                 relationship: "measured-by".to_string(),
-                direction: Dir::Out
+                direction: Dir::Out,
+                filter: Vec::new(),
             }]
         );
     }
@@ -840,6 +905,103 @@ mod tests {
         ] {
             let q = parse(&format!("reach[{written}]")).unwrap();
             assert_eq!(q.steps[0].filter[0].spelled(), written);
+        }
+    }
+
+    // ── link qualifiers (RFC-0097) ────────────────────────────────────────────
+
+    fn hop(query: &str) -> Hop {
+        let mut q = parse(query).unwrap_or_else(|e| panic!("{query}: {e}"));
+        assert_eq!((q.steps.len(), q.hops.len()), (2, 1), "{query}");
+        q.hops.remove(0)
+    }
+
+    /// Both directions, a hyphenated relationship, and values holding what the lexer splits on.
+    #[test]
+    fn a_hop_filters_on_its_link_and_the_arrow_still_delimits_the_name() {
+        for (query, direction, relationship, value) in [
+            (
+                "a -permits[status=pending]-> b",
+                Dir::Out,
+                "permits",
+                "pending",
+            ),
+            (
+                "a <-permits[status=pending]- b",
+                Dir::In,
+                "permits",
+                "pending",
+            ),
+            (
+                "a -is-held-by[s=on-hold]-> b-c",
+                Dir::Out,
+                "is-held-by",
+                "on-hold",
+            ),
+            (
+                "a <-is-held-by[s=on-hold]- b-c",
+                Dir::In,
+                "is-held-by",
+                "on-hold",
+            ),
+            (
+                "a -permits[ s = pending ]-> b",
+                Dir::Out,
+                "permits",
+                "pending",
+            ),
+            (
+                r#"a -r[s="under review"]-> b"#,
+                Dir::Out,
+                "r",
+                "under review",
+            ),
+            (r#"a <-r[s="x]- y -> [z"]- b"#, Dir::In, "r", "x]- y -> [z"),
+            (r#"a -r[s="x,y"]-> b"#, Dir::Out, "r", "x,y"),
+        ] {
+            let h = hop(query);
+            assert_eq!(h.direction, direction, "{query}");
+            assert_eq!(h.relationship, relationship, "{query}");
+            assert_eq!(h.filter.len(), 1, "{query}: {:?}", h.filter);
+            assert_eq!(h.filter[0].value, value, "{query}");
+        }
+    }
+
+    #[test]
+    fn a_hop_filter_takes_equality_inequality_and_absence() {
+        let h = hop("a -r[s=x, t!=y, u?, v!=?z]-> b");
+        let ops: Vec<(Op, bool)> = h.filter.iter().map(|p| (p.op, p.or_absent)).collect();
+        assert_eq!(
+            ops,
+            [
+                (Op::Eq, false),
+                (Op::Ne, false),
+                (Op::Absent, false),
+                (Op::Ne, true)
+            ]
+        );
+        assert_eq!(h.spelled(), "-r[s=x,t!=y,u?,v!=?z]->");
+        for written in ["-r[s=x]->", "<-r-in[s?]-", "-r->", "<-r-"] {
+            assert_eq!(hop(&format!("a {written} b")).spelled(), written);
+        }
+        for refused in ["s~x", "s<x", "s>=x", "#r=1"] {
+            let e = parse(&format!("a -r[{refused}]-> b")).unwrap_err();
+            assert!(e.message.contains("not a filter a hop takes"), "{e}");
+            assert_eq!(e.token, Some(1));
+        }
+    }
+
+    #[test]
+    fn a_malformed_hop_filter_is_a_parse_error() {
+        for (query, says) in [
+            ("a -r[]-> b", "empty predicate"),
+            ("a -r[s]-> b", "no operator"),
+            ("a -[s=x]-> b", "cannot be written as a hop"),
+            ("a -r[s=x]y-> b", "between its relationship and its arrow"),
+            ("a -r-[s=x]-> b", "cannot be written as a hop"),
+        ] {
+            let e = parse(query).unwrap_err();
+            assert!(e.message.contains(says), "{query}: {e}");
         }
     }
 

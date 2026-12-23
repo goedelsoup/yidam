@@ -342,7 +342,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::FINDINGS_MALFORMED,
         asked: Asked::Always,
-        run: |i| checks::findings_malformed(i.nodes(), i.sources()),
+        run: |i| checks::findings_malformed(i.nodes(), i.classes(), i.sources()),
     },
     Entry {
         spec: &checks::MISSING_CLASS,
@@ -437,6 +437,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::edge_cardinality_invalid(i.classes()),
     },
     Entry {
+        spec: &checks::EDGE_QUALIFIER_INVALID,
+        asked: Asked::Always,
+        run: |i| checks::edge_qualifier_invalid(i.classes()),
+    },
+    Entry {
         spec: &checks::EDGE_TARGET_NOT_A_STRING,
         asked: Asked::Always,
         run: |i| checks::edge_target_not_a_string(i.classes()),
@@ -454,7 +459,12 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::EDGE_KEY_UNDECLARED,
         asked: Asked::Always,
-        run: |i| checks::edge_key_undeclared(i.nodes()),
+        run: |i| checks::edge_key_undeclared(i.nodes(), i.edges(), i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_QUALIFIER_VALUE,
+        asked: Asked::Always,
+        run: |i| checks::edge_qualifier_value(i.nodes(), i.edges(), i.classes()),
     },
     Entry {
         spec: &checks::EDGE_TARGET_CLASS,

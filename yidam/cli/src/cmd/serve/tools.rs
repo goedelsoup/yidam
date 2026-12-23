@@ -1587,7 +1587,8 @@ fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
         true => state.installed(),
         false => Vec::new(),
     };
-    let ctx = crate::cmd::query::Context::served(graph, Some(&state.retrieval), installed);
+    let ctx =
+        crate::cmd::query::Context::served(graph, Some(&state.retrieval), installed).over_mcp();
     let report = crate::cmd::query::run_on(&ctx, text, &opts);
     // **Nothing translates the code, so the roster is what holds it frozen.** This function
     // serialises the CLI's report verbatim, which is the right shape — a second answer to
@@ -1702,7 +1703,8 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
             .max(1) as usize,
     };
     let ctx =
-        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed())
+            .over_mcp();
     serde_json::to_value(crate::cmd::estimate::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
@@ -1726,7 +1728,8 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
             .max(1) as usize,
     };
     let ctx =
-        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed())
+            .over_mcp();
     serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(internal)
 }
 

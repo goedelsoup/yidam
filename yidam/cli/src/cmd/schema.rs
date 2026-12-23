@@ -218,6 +218,44 @@ fn list_field_schema() -> Value {
     })
 }
 
+/// An edge's `qualifiers:` (RFC-0097), as `ClassEdge::qualifier_verdict` reads it.
+///
+/// Its own function because the class schema is at `json!`'s recursion limit.
+fn link_qualifiers() -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "pattern": crate::cmd::query::lang::IDENT_PATTERN,
+                    "not": { "enum": crate::corpus::EDGE_KEYS }
+                },
+                "values": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "\\S" }
+                }
+            },
+            "required": ["name", "values"],
+            "additionalProperties": false
+        },
+        "description": "The link qualifiers a link of this relationship \
+                        may carry, beside `target` and `relationship` \
+                        (RFC-0097): each a name and the closed set of \
+                        strings it may hold. Optional on every link. \
+                        `edge-qualifier-value` reports a value outside \
+                        the set, `edge-key-undeclared` a key no entry \
+                        names, and `edge-qualifier-invalid` a \
+                        declaration that cannot be read or that the \
+                        other end contradicts. `yidam query` filters a \
+                        hop by one: `-permits[status=pending]->`. \
+                        Either end of a relationship may declare them."
+    })
+}
+
 /// Schema for a class definition — `.yidam/corpus/<class>.ont.yml`.
 pub fn corpus_ontology_schema() -> Value {
     json!({
@@ -558,6 +596,7 @@ pub fn corpus_ontology_schema() -> Value {
                                             checks nothing; a symmetric relationship, written \
                                             at both ends, does not declare it."
                         },
+                        "qualifiers": link_qualifiers(),
                         "description": non_empty_string()
                     },
                     "required": ["relationship", "target", "direction"],
@@ -1095,6 +1134,32 @@ pub fn class_schemas(root: &Path) -> Vec<(String, String, Value)> {
     compiled_classes(root).0
 }
 
+/// Carry the corpus's link qualifiers into the schema its nodes are edited against (RFC-0097).
+///
+/// `links[]` is closed, so without this the editor underlines a key `lint` accepts. One schema
+/// serves every class and cannot see which class a target is, so each name is offered on every
+/// link with every value any entry gives it. That is wider than the gate and never stricter: a
+/// name on the wrong relationship, or a value from another's set, is `lint`'s to report.
+///
+/// A corpus that declares none gets the generic schema, byte for byte.
+fn with_link_qualifiers(schema: &mut Value, root: &Path) {
+    let classes: Vec<crate::corpus::Class> =
+        crate::walk::walk_ont_files(&crate::paths::yidam_corpus_dir(root))
+            .iter()
+            .map(|path| {
+                let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+                crate::corpus::Class::parse(rel, std::fs::read_to_string(path).unwrap_or_default())
+            })
+            .collect();
+    let link = &mut schema["properties"]["links"]["items"]["properties"];
+    for (name, allowed) in crate::corpus::Qualifiers::of(&classes).names() {
+        link[name] = match allowed.unreadable {
+            true => json!({ "type": "string" }),
+            false => json!({ "type": "string", "enum": allowed.values }),
+        };
+    }
+}
+
 /// A class file [`compiled_classes`] could not read, so compiled no schema for.
 struct Unreadable {
     /// The class file, relative to the repository root.
@@ -1373,7 +1438,12 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
     let (compiled, unreadable) = compiled_classes(&root);
     let targets: Vec<(String, String, Value)> = all()
         .into_iter()
-        .map(|(f, g, b)| (f.to_string(), g.to_string(), b))
+        .map(|(f, g, mut b)| {
+            if f == "corpus-node.json" {
+                with_link_qualifiers(&mut b, &root);
+            }
+            (f.to_string(), g.to_string(), b)
+        })
         .chain(compiled)
         .collect();
 

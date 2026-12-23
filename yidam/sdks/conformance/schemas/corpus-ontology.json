@@ -113,6 +113,42 @@
             ],
             "type": "string"
           },
+          "qualifiers": {
+            "description": "The link qualifiers a link of this relationship may carry, beside `target` and `relationship` (RFC-0097): each a name and the closed set of strings it may hold. Optional on every link. `edge-qualifier-value` reports a value outside the set, `edge-key-undeclared` a key no entry names, and `edge-qualifier-invalid` a declaration that cannot be read or that the other end contradicts. `yidam query` filters a hop by one: `-permits[status=pending]->`. Either end of a relationship may declare them.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "not": {
+                    "enum": [
+                      "target",
+                      "relationship",
+                      "note",
+                      "claim_tag",
+                      "source"
+                    ]
+                  },
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "name",
+                "values"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "relationship": {
             "minLength": 1,
             "type": "string"

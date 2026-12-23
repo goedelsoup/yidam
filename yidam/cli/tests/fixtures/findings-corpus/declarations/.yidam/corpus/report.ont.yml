@@ -14,4 +14,7 @@ edges:
   - relationship: cites
     target: concept
     direction: out
+    qualifiers:
+      - name: weight
+        values: [light, heavy]
     description: A concept the report draws on.

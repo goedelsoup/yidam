@@ -9,11 +9,13 @@ A deliberately broken lint positive-case fixture for `yidam/cli/tests/suite/find
 | `.yidam/corpus/alias-collides.ont.yml` | `alias-collides` |
 | `.yidam/corpus/metric-sums-a-ratio.ont.yml` | `metric-sums-a-ratio` |
 | `.yidam/corpus/edge-cardinality-invalid.ont.yml` | `edge-cardinality-invalid` |
+| `.yidam/corpus/edge-qualifier-invalid.ont.yml` | `edge-qualifier-invalid` |
 | `.yidam/corpus/edge-target-not-a-string.ont.yml` | `edge-target-not-a-string` |
 | `.yidam/corpus/report/unlicensed-edge.yml` | `unlicensed-edge` |
 | `.yidam/corpus/concept/edge-target-class.yml` | `edge-target-class` |
 | `.yidam/corpus/report/edge-cardinality-exceeded.yml` | `edge-cardinality-exceeded` |
 | `.yidam/corpus/report/edge-cardinality-unmet.yml` | `edge-cardinality-unmet` |
+| `.yidam/corpus/report/edge-qualifier-value.yml` | `edge-qualifier-value` |
 | `.yidam/corpus/unit/edge-cycle.yml` | `edge-cycle` |
 | `.yidam/corpus/tenure/interval-overlap.yml` | `interval-overlap` |
 | `.yidam/corpus/office/interval-gap.yml` | `interval-gap` |

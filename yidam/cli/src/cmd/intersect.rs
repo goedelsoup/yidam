@@ -1499,15 +1499,7 @@ fn spell(query: &lang::Query) -> String {
     let mut out = String::new();
     for (i, s) in query.steps.iter().enumerate() {
         if i > 0 {
-            let hop = &query.hops[i - 1];
-            match hop.direction {
-                lang::Dir::Out => {
-                    let _ = write!(out, " -{}-> ", hop.relationship);
-                }
-                lang::Dir::In => {
-                    let _ = write!(out, " <-{}- ", hop.relationship);
-                }
-            }
+            let _ = write!(out, " {} ", query.hops[i - 1].spelled());
         }
         out.push_str(&step(s));
     }

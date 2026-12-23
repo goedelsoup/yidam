@@ -1507,7 +1507,48 @@ inverse loop by construction, so never put the two in one group. See the amendme
 To ask which node comes first or last, see
 [Counting links](cli-reference.md#counting-links).
 
-**Both are read back as written.** `yidam graph --format json` gives each class a `metrics`
+**`qualifiers:` on an edge names a key its links may carry, and the values it may hold.** Call it
+a *link qualifier*. A claim's qualifier is a different thing: the scope inside an evidence tag.
+
+```yaml
+# agency.ont.yml
+edges:
+  - relationship: permits
+    target: site
+    direction: out
+    qualifiers:
+      - name: status
+        values: [pending, issued, revoked]
+```
+
+An instance writes it beside `target` and `relationship`:
+
+```yaml
+links:
+  - target: ../site/mill.yml
+    relationship: permits
+    status: pending
+```
+
+It is optional on every link. Its values are strings, and the list is closed. There is no
+default, no `required` and no free text; use `note` for that. A name may not be `target`,
+`relationship`, `note`, `claim_tag` or `source`.
+
+Three checks read it. `edge-qualifier-value` is an error: a link holds a value outside the list,
+or one that is not a string. `edge-qualifier-invalid` is an error on the class: a declaration that
+cannot be read. `edge-key-undeclared` warns on a key that no class declares for that relationship.
+
+**Either end may declare it.** An `out` entry covers the links its instances write to `target`. An
+`in` entry covers the links `target` writes to it. If both ends declare one name for the same
+links, they must list the same values. If they differ, `edge-qualifier-invalid` reports it
+once. Until that is fixed, a link may hold a value from either list.
+
+[Filtering a hop](cli-reference.md#filtering-a-hop) shows how to query one. `yidam lint`,
+`yidam query` and `yidam schema` read link qualifiers, and nothing else does yet. The SDKs, the
+exports, the `yidam graph` report and the MCP tools do not carry them. See
+[RFC-0097](rfcs/0097-an-edge-declares-a-link-qualifier.md).
+
+**Metrics and edge bounds are read back as written.** `yidam graph --format json` gives each class a `metrics`
 list and each edge its `cardinality`. A metric is listed when it has a name, valid or not. It
 carries the `unit` of the property its `over` names, except on a `count`. The MCP tool
 `licensed_edges` gives each edge its `cardinality` too. Both carry `acyclic` where it is

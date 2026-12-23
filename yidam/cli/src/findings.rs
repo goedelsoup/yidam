@@ -112,6 +112,19 @@ impl Finding {
             standing: open_standing(),
         }
     }
+
+    /// Whether the record still asks something.
+    pub fn is_open(&self) -> bool {
+        self.standing.trim() == "open"
+    }
+
+    /// Whether the id is the one this tool gives these words.
+    ///
+    /// Not so for a record a person wrote, and no longer so for one whose words a person
+    /// changed.
+    pub fn id_is_ours(&self) -> bool {
+        self.id == id_for(&self.check, &self.detail)
+    }
 }
 
 /// The identity of a finding: a digest of the check and its words.

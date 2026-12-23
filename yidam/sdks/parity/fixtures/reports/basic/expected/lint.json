@@ -213,6 +213,14 @@
       "violations": []
     },
     {
+      "id": "edge-qualifier-invalid",
+      "title": "Class declares an edge qualifier that cannot be read",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "edge-target-not-a-string",
       "title": "Class declares an edge whose target is not a string",
       "severity": "error",
@@ -238,8 +246,16 @@
     },
     {
       "id": "edge-key-undeclared",
-      "title": "Edge key outside the edge shape",
+      "title": "Edge key nothing declares",
       "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "edge-qualifier-value",
+      "title": "Edge qualifier outside its declared values",
+      "severity": "error",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
       "violations": []

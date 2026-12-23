@@ -551,6 +551,31 @@ export interface YidamReportEnvelope {
    */
   unanswerable?: number;
   /**
+   * `open-questions` only. The open records class files hold under `yidam.findings`, one entry per record (RFC-0020). BESIDE `open_questions` and never in it: that list is also the MCP tool's, whose arms are frozen, and the tool does not read class files. The `questions` clock in `due` counts and ages both lists; `open_questions` in `status` counts neither these nor edges. NOT required: a CLI released before this field emits `open-questions` without it, and its output must still validate.
+   */
+  class_questions?: {
+    /**
+     * Repo-relative path of the class file.
+     */
+    file: string;
+    /**
+     * The class's label, or its name when it has none.
+     */
+    label: string;
+    /**
+     * The record's id. It tells two records on one class file apart.
+     */
+    id: string;
+    /**
+     * What it was opened from: a `lint` check's id, or `usage/<code>/<name>` for a gap callers kept hitting.
+     */
+    check: string;
+    /**
+     * The record's own words.
+     */
+    question: string;
+  }[];
+  /**
    * `open-questions` only. The questions this repository put to the corpora it depends on, read from `.yidam/asks/<package>/` (#1467): only those with `status: open`, and only those whose header names a pin. BESIDE `open_questions` and never counted in it — whether an ask is settled is decided on the far side, and an undecided claim here is not the same thing. A consumer wanting to know whether one is due a re-read reads the `asks` clock in `due`, which compares `pin` with the dependency's current pin. NOT required: a CLI released before this field emits `open-questions` without it, and its output must still validate.
    */
   asks?: {

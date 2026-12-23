@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::check::Checked;
 use super::lang::{Dir, Op, Pred, Query, Step};
 use crate::cmd::lint::checks::class_of;
-use crate::corpus::{Edges, Node};
+use crate::corpus::{written_links, Edges, Node};
 
 /// What an arm of the query cost, in the units #264 compares on.
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -64,6 +64,36 @@ pub struct Outcome {
     /// It separates the two ways a hop comes back empty — no edge of that relationship left
     /// the set at all, or edges were followed and nothing they landed on satisfied the step.
     pub followed: Vec<usize>,
+    /// The links into each step that its hop's own filter turned away, in order (RFC-0097).
+    ///
+    /// Indexed as [`Self::followed`] is, and not counted there: a link whose qualifier did not
+    /// match was read and not walked. It is what tells *no such link leaves here* from *the
+    /// links are there and none is `pending`*.
+    pub turned_away: Vec<usize>,
+}
+
+/// Whether one link satisfies a hop's filter, every predicate of it (RFC-0097).
+///
+/// The rule for absence is [`pred_holds_over`]'s, and a value is read as [`scalars`] reads a
+/// property. Equality is not: a qualifier's values are a closed list, so `=` is exact. A
+/// property's `=` also matches a prefix that ends at a `-`, which on `status` would let
+/// `approved` match `approved-with-conditions`, a different value of the same list.
+fn link_holds(link: Option<&yidam_core::yaml::Value>, filter: &[Pred]) -> bool {
+    filter.iter().all(|pred| {
+        let values = link
+            .and_then(|l| l.get(pred.prop.as_str()))
+            .map(scalars)
+            .unwrap_or_default();
+        if values.is_empty() {
+            return pred.op == Op::Absent || pred.or_absent;
+        }
+        match pred.op {
+            Op::Eq => values.contains(&pred.value),
+            Op::Ne => !values.contains(&pred.value),
+            // `Absent` of a link that carries one, and the operators the parser refuses.
+            _ => false,
+        }
+    })
 }
 
 /// The corpus-relative id of a node — `class/name.yml`, as `corpus-index` reports it.
@@ -325,6 +355,9 @@ pub fn execute(
 
     // Every traversable edge once: (from id, relationship, to id). The gate's own set.
     let mut edges: Vec<(String, String, String)> = Vec::new();
+    // Beside each: the node that wrote it and which of its `links:` it is, which is where a
+    // hop's filter reads the link's qualifiers.
+    let mut written: Vec<(usize, usize)> = Vec::new();
     for (i, node) in nodes.iter().enumerate() {
         for (edge, to) in resolved_edges.instance_links(i) {
             edges.push((
@@ -335,6 +368,7 @@ pub fn execute(
                     .unwrap_or_default(),
                 id(&nodes[to]),
             ));
+            written.push((i, edge.index));
         }
     }
 
@@ -391,12 +425,17 @@ pub fn execute(
 
     let mut reached: Vec<usize> = vec![current.len()];
     let mut followed: Vec<usize> = vec![0];
+    let mut turned_away: Vec<usize> = vec![0];
+    // The links of each node a filter has asked about, read once. A hop with no filter reads
+    // none, so a query that names no qualifier parses nothing twice.
+    let mut links: BTreeMap<usize, Vec<yidam_core::yaml::Value>> = BTreeMap::new();
 
     for (index, hop) in query.hops.iter().enumerate() {
         let landing = &query.steps[index + 1];
         let mut next: Vec<String> = Vec::new();
         let mut into = 0usize;
-        for (from, relationship, to) in &edges {
+        let mut away = 0usize;
+        for ((from, relationship, to), (author, index_in_file)) in edges.iter().zip(&written) {
             if relationship != &hop.relationship {
                 continue;
             }
@@ -408,6 +447,17 @@ pub fn execute(
             };
             if !current.contains(source) {
                 continue;
+            }
+            if !hop.filter.is_empty() {
+                // The author's file is read to test its link, whichever end it is.
+                read.insert(from.clone());
+                let links = links
+                    .entry(*author)
+                    .or_insert_with(|| written_links(&nodes[*author]));
+                if !link_holds(links.get(*index_in_file), &hop.filter) {
+                    away += 1;
+                    continue;
+                }
             }
             edges_walked += 1;
             into += 1;
@@ -426,6 +476,7 @@ pub fn execute(
         current = next;
         reached.push(current.len());
         followed.push(into);
+        turned_away.push(away);
     }
 
     Outcome {
@@ -439,6 +490,7 @@ pub fn execute(
         },
         reached,
         followed,
+        turned_away,
     }
 }
 

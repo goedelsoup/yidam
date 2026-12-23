@@ -579,9 +579,13 @@ fn translate(
             let name = unbound.first().map(String::as_str).unwrap_or_default();
             let class = query.steps.iter().any(|s| s.class == name)
                 && maps.subject_classes(name).is_empty();
-            return Err(match class {
-                true => format!("no class corresponds to `{name}`"),
-                false => format!("no relationship corresponds to `{name}`"),
+            let qualified = query.hops.iter().any(|h| h.spelled_filter() == name);
+            return Err(match (class, qualified) {
+                (true, _) => format!("no class corresponds to `{name}`"),
+                (_, true) => format!(
+                    "no correspondence carries a link qualifier, so `{name}` cannot be asked"
+                ),
+                _ => format!("no relationship corresponds to `{name}`"),
             });
         }
         Translation::Translated { queries, unasked }
@@ -663,10 +667,7 @@ pub(crate) fn show(q: &lang::Query) -> String {
     let mut out = String::new();
     for (i, s) in q.steps.iter().enumerate() {
         if let Some(hop) = i.checked_sub(1).and_then(|h| q.hops.get(h)) {
-            let _ = match hop.direction {
-                lang::Dir::Out => write!(out, " -{}-> ", hop.relationship),
-                lang::Dir::In => write!(out, " <-{}- ", hop.relationship),
-            };
+            let _ = write!(out, " {} ", hop.spelled());
         }
         out.push_str(&step(s));
     }

@@ -883,6 +883,73 @@ pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
     )
 }
 
+/// For every open record in a class file at HEAD, by file and record id, how long it has been open.
+///
+/// [`open_question_age`]'s clock for the files that fold does not visit: the same commits are
+/// counted, and a record that is removed and comes back dates from its return. Read apart from
+/// [`replay`], which would read every instance blob in history to answer about a few class files.
+///
+/// A record keeps its age when its class file moves, which is one commit deleting the file and
+/// writing another that holds the same id.
+pub fn class_question_age(root: &Path) -> HashMap<(String, String), Age> {
+    let commits = change_stream(root);
+    let wanted: std::collections::BTreeSet<String> = commits
+        .iter()
+        .flat_map(|c| &c.changes)
+        .filter(|c| c.status != b'D' && is_class(&c.path))
+        .map(|c| c.blob.clone())
+        .collect();
+    let blobs = read_blobs(root, &wanted.into_iter().collect::<Vec<_>>());
+
+    // By file, then by record id: the commit it opened in, and that commit's place in the count.
+    type Opened = HashMap<String, (String, i64, usize)>;
+    let mut held: BTreeMap<String, Opened> = BTreeMap::new();
+    let mut frames = 0usize;
+    for c in &commits {
+        if !c
+            .changes
+            .iter()
+            .any(|x| is_instance(&x.path) || is_class(&x.path))
+        {
+            continue;
+        }
+        let (gone, written): (Vec<_>, Vec<_>) = c
+            .changes
+            .iter()
+            .filter(|x| is_class(&x.path))
+            .partition(|x| x.status == b'D');
+        let mut moved = Opened::new();
+        for x in gone {
+            moved.extend(held.remove(&x.path).unwrap_or_default());
+        }
+        for x in written {
+            let before = held.remove(&x.path).unwrap_or_default();
+            let text = blobs.get(&x.blob).map(String::as_str).unwrap_or_default();
+            let now = crate::findings::parse(text)
+                .into_iter()
+                .filter(crate::findings::Finding::is_open)
+                .map(|f| {
+                    let opened = before.get(&f.id).or_else(|| moved.get(&f.id));
+                    let opened = opened
+                        .cloned()
+                        .unwrap_or_else(|| (c.sha.clone(), c.ts, frames));
+                    (f.id, opened)
+                })
+                .collect();
+            held.insert(x.path.clone(), now);
+        }
+        frames += 1;
+    }
+    held.into_iter()
+        .flat_map(|(file, records)| {
+            records.into_iter().map(move |(id, (sha, ts, first))| {
+                let commits = frames - first;
+                ((file.clone(), id), Age { sha, ts, commits })
+            })
+        })
+        .collect()
+}
+
 /// The node a path's content says it continues, resolved as a `target:` is.
 ///
 /// `yidam rename` writes it. Read from `extra` rather than a field of its own, because
@@ -1383,6 +1450,7 @@ mod tests {
                     relationship: "measured-by".to_string(),
                     target: "concept".to_string(),
                     direction: direction.map(str::to_string),
+                    qualifiers: None,
                     cardinality: None,
                     acyclic: None,
                     description: String::new(),
@@ -1548,6 +1616,58 @@ mod tests {
             since.get(".yidam/corpus/concept/a.yml").map(|a| day(a.ts)),
             Some("2026-01-01".to_string()),
             "{since:?}"
+        );
+    }
+
+    /// Each record in a class file is dated alone, counts the commits a node's question counts,
+    /// starts again when it comes back, and is carried by a move.
+    #[test]
+    fn a_record_in_a_class_file_is_aged_by_itself() {
+        use crate::findings::{add, Finding};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        const WELL: &str = ".yidam/corpus/well.ont.yml";
+        let [first, second] = ["one", "two"].map(|d| Finding::open("x", d, ""));
+        let age = |file: &str, f: &Finding| {
+            class_question_age(root)
+                .get(&(file.to_string(), f.id.clone()))
+                .map(|a| (day(a.ts), a.commits))
+        };
+
+        let bare = "class: well\n";
+        let one = add(bare, &first).unwrap();
+        node(root, "well.ont.yml", bare);
+        commit(root, "2026-01-01", "genesis: well");
+        node(root, "well.ont.yml", &one);
+        commit(root, "2026-01-02", "open: one");
+        node(root, "well/a.yml", "class: well\n");
+        commit(root, "2026-01-03", "establish: a");
+        node(root, "well.ont.yml", &add(&one, &second).unwrap());
+        commit(root, "2026-01-04", "open: two");
+        std::fs::write(root.join("README.md"), "no corpus file\n").unwrap();
+        commit(root, "2026-01-05", "chore: readme");
+        assert_eq!(age(WELL, &first), Some(("2026-01-02".into(), 3)));
+        assert_eq!(age(WELL, &second), Some(("2026-01-04".into(), 1)));
+
+        node(root, "well.ont.yml", &add(bare, &second).unwrap());
+        commit(root, "2026-01-06", "close: one");
+        assert_eq!(age(WELL, &first), None);
+        node(
+            root,
+            "well.ont.yml",
+            &add(&add(bare, &second).unwrap(), &first).unwrap(),
+        );
+        commit(root, "2026-01-07", "open: one, again");
+        assert_eq!(age(WELL, &first), Some(("2026-01-07".into(), 1)));
+        assert_eq!(age(WELL, &second), Some(("2026-01-04".into(), 3)));
+
+        std::fs::rename(root.join(WELL), root.join(".yidam/corpus/bore.ont.yml")).unwrap();
+        commit(root, "2026-01-08", "migrate: well to bore");
+        assert_eq!(age(WELL, &second), None);
+        assert_eq!(
+            age(".yidam/corpus/bore.ont.yml", &second),
+            Some(("2026-01-04".into(), 4))
         );
     }
 

@@ -284,6 +284,31 @@ fn two_questions_on_one_node_close_in_an_order_that_removes_both() {
 
 /// Prose a person wrote is never this command's to retire, however much it looks like one of
 /// its own questions.
+/// The writer renders the block whole, so a draft here would delete the record that is in it.
+#[test]
+fn a_file_whose_block_does_not_read_is_asked_nothing() {
+    let dir = repo();
+    let root = dir.path();
+    let broken = "yidam:\n  findings:\n    - id: abc\n";
+    let files = [
+        ".yidam/corpus/concept.ont.yml",
+        ".yidam/corpus/concept/cited.yml",
+    ];
+    for rel in files {
+        std::fs::write(root.join(rel), read(root, rel) + broken).unwrap();
+    }
+    commit(root, "revise: break two blocks");
+
+    let (proposals, skipped) = plan_at(root, None);
+    assert!(proposals.iter().all(|p| !files.contains(&p.node.as_str())));
+    let said: Vec<&str> = skipped
+        .iter()
+        .filter(|s| s.check == "findings-malformed" && s.reason.contains("Repair the block"))
+        .map(|s| s.node.as_str())
+        .collect();
+    assert_eq!(said, files);
+}
+
 #[test]
 fn a_question_a_person_wrote_is_never_closed() {
     let dir = repo();

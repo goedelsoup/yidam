@@ -712,6 +712,12 @@ question. The difference matters most where it is least visible. A misspelled re
 back from a flood as a plausible neighbourhood. From `query` it comes back as a rejection naming
 the near miss.
 
+**A hop's filter is not taken here yet.** `yidam query` reads
+`agency -permits[status=pending]-> site`, which filters on a
+[link qualifier](cli-reference.md#filtering-a-hop). This server's `query`, `pack` and `estimate`
+refuse it with the code `parse`, and the message names the command to run. `get_node` still
+returns the key, because it returns the file.
+
 **`paths` finds the walk you did not know to ask for.** `query` needs the path written out.
 `neighbors` gives you the nodes next to one node. Neither says how two nodes you already hold are
 related. `paths` answers with class paths in `query`'s language, and the server has run each one.
