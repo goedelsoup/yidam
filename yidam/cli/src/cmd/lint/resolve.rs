@@ -140,7 +140,7 @@ impl Pair {
     }
 
     /// Take the other side from `other`, where this one lacks it.
-    fn absorb(&mut self, other: &mut Pair) -> bool {
+    fn absorb(&mut self, other: &mut Self) -> bool {
         if self.ours.is_none() && self.theirs.is_some() && other.theirs.is_none() {
             self.ours = other.ours.take();
         } else if self.theirs.is_none() && self.ours.is_some() && other.ours.is_none() {
