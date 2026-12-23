@@ -60,6 +60,9 @@
 //! touches no file a commit could carry. It reports. The one file it can write is `--record`'s
 //! round record under `.yidam/loop/`, which ignores itself and is local loop state rather than
 //! provenance — see [`round`]. Without `--record` it opens no file for writing at all.
+//!
+//! `cycle settle` writes no file either. It commits one entry to the ledger of acts, a branch
+//! that shares no history with this one, and leaves the checkout alone — see [`acts`].
 
 use anyhow::Result;
 use std::fmt::Write as _;
@@ -70,6 +73,7 @@ use crate::cmd::due::{Actor, Clock, State};
 use crate::cmd::run::{plan_and_write, Freshness};
 use crate::paths::require_yidam_repo;
 
+pub mod acts;
 pub mod round;
 pub mod session;
 
@@ -538,6 +542,15 @@ fn blocked(
     (out, findings)
 }
 
+/// The gates as [`blocked`] reads them, behind the refusals `lint` makes first: what an act is
+/// settled against (#2421), without the clocks and the plan a full report also reads.
+fn read_gates(root: &Path) -> Result<(Vec<Blocked>, Vec<Finding>)> {
+    let config = crate::config::Config::at(root);
+    config.strict()?;
+    crate::cmd::lint::refuse_unloadable(root, &config)?;
+    Ok(blocked(root, &Default::default()))
+}
+
 /// What to do next, in this command's ranking.
 ///
 /// **Blocked, then owed, then in flight, then practice.** The argument is in the module
@@ -613,7 +626,7 @@ fn next_acts(
                 names.len(),
                 names.join(", ")
             ),
-            actor: Actor::tool(&["yidam", "run"]),
+            actor: Actor::tool(acts::ToolAct::Run),
             targets: names.iter().map(|n| n.to_string()).collect(),
         });
     }
@@ -1112,12 +1125,56 @@ pub(crate) fn render_brief(
     out
 }
 
+/// The two halves of the ledger of acts (#2421).
+#[derive(clap::Subcommand, Debug)]
+pub enum CycleCommand {
+    /// Record what became of one act, on the ledger branch `yidam/acts`
+    ///
+    /// Run it when the act is settled. For an act you are about to undo, run it first: the gates
+    /// are read now, and compared with the last round `cycle --record` kept on this branch.
+    ///
+    /// The working tree, the index, HEAD and the current branch are left alone. Nothing is
+    /// pushed: the command prints the push that shares the entry.
+    ///
+    /// The argv is stored only when it is one `yidam cycle` hands out. Any other may hold a
+    /// secret or somebody's words, so none of it is kept. The reason is stored as written.
+    Settle {
+        #[command(flatten)]
+        root: crate::cmd::RootArg,
+        /// What became of the act
+        #[arg(value_enum)]
+        outcome: acts::Outcome,
+        /// Why, in one line of your own words. Required unless the act was kept. It is published
+        /// with the branch, so quote no output, argument or person
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+        /// The act, as `next` gave it
+        #[arg(last = true, required = true, value_name = "ARGV")]
+        argv: Vec<String>,
+    },
+    /// Show the acts rounds have tried, newest first, and which failed the last time
+    ///
+    /// Reads the local `yidam/acts` branch and the remote-tracking one together, so a fresh clone
+    /// sees what was pushed. Reads only.
+    Acts {
+        #[command(flatten)]
+        root: crate::cmd::RootArg,
+        #[command(flatten)]
+        format: crate::cmd::FormatArg,
+    },
+}
+
 /// `yidam cycle`'s arguments (#1629).
 ///
 /// What a round asks for beyond the report, `--budget`'s default with it, was assembled in the
 /// binary. It is `CycleArgs::rounds` now, so a unit test can hold it.
+//
+// The subcommand is an `Option` because `yidam cycle` alone is the report.
 #[derive(clap::Args, Debug)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct CycleArgs {
+    #[command(subcommand)]
+    sub: Option<CycleCommand>,
     #[command(flatten)]
     root: crate::cmd::RootArg,
     /// Exit nonzero when anything is owed or blocked. For a cron or CI job that wants a
@@ -1159,6 +1216,34 @@ impl CycleArgs {
     /// Run `yidam cycle` as these arguments ask.
     pub fn run(self) -> Result<()> {
         let rounds = self.rounds();
+        match self.sub {
+            None => {}
+            Some(CycleCommand::Settle {
+                root,
+                outcome,
+                reason,
+                argv,
+            }) => {
+                let root = crate::paths::resolve_root(root.as_deref())?;
+                require_yidam_repo(&root)?;
+                let ask = acts::Settle {
+                    outcome,
+                    reason,
+                    argv,
+                };
+                let settled = acts::settle(&root, &ask, session::now_secs())?;
+                println!("{}", acts::render_settled(&settled));
+                return Ok(());
+            }
+            Some(CycleCommand::Acts { root, format }) => {
+                let root = crate::paths::resolve_root(root.as_deref())?;
+                require_yidam_repo(&root)?;
+                let report = acts::report(&root)?;
+                return crate::report::finish(&root, format.value, report, |r| {
+                    println!("{}", acts::render(r));
+                });
+            }
+        }
         cycle(self.root.as_deref(), self.strict, rounds, self.format.value)
     }
 }

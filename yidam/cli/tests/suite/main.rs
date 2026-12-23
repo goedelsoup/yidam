@@ -54,6 +54,7 @@ mod coverage_matrix;
 mod covers_cli;
 mod crates_index;
 mod cycle_acts;
+mod cycle_ledger;
 mod cycle_rounds;
 mod dataset_tables;
 mod dependency_corpora;

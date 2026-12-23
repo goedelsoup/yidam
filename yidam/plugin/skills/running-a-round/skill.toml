@@ -14,3 +14,7 @@ ends = "handed-back"
 [[stop]]
 when = "Undo it, say what happened, and stop"
 ends = "undone"
+
+[[stop]]
+when = "Settle it as refused, and hand back"
+ends = "handed-back"

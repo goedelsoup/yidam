@@ -83,11 +83,11 @@
 //! One of ten. That is the honest surface, and the remedy column says so per clock rather
 //! than this command growing a `--propose` that would shell into a command a reader can run.
 
+use crate::cmd::cycle::acts::ToolAct;
+use crate::paths::{require_yidam_repo, yidam_catalog_dir};
 use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
-
-use crate::paths::{require_yidam_repo, yidam_catalog_dir};
 
 /// Whether an act is a command to run or a judgement to make — the one distinction an
 /// unattended loop must get right (#1442).
@@ -116,9 +116,9 @@ pub enum Actor {
 }
 
 impl Actor {
-    /// A tool act from its words. Every one this binary emits starts `yidam`.
-    pub(crate) fn tool(argv: &[&str]) -> Self {
-        Self::Tool(argv.iter().map(|a| a.to_string()).collect())
+    /// A tool act, from the roster the ledger of acts stores an argv by (#2421).
+    pub(crate) fn tool(act: ToolAct) -> Self {
+        Self::Tool(act.argv().iter().map(|a| a.to_string()).collect())
     }
 
     pub const fn kind(&self) -> ActKind {
@@ -533,7 +533,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
     // one reaches `owing` below with the install text as its remedy, and calling that a
     // `yidam index build` tool act would hand a loop a command this binary refuses.
     let actor = match can_build {
-        true => Actor::tool(&["yidam", "index", "build"]),
+        true => Actor::tool(ToolAct::IndexBuild),
         false => Actor::Person,
     };
 
@@ -725,7 +725,7 @@ fn clock_catalog<'a>(
         return clock.owing(
             owed,
             "yidam propose  (drafts an `open:` against each expired source)",
-            Actor::tool(&["yidam", "propose"]),
+            Actor::tool(ToolAct::Propose),
         );
     }
     // Not `propose`. A changed pin is owed a re-read, and moving `commit:` without one would
