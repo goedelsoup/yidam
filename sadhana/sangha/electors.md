@@ -12,9 +12,9 @@ elector is a seat whose `Kind` is `agent`. A model, an operator, a harness and a
 a nicety. It is what makes "who holds this position" answerable at all, because a seat persists
 and an occupant does not.
 
-| Name | Branch | Role | Kind | Model | Version | Config | Key | Seated |
-|------|--------|------|------|-------|---------|--------|-----|--------|
-| *(no electors registered yet)* | | | | | | | | |
+| Name | Branch | Role | Kind | Model | Version | Config | Covers | Key | Seated |
+|------|--------|------|------|-------|---------|--------|--------|-----|--------|
+| *(no electors registered yet)* | | | | | | | | | |
 
 **Recording what produced a position grants it nothing.** Article II governs weight — no
 elector's position is privileged by identity, seniority, or the model that produced it —
@@ -28,13 +28,17 @@ which is the only thing it is for.
 attestation, and every one of them is optional — a registry that fills none of them in is
 read exactly as it was before they existed.
 
-- **`Kind`** — `agent` or `human`. A human elector leaves the next three blank, written `—`.
+- **`Kind`** — `agent` or `human`. A human elector leaves the next four blank, written `—`.
 - **`Model`**, **`Version`** — what produced this seat's positions, so a reader auditing the
   ancestry can tell `claude-opus-4-8` under one configuration from something else entirely.
 - **`Config`** — a *hash* of the agent's operative configuration, never the configuration.
   For a seat run by `yidam dispatch`, it is the hash the dispatcher computes from the seat's
   declaration, and the dispatcher refuses a seat whose row leaves it blank or records another.
   At least the first seven characters are needed.
+- **`Covers`** — what that hash covers, in words: *the system prompt and the tool list*. A seat
+  `yidam dispatch` does not run states it here, and where it states nothing its independence reads
+  as `unrecorded`. A dispatched seat leaves it blank, because the declaration on its branch,
+  `dispatch/<name>.toml`, already fixes it.
 - **`Key`** — the seat's SSH public key, in `authorized_keys` form: `ssh-ed25519 AAAA…`.
   The key itself, not a fingerprint. `yidam lint` generates the allowed-signers file
   `git verify-commit` reads out of this column, at verification time and never as a
@@ -77,10 +81,12 @@ elector branches carry one git author. Signing is worth having for what it does 
 It is not evidence that two seats are two minds.
 
 **Where that fact gets recorded is the resolution, not this file.** The `Kind`, `Model`,
-`Version` and `Config` columns are what a resolution's `independence:` reads to say whether it
-could tell its participating seats apart — and `shared-configuration` is a legal answer that
-costs the resolution only the right to call itself a synthesis of positions. A blank column
-yields `unrecorded`, which is neither an accusation nor a clearance. See
+`Version`, `Config` and `Covers` columns are what a resolution's `independence:` reads to say
+whether it could tell its participating seats apart — and `shared-configuration` is a legal answer
+that costs the resolution only the right to call itself a synthesis of positions. A blank column
+yields `unrecorded`, which is neither an accusation nor a clearance. `yidam lint` reads only
+whether `Covers` is filled in, and does not compare what two seats wrote there. Two seats with the
+same `Model`, `Version` and `Config` are `shared-configuration` whether or not they state it. See
 [PROTOCOL.md](PROTOCOL.md).
 
 Two consequences of that reading which bear on how this table is *edited*, now that

@@ -961,6 +961,8 @@ pub(crate) fn run_all(root: &Path, opts: &Options) -> Result<DispatchReport> {
                 s.commit.as_deref().or(s.tip.as_deref()).unwrap_or_default()
             ),
             row: s.row.clone(),
+            // It ran, so its tip carried the declaration that fixes what `Config` covers.
+            dispatched: true,
         })
         .collect();
     let independence = (!at_tips.is_empty()).then(|| {

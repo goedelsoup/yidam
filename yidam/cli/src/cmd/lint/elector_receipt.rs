@@ -10,11 +10,11 @@
 //! # Registry first, receipt corroborates
 //!
 //! **Nothing here feeds [`super::independence::derive`].** The derivation reads the registry
-//! alone, at each seat's tip, and a receipt can neither settle a question the registry leaves
-//! open nor overturn one it answers. What a receipt can do is disagree, and this check is where
-//! that disagreement is said out loud. So a receipt that fills a blank column is a finding and
-//! not a repair: the registry has not recorded what the run did, and it is the registry that is
-//! read.
+//! row at each seat's tip, and whether that tip carries a dispatch declaration. A receipt can
+//! neither settle a question those leave open nor overturn one they answer. What it can do is
+//! disagree, and this check is where that disagreement is said out loud. So a receipt that fills
+//! a blank column is a finding and not a repair: the registry has not recorded what the run did,
+//! and it is the registry that is read.
 //!
 //! # Where it reads
 //!
@@ -252,6 +252,7 @@ mod tests {
             model: model.into(),
             version: version.into(),
             config: config.into(),
+            covers: String::new(),
             key: String::new(),
         }
     }
