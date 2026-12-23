@@ -1852,6 +1852,7 @@
                         "required": [
                           "path",
                           "range",
+                          "found",
                           "replacement"
                         ],
                         "properties": {
@@ -1874,6 +1875,10 @@
                                 "$ref": "#/$defs/fix_position"
                               }
                             }
+                          },
+                          "found": {
+                            "type": "string",
+                            "description": "The text the range held when the report was computed. An applier that finds anything else there MUST NOT make the edit. Agreement is about the range alone: the rest of the line may still have changed."
                           },
                           "replacement": {
                             "type": "string",

@@ -64,10 +64,11 @@ export const CLOCK_LAG = 20
 /**
  * Read files as a lint started at `since` read them.
  *
- * The report names a range and not the text in it, so the text has to be read again, and a
- * file written meanwhile holds something lint never saw. `ctime` rather than `mtime`, because
- * a file moved into place keeps an old `mtime`. It is asked after the read, so an unchanged
- * answer covers the read as well.
+ * The report says what each range held and not what the rest of its line did, so the line has to
+ * be read again. A file written meanwhile can hold the same text on a different line: `key: 1`
+ * and `old: 1` agree about the `1`. So `found` does not replace this check. `ctime` rather than
+ * `mtime`, because a file moved into place keeps an old `mtime`. It is asked after the read, so
+ * an unchanged answer covers the read as well.
  *
  * A file that a link leads out of the repository is somebody else's, and `--fix` refuses it.
  */
@@ -115,12 +116,13 @@ function place(fix: ReportedFix[number], text: string): Edit | null {
   const from = columnOf(was, start.byte - Buffer.byteLength(mark))
   const to = columnOf(was, end.byte - Buffer.byteLength(mark))
   if (from === null || to === null || to < from) return null
+  if (was.slice(from, to) !== fix.found) return null
   return {
     path: fix.path,
     line: start.line,
     start: from,
     end: to,
-    found: was.slice(from, to),
+    found: fix.found,
     replacement: fix.replacement,
     was,
   }

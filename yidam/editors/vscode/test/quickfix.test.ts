@@ -30,6 +30,7 @@ function reported(file: string, text: string, line: number, found: string, to: s
       start: { line, byte },
       end: { line, byte: byte + Buffer.byteLength(found) },
     },
+    found,
     replacement: to,
   }
 }
@@ -227,6 +228,14 @@ test('an edit given twice is made once, and two that collide are not offered', a
   assert.equal(got.title, 'Fix some-check: `old` → `new`')
   const other = reported('a.md', text, 1, 'ol', 'xx')
   assert.deepEqual(await offered([finding([edit, other])], { 'a.md': text }), [])
+})
+
+test('a file that does not hold what the report found is offered nothing', async () => {
+  const text = 'é𝒜 one\r\nplain\r\n'
+  const fix = finding([reported('a.md', text, 1, 'one', 'two')])
+  assert.equal((await offered([fix], { 'a.md': text })).length, 1)
+  // The file and the buffer agree with each other, and not with the report.
+  assert.deepEqual(await offered([fix], { 'a.md': 'é𝒜 own\r\nplain\r\n' }), [])
 })
 
 // ── reading what lint read ───────────────────────────────────────────────────

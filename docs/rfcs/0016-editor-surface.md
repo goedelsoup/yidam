@@ -348,6 +348,7 @@ never fix it, and that an editor had nothing to build a quick fix from. A violat
 "fix": [
   { "path": "docs/guide.md",
     "range": { "start": { "line": 12, "byte": 7 }, "end": { "line": 12, "byte": 20 } },
+    "found": "yidam/tool.md",
     "replacement": "../yidam/tool.md" }
 ]
 ```
@@ -368,6 +369,9 @@ are two edits of one repair.
 **The unit is in the name.** `line` is 1-based, as `span.line` is. `byte` is a 0-based UTF-8 offset into
 that line, and the end is excluded. A consumer that counts UTF-16 code units converts.
 
+**`found` is what the range held.** An applier that finds other text there does not make the edit. It speaks
+for the range only: `key: 1` and `old: 1` agree about the `1`.
+
 **`lint --fix` makes the same edits** and decides nothing of its own. It never writes the baseline: a repaired
 finding leaves a stale entry, and clearing it with a bless would accept every new finding beside it.
 [The reference](../cli-reference.md#checks-and-gates) lists the checks and the flags it refuses.
@@ -381,8 +385,8 @@ where `lint --fix` would refuse to run, which is a baseline or a manifest that d
 An editor asks on every cursor movement, so the answer comes from the lint that published the diagnostics,
 and is as old as they are. Neovim, Helix and any other LSP client get this. The VS Code extension has no
 language client, so its own provider reads `fix` from the `lint --format json` report it renders. That report is about
-the files on disk and does not say what text each edit replaces. So the extension reads the line again when the lint ends, and
-offers an edit only where the buffer still holds that whole line. The web editor speaks to the server and asks
+the files on disk, and says what each edit replaces but not the rest of its line. So the extension reads the line again when
+the lint ends. It offers an edit only where the file held `found`, and the buffer still holds that whole line. The web editor speaks to the server and asks
 for diagnostics only.
 
 ## Alternatives considered

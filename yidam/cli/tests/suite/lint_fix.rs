@@ -605,6 +605,7 @@ fn the_json_report_carries_each_fix_and_validates() {
         serde_json::json!([{
             "path": "docs/a.md",
             "range": { "start": { "line": 1, "byte": 7 }, "end": { "line": 1, "byte": 20 } },
+            "found": "yidam/tool.md",
             "replacement": "../yidam/tool.md",
         }])
     );
@@ -617,6 +618,71 @@ fn the_json_report_carries_each_fix_and_validates() {
         "{}",
         fixed.stderr
     );
+}
+
+/// `found` is the bytes the range holds, for every check that attaches a repair, after
+/// characters of two and four bytes and in a file whose lines end in CRLF.
+#[test]
+fn each_fix_says_what_its_range_holds() {
+    let quote = "é𝒜 \"the river keeps its old bed\"";
+    for ending in ["\n", "\r\n"] {
+        let tmp = repo();
+        let root = tmp.path();
+        let head = git::out(root, &["rev-parse", "HEAD"]).trim().to_string();
+        put(root, "docs/target.md", PASSAGE);
+        put(root, "yidam/𝒜.md", "A tool.\n");
+        put(root, "src/lib.rs", "fn other() {}\nfn keeps_bed() {}\n");
+        let cases = [
+            ("property-type", NODE, node("  code: 1.10  # é𝒜\n")),
+            (
+                "broken-prose-link",
+                "docs/a.md",
+                "é𝒜 [𝒜](yidam/𝒜.md)\n".to_string(),
+            ),
+            (
+                "slid-line-citation",
+                "docs/b.md",
+                format!("{quote} ([`target.md:1`](target.md#L1))\n"),
+            ),
+            (
+                "dead-line-citation",
+                "docs/c.md",
+                format!("{quote} ([t](target.md#L2))\n"),
+            ),
+            (
+                "citation-label-not-cited",
+                "docs/d.md",
+                "é𝒜 [`keeps_bed`](../src/lib.rs#L1)\n".to_string(),
+            ),
+            (
+                "catalog-pin-abbreviated",
+                ENTRY,
+                entry(&head[..9], &format!("'{}'", &head[..9])),
+            ),
+        ];
+        for (_, rel, text) in &cases {
+            put(root, rel, &text.replace('\n', ending));
+        }
+        for (check, rel, _) in &cases {
+            let edits: Vec<_> = findings(root, check)
+                .iter()
+                .flat_map(|v| v["fix"].as_array().cloned().unwrap_or_default())
+                .collect();
+            assert!(!edits.is_empty(), "{check}: no fix with {ending:?}");
+            for e in edits {
+                assert_eq!(e["path"], *rel, "{check}");
+                let at = |end: &str, field: &str| e["range"][end][field].as_u64().unwrap() as usize;
+                let text = read(root, rel);
+                let line = text.split('\n').nth(at("start", "line") - 1).unwrap();
+                assert_eq!(
+                    line.get(at("start", "byte")..at("end", "byte")),
+                    e["found"].as_str(),
+                    "{check} with {ending:?}: {e:#}"
+                );
+                assert_ne!(e["found"], e["replacement"], "{check}");
+            }
+        }
+    }
 }
 
 #[test]
