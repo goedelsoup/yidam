@@ -55,6 +55,11 @@ pub(crate) fn render_open_questions(corpus: &Corpus) -> String {
             );
         }
     }
+    // After the nodes, and among the owed: a record is never terminal. By its check and not its
+    // words, which may hold a link that would not resolve from here.
+    for q in class_questions(corpus) {
+        items.push(format!("- [{}]({}) — `{}`", q.label, q.file, q.check));
+    }
     // A corpus with no terminal claim renders exactly what it rendered before, so no README
     // churns on the upgrade.
     let mut out = match (items.is_empty(), terminal.is_empty()) {
@@ -90,6 +95,33 @@ pub(crate) fn render_open_questions(corpus: &Corpus) -> String {
         out.push_str(&lines.join("\n"));
     }
     out
+}
+
+/// Every open finding record a class file holds, in file order.
+///
+/// Records and nothing else: an `[open]` in a class's prose is about what the class means, and
+/// no claim of the corpus.
+pub(crate) fn class_questions(corpus: &Corpus) -> Vec<ClassQuestion> {
+    corpus
+        .classes()
+        .iter()
+        .flat_map(|c| {
+            crate::findings::parse(&c.text)
+                .into_iter()
+                .filter(crate::findings::Finding::is_open)
+                .map(|f| ClassQuestion {
+                    file: c.rel.clone(),
+                    label: if c.label.is_empty() {
+                        c.name.clone()
+                    } else {
+                        c.label.clone()
+                    },
+                    id: f.id,
+                    check: f.check,
+                    question: f.detail,
+                })
+        })
+        .collect()
 }
 
 /// The open asks under `.yidam/asks/`, as `open-questions` lists them.
@@ -202,6 +234,21 @@ pub struct OpenQuestion {
     pub terminal: crate::claims::Terminal,
 }
 
+/// A question carried in a class file, as `yidam propose` records one.
+#[derive(Debug, serde::Serialize)]
+pub struct ClassQuestion {
+    /// Repo-relative path of the class file.
+    pub file: String,
+    /// The class's label, or its name where it has none.
+    pub label: String,
+    /// The record's id, which tells two on one class file apart.
+    pub id: String,
+    /// The check it was opened from, such as `usage/class-unpopulated/well`.
+    pub check: String,
+    /// The record's words.
+    pub question: String,
+}
+
 /// A question this repository put to a corpus it depends on (#1467).
 #[derive(Debug, serde::Serialize)]
 pub struct OpenAsk {
@@ -221,6 +268,11 @@ pub struct OpenAsk {
 #[derive(Debug, serde::Serialize)]
 pub struct OpenQuestionsReport {
     pub open_questions: Vec<OpenQuestion>,
+    /// Questions carried in class files, one entry per record.
+    ///
+    /// Beside `open_questions` and not in it: that list is the MCP tool's, whose arms are frozen
+    /// in `tools.json`, and an entry only this command lists would make the two disagree.
+    pub class_questions: Vec<ClassQuestion>,
     /// Questions addressed to other corpora, kept beside this one's own and never counted in
     /// them: whether one is settled is decided on the far side.
     pub asks: Vec<OpenAsk>,
@@ -264,6 +316,7 @@ pub(crate) fn open_questions_data(corpus: &Corpus) -> OpenQuestionsReport {
     }
     OpenQuestionsReport {
         open_questions,
+        class_questions: class_questions(corpus),
         asks: open_asks(root),
     }
 }
@@ -483,6 +536,49 @@ mod tests {
         .unwrap();
 
         assert_links_resolve(&render_open_questions(&Corpus::open(root)), root);
+    }
+
+    /// A record in a class file is listed after the nodes and never among them: `open_questions`
+    /// is the list the MCP tool answers with. A record a person gave another standing is not
+    /// open, and an `[open]` in the class's prose is no record.
+    #[test]
+    fn a_record_in_a_class_file_is_listed_beside_the_nodes() {
+        use crate::findings::{add, Finding};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = root.join(".yidam/corpus/site");
+        std::fs::create_dir_all(&dir).unwrap();
+        let class = "class: site\nlabel: Site\ndescription: a tag here is `[open]`\n";
+        let ont = root.join(".yidam/corpus/site.ont.yml");
+        std::fs::write(&ont, class).unwrap();
+        assert_eq!(
+            render_open_questions(&Corpus::open(root)),
+            "_No open questions._"
+        );
+
+        let asked = Finding::open("usage/class-unpopulated/site", "Should it?", "abc");
+        let mut settled = Finding::open("orphan-in", "settled", "abc");
+        settled.standing = "settled".into();
+        let text = add(&add(class, &asked).unwrap(), &settled).unwrap();
+        std::fs::write(&ont, text).unwrap();
+        std::fs::write(dir.join("a.yml"), "class: site\nlabel: ?a\n").unwrap();
+
+        let corpus = Corpus::open(root);
+        let text = render_open_questions(&corpus);
+        assert_eq!(
+            text,
+            "- [?a](.yidam/corpus/site/a.yml)\n\
+             - [Site](.yidam/corpus/site.ont.yml) — `usage/class-unpopulated/site`"
+        );
+        assert_links_resolve(&text, root);
+
+        let data = open_questions_data(&corpus);
+        assert_eq!(data.open_questions.len(), 1, "{:?}", data.open_questions);
+        let [q] = &data.class_questions[..] else {
+            panic!("one record is open: {:?}", data.class_questions)
+        };
+        assert_eq!(q.file, ".yidam/corpus/site.ont.yml");
+        assert_eq!((&q.id, q.question.as_str()), (&asked.id, "Should it?"));
     }
 
     /// An open ask is listed beside the corpus's own questions, and its link resolves from the

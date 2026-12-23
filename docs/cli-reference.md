@@ -1228,9 +1228,21 @@ not drafted once the corpus has filled the gap, or while the question stands in 
 The other reasons a call records are not drafted. They are about one question's words, or about the
 nodes it reached. `yidam fit` lists them.
 
-`yidam open-questions` and the `questions` clock read nodes, so neither lists it. Nothing closes a
-question in a class file for you. Remove its record under `yidam:` when it is
-settled. If the gap still stands, decline it too, or the next run drafts it again.
+Once the class has an instance, or the relationship is authored, `propose` drafts a `close:` for the
+question. If the gap still stands and you do not want the question, remove its record and decline
+it. Otherwise the next run drafts it again.
+
+#### A question in a class file
+
+A usage question sits in a class file, under `yidam:`. So does a question about a lint finding on
+the class. `yidam open-questions` lists each one after the nodes, by its check. The `questions`
+clock in `yidam due` counts and ages it. `--format json` holds its words too, in `class_questions`.
+
+`yidam status` and the MCP `open_questions` tool count nodes only, so their figures leave it out.
+
+`propose` drafts a `close:` when `lint` no longer reports the finding at any severity. It never
+removes a record you wrote or edited, or one a reader left. When the finding is gone from a record
+you edited, the run says so. Removing it is then yours.
 
 ### Reviewing what `propose` drafted
 

@@ -146,6 +146,23 @@ impl Gap<'_> {
     }
 }
 
+/// Whether the gap a usage record names has been filled, or `None` where the check names no gap
+/// this drafts.
+///
+/// Asked of the corpus alone. The fold and `open_gap_after` say whether to ask a question, and
+/// neither says it was answered.
+pub(super) fn filled(corpus: &Corpus, check: &str) -> Option<bool> {
+    let (code, name) = check.strip_prefix(PREFIX)?.split_once('/')?;
+    let (code, about) = DRAFTED.iter().copied().find(|(c, _)| *c == code)?;
+    let gap = Gap {
+        code,
+        about,
+        name,
+        calls: 0,
+    };
+    Some(gap.filled(corpus))
+}
+
 /// Every gap a question could be drafted from, its calls summed over tools and questions.
 fn gaps(tally: &Tally) -> Vec<Gap<'_>> {
     let mut sums: BTreeMap<(usize, &str), usize> = BTreeMap::new();

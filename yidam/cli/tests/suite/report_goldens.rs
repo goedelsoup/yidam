@@ -2694,6 +2694,13 @@ const UNREACHED: &[(&str, &str)] = &[
          every emitted path to this schema (#1506)",
     ),
     (
+        "class_questions",
+        "`open-questions` lists one only when a class file holds a finding record, and this \
+         fixture's hold none. Giving one a record would move `due` and `propose` for every SDK \
+         runner graded against it. `usage_questions.rs` stages one and holds every emitted path \
+         to this schema",
+    ),
+    (
         "asks",
         "`open-questions` lists an ask only when the repository holds one under \
          `.yidam/asks/<package>/`, addressed to a dependency `.yidam/tonpa.toml` declares, and \

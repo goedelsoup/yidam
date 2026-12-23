@@ -488,12 +488,37 @@ somebody can answer for:
   again. One declined on the record stays declined, whatever the count and whichever class declares
   the name.
 
-It puts nothing on a `due` clock. The MCP `propose` tool drafts it too, in the fields it already
-answers with.
+The MCP `propose` tool drafts it too, in the fields it already answers with.
 
-**`close` does not reach it, and `open-questions` does not list it.** The first reads nodes and
-catalog entries, the second reads nodes. A person removes a record on
-a class file, as they already did for one a lint finding left there.
+### A record in a class file
+
+*Added 2026-12-23.* A usage question always lands in a class file, and a lint finding on a class
+always has. Until then every reader of open questions read nodes, so a record there was listed
+nowhere and stood until a person removed it.
+
+**`open-questions` lists it, and the `questions` clock counts and ages it.** Each record is its own
+entry, under `class_questions` and never among `open_questions`. That list is the MCP tool's, whose
+arms are frozen and which a server may add none to (RFC-0001, RFC-0005). The MCP tool, `status` and
+the kuten measurement still read nodes. Listing it there is a contract change and is not made here.
+
+**`close` retires it once its finding is gone:**
+
+| The record's check | Gone when |
+|---|---|
+| `usage/class-unpopulated/<class>` | the class holds an instance |
+| `usage/relationship-unauthored/<name>` | an instance authors the relationship |
+| a lint check | `lint` reports no such finding on the file, at any severity |
+| `reader-doubt`, or a name that is neither | never. A person removes it |
+
+- **Neither the key nor the fold is asked.** Removing `open_gap_after`, or losing
+  `consumption.json`, says nothing about whether the class has an instance.
+- **A forgiven lint finding is still reported, so its question stands.** On a node `close` measures
+  against the gate, and there blessing a finding closes its question. A class file is held to the
+  stricter reading.
+- **Only what this command wrote is removed.** A record's `id` is a digest of its check and its
+  words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
+  holds anything `propose` would not have written, such as a comment, it stays too. The report says
+  so in both cases.
 
 ## What a reviewer does
 
