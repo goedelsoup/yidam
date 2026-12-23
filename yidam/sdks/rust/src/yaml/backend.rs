@@ -115,11 +115,16 @@ pub(super) fn location(error: &Error) -> Option<(usize, usize, usize)> {
 
 /// How every document is read. Measured on #991 over 17,935 tracked documents in 20
 /// repositories (2026-12-04): under these options no document read to a different tree than
-/// under `serde_yaml_ng`, and none that it read was refused. Each line answers a difference that
-/// the defaults had:
+/// under `serde_yaml_ng`, and none that it read was refused. Measured again for 3.1.0 against
+/// 2.2.0 over 23,653 documents in 23 repositories (2026-12-23): the same trees, and the same
+/// bytes written back. Each line answers a difference that the defaults had:
 ///
 /// - `leading_zero_numbers_as_strings`: `00060` is text, not 60;
-/// - `underscored_numbers_as_strings`: `1_000` likewise;
+/// - `allow_numeric_underscores: false`: `1_000` likewise (2.2.0 called it
+///   `underscored_numbers_as_strings`);
+/// - `lowercase_radix_prefixes_only`: `0XFF` likewise, which 3.0.0 began to read as 255;
+/// - `reject_tagged_field_names: false`: a tag on a struct's field name is dropped, as one on a
+///   value is. 3.0.0 began to refuse it;
 /// - `strict_booleans`: only `true` and `false` are booleans, so `yes`, `no`, `on`, `off`, `y`
 ///   and `n` stay text. The defaults read them as booleans in 63 documents, among them
 ///   `symbol: y` and `unit: N` in 4 corpus nodes, and the `on:` key of every workflow file;
@@ -146,7 +151,9 @@ pub(super) fn options() -> lib::Options {
     // `Options` is `#[non_exhaustive]`, so it is built from its default and not as a literal.
     let mut options = lib::Options::default();
     options.leading_zero_numbers_as_strings = true;
-    options.underscored_numbers_as_strings = true;
+    options.allow_numeric_underscores = false;
+    options.lowercase_radix_prefixes_only = true;
+    options.reject_tagged_field_names = false;
     options.strict_booleans = true;
     options.emit_comments = false;
     options.duplicate_keys = lib::DuplicateKeyPolicy::Error;
