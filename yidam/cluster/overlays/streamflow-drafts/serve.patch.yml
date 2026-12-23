@@ -1,0 +1,48 @@
+# What a server needs to draft. `--drafts` leaves proposals in the vault, and `--oauth` names
+# each caller, so each draft commits as a person `[serve.oauth.authors]` maps.
+#
+# The vault stays mounted read-only. One directory of it, `drafts/incoming`, is mounted again
+# over itself to write. So this pod cannot change a bundle, and cannot record what became of a
+# draft. The claim's own `readOnly` has to go for that second mount to write.
+#
+# `args` is the whole list, because a patch replaces it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yidam-streamflow-serve
+spec:
+  template:
+    spec:
+      containers:
+        - name: serve
+          args:
+            - "--bind"
+            - "0.0.0.0"
+            - "--port"
+            - "8787"
+            - "--bundle"
+            - "$(YIDAM_SERVE_BUNDLE)"
+            - "--vault-url"
+            - "file:///var/yidam/vault"
+            - "--oauth"
+            - "/etc/yidam/oauth.toml"
+            - "--drafts"
+          volumeMounts:
+            # Named again so that it stays above the mount inside it.
+            - name: vault
+              mountPath: /var/yidam/vault
+              readOnly: true
+            - name: vault
+              mountPath: /var/yidam/vault/drafts/incoming
+              subPath: drafts/incoming
+            - name: oauth
+              mountPath: /etc/yidam
+              readOnly: true
+      volumes:
+        - name: vault
+          persistentVolumeClaim:
+            claimName: yidam-streamflow-vault
+            readOnly: null
+        - name: oauth
+          configMap:
+            name: yidam-streamflow-serve-oauth

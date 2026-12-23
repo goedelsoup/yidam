@@ -437,7 +437,7 @@ capability block, and the `absence` and `degraded` fields. Only the framing diff
 
 **One corpus, the tiers the server declares, and by default it authenticates nobody.** The `act`
 tier needs [more than a declaration](#two-tools-that-write-and-one-that-does-not-behind-a-declaration):
-a loopback bind is among the conditions. The defaults reflect that:
+a loopback bind, or `--drafts`, is among the conditions. The defaults reflect that:
 
 | | |
 |---|---|
@@ -481,7 +481,8 @@ Give the client the same header:
 **What a token does not do:**
 
 - **It names nobody.** Every caller shares one secret, so it cannot supply the author a write
-  needs. `[serve] act` stays refused off loopback with a token set. `--oauth` names each caller.
+  needs. `[serve] act` stays refused off loopback with a token set. `--oauth` names each caller,
+  and [`--drafts`](#drafting-for-callers-on-other-machines) needs it.
 - **It does not encrypt.** The token crosses the network in the clear unless something in
   front of the server terminates TLS. Put one there.
 - **It does not reach a browser.** A browser sends a preflight `OPTIONS` before an
@@ -547,14 +548,66 @@ committers in `.yidam/config.toml`:
 The map is configured, never read from a token's `email` claim. A provider controls its claims;
 the corpus controls who commits to it.
 
-`[serve] act` still stays refused off loopback. A remote author also needs a write path: the server drafts,
-and the lander pushes. That is #429. Until then the refusal names what is configured and what is missing.
+The mapping alone writes nothing. A remote author also needs a write path, which is `--drafts`.
+Without it `[serve] act` stays refused off loopback, and the refusal names what is missing.
 
 **Declined, on purpose:**
 
 - **yidam as an authorization server.** It would hold credentials and mint tokens. Your provider
   already does both.
 - **Static headers per caller.** A list of shared secrets is still shared secrets. It names no one.
+
+### Drafting for callers on other machines
+
+A server off loopback may offer `propose` without holding a git key. It drafts, and something
+else lands the draft:
+
+```sh
+yidam serve --mcp --http --bind 0.0.0.0 --oauth oauth.toml --drafts \
+  --bundle sha256:<digest> --vault-url file:///var/yidam/vault
+```
+
+`--drafts` needs all of these, and the server refuses to start without them:
+
+- **`--oauth`**, because each draft needs a person. A bearer token names nobody.
+- **`--vault-url`**, because the draft waits there.
+- **`[serve] act`** in the corpus's own config, as everywhere. `--drafts` does not declare it.
+- **At least one subject in `[serve.oauth.authors]`**. Under `act = "when-identity"` an empty map
+  withholds the tier and says so.
+- **History.** The corpus is a checkout, or a digest `yidam cluster pin` printed. A `.yiz` holds
+  no commits, so there is nothing to draft onto.
+
+A caller whose subject is not mapped can read, and `propose` refuses it. The server's own git
+identity is never used.
+
+**The answer says the proposal has not landed.** `written` is null, and `draft` is new:
+
+```json
+{ "id": "3f9c…", "state": "waiting", "branch": null, "commit": null, "reason": null,
+  "note": "Drafted, and not landed yet. No branch exists…" }
+```
+
+**To learn what became of it**, call `propose` again with that id. It drafts nothing:
+
+```json
+{ "name": "propose", "arguments": { "draft": "3f9c…" } }
+```
+
+`state` is then `landed`, with the branch and its last commit, or `refused`, with the reason, or
+still `waiting`. An id the server has never seen also reads `waiting`, so keep the id. Calling
+with no arguments again answers for your draft at the same commit and leaves no second one. A
+restarted server has forgotten which draft was yours. It drafts again, and the lander refuses
+the copy.
+
+**`doubt` is not served here.** It writes a reader's own words, and the lander can only check what
+the corpus itself says. Run a local server to record one. `cycle` is served.
+
+**A declared dependency has to be installed.** Without it, every citation into it would look
+broken, and the server would draft about that. `propose` refuses and names the dependency. A
+digest carries no dependency, so a corpus that has one is served from a checkout.
+
+[Cluster runs](cluster-runs.md#land-what-a-server-drafted) has the sweep that lands drafts, the
+permissions, and what a compromised server could do.
 
 ### Two probes
 
@@ -579,14 +632,22 @@ yidam serve --mcp --http --bundle streamflow.yiz
 yidam serve --mcp --http --bundle sha256:<digest> --vault-url file:///var/yidam/vault
 ```
 
+A digest may also name the branch a run landed, which `yidam cluster pin` and each landing print
+as `next.bundle`. That bundle is a git bundle and not a `.yiz`. The server tells them apart.
+
 A digest is fetched from the vault. Its bytes are hashed before anything is unpacked. A vault that
 answers with other bytes is refused, so the digest pins what is served. `--vault-url`,
 `--vault-region`, `--vault-endpoint` and `--vault-path-style` read as they do for
 [`yidam cluster step`](cluster-runs.md#two-vault-backends). A path needs no vault, and refuses one.
 
-**A bundle server is read-only by construction.** The bundle is unpacked into scratch. Scratch is
-not a git repository and holds no `.yidam/config.toml`. So `[serve] act` cannot be declared, and no
-write tool is listed. A write would have no branch to land on. No flag turns that off.
+**A bundle server writes to no branch.** The bundle is unpacked into scratch. For a `.yiz`, scratch
+is not a git repository and holds no `.yidam/config.toml`. So `[serve] act` cannot be declared, and
+no write tool is listed. No flag turns that off.
+
+A git bundle brings its config and its history with it. The server still withholds `act`, whatever
+the config says, because a branch written in scratch would be lost. Only
+[`--drafts`](#drafting-for-callers-on-other-machines) offers `propose` over one, and it leaves the
+draft in the vault.
 
 The commit and the domain come from the bundle's manifest. `initialize` reports the commit the
 bundle was made at, not an unknown one.
@@ -712,11 +773,9 @@ question. The difference matters most where it is least visible. A misspelled re
 back from a flood as a plausible neighbourhood. From `query` it comes back as a rejection naming
 the near miss.
 
-**A hop's filter is not taken here yet.** `yidam query` reads
-`agency -permits[status=pending]-> site`, which filters on a
-[link qualifier](cli-reference.md#filtering-a-hop). This server's `query`, `pack` and `estimate`
-refuse it with the code `parse`, and the message names the command to run. `get_node` still
-returns the key, because it returns the file.
+**A hop may filter on its link.** `query`, `pack` and `estimate` read
+`agency -permits[status=pending]-> site`, which follows only a pending permit. It is the
+[link qualifier](cli-reference.md#filtering-a-hop) the CLI filters on, with the same refusals.
 
 **`paths` finds the walk you did not know to ask for.** `query` needs the path written out.
 `neighbors` gives you the nodes next to one node. Neither says how two nodes you already hold are
@@ -874,7 +933,7 @@ start** rather than quietly serve the read tools:
   a client config, a desktop manifest, a shell alias. *May a tool write into this corpus* is a
   fact about the corpus, not about its launcher.
 - **Every listening socket must be loopback.** `serve --mcp --http --bind 0.0.0.0` with `act`
-  declared is refused. It is not a security boundary and should not be read as one. Anything on
+  declared is refused, unless the server [drafts](#drafting-for-callers-on-other-machines). It is not a security boundary and should not be read as one. Anything on
   the host reaches loopback. A tunnel in front of a loopback port is the remote case wearing this
   clause's clothes. What it separates is *this machine* from *another machine*, without inventing
   an authenticator. That is the most a server can see from inside. Over stdio the clause is
@@ -1148,7 +1207,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.62.0",
+{"contract": "0.63.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

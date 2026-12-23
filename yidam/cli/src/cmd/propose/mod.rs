@@ -361,6 +361,7 @@ fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
             init_baseline: false,
             fix: false,
             dry_run: false,
+            resolve: false,
             format: crate::report::Format::Text,
             history: Default::default(),
         },
@@ -544,11 +545,35 @@ pub fn propose(opts: Options) -> Result<()> {
 /// It returns the report rather than printing it, because the second caller renders JSON into
 /// a tool result rather than to stdout.
 pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
+    let Planned {
+        mut report,
+        proposals,
+        ..
+    } = planned(root)?;
+    if !opts.dry_run && !proposals.is_empty() {
+        write::require_room(root, &report.branch)?;
+        report.written = Some(write::write(root, &proposals, opts.force)?);
+    }
+    Ok(report)
+}
+
+/// What a run at `root` would write, and nothing written.
+pub(crate) struct Planned {
+    /// The report of a dry run.
+    pub report: ProposeReport,
+    pub proposals: Vec<Proposal>,
+    /// The commit they were drafted at, in full.
+    pub base: String,
+}
+
+/// Draft against the corpus at `root`. The half of [`run`] that a server which writes no
+/// branch shares with one that does (#429).
+pub(crate) fn planned(root: &Path) -> Result<Planned> {
     crate::projection::refuse_if_projection(root, "propose")?;
     require_yidam_repo(root)?;
     write::require_committed_corpus(root)?;
 
-    let (_, head) = write::head(root)?;
+    let (base, head) = write::head(root)?;
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
     let checks = checks(root)?;
@@ -585,14 +610,7 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
     } = drafts;
     skipped.extend(declines.unmatched(&withheld));
 
-    let written = if opts.dry_run || proposals.is_empty() {
-        None
-    } else {
-        write::require_room(root, &write::branch_for(&head))?;
-        Some(write::write(root, &proposals, opts.force)?)
-    };
-
-    Ok(ProposeReport {
+    let report = ProposeReport {
         branch: write::branch_for(&head),
         head: head.clone(),
         proposals: proposals
@@ -607,11 +625,16 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
             })
             .collect(),
         skipped,
-        written,
+        written: None,
         withdraw_uncited_after: cfg.propose.withdraw_uncited_after,
         withheld,
         revise_class_after: cfg.propose.revise_class_after,
         open_gap_after: cfg.propose.open_gap_after,
+    };
+    Ok(Planned {
+        report,
+        proposals,
+        base,
     })
 }
 

@@ -97,6 +97,7 @@ mod library_surface;
 mod link_qualifiers;
 mod lint_fix;
 mod lint_install_retry;
+mod lint_resolve;
 mod lint_warn_baseline;
 mod mcp_act_tier;
 mod mcp_profile;

@@ -1592,7 +1592,7 @@ fn heading_slugs(text: &str) -> Vec<(usize, String)> {
 ///
 /// Every level goes through one slugger, as it does in Astro's `rehype-heading-ids`, so a
 /// second `## Dup` is `dup-1` and a `### Dup` after it is `dup-2`.
-fn headings(text: &str) -> Vec<(usize, usize, String)> {
+pub(crate) fn headings(text: &str) -> Vec<(usize, usize, String)> {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut out = Vec::new();
     for (n, line) in prose_lines(text) {

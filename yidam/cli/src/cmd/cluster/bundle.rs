@@ -62,7 +62,7 @@ pub(super) fn heads(cwd: &Path, file: &Path) -> Result<Vec<(String, String)>> {
 }
 
 /// The one branch a pinned bundle carries, as `(sha, branch)`.
-pub(super) fn pinned_branch(cwd: &Path, file: &Path) -> Result<(String, String)> {
+pub(crate) fn pinned_branch(cwd: &Path, file: &Path) -> Result<(String, String)> {
     let heads = heads(cwd, file)?;
     let mut branches = heads.iter().filter_map(|(sha, name)| {
         Some((sha.clone(), name.strip_prefix("refs/heads/")?.to_string()))
@@ -86,7 +86,7 @@ pub(super) fn pinned_branch(cwd: &Path, file: &Path) -> Result<(String, String)>
 }
 
 /// Clone one branch out of a bundle into `dest`, full history.
-pub(super) fn clone(file: &Path, branch: &str, dest: &Path) -> Result<()> {
+pub(crate) fn clone(file: &Path, branch: &str, dest: &Path) -> Result<()> {
     let parent = dest.parent().unwrap_or(dest);
     Git::new(parent)
         .args(["clone", "-q", "--branch", branch])

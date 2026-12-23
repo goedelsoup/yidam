@@ -75,8 +75,13 @@
 > second shape §2.2 left open: a scheduled run sweeps the drafts that are pending. Nothing gains a
 > Kubernetes permission. **A draft waits in a part of the vault that can be listed, and the sweep
 > is `cluster land --drafts`.** §2.2 carries the shape, and what was turned down for it, under
-> **Where a draft waits, and how it stops waiting**. The lander's half is built. Clause 3 still
-> stands: no server declares `act` off loopback until the server's half is.
+> **Where a draft waits, and how it stops waiting**.
+
+> **Amended 2026-12-23, the server's half (#429).** Both halves are built. **A server started with
+> `--drafts` may declare `act` off loopback.** Clause 1 is then asked of each caller and not of the
+> checkout, clause 3 is lifted, and clause 2 stands. `propose` gains a `draft` field and a `draft`
+> argument, and `doubt` stays local. This is contract 0.63.0. §2.2 carries it under **The server
+> that drafts**, and says where it departs from what was written before.
 
 ## Summary
 
@@ -256,6 +261,7 @@ identity provider's access tokens. Each request carries the token's `sub` to the
 Clause 3 is unchanged. A server off loopback still may not declare `act`. A verified, mapped
 subject is necessary for a remote author, and not sufficient. The write path is #429, under
 **Off loopback: one branch, and the lander pushes** below. The refusal now names which of the three is missing: a subject, a mapping, or #429.
+*(Since 2026-12-23 the third is `--drafts`: see **The server that drafts** below.)*
 
 #### A conditional declaration *(decided 2026-11-05)*
 
@@ -361,7 +367,8 @@ reach holds a credential that can push.
 **What stays closed.** Clause 3 is unchanged. A server with a socket off loopback may not
 declare `act` until #427 supplies the author. Neither decision builds anything, and neither
 says what a subject is or how it maps to a committer. Both constrain the build that comes after
-#427. The two things they leave to that build are under **Open questions**.
+#427. The two things they leave to that build are under **Open questions**. *(Answered
+2026-12-23, in the two sections below.)*
 
 #### Where a draft waits, and how it stops waiting *(decided 2026-12-23)*
 
@@ -442,6 +449,60 @@ not outlive `settled/`. A record that lost its outcome is waiting again.
 Reversing this at review means the other shape: the server submits a landing, and an account the
 network can reach may create a `Workflow`. The draft, the checks and the record of the outcome
 stay as they are.
+
+#### The server that drafts *(decided 2026-12-23)*
+
+**Drafting is said, and never inferred.** `serve --mcp --http --drafts` is the whole of it. The flag
+needs `--oauth` and `--vault-url`, and is refused beside `--profile`. It says how this deployment
+writes and never that it may: `[serve] act` in the corpus still does, so clause 2 stands. A server
+with the flag and no `act` refuses to start, because one of the two is a mistake.
+
+**The clauses, for a server that drafts.**
+
+- **Clause 1 is asked of each caller.** The committer is the person `[serve.oauth.authors]` maps the
+  token's `sub` to. The checkout's own identity is neither needed nor used, and neither is one in
+  the server's environment. A caller who maps to nobody reads, and `propose` refuses it. A map with
+  nobody in it fails the clause at startup: `act = true` refuses, and `"when-identity"` withholds.
+- **Clause 3 is lifted, whatever the bind.** It kept a caller with no name away from a write. Here
+  each caller has one, and the server writes no ref for them.
+
+**What it serves is a commit.** A draft is commits onto a base, so the corpus needs history. A
+checkout has it, and so does the git bundle `cluster pin` and every landing leave. A `.yiz` does
+not and is refused. `serve --bundle` took only a `.yiz` until now, though
+[Cluster runs](../cluster-runs.md#serve-what-a-run-landed) told the reader to hand it a landing's
+`next.bundle`, which is the git kind. It now takes both. A git bundle served without `--drafts`
+withholds `act` under every value of the key, since a branch written in scratch would be lost.
+
+**Nothing is written where the corpus is.** The commits are built in a clone that borrows the
+corpus's objects and is deleted after. The served repository gains no ref and no object.
+
+**The answer says where the proposal stands.** This answers the open question below, with the new
+field and not the wait. `written` is null, since no branch was written, and `draft` holds the id,
+a state of `waiting`, `landed` or `refused`, the branch and commit once there are any, and the
+reason for a refusal. The report's own `branch` is only the name a landing would use.
+
+**The caller asks, and is not told.** The server opens no stream, so it cannot say later that a
+draft landed. `propose` takes `draft: "<id>"`, drafts nothing, and answers for that id. A fourth
+write tool was turned down: it would be a tool whose whole input is another tool's output. An id
+nobody drafted reads `waiting`, because the server may list outcomes and not drafts, and the note
+beside it says so.
+
+**One draft for each caller at each commit.** A second call would draft the same commits, and the
+landing is create-only, so the copy could only be refused. The server remembers the first and
+answers for it. It remembers in memory. One that restarted leaves the copy, and the lander
+refuses it. A refused draft is answered as refused until the served commit moves or the server
+restarts, whatever has changed since on the remote.
+
+**`doubt` stays local.** The lander reads a commit against the corpus, and a reader's words are not
+in the corpus to compare. So a server that drafts neither lists nor answers `doubt`, though it
+declares the tier that holds it. That is the one exception to a declared tier being served
+whole, and the contract names it.
+
+**A dependency that is not installed stops a draft.** Without it every citation into it is a
+finding, and the server would propose about its own disk. A pin carries no dependency, so for now a
+corpus that declares one drafts from a checkout.
+
+Reversing this at review means dropping one flag. The lander's half stands without it.
 
 ### 2.3 `cycle` joins the `act` tier
 
@@ -697,7 +758,8 @@ issue text, which this repository amends by comment, not by RFC.
   else, as the Sensor's account does in [Cluster runs](../cluster-runs.md). Or a scheduled run
   sweeps the drafts that are pending. The first lands sooner and gives a pod the network can
   reach one more permission.
-- **What `propose` answers before the landing** *(opened 2026-12-04, #429)*. On loopback the
+- ~~**What `propose` answers before the landing**~~ *(opened 2026-12-04, #429; answered 2026-12-23:
+  a new field, under **The server that drafts** in §2.2)*. On loopback the
   answer names a branch that exists. Off loopback it would name a draft that has not landed and
   may yet lose the race. Either the result says so in a new field, which is a contract minor
   under §2.5's rule, or the call waits for the landing. Neither needs a new tool.

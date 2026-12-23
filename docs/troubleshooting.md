@@ -241,6 +241,24 @@ It lists what it resolved and what it left for you. It stages nothing.
 input is in conflict too, so any block written now could be wrong. Resolve the files it names,
 `git add` them, and run it again. [`regen`](cli-reference.md#readme-blocks) has the full rule.
 
+## A merge conflicts in the lint baseline
+
+**`.yidam/lint-baseline.yml holds merge conflict markers`.** Two branches each blessed a finding, and
+their entries sort side by side. Merge the two sides, once every other conflict is resolved and added:
+
+```sh
+yidam lint --resolve   # keeps both sides' entries, each with its own since and note
+git add .yidam/lint-baseline.yml
+```
+
+**Do not take one side and run `yidam lint --bless`.** That restarts the other side's `since`, drops
+its notes, and accepts anything the merge itself broke. If you already took a side,
+`git checkout -m -- .yidam/lint-baseline.yml` puts the conflict back.
+
+**`The sides disagree on`.** Each side wrote a different `expire_after`, `expire_record` or argument.
+The entries are merged already. Keep one version, delete the markers, and run `yidam lint`.
+[`lint`](cli-reference.md#checks-and-gates) has the full rule.
+
 ## A REGEN block names a command no generator writes
 
 **`1 REGEN block(s) name a command no generator writes`.** No generator writes that block, so

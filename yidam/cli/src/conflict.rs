@@ -1,12 +1,14 @@
 //! Conflict hunks in a file git could not merge, and the files `regen --resolve` holds.
 //!
-//! Text only: which paths are unmerged and which hunks a generator answers for are
-//! [`crate::cmd::regen`]'s questions. This says where the hunks are, and it keeps a generator
-//! from writing into one nobody has decided (#2538).
+//! Which hunks a generator answers for is [`crate::cmd::regen`]'s question, and what a lint
+//! baseline's two sides come to is [`crate::cmd::lint`]'s. This says which paths are unmerged and
+//! where the hunks are, and it keeps a generator from writing into one nobody has decided (#2538).
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+
+use anyhow::Context as _;
 
 /// One hunk between conflict markers: where it is, and what each side says.
 ///
@@ -93,6 +95,51 @@ pub(crate) fn hunks(text: &str) -> Result<Vec<Hunk>, Unreadable> {
         Some(_) => Err(Unreadable),
         None => Ok(found),
     }
+}
+
+/// One unmerged path in the index.
+pub(crate) struct Unmerged {
+    /// From the directory it was listed in.
+    pub rel: String,
+    /// `(mode, blob, stage)`. Stage 1 is the common ancestor, 2 is ours and 3 is theirs.
+    pub stages: Vec<(String, String, u8)>,
+}
+
+impl Unmerged {
+    /// The blob one side has, or `None` where it has no such file.
+    pub(crate) fn blob(&self, stage: u8) -> Option<&str> {
+        let (_, blob, _) = self.stages.iter().find(|(_, _, s)| *s == stage)?;
+        Some(blob)
+    }
+}
+
+/// Every unmerged path at or below `root`.
+pub(crate) fn unmerged(root: &Path) -> anyhow::Result<Vec<Unmerged>> {
+    let listed = crate::git::Git::new(root)
+        .args(["ls-files", "--unmerged", "-z"])
+        .run()
+        .context("listing the unmerged paths")?;
+    // `<mode> <blob> <stage>\t<path>`, one per stage, a path's stages together.
+    let mut paths: Vec<Unmerged> = Vec::new();
+    for entry in listed.split('\0') {
+        let Some((meta, rel)) = entry.split_once('\t') else {
+            continue;
+        };
+        let mut fields = meta.split_whitespace().map(str::to_string);
+        let (Some(mode), Some(blob), Some(stage)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let stage = (mode, blob, stage.parse().unwrap_or_default());
+        match paths.last_mut() {
+            Some(last) if last.rel == rel => last.stages.push(stage),
+            _ => paths.push(Unmerged {
+                rel: rel.to_string(),
+                stages: vec![stage],
+            }),
+        }
+    }
+    Ok(paths)
 }
 
 /// `text` with every hunk replaced by what `with` gives for it, and where each replacement

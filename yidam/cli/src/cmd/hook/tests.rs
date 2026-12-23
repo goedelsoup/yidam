@@ -275,57 +275,140 @@ pub(crate) fn stalled_origin() -> (String, std::sync::Arc<std::sync::atomic::Ato
     (format!("http://127.0.0.1:{port}/template.git"), accepted)
 }
 
-/// A stalled template origin costs a hook its two-second bound, at most once a day, and the
-/// hook says what moved exactly as it would otherwise (#2257). A kept listing is read with no
-/// connection; one a day old is refreshed.
+/// How long a [`Dripping`] origin keeps one answer going before it hangs up.
+const DRIP: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The longest a hook's read of its origin may take: the two-second deadline, and two more for a
+/// slow machine. Written out and not derived from `HOOK`, so that a longer deadline fails.
+const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// An http origin on loopback whose answer never finishes, named in a corpus's `.yidam.toml`.
+///
+/// It sends steadily, because git gives up on a silent origin by itself: `http.lowSpeedTime` is
+/// as long as the hook's deadline, so [`stalled_origin`] is let go in two seconds with the
+/// deadline or without it. Nothing but the deadline ends this one before [`DRIP`].
+struct Dripping {
+    url: String,
+    /// When each connection was accepted.
+    accepted: std::sync::Arc<std::sync::Mutex<Vec<std::time::SystemTime>>>,
+}
+
+impl Dripping {
+    fn origin_of(root: &Path) -> Self {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = accepted.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                log.lock().unwrap().push(std::time::SystemTime::now());
+                std::thread::spawn(move || {
+                    let began = std::time::Instant::now();
+                    let _ = stream.read(&mut [0; 4096]);
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\n\
+                          Content-Type: application/x-git-upload-pack-advertisement\r\n\r\n",
+                    );
+                    while began.elapsed() < DRIP && stream.write_all(&[b'0'; 4096]).is_ok() {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                });
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/template.git");
+        std::fs::write(
+            root.join(".yidam.toml"),
+            format!("[yidam]\norigin = \"{url}\"\ncommit = \"abc\"\nrelease = \"cli/v0.1.0\"\n"),
+        )
+        .unwrap();
+        Self { url, accepted }
+    }
+
+    /// The hook's one read of this origin ended within [`CUT_OFF`].
+    ///
+    /// The read is timed and not the hook around it, whose other work takes as long as the
+    /// machine makes it (#2535): from the origin accepting the connection to the hook keeping
+    /// the attempt, which is the first thing it does once the read is over. A machine slow
+    /// enough to spend the whole deadline starting git never connects, or connects after the
+    /// hook moved on, and that read was cut off too. That a hook's read does reach its origin is
+    /// `a_stalled_origin_is_abandoned_at_the_hooks_bound`'s to show.
+    fn was_cut_off(&self, root: &Path) {
+        let accepted = self.accepted.lock().unwrap();
+        assert!(accepted.len() <= 1, "asked more than once: {accepted:?}");
+        let kept = std::fs::metadata(crate::cmd::due::template::kept_path(root)).unwrap();
+        let took = accepted
+            .first()
+            .and_then(|at| kept.modified().unwrap().duration_since(*at).ok())
+            .unwrap_or_default();
+        assert!(took < CUT_OFF, "the read took {took:?}");
+    }
+}
+
+/// A template origin that never finishes answering is cut off at the hook's two-second deadline,
+/// and the next hook reads the answer that was kept, asks nothing, and says what moved exactly as
+/// it would otherwise (#2257).
 #[test]
 fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
-    use crate::cmd::due::template::{kept_path, load_kept, HOOK, KEPT_SECS};
-    use std::sync::atomic::Ordering::SeqCst;
+    use crate::cmd::due::template::load_kept;
 
     let tmp = repo();
     let root = tmp.path();
-    let (origin, accepted) = stalled_origin();
-    std::fs::write(
-        root.join(".yidam.toml"),
-        format!("[yidam]\norigin = \"{origin}\"\ncommit = \"abc\"\nrelease = \"cli/v0.1.0\"\n"),
-    )
-    .unwrap();
-    let bound = HOOK.deadline + std::time::Duration::from_secs(2);
+    let origin = Dripping::origin_of(root);
 
-    // The first read asks, stalls, and gives up within the bound.
-    let t = std::time::Instant::now();
     assert!(start(root).unwrap().starts_with("yidam cycle --brief"));
-    assert!(t.elapsed() < bound, "session-start took {:?}", t.elapsed());
-    assert_eq!(accepted.load(SeqCst), 1);
     let kept = load_kept(root).expect("the attempt is kept");
     assert_eq!(kept.listing, None);
+    origin.was_cut_off(root);
 
-    // A turn later: the kept answer is read, nothing connects, and the stop reports as usual.
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
     let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
     assert!(msg.contains("stray.yml"), "{msg}");
-    assert_eq!(accepted.load(SeqCst), 1, "a fresh listing asked the origin");
+    // Every ask is kept with its time, so an unchanged file is an origin not asked.
+    assert_eq!(load_kept(root), Some(kept), "asked twice in a day");
     assert_eq!(
         stop(root, CC, &Value::Null, today()),
         None,
         "the kept file moved nothing"
     );
+    origin.was_cut_off(root);
+}
 
-    // A day on, the origin is asked again, within the same bound.
-    let mut old = kept;
-    old.asked_at -= KEPT_SECS;
-    std::fs::write(kept_path(root), serde_json::to_string(&old).unwrap()).unwrap();
-    node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
-    let t = std::time::Instant::now();
-    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
-    assert!(t.elapsed() < bound, "stop took {:?}", t.elapsed());
-    assert!(msg.contains("other.yml"), "{msg}");
+/// A day after it was asked, a stalled origin is asked again, and cut off again (#2257).
+#[test]
+fn a_stalled_template_origin_is_asked_again_a_day_later() {
+    use crate::cmd::due::template::{kept_path, load_kept, Kept, KEPT_SECS};
+
+    let tmp = repo();
+    let root = tmp.path();
+    let origin = Dripping::origin_of(root);
+    let keep = |asked_at: u64| {
+        let kept = Kept {
+            origin: origin.url.clone(),
+            asked_at,
+            listing: None,
+        };
+        std::fs::create_dir_all(kept_path(root).parent().unwrap()).unwrap();
+        std::fs::write(kept_path(root), serde_json::to_string(&kept).unwrap()).unwrap();
+        kept
+    };
+
+    let now = session::now_secs();
+    let fresh = keep(now);
+    start(root).unwrap();
     assert_eq!(
-        accepted.load(SeqCst),
-        2,
-        "a stale listing was not refreshed"
+        load_kept(root),
+        Some(fresh),
+        "a fresh listing was asked for"
     );
+
+    keep(now - KEPT_SECS);
+    node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
+    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
+    assert!(msg.contains("other.yml"), "{msg}");
+    let asked_at = load_kept(root).unwrap().asked_at;
+    assert!(asked_at >= now, "a stale listing was not refreshed");
+    origin.was_cut_off(root);
 }
 
 /// Claude Code's output is pinned byte for byte (#2231): a SessionStart prints the brief as it

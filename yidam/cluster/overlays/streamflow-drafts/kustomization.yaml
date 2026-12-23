@@ -1,11 +1,20 @@
-# The streamflow overlay, and the sweep that lands what its server drafted (#429).
+# The streamflow overlay, with a server that drafts and the sweep that lands what it drafted
+# (#429).
 #
 #   kubectl apply -k yidam/cluster/overlays/streamflow-drafts -n <namespace>
 #
-# For a corpus with a server off loopback. The server holds no git key: it leaves a proposal in
-# the vault's drafts/ area, and this CronWorkflow pushes it to propose/<head> or records why
-# not. Apply it in place of `streamflow`, whose objects it builds on. It adds no account, secret,
-# claim or role: the sweep runs as the runs do and mounts the key their lander mounts.
+# For a corpus whose server other machines reach. The server holds no git key: it leaves a
+# proposal in the vault's drafts/ area, and the CronWorkflow pushes it to propose/<head> or
+# records why not. Apply it in place of `streamflow`, whose objects it builds on.
+#
+# It adds no account, secret, claim or role. The sweep runs as the runs do and mounts the key
+# their lander mounts. `serve.patch.yml` says what the server's pod gains, which is one
+# directory it can write and one address it can reach.
+#
+# Three things here are yours to replace: `serve.oauth.toml`, the address in `serve.netpol.yml`,
+# and the bundle, which must be the `next.bundle` of a landing or what `yidam cluster pin`
+# printed. The corpus declares `[serve] act` and maps each caller in `[serve.oauth.authors]`.
+# See docs/cluster-runs.md.
 #
 # `streamflow.sweep.yml` is `yidam cluster workflow --sweep` output and names itself, as the
 # CronWorkflow in `../streamflow` does.
@@ -14,3 +23,11 @@ kind: Kustomization
 resources:
   - ../streamflow
   - streamflow.sweep.yml
+  - serve.netpol.yml
+patches:
+  - path: serve.patch.yml
+# No secret is in it. The name carries a hash of the file, so an edit restarts the server.
+configMapGenerator:
+  - name: yidam-streamflow-serve-oauth
+    files:
+      - oauth.toml=serve.oauth.toml

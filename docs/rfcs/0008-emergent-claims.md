@@ -242,7 +242,7 @@ genesis event has no resolutions to check — the line would have had nothing to
 - **Recording vs. re-opening.** When held positions entail an important `C`, is an open-question node
   sufficient, or should the protocol *require* the synthesizer to open a `ma/*` position so the
   entailment is carried as a real, resolvable voice rather than a note? Left open pending RFC-0009's
-  decision on who executes a resolution. *Still open 2026-12-22. RFC-0009 has since decided who
-  executes: any recognized elector. That does not answer this. Article V's commentary names
-  committing `C` to a `ma/*` branch as "the sanctioned move", and neither it nor `PROTOCOL.md` says
-  whether a synthesizer who sees `C` has to make it. [#2608](https://github.com/goedelsoup/yidam/issues/2608) asks.*
+  decision on who executes a resolution. *Decided 2026-12-23
+  ([#2608](https://github.com/goedelsoup/yidam/issues/2608)): permitted, not required. Step 4 of
+  `PROTOCOL.md` says a synthesizer "may open a `ma/*` position carrying it", and that recording it
+  as an open question "is enough".*

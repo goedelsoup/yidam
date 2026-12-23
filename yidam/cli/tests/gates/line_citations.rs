@@ -16,7 +16,10 @@
 //! - **stated twice**: where the label names the range as well as the fragment, the two
 //!   copies agree.
 //!
-//! The remaining one — a citation with neither anchor — is Info by design and is not asserted
+//! One more rule is this file's own and not a lint check: a range into Markdown stays in
+//! the section it opens in (#2532). See [`section_left`].
+//!
+//! The remaining check — a citation with neither anchor — is Info by design and is not asserted
 //! empty, because the remedy is a judgement about the document. Its **members** are gated
 //! instead, listed in `tests/goldens/unanchored-line-citations.txt` (#899, #932), and
 //! `the_unanchored_population_does_not_grow` holds that list exact in both directions. Its
@@ -47,6 +50,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::common::repo_root;
+use crate::prelude_rules_and_evidence::headings;
 
 /// Appended to every finding the fix mode can clear, so the person reading it learns the
 /// switch exists from the failure rather than from this file.
@@ -377,4 +381,104 @@ fn the_labels_this_repository_writes_are_still_read_as_ranges() {
          states it in both places, so the parser is what changed, not the docs",
         cites.len()
     );
+}
+
+/// The first heading in lines `start..=end` of `text` that ends the section line `start` is
+/// in, as its line number: one at that section's level or above.
+///
+/// A quote holds a citation only while the quoted words are inside the range, so a range much
+/// wider than its quote can slide a long way and still hold it. RFC-0026 quoted one line of a
+/// 74-line range, and that range fell 16 lines behind its section with every gate green
+/// (#2532). What gives such a slide away is the start: it lands in the section before, and
+/// the range then runs across a heading.
+///
+/// A subsection of the opening section does not end it, and a range that opens above the
+/// first heading is in no section. A slide that stays inside one section is not seen here.
+fn section_left(text: &str, start: usize, end: usize) -> Option<usize> {
+    let headings = headings(text);
+    let (_, opening, _) = headings.iter().rfind(|(line, ..)| *line <= start)?;
+    headings
+        .iter()
+        .find(|(line, level, _)| (start + 1..=end).contains(line) && level <= opening)
+        .map(|(line, ..)| *line)
+}
+
+#[test]
+fn no_markdown_range_leaves_the_section_it_opens_in() {
+    let root = repo_root();
+    let mut ranges = 0;
+    let mut left = Vec::new();
+    for c in citations() {
+        let path = c.target.split('#').next().unwrap_or_default();
+        let yidam::LineFragment { start, end } = c.fragment;
+        if !path.ends_with(".md") || start >= end {
+            continue;
+        }
+        ranges += 1;
+        let target = root.join(&c.file).with_file_name("").join(path);
+        let text = std::fs::read_to_string(&target)
+            .unwrap_or_else(|e| panic!("{} is unreadable: {e}", target.display()));
+        if let Some(line) = section_left(&text, start, end) {
+            let heading = text.lines().nth(line - 1).unwrap_or_default();
+            left.push(format!(
+                "  {}:{} — `{}` runs into `{heading}` at line {line}",
+                c.file,
+                c.line,
+                c.anchor()
+            ));
+        }
+    }
+    assert!(
+        ranges > 0,
+        "no citation names a range of lines in a Markdown file — the scan is looking at nothing"
+    );
+    assert!(
+        left.is_empty(),
+        "citations whose range opens in one section and runs into the next. The target moved \
+         and the range did not follow it far enough. Read the passage and re-point the \
+         citation at it; to cite two sections, write two links:\n{}",
+        left.join("\n")
+    );
+}
+
+/// The shape of #2532: the quoted words sit just under the heading, so a range that lags its
+/// section still holds them, and only the heading says it is wrong.
+#[test]
+fn a_range_that_lags_its_section_is_caught_while_it_still_holds_its_quote() {
+    let text = "\
+# Model
+
+## Commits as events
+
+A closed vocabulary, not a style.
+
+## Commit vocabulary
+
+The verb determines the commit's type.
+
+```yaml
+# a comment, not a heading
+```
+
+### Operational
+
+| `consume` | the last row |
+
+## Branches
+";
+    let held = |start: usize, end: usize| {
+        let range: Vec<&str> = text.lines().skip(start - 1).take(end + 1 - start).collect();
+        range.join("\n").contains("verb determines")
+    };
+
+    assert!(held(7, 17));
+    assert_eq!(section_left(text, 7, 17), None, "the section's own lines");
+
+    assert!(held(5, 15), "the stale range still holds the quote");
+    assert_eq!(section_left(text, 5, 15), Some(7), "two lines behind");
+    assert!(held(6, 16), "the stale range still holds the quote");
+    assert_eq!(section_left(text, 6, 16), Some(7), "one line behind");
+
+    assert_eq!(section_left(text, 9, 19), Some(19), "two lines ahead");
+    assert_eq!(section_left(text, 1, 19), None, "the whole document");
 }

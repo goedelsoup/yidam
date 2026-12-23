@@ -13,10 +13,10 @@
 > measured against the one derived repository running a sangha before anything was built. The
 > protocol now answers the execution question in a section of its own, "Who may execute one":
 > "Any recognized elector, whether or not they called it" ([`PROTOCOL.md:164`](../../sadhana/sangha/PROTOCOL.md#L164)).
-> The record format carries the field, [`synthesized-by`](../../sadhana/sangha/PROTOCOL.md#L325),
+> The record format carries the field, [`synthesized-by`](../../sadhana/sangha/PROTOCOL.md#L329),
 > mirrored in [`information-architecture.md:113`](../information-architecture.md#L113), with the
 > Article II / III reconciliation stated beside it as this RFC argued it:
-> "It is a record, not a rank" ([`PROTOCOL.md:350`](../../sadhana/sangha/PROTOCOL.md#L350)).
+> "It is a record, not a rank" ([`PROTOCOL.md:354`](../../sadhana/sangha/PROTOCOL.md#L354)).
 >
 > Two checks hold the field to the registry, and their split is the settlement's shape.
 > `resolution-elector-unregistered` (Error) fires on "a `ma/*` branch the record names, as a tip
@@ -155,7 +155,7 @@ required going forward; existing resolutions are unaffected (none exist — `ele
 - **Co-synthesis.** Should `synthesized-by` be a list, so a jointly authored resolution names all its
   authors? Lean: yes — a list, singular being the common case. Joint authorship is real and cheap to
   represent. *Decided as leaned (#565): list-or-scalar —
-  "one seat, or a list where a synthesis was genuinely joint" ([`PROTOCOL.md:349-350`](../../sadhana/sangha/PROTOCOL.md#L349-L350))
+  "one seat, or a list where a synthesis was genuinely joint" ([`PROTOCOL.md:353-354`](../../sadhana/sangha/PROTOCOL.md#L353-L354))
   — and a dropped seat is one of the mutations the tests hold, since downstream it reads exactly
   like a record that never named one.*
 - **Caller vs. executor.** The caller (who named the branch and notified) and the executor may

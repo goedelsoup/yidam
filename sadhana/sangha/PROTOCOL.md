@@ -272,6 +272,10 @@ after one pass. The loop is not a quota.
    is introducing nodes no elector held. In the repository that has run this protocol that is
    three of twenty-nine resolutions, and every one of them is that mistake.
 
+   **Where the positions together entail an important claim that none of them states, you may open
+   a `ma/*` position carrying it**, as `[inference]`, for a later resolution to settle. This is
+   permitted, not required: recording it as an open question under `What remains open` is enough.
+
 5. **Open tensions** — Any genuine disagreement that cannot be synthesized without
    choosing one elector's position over another must become an open-question node
    in the corpus. Title the node as the question, and **mark it: a label beginning with
@@ -383,11 +387,13 @@ A closed vocabulary of three:
 
 - **`distinct-seats`** — every participating seat differs from every other in something the
   registry records. Human seats differ by being different people. Agent seats differ when no two
-  carry the same `Model`, `Version` and `Config`.
+  carry the same `Model`, `Version` and `Config`, and what each `Config` hash covers is known.
 - **`shared-configuration`** — two or more participating agent seats carry the same `Model`,
   `Version` and `Config`. The resolution read fewer positions than it read tips.
-- **`unrecorded`** — a participating agent seat leaves `Model`, `Version` or `Config` blank, so
-  the question cannot be answered from the registry at all. **A consumer MUST NOT read this as
+- **`unrecorded`** — a participating agent seat leaves `Model`, `Version` or `Config` blank, or
+  is not run by `yidam dispatch` and does not say what its hash
+  [`Covers`](electors.md#the-columns), so the question cannot be answered from the registry at
+  all. **A consumer MUST NOT read this as
   `distinct-seats`, and MUST NOT read it as `shared-configuration` either.** Every attestation
   column is optional by `electors.md`'s own rule — *"a registry that fills none of them in is
   read exactly as it was before they existed"* — so a blank column is a normal state and not a
@@ -555,7 +561,7 @@ So a partial resolution is baseline-of-record for its participants, and for ever
 they declare it. Article VI applied literally: the sangha exercises the minimum authority needed,
 and a subset does not move a position that was not in tension with it.
 
-Three consequences worth stating plainly, because each is a state a reader might otherwise mistake
+Four consequences worth stating plainly, because each is a state a reader might otherwise mistake
 for a defect:
 
 - **Holding a settlement you have not declared is expected.** Every branch is in that state today.
@@ -566,6 +572,9 @@ for a defect:
   a violation.
 - **A resolution older than your seat is inherited, not abstained from.** You cannot have sat out a
   settlement that predates your registration, including the resolution that registered you.
+- **A later conflict with an abstainer's un-adopted position is an ordinary tension.** When a later
+  resolution reads that position, the conflict becomes an open-question node or a new synthesis
+  like any other.
 
 Write the merge with git's own subject — which the commit check exempts — and put the declaration
 in a trailer:

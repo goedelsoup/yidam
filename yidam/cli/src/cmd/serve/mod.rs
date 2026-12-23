@@ -23,6 +23,7 @@ pub(crate) mod bound;
 mod bundle;
 pub(crate) mod covers;
 mod doubt;
+mod drafts;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
@@ -75,6 +76,9 @@ pub(crate) struct ServerState {
     /// [`ActDecision::withheld`]. Said in the banner and in every act tool's refusal, so the
     /// tier's absence is never mistaken for a corpus that did not ask.
     pub act_withheld: Option<String>,
+    /// What a server started with `--drafts` drafts with, or `None` where `propose` writes its
+    /// own branch: [`drafts`]. Kept over a reload, like `act`.
+    pub(crate) drafting: Option<drafts::Drafting>,
     /// The profile this server speaks instead of the canonical tools (RFC-0027), or `None`.
     ///
     /// Decided once, at startup, from `--profile` and the public base, like `act`; a reload
@@ -343,15 +347,18 @@ impl ServerState {
     /// cheapest query the most expensive thing here.
     pub(crate) fn reload(&mut self) -> Result<()> {
         // The tier is decided once, at startup, by the transport that knows its bind: a reload
-        // re-reads the corpus, not the permission. `serve_mcp_http` withholds `act` off
-        // loopback after `load`, and a reload that re-derived it would grant it back.
-        let (act, withheld, profile) = (self.act, self.act_withheld.take(), self.profile.take());
-        let tools = self.tools.take();
-        *self = Self::load(&self.root.clone())?;
-        self.act = act;
-        self.act_withheld = withheld;
+        // re-reads the corpus, not the permission. A reload that re-derived it would grant
+        // `act` back to a server that `serve_mcp_http` withheld it from.
+        let tier = ActDecision {
+            act: self.act,
+            withheld: self.act_withheld.take(),
+        };
+        let (profile, tools) = (self.profile.take(), self.tools.take());
+        let drafting = self.drafting.take();
+        *self = Self::load_as(&self.root.clone(), tier)?;
         self.profile = profile;
         self.tools = tools;
+        self.drafting = drafting;
         Ok(())
     }
 
@@ -386,16 +393,25 @@ impl ServerState {
     /// load. [`Self::reload`] comes back through here, so a reload sees the file as it is now.
     pub(crate) fn load(root: &Path) -> Result<Self> {
         crate::paths::require_yidam_repo(root)?;
-        let config = crate::config::Config::at(root);
-
         // Before the corpus, because a server told to write into a repository it cannot
         // author in must fail at the command rather than at the first call — §5's shape for
         // the HTTP arm, applied to every transport. Loading ten thousand nodes first and
         // then refusing would be the same refusal, later and more expensively.
+        let tier = act_declared(root, &crate::config::Config::at(root), None)?;
+        Self::load_as(root, tier)
+    }
+
+    /// [`Self::load`], where the transport has decided the tier already.
+    ///
+    /// Not asked again here: a server that drafts commits as its callers, so the committer
+    /// clause 1 looks for in the checkout is one it does not need (#429).
+    fn load_as(root: &Path, tier: ActDecision) -> Result<Self> {
+        crate::paths::require_yidam_repo(root)?;
+        let config = crate::config::Config::at(root);
         let ActDecision {
             act,
             withheld: act_withheld,
-        } = act_declared(root, &config, None, false)?;
+        } = tier;
         // Beside `act` and before the corpus, for `act_declared`'s own reason: a server told to
         // record into a path it cannot write must fail at the command rather than at the first
         // call.
@@ -481,6 +497,7 @@ impl ServerState {
             root: root.to_path_buf(),
             act,
             act_withheld,
+            drafting: None,
             profile: None,
             tools: None,
             record,
@@ -545,28 +562,54 @@ impl ServerState {
 /// untouched by it: the word is still configuration, written by the corpus, and a corpus that
 /// writes nothing still declares false.
 ///
-/// `bind` is clause 3's question, from the one caller that binds a socket: `None` over stdio,
-/// where it is vacuous, and `--bind` over HTTP.
+/// `socket` is clause 3's question, from the one caller that binds one: `None` over stdio,
+/// where it is vacuous.
 ///
-/// `oauth` is whether that socket verifies who each caller is (#427). It does not lift
-/// clause 3 — a verified subject is half of a remote author, and the remote write path (the
-/// server drafts, the lander pushes) that makes the other half is #429 — but it changes what the refusal says is missing,
-/// so an operator who configured `--oauth` is told what is left rather than what they did.
+/// # Where the server drafts
+///
+/// Under `--drafts` clauses 1 and 3 are asked of the caller and not of the process (§2.2's
+/// 2026-12-23 amendment, #429). The committer is whoever `[serve.oauth.authors]` maps the
+/// call's verified subject to, so the checkout needs none, and the socket may be reachable
+/// because every caller on it is named. Clause 2 stands: `--drafts` over a corpus that declares
+/// no `act` is refused rather than read as the declaration.
 pub(crate) fn act_declared(
     root: &Path,
     config: &crate::config::Config,
-    bind: Option<&str>,
-    oauth: bool,
+    socket: Option<Socket<'_>>,
 ) -> Result<ActDecision> {
     use crate::config::Act;
     let config = config.strict()?;
     let asked = config.serve.act;
-    if asked == Act::Off {
-        return Ok(ActDecision::default());
-    }
     let mapped = config.serve.oauth.authors.len();
     let config = root.join(".yidam/config.toml");
-    let failed = if git_committer(root).is_none() {
+    let drafts = socket.is_some_and(|s| s.drafts);
+    if asked == Act::Off {
+        if drafts {
+            anyhow::bail!(
+                "`--drafts` serves `propose`, and {} does not declare `[serve] act`. The corpus \
+                 says whether a tool may write to it; a flag does not.",
+                config.display()
+            );
+        }
+        return Ok(ActDecision::default());
+    }
+    let failed = if drafts {
+        if mapped == 0 {
+            Some(
+                "`--drafts` commits as the person each caller's subject is mapped to, and \
+                 `[serve.oauth.authors]` maps nobody. Map at least one subject"
+                    .to_string(),
+            )
+        } else if crate::cmd::propose::write::head(root).is_err() {
+            Some(format!(
+                "{} has no commit to draft on. Serve a git checkout, or a bundle \
+                 `yidam cluster pin` made",
+                root.display()
+            ))
+        } else {
+            None
+        }
+    } else if git_committer(root).is_none() {
         Some(format!(
             "this checkout has no git committer identity to commit as, and an `act` tool writes \
              a proposal branch into the history that is the knowledge graph. Set `user.name` and \
@@ -575,8 +618,9 @@ pub(crate) fn act_declared(
             root.display()
         ))
     } else {
-        bind.filter(|b| !is_loopback(b)).map(|bind| {
-            let missing = match (oauth, mapped) {
+        socket.filter(|s| !is_loopback(s.bind)).map(|socket| {
+            let bind = socket.bind;
+            let missing = match (socket.oauth, mapped) {
                 (false, _) => format!(
                     "a shared token, or none, says who may connect and never who is writing. \
                      `--oauth` verifies a subject per caller (#427), and \
@@ -590,14 +634,15 @@ pub(crate) fn act_declared(
                 ),
                 (true, n) => format!(
                     "`--oauth` verifies each caller's subject, and `[serve.oauth.authors]` maps \
-                     {n} of them to committers, but writing as a remote author still needs the \
-                     remote write path, where the lander pushes a draft, which is #429"
+                     {n} of them to committers. A server that remote authors write through \
+                     leaves each proposal in a vault for `yidam cluster land --drafts`, which is \
+                     `--drafts --vault-url <url>` (#429)"
                 ),
             };
             format!(
                 "`--bind {bind}` is reachable from another machine, and a server that may write \
                  is declarable only where this machine is the whole of its peer set: {missing}. \
-                 Bind 127.0.0.1"
+                 Or bind 127.0.0.1"
             )
         })
     };
@@ -618,6 +663,16 @@ pub(crate) fn act_declared(
             config.display()
         ),
     }
+}
+
+/// The socket [`act_declared`] asks clause 3 about.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Socket<'a> {
+    pub bind: &'a str,
+    /// Whether it verifies who each caller is (`--oauth`, #427).
+    pub oauth: bool,
+    /// Whether `propose` drafts for the caller and writes no branch (`--drafts`, #429).
+    pub drafts: bool,
 }
 
 /// What [`act_declared`] decided: the tier, or why it is withheld where the corpus asked for
@@ -918,7 +973,13 @@ fn banner(state: &ServerState) {
     if let Some(why) = &state.act_withheld {
         eprintln!("act: WITHHELD — {why} Only the read tools are served.");
     }
-    if state.act {
+    if state.drafting.is_some() {
+        eprintln!(
+            "act: DECLARED — `propose` and `cycle` are served, and `doubt` is not. `propose` \
+             drafts from this corpus's own findings as the person the caller is mapped to. It \
+             writes no branch here and nothing merges itself."
+        );
+    } else if state.act {
         eprintln!(
             "act: DECLARED — `propose`, `doubt` and `cycle` are served. `propose` writes a \
              `propose/*` branch from this corpus's own findings, and `doubt` appends a \
@@ -1023,8 +1084,8 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
 /// probes answer while it loads ([`http::serve`]); a load that fails still ends the process,
 /// before any request has been served from it.
 ///
-/// `bundle` serves an exported `.yiz` in place of a checkout — [`bundle`], and read-only by
-/// construction.
+/// `bundle` serves an exported `.yiz`, or the branch `yidam cluster pin` bundled, in place of a
+/// checkout — [`bundle`]. Read-only, unless `drafts` says `propose` leaves drafts in `vault`.
 #[cfg(feature = "serve-http")]
 #[allow(clippy::too_many_arguments)]
 pub fn serve_mcp_http(
@@ -1036,6 +1097,7 @@ pub fn serve_mcp_http(
     oauth: Option<&Path>,
     bundle: Option<&str>,
     vault: Option<&crate::cmd::cluster::VaultArgs>,
+    drafts: bool,
     profile: ProfileRequest<'_>,
 ) -> Result<()> {
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
@@ -1048,9 +1110,10 @@ pub fn serve_mcp_http(
             "`--bundle` and `--root {}` both name the corpus to serve. Pass one.",
             root.display()
         ),
-        (Some(arg), None) => Some(bundle::unpack(arg, vault)?),
-        (None, _) if vault.is_some() => anyhow::bail!(
-            "`--vault-url` is where `--bundle` is fetched from, and no `--bundle` was passed."
+        (Some(arg), None) => Some(bundle::unpack(arg, vault, drafts)?),
+        (None, _) if vault.is_some() && !drafts => anyhow::bail!(
+            "`--vault-url` is where `--bundle` is fetched from and `--drafts` are left, and \
+             neither was passed."
         ),
         (None, _) => None,
     };
@@ -1073,15 +1136,34 @@ pub fn serve_mcp_http(
     let config = crate::config::Config::at(&root);
     let tools = profile::served_tools(&root, &config, profile.name, profile.tools)?;
     let profile = profile::declared(&root, &config, profile.name, profile.public_base)?;
-    let act = act_declared(&root, &config, Some(bind), auth.oauth().is_some())?;
+    let act = match &unpacked {
+        Some(_) if !drafts => bundle::act(&config)?,
+        _ => act_declared(
+            &root,
+            &config,
+            Some(Socket {
+                bind,
+                oauth: auth.oauth().is_some(),
+                drafts,
+            }),
+        )?,
+    };
+    let drafting = match vault {
+        // Withheld with the tier: a server that drafts for nobody is one that reads.
+        Some(vault) if drafts && act.act => {
+            // Opened here so a url that names no store fails at the command.
+            vault.open()?;
+            let authors = config.strict()?.serve.oauth.authors.clone();
+            Some(drafts::Drafting::new(vault.clone(), authors))
+        }
+        _ => None,
+    };
     let identity = unpacked
         .as_ref()
         .map(|u| (u.commit.clone(), u.domain.clone()));
     let load = move || {
-        let mut state = ServerState::load(&root)?;
-        // `load` asks clause 3 of nobody, as stdio does; this transport has the answer.
-        state.act = act.act;
-        state.act_withheld = act.withheld.clone();
+        let mut state = ServerState::load_as(&root, act)?;
+        state.drafting = drafting;
         adopt_profile(&mut state, profile.clone());
         state.tools = tools.clone();
         // What the bundle says it is, over what scratch says — see [`bundle`].
@@ -1120,6 +1202,9 @@ pub fn serve_mcp_http(
         }
         if let Some(line) = &auth_line {
             eprintln!("{line}");
+        }
+        if let Some(drafting) = &state.drafting {
+            eprintln!("{}", drafting.banner());
         }
     };
     let policy = http::Policy {
@@ -1254,9 +1339,8 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
 /// last caller rather than this one.
 ///
 /// Only a [`Caller::Subject`] answers RFC-0029 §2.2's question — *what identity reaches
-/// `propose`* — and nothing reads it yet: #429's remote write path will. Until then
-/// an off-loopback bind declares no `act` tool at all ([`act_declared`]), so no `act` call
-/// arrives here that would need it.
+/// `propose`* — and [`drafts`] is what reads it. A server that does not draft writes as the
+/// checkout's committer, whoever called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     not(feature = "serve-http"),
@@ -1272,7 +1356,7 @@ pub(crate) enum Caller {
     Token,
     /// HTTP with a verified OAuth access token: its `sub`, issued by the configured issuer
     /// for this resource.
-    Subject(#[allow(dead_code, reason = "read by #429's remote write path")] String),
+    Subject(String),
 }
 
 /// [`handle`], for a caller the transport identified.
@@ -1420,18 +1504,26 @@ pub struct ServeArgs {
     #[cfg(feature = "serve-http")]
     #[arg(long, value_name = "PATH", requires = "http")]
     oauth: Option<std::path::PathBuf>,
-    /// Serve an exported bundle instead of a checkout: a `.yiz` file, or its sha256 to
-    /// fetch from `--vault-url`.
+    /// Leave what `propose` drafts in `--vault-url`, for `yidam cluster land --drafts` to land.
     ///
-    /// Unpacked into scratch, which has no git and no config, so the server is read-only
-    /// by construction. A digest is verified before anything is unpacked (#1238).
+    /// For a server other machines reach. Each call drafts as the person `[serve.oauth.authors]`
+    /// maps its verified subject to. The server writes no branch and holds no git key, and it
+    /// does not serve `doubt`. The corpus must declare `[serve] act`.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, requires_all = ["http", "oauth", "vault_url"], conflicts_with = "profile")]
+    drafts: bool,
+    /// Serve a bundle instead of a checkout: a file, or its sha256 to fetch from `--vault-url`.
+    ///
+    /// Either a `.yiz` or the branch bundle `yidam cluster pin` makes. It is unpacked into
+    /// scratch and served read-only, unless `--drafts` is given with a branch bundle. A digest
+    /// is verified before anything is unpacked.
     #[cfg(feature = "serve-http")]
     #[arg(long, value_name = "DIGEST|PATH", requires = "http")]
     bundle: Option<String>,
-    /// The vault a `--bundle` digest is fetched from — `file:///path` or
-    /// `s3://bucket/prefix`
+    /// The vault a `--bundle` digest is fetched from and `--drafts` are left in —
+    /// `file:///path` or `s3://bucket/prefix`
     #[cfg(feature = "serve-http")]
-    #[arg(long = "vault-url", value_name = "URL", requires = "bundle")]
+    #[arg(long = "vault-url", value_name = "URL", requires = "http")]
     vault_url: Option<String>,
     /// The vault's name, which decides which credential variables are read
     #[cfg(feature = "serve-http")]
@@ -1556,6 +1648,7 @@ impl ServeArgs {
                     self.oauth.as_deref(),
                     self.bundle.as_deref(),
                     vault.as_ref(),
+                    self.drafts,
                     profile,
                 )
             }
@@ -1735,6 +1828,7 @@ mod tests {
             // commits they write can be read back.
             act: false,
             act_withheld: None,
+            drafting: None,
             profile: None,
             tools: None,
             // Recording nothing, which is every server that has not written the key. What a
@@ -2060,64 +2154,32 @@ mod tests {
             )
             .unwrap()
         };
+        let decided = |socket| act_declared(root, &crate::config::Config::at(root), socket);
+        let at = |bind, oauth| {
+            decided(Some(Socket {
+                bind,
+                oauth,
+                drafts: false,
+            }))
+        };
         let granted = ActDecision {
             act: true,
             withheld: None,
         };
 
         asking("false");
-        assert_eq!(
-            act_declared(
-                root,
-                &crate::config::Config::at(root),
-                Some("0.0.0.0"),
-                false
-            )
-            .unwrap(),
-            ActDecision::default()
-        );
+        assert_eq!(at("0.0.0.0", false).unwrap(), ActDecision::default());
 
         asking("true");
-        assert_eq!(
-            act_declared(root, &crate::config::Config::at(root), None, false).unwrap(),
-            granted
-        );
-        assert_eq!(
-            act_declared(
-                root,
-                &crate::config::Config::at(root),
-                Some("127.0.0.1"),
-                false
-            )
-            .unwrap(),
-            granted
-        );
-        let refused = act_declared(
-            root,
-            &crate::config::Config::at(root),
-            Some("0.0.0.0"),
-            false,
-        )
-        .unwrap_err()
-        .to_string();
+        assert_eq!(decided(None).unwrap(), granted);
+        assert_eq!(at("127.0.0.1", false).unwrap(), granted);
+        let refused = at("0.0.0.0", false).unwrap_err().to_string();
         assert!(refused.contains("`--bind 0.0.0.0`"), "{refused}");
 
         asking("\"when-identity\"");
-        assert_eq!(
-            act_declared(root, &crate::config::Config::at(root), None, false).unwrap(),
-            granted
-        );
-        assert_eq!(
-            act_declared(root, &crate::config::Config::at(root), Some("::1"), false).unwrap(),
-            granted
-        );
-        let withheld = act_declared(
-            root,
-            &crate::config::Config::at(root),
-            Some("0.0.0.0"),
-            false,
-        )
-        .unwrap();
+        assert_eq!(decided(None).unwrap(), granted);
+        assert_eq!(at("::1", false).unwrap(), granted);
+        let withheld = at("0.0.0.0", false).unwrap();
         assert!(!withheld.act);
         let why = withheld.withheld.unwrap();
         assert!(
@@ -2127,16 +2189,7 @@ mod tests {
 
         // #427: `--oauth` lifts nothing off loopback, and each refusal names what is missing
         // rather than what the operator already did.
-        let refusal = |oauth: bool| {
-            act_declared(
-                root,
-                &crate::config::Config::at(root),
-                Some("0.0.0.0"),
-                oauth,
-            )
-            .unwrap_err()
-            .to_string()
-        };
+        let refusal = |oauth: bool| at("0.0.0.0", oauth).unwrap_err().to_string();
         asking("true");
         let no_oauth = refusal(false);
         assert!(
@@ -2152,20 +2205,54 @@ mod tests {
         .unwrap();
         let mapped = refusal(true);
         assert!(
-            mapped.contains("maps 1 of them") && mapped.contains("#429"),
+            mapped.contains("maps 1 of them") && mapped.contains("`--drafts --vault-url"),
             "{mapped}"
         );
         // Loopback is loopback, with or without a verified subject.
-        assert_eq!(
+        assert_eq!(at("127.0.0.1", true).unwrap(), granted);
+    }
+
+    /// Under `--drafts` the committer is the caller's, so the checkout needs none, and the bind
+    /// may be reachable. The corpus still has to declare the tier and map somebody (#429).
+    #[test]
+    fn a_server_that_drafts_is_asked_for_a_mapping_and_not_for_a_committer_or_loopback() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let config = |text: &str| {
+            std::fs::create_dir_all(root.join(".yidam")).unwrap();
+            std::fs::write(root.join(".yidam/config.toml"), text).unwrap();
+        };
+        let decided = || {
             act_declared(
                 root,
                 &crate::config::Config::at(root),
-                Some("127.0.0.1"),
-                true
+                Some(Socket {
+                    bind: "0.0.0.0",
+                    oauth: true,
+                    drafts: true,
+                }),
             )
-            .unwrap(),
-            granted
-        );
+        };
+        const ADA: &str = "\n[serve.oauth.authors]\n\"00u1\" = \"Ada <ada@example.org>\"\n";
+
+        config(ADA);
+        let undeclared = decided().unwrap_err().to_string();
+        assert!(undeclared.contains("does not declare"), "{undeclared}");
+
+        config("[serve]\nact = true\n");
+        let unmapped = decided().unwrap_err().to_string();
+        assert!(unmapped.contains("maps nobody"), "{unmapped}");
+        config("[serve]\nact = \"when-identity\"\n");
+        let withheld = decided().unwrap();
+        assert!(!withheld.act && withheld.withheld.unwrap().contains("maps nobody"));
+
+        config(&format!("[serve]\nact = true\n{ADA}"));
+        let no_history = decided().unwrap_err().to_string();
+        assert!(no_history.contains("no commit to draft on"), "{no_history}");
+
+        crate::git::fixture::init(root);
+        crate::git::fixture::commit(root, "genesis: x");
+        assert!(decided().unwrap().act);
     }
 
     /// A reload re-reads the corpus and keeps the startup decision: over HTTP off loopback the

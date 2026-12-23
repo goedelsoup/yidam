@@ -46,8 +46,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
+use super::draft::{
+    bundle_name, is_digest, record_name, version_of, Draft, Outcome, Settled, DRAFT_FORMAT,
+    MAX_BUNDLE, MAX_COMMITS, MAX_RECORD,
+};
 use super::github_app::{GitAuthArgs, PushAuth};
 use super::land::{lost_the_race, ATTEMPTS};
 use super::{clone_branch_as, deliver, RemoteArgs, VaultArgs, OUT_REF};
@@ -60,19 +64,7 @@ use crate::git::Git;
 use crate::report::Format;
 use crate::vault::{Area, Drafts, Found};
 
-/// The version of a [`Draft`] and a [`Settled`].
-///
-/// Its own number, and not `CONTRACT_VERSION`: a workflow's pods run one image, but a server
-/// and a sweep are two deployments that are upgraded apart.
-pub(super) const DRAFT_FORMAT: u32 = 1;
-
-/// A record is five short fields.
-const MAX_RECORD: u64 = 64 * 1024;
-/// A proposal is a few lines in each of some files.
-const MAX_BUNDLE: u64 = 16 * 1024 * 1024;
 const MAX_BLOB: u64 = 4 * 1024 * 1024;
-/// Past this, checking one draft could outlast the pod's deadline on every sweep.
-const MAX_COMMITS: usize = 1000;
 /// The most one sweep tries. The rest wait for the next one.
 const MAX_DRAFTS: usize = 200;
 
@@ -82,42 +74,6 @@ const CURSOR: &str = "cursor";
 
 /// The ref a draft's bundle is fetched into, in the lander's scratch clone.
 const INCOMING: &str = "refs/yidam/draft";
-
-/// What a server says it drafted. Every field is compared with the commits.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Draft {
-    pub format_version: u32,
-    /// The verified OAuth subject that asked, which `[serve.oauth.authors]` maps to a committer.
-    pub subject: String,
-    /// The commit it was drafted at, in full.
-    pub base: String,
-    /// The last commit of the draft, in full.
-    pub commit: String,
-    /// The digest of the bundle that carries it, which is that object's name.
-    pub bundle: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Outcome {
-    Landed,
-    Refused,
-}
-
-/// What became of a draft, as `settled/<id>.json` holds it.
-#[derive(Debug, Clone, Serialize)]
-pub(super) struct Settled {
-    pub format_version: u32,
-    /// The draft's id: the digest of its record.
-    pub draft: String,
-    pub outcome: Outcome,
-    /// The branch it stands on. Absent where it was refused.
-    pub target: Option<String>,
-    pub commit: Option<String>,
-    /// Why it was refused. Absent where it landed.
-    pub reason: Option<String>,
-}
 
 /// A draft nothing was decided about.
 #[derive(Debug, Clone, Serialize)]
@@ -269,15 +225,6 @@ fn ids(drafts: &dyn Drafts, area: Area) -> Result<BTreeSet<String>> {
         .collect())
 }
 
-/// A sha256 as this tool writes one. Asked of whatever becomes part of an object's name.
-fn is_digest(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-fn record_name(id: &str) -> String {
-    format!("{id}.json")
-}
-
 #[derive(Clone, Copy)]
 struct Lander<'a> {
     /// A clone of the branch: the sweep's own, or the one draft's that [`Lander::land`] makes.
@@ -406,19 +353,11 @@ impl Lander<'_> {
             return refuse("the record is not the bytes its name is a digest of");
         }
         // Read as a version first, so a draft from a newer server is refused for being one.
-        #[derive(Deserialize)]
-        struct Versioned {
-            format_version: u32,
-        }
-        match serde_json::from_slice::<Versioned>(&bytes) {
-            Ok(v) if v.format_version != DRAFT_FORMAT => {
-                return refuse(format!(
-                    "the record is format_version {}, and this lander reads {DRAFT_FORMAT}: the \
-                     server and the sweep run different releases",
-                    v.format_version
-                ))
-            }
-            _ => {}
+        if let Some(v) = version_of(&bytes).filter(|v| *v != DRAFT_FORMAT) {
+            return refuse(format!(
+                "the record is format_version {v}, and this lander reads {DRAFT_FORMAT}: the \
+                 server and the sweep run different releases"
+            ));
         }
         // Neither the parser's words nor the record's: both hold whatever was put there.
         let Ok(draft) = serde_json::from_slice::<Draft>(&bytes) else {
@@ -434,7 +373,7 @@ impl Lander<'_> {
 
     /// Bring the draft's commits into the clone, as [`INCOMING`].
     fn fetch(&self, draft: &Draft) -> Checked<()> {
-        let name = format!("{}.bundle", draft.bundle);
+        let name = bundle_name(&draft.bundle);
         let bytes = match self.drafts.read(Area::Incoming, &name, MAX_BUNDLE)? {
             Found::Bytes(b) => b,
             Found::Unreadable(why) => return refuse(why),

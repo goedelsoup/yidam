@@ -30,6 +30,8 @@ use common::Example;
 use serde_json::{json, Value};
 
 mod drafts;
+#[cfg(feature = "serve-http")]
+mod served;
 
 /// A corpus, the bare remote it pushes to, a vault directory, and a workspace for records.
 struct Cluster {
@@ -2466,19 +2468,30 @@ fn overlay_manifest(file: &str) -> yidam_core::yaml::Value {
     yidam_core::yaml::from_str(&std::fs::read_to_string(overlay().join(file)).unwrap()).unwrap()
 }
 
-/// #429. The drafts overlay adds the sweep and nothing else, so every object the sweep names is
-/// one the streamflow overlay already creates: no new account, secret, claim or role.
+/// #429. The drafts overlay adds the sweep, the server's identity provider and the address it
+/// is at, and changes the server alone. Every object the sweep names is one the streamflow
+/// overlay already creates, so there is no new account, secret, claim or role.
 #[test]
-fn the_drafts_overlay_adds_a_sweep_and_no_object_or_permission() {
+fn the_drafts_overlay_adds_a_sweep_and_a_server_that_drafts_and_no_permission() {
     let built = build_overlay("streamflow-drafts");
     let base = build_overlay("streamflow");
-    let added: Vec<&yidam_core::yaml::Value> = built.iter().filter(|v| !base.contains(v)).collect();
     let sweep: yidam_core::yaml::Value = yidam_core::yaml::from_str(
         &std::fs::read_to_string(drafts_overlay().join("streamflow.sweep.yml")).unwrap(),
     )
     .unwrap();
-    assert_eq!(added, [&sweep], "the overlay adds more than the sweep");
-    assert_eq!(built.len(), base.len() + 1);
+    let mut added: Vec<&str> = built
+        .iter()
+        .filter(|v| !base.contains(v))
+        .map(|v| v["kind"].as_str().unwrap())
+        .collect();
+    added.sort_unstable();
+    assert_eq!(
+        added,
+        ["ConfigMap", "CronWorkflow", "Deployment", "NetworkPolicy"],
+        "the overlay adds or changes something else"
+    );
+    assert!(built.contains(&sweep), "the build changed the sweep");
+    assert_eq!(built.len(), base.len() + 3);
 
     let wanted = named_objects(&sweep["spec"]["workflowSpec"]);
     assert!(wanted.iter().any(|n| n.kind() == "Secret" && !n.optional));
@@ -2491,6 +2504,74 @@ fn the_drafts_overlay_adds_a_sweep_and_no_object_or_permission() {
             n.name
         );
     }
+}
+
+/// #429. The pod that drafts takes every argument it took before, and three more. It writes to
+/// one directory of the vault: not to the bundles, and not to what became of a draft.
+#[test]
+fn the_drafting_server_can_write_to_one_directory_of_the_vault_and_holds_no_key() {
+    let built = build_overlay("streamflow-drafts");
+    let base = build_overlay("streamflow");
+    let deployment = |objects: &[yidam_core::yaml::Value]| {
+        objects
+            .iter()
+            .find(|v| v["kind"] == "Deployment")
+            .expect("a server")
+            .clone()
+    };
+    let (d, before) = (deployment(&built), deployment(&base));
+    let pod = &d["spec"]["template"]["spec"];
+    let args = |d: &yidam_core::yaml::Value| -> Vec<String> {
+        d["spec"]["template"]["spec"]["containers"][0]["args"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut expected = args(&before);
+    expected.extend(["--oauth", "/etc/yidam/oauth.toml", "--drafts"].map(String::from));
+    assert_eq!(args(&d), expected);
+
+    let mounts: Vec<(&str, &str, bool)> = pod["containers"][0]["volumeMounts"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter(|m| m["name"] == "vault")
+        .map(|m| {
+            (
+                m["mountPath"].as_str().unwrap(),
+                m["subPath"].as_str().unwrap_or(""),
+                m["readOnly"].as_bool().unwrap_or(false),
+            )
+        })
+        .collect();
+    assert_eq!(
+        mounts,
+        [
+            ("/var/yidam/vault", "", true),
+            ("/var/yidam/vault/drafts/incoming", "drafts/incoming", false),
+        ]
+    );
+    let volumes = pod["volumes"].as_sequence().unwrap();
+    let vault = volumes.iter().find(|v| v["name"] == "vault").unwrap();
+    assert!(
+        vault["persistentVolumeClaim"]["readOnly"].is_null(),
+        "a read-only claim makes the second mount read-only too: {vault:?}"
+    );
+    assert!(
+        volumes.iter().all(|v| v["secret"].is_null()),
+        "the server mounts a secret: {volumes:?}"
+    );
+
+    // The provider's file is where `--oauth` looks, and is one the server would read.
+    let config = built.iter().find(|v| v["kind"] == "ConfigMap").unwrap();
+    let oauth = volumes.iter().find(|v| v["name"] == "oauth").unwrap();
+    assert_eq!(oauth["configMap"]["name"], config["metadata"]["name"]);
+    assert!(config["data"]["oauth.toml"]
+        .as_str()
+        .unwrap()
+        .contains("jwks_uri"));
 }
 
 /// #1229. Deploying a corpus was `argo-rbac.yml` under a `sed`, two `kubectl create secret`

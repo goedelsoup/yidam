@@ -329,12 +329,15 @@ so it does not touch the parity surface.
   in scope for the hash (system prompt, tool set, sampling params)? Recording too much creates churn;
   too little defeats the audit.
 
-  > *Decided in part, read 2026-12-22.* A hash is what `electors.md` asks for, "never the
+  > *Decided.* A hash is what `electors.md` asks for, "never the
   > configuration". For a seat `yidam dispatch` runs, the scope is decided too (#477): the argv, the
-  > files the seat's `config` globs name, and the names in `pass_env`. **Still open:** what the hash
-  > covers for a seat launched any other way. `electors.md` says "the agent's operative
-  > configuration" and does not list what that includes. [#2610](https://github.com/goedelsoup/yidam/issues/2610)
-  > asks.
+  > files the seat's `config` globs name, and the names in `pass_env`.
+  >
+  > *Decided 2026-12-23 ([#2610](https://github.com/goedelsoup/yidam/issues/2610)) for a seat
+  > launched any other way:* the seat states what its hash covers, in a `Covers` column beside
+  > `Config`. Where it states nothing, `resolution-independence-mismatch` derives `unrecorded`,
+  > because two people can hash one setup differently. Two seats with equal columns still derive
+  > `shared-configuration`. The scopes themselves are prose, and nothing compares them.
 - **Re-attestation churn.** Does every model upgrade require a new row/commit? Lean: record material
   changes only, with the config-hash making "material" detectable. *Decided as leaned (`a25c7662`),
   and a model upgrade counts. `PROTOCOL.md`'s "What a registration records" says "A material change

@@ -771,7 +771,7 @@ fn output_schema(name: &str) -> Value {
 }
 
 /// One compiled validator per tool, from the contract's `outputSchema`.
-fn output_validators() -> BTreeMap<String, jsonschema::Validator> {
+pub(crate) fn output_validators() -> BTreeMap<String, jsonschema::Validator> {
     contract()["tools"]
         .as_array()
         .unwrap()
@@ -901,54 +901,44 @@ fn the_mcp_tool_and_the_cli_answer_the_same_query() {
     }
 }
 
-/// The MCP tools take the query text their contract freezes, and a hop's filter on its link
-/// (RFC-0097) is not in it. All three that take a query refuse one with the code it always
-/// got, and name the command that reads it.
+/// A hop's filter on its link (RFC-0097) reads the same over MCP as on the command line: which
+/// links are followed, and which names and values are refused. `pack` and `estimate` take the
+/// same text.
 #[test]
-fn a_link_qualifier_is_refused_by_every_tool_that_takes_a_query() {
-    let repo = make_fixture_repo();
+fn a_link_qualifier_filters_a_hop_in_every_tool_that_takes_a_query() {
+    let repo = crate::link_qualifiers::permits();
     let mut client = McpClient::spawn(repo.path());
-    for tool in ["query", "pack", "estimate"] {
-        let served = client.tool_json(tool, json!({"query": "concept -enables[s=x]-> concept"}));
-        let rejected = find_rejection(&served)
-            .unwrap_or_else(|| panic!("`{tool}` did not refuse the filter: {served}"));
-        assert_eq!(rejected["code"], "parse", "{tool}");
-        assert_eq!(rejected["step"], 1, "{tool}: the token the filter is in");
-        let message = rejected["message"].as_str().unwrap();
-        assert!(message.contains("yidam query"), "{tool}: {message}");
+    let mut both = |query: &str| {
+        let served = client.tool_json("query", json!({"query": query}));
+        let cli = crate::common::run(repo.path(), &["query", query, "--format", "json"]).json();
+        for field in ["results", "matched", "rejected", "absence"] {
+            assert_eq!(served[field], cli[field], "`{query}`: `{field}`");
+        }
+        served
+    };
+    assert_eq!(both("agency -permits-> site")["matched"], 2);
+    let pending = both("agency[code=epa] -permits[status=pending]-> site");
+    assert_eq!(pending["matched"], 1, "{pending}");
+    assert_eq!(pending["results"][0]["node"], "site/mill.yml");
+    for (query, code) in [
+        (
+            "agency -permits[state=pending]-> site",
+            "undeclared-property",
+        ),
+        (
+            "agency -permits[status=held]-> site",
+            "unsatisfiable-predicate",
+        ),
+        ("agency -permits[status>=pending]-> site", "parse"),
+    ] {
+        assert_eq!(both(query)["rejected"]["code"], code, "{query}");
     }
-    let across = client.tool_json(
-        "query",
-        json!({"query": "concept -enables[s=x]-> concept", "across": true}),
-    );
-    assert_eq!(
-        find_rejection(&across).unwrap()["code"],
-        "parse",
-        "{across}"
-    );
-    // The CLI reads the text, and refuses it for the name instead.
-    let cli = crate::common::run(
-        repo.path(),
-        &[
-            "query",
-            "concept -enables[s=x]-> concept",
-            "--format",
-            "json",
-        ],
-    );
-    assert_eq!(cli.json()["rejected"]["code"], "undeclared-property");
-}
 
-/// The first `rejected` object anywhere in a tool's answer.
-fn find_rejection(v: &Value) -> Option<&Value> {
-    match v {
-        Value::Object(map) => map
-            .get("rejected")
-            .filter(|r| r.is_object())
-            .or_else(|| map.values().find_map(find_rejection)),
-        Value::Array(items) => items.iter().find_map(find_rejection),
-        _ => None,
-    }
+    let query = json!({"query": "agency[code=epa] -permits[status=pending]-> site"});
+    let pack = client.tool_json("pack", query.clone());
+    assert_eq!(pack["reachable"], 1, "{pack}");
+    let estimate = client.tool_json("estimate", query);
+    assert_eq!(estimate["matched"], 1, "{estimate}");
 }
 
 pub(super) fn contract_dir() -> std::path::PathBuf {
@@ -2587,6 +2577,9 @@ fn the_handshake_carries_the_contracts_instructions() {
         "corpus",
         "nodes: 0",
         "propose/<head>",
+        "draft",
+        "id",
+        "waiting",
     ];
     // The allowance is only for words that are not tools. One that is, or becomes one by a
     // rename, would let a misnamed tool through as an allowed word.

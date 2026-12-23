@@ -899,6 +899,20 @@ pub fn resolved(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
     Ok(out)
 }
 
+/// The dependencies `tonpa.toml` declares whose corpus cannot be read here, by name.
+///
+/// [`resolved`] leaves these out in silence, which is right for a reader and wrong for a writer:
+/// a citation into one reads as a dangling citation, and a proposal about that would record a
+/// question about the machine as one about the corpus.
+pub(crate) fn unread(root: &Path) -> anyhow::Result<Vec<String>> {
+    let read = resolved(root)?;
+    let declared = load_config(&crate::paths::tonpa_config_path(root))?.dependencies;
+    Ok(declared
+        .into_keys()
+        .filter(|name| !read.iter().any(|dep| &dep.name == name))
+        .collect())
+}
+
 /// Each package `tonpa.lock` names, with the `sha256` it pins, first entry per name (#2349).
 ///
 /// What `embed` stamps on a fetched dependency's records and `index-status` compares the
