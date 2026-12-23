@@ -130,6 +130,19 @@ fn an_entry_edited_in_the_file_is_not_read_again_from_the_index() {
     assert_eq!(merged(&s, &[("n", "d")]).0, [edited]);
 }
 
+/// The same entry in other words is not a second one, or the merge would accept a second
+/// violation that nobody recorded.
+#[test]
+fn an_entry_the_index_words_differently_is_not_counted_twice() {
+    let held = entry("n", "new", "1", "");
+    let mut s = sides(std::slice::from_ref(&held), &[]);
+    s.staged = Some((
+        baseline("c", &[entry("n", "old", "1", "")]),
+        baseline("c", &[]),
+    ));
+    assert_eq!(merged(&s, &[("n", "new"), ("n", "introduced")]).0, [held]);
+}
+
 /// A check this run did not ask says nothing about its entries. The side that removed one did
 /// ask, so with the ancestor to show it was removed, it stays removed.
 #[test]

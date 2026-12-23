@@ -313,6 +313,39 @@ fn an_entry_one_side_paid_off_stays_gone() {
     entry(&text, "ccc");
 }
 
+/// One side took the entry out and did not repair the violation. Git merges that away with no
+/// conflict, and the other side's `since` is still in the index.
+#[test]
+fn an_entry_git_merged_away_is_kept_while_it_occurs() {
+    let tmp = corpus();
+    let root = tmp.path();
+    // Between the entry removed and the ones added, so the removal is not in the conflict.
+    node(root, "aab", &["./gone"]);
+    commit(root, "establish: aab", 3);
+    run(root, &["lint", "--bless"]).ok();
+    commit(root, "fix: accept it", 4);
+    let before = entry(&read(root, BASELINE), "aaa");
+    branch(root, "a", "bbb", 5, |root| {
+        let text = read(root, BASELINE);
+        let start = text
+            .find("  - node: .yidam/corpus/concept/aaa.yml")
+            .unwrap();
+        let end = text
+            .find("  - node: .yidam/corpus/concept/aab.yml")
+            .unwrap();
+        write(
+            root,
+            BASELINE,
+            &format!("{}{}", &text[..start], &text[end..]),
+        );
+    });
+    branch(root, "b", "ccc", 8, |_| ());
+    merge(root, "merge");
+    assert!(!read(root, BASELINE).contains("aaa.yml"));
+    resolve(root).ok();
+    assert_eq!(entry(&read(root, BASELINE), "aaa"), before);
+}
+
 /// What cannot be merged is refused with the file as it was.
 #[test]
 fn a_refusal_leaves_the_file_as_it_was() {
