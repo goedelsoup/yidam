@@ -1,0 +1,6 @@
+# The identity provider whose access tokens the server takes (docs/mcp-server.md). These are
+# placeholders: until `jwks_uri` answers with a key set, the server refuses to start.
+resource = "https://corpus.example/mcp"
+authorization_servers = ["https://idp.example"]
+issuer = "https://idp.example"
+jwks_uri = "https://idp.example/.well-known/jwks.json"

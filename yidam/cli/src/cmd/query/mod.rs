@@ -412,7 +412,6 @@ pub fn run_at(
         }),
         // A dependency set has no history, so a past commit's empty answer offers none.
         installed: Vec::new(),
-        link_qualifiers: true,
     };
     Ok(run_on(&ctx, text, opts))
 }
@@ -528,7 +527,6 @@ pub fn run_between(
                 head: &head_schema,
             }),
             installed: Vec::new(),
-            link_qualifiers: true,
         };
         let (report, answer) = run_checked(&ctx, text, &parsed, opts);
         let key = (report.rejected.as_ref().map(|r| r.code), answer);
@@ -594,9 +592,6 @@ pub struct Context<'a> {
     /// The dependencies an empty answer may offer to look in, read with the corpus: empty
     /// for a past commit and for a query that already spanned them.
     pub installed: Vec<crate::deps::ResolvedDependency>,
-    /// Whether a hop may filter on its link's qualifiers (RFC-0097). `false` only for the MCP
-    /// server: the contract freezes the `query` text its tools take, and this is not in it yet.
-    pub link_qualifiers: bool,
 }
 
 impl<'a> Context<'a> {
@@ -624,15 +619,6 @@ impl<'a> Context<'a> {
             retrieval,
             history: None,
             installed,
-            link_qualifiers: true,
-        }
-    }
-
-    /// The same context for a tool call: a query is held to the text the MCP contract freezes.
-    pub fn over_mcp(self) -> Self {
-        Context {
-            link_qualifiers: false,
-            ..self
         }
     }
 
@@ -648,29 +634,6 @@ pub fn run_on(ctx: &Context, text: &str, opts: &Options) -> QueryReport {
         Ok(parsed) => parsed,
         Err(rejection) => return rejected_report(text, rejection, ctx.at()),
     };
-    // `parse`, which is the code this text got here before the CLI could read it: the text is
-    // not a path in the language the contract describes.
-    if let Some(hop) = parsed
-        .hops
-        .iter()
-        .position(|h| !ctx.link_qualifiers && !h.filter.is_empty())
-    {
-        return rejected_report(
-            text,
-            check::Rejection {
-                // The token, as every `parse` rejection counts: a step, then a hop, in turn.
-                step: Some(2 * hop + 1),
-                code: check::code::PARSE,
-                message: format!(
-                    "`{}` filters on a link qualifier, which the MCP tools do not take yet — \
-                     run it as `yidam query`, or drop the brackets to follow every `{}` link",
-                    parsed.hops[hop].spelled(),
-                    parsed.hops[hop].relationship
-                ),
-            },
-            ctx.at(),
-        );
-    }
     run_checked(ctx, text, &parsed, opts).0
 }
 

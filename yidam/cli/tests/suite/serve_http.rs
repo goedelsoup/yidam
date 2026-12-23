@@ -66,12 +66,12 @@ fn fixture_repo() -> tempfile::TempDir {
 /// closed pipe here does not lose a log line — it kills the server, and the next request gets
 /// ECONNRESET with nothing anywhere saying why. The thread keeps the pipe open and drained for
 /// as long as the server is alive.
-struct Server {
+pub(crate) struct Server {
     child: Child,
-    addr: String,
+    pub(crate) addr: String,
     /// Every stderr line before the address, which is everything said before the endpoint
     /// served: the bound line, the corpus banner, and the bind warning when there is one.
-    banner: String,
+    pub(crate) banner: String,
     stderr: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -99,7 +99,7 @@ fn start_with_token(repo: &Path, extra: &[&str], token: Option<&str>) -> Server 
 }
 
 /// [`start_with_token`], with `env` set on the binary as well.
-fn start_with_env(
+pub(crate) fn start_with_env(
     repo: &Path,
     extra: &[&str],
     token: Option<&str>,
@@ -162,7 +162,13 @@ fn start_with_env(
 
 /// One HTTP request, hand-written. No client dependency: the point is to send exactly the bytes
 /// a platform would, including the headers whose handling is the thing under test.
-fn request(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> String {
+pub(crate) fn request(
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> String {
     let mut stream = TcpStream::connect(addr).expect("the server is listening");
     let mut req = format!(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n",
@@ -186,7 +192,7 @@ fn request(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body:
     response
 }
 
-fn status_of(response: &str) -> u16 {
+pub(crate) fn status_of(response: &str) -> u16 {
     response
         .lines()
         .next()
@@ -195,7 +201,7 @@ fn status_of(response: &str) -> u16 {
         .unwrap_or_else(|| panic!("no status line in:\n{response}"))
 }
 
-fn body_of(response: &str) -> &str {
+pub(crate) fn body_of(response: &str) -> &str {
     response.split_once("\r\n\r\n").map(|p| p.1).unwrap_or("")
 }
 
@@ -957,7 +963,7 @@ fn a_bundle_whose_bytes_are_not_its_digest_is_refused() {
 /// The private key that signed them was thrown away, so nothing in the repository can mint a
 /// token. `subject.jwt` is for this resource and expires in 2100; `other-resource.jwt` carries
 /// the same claims with another `aud`. They were minted once, outside the suite.
-fn oauth_fixture(name: &str) -> String {
+pub(crate) fn oauth_fixture(name: &str) -> String {
     let path = crate::common::repo_root()
         .join("yidam/cli/tests/fixtures/oauth")
         .join(name);
@@ -971,7 +977,7 @@ fn oauth_fixture(name: &str) -> String {
 ///
 /// It answers every connection with the fixture key set and never stops. The thread is detached:
 /// it holds a socket, not a child process, and it ends with the test binary.
-fn jwks_server() -> String {
+pub(crate) fn jwks_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let body = oauth_fixture("jwks.json");
@@ -1058,7 +1064,7 @@ fn jwks_server_behind_a_private_ca() -> String {
 }
 
 /// The `--oauth` file for the fixture tokens, naming `jwks_uri` as the key set.
-fn oauth_file(dir: &Path, jwks_uri: &str) -> PathBuf {
+pub(crate) fn oauth_file(dir: &Path, jwks_uri: &str) -> PathBuf {
     let path = dir.join("oauth.toml");
     std::fs::write(
         &path,
@@ -1075,7 +1081,7 @@ fn oauth_file(dir: &Path, jwks_uri: &str) -> PathBuf {
 
 /// Run `serve --http` with `extra` and the token `token`, expecting it to refuse to start.
 /// Returns its stderr.
-fn refuses_to_start(repo: &Path, extra: &[&str], token: Option<&str>) -> String {
+pub(crate) fn refuses_to_start(repo: &Path, extra: &[&str], token: Option<&str>) -> String {
     let mut command = crate::common::yidam();
     match token {
         Some(t) => command.env(TOKEN_VAR, t),

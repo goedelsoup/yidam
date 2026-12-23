@@ -55,7 +55,8 @@
 
 pub mod admit;
 pub mod builtin;
-mod bundle;
+pub(crate) mod bundle;
+pub(crate) mod draft;
 mod drafts;
 mod egress;
 pub mod gather;

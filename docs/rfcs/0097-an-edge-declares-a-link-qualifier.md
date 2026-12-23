@@ -15,7 +15,7 @@
   - **CLI.** `lint` gains two checks at Error (§3), and `query` a filter on a hop (§4).
   - **Class and node schemas.** The editor schema of a class file admits `qualifiers`. The
     editor schema of a node admits the names its corpus declares (§5).
-  - **MCP contract.** None. The tools refuse the new text (§6).
+  - **MCP contract.** 0.63.0: `query`, `pack` and `estimate` take the new text (§6).
   - **SDKs, reports, warehouse export, prelude workflow.** None. `GRAPH.md` names the checks.
 - **Downstream reference case:**
   - `yidam/cli/tests/suite/link_qualifiers.rs`: agencies that permit sites, where a permit is
@@ -166,12 +166,13 @@ and one schema serves every class. `yidam schema` adds to it each name the corpu
 every value any declaration gives. That is wider than `lint`: it cannot see which relationship a
 name belongs to. It is never stricter. A corpus that declares none gets the file it got before.
 
-### 6. The MCP tools refuse it
+### 6. The MCP tools take it, since contract 0.63.0
 
 RFC-0084 added a predicate to the query text and took a contract bump for it, because the text
 `query` accepts is part of what the contract freezes. This is a larger addition to the same text.
-So `query`, `pack` and `estimate` keep answering a filtered hop with the code `parse`, as they
-did before, and the message names `yidam query`. Taking it is a contract bump of its own.
+So `query`, `pack` and `estimate` first kept answering a filtered hop with the code `parse`, as
+they did before. Contract 0.63.0 (2026-12-23) takes it, with the CLI's reading and the CLI's
+refusals. No executor changed.
 
 ### 7. Not in v1
 
@@ -209,7 +210,7 @@ older editor schema underlines both.
 
 ## Open questions
 
-1. **Whether the MCP tools should take the filter.** Written: not yet. It needs a contract bump,
-   and nothing in the executor stands in its way.
+1. ~~Whether the MCP tools should take the filter.~~ **Answered 2026-12-23: yes**, in contract
+   0.63.0. §6 carries it.
 2. **Whether `yidam diff` should report a changed qualifier.** It names a link by its relationship
    and its target, so a permit that goes from pending to issued is no change to it today.

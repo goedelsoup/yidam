@@ -340,7 +340,8 @@ race the first.
 
 The `serve` component adds a Deployment and a Service. The pod runs `yidam serve --mcp --http
 --bundle <digest>` over the vault, on port 8787. It is
-[read-only by construction](mcp-server.md#serving-a-bundle-read-only-by-construction). It mounts
+[read-only by construction](mcp-server.md#serving-a-bundle-read-only-by-construction). To let its
+callers propose, see [Land what a server drafted](#land-what-a-server-drafted). It mounts
 no git key and the vault read-only. Its security context is a step pod's.
 
 `/healthz` is its liveness and startup probe, and `/readyz` its readiness probe. Neither needs a
@@ -364,11 +365,8 @@ vault keys in, as it does for a step.
 
 ### Land what a server drafted
 
-> **Only the lander's half is built.** No server writes a draft yet. `[serve] act` stays refused
-> off loopback until [#429](https://github.com/goedelsoup/yidam/issues/429) is done. You can apply
-> the sweep now, and it will find nothing.
-
-A server off loopback holds no git key. It leaves a proposal in the vault, and a sweep lands it:
+A server started with [`--drafts`](mcp-server.md#drafting-for-callers-on-other-machines) holds no
+git key. It leaves a proposal in the vault, and a sweep lands it:
 
 ```sh
 yidam cluster workflow --sweep "*/5 * * * *" > deploy/<corpus>.sweep.yml
@@ -379,7 +377,19 @@ The output is one `CronWorkflow`, `yidam-<corpus>-sweep`, with one pod. The pod 
 secret or role. It runs beside a run and does not wait for one, since it never writes the branch.
 
 The worked example is [streamflow-drafts](../yidam/cluster/overlays/streamflow-drafts/kustomization.yaml),
-the streamflow overlay plus the sweep.
+the streamflow overlay plus the sweep and a server that drafts.
+
+Before you apply it:
+
+- Put your identity provider in `serve.oauth.toml`, and its address in `serve.netpol.yml`. The
+  server fetches its keys at startup, and no other vault pod may leave the cluster.
+- Declare `[serve] act` and [`[serve.oauth.authors]`](configuration.md#serveoauthauthors) on the
+  branch, before the pin you serve.
+- Set `YIDAM_SERVE_BUNDLE` to a landing's `next.bundle`, or to what `yidam cluster pin` prints.
+
+The pod mounts the vault read-only, and `drafts/incoming` again to write. A server drafts onto the
+commit it serves. Move it to a newer pin once the branch has moved on. No one has run this overlay
+on a cluster yet.
 
 A sweep takes each waiting draft alone, so one bad draft stops no other:
 

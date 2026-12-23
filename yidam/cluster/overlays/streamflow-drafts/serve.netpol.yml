@@ -1,0 +1,23 @@
+# The one address the drafting server reaches that no other vault pod does: the identity
+# provider, whose keys it fetches at startup and again on a key it has not seen. The address is
+# a placeholder from the documentation range. Policies add up, so this widens nothing for the
+# steps, which carry the same egress label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: yidam-streamflow-egress-serve-idp
+  labels:
+    yidam.dev/corpus: "streamflow"
+spec:
+  podSelector:
+    matchLabels:
+      yidam.dev/corpus: "streamflow"
+      app.kubernetes.io/name: "yidam-serve"
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.2/32"
+      ports:
+        - protocol: TCP
+          port: 443

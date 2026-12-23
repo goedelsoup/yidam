@@ -250,8 +250,9 @@ Landed with this RFC, as dated blocks in the named files:
   a doubt is still tagged `verified`. RFC-0020 left the same question open for its own `open:`
   commits, and the answer is the same: demotion is a judgement, and a person makes it.
 - **Reach.** RFC-0029 clause 3 keeps `act` on loopback until #427 gives a remote caller an
-  identity. A served agent on another machine does not get this tool yet. The support team in
-  the Problem section is served when #429 is.
+  identity. A served agent on another machine does not get this tool. #429 gave it `propose`
+  and not this *(2026-12-23)*: a lander checks a draft against the corpus, and a reader's words
+  are not in it. The support team in the Problem section still needs a local server.
 - **Lint.** No check is added. A `reader-doubt` record is a finding record like any other, and
   `yidam lint` reads a corpus holding one as clean.
 

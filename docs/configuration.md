@@ -936,7 +936,7 @@ checked at startup:
 | Condition | Why |
 |---|---|
 | A git committer identity resolves — `user.name` and `user.email`, or `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` | The history these tools write into *is* the knowledge graph. A commit recording what a process did rather than who decided it is what this clause prevents. It applies on every transport, stdio included |
-| Every listening socket is loopback — `serve --mcp --http --bind 0.0.0.0` is refused, with a bearer token, with `--oauth`, or with neither | A server reachable from another machine has no author for a remote caller. A shared token says a caller holds it, not who they are. `--oauth` verifies who they are, and [`[serve.oauth.authors]`](#serveoauthauthors) maps them to committers. The remote write path, where the server drafts and the lander pushes, is still missing ([#429](https://github.com/goedelsoup/yidam/issues/429)), and the refusal says so. Vacuous over stdio, where the transport has one peer and it is the process that started the server |
+| Every listening socket is loopback — `serve --mcp --http --bind 0.0.0.0` is refused, with a bearer token, with `--oauth`, or with neither | A server reachable from another machine has no author for a remote caller. A shared token says a caller holds it, not who they are. `--oauth` verifies who they are, and [`[serve.oauth.authors]`](#serveoauthauthors) maps them to committers. `--drafts` lifts this condition, and asks the one above of each caller instead: see [Drafting for callers on other machines](mcp-server.md#drafting-for-callers-on-other-machines). Vacuous over stdio, where the transport has one peer and it is the process that started the server |
 
 What a failed condition does depends on the value:
 
@@ -981,10 +981,11 @@ Each key is a token's `sub`, as the identity provider issues it. Each value is a
 **It is configured, never read from a token.** A provider controls its own claims, `email` among
 them. Who may commit to this corpus is the corpus's decision, so it is written here.
 
-Nothing writes as a mapped author yet. `[serve] act` stays refused off loopback until
-[#429](https://github.com/goedelsoup/yidam/issues/429) builds the remote write path. Until
-then the refusal counts the mapped subjects and names what is missing. The provider itself is
-configured outside the corpus; see [`mcp-server.md`](mcp-server.md#behind-an-identity-provider).
+Two readers use it. A server started with
+[`--drafts`](mcp-server.md#drafting-for-callers-on-other-machines) commits each caller's proposal as
+the person mapped here. It refuses a caller who is not. The sweep checks a draft's committer against the same map. Without `--drafts` nothing writes as a mapped author. The
+provider itself is configured outside the corpus; see
+[`mcp-server.md`](mcp-server.md#behind-an-identity-provider).
 
 ### `[serve] offline_sources`
 
