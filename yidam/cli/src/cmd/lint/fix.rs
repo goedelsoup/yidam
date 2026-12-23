@@ -65,11 +65,21 @@ const COMMANDS: &[(&str, &str)] = &[
 /// the longest chain known: a path, then the line range behind it.
 const ROUNDS: usize = 8;
 
+/// The directories whose files are records, which a later edit would falsify.
+const SEALED: [&str; 3] = [
+    super::articles::DIR,
+    super::scope::RESOLUTIONS,
+    super::scope::POSITIONS,
+];
+
 /// Drop the repairs in text this repository should not edit.
 ///
 /// - A file in an authorship region: a generator or an upstream writes it. The corpus of a
 ///   projection is one, declared or not.
 /// - A domain article: it is sealed at genesis, and any edit is `domain-article-edited`.
+/// - A sangha resolution or position: each is the dated record of what was decided or held, and
+///   `PROTOCOL.md` says the original text is never edited. A commitments file and the elector
+///   registry are kept current by hand, so a repair there is an ordinary edit.
 /// - The body of a REGEN block: `yidam regen` writes it.
 ///
 /// Applied to every run and not only to `--fix`, so a consumer of the JSON report is never
@@ -90,8 +100,9 @@ pub(super) fn withhold(
     }
     for v in found {
         let theirs = v.fix.iter().any(|e| {
+            let under = |dir: &&str| Path::new(&e.path).starts_with(dir);
             authorship.covering(&e.path).is_some()
-                || Path::new(&e.path).starts_with(super::articles::DIR)
+                || SEALED.iter().any(under)
                 || generated(e, &overlay.read(&root.join(&e.path)))
         });
         if theirs {
