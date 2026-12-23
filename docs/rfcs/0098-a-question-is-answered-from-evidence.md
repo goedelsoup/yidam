@@ -27,7 +27,8 @@
   - **Index format, bundle format, lock, prelude, class schema.** None.
   - **SDKs' parity functions.** None before phase 5. Open question 4 asks what phase 5 costs.
 - **Parent epic:** #2636
-- **Downstream reference case:** none yet. Phase 0 builds it, over the example corpora.
+- **Downstream reference case:** none yet. Phase 0 (#2638) builds it, and it must include a
+  derived corpus. The Problem section says why the example corpora cannot carry it alone.
 
 ## Summary
 
@@ -94,6 +95,13 @@ has only prose to read it from, and a 1B model asked to compute it will produce 
 `yidam bench` scores retrieval against `.yidam/bench/goals.yml`. Of the eleven example corpora,
 only `examples/streamflow` has one. No corpus has a question set that says what a correct
 answer cites, or which questions the corpus cannot answer.
+
+The example corpora could not settle the question even with such a set. They hold between 2
+and 13 instance files each: `incidents` and `obligations` hold 13, and `site-controls` holds 2.
+`askQuestion` takes five rows. In the largest example that is over a third of the corpus, and
+in five of the eleven it is more than half of it. Retrieval cannot miss by much there, so a
+comparison between two ways of gathering evidence would measure little. RFC-0022 set
+`examples/streamflow` aside as evidence for the same reason.
 
 The test harness has a judge, and it shells out to another vendor's CLI. RFC-0022 declined
 that as a gate's dependency, and its reason holds for an evaluation too.
@@ -278,7 +286,7 @@ Each phase is one issue under #2636, filed when this RFC is accepted.
 
 | Phase | What ships | Model |
 |---|---|---|
-| 0 | `questions.yml` for the example corpora, and three baseline arms | to baseline only |
+| 0 | `questions.yml` for the example corpora and a derived corpus, and three baseline arms | to baseline only |
 | 1 | §1: `answer --plan` and the `evidence` tool | none |
 | 2 | §2: `answer --check` | none |
 | 3 | §3: the composer, the feature, the witness, the `doctor` row | local |
@@ -289,6 +297,10 @@ Each phase is one issue under #2636, filed when this RFC is accepted.
 and for a numeric question the value. The kinds are lookup, multi-hop, numeric,
 standing-sensitive and unanswerable. The set is committed before any arm is run, by
 `goals.yml`'s first rule.
+
+**Phase 0's corpora.** The set covers at least one derived corpus in which five rows are a
+small share of the nodes. The example corpora may join it, and their rows are reported apart.
+No falsifier below is read from the example corpora alone.
 
 **Phase 0's arms.** Arm A is `askQuestion` as shipped. Arm B is the same model given the
 evidence object. Arm C is arm B with the checker's refusals applied. Phase 0 needs a
@@ -332,3 +344,6 @@ match on numeric questions.
 7. **Is a task adapter ever in scope?** If phase 0 shows a 1B model cannot hold the answer
    format even under a grammar, one adapter trained on the task and shipped with yidam is a
    different thing from a per-corpus tune. It is not proposed here.
+8. **Which derived corpus carries phase 0, and where do its questions live?** A question
+   set names nodes, so it may have to stay in the repository it was written for. #2638 decides
+   this before the set is written.
