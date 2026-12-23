@@ -232,6 +232,9 @@ pub struct FixOut {
     /// Repo-relative path of the file to edit.
     pub path: String,
     pub range: FixRange,
+    /// What the check read at the range. A consumer that finds other text there is not looking
+    /// at what the report was computed from.
+    pub found: String,
     pub replacement: String,
 }
 
@@ -366,6 +369,7 @@ fn fix_out(e: &super::model::FixEdit) -> FixOut {
             start: at(e.start),
             end: at(e.end),
         },
+        found: e.found.clone(),
         replacement: e.replacement.clone(),
     }
 }

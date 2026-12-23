@@ -9,4 +9,5 @@ exactly one correct edit. Run `yidam lint --fix --dry-run` first to read the dif
 fails until you remove that entry. `--fix` names each one.
 
 **A finding in `lint --format json` may now carry `fix`.** It is a new field, and `format_version` is
-still `"1"`. Do nothing unless you want to read it.
+still `"1"`. Each edit says which file and range to replace, what is there now, and what to write.
+Do nothing unless you want to read it.

@@ -3800,6 +3800,10 @@ export interface ALintCheck {
           end: FixPosition;
         };
         /**
+         * The text the range held when the report was computed. An applier that finds anything else there MUST NOT make the edit. Agreement is about the range alone: the rest of the line may still have changed.
+         */
+        found: string;
+        /**
          * The text to put there.
          */
         replacement: string;
@@ -3816,6 +3820,10 @@ export interface ALintCheck {
           start: FixPosition;
           end: FixPosition;
         };
+        /**
+         * The text the range held when the report was computed. An applier that finds anything else there MUST NOT make the edit. Agreement is about the range alone: the rest of the line may still have changed.
+         */
+        found: string;
         /**
          * The text to put there.
          */
