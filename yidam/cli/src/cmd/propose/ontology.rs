@@ -18,8 +18,7 @@
 //!
 //! # A decline is a result
 //!
-//! A decision record's `declines:` names what was put to a person and refused. The candidate
-//! is withheld, and the report names the record. Superseding the record brings it back.
+//! What a decision record's `declines:` names is withheld ([`super::decline`]).
 //!
 //! # The edit is text, and is checked as data
 //!
@@ -31,28 +30,18 @@ use std::collections::BTreeSet;
 
 use yidam_core::yaml::{Mapping, Value};
 
+use super::decline::Withheld;
 use super::draft::{self, Change, Proposal, Verb};
-use super::{Drafts, Skipped};
+use super::Drafts;
 use crate::cmd::fit::{fit_data, ClassFit};
 use crate::cmd::lint::checks::undeclared_links;
 use crate::cmd::review::Reviews;
-use crate::corpus::{Class, Corpus, DecisionRecord, EdgePolicy};
+use crate::corpus::{Class, Corpus, EdgePolicy};
 
 /// The rows of `fit` a candidate can come from, as a commit's `Finding:` trailer names them.
 const UNDECLARED: &str = "fit/undeclared";
 const PROSE_SET: &str = "fit/prose_sets";
 const POLICY: &str = "fit/edge_policy";
-
-/// A candidate past the threshold that a decision record declined.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct Withheld {
-    pub check: String,
-    pub node: String,
-    /// What was declined, as the record names it: `edge: screened-in`.
-    pub declined: String,
-    /// The decision record that says so, by repo-relative path.
-    pub record: String,
-}
 
 /// One declaration a class could gain.
 enum Declaration<'a> {
@@ -95,18 +84,11 @@ impl Declaration<'_> {
     }
 }
 
-/// Draft every class change `after` licenses into `drafts`, in class order. Returns the ones a
-/// record declined.
-pub(super) fn candidates(
-    corpus: &Corpus,
-    after: Option<usize>,
-    drafts: &mut Drafts,
-) -> Vec<Withheld> {
-    let mut withheld = Vec::new();
+/// Draft every class change `after` licenses into `drafts`, in class order.
+pub(super) fn candidates(corpus: &Corpus, after: Option<usize>, drafts: &mut Drafts) {
     let Some(after) = after.map(|n| n.max(1)) else {
-        return withheld;
+        return;
     };
-    let declines = Declines::read(corpus.decisions(), &mut drafts.skipped);
     let fit = fit_data(corpus, None, &Default::default(), &Reviews::default());
 
     for row in &fit.classes {
@@ -119,9 +101,7 @@ pub(super) fn candidates(
         };
         let mut drafting = Drafting {
             class,
-            declines: &declines,
             drafts: &mut *drafts,
-            withheld: &mut withheld,
         };
         let declared = drafting.relationships(row, after);
         drafting.sets(row, after);
@@ -135,15 +115,12 @@ pub(super) fn candidates(
             drafting.policy(row, coined.len(), after);
         }
     }
-    withheld
 }
 
 /// One class's candidates.
 struct Drafting<'a, 'r> {
     class: &'a Class,
-    declines: &'a Declines,
     drafts: &'a mut Drafts<'r>,
-    withheld: &'a mut Vec<Withheld>,
 }
 
 impl Drafting<'_, '_> {
@@ -246,7 +223,7 @@ impl Drafting<'_, '_> {
     /// Whether a record declined `change`, noting the first that did.
     fn declined(&mut self, change: &Declaration) -> bool {
         let (key, value) = change.key();
-        let Some(record) = self.declines.of(&self.class.name, key, value) else {
+        let Some(record) = self.drafts.declines.of(&self.class.name, key, value) else {
             return false;
         };
         let withheld = Withheld {
@@ -255,9 +232,7 @@ impl Drafting<'_, '_> {
             declined: format!("{key}: {value}"),
             record: record.into(),
         };
-        if !self.withheld.contains(&withheld) {
-            self.withheld.push(withheld);
-        }
+        self.drafts.withhold(withheld);
         true
     }
 
@@ -303,89 +278,6 @@ impl Drafting<'_, '_> {
 
 fn links(n: usize) -> String {
     format!("{n} link{}", if n == 1 { "" } else { "s" })
-}
-
-// ── declines ────────────────────────────────────────────────────────────────
-
-/// Every class change a standing decision record declined.
-struct Declines(Vec<Decline>);
-
-struct Decline {
-    class: String,
-    key: &'static str,
-    value: String,
-    record: String,
-}
-
-impl Declines {
-    /// Read `declines:` off every record no other record supersedes.
-    ///
-    /// An entry that names no candidate is reported as skipped: the person who wrote it
-    /// expects it to hold.
-    fn read(records: &[DecisionRecord], skipped: &mut Vec<Skipped>) -> Self {
-        let mut out = Vec::new();
-        for r in records {
-            let replaced = records.iter().any(|other| {
-                other.rel != r.rel
-                    && other
-                        .decision
-                        .superseded()
-                        .into_iter()
-                        .any(|name| name == r.id() || Some(name) == stem(&r.rel))
-            });
-            let Some(written) = r.decision.declines.as_ref().filter(|_| !replaced) else {
-                continue;
-            };
-            let entries = match written {
-                Value::Sequence(items) => items.iter().collect(),
-                Value::Null => Vec::new(),
-                one => vec![one],
-            };
-            for entry in entries {
-                let read = decline(entry, &r.rel);
-                if read.is_empty() {
-                    skipped.push(Skipped {
-                        check: "declines".into(),
-                        node: r.rel.clone(),
-                        reason: "an entry under `declines:` names no `class:` with an `edge:`, \
-                                 `values:` or `edge_policy:`, so it holds nothing back"
-                            .into(),
-                    });
-                }
-                out.extend(read);
-            }
-        }
-        Self(out)
-    }
-
-    fn of(&self, class: &str, key: &str, value: &str) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|d| d.class == class && d.key == key && d.value == value)
-            .map(|d| d.record.as_str())
-    }
-}
-
-fn stem(rel: &str) -> Option<&str> {
-    std::path::Path::new(rel).file_stem()?.to_str()
-}
-
-fn decline(entry: &Value, record: &str) -> Vec<Decline> {
-    let text = |key: &str| Some(entry.get(key)?.as_str()?.trim()).filter(|s| !s.is_empty());
-    let Some(class) = text("class") else {
-        return Vec::new();
-    };
-    ["edge", "values", "edge_policy"]
-        .into_iter()
-        .filter_map(|key| {
-            Some(Decline {
-                class: class.into(),
-                key,
-                value: text(key)?.into(),
-                record: record.into(),
-            })
-        })
-        .collect()
 }
 
 // ── the edit ────────────────────────────────────────────────────────────────

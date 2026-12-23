@@ -804,3 +804,155 @@ fn a_crlf_node_with_a_gating_finding_is_proposed_in_crlf_throughout() {
         "a line does not end in CRLF: {tip:?}"
     );
 }
+
+// ── what a reviewer does with a proposal (#2537) ────────────────────────────
+
+const LONELY: &str = ".yidam/corpus/concept/lonely.yml";
+const OTHER: &str = ".yidam/corpus/concept/other.yml";
+
+/// [`fixture`] with a second orphan, so a proposal holds two drafts.
+fn two_orphans() -> tempfile::TempDir {
+    let dir = fixture();
+    node(
+        dir.path(),
+        "concept",
+        "other",
+        "Nor at this one. [verified]",
+        &[],
+    );
+    commit(dir.path(), "establish: other");
+    dir
+}
+
+fn decline(root: &Path, id: &str, rest: &str) {
+    std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+    std::fs::write(
+        root.join(format!(".yidam/decisions/{id}.yml")),
+        format!("id: {id}\nsummary: A choice.\n{rest}"),
+    )
+    .unwrap();
+    commit(root, "decide: a choice");
+}
+
+fn json(root: &Path, args: &[&str]) -> serde_json::Value {
+    let run = propose(root, &[args, &["--format", "json"]].concat());
+    assert!(run.success(), "{}", run.stderr);
+    let report = run.json();
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            common::repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut emitted = std::collections::BTreeSet::new();
+    common::paths_of(&report, "", &mut emitted);
+    for path in &emitted {
+        assert!(common::declares(&schema, path), "`{path}` is undeclared");
+    }
+    report
+}
+
+/// The issue's third done-when line, and the reproduction it asked for first: deleting the
+/// branch is not a refusal, and a record is.
+#[test]
+fn a_declined_draft_is_not_drafted_at_a_later_head_and_a_deleted_branch_is() {
+    let dir = two_orphans();
+    let root = dir.path();
+    assert_eq!(drafted(root), [LONELY, OTHER]);
+
+    propose(root, &[]);
+    git(root, &["branch", "-D", &branch(root)]);
+    std::fs::write(root.join("note.md"), "a note\n").unwrap();
+    commit(root, "scaffold: a note");
+    assert_eq!(
+        drafted(root),
+        [LONELY, OTHER],
+        "a deleted branch is no record"
+    );
+
+    decline(
+        root,
+        "0001-lonely-stands",
+        &format!("declines:\n  - node: {LONELY}\n    finding: orphan-in\n"),
+    );
+    for later in ["", "one more\n"] {
+        if !later.is_empty() {
+            std::fs::write(root.join("note.md"), later).unwrap();
+            commit(root, "scaffold: another");
+        }
+        assert_eq!(drafted(root), [OTHER]);
+        let v = json(root, &["--dry-run"]);
+        assert_eq!(
+            v["withheld"],
+            serde_json::json!([{
+                "check": "orphan-in",
+                "node": LONELY,
+                "declined": "finding: orphan-in",
+                "record": ".yidam/decisions/0001-lonely-stands.yml",
+            }])
+        );
+        assert_eq!(v["skipped"], serde_json::json!([]));
+    }
+
+    decline(root, "0002-ask-again", "supersedes: 0001-lonely-stands\n");
+    assert_eq!(drafted(root), [LONELY, OTHER], "superseding brings it back");
+}
+
+fn drafted(root: &Path) -> Vec<String> {
+    json(root, &["--dry-run"])["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["node"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// One decline covers the finding, whichever verb it is drafted under. A refused withdrawal
+/// that came back as a question would be the same thing asked twice.
+#[test]
+fn a_declined_withdrawal_does_not_come_back_as_a_question() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[lint]\nescalate_after = 1\n\n[propose]\nwithdraw_uncited_after = 1\n",
+    )
+    .unwrap();
+    commit(root, "scaffold: withdraw");
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"][0]["verb"], "withdraw", "{v}");
+
+    decline(
+        root,
+        "keep-it",
+        &format!("declines: {{node: {LONELY}, finding: orphan-in}}\n"),
+    );
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"], serde_json::json!([]), "{v}");
+    assert_eq!(v["withheld"].as_array().unwrap().len(), 1, "{v}");
+    let said = propose(root, &["--dry-run"]).stdout;
+    assert!(said.contains("is declined on the record"), "{said}");
+    assert!(said.contains("keep-it.yml"), "{said}");
+}
+
+/// The person who wrote the entry expects it to hold, so one that holds nothing says so.
+#[test]
+fn a_decline_that_matches_nothing_is_reported() {
+    let dir = fixture();
+    let root = dir.path();
+    decline(
+        root,
+        "mistyped",
+        "declines:\n  - {node: concept/lonely.yml, finding: orphan-in}\n  - {node: a.yml}\n",
+    );
+    let v = json(root, &["--dry-run"]);
+    assert_eq!(v["proposals"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["withheld"], serde_json::json!([]));
+    let skipped = v["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2, "{v}");
+    for row in skipped {
+        assert_eq!(row["check"], "declines");
+        assert_eq!(row["node"], ".yidam/decisions/mistyped.yml");
+    }
+}

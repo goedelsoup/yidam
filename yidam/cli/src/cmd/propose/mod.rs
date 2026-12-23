@@ -29,6 +29,7 @@
 //! [`write`] builds commits against a temporary index, so a run changes nothing a person can
 //! see and is safe mid-edit. The branch is reviewed as commits and rejected by deleting it.
 
+pub mod decline;
 pub mod draft;
 pub mod ontology;
 pub mod write;
@@ -40,7 +41,9 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::cmd::lint::{self, baseline};
+use crate::corpus::{Corpus, DecisionRecord};
 use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir};
+use decline::{Declines, Withheld};
 use draft::{Change, Proposal};
 
 pub struct Options {
@@ -131,9 +134,8 @@ pub struct ProposeReport {
     /// What the corpus licensed. `null` means no withdrawal may ever be drafted here, which
     /// is every corpus that has not said otherwise.
     pub withdraw_uncited_after: Option<usize>,
-    /// Class changes past the threshold that a decision record declined, and which record
-    /// (RFC-0096). Empty where none was.
-    pub withheld: Vec<ontology::Withheld>,
+    /// Drafts a decision record declined, and which record. Empty where none was.
+    pub withheld: Vec<Withheld>,
     /// Nodes that must show a class lacks a declaration before one is drafted. `null` means
     /// no class change may ever be drafted here.
     pub revise_class_after: Option<usize>,
@@ -167,15 +169,36 @@ struct Drafts<'a> {
     skipped: Vec<Skipped>,
     /// What the last proposal on each path wrote there.
     left: BTreeMap<String, String>,
+    declines: Declines,
+    withheld: Vec<Withheld>,
 }
 
 impl<'a> Drafts<'a> {
-    fn new(root: &'a Path) -> Self {
+    fn new(root: &'a Path, decisions: &[DecisionRecord]) -> Self {
+        let mut skipped = Vec::new();
+        let declines = Declines::read(decisions, &mut skipped);
         Self {
             root,
             proposals: Vec::new(),
-            skipped: Vec::new(),
+            skipped,
             left: BTreeMap::new(),
+            declines,
+            withheld: Vec::new(),
+        }
+    }
+
+    /// Whether a record declined a draft about `check`'s finding on `node`, noting it once.
+    fn declined(&mut self, check: &str, node: &str) -> bool {
+        let Some(w) = self.declines.withhold(node, check) else {
+            return false;
+        };
+        self.withhold(w);
+        true
+    }
+
+    fn withhold(&mut self, w: Withheld) {
+        if !self.withheld.contains(&w) {
+            self.withheld.push(w);
         }
     }
 
@@ -241,6 +264,27 @@ fn gating(root: &Path, checks: &[lint::model::Check]) -> Result<BTreeSet<(String
     Ok(out)
 }
 
+/// Every finding `lint` has at `root`.
+fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
+    // `lint`'s own refusal, before its checks (#2007). They read a `tonpa.toml` or `tonpa.lock`
+    // that does not load as no dependencies, and a proposal drafted from that says a
+    // dependency on disk is not installed.
+    lint::refuse_unloadable(root, &crate::config::Config::at(root))?;
+    Ok(lint::run_checks(
+        root,
+        &lint::Options {
+            warn_only: true,
+            explain: false,
+            commits: false,
+            range: None,
+            bless: false,
+            init_baseline: false,
+            format: crate::report::Format::Text,
+            history: Default::default(),
+        },
+    ))
+}
+
 /// Draft every proposal this run has, in commit order.
 ///
 /// Withdrawals first: a node being proposed for deletion must not also be asked a question,
@@ -250,6 +294,7 @@ fn plan<'a>(
     checks: &[lint::model::Check],
     threshold: Option<usize>,
     head: &str,
+    decisions: &[DecisionRecord],
 ) -> Result<Drafts<'a>> {
     let gates = gating(root, checks)?;
 
@@ -269,13 +314,16 @@ fn plan<'a>(
         .collect();
     // What `close:` measures against: everything still true, however it became true.
     let live: BTreeSet<(String, String)> = gates.union(&licensed).cloned().collect();
-    let mut drafts = Drafts::new(root);
+    let mut drafts = Drafts::new(root, decisions);
 
     // ── withdraw ────────────────────────────────────────────────────────────
     let mut withdrawn: BTreeSet<String> = BTreeSet::new();
     if let Some(limit) = threshold {
         for e in draft::uncited(checks) {
             if let Some(p) = draft::withdraw_proposal(head, &e, limit) {
+                if drafts.declined(&e.check, &e.node) {
+                    continue;
+                }
                 withdrawn.insert(e.node.clone());
                 drafts.push(p);
             }
@@ -301,6 +349,9 @@ fn plan<'a>(
             .any(|f| f.check == e.check)
             || draft::marked(&text).iter().any(|m| m.check == e.check)
         {
+            continue;
+        }
+        if drafts.declined(&e.check, &e.node) {
             continue;
         }
         let (drafted, refusal) = if licensed.contains(&(e.check.clone(), e.node.clone())) {
@@ -348,6 +399,9 @@ fn plan<'a>(
             {
                 continue;
             }
+            if drafts.declined(&f.check, &node) {
+                continue;
+            }
             if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f) {
                 drafts.push(p);
             }
@@ -357,10 +411,10 @@ fn plan<'a>(
         // first one goes.
         loop {
             let text = drafts.text(&node);
-            let Some(m) = draft::marked(&text)
-                .into_iter()
-                .find(|m| !live.contains(&(m.check.clone(), node.clone())))
-            else {
+            let Some(m) = draft::marked(&text).into_iter().find(|m| {
+                !live.contains(&(m.check.clone(), node.clone()))
+                    && !drafts.declined(&m.check, &node)
+            }) else {
                 break;
             };
             if !drafts.push(draft::close_proposal(&node, &text, &m)) {
@@ -405,33 +459,25 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
     let (_, head) = write::head(root)?;
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
-    // `lint`'s own refusal, before its checks (#2007). They read a `tonpa.toml` or `tonpa.lock`
-    // that does not load as no dependencies, and a proposal drafted from that says a
-    // dependency on disk is not installed.
-    lint::refuse_unloadable(root, &config)?;
-    let checks = lint::run_checks(
+    let checks = checks(root)?;
+    let corpus = Corpus::open(root);
+    let mut drafts = plan(
         root,
-        &lint::Options {
-            warn_only: true,
-            explain: false,
-            commits: false,
-            range: None,
-            bless: false,
-            init_baseline: false,
-            format: crate::report::Format::Text,
-            history: Default::default(),
-        },
-    );
-    let mut drafts = plan(root, &checks, cfg.propose.withdraw_uncited_after, &head)?;
+        &checks,
+        cfg.propose.withdraw_uncited_after,
+        &head,
+        corpus.decisions(),
+    )?;
     // Last, as `revise:` sorts last: a class file may already hold an `open:` drafted above.
-    let withheld = ontology::candidates(
-        &crate::corpus::Corpus::open(root),
-        cfg.propose.revise_class_after,
-        &mut drafts,
-    );
+    ontology::candidates(&corpus, cfg.propose.revise_class_after, &mut drafts);
     let Drafts {
-        proposals, skipped, ..
+        proposals,
+        mut skipped,
+        declines,
+        withheld,
+        ..
     } = drafts;
+    skipped.extend(declines.unmatched(&withheld));
 
     let written = if opts.dry_run || proposals.is_empty() {
         None
@@ -462,8 +508,8 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
     })
 }
 
-/// What was seen and not drafted: the rows no commit could be made for, and the class changes
-/// a record declined.
+/// What was seen and not drafted: the rows no commit could be made for, and what a record
+/// declined.
 fn undrafted(r: &ProposeReport) -> String {
     let mut out = String::new();
     if !r.skipped.is_empty() {
@@ -475,7 +521,7 @@ fn undrafted(r: &ProposeReport) -> String {
     if !r.withheld.is_empty() {
         let _ = write!(
             out,
-            "\n{} class change(s) declined on the record:\n",
+            "\n{} draft(s) declined on the record:\n",
             r.withheld.len()
         );
         for w in &r.withheld {
@@ -493,7 +539,11 @@ fn undrafted(r: &ProposeReport) -> String {
 /// count that reads as a verdict.
 fn render(r: &ProposeReport, dry_run: bool) -> String {
     if r.proposals.is_empty() {
-        let mut out = "Nothing to propose: no finding is failing the gate.".to_string();
+        let mut out = if r.withheld.is_empty() {
+            "Nothing to propose: no finding is failing the gate.".to_string()
+        } else {
+            "Nothing to propose: what this run would draft is declined on the record.".to_string()
+        };
         let notes = undrafted(r);
         if !notes.is_empty() {
             let _ = write!(out, "\n{}", notes.trim_end());
@@ -541,8 +591,9 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
 
     let tail = match (&r.written, dry_run) {
         (Some(w), _) => format!(
-            "\nReview them as commits: `git log --reverse HEAD..{}`.\nReject them by deleting \
-             the branch: `git branch -D {}`.\n",
+            "\nReview them as commits: `git log --reverse HEAD..{}`.\nReject them by deleting the branch: `git \
+             branch -D {}`.\nA rejected draft comes back at the next HEAD unless a decision \
+             record names its node and\nfinding under `declines:`.\n",
             w.branch, w.branch
         ),
         _ => format!(
