@@ -127,6 +127,7 @@ re-deriving it.
 | [0095](0095-what-was-asked-for-and-is-not-modeled.md) | I78 | What was asked for and is not modeled: a section of `fit` over the call record | Implemented |
 | [0096](0096-the-ontology-is-revised-in-a-dialogue.md) | I79 | The ontology is revised in a dialogue: `propose` drafts a class change, and a decline is recorded | Implemented |
 | [0097](0097-an-edge-declares-a-link-qualifier.md) | I80 | An edge declares a link qualifier, and a query hop filters on it | Implemented |
+| [0098](0098-a-question-is-answered-from-evidence.md) | I81 | A question is answered from evidence the toolchain computes, by a model that only routes and phrases (`yidam answer`) | Draft |
 
 ## Reading order
 
