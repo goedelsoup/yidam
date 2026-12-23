@@ -10,7 +10,7 @@
 //! `pulldown-cmark` and no native libraries; adding `syn` to read names out of a diff would
 //! buy precision this does not need at a cost `--features index` already shows the shape of.
 //! It is the idiom the repository already uses for this exact job — `rename.rs`'s
-//! `target_on` reads a link target out of a line rather than parsing YAML, for the same
+//! `targets_on` reads a link target out of a line rather than parsing YAML, for the same
 //! reason.
 
 use std::collections::{BTreeSet, HashSet};

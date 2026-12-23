@@ -246,11 +246,14 @@ impl Server {
         // `target:` at the head of a line.
         let text = crate::findings::mask(&text);
         let line_text = text.lines().nth(line)?;
-        let (start, end, value) = rename::target_on(line_text)?;
-        let (start, end) = columns(line_text, start, end);
-        if character < start || character > end {
-            return None;
-        }
+        // A flow list can hold several targets on one line, so the cursor picks.
+        let (start, end, value) = rename::targets_on(line_text)
+            .into_iter()
+            .map(|(start, end, value)| {
+                let (start, end) = columns(line_text, start, end);
+                (start, end, value)
+            })
+            .find(|(start, end, _)| (*start..=*end).contains(&character))?;
         let resolved = crate::paths::slash(&crate::corpus::resolve_target(Path::new(&id), &value));
         (!resolved.is_empty()).then_some((resolved, start, end))
     }
@@ -613,17 +616,22 @@ impl Server {
         // one of them came back empty and was dropped, and a cross-class rename left each of
         // the node's relative links pointing one directory wrong.
         let mut mover: Vec<Value> = vec![];
+        let mut placed: HashSet<(PathBuf, usize, usize)> = HashSet::new();
         for e in &plan.edits {
             let path = self.root.join(&e.file);
             let moving = path == new_path;
             let text = self.overlay.read(if moving { &old_path } else { &path });
-            let Some(line_text) = text.lines().nth(e.line - 1) else {
-                continue;
+            // The span the planner read, not the first text that matches it: a flow mapping can
+            // hold the path twice on a line, and each edit takes its own. A line the buffer no
+            // longer has is a refusal, for the reason `apply_edits` gives.
+            let line_text = text.lines().nth(e.line - 1).unwrap_or_default();
+            let found = rename::targets_on(line_text)
+                .into_iter()
+                .find(|(at, _, v)| *v == e.from && placed.insert((path.clone(), e.line, *at)));
+            let Some((at, till, _)) = found else {
+                return Err(rename::unplaced(e));
             };
-            let Some(at) = line_text.find(&e.from) else {
-                continue;
-            };
-            let (start, end) = columns(line_text, at, at + e.from.len());
+            let (start, end) = columns(line_text, at, till);
             let edit = json!({
                 "range": {
                     "start": {"line": e.line - 1, "character": start},
@@ -1978,6 +1986,43 @@ mod tests {
         let text = point_at(&root, "𝒜𝒷");
         let edits = rename_edits(&root, "concept/𝒜𝒷.yml", "concept/a.yml");
         assert_eq!(selected(&text, &edits[0]["range"]), "../concept/𝒜𝒷.yml");
+    }
+
+    /// Each target in a flow list is its own: the cursor picks one to follow, and a rename
+    /// selects every one that names the node rather than the first text that matches.
+    #[test]
+    fn a_flow_mappings_targets_are_followed_and_renamed_each_at_its_own_span() {
+        let (_t, root) = fixture();
+        let line = "links: [{relationship: \"../concept/b.yml\", target: ../concept/b.yml}, {relationship: y, target: ../concept/b.yml}, {relationship: z, target: ../concept/a.yml}]";
+        let text = format!("class: concept\nlabel: A\n{line}\n");
+        std::fs::write(root.join(".yidam/corpus/concept/a.yml"), &text).unwrap();
+        let spans: Vec<usize> = line
+            .match_indices("target: ")
+            .map(|(i, t)| i + t.len())
+            .collect();
+
+        for (at, id) in spans
+            .iter()
+            .zip(["concept/b.yml", "concept/b.yml", "concept/a.yml"])
+        {
+            let found = ask(
+                &root,
+                "textDocument/definition",
+                "concept/a.yml",
+                &text,
+                (2, at + 3),
+            );
+            assert_eq!(found["uri"], uri(&root, id));
+        }
+        let edits = rename_edits(&root, "concept/b.yml", "concept/a.yml");
+        let starts: Vec<u64> = edits
+            .iter()
+            .map(|e| e["range"]["start"]["character"].as_u64().unwrap())
+            .collect();
+        assert_eq!(starts, [spans[0] as u64, spans[1] as u64]);
+        for e in &edits {
+            assert_eq!(selected(&text, &e["range"]), "../concept/b.yml");
+        }
     }
 
     /// The line being replaced names the node's previous stem.
