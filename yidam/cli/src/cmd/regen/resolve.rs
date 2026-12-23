@@ -22,6 +22,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::Selected;
+use crate::cmd::lint::baseline::RELATIVE as LINT_BASELINE;
 use crate::conflict::{self, Hold, Hunk};
 use crate::regen::Carrier;
 use yidam_core::markers::RegenSpan;
@@ -139,7 +140,7 @@ fn is_input(rel: &str) -> bool {
     if rel.starts_with(".yidam/.vendor/") {
         return true;
     }
-    if name == "README.md" || rel == ".yidam/lint-baseline.yml" {
+    if name == "README.md" || rel == LINT_BASELINE {
         return false;
     }
     let manifest = matches!(name, "Cargo.toml" | "package.json" | "pyproject.toml");
@@ -255,47 +256,25 @@ fn judge(
 
 /// Every unmerged path, read and judged.
 fn unmerged(root: &Path, claimed: &dyn Fn(&str) -> bool) -> Result<Vec<Unmerged>> {
-    let listed = crate::git::Git::new(root)
-        .args(["ls-files", "--unmerged", "-z"])
-        .run()
-        .context("listing the unmerged paths")?;
-    // `<mode> <sha> <stage>\t<path>`, one per stage, a path's stages together.
-    let mut paths: Vec<(String, Vec<(String, String)>)> = Vec::new();
-    for entry in listed.split('\0') {
-        let Some((meta, rel)) = entry.split_once('\t') else {
-            continue;
-        };
-        let mut fields = meta.split_whitespace();
-        let mode = fields.next().unwrap_or_default().to_string();
-        let stage = fields.nth(1).unwrap_or_default().to_string();
-        match paths.last_mut() {
-            Some((last, stages)) if last == rel => stages.push((mode, stage)),
-            _ => paths.push((rel.to_string(), vec![(mode, stage)])),
-        }
-    }
-    Ok(paths
+    Ok(conflict::unmerged(root)?
         .into_iter()
-        .map(|(rel, stages)| {
-            let path = root.join(&rel);
-            let state = state(&rel, &path, &stages, claimed);
-            Unmerged { rel, path, state }
+        .map(|u| {
+            let path = root.join(&u.rel);
+            let state = state(&u, &path, claimed);
+            Unmerged {
+                rel: u.rel,
+                path,
+                state,
+            }
         })
         .collect())
 }
 
-fn state(
-    rel: &str,
-    path: &Path,
-    stages: &[(String, String)],
-    claimed: &dyn Fn(&str) -> bool,
-) -> State {
-    if !["2", "3"]
-        .iter()
-        .all(|n| stages.iter().any(|(_, s)| s == n))
-    {
+fn state(u: &conflict::Unmerged, path: &Path, claimed: &dyn Fn(&str) -> bool) -> State {
+    if u.blob(2).is_none() || u.blob(3).is_none() {
         return State::Whole("one side has no such file");
     }
-    if !stages.iter().all(|(mode, _)| mode.starts_with("100")) {
+    if !u.stages.iter().all(|(mode, ..)| mode.starts_with("100")) {
         return State::Whole("not a regular file on both sides");
     }
     let text = match std::fs::read(path).map(String::from_utf8) {
@@ -306,8 +285,13 @@ fn state(
         Err(conflict::Unreadable) => State::Whole("its conflict markers do not pair up"),
         Ok(hunks) if hunks.is_empty() => State::Unmarked,
         Ok(hunks) => {
-            let node = crate::regen::is_node_file(rel);
-            let judged = judge(&text, hunks, node, claimed);
+            let node = crate::regen::is_node_file(&u.rel);
+            let mut judged = judge(&text, hunks, node, claimed);
+            if u.rel == LINT_BASELINE {
+                for (_, fate) in &mut judged {
+                    *fate = Fate::Leave("`yidam lint --resolve` merges both sides".to_string());
+                }
+            }
             State::Hunks(text, judged)
         }
     }

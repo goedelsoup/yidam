@@ -44,6 +44,10 @@ pub struct LintArgs {
     /// With --fix, print the edits as a diff and write nothing
     #[arg(long, requires = "fix")]
     dry_run: bool,
+    /// Merge both sides of a .yidam/lint-baseline.yml in conflict, then lint. Keeps every
+    /// `since` and `note`, and stages nothing
+    #[arg(long, conflicts_with_all = ["bless", "init_baseline", "staged", "fix", "warn"])]
+    resolve: bool,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -80,6 +84,7 @@ impl LintArgs {
             init_baseline: self.init_baseline,
             fix: self.fix,
             dry_run: self.dry_run,
+            resolve: self.resolve,
             format: self.format.value,
             history: Default::default(),
         }
@@ -138,6 +143,7 @@ mod args_tests {
         assert!(parse(&["--fix"]).options().fix);
         assert!(!parse(&["--fix"]).options().dry_run);
         assert!(parse(&["--fix", "--dry-run"]).options().dry_run);
+        assert!(parse(&["--resolve"]).options().resolve);
         let o = parse(&["--commits", "--range", "main..HEAD"]).options();
         assert_eq!(o.range.as_deref(), Some("main..HEAD"));
         assert!(matches!(
@@ -169,6 +175,9 @@ mod args_tests {
         }
         for flag in ["--staged", "--bless", "--init-baseline"] {
             assert!(try_parse(&["--fix", flag]).is_err(), "{flag}");
+        }
+        for flag in ["--staged", "--bless", "--init-baseline", "--fix", "--warn"] {
+            assert!(try_parse(&["--resolve", flag]).is_err(), "{flag}");
         }
         assert!(try_parse(&["--dry-run"]).is_err());
         // What runs beside `--fix`: neither writes anything of its own.

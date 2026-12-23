@@ -1309,6 +1309,7 @@ warning for now.
 ```sh
 yidam lint --init-baseline   # write it only if absent — the adoption path, safe to re-run
 yidam lint --bless           # rewrite it from this run, accepting the current findings
+yidam lint --resolve         # merge both sides of it, when a merge left it in conflict
 ```
 
 Two consequences worth knowing:

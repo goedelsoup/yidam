@@ -33,6 +33,7 @@ pub(crate) mod quotations;
 #[cfg(test)]
 mod records_are_not_prose;
 pub(crate) mod refusals;
+pub(crate) mod resolve;
 pub(crate) mod scope;
 pub(crate) mod skills;
 pub(crate) mod symbols;
@@ -132,6 +133,8 @@ pub struct Options {
     pub fix: bool,
     /// With [`Self::fix`]: print the edits as a diff and write nothing.
     pub dry_run: bool,
+    /// Merge both sides of a baseline in conflict, then gate on the result (#2607).
+    pub resolve: bool,
     /// Output format. `text` is what this command has always printed.
     pub format: crate::report::Format,
     /// The catalog's commit history, shared with whoever else in this run dates the catalog.
@@ -1252,7 +1255,30 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
     refuse_unloadable(&root, &crate::config::Config::at(&root))?;
+    let sides = match opts.resolve {
+        false => None,
+        // Read before the checks run, so a merge that cannot be made is refused first.
+        true => match resolve::read(&root)? {
+            None => {
+                let said = format!("No conflict in {}. Nothing to resolve.", baseline::RELATIVE);
+                match opts.format.is_json() {
+                    true => eprintln!("{said}"),
+                    false => println!("{said}"),
+                }
+                None
+            }
+            sides => sides,
+        },
+    };
     let mut all = run_checks(&root, &opts);
+    if let Some(sides) = sides {
+        let said = resolve::write(&root, &sides, &all)?;
+        // The JSON report is stdout's whole content.
+        match opts.format.is_json() {
+            true => eprint!("{said}"),
+            false => print!("{said}"),
+        }
+    }
     if opts.fix {
         match fix::run(&root, &opts, all)? {
             Some(after) => all = after,

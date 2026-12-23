@@ -291,9 +291,22 @@ impl Baseline {
         }
         let text =
             std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let mut b: Self = yidam_core::yaml::from_str(&text)
-            .with_context(|| format!("parsing {}", p.display()))?;
-        (b.argument, b.kept_unmatched) = split_argument(&text);
+        // Asked before the parse, whose own words for a marker say nothing of the way out. No
+        // context is added: the JSON report shows the innermost error and no other.
+        if crate::conflict::hunks(&text) != Ok(Vec::new()) {
+            anyhow::bail!(
+                "{RELATIVE} holds merge conflict markers. Run `yidam lint --resolve`, which \
+                 merges both sides' entries. Taking one side and blessing again restarts the \
+                 other side's `since` and drops its notes."
+            );
+        }
+        Self::parse(&text).with_context(|| format!("parsing {}", p.display()))
+    }
+
+    /// A baseline from its text.
+    pub(super) fn parse(text: &str) -> Result<Self> {
+        let mut b: Self = yidam_core::yaml::from_str(text)?;
+        (b.argument, b.kept_unmatched) = split_argument(text);
         Ok(b)
     }
 
@@ -302,10 +315,14 @@ impl Baseline {
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let body = yidam_core::yaml::to_string(self).context("serializing baseline")?;
-        std::fs::write(&p, format!("{HEADER}{}{body}", self.argument))
-            .with_context(|| format!("writing {}", p.display()))?;
+        std::fs::write(&p, self.text()?).with_context(|| format!("writing {}", p.display()))?;
         Ok(())
+    }
+
+    /// The whole file: the header, the argument, then the YAML.
+    pub(super) fn text(&self) -> Result<String> {
+        let body = yidam_core::yaml::to_string(self).context("serializing baseline")?;
+        Ok(format!("{HEADER}{}{body}", self.argument))
     }
 
     /// Build a baseline from the violations of a run that gate.
