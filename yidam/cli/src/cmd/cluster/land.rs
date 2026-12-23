@@ -55,7 +55,7 @@ const INCOMING: &str = "refs/yidam/incoming";
 /// Each retry is a fetch and a re-parent, and a ref that moves faster than that for five
 /// rounds is not a race, it is a corpus being pushed to continuously; landing into that
 /// blind is not what this is for.
-const ATTEMPTS: u32 = 5;
+pub(super) const ATTEMPTS: u32 = 5;
 
 /// Whether a refused push lost a race for the ref, which is answered by reading the remote
 /// again rather than by passing git's words on.
@@ -66,7 +66,7 @@ const ATTEMPTS: u32 = 5;
 /// is checked by the client against a ref that was absent when it looked (#2163). Anything else
 /// is the remote's answer — a permission refused, a hook, a missing repository — and the
 /// lander does not paraphrase it.
-fn lost_the_race(stderr: &str) -> bool {
+pub(super) fn lost_the_race(stderr: &str) -> bool {
     stderr.contains("stale info") || stderr.contains("cannot lock ref")
 }
 

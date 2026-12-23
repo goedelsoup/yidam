@@ -44,6 +44,8 @@ use crate::paths::{require_yidam_repo, resolve_root};
 pub(super) struct Overrides {
     pub cron: Option<String>,
     pub on_push: Option<super::on_push::Source>,
+    /// The schedule of a sweep that lands drafts, written instead of a run (#429).
+    pub sweep: Option<String>,
     pub image: Option<String>,
     pub remote: Option<String>,
     pub branch: Option<String>,
@@ -98,6 +100,8 @@ struct Settings {
     cron: Option<String>,
     /// Where an `--on-push` EventSource hears a push from (#1235).
     on_push: Option<super::on_push::Source>,
+    /// Write the sweep on this schedule, and no run (#429).
+    sweep: Option<String>,
     steps: Vec<String>,
     /// `.yidam/gathers/<name>.toml`, by name — each a fan-out after the chain (#1217).
     gathers: Vec<String>,
@@ -333,10 +337,20 @@ fn is_object_name(name: &str) -> bool {
 fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
-    let m = Manifest::load(root)?;
-    let plan = m.plan(None)?;
-    let gathers = gathers(root);
-    let intersections = super::intersect::intersections(root)?;
+    // A sweep lands drafts and runs no step, so it reads nothing of what a run would do, and a
+    // corpus with nothing to run, or no manifest at all, may still have a server.
+    let m = match o.sweep {
+        Some(_) => Manifest::default(),
+        None => Manifest::load(root)?,
+    };
+    let (plan, gathers, intersections) = match o.sweep {
+        Some(_) => (Vec::new(), Vec::new(), Vec::new()),
+        None => (
+            m.plan(None)?,
+            gathers(root),
+            super::intersect::intersections(root)?,
+        ),
+    };
     let mut fetching = BTreeSet::new();
     let mut collations = BTreeMap::new();
     let mut skipped = Vec::new();
@@ -359,7 +373,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
         }
     }
     let intersections = runnable;
-    if plan.is_empty() && gathers.is_empty() && intersections.is_empty() {
+    if o.sweep.is_none() && plan.is_empty() && gathers.is_empty() && intersections.is_empty() {
         // A binding that is not a step is the likeliest surprise here, so each says why.
         let why: String = skipped
             .iter()
@@ -450,6 +464,7 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
         namespace: cfg.cluster.namespace.clone(),
         cron: o.cron.clone(),
         on_push: o.on_push,
+        sweep: o.sweep.clone(),
         steps: super::builtin::BUILTINS
             .iter()
             .map(|b| b.name)
@@ -525,24 +540,26 @@ impl Settings {
 /// `CronWorkflow` for `--cron`, the `EventSource` and `Sensor` for `--on-push`. Both triggers
 /// submit the same admitted workflow, and its mutex keeps their runs apart.
 fn generate(s: &Settings) -> Result<String> {
+    if let Some(schedule) = &s.sweep {
+        return Ok(sweep_header(s)
+            + &cron_workflow(
+                s,
+                &mutex(&sweep_slug(&s.slug)),
+                schedule,
+                "  # One sweep at a time: a tick while one is landing is skipped, not queued.\n",
+                &sweep_spec(s),
+            ));
+    }
     let mut docs = Vec::new();
     if let Some(schedule) = &s.cron {
-        let mut y =
-            String::from("apiVersion: argoproj.io/v1alpha1\nkind: CronWorkflow\nmetadata:\n");
-        let _ = writeln!(y, "  name: yidam-{}", s.slug);
-        metadata(&mut y, s);
-        y.push_str("spec:\n");
-        // The list form: Argo 3.6 reads `schedule` and `schedules` both, and 4.x refuses the
-        // singular outright (#1237).
-        let _ = writeln!(y, "  schedules:\n    - {}", quote(schedule));
-        y.push_str(
+        docs.push(cron_workflow(
+            s,
+            &format!("yidam-{}", s.slug),
+            schedule,
             "  # One tick at a time: a tick while a run is landing is skipped, not queued. The\n  \
              # workflow's mutex is what keeps a cron run and a push run apart.\n",
-        );
-        y.push_str("  concurrencyPolicy: Forbid\n");
-        y.push_str("  workflowSpec:\n");
-        y.push_str(&indent(&spec(s), 4));
-        docs.push(y);
+            &spec(s),
+        ));
     }
     if let Some(source) = s.on_push {
         docs.push(super::on_push::generate(&super::on_push::OnPush {
@@ -560,6 +577,86 @@ fn generate(s: &Settings) -> Result<String> {
         docs.push(workflow(s));
     }
     Ok(header(s) + &docs.join("---\n"))
+}
+
+/// `spec` on a schedule, one tick at a time.
+fn cron_workflow(s: &Settings, name: &str, schedule: &str, why: &str, spec: &str) -> String {
+    let mut y = String::from("apiVersion: argoproj.io/v1alpha1\nkind: CronWorkflow\nmetadata:\n");
+    let _ = writeln!(y, "  name: {name}");
+    metadata(&mut y, s);
+    y.push_str("spec:\n");
+    // The list form: Argo 3.6 reads `schedule` and `schedules` both, and 4.x refuses the
+    // singular outright (#1237).
+    let _ = writeln!(y, "  schedules:\n    - {}", quote(schedule));
+    y.push_str(why);
+    y.push_str("  concurrencyPolicy: Forbid\n");
+    y.push_str("  workflowSpec:\n");
+    y.push_str(&indent(spec, 4));
+    y
+}
+
+/// The corpus's name in the sweep's objects, beside its runs' own.
+fn sweep_slug(slug: &str) -> String {
+    format!("{slug}-sweep")
+}
+
+fn sweep_header(s: &Settings) -> String {
+    let n = &s.names;
+    format!(
+        "# Generated by `yidam cluster workflow --sweep`. Regenerate rather than edit.\n\
+         #\n\
+         # Lands what this corpus's server drafted (RFC-0029 §2.2, #429). The server holds no key\n\
+         # that can move a ref: it writes a proposal into the vault's drafts/ area. Each tick of\n\
+         # this checks what waits there and pushes it to a new propose/<head>, or records why not.\n\
+         #\n\
+         #   land  mounts {}, as the lander of a run does, and is the only pod here\n\
+         #\n\
+         # It never writes {}. A person merges a proposal or deletes it.\n",
+        n.git_write, s.branch
+    )
+}
+
+/// The entrypoint of a sweep, which is how `cluster status` tells one from a run.
+pub(super) const SWEEP: &str = "sweep";
+
+/// One pod: the lander, over the drafts area.
+fn sweep_spec(s: &Settings) -> String {
+    let mut y = preamble(
+        s,
+        SWEEP,
+        &mutex(&sweep_slug(&s.slug)),
+        "# One sweep at a time. Not the lock a run holds: a sweep never writes the branch, so a\n\
+         # long run does not hold a proposal up.\n",
+    );
+    y.push_str("volumes:\n");
+    git_write_volume(&mut y, s);
+    store_volumes(&mut y, s);
+    y.push_str("templates:\n");
+    y.push_str(
+        "  - name: sweep\n    dag:\n      tasks:\n        - name: land\n          template: land\n",
+    );
+    let push_args = s.push.land_args();
+    let args: Vec<&str> = ["--drafts"]
+        .into_iter()
+        .chain(remote_args())
+        .chain(push_args.iter().map(String::as_str))
+        .collect();
+    y.push_str(&template(
+        s,
+        &Pod {
+            name: "land",
+            inputs: &[],
+            command: &["cluster", "land"],
+            args: &args,
+            cred: Credential::Write,
+            egress: Egress::Remote,
+            vault: true,
+            // The next tick is the retry.
+            retry: false,
+            bounds: &s.pod,
+        },
+    ));
+    y
 }
 
 /// One run as a `Workflow`, named by `generateName` so each submission is a new object.
@@ -678,15 +775,14 @@ fn metadata(y: &mut String, s: &Settings) {
     let _ = writeln!(y, "  labels:\n    yidam.dev/corpus: {}", quote(&s.slug));
 }
 
-fn spec(s: &Settings) -> String {
+/// What a workflow's spec opens with, whatever it runs: the lock, the accounts, the cleanup and
+/// the parameters. `why` is the comment above the lock.
+fn preamble(s: &Settings, entrypoint: &str, lock: &str, why: &str) -> String {
     let mut y = String::new();
-    y.push_str("entrypoint: run\n");
     let _ = writeln!(
         y,
-        "# One run of this corpus at a time, however it was submitted. A run submitted while\n\
-         # another lands waits here, then asks `admit` about the tip the first one left.\n\
-         synchronization:\n  mutexes:\n    - name: {}",
-        quote(&mutex(&s.slug))
+        "entrypoint: {entrypoint}\n{why}synchronization:\n  mutexes:\n    - name: {}",
+        quote(lock)
     );
     let n = &s.names;
     let _ = writeln!(y, "serviceAccountName: {}", quote(&n.service_account));
@@ -717,12 +813,11 @@ fn spec(s: &Settings) -> String {
     ] {
         let _ = writeln!(y, "    - name: {k}\n      value: {}", quote(v));
     }
-    y.push_str("volumes:\n");
-    let _ = writeln!(
-        y,
-        "  - name: git-read\n    secret:\n      secretName: {}\n      defaultMode: 256",
-        quote(&n.git_read)
-    );
+    y
+}
+
+/// The volume holding the write credential.
+fn git_write_volume(y: &mut String, s: &Settings) {
     match s.push {
         Push::DeployKey => y.push_str(
             "  # The one credential that can move a ref. Mounted by `land` and by nothing \
@@ -741,8 +836,12 @@ fn spec(s: &Settings) -> String {
     let _ = writeln!(
         y,
         "  - name: git-write\n    secret:\n      secretName: {}\n      defaultMode: 256",
-        quote(&n.git_write)
+        quote(&s.names.git_write)
     );
+}
+
+/// The scratch every pod writes to, and a `file://` vault's claim.
+fn store_volumes(y: &mut String, s: &Settings) {
     y.push_str(
         "  # Every root filesystem is read-only, so these are the only places a pod writes.\n  \
          - name: scratch\n    emptyDir: {}\n  - name: home\n    emptyDir: {}\n",
@@ -754,9 +853,27 @@ fn spec(s: &Settings) -> String {
              # {mount} on every pod. This is not a corpus checkout on a shared volume — nothing\n  \
              # in it is a working tree, and no pod writes anything but a new digest into it.\n  \
              - name: vault\n    persistentVolumeClaim:\n      claimName: {}",
-            quote(&n.vault_claim)
+            quote(&s.names.vault_claim)
         );
     }
+}
+
+fn spec(s: &Settings) -> String {
+    let mut y = preamble(
+        s,
+        "run",
+        &mutex(&s.slug),
+        "# One run of this corpus at a time, however it was submitted. A run submitted while\n\
+         # another lands waits here, then asks `admit` about the tip the first one left.\n",
+    );
+    y.push_str("volumes:\n");
+    let _ = writeln!(
+        y,
+        "  - name: git-read\n    secret:\n      secretName: {}\n      defaultMode: 256",
+        quote(&s.names.git_read)
+    );
+    git_write_volume(&mut y, s);
+    store_volumes(&mut y, s);
 
     y.push_str("templates:\n");
     y.push_str("  - name: run\n    dag:\n      tasks:\n");
@@ -1375,6 +1492,7 @@ mod tests {
         Overrides {
             cron: None,
             on_push: None,
+            sweep: None,
             image: Some("ghcr.io/example/yidam:test".into()),
             remote: Some("git@example.com:corpus.git".into()),
             branch: None,
@@ -1498,6 +1616,7 @@ mod tests {
             namespace: None,
             cron: None,
             on_push: None,
+            sweep: None,
             steps: vec!["a".into(), "b".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
@@ -1564,6 +1683,7 @@ mod tests {
             namespace: None,
             cron: None,
             on_push: None,
+            sweep: None,
             steps: vec!["a".into()],
             gathers: vec!["g".into()],
             fetching: BTreeSet::new(),
@@ -1696,6 +1816,7 @@ mod tests {
             namespace: None,
             cron: None,
             on_push: None,
+            sweep: None,
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),
@@ -1743,6 +1864,7 @@ mod tests {
             namespace: None,
             cron: None,
             on_push: None,
+            sweep: None,
             steps: vec!["a".into()],
             gathers: vec!["units".into()],
             fetching: BTreeSet::new(),
@@ -1952,39 +2074,7 @@ mod tests {
     /// template behind a condition this fixture does not meet cannot pass unread.
     #[test]
     fn every_pod_satisfies_the_restricted_profile() {
-        let s = Settings {
-            slug: "corpus".into(),
-            image: "img".into(),
-            remote: "r".into(),
-            branch: "main".into(),
-            vault_name: "default".into(),
-            vault_url: "file:///vault".into(),
-            vault_region: None,
-            vault_endpoint: None,
-            vault_path_style: false,
-            namespace: None,
-            cron: Some("0 6 * * *".into()),
-            on_push: None,
-            steps: vec![
-                "catalog-fetch".into(),
-                "a".into(),
-                "intersect/reviewing".into(),
-            ],
-            gathers: vec!["units".into()],
-            fetching: BTreeSet::new(),
-            collations: BTreeMap::from([(
-                "intersect/reviewing".into(),
-                vec!["harbor".into(), "ridgeline".into()],
-            )]),
-            skipped: vec![],
-            names: Names::derived("corpus"),
-            pod: Bounds::builtin(),
-            step_pods: BTreeMap::from([("a".into(), Bounds::builtin())]),
-            cleanup: Cleanup::builtin(),
-            push: Push::DeployKey,
-        };
-        let doc: yidam_core::yaml::Value =
-            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
+        let doc = every_pod();
         // The volume types `restricted` allows; a hostPath, say, fails admission.
         const ALLOWED: &[&str] = &[
             "configMap",
@@ -2091,6 +2181,67 @@ mod tests {
         );
     }
 
+    /// A sweep is the lander and nothing else (#429): one pod, holding the write credential and
+    /// no other, under a lock that is not a run's.
+    #[test]
+    fn a_sweep_is_one_lander_and_reads_nothing_a_run_would_do() {
+        let mut o = overrides();
+        o.sweep = Some("*/5 * * * *".into());
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("streamflow");
+        std::fs::create_dir_all(root.join(".yidam")).unwrap();
+        // No capability, gather or binding: a corpus that only serves.
+        let s = resolve(&root, &o).unwrap();
+        let text = generate(&s).unwrap();
+        let doc: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).unwrap();
+        assert_eq!(doc["kind"], "CronWorkflow");
+        assert_eq!(doc["metadata"]["name"], "yidam-streamflow-sweep");
+        assert_eq!(doc["spec"]["concurrencyPolicy"], "Forbid");
+        assert_eq!(doc["spec"]["schedules"][0], "*/5 * * * *");
+        let spec = &doc["spec"]["workflowSpec"];
+        assert_eq!(spec["entrypoint"], SWEEP);
+        assert_eq!(
+            spec["synchronization"]["mutexes"][0]["name"],
+            "yidam-streamflow-sweep"
+        );
+        let names = |v: &yidam_core::yaml::Value| -> Vec<String> {
+            v.as_sequence()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&spec["templates"]), ["sweep", "land"]);
+        assert_eq!(
+            names(&spec["volumes"]),
+            ["git-write", "scratch", "home", "vault"],
+            "a sweep needs no read credential, so its spec names none"
+        );
+        let land = &spec["templates"][1];
+        assert_eq!(land["metadata"]["labels"][EGRESS_LABEL], "remote");
+        assert!(land.get("retryStrategy").is_none());
+        let args = names_of(&land["container"]["args"]);
+        assert!(args.contains(&"--drafts".to_string()), "{args:?}");
+        assert!(!args.contains(&"--step-output".to_string()), "{args:?}");
+        assert!(names(&land["container"]["volumeMounts"]).contains(&"git-write".to_string()));
+
+        // The same corpus has no run to write, and still says so.
+        std::fs::write(root.join(MANIFEST), "").unwrap();
+        o.sweep = None;
+        let Err(e) = resolve(&root, &o) else {
+            panic!("a corpus with nothing to run has no workflow")
+        };
+        assert!(e.to_string().contains("no workflow to write"), "{e}");
+    }
+
+    fn names_of(v: &yidam_core::yaml::Value) -> Vec<String> {
+        v.as_sequence()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.as_str().map(str::to_string))
+            .collect()
+    }
+
     /// #1235. Every form holds the corpus's mutex, so a run on push and a run on the cron
     /// queue on one lock. Every form something other than a person submits asks `admit`
     /// first, and the one-shot form does not, since a person who submits it has decided.
@@ -2127,6 +2278,24 @@ mod tests {
     /// Every template the generator has: a cron, a gather, a built-in that reads the world and
     /// a capability with its own bounds, so no template sits behind a condition this does not
     /// meet.
+    /// [`every_template`]'s spec, with the sweep's lander beside the run's: a document of its
+    /// own, and held to everything a run's pods are.
+    fn every_pod() -> yidam_core::yaml::Value {
+        let s = every_template();
+        let parse = |text: &str| -> yidam_core::yaml::Value {
+            yidam_core::yaml::from_str(text).expect("the spec parses")
+        };
+        let (mut doc, mut sweep) = (parse(&spec(&s)), parse(&sweep_spec(&s)));
+        let of = |v: &mut yidam_core::yaml::Value| match v.get_mut("templates") {
+            Some(yidam_core::yaml::Value::Sequence(t)) => std::mem::take(t),
+            _ => panic!("a spec has templates"),
+        };
+        let mut all = of(&mut doc);
+        all.extend(of(&mut sweep).into_iter().skip(1));
+        doc["templates"] = yidam_core::yaml::Value::Sequence(all);
+        doc
+    }
+
     fn every_template() -> Settings {
         let mut wide = Bounds::builtin();
         wide.memory_limit = "8Gi".into();
@@ -2143,6 +2312,7 @@ mod tests {
             namespace: None,
             cron: Some("0 6 * * *".into()),
             on_push: None,
+            sweep: None,
             steps: vec![
                 "catalog-fetch".into(),
                 "a".into(),
@@ -2223,9 +2393,7 @@ mod tests {
     /// itself. A namespace with a `ResourceQuota` refuses a pod that requests nothing.
     #[test]
     fn every_pod_is_bounded_and_every_run_is_collected() {
-        let s = every_template();
-        let doc: yidam_core::yaml::Value =
-            yidam_core::yaml::from_str(&spec(&s)).expect("the spec parses");
+        let doc = every_pod();
         assert_eq!(doc["podGC"]["strategy"].as_str(), Some("OnPodSuccess"));
         assert_eq!(
             doc["ttlStrategy"]["secondsAfterSuccess"].as_u64(),
@@ -2370,8 +2538,7 @@ mod tests {
     /// a cluster in a way no test here would show.
     #[test]
     fn every_template_is_selected_by_exactly_one_kind_policy() {
-        let doc: yidam_core::yaml::Value =
-            yidam_core::yaml::from_str(&spec(&every_template())).expect("the spec parses");
+        let doc = every_pod();
         for (policies, field) in [
             (every_policy(), "podSelector"),
             (every_cilium_policy(), "endpointSelector"),
@@ -2559,6 +2726,7 @@ mod tests {
             namespace: None,
             cron: None,
             on_push: None,
+            sweep: None,
             steps: vec!["a".into()],
             gathers: vec![],
             fetching: BTreeSet::new(),

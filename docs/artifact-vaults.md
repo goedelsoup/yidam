@@ -144,6 +144,13 @@ inexpressible is better than checking for it.
 > without them gets the channel and not the answer. See
 > [Installation](installation.md#check-which-build-you-have).
 
+## The drafts area
+
+A vault holds one thing no committed record names: `drafts/`, beside the artifacts. A server that
+may not push leaves a proposal there, and a cluster's sweep lands it. It is the one part of a
+vault that yidam lists. No `vault` command reads or writes it. See
+[Land what a server drafted](cluster-runs.md#land-what-a-server-drafted).
+
 ## Finish a push that stopped part-way
 
 `vault push` HEADs each artifact before sending it, so a re-run skips what the store already

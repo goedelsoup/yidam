@@ -56,6 +56,7 @@
 pub mod admit;
 pub mod builtin;
 mod bundle;
+mod drafts;
 mod egress;
 pub mod gather;
 pub mod github_app;
@@ -98,7 +99,9 @@ pub enum ClusterCommand {
     /// the commit the one before it landed. `--cron` writes a `CronWorkflow` whose first
     /// task is `admit`, and nothing below it runs unless admission says so. `--on-push` writes
     /// an Argo Events `EventSource` and `Sensor` that submit the same admitted workflow when
-    /// the branch moves; with `--cron` too, the output holds all three.
+    /// the branch moves; with `--cron` too, the output holds all three. `--sweep` writes none
+    /// of that: one `CronWorkflow` that runs `land --drafts`, for a corpus whose server drafts
+    /// proposals and holds no key to push them.
     ///
     /// Reads `[cluster]` and `[vault.<name>]` from `.yidam/config.toml`; every flag below
     /// overrides the matching key, so a corpus with no config can still be generated for.
@@ -110,6 +113,9 @@ pub enum ClusterCommand {
         /// `admit`, when the branch is pushed
         #[arg(long = "on-push", value_name = "SOURCE", value_enum)]
         on_push: Option<on_push::Source>,
+        /// Write a CronWorkflow on this schedule that lands what a server drafted, and no run
+        #[arg(long, value_name = "SCHEDULE", conflicts_with_all = ["cron", "on_push"])]
+        sweep: Option<String>,
         /// The container image every pod runs; overrides `[cluster] image`
         #[arg(long, value_name = "IMAGE")]
         image: Option<String>,
@@ -223,10 +229,23 @@ pub enum ClusterCommand {
     ///
     /// The step's own `class` is read and checked, never trusted: a claim in a pod's output
     /// is not a permission either.
+    ///
+    /// `--drafts` lands what a server off loopback drafted. Each waiting draft is checked from
+    /// its commits, then pushed unchanged to a new `propose/<head>` or refused. What became of
+    /// it is written beside it in the vault. A refusal is an answer and exits zero; a draft
+    /// that could not be tried is left for the next sweep and exits non-zero.
     Land {
         /// The step record — JSON inline, or `@path` to read it from a file
-        #[arg(long = "step-output", value_name = "JSON|@FILE")]
-        step_output: String,
+        #[arg(
+            long = "step-output",
+            value_name = "JSON|@FILE",
+            required_unless_present = "drafts"
+        )]
+        step_output: Option<String>,
+        /// Land the proposals a server left in the vault's drafts area, instead of a step's
+        /// commit: each on its own `propose/<head>`, or refused with a recorded reason
+        #[arg(long, conflicts_with = "step_output")]
+        drafts: bool,
         #[command(flatten)]
         remote: RemoteArgs,
         #[command(flatten)]
@@ -421,6 +440,7 @@ pub fn run(sub: ClusterCommand) -> Result<()> {
         ClusterCommand::Workflow {
             cron,
             on_push,
+            sweep,
             image,
             remote,
             branch,
@@ -428,6 +448,7 @@ pub fn run(sub: ClusterCommand) -> Result<()> {
         } => workflow::run(&workflow::Overrides {
             cron,
             on_push,
+            sweep,
             image,
             remote,
             branch,
@@ -479,12 +500,17 @@ pub fn run(sub: ClusterCommand) -> Result<()> {
         },
         ClusterCommand::Land {
             step_output,
+            drafts: _,
             remote,
             auth,
             vault,
             out,
             format,
-        } => land::run(&step_output, &remote, &auth, &vault, out.as_deref(), format),
+        } => match step_output {
+            Some(step) => land::run(&step, &remote, &auth, &vault, out.as_deref(), format),
+            // `--drafts`, which clap requires where there is no step record.
+            None => drafts::run(&remote, &auth, &vault, out.as_deref(), format),
+        },
         ClusterCommand::Survey {
             gather: name,
             bundle,

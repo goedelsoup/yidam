@@ -29,9 +29,10 @@ use super::config::VaultConfig;
 
 /// A place bytes can be kept, addressed by content.
 ///
-/// Deliberately three verbs. A store is not asked to list itself through this trait: every
+/// Deliberately three verbs. A store is not asked to list its artifacts through this trait: every
 /// artifact a repository cares about is named by a committed record, so the questions are
-/// always about a digest somebody already has.
+/// always about a digest somebody already has. A draft is named by nobody until it lands, so
+/// it is kept apart from the artifacts, in an area that is listed: [`Store::drafts`].
 ///
 /// One thing does read a store's contents, and only a store that is a directory:
 /// `vault gc` lists the temporaries an interrupted `put` left there, through
@@ -53,6 +54,9 @@ pub trait Store {
     ///
     /// Idempotent: putting bytes the store already holds is a no-op rather than a rewrite.
     fn put(&self, hash: &ContentHash, src: &Path) -> Result<()>;
+
+    /// The store's drafts area, which is the one part of it that can be listed.
+    fn drafts(&self) -> &dyn super::Drafts;
 
     /// What a `PUT` of this artifact would send, for `push --dry-run`.
     ///
@@ -249,6 +253,10 @@ impl FileStore {
         Self { root: root.into() }
     }
 
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn path_of(&self, hash: &ContentHash) -> PathBuf {
         self.root
             .join("sha256")
@@ -321,6 +329,10 @@ impl Store for FileStore {
             let _ = std::fs::remove_file(&tmp);
         }
         written
+    }
+
+    fn drafts(&self) -> &dyn super::Drafts {
+        self
     }
 }
 

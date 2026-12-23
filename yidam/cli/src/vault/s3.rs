@@ -1,4 +1,4 @@
-//! The S3 backend — three verbs, signed, over the `reqwest` already in the default build.
+//! The S3 backend — three verbs and the drafts area, signed, over the `reqwest` already in the default build.
 //!
 //! # It blocks on the runtime, and does not own one
 //!
@@ -46,9 +46,11 @@ use anyhow::{bail, Context, Result};
 use super::cas::ContentHash;
 use super::config::VaultConfig;
 use super::creds::Provider;
+use super::drafts::{self, Area, Drafts, Found};
 use super::retry::{self, Attempt, Failed, Fault};
 use super::sigv4::{self, Signable, EMPTY_PAYLOAD_SHA256};
 use super::store::Store;
+use super::web_identity::element;
 
 /// The largest body a single `PUT` may carry. S3's limit, not ours.
 pub const MAX_SINGLE_PUT: u64 = 5 * 1024 * 1024 * 1024;
@@ -145,15 +147,28 @@ impl S3Store {
         hash: &ContentHash,
         payload_sha256: &str,
     ) -> Result<SignedRequest> {
-        let key = self.key(hash);
-        let (url, host, path) = self.target(&key)?;
+        self.sign_key(method, &self.key(hash), "", payload_sha256)
+    }
+
+    /// [`Self::sign`] for any key, and for a canonical query where the request has one.
+    fn sign_key(
+        &self,
+        method: &str,
+        key: &str,
+        query: &str,
+        payload_sha256: &str,
+    ) -> Result<SignedRequest> {
+        let (mut url, host, path) = self.target(key)?;
+        if !query.is_empty() {
+            url = format!("{url}?{query}");
+        }
         let creds = self.creds.credentials()?;
         let timestamp = crate::dates::amz_datetime((self.now)());
         let signable = Signable {
             method,
             host: &host,
             path: &path,
-            query: "",
+            query,
             payload_sha256,
             timestamp: &timestamp,
             region: &self.region,
@@ -377,6 +392,140 @@ impl Store for S3Store {
             })
         })
     }
+
+    fn drafts(&self) -> &dyn Drafts {
+        self
+    }
+}
+
+impl S3Store {
+    /// The key prefix of one half of the drafts area, ending in `/`.
+    fn drafts_prefix(&self, area: Area) -> String {
+        let base = match self.location.prefix.as_str() {
+            "" => String::new(),
+            p => format!("{p}/"),
+        };
+        format!("{base}{}/{}/", drafts::ROOT, area.dir())
+    }
+
+    /// The canonical query of one page of a listing: its keys sorted, every value encoded.
+    fn list_query(prefix: &str, after: Option<&str>) -> String {
+        let token = after
+            .map(|t| format!("continuation-token={}&", sigv4::uri_encode(t)))
+            .unwrap_or_default();
+        format!("{token}list-type=2&prefix={}", sigv4::uri_encode(prefix))
+    }
+
+    /// Send a request that has no body and read the answer's, up to `max` bytes. `None` for a
+    /// 404, and `Err` in the inner result where the body passed `max`.
+    fn fetch(
+        &self,
+        key: &str,
+        query: &str,
+        max: u64,
+    ) -> Result<Option<std::result::Result<Vec<u8>, ()>>> {
+        retry::Policy::default().run(|| {
+            let req = self.sign_key("GET", key, query, EMPTY_PAYLOAD_SHA256)?;
+            let client = self.client()?;
+            crate::runtime::block_on(async {
+                let mut r = client.get(&req.url);
+                for (k, v) in &req.headers {
+                    r = r.header(k, v);
+                }
+                let what = format!("GET {}", req.url);
+                let resp = send(r, &what).await?;
+                if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                let mut resp = check(resp, &what).await?;
+                let mut body = Vec::new();
+                while let Some(chunk) = resp
+                    .chunk()
+                    .await
+                    .map_err(|e| Failed::transient(anyhow::Error::new(e).context(what.clone())))?
+                {
+                    if (body.len() + chunk.len()) as u64 > max {
+                        return Ok(Some(Err(())));
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                Ok(Some(Ok(body)))
+            })
+        })
+    }
+}
+
+/// The most a page of a listing may be. A thousand keys, which is a page, is well under it.
+const MAX_LISTING: u64 = 16 * 1024 * 1024;
+
+/// One page of `ListObjectsV2`: the names under `prefix`, and the token for the next page.
+fn listed(xml: &str, prefix: &str) -> Result<(Vec<String>, Option<String>)> {
+    let names = xml
+        .split("<Contents>")
+        .skip(1)
+        .filter_map(|c| element(c, "Key"))
+        .filter_map(|k| k.strip_prefix(prefix).map(str::to_string))
+        .filter(|n| !n.is_empty() && !n.contains('/'))
+        .collect();
+    let next = match element(xml, "IsTruncated").as_deref() {
+        Some("true") => Some(element(xml, "NextContinuationToken").context(
+            "the store cut its listing short and gave no token to continue it, so what is \
+             there is not known",
+        )?),
+        _ => None,
+    };
+    Ok((names, next))
+}
+
+impl Drafts for S3Store {
+    fn list(&self, area: Area) -> Result<Vec<String>> {
+        let prefix = self.drafts_prefix(area);
+        let mut names = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let query = Self::list_query(&prefix, after.as_deref());
+            let body = match self.fetch("", &query, MAX_LISTING)? {
+                Some(Ok(body)) => body,
+                Some(Err(())) => bail!("{}'s listing is over {MAX_LISTING} bytes", self.describe()),
+                None => bail!("{} names a bucket that does not exist", self.describe()),
+            };
+            let (page, next) = listed(&String::from_utf8_lossy(&body), &prefix)?;
+            names.extend(page);
+            match next {
+                Some(token) => after = Some(token),
+                None => break,
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn read(&self, area: Area, name: &str, max: u64) -> Result<Found> {
+        let key = format!("{}{name}", self.drafts_prefix(area));
+        Ok(match self.fetch(&key, "", max)? {
+            None => Found::Absent,
+            Some(Ok(bytes)) => Found::Bytes(bytes),
+            Some(Err(())) => drafts::too_large(name, max),
+        })
+    }
+
+    fn write(&self, area: Area, name: &str, bytes: &[u8]) -> Result<()> {
+        let key = format!("{}{name}", self.drafts_prefix(area));
+        let payload = crate::deps::sha256_hex(bytes);
+        retry::Policy::default().run(|| {
+            let req = self.sign_key("PUT", &key, "", &payload)?;
+            let client = self.client()?;
+            crate::runtime::block_on(async {
+                let mut r = client.put(&req.url).body(bytes.to_vec());
+                for (k, v) in &req.headers {
+                    r = r.header(k, v);
+                }
+                let what = format!("PUT {}", req.url);
+                check(send(r, &what).await?, &what).await?;
+                Ok(())
+            })
+        })
+    }
 }
 
 fn temp_beside(dest: &Path, hash: &ContentHash) -> PathBuf {
@@ -387,6 +536,50 @@ fn temp_beside(dest: &Path, hash: &ContentHash) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing is signed over its query, so the keys are sorted and `/` is encoded.
+    #[test]
+    fn a_listing_names_its_prefix_in_a_canonical_query() {
+        let s = store("s3://bucket/yidam", Some("http://localhost:9000"), None);
+        let prefix = s.drafts_prefix(Area::Incoming);
+        assert_eq!(prefix, "yidam/drafts/incoming/");
+        let q = S3Store::list_query(&prefix, Some("a/b="));
+        assert_eq!(
+            q,
+            "continuation-token=a%2Fb%3D&list-type=2&prefix=yidam%2Fdrafts%2Fincoming%2F"
+        );
+        let r = s.sign_key("GET", "", &q, EMPTY_PAYLOAD_SHA256).unwrap();
+        assert_eq!(r.url, format!("http://localhost:9000/bucket/?{q}"));
+        assert!(
+            r.canonical_request
+                .starts_with(&format!("GET\n/bucket/\n{q}\n")),
+            "{}",
+            r.canonical_request
+        );
+        let root = store("s3://bucket", None, None);
+        assert_eq!(root.drafts_prefix(Area::Settled), "drafts/settled/");
+    }
+
+    #[test]
+    fn a_listing_is_read_by_page_and_a_cut_one_with_no_token_is_an_error() {
+        let page = |tail: &str| {
+            format!(
+                "<ListBucketResult><Prefix>drafts/incoming/</Prefix>\
+                 <Contents><Key>drafts/incoming/a.json</Key></Contents>\
+                 <Contents><Key>drafts/incoming/deep/b.json</Key></Contents>\
+                 <Contents><Key>drafts/incoming/c.json</Key></Contents>{tail}</ListBucketResult>"
+            )
+        };
+        let prefix = "drafts/incoming/";
+        let whole = page("<IsTruncated>false</IsTruncated>");
+        let names = vec!["a.json".to_string(), "c.json".to_string()];
+        assert_eq!(listed(&whole, prefix).unwrap(), (names.clone(), None));
+        let cut = page(
+            "<IsTruncated>true</IsTruncated><NextContinuationToken>t&amp;1</NextContinuationToken>",
+        );
+        assert_eq!(listed(&cut, prefix).unwrap(), (names, Some("t&1".into())));
+        assert!(listed(&page("<IsTruncated>true</IsTruncated>"), prefix).is_err());
+    }
 
     fn cfg(url: &str, endpoint: Option<&str>, path_style: Option<bool>) -> VaultConfig {
         VaultConfig {

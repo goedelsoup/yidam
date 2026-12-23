@@ -29,6 +29,8 @@ use common::git::{git, out, succeeded};
 use common::Example;
 use serde_json::{json, Value};
 
+mod drafts;
+
 /// A corpus, the bare remote it pushes to, a vault directory, and a workspace for records.
 struct Cluster {
     e: Example,
@@ -2259,6 +2261,11 @@ fn on_push_overlay() -> PathBuf {
     common::repo_root().join("yidam/cluster/overlays/streamflow-on-push")
 }
 
+/// The streamflow overlay with the sweep that lands what a server drafted (#429).
+fn drafts_overlay() -> PathBuf {
+    common::repo_root().join("yidam/cluster/overlays/streamflow-drafts")
+}
+
 /// The manifests in the streamflow overlay are generated from the streamflow example and
 /// checked in. They are regenerated with `UPDATE_GOLDENS=1`, and this fails when the generator
 /// and the files disagree, so the overlay never deploys a workflow the binary would not write.
@@ -2314,6 +2321,11 @@ fn the_documented_workflow_is_what_the_generator_writes() {
             on_push_overlay(),
             "streamflow.onpush.yml",
             [&workflow[..], &["--on-push", "github"]].concat(),
+        ),
+        (
+            drafts_overlay(),
+            "streamflow.sweep.yml",
+            [&workflow[..], &["--sweep", "*/5 * * * *"]].concat(),
         ),
     ] {
         let o = crate::common::yidam()
@@ -2395,8 +2407,10 @@ fn build_overlay(name: &str) -> Vec<yidam_core::yaml::Value> {
     copy_tree(&common::repo_root().join("yidam/cluster"), tmp.path());
     // Every kustomization's generators, since an overlay layered on streamflow's builds
     // streamflow's objects too. Counted for the named overlay's own, so a walk that found
-    // none is not a pass.
-    let own = tmp.path().join("overlays").join(name).join("objects");
+    // none is not a pass. One that adds no object of its own builds streamflow's alone.
+    let own = Some(tmp.path().join("overlays").join(name).join("objects"))
+        .filter(|d| d.exists())
+        .unwrap_or_else(|| tmp.path().join("overlays/streamflow/objects"));
     let mut placeholders = 0;
     for entry in walkdir::WalkDir::new(tmp.path()) {
         let entry = entry.unwrap();
@@ -2450,6 +2464,33 @@ fn build_overlay(name: &str) -> Vec<yidam_core::yaml::Value> {
 /// A manifest in the streamflow overlay, parsed.
 fn overlay_manifest(file: &str) -> yidam_core::yaml::Value {
     yidam_core::yaml::from_str(&std::fs::read_to_string(overlay().join(file)).unwrap()).unwrap()
+}
+
+/// #429. The drafts overlay adds the sweep and nothing else, so every object the sweep names is
+/// one the streamflow overlay already creates: no new account, secret, claim or role.
+#[test]
+fn the_drafts_overlay_adds_a_sweep_and_no_object_or_permission() {
+    let built = build_overlay("streamflow-drafts");
+    let base = build_overlay("streamflow");
+    let added: Vec<&yidam_core::yaml::Value> = built.iter().filter(|v| !base.contains(v)).collect();
+    let sweep: yidam_core::yaml::Value = yidam_core::yaml::from_str(
+        &std::fs::read_to_string(drafts_overlay().join("streamflow.sweep.yml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(added, [&sweep], "the overlay adds more than the sweep");
+    assert_eq!(built.len(), base.len() + 1);
+
+    let wanted = named_objects(&sweep["spec"]["workflowSpec"]);
+    assert!(wanted.iter().any(|n| n.kind() == "Secret" && !n.optional));
+    for n in wanted.iter().filter(|n| !n.optional) {
+        assert!(
+            base.iter()
+                .any(|v| v["kind"] == n.kind() && v["metadata"]["name"] == n.name.as_str()),
+            "the sweep names a {} {:?} the streamflow overlay does not create",
+            n.kind(),
+            n.name
+        );
+    }
 }
 
 /// #1229. Deploying a corpus was `argo-rbac.yml` under a `sed`, two `kubectl create secret`

@@ -194,7 +194,7 @@ pub fn parse_response(status: u16, body: &str) -> Attempt<Lease> {
 }
 
 /// The text of the first `<name>…</name>` in `xml`, with the five predefined entities undone.
-fn element(xml: &str, name: &str) -> Option<String> {
+pub(super) fn element(xml: &str, name: &str) -> Option<String> {
     let open = format!("<{name}>");
     let start = xml.find(&open)? + open.len();
     let end = start + xml[start..].find(&format!("</{name}>"))?;

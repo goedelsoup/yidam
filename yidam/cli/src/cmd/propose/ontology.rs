@@ -489,5 +489,89 @@ fn add_values(lines: &mut Vec<String>, name: &str, values: &[String], cr: &str) 
     Some(())
 }
 
+// ── the edit, read back ─────────────────────────────────────────────────────
+
+/// Whether `after` is `before` with the one declaration `check` names added, and nothing else.
+///
+/// [`apply`]'s promise asked of a commit somebody else built (#429). The lines are asked too,
+/// because a comment or a reflowed description is no change to the data, and a class file
+/// holds both.
+pub(super) fn only_declares(check: &str, before: &str, after: &str) -> bool {
+    let read = |text: &str| yidam_core::yaml::from_str::<Mapping>(text).ok();
+    let (Some(mut was), Some(mut is)) = (read(before), read(after)) else {
+        return false;
+    };
+    if !only_adds_lines(before, after) {
+        return false;
+    }
+    let declared = match check {
+        UNDECLARED => {
+            let edges = |m: &mut Mapping| match m.remove("edges") {
+                None | Some(Value::Null) => Some(Vec::new()),
+                Some(Value::Sequence(s)) => Some(s),
+                Some(_) => None,
+            };
+            let (Some(had), Some(has)) = (edges(&mut was), edges(&mut is)) else {
+                return false;
+            };
+            has.strip_prefix(had.as_slice()).is_some_and(one_edge)
+        }
+        PROSE_SET => {
+            let properties = |m: &mut Mapping| match m.remove("properties") {
+                Some(Value::Sequence(s)) => s,
+                _ => Vec::new(),
+            };
+            one_set(&properties(&mut was), &properties(&mut is))
+        }
+        POLICY => {
+            !was.contains_key("edge_policy")
+                && is.remove("edge_policy").as_ref().and_then(Value::as_str)
+                    == Some("characteristic")
+        }
+        _ => false,
+    };
+    declared && was == is
+}
+
+/// One relationship, declared for each class it lands on, in the four keys [`apply`] writes.
+fn one_edge(added: &[Value]) -> bool {
+    let field = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).map(str::to_string);
+    let relationship = added.first().and_then(|e| field(e, "relationship"));
+    relationship.is_some()
+        && added.iter().all(|e| {
+            e.as_mapping().is_some_and(|m| m.len() == 4)
+                && field(e, "relationship") == relationship
+                && field(e, "target").is_some()
+                && field(e, "direction").as_deref() == Some("out")
+                && field(e, "description").is_some()
+        })
+}
+
+/// `values:` gained by exactly one property that had none.
+fn one_set(was: &[Value], is: &[Value]) -> bool {
+    if was.len() != is.len() {
+        return false;
+    }
+    let mut changed = was.iter().zip(is).filter(|(a, b)| a != b);
+    let (Some((a, b)), None) = (changed.next(), changed.next()) else {
+        return false;
+    };
+    let (Some(a), Some(mut b)) = (a.as_mapping(), b.as_mapping().cloned()) else {
+        return false;
+    };
+    !a.contains_key("values")
+        && matches!(b.remove("values"), Some(Value::Sequence(v)) if !v.is_empty())
+        && *a == b
+}
+
+/// Every line of `before`, in order, among the lines of `after`. `edges: []` may become the
+/// open key [`add_edges`] writes for it.
+fn only_adds_lines(before: &str, after: &str) -> bool {
+    let mut lines = after.lines();
+    before.lines().all(|want| {
+        lines.any(|l| l == want || (want.trim_end() == "edges: []" && l.trim_end() == "edges:"))
+    })
+}
+
 #[cfg(test)]
 mod tests;

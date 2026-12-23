@@ -1753,6 +1753,7 @@ yidam cluster admit --remote git@host:corpus.git
 yidam cluster pin   --remote git@host:corpus.git --vault-url file:///var/yidam/vault --out pin.json
 yidam cluster step  travel-tier --bundle <digest> --vault-url file:///var/yidam/vault --out step.json
 yidam cluster land  --step-output @step.json --remote git@host:corpus.git --vault-url file:///var/yidam/vault
+yidam cluster land  --drafts --remote git@host:corpus.git --vault-url file:///var/yidam/vault
 yidam cluster survey units --bundle <digest> --vault-url file:///var/yidam/vault --out survey.json
 yidam cluster ask   --ask '<one of survey.asks>' --vault-url file:///var/yidam/vault --out ask.json
 yidam cluster gather units --bundle <digest> --asked '[…ask records…]' --vault-url file:///var/yidam/vault --out step.json
@@ -1764,6 +1765,7 @@ prints an Argo `Workflow`. With `--cron` it prints a `CronWorkflow` that admits 
 `--on-push` it also prints an Argo Events `EventSource` and `Sensor`. A push to the branch
 then submits the run, which admits first. It
 runs in a checkout and writes nothing. Every flag it takes overrides one `[cluster]` key.
+`--sweep <SCHEDULE>` prints one `CronWorkflow` that runs `land --drafts`, and no run.
 `--image` names the container image every pod runs. A binding over a path dependency is not a
 step. The header names it, and stderr warns with what lands its record instead.
 
@@ -1820,6 +1822,12 @@ which the next step reads. With `--git-auth github-app` it mints an installation
 `--github-app-key` and pushes over HTTPS. The token goes to git's environment and nowhere else.
 `--github-app-id` names the App. `--github-api` is GitHub's REST API, `https://api.github.com` by default.
 For GitHub Enterprise Server, pass `https://<host>/api/v3`.
+
+With `--drafts`, `land` takes no step record. It lands the proposals a server left in the vault's
+`drafts/` area. It checks each from its commits, then pushes it unchanged to a new
+`propose/<head>` or refuses it. The outcome and the reason go in `drafts/settled/`. A refusal
+exits zero. A draft it could not try is left for the next sweep, and the exit code is non-zero.
+[cluster-runs.md](cluster-runs.md#land-what-a-server-drafted) says how to schedule it.
 
 **`survey`**, **`ask`** and **`gather`** run a gather, one pod per peer. None takes `--remote`.
 `survey` plans at the pin and translates each peer's query there. Its `asks` list feeds the fan-out.

@@ -161,3 +161,61 @@ fn a_shape_the_edit_cannot_reach_is_refused() {
         None
     );
 }
+
+// ── the edit, read back from somebody else's commit (#429) ──────────────────
+
+#[test]
+fn what_apply_writes_only_declares() {
+    let policy = apply(WELL, &Declaration::Characteristic).unwrap();
+    assert!(only_declares(POLICY, WELL, &policy));
+    let edges = edge(WELL, "taps", &["aquifer", "reservoir"]).unwrap();
+    assert!(only_declares(UNDECLARED, WELL, &edges));
+    let set = values(WELL, "status", &["active", "yes"]).unwrap();
+    assert!(only_declares(PROSE_SET, WELL, &set));
+    // A class with no edges yet, in the spelling `add_edges` rewrites, and with the key absent.
+    let bare = "class: well\nedges: []\n";
+    assert!(only_declares(
+        UNDECLARED,
+        bare,
+        &edge(bare, "taps", &["aquifer"]).unwrap()
+    ));
+    let none = "class: well\n";
+    assert!(only_declares(
+        UNDECLARED,
+        none,
+        &edge(none, "taps", &["aquifer"]).unwrap()
+    ));
+
+    // Each is the declaration its own finding names, and not another's.
+    for (check, after) in [(UNDECLARED, &set), (PROSE_SET, &policy), (POLICY, &edges)] {
+        assert!(!only_declares(check, WELL, after), "{check}");
+    }
+    assert!(!only_declares("orphan-in", WELL, &policy));
+    assert!(!only_declares(POLICY, WELL, WELL));
+}
+
+#[test]
+fn a_declaration_with_anything_beside_it_is_not_one() {
+    let policy = apply(WELL, &Declaration::Characteristic).unwrap();
+    for (from, to) in [
+        // A claim reworded, a comment dropped, and a key nobody named.
+        ("  A hole.", "  A borehole."),
+        ("# Trailing.\n", ""),
+        ("class: well\n", "class: well\nsealed: true\n"),
+        ("characteristic", "exhaustive"),
+    ] {
+        assert!(policy.contains(from), "{from}");
+        let after = policy.replacen(from, to, 1);
+        assert!(!only_declares(POLICY, WELL, &after), "{from:?} -> {to:?}");
+    }
+    let edges = edge(WELL, "taps", &["aquifer"]).unwrap();
+    let both = edge(&edges, "drains", &["river"]).unwrap();
+    assert!(!only_declares(UNDECLARED, WELL, &both), "two relationships");
+    let inward = edges.replacen(
+        "target: aquifer\n    direction: out",
+        "target: aquifer\n    direction: in",
+        1,
+    );
+    assert_ne!(inward, edges);
+    assert!(!only_declares(UNDECLARED, WELL, &inward));
+}
