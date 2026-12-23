@@ -420,6 +420,10 @@ class. An act the corpus never licensed under `[propose]` is refused. So is a re
 which stays local. The record is compared with the commits and never read in their place. All
 configuration is the branch's own, at its tip.
 
+**Every draft gets its turn.** One sweep tries at most 200 drafts. It writes the id it is about
+to try to `drafts/settled/cursor`, and the next sweep goes on from the id after it. So drafts that
+fail every time, or one that kills the pod, do not keep the rest from being tried.
+
 **A sweep that dies, and two at once.** The push creates the branch or fails, so neither can move
 one. A sweep that died after its push left its own commit on the branch. The next one finds it
 there and records that it landed. One interval stays open. If a person deletes the branch between
@@ -427,7 +431,7 @@ that push and that record, the next sweep puts it back once.
 
 **What a compromised server can do.** It can draft as any person the corpus maps, since the lander
 sees a subject and never the token that proved it. It can put words of its choosing in a finding
-record, since the lander does not run `lint` again. It can propose withdrawing a node that is
+record, or in the description of a relationship it declares, since the lander does not run `lint` again. It can propose withdrawing a node that is
 cited. It can flood the area, or leave a bundle that is slow to unpack, and hold other drafts up.
 All of it ends on `propose/*`, where a person reads it before anything merges. It cannot push,
 reach the branch, change an artifact, or say that a draft landed.

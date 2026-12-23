@@ -994,6 +994,85 @@ fn a_flood_is_taken_a_sweep_at_a_time() {
     assert_eq!(s.sweep()["settled"].as_array().unwrap().len(), 3);
 }
 
+/// A sweep goes on from the draft the last one took up, and says which that is before it tries
+/// it: one that kills the pod is then not the first thing every later sweep meets.
+#[cfg(unix)]
+#[test]
+fn a_sweep_goes_on_from_the_last_draft_taken_up() {
+    let s = Server::new();
+    let honest = s.honest();
+    // Every draft waits and none is settled, so a sweep meets all of them each time.
+    s.c.push_to_main("regen: no room for a proposal", |root| {
+        let capped = format!("{CONFIG}\n[cluster]\nmax_open_proposals = 0\n");
+        std::fs::write(root.join(".yidam/config.toml"), capped).unwrap();
+    });
+    let mut ids: Vec<String> = (0..3)
+        .map(|n| {
+            // The same record in other bytes, which is another draft.
+            let mut left = serde_json::to_vec(&honest.record).unwrap();
+            left.extend(vec![b' '; n]);
+            s.put(&honest);
+            s.put_record(&left)
+        })
+        .collect();
+    ids.sort();
+    let tried = |swept: &Value| -> Vec<String> {
+        let left = swept["left"].as_array().unwrap();
+        left.iter().map(|l| super::s(&l["draft"]).into()).collect()
+    };
+    assert_eq!(tried(&s.sweep()), ids);
+    let cursor = s.c.work.path().join("vault/drafts/settled/cursor");
+    assert_eq!(std::fs::read_to_string(&cursor).unwrap(), ids[2]);
+    std::fs::write(&cursor, &ids[0]).unwrap();
+    assert_eq!(
+        tried(&s.sweep()),
+        [&ids[1], &ids[2], &ids[0]].map(Clone::clone)
+    );
+
+    // Room for it now. What the cursor says while the first push is under way is that draft.
+    s.c.push_to_main("regen: room for a proposal", |root| {
+        std::fs::write(root.join(".yidam/config.toml"), CONFIG).unwrap();
+    });
+    let seen = s.c.work.path().join("seen");
+    before_the_first_push(
+        &s,
+        &format!("cp '{}' '{}'", cursor.display(), seen.display()),
+    );
+    s.sweep();
+    assert_eq!(std::fs::read_to_string(seen).unwrap(), ids[1]);
+}
+
+/// What a corpus holds beside its nodes is nothing a lander can always read. A draft that takes
+/// such a thing away is refused, and not tried again on every sweep.
+#[cfg(unix)]
+#[test]
+fn a_draft_that_deletes_what_is_not_a_file_is_refused() {
+    let s = Server::new();
+    s.c.push_to_main("regen: a submodule and a link", |root| {
+        let sub = root.join("vendored");
+        std::fs::create_dir(&sub).unwrap();
+        crate::common::git::init(&sub, "x@example.org", "x");
+        git(&sub, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        std::os::unix::fs::symlink("README.md", root.join("linked")).unwrap();
+    });
+    for (path, mode) in [("vendored", "160000"), ("linked", "120000")] {
+        let dir = s.clone_as(ADA);
+        let held = out(&dir, &["ls-files", "-s", path]);
+        assert!(held.starts_with(mode), "{held}");
+        let base = out(&dir, &["rev-parse", "--short", "HEAD"]);
+        git(&dir, &["update-index", "--force-remove", path]);
+        let author = format!("--author={} <{}>", TOOL.0, TOOL.1);
+        let said = format!("withdraw: x\n\nw\n\nFinding: x {path}\nProposed-from: {base}\n");
+        git(&dir, &["commit", "-q", &author, "-m", &said]);
+        let id = s.put(&s.left(&dir, "user-ada"));
+        let swept = s.sweep();
+        assert_eq!(swept["left"], json!([]), "{swept}");
+        let settled = s.settled(&id).expect("refused, and recorded");
+        assert_eq!(settled["outcome"], "refused");
+        assert!(super::s(&settled["reason"]).contains("was not a plain file"));
+    }
+}
+
 // ── leaving it for the next sweep ─────────────────────────────────────────────
 
 /// The cap is the corpus's own and nothing is wrong with the draft, so it waits, and lands when

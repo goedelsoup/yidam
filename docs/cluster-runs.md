@@ -390,6 +390,7 @@ A sweep takes each waiting draft alone, so one bad draft stops no other:
 
 What became of each is a file in the vault, `drafts/settled/<id>.json`, with the reason for a
 refusal. Running a sweep twice, or two at once, is safe.
+One sweep tries at most 200 drafts. The next goes on from the id in `drafts/settled/cursor`.
 
 **S3 permissions.** Give the server and the sweep different keys, so the server's cannot reach the
 bundles:
@@ -405,8 +406,8 @@ may do more than this. To narrow it, patch the pod's `envFrom` in your overlay t
 with these keys.
 
 **What a compromised server could do.** It could draft as any person in `[serve.oauth.authors]`,
-since the lander cannot see whether they asked. It could put its own words in a finding, or
-propose withdrawing a node you cite. It could fill the drafts area and slow the sweep. All of
+since the lander cannot see whether they asked. It could put its own words in a finding or a
+relationship's description, or propose withdrawing a node you cite. It could fill the drafts area and slow the sweep. All of
 that ends on `propose/*`, where a person reads it first. It could not push, move the branch,
 change a bundle, or mark a draft as landed.
 

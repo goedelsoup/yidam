@@ -225,6 +225,36 @@ fn a_declaration_with_anything_beside_it_is_not_one() {
     );
     assert_ne!(more, edges);
     assert!(!only_declares(UNDECLARED, WELL, &more), "a fifth key");
+    // Words no parser sees, which a person reading the class would (#2633).
+    let set = values(WELL, "status", &["active", "yes"]).unwrap();
+    for (check, after, line) in [
+        (POLICY, &policy, "edge_policy: characteristic\n"),
+        (UNDECLARED, &edges, "    target: aquifer\n"),
+        (PROSE_SET, &set, "    values: [active, \"yes\"]\n"),
+    ] {
+        assert!(only_declares(check, WELL, after), "{check}");
+        assert_eq!(after.matches(line).count(), 1, "{line:?} in:\n{after}");
+        let bare = line.trim_end();
+        for beside in [
+            format!("# ANY TEXT HERE\n{line}"),
+            format!("{line}# ANY TEXT HERE\n"),
+            format!("{bare} # ANY TEXT HERE\n"),
+            format!("\n{line}"),
+            format!("{line}\n"),
+            format!("{bare} \n"),
+        ] {
+            let after = after.replacen(line, &beside, 1);
+            assert!(!only_declares(check, WELL, &after), "{check}: {beside:?}");
+        }
+        for ending in ["# ANY TEXT HERE\n", "\n"] {
+            assert!(!only_declares(check, WELL, &format!("{after}{ending}")));
+        }
+    }
+    // Written as `apply` would, and naming nothing: no `propose` offers these.
+    let nameless = edge(WELL, " ", &["aquifer"]).unwrap();
+    assert!(!only_declares(UNDECLARED, WELL, &nameless));
+    let empty = values(WELL, "status", &[]).unwrap();
+    assert!(!only_declares(PROSE_SET, WELL, &empty));
     // A policy already there is changed, not declared.
     let was = policy.replacen("edge_policy: characteristic", "edge_policy: exhaustive", 1);
     assert_ne!(was, policy);

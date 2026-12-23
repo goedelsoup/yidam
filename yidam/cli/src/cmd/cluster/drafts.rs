@@ -76,6 +76,10 @@ const MAX_COMMITS: usize = 1000;
 /// The most one sweep tries. The rest wait for the next one.
 const MAX_DRAFTS: usize = 200;
 
+/// Under `settled/`, the id of the last draft a sweep took up. Not a record's name, so [`ids`]
+/// passes over it, and no server can write it.
+const CURSOR: &str = "cursor";
+
 /// The ref a draft's bundle is fetched into, in the lander's scratch clone.
 const INCOMING: &str = "refs/yidam/draft";
 
@@ -196,11 +200,20 @@ fn sweep(
     let drafts = store.drafts();
     let incoming = ids(drafts, Area::Incoming)?;
     let settled = ids(drafts, Area::Settled)?;
-    let mut waiting: Vec<&String> = incoming.difference(&settled).collect();
-    for id in waiting.drain(waiting.len().min(MAX_DRAFTS)..) {
+    let waiting: Vec<&String> = incoming.difference(&settled).collect();
+    let last = match drafts.read(Area::Settled, CURSOR, MAX_RECORD)? {
+        Found::Bytes(b) => String::from_utf8_lossy(&b).into_owned(),
+        // Lost or expired: from the first id, which is where the first sweep starts.
+        Found::Absent | Found::Unreadable(_) => String::new(),
+    };
+    let (waiting, later) = turn(&waiting, &last);
+    for id in later {
         swept.left.push(Left {
             draft: id.clone(),
-            because: format!("a sweep tries {MAX_DRAFTS} drafts, and the next one starts here"),
+            because: format!(
+                "a sweep tries {MAX_DRAFTS} drafts, and the next one goes on from where this \
+                 one stopped"
+            ),
             fault: false,
         });
     }
@@ -225,9 +238,25 @@ fn sweep(
         drafts,
     };
     for id in waiting {
+        // Before it is tried and not after, so a draft that kills the pod is not the first one
+        // the next sweep meets. A sweep that cannot write here could record no outcome either.
+        drafts
+            .write(Area::Settled, CURSOR, id.as_bytes())
+            .context("recording which draft is being tried")?;
         lander.settle(id, swept);
     }
     Ok(())
+}
+
+/// Of the ids `waiting` in order, the ones this sweep tries and the ones it leaves.
+///
+/// It goes on from the id after `last`, and round to the start. In id order every time, the
+/// same [`MAX_DRAFTS`] drafts that keep failing would be all that any sweep ever tried.
+fn turn<'a>(waiting: &[&'a String], last: &str) -> (Vec<&'a String>, Vec<&'a String>) {
+    let mut ids = waiting.to_vec();
+    ids.rotate_left(waiting.partition_point(|id| id.as_str() <= last));
+    let later = ids.split_off(ids.len().min(MAX_DRAFTS));
+    (ids, later)
 }
 
 /// The ids of the records in `area`. Any other name is not a record.
@@ -600,9 +629,14 @@ impl Lander<'_> {
             return refuse("it does not change exactly one file, and a proposal's commit does");
         };
         let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
-        let [_, is, old, new, status] = meta[..] else {
+        let [was, is, old, new, status] = meta[..] else {
             return Err(anyhow!("git described a change as {} fields", meta.len()).into());
         };
+        // Before anything reads the old blob. A submodule's is a commit no clone here holds, and
+        // failing to read it would leave the draft for the next sweep, and the one after.
+        if matches!(status, "M" | "D") && !was.starts_with("100") {
+            return refuse(format!("{path:?} was not a plain file"));
+        }
         let new = match status {
             "M" if is == "100644" => Some(new.to_string()),
             "D" => None,
@@ -792,6 +826,31 @@ mod tests {
                 .unwrap();
             assert_eq!(as_git(name), as_git(&wrote), "{wrote}");
         }
+    }
+
+    /// Drafts that are never settled do not keep the others from their turn.
+    #[test]
+    fn every_draft_is_tried_however_many_before_it_keep_failing() {
+        let ids: Vec<String> = (0..MAX_DRAFTS * 2 + 50)
+            .map(|n| sha256_hex(n.to_string().as_bytes()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let waiting: Vec<&String> = ids.iter().collect();
+        let (mut tried, mut last) = (BTreeSet::new(), String::new());
+        for _ in 0..3 {
+            let (now, later) = turn(&waiting, &last);
+            assert_eq!(now.len(), MAX_DRAFTS);
+            assert_eq!(now.len() + later.len(), ids.len());
+            last = now[now.len() - 1].clone();
+            tried.extend(now);
+        }
+        assert_eq!(tried.len(), ids.len());
+        // Fewer than a turn: all of them, from wherever the last one stopped.
+        let (now, later) = turn(&waiting[..3], &ids[0]);
+        assert_eq!(now, [&ids[1], &ids[2], &ids[0]]);
+        assert!(later.is_empty());
+        assert!(turn(&[], &last).0.is_empty());
     }
 
     #[test]

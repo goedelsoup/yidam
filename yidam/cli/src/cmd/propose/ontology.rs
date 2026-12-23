@@ -493,82 +493,62 @@ fn add_values(lines: &mut Vec<String>, name: &str, values: &[String], cr: &str) 
 
 /// Whether `after` is `before` with the one declaration `check` names added, and nothing else.
 ///
-/// [`apply`]'s promise asked of a commit somebody else built (#429). The lines are asked too,
-/// because a comment or a reflowed description is no change to the data, and a class file
-/// holds both.
+/// Asked of a commit somebody else built (#429). The declaration is read out of `after` and
+/// written again by [`apply`], and the two have to be the same bytes. Comparing the data alone
+/// would take a comment, and a comment is words a reader of the class reads.
 pub(super) fn only_declares(check: &str, before: &str, after: &str) -> bool {
+    rewritten(check, before, after).as_deref() == Some(after)
+}
+
+/// What [`apply`] writes over `before` for the declaration `after` appears to add. Only enough
+/// is read here to name it: whatever else `after` holds is missing from the answer.
+fn rewritten(check: &str, before: &str, after: &str) -> Option<String> {
     let read = |text: &str| yidam_core::yaml::from_str::<Mapping>(text).ok();
-    let (Some(mut was), Some(mut is)) = (read(before), read(after)) else {
-        return false;
+    let list = |m: &Mapping, key: &str| match m.get(key) {
+        Some(Value::Sequence(s)) => s.clone(),
+        _ => Vec::new(),
     };
-    if !only_adds_lines(before, after) {
-        return false;
-    }
-    let declared = match check {
+    let field = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    let (was, is) = (read(before)?, read(after)?);
+    match check {
         UNDECLARED => {
-            let edges = |m: &mut Mapping| match m.remove("edges") {
-                None | Some(Value::Null) => Some(Vec::new()),
-                Some(Value::Sequence(s)) => Some(s),
-                Some(_) => None,
+            let had = list(&was, "edges").len();
+            let edges = list(&is, "edges");
+            let added = edges.get(had..)?;
+            let first = added.first()?;
+            let relationship = field(first, "relationship").filter(|r| !r.trim().is_empty())?;
+            let targets = added
+                .iter()
+                .map(|e| field(e, "target"))
+                .collect::<Option<Vec<_>>>()?;
+            let change = Declaration::Edge {
+                relationship: &relationship,
+                targets: &targets,
+                description: field(first, "description")?,
             };
-            let (Some(had), Some(has)) = (edges(&mut was), edges(&mut is)) else {
-                return false;
-            };
-            has.strip_prefix(had.as_slice()).is_some_and(one_edge)
+            apply(before, &change)
         }
         PROSE_SET => {
-            let properties = |m: &mut Mapping| match m.remove("properties") {
-                Some(Value::Sequence(s)) => s,
-                _ => Vec::new(),
+            let (had, has) = (list(&was, "properties"), list(&is, "properties"));
+            let (_, changed) = had.iter().zip(&has).find(|(a, b)| a != b)?;
+            let property = field(changed, "name")?;
+            let Some(Value::Sequence(set)) = changed.get("values") else {
+                return None;
             };
-            one_set(&properties(&mut was), &properties(&mut is))
+            let values = set
+                .iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .filter(|v| !v.is_empty())?;
+            let change = Declaration::Values {
+                property: &property,
+                values: &values,
+            };
+            apply(before, &change)
         }
-        POLICY => {
-            // Where `was` held a policy already, taking this one away leaves the two unequal.
-            is.remove("edge_policy").as_ref().and_then(Value::as_str) == Some("characteristic")
-        }
-        _ => false,
-    };
-    declared && was == is
-}
-
-/// One relationship, declared for each class it lands on, in the four keys [`apply`] writes.
-fn one_edge(added: &[Value]) -> bool {
-    let field = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).map(str::to_string);
-    let relationship = added.first().and_then(|e| field(e, "relationship"));
-    relationship.is_some()
-        && added.iter().all(|e| {
-            e.as_mapping().is_some_and(|m| m.len() == 4)
-                && field(e, "relationship") == relationship
-                && field(e, "target").is_some()
-                && field(e, "direction").as_deref() == Some("out")
-                && field(e, "description").is_some()
-        })
-}
-
-/// `values:` gained by exactly one property that had none.
-fn one_set(was: &[Value], is: &[Value]) -> bool {
-    if was.len() != is.len() {
-        return false;
+        POLICY => apply(before, &Declaration::Characteristic),
+        _ => None,
     }
-    let mut changed = was.iter().zip(is).filter(|(a, b)| a != b);
-    let (Some((a, b)), None) = (changed.next(), changed.next()) else {
-        return false;
-    };
-    let (Some(a), Some(mut b)) = (a.as_mapping(), b.as_mapping().cloned()) else {
-        return false;
-    };
-    // Equal without `b`'s set, so `a` had none.
-    matches!(b.remove("values"), Some(Value::Sequence(v)) if !v.is_empty()) && *a == b
-}
-
-/// Every line of `before`, in order, among the lines of `after`. `edges: []` may become the
-/// open key [`add_edges`] writes for it.
-fn only_adds_lines(before: &str, after: &str) -> bool {
-    let mut lines = after.lines();
-    before.lines().all(|want| {
-        lines.any(|l| l == want || (want.trim_end() == "edges: []" && l.trim_end() == "edges:"))
-    })
 }
 
 #[cfg(test)]
