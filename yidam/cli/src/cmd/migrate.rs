@@ -73,7 +73,7 @@ use std::path::{Path, PathBuf};
 use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
-use super::rename::{target_on, Edit, Unhandled};
+use super::rename::{Edit, Unhandled};
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -1019,40 +1019,41 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         // destination and gains a new origin; a link written at a moving instance keeps its
         // origin and gains a new destination. Both are `../<class>/<file>`, so both change
         // exactly when one end is inside the renamed directory.
-        for (i, line) in text.lines().enumerate() {
-            let Some((_, _, value)) = target_on(line) else {
-                continue;
-            };
-            let resolved = slash(&resolve_target(Path::new(&id), &value));
-            // What moves is the *class directory*, and every instance sits at exactly
-            // `<class>/<file>` — so a rename preserves every instance's depth. A link
-            // therefore changes when its TARGET moved, and never merely because its owner
-            // did. Rewriting on the owner rebuilt links that had not changed, and rebuilt
-            // them wrongly: `../../catalog/x.md` leaves the corpus, `normalize` swallows
-            // the escape, and the round trip came back one level short.
-            //
-            // The class file is a target too. `instance-of` points at `../<class>.ont.yml`
-            // from every instance in the class, and that file is being renamed with the
-            // directory — missing it left every instance pointing at nothing.
-            let moved = |p: &str| -> Option<String> {
-                if let Some(rest) = p.strip_prefix(&format!("{old}/")) {
-                    return Some(format!("{new}/{rest}"));
-                }
-                if p == format!("{old}.ont.yml") {
-                    return Some(format!("{new}.ont.yml"));
-                }
-                None
-            };
-            let Some(target) = moved(&resolved) else {
-                continue;
-            };
-            let owner = moved(&id).unwrap_or_else(|| id.clone());
-            let rewritten = super::rename::relative_target(&owner, &target);
-            if rewritten == value {
-                continue;
-            }
-            push_edit(&mut report.edits, &file, i + 1, &value, &rewritten);
-        }
+        let (edits, refused) =
+            super::rename::respell(&file, &file, &text, &["target"], |_, value| {
+                let resolved = slash(&resolve_target(Path::new(&id), value));
+                // What moves is the *class directory*, and every instance sits at exactly
+                // `<class>/<file>` — so a rename preserves every instance's depth. A link
+                // therefore changes when its TARGET moved, and never merely because its owner
+                // did. Rewriting on the owner rebuilt links that had not changed, and rebuilt
+                // them wrongly: `../../catalog/x.md` leaves the corpus, `normalize` swallows
+                // the escape, and the round trip came back one level short.
+                //
+                // The class file is a target too. `instance-of` points at `../<class>.ont.yml`
+                // from every instance in the class, and that file is being renamed with the
+                // directory — missing it left every instance pointing at nothing.
+                let moved = |p: &str| -> Option<String> {
+                    if let Some(rest) = p.strip_prefix(&format!("{old}/")) {
+                        return Some(format!("{new}/{rest}"));
+                    }
+                    if p == format!("{old}.ont.yml") {
+                        return Some(format!("{new}.ont.yml"));
+                    }
+                    None
+                };
+                let target = moved(&resolved)?;
+                let owner = moved(&id).unwrap_or_else(|| id.clone());
+                let rewritten = super::rename::relative_target(&owner, &target);
+                (rewritten != value).then_some(rewritten)
+            });
+        report.edits.extend(edits);
+        report.blocked.extend(refused);
+    }
+    if !report.blocked.is_empty() {
+        report.edits.clear();
+        report.moves.clear();
+        report.moved_from.clear();
+        return;
     }
 
     report.unhandled = prose_mentions(root, &format!("{}/{old}/", report.corpus_dir));
@@ -2037,6 +2038,13 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
             .iter()
             .find_map(|key| scalar_on(line, key).filter(|(_, _, v)| *v == e.from))
             .map(|(s, t, _)| (s, t))
+            .or_else(|| {
+                // A class rename's link edits are read with `rename`'s reader, which also
+                // finds a target in a flow mapping or under a quoted key.
+                matches!(op, Operation::ClassRename { .. })
+                    .then(|| super::rename::place(line, &["target"], &e.from))
+                    .flatten()
+            })
             .or_else(|| {
                 // A retype's instance edits change the *quoting* of a value, on a key the
                 // class names rather than one of the seven above: `length_km: "24"` becomes
@@ -3622,6 +3630,33 @@ mod tests {
         assert!(!corpus.join("station").exists());
         assert!(!root.join(".yidam/migrations").exists());
         assert!(render_migrate(&r).starts_with("Cannot migrate"));
+    }
+
+    /// A class rename reads links with `rename`'s reader, so a flow mapping and a quoted key are
+    /// rewritten, and a link it cannot place refuses the whole migration by line.
+    #[test]
+    fn a_class_rename_rewrites_a_flow_link_and_refuses_one_it_cannot_place() {
+        let (_t, root, corpus) = corpus();
+        std::fs::write(corpus.join("gauge/a.yml"), "class: gauge\n").unwrap();
+        let citing = corpus.join("concept/b.yml");
+        let text = "class: concept\nlinks:\n  - {relationship: x, target: ../gauge/a.yml}\n  - \"target\": ../gauge/a.yml\n    relationship: y\n";
+        std::fs::write(&citing, text).unwrap();
+        let op = class_rename("gauge", "station");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        assert!(r.applied, "{:?}", r.blocked);
+        assert_eq!(
+            std::fs::read_to_string(&citing).unwrap(),
+            text.replace("../gauge/", "../station/")
+        );
+
+        let split = "class: concept\nlinks:\n  - target: >-\n      ../station/a.yml\n";
+        std::fs::write(&citing, split).unwrap();
+        let r = plan(&root, &corpus, &class_rename("station", "gauge"));
+        assert_eq!(r.blocked.len(), 1, "{:?}", r.blocked);
+        assert!(r.blocked[0].starts_with(".yidam/corpus/concept/b.yml:4: "));
+        assert!(r.edits.is_empty() && r.moves.is_empty() && r.moved_from.is_empty());
     }
 
     /// The line is the one the history fold reads. Rename the class of an uncited open

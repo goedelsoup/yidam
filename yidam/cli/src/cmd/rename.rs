@@ -34,6 +34,11 @@
 //! it, the age folds carry the count across the move (#1180). The line replaces any earlier
 //! one, because each move names only the path it left.
 //!
+//! A link is read off its line, in block style or in a flow mapping that opens and closes on
+//! it. One written any other way that the graph still reads (a flow mapping over several
+//! lines, a folded scalar) refuses the rename and names its line: [`respell`] parses what the
+//! edits produce, and an edge left behind is a refusal rather than a count that omits it.
+//!
 //! # What it deliberately does not do
 //!
 //! **It does not commit.** RFC-0014 asks for one atomic commit so the tree never passes
@@ -233,24 +238,37 @@ pub(crate) fn relative_from(node: &str, target: &str) -> String {
     )
 }
 
-/// The `target:` value on this line, with its byte range, or none.
-pub(crate) fn target_on(line: &str) -> Option<(usize, usize, String)> {
-    value_on(line, "target")
+/// Every `target:` value on this line, with its byte range.
+pub(crate) fn targets_on(line: &str) -> Vec<(usize, usize, String)> {
+    values_on(line, "target")
+}
+
+/// Every value of `key:` on this line: the one [`value_on`] reads, or each one in a flow
+/// collection that opens on the line, `- {relationship: x, target: ../concept/b.yml}`.
+fn values_on(line: &str, key: &str) -> Vec<(usize, usize, String)> {
+    match value_on(line, key) {
+        Some(v) => vec![v],
+        None => flow_pairs(line)
+            .into_iter()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+            .collect(),
+    }
 }
 
 /// The value of `key:` on this line, with its byte range, or none.
 ///
 /// The key has to be in key position — nothing but indentation and a list dash before it —
-/// because a `resource:` is not a `source:`, and `target_on` matched by substring for as long
-/// as no other key ended in its name.
+/// because a `resource:` is not a `source:`, and this matched by substring for as long as no
+/// other key ended in its name. It may be quoted, as YAML allows.
 pub(crate) fn value_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
-    let needle = format!("{key}:");
-    let at = line.find(&needle)?;
-    if !line[..at].chars().all(|c| c.is_whitespace() || c == '-') {
-        return None;
-    }
-    let after = at + needle.len();
-    let rest = &line[after..];
+    let body = line.trim_start_matches(|c: char| c.is_whitespace() || c == '-');
+    let rest = match body.chars().next()? {
+        q @ ('"' | '\'') => body[1..].strip_prefix(key)?.strip_prefix(q)?,
+        _ => body.strip_prefix(key)?,
+    };
+    let rest = rest.trim_start().strip_prefix(':')?;
+    let after = line.len() - rest.len();
     let lead = rest.len() - rest.trim_start().len();
     let mut value = rest.trim_start();
     // A trailing comment is not part of the path.
@@ -270,6 +288,254 @@ pub(crate) fn value_on(line: &str, key: &str) -> Option<(usize, usize, String)> 
     };
     let start = after + lead + usize::from(quoted);
     Some((start, start + inner.len(), inner.to_string()))
+}
+
+/// Each `key: scalar` pair in the flow collection this line opens, with the scalar's byte
+/// range inside any quotes. Empty where the line opens none: the collection has to start the
+/// line's entry or be the value of its key, so a brace in a sentence is not one.
+///
+/// A scalar is reported as written, so one with an escape in it does not read as its value.
+/// [`respell`] compares against the parse, and refuses what this did not find.
+fn flow_pairs(line: &str) -> Vec<(&str, (usize, usize, String))> {
+    let mut out = vec![];
+    let body = line.trim_start_matches(|c: char| c.is_whitespace() || c == '-');
+    if body.starts_with('#') {
+        return out;
+    }
+    let opens = |s: &str| s.starts_with(['{', '[']);
+    let body = super::migrate_blocks::key_token(body)
+        .filter(|_| !opens(body))
+        .and_then(|k| body[k.len()..].trim_start().strip_prefix(':'))
+        .map_or(body, str::trim_start);
+    if !opens(body) {
+        return out;
+    }
+    let mut at = line.len() - body.len();
+    let mut depth = 0usize;
+    let mut key = None;
+    loop {
+        at = line.len() - line[at..].trim_start().len();
+        let Some(c) = line[at..].chars().next() else {
+            return out;
+        };
+        if matches!(c, '{' | '[' | '}' | ']' | ',') {
+            match c {
+                '{' | '[' => depth += 1,
+                ',' => {}
+                _ => depth -= 1,
+            }
+            if depth == 0 {
+                return out;
+            }
+            key = None;
+            at += 1;
+            continue;
+        }
+        let Some((start, end, next)) = flow_scalar(line, at) else {
+            return out;
+        };
+        let quoted = start > at;
+        let rest = line[next..].trim_start();
+        match rest.strip_prefix(':') {
+            Some(value) if quoted || ends_plain_key(value) => {
+                key = Some(&line[start..end]);
+                at = line.len() - value.len();
+            }
+            _ => {
+                if let Some(k) = key.take() {
+                    out.push((k, (start, end, line[start..end].to_string())));
+                }
+                at = next;
+            }
+        }
+    }
+}
+
+/// Whether a `:` with `rest` after it ends a plain key in a flow collection, which the one in
+/// `https://` does not.
+fn ends_plain_key(rest: &str) -> bool {
+    rest.chars()
+        .next()
+        .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | '[' | ']' | '{' | '}'))
+}
+
+/// The scalar at `at` in a flow collection: where its text starts and ends, and where the scan
+/// resumes. None at a comment, or where a quote does not close on the line.
+fn flow_scalar(line: &str, at: usize) -> Option<(usize, usize, usize)> {
+    let rest = &line[at..];
+    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+    if let Some(quote) = quote {
+        let mut chars = rest.char_indices().skip(1).peekable();
+        while let Some((i, c)) = chars.next() {
+            if c == '\\' && quote == '"' {
+                chars.next();
+            } else if c == quote {
+                // `''` is a quote inside a single-quoted scalar, not the end of one.
+                if quote == '\'' && chars.next_if(|(_, c)| *c == '\'').is_some() {
+                    continue;
+                }
+                return Some((at + 1, at + i, at + i + 1));
+            }
+        }
+        return None;
+    }
+    let mut end = rest.len();
+    let mut spaced = true;
+    for (i, c) in rest.char_indices() {
+        if matches!(c, ',' | '[' | ']' | '{' | '}')
+            || (c == ':' && ends_plain_key(&rest[i + 1..]))
+            || (c == '#' && spaced)
+        {
+            end = i;
+            break;
+        }
+        spaced = c.is_whitespace();
+    }
+    let len = rest[..end].trim_end().len();
+    (len > 0).then_some((at, at + len, at + end))
+}
+
+/// Where `from` is the value of one of `keys` on this line: the first such value, so that two
+/// edits to one line each find their own once the first is made.
+pub(crate) fn place(line: &str, keys: &[&str], from: &str) -> Option<(usize, usize)> {
+    keys.iter()
+        .flat_map(|k| values_on(line, k))
+        .find(|(_, _, v)| v == from)
+        .map(|(start, end, _)| (start, end))
+}
+
+/// Every reference the parsed node makes, with the key it is written under: each link's
+/// `target:` and `source:`, and each quotation's `of:`.
+fn references(text: &str) -> Vec<(&'static str, String)> {
+    use yidam_core::yaml::Value;
+    fn quoted(value: &Value, out: &mut Vec<(&'static str, String)>) {
+        if let Ok(quotations) = crate::corpus::quotation::read(value) {
+            out.extend(quotations.into_iter().map(|q| ("of", q.of)));
+            return;
+        }
+        match value {
+            Value::Mapping(m) => m.iter().for_each(|(_, v)| quoted(v, out)),
+            Value::Sequence(items) => items.iter().for_each(|v| quoted(v, out)),
+            _ => {}
+        }
+    }
+    let node = crate::parse::parse_instance(text);
+    let mut out = vec![];
+    for link in node.links.into_iter().flatten() {
+        out.extend(link.target.map(|t| ("target", t)));
+        out.extend(link.source.map(|s| ("source", s)));
+    }
+    for (_, value) in node.properties.iter().flat_map(|m| m.iter()) {
+        quoted(value, &mut out);
+    }
+    out
+}
+
+/// One node's references respelled by `rule`, and a refusal for each one that could not be.
+///
+/// The edits are found a line at a time, so that a rewrite leaves every other byte alone. What
+/// a node *says* is what the parse reads, and the two can disagree: a flow mapping over several
+/// lines, a folded scalar, an anchor. So the edits are made to a copy, the copy is parsed, and
+/// every reference in it has to be the one `rule` asked for. One that is not would be an edge
+/// left dangling, and is refused by line instead.
+///
+/// `file` is the name the edits are reported under; `on_disk` is where the reader finds the
+/// line now.
+pub(crate) fn respell(
+    file: &str,
+    on_disk: &str,
+    text: &str,
+    keys: &[&str],
+    rule: impl Fn(&str, &str) -> Option<String>,
+) -> (Vec<Edit>, Vec<String>) {
+    let mut before = references(text);
+    before.retain(|(k, _)| keys.contains(k));
+    // A record's words are not an edge (#2374): a `detail` written by hand as a block scalar
+    // can open a line with `target:`, and the edit rewrote what the record said.
+    let masked = crate::findings::mask(text);
+    let mut edits = vec![];
+    for (i, line) in masked.lines().enumerate() {
+        for key in keys {
+            let flow = value_on(line, key).is_none();
+            for (_, _, value) in values_on(line, key) {
+                // A brace opens a property's value and a quoted example as readily as a link.
+                if flow && !before.iter().any(|(k, v)| k == key && *v == value) {
+                    continue;
+                }
+                if let Some(to) = rule(key, &value) {
+                    edits.push(Edit {
+                        file: file.to_string(),
+                        line: i + 1,
+                        from: value,
+                        to,
+                    });
+                }
+            }
+        }
+    }
+
+    let planned: Vec<&Edit> = edits.iter().collect();
+    let (edited, _) = apply_edits(text, &planned, |line, e| place(line, keys, &e.from));
+    let mut after = references(&edited);
+    after.retain(|(k, _)| keys.contains(k));
+    let mut named = vec![];
+    let mut refused = vec![];
+    for (i, (key, value)) in before.iter().enumerate() {
+        let want = rule(key, value).unwrap_or_else(|| value.clone());
+        if after.get(i).is_some_and(|(k, v)| k == key && *v == want) {
+            continue;
+        }
+        let at = match line_naming(&masked, key, value, &edits, &named) {
+            Some(line) => {
+                named.push(line);
+                format!("{on_disk}:{line}")
+            }
+            None => on_disk.to_string(),
+        };
+        refused.push(format!(
+            "{at}: the `{key}:` naming `{value}` is written in a form this cannot rewrite — \
+             write `{key}:` and its value on one line of their own, and run this again"
+        ));
+    }
+    (edits, refused)
+}
+
+/// The 1-based line a refused reference is written on, as near as a text search can say: one
+/// under the block that holds it which names the value, or its file, and which no edit took.
+fn line_naming(
+    text: &str,
+    key: &str,
+    value: &str,
+    edits: &[Edit],
+    named: &[usize],
+) -> Option<usize> {
+    let block = if key == "of" { "properties" } else { "links" };
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines
+        .iter()
+        .position(|l| super::migrate_blocks::key_of(l) == Some(block))
+        .unwrap_or(0);
+    let file = value.rsplit('/').next().unwrap_or(value);
+    let find = |word: &str, edited: bool| {
+        (from..lines.len()).find(|&i| {
+            names(lines[i], word)
+                && !named.contains(&(i + 1))
+                && (edited || edits.iter().all(|e| e.line != i + 1))
+        })
+    };
+    find(value, false)
+        .or_else(|| find(file, false))
+        .or_else(|| find(file, true))
+        .map(|i| i + 1)
+}
+
+/// Whether `word` is on this line and is not part of a longer one: `acs` is not in `acsii`.
+fn names(line: &str, word: &str) -> bool {
+    let inside = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    !word.is_empty()
+        && line.match_indices(word).any(|(i, _)| {
+            !inside(line[..i].chars().next_back()) && !inside(line[i + word.len()..].chars().next())
+        })
 }
 
 pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameReport {
@@ -337,31 +603,24 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
         // reported under the path its file has when the command finishes — for the mover that
         // is the new name, not the one it is leaving.
         let moving = id == from;
+        let on_disk = slash(path.strip_prefix(root).unwrap_or(&path));
         let rel = match moving {
             true => moved_rel.clone(),
-            false => slash(path.strip_prefix(root).unwrap_or(&path)),
+            false => on_disk.clone(),
         };
-        // A record's words are not an edge (#2374): a `detail` written by hand as a block
-        // scalar can open a line with `target:`, and the edit rewrote what the record said.
-        let text = crate::findings::mask(&text);
-        for (i, line) in text.lines().enumerate() {
-            let Some((_, _, value)) = target_on(line) else {
-                continue;
-            };
-            let resolved = slash(&resolve_target(Path::new(&id), &value));
-            let (owner, target) = match moving {
-                // The mover: every target keeps its destination and gains a new origin. One of
-                // them may be the node itself, which is a self-edge and stays one.
-                true => (
-                    to.clone(),
-                    if resolved == from {
-                        to.clone()
-                    } else {
-                        resolved
-                    },
-                ),
-                false if resolved == from => (id.clone(), to.clone()),
-                false => continue,
+        let owner = if moving { &to } else { &id };
+        let (edits, refused) = respell(&rel, &on_disk, &text, &["target"], |_, value| {
+            // An empty target is no edge, and there is nothing to spell.
+            if value.is_empty() {
+                return None;
+            }
+            // The mover: every target keeps its destination and gains a new origin. One of
+            // them may be the node itself, which is a self-edge and stays one.
+            let resolved = slash(&resolve_target(Path::new(&id), value));
+            let target = match resolved == from {
+                true => to.clone(),
+                false if moving => resolved,
+                false => return None,
             };
             // A link the move does not break keeps the words its author wrote. The mover's
             // `./sibling.yml` still finds that sibling from a destination in the same class,
@@ -371,16 +630,15 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
             //
             // This subsumes the older "is the rewrite a no-op?" test: a target already
             // written the long way resolves to itself from the same origin.
-            if slash(&resolve_target(Path::new(&owner), &value)) == target {
-                continue;
-            }
-            report.edits.push(Edit {
-                file: rel.clone(),
-                line: i + 1,
-                from: value,
-                to: relative_target(&owner, &target),
-            });
-        }
+            (slash(&resolve_target(Path::new(owner), value)) != target)
+                .then(|| relative_target(owner, &target))
+        });
+        report.edits.extend(edits);
+        report.blocked.extend(refused);
+    }
+    if !report.blocked.is_empty() {
+        report.edits.clear();
+        return report;
     }
 
     // Prose links, reported and not rewritten.
@@ -623,36 +881,29 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     for path in walk_corpus_instances(corpus) {
         let rel = slash(path.strip_prefix(root).unwrap_or(&path));
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        // Masked for the reason the node planner's read is (#2374). The mention scan below
-        // reads the record on purpose: its words name the old file and are shown, not edited.
-        let text = crate::findings::mask(&text);
-        for (i, line) in text.lines().enumerate() {
-            let Some((key, value)) = CATALOG_KEYS
-                .iter()
-                .find_map(|k| value_on(line, k).map(|v| (*k, v.2)))
-            else {
-                continue;
-            };
+        // The mention scan below reads a finding record on purpose, where this does not
+        // (#2374): its words name the old file and are shown, not edited.
+        let dir = Path::new(&rel).parent().unwrap_or(Path::new(""));
+        let (edits, refused) = respell(&rel, &rel, &text, &CATALOG_KEYS, |key, value| {
             // The two readings `edge-source-unresolved` admits, from the function it reads
             // them with, so this cannot rewrite a value that check would not have resolved.
             // A `target:` has only the second: it is a path from the node, as `dangling-edge`
             // resolves it, and never a bare stem.
-            let dir = Path::new(&rel).parent().unwrap_or(Path::new(""));
-            let [by_stem, by_path] = source_targets(dir, Path::new(".yidam/catalog"), &value);
-            let rewritten = if key != "target" && slash(&by_stem) == old_rel {
-                new_stem.clone()
+            let [by_stem, by_path] = source_targets(dir, Path::new(".yidam/catalog"), value);
+            if key != "target" && slash(&by_stem) == old_rel {
+                Some(new_stem.clone())
             } else if slash(&by_path) == old_rel {
-                relative_from(&rel, &new_rel)
+                Some(relative_from(&rel, &new_rel))
             } else {
-                continue;
-            };
-            report.edits.push(Edit {
-                file: rel.clone(),
-                line: i + 1,
-                from: value,
-                to: rewritten,
-            });
-        }
+                None
+            }
+        });
+        report.edits.extend(edits);
+        report.blocked.extend(refused);
+    }
+    if !report.blocked.is_empty() {
+        report.edits.clear();
+        return report;
     }
 
     // Markdown links, rewritten; every other mention, reported. One walk, because the second
@@ -788,11 +1039,10 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
             &["target"]
         };
         let (out, missed) = apply_edits(&text, &edits, |line, e| {
-            match keys.iter().find_map(|k| value_on(line, k)) {
-                Some((start, end, value)) if value == e.from => Some((start, end)),
-                _ if report.catalog => link_span(line, &e.from),
-                _ => None,
-            }
+            place(line, keys, &e.from).or_else(|| match report.catalog {
+                true => link_span(line, &e.from),
+                false => None,
+            })
         });
         skipped.extend(missed.into_iter().map(unplaced));
         written.push((root.join(file), out));
@@ -1379,6 +1629,117 @@ mod tests {
         );
     }
 
+    /// A link the graph reads is rewritten however its line spells it: a flow mapping, a list of
+    /// them on one line, a quoted key. The line reader took only a bare key behind indentation
+    /// and dashes, so each of these was left dangling and the report said 0 links.
+    #[test]
+    fn a_link_in_a_flow_mapping_or_under_a_quoted_key_is_rewritten() {
+        for links in [
+            "links:\n  - {relationship: x, target: ../concept/old.yml}\n",
+            "links:\n  - {target: ../concept/old.yml, relationship: x} # why\n",
+            "links:\n  - { \"relationship\": \"x, y\", \"target\": \"../concept/old.yml\" }\n",
+            "links:\n  - {relationship: x, 'target':'../concept/old.yml'}\n",
+            "links: [{relationship: x, target: old.yml}, {relationship: y, target: old.yml}]\n",
+            "links:\n  - relationship: x\n    \"target\": ../concept/old.yml\n",
+            "links:\n  - 'target' : ../concept/old.yml\n    relationship: x\n",
+        ] {
+            let (_t, root, corpus) = corpus();
+            write(&corpus.join("concept/old.yml"), "class: concept\n");
+            let text = format!("class: concept\n{links}");
+            write(&corpus.join("concept/b.yml"), &text);
+            let mut r = plan(&root, &corpus, "concept/old", "concept/new");
+            assert!(r.blocked.is_empty(), "{links}: {:?}", r.blocked);
+            assert_eq!(r.edits.len(), links.matches("old.yml").count(), "{links}");
+            apply(&root, &mut r).unwrap();
+            assert!(r.applied, "{links}: {:?}", r.blocked);
+            let want = text
+                .replace("../concept/old.yml", "old.yml")
+                .replace("old.yml", "../concept/new.yml");
+            assert_eq!(read(&corpus.join("concept/b.yml")), want);
+        }
+    }
+
+    /// A link the graph reads and no line reader can place refuses the rename, names its line,
+    /// and touches nothing. The scan and the parse are compared, so a form nobody thought of is
+    /// refused rather than dropped.
+    #[test]
+    fn a_link_that_cannot_be_rewritten_blocks_the_rename_and_names_its_line() {
+        for (links, line) in [
+            (
+                "links:\n  - {relationship: x,\n     target: ../concept/old.yml}\n",
+                4,
+            ),
+            (
+                "links:\n  - relationship: x\n    target: >-\n      ../concept/old.yml\n",
+                5,
+            ),
+            (
+                "links:\n  - relationship: x\n    target: &t ../concept/old.yml\n",
+                4,
+            ),
+            (
+                "links:\n  - {relationship: x, target: \"..\\/concept/old.yml\"}\n",
+                3,
+            ),
+        ] {
+            let (_t, root, corpus) = corpus();
+            write(&corpus.join("concept/old.yml"), "class: concept\n");
+            let text = format!("class: concept\n{links}");
+            write(&corpus.join("concept/b.yml"), &text);
+            let r = plan(&root, &corpus, "concept/old", "concept/new");
+            assert_eq!(r.blocked.len(), 1, "{links}: {:?}", r.blocked);
+            let at = format!(".yidam/corpus/concept/b.yml:{line}: ");
+            assert!(r.blocked[0].starts_with(&at), "{links}: {:?}", r.blocked);
+            assert!(r.edits.is_empty() && r.moves.is_empty(), "{links}");
+        }
+    }
+
+    /// Text that only looks like a flow link is not one: a block scalar quoting the syntax, and
+    /// a property that happens to be called `target`.
+    #[test]
+    fn flow_text_that_is_not_a_link_is_left_alone() {
+        let (_t, root, corpus) = corpus();
+        let text = "class: concept\nproperties:\n  aim: {target: five}\ndescription: |\n  - {relationship: x, target: ../concept/z.yml}\n";
+        write(&corpus.join("concept/old.yml"), text);
+        let mut r = plan(&root, &corpus, "concept/old", "gauge/new");
+        assert!(r.edits.is_empty(), "{:?}", r.edits);
+        apply(&root, &mut r).unwrap();
+        assert!(read(&corpus.join("gauge/new.yml")).starts_with(text));
+    }
+
+    /// The mover's own flow links, and a catalog entry's three keys in one flow mapping.
+    #[test]
+    fn a_flow_mapping_is_read_for_the_movers_links_and_for_a_catalog_entry() {
+        let (_t, root, corpus) = corpus();
+        write(&corpus.join("concept/a.yml"), "class: concept\n");
+        write(
+            &corpus.join("concept/old.yml"),
+            "class: concept\nlinks:\n  - {relationship: x, target: a.yml}\n",
+        );
+        let mut r = plan(&root, &corpus, "concept/old", "gauge/new");
+        apply(&root, &mut r).unwrap();
+        assert!(read(&corpus.join("gauge/new.yml")).contains("target: ../concept/a.yml}"));
+
+        catalog(&root, "acs.md", "---\nobtained: true\n---\n# ACS\n");
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlinks:\n  - {relationship: x, target: ../../catalog/acs.md, source: acs}\n",
+        );
+        let mut r = plan(&root, &corpus, "catalog/acs", "census");
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &mut r).unwrap();
+        assert!(read(&corpus.join("concept/a.yml"))
+            .contains("{relationship: x, target: ../../catalog/census.md, source: census}"));
+
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlinks:\n  - relationship: x\n    source: >-\n      census\n    target: ../gauge/new.yml\n",
+        );
+        let r = plan(&root, &corpus, "catalog/census", "acs");
+        assert_eq!(r.blocked.len(), 1, "{:?}", r.blocked);
+        assert!(r.blocked[0].starts_with(".yidam/corpus/concept/a.yml:5: "));
+    }
+
     /// The rewrite must not reflow a file it happens to touch.
     #[test]
     fn a_file_keeps_its_shape() {
@@ -1611,7 +1972,9 @@ mod tests {
         assert_eq!(value_on("    resource: acs", "source"), None);
         assert_eq!(value_on("    note: the source: of it", "source"), None);
         assert_eq!(
-            target_on("  - target: ../concept/a.yml").map(|v| v.2),
+            targets_on("  - target: ../concept/a.yml")
+                .pop()
+                .map(|v| v.2),
             Some("../concept/a.yml".to_string())
         );
     }
@@ -1958,7 +2321,10 @@ mod properties {
             let mut text = format!("label: N{i}\nlinks:\n");
             for (_, to, how) in edges.iter().filter(|e| e.0 == i) {
                 let target = spelled(node, NODES[*to], *how);
-                let _ = writeln!(text, "  - target: {target}\n    relationship: r");
+                let _ = match how {
+                    5 => writeln!(text, "  - {{relationship: r, target: {target}}}"),
+                    _ => writeln!(text, "  - target: {target}\n    relationship: r"),
+                };
             }
             if crlf {
                 text = text.replace('\n', "\r\n");
@@ -1980,7 +2346,7 @@ mod properties {
                 let lines = split_lines(&text)
                     .into_iter()
                     .filter(|(l, _)| !l.starts_with("moved-from:"))
-                    .map(|(l, eol)| match target_on(&l) {
+                    .map(|(l, eol)| match targets_on(&l).pop() {
                         Some((_, _, v)) => {
                             format!("-> {}{eol}", slash(&resolve_target(Path::new(&id), &v)))
                         }
@@ -2018,7 +2384,7 @@ mod properties {
 
     #[test]
     fn a_rename_and_its_reverse_give_back_the_same_graph() {
-        let edges = proptest::collection::vec((0..4usize, 0..4usize, 0..5usize), 0..10);
+        let edges = proptest::collection::vec((0..4usize, 0..4usize, 0..6usize), 0..10);
         let to = prop_oneof![Just("concept/z.yml"), Just("gauge/z.yml")];
         let config = ProptestConfig {
             cases: 48,

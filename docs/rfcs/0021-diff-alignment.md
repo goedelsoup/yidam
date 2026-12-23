@@ -123,7 +123,7 @@ libraries, and adding `syn` to read names out of a diff would buy precision this
 need at a cost `--features index` already shows the shape of.
 
 It matches the idiom the repository already uses for exactly this kind of job —
-`rename.rs`'s `target_on` reads a link target out of a line rather than parsing YAML, for the
+`rename.rs`'s `targets_on` reads a link target out of a line rather than parsing YAML, for the
 same reason.
 
 **Rust only.** No derived repository has a `packages/` directory, and
