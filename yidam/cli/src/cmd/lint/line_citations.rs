@@ -133,7 +133,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::checks::ProseLink;
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
 use crate::prose_link::parse_fragment;
 pub use crate::prose_link::LineFragment;
 
@@ -173,6 +173,9 @@ pub struct LineCitation {
     /// Byte columns of the whole `[label](target)` on the citing line, as [`ProseLink`]
     /// found it — the bytes a rewrite edits.
     pub span: (usize, usize),
+    /// [`LineCitation::repair`] as the edits it makes to the citing line. Empty without one,
+    /// and where the line does not read back as the link that was found.
+    pub fix: Vec<FixEdit>,
 }
 
 /// `L4` / `L4-L7`, the fragment without its file.
@@ -295,7 +298,7 @@ pub fn collect<'l>(
             Relocation::Absent | Relocation::Ambiguous => None,
         });
         let repair = repair_of(fragment, &relocations);
-        out.push(LineCitation {
+        let mut cite = LineCitation {
             file: link.file.clone(),
             line: link.line,
             target: link.target.clone(),
@@ -308,7 +311,22 @@ pub fn collect<'l>(
             moved_to,
             repair,
             span: link.span,
-        });
+            fix: Vec::new(),
+        };
+        if let Some(new) = repair {
+            cite.fix = repair_edits(on_line, &cite, new)
+                .into_iter()
+                .map(|(start, end, replacement)| FixEdit {
+                    path: link.file.clone(),
+                    line: link.line,
+                    start,
+                    end,
+                    found: on_line[start..end].to_string(),
+                    replacement,
+                })
+                .collect();
+        }
+        out.push(cite);
     }
     out
 }
@@ -987,6 +1005,7 @@ pub fn dead_line_citation(citations: &[LineCitation]) -> Check {
         .filter_map(|c| {
             c.dead_reason().map(|why| {
                 Violation::new(format!("{}:{}", c.file, c.line), why + &c.moved_clause())
+                    .fixed_by(c.fix.clone())
             })
         })
         .collect();
@@ -1039,6 +1058,7 @@ pub fn slid_line_citation(citations: &[LineCitation]) -> Check {
                     c.moved_clause()
                 ),
             )
+            .fixed_by(c.fix.clone())
         })
         .collect();
     Check::new(&SLID_LINE_CITATION, violations)
@@ -1086,6 +1106,7 @@ pub fn citation_label_not_cited(citations: &[LineCitation]) -> Check {
                     c.moved_clause()
                 ),
             )
+            .fixed_by(c.fix.clone())
         })
         .collect();
     Check::new(&CITATION_LABEL_NOT_CITED, violations)

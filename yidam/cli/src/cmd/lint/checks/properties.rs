@@ -482,19 +482,65 @@ pub fn property_type(
             // The class's declaration whole, when the class made it: a `string`'s set and a
             // `list`'s items and fields are the class's own, and `universal.yml` declares a
             // type and nothing more.
-            let why = match class.properties.iter().find(|p| p.name == key) {
+            let own = class.properties.iter().find(|p| p.name == key);
+            let why = match own {
                 Some(p) => declared_violation(p, value),
                 None => property_type_violation(declared, value),
             };
             if let Some(why) = why {
-                violations.push(Violation::new(
+                let finding = Violation::new(
                     &n.rel,
                     format!("`{key}` is declared `{declared}` and {why}"),
-                ));
+                );
+                // The declaration whole, asked of the other spelling: a quoted `string` has
+                // also to be in the set the class declares.
+                let admits = |v: &yidam_core::yaml::Value| match own {
+                    Some(p) => declared_violation(p, v).is_none(),
+                    None => property_type_violation(declared, v).is_none(),
+                };
+                let fix = other_quoting(n, &key, value, declared, admits);
+                violations.push(finding.fixed_by(fix.into_iter().collect()));
             }
         }
     }
     Check::new(&PROPERTY_TYPE, violations)
+}
+
+/// The repair of a value whose only fault is its quotes: the same scalar, spelled the other way.
+///
+/// [`requote`](crate::cmd::migrate::requote) decides whether the other spelling says the same
+/// thing. The edited file is then parsed whole and has to read as the original does with this
+/// one property changed, so a value the line scan located wrongly has no repair.
+fn other_quoting(
+    n: &Node,
+    key: &str,
+    value: &yidam_core::yaml::Value,
+    declared: &str,
+    admits: impl Fn(&yidam_core::yaml::Value) -> bool,
+) -> Option<FixEdit> {
+    use crate::cmd::migrate::{property_value_line, raw_scalar_on, requote, Requote};
+    use yidam_core::yaml::{from_str, Value};
+    let (line, written) = property_value_line(&n.text, key)?;
+    let Requote::Write(replacement) = requote(declared, value, &written) else {
+        return None;
+    };
+    let new: Value = from_str(&replacement).ok()?;
+    if !admits(&new) {
+        return None;
+    }
+    let (start, end, found) = raw_scalar_on(n.text.lines().nth(line - 1)?, key)?;
+    let edit = FixEdit {
+        path: n.rel.clone(),
+        line,
+        start,
+        end,
+        found,
+        replacement,
+    };
+    let mut expected: Value = from_str(&n.text).ok()?;
+    *expected.get_mut("properties")?.get_mut(key)? = new;
+    let edited: Value = from_str(&edit.made_in(&n.text)?).ok()?;
+    (edited == expected).then_some(edit)
 }
 
 #[cfg(test)]

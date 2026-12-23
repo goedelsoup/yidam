@@ -600,6 +600,7 @@ mod tests {
             detail: detail.into(),
             severity: None,
             span_scope: None,
+            fix: Vec::new(),
             age: Some(Age {
                 sha: "abc1234".into(),
                 ts: 1_700_000_000,

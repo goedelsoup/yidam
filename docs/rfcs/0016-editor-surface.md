@@ -41,9 +41,9 @@ cheap is gone.
 
 The rules themselves are unusually well specified, which is what makes this worth building.
 Thirteen checks with stable ids and three severities live in
-[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L126) carrying `id`,
+[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L184) carrying `id`,
 `title`, `severity`, `rationale`, and a `Vec<Violation{node, detail}>`
-([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L38)). This is already an
+([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L82)). This is already an
 editor diagnostic in all but serialization.
 
 ### The reports render prose, not data
@@ -84,7 +84,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1357`](../../yidam/cli/src/cmd/lint/mod.rs#L1357): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1381`](../../yidam/cli/src/cmd/lint/mod.rs#L1381): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a
@@ -173,7 +173,7 @@ Three constraints on that shape, each of which the naive version gets wrong:
 2. **`span` must not enter the baseline's identity.** The baseline compares on
    `(check id, node)` — deliberately, and the field docs say so:
    `node` is "half of the identity the baseline compares on"
-   ([`Violation::node`](../../yidam/cli/src/cmd/lint/model.rs#L39-L40)). Adding a line
+   ([`Violation::node`](../../yidam/cli/src/cmd/lint/model.rs#L83-L84)). Adding a line
    number to the *comparison* would make the baseline churn on every edit above a violation.
    `span` is output-only, best-effort, and omissible; a violation with no span anchors at the
    file's first line.
@@ -338,6 +338,37 @@ Version skew is handled by the handshake, not by hope: `format_version` plus the
 version and feature list, checked at activation and on `.yidam.toml` change. Older binaries mean
 degraded features and a stated reason. RFC-0003's light binary and RFC-0004's `yidam sync` both
 make this materially better and neither blocks Phase 1.
+
+## Amendment — a finding carries its repair (2026-12-23)
+
+[#2539](https://github.com/goedelsoup/yidam/issues/2539) found that `lint` could say what was wrong and
+never fix it, and that an editor had nothing to build a quick fix from. A violation may now carry `fix`:
+
+```jsonc
+"fix": [
+  { "path": "docs/guide.md",
+    "range": { "start": { "line": 12, "byte": 7 }, "end": { "line": 12, "byte": 20 } },
+    "replacement": "../yidam/tool.md" }
+]
+```
+
+**It is a new field, so `format_version` stays `"1"`.** An older consumer ignores it.
+
+**The check computes it, and never `span`.** `span` is one line, inferred from the words of the finding.
+It is good enough to point at and not to edit from. `fix` is exact, and is computed over the text the
+check read, the language server's unsaved buffer included.
+
+**A check attaches one only where exactly one edit is correct** and the edit leaves what the corpus claims
+unchanged. A finding with two defensible repairs has none. A claim's standing, a link's relationship and a
+node's text are never repaired. The list is made whole or not at all: a citation's fragment and its label
+are two edits of one repair.
+
+**The unit is in the name.** `line` is 1-based, as `span.line` is. `byte` is a 0-based UTF-8 offset into
+that line, and the end is excluded. A consumer that counts UTF-16 code units converts.
+
+**`lint --fix` makes the same edits** and decides nothing of its own. It never writes the baseline: a repaired
+finding leaves a stale entry, and clearing it with a bless would accept every new finding beside it.
+[The reference](../cli-reference.md#checks-and-gates) lists the checks and the flags it refuses.
 
 ## Alternatives considered
 

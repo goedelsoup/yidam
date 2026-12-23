@@ -1350,7 +1350,7 @@ fn plan_value_rename(
 /// be a key under `links:`, inside another property's own mapping, or in a `list` property's
 /// items (#2036), and a value edit that landed on one of those would rewrite something the
 /// migration never named.
-fn property_value_line(text: &str, property: &str) -> Option<(usize, String)> {
+pub(super) fn property_value_line(text: &str, property: &str) -> Option<(usize, String)> {
     text.lines()
         .zip(property_level(text))
         .enumerate()

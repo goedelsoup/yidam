@@ -57,6 +57,9 @@ pub struct ProseLink {
     /// passage beside it. Valid into the raw line: the mask that found the link keeps
     /// byte offsets.
     pub span: (usize, usize),
+    /// Byte columns of the target's path alone, without a title, angle brackets or fragment:
+    /// the bytes `target` was read from, and the ones a repair of the path replaces.
+    pub path: (usize, usize),
 }
 
 /// Whether a link target points outside the filesystem and is therefore not ours to check.
@@ -237,6 +240,7 @@ pub(crate) fn prose_links(file: &str, dir: &Path, text: &str) -> Vec<ProseLink> 
                 fragment,
                 row,
                 span: (link.label_start, link.end),
+                path: link.path,
             });
         }
     }

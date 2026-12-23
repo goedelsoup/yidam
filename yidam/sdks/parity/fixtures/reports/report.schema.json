@@ -22,6 +22,26 @@
       ],
       "description": "The lint severity vocabulary, declared once. It had three literal copies \u2014 the check's declared level, a violation's effective level, and `vocabulary --subject`'s \u2014 and each site keeps its own `description` beside the `$ref` because the three mean different things about the same three words. What is shared is the vocabulary, and a fourth value added to one copy and not the others is the drift this closes."
     },
+    "fix_position": {
+      "type": "object",
+      "required": [
+        "line",
+        "byte"
+      ],
+      "description": "One end of a repair's range. The end position is excluded.",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based, as `span.line` is."
+        },
+        "byte": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0-based offset into the line, in UTF-8 bytes. An editor that counts UTF-16 code units converts."
+        }
+      }
+    },
     "span": {
       "type": "object",
       "required": [
@@ -1822,6 +1842,45 @@
                     "span": {
                       "$ref": "#/$defs/span",
                       "description": "Best-effort location. Output-only and never part of the violation's identity: a line number in the baseline's comparison would make it churn on every edit above a violation. Absent is a normal outcome \u2014 anchor at line 1."
+                    },
+                    "fix": {
+                      "type": "array",
+                      "minItems": 1,
+                      "description": "The one correct repair, as edits to make together, where the check knows it (#2539). `yidam lint --fix` makes these same edits. Absent on almost every finding, and absence says only that no single edit follows from the tree. Unlike `span` this is exact, so an applier MUST check that the text it is editing is the text this report was computed from.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "range",
+                          "replacement"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "The file to edit, relative to `root`."
+                          },
+                          "range": {
+                            "type": "object",
+                            "required": [
+                              "start",
+                              "end"
+                            ],
+                            "description": "What to replace. Always within one line.",
+                            "properties": {
+                              "start": {
+                                "$ref": "#/$defs/fix_position"
+                              },
+                              "end": {
+                                "$ref": "#/$defs/fix_position"
+                              }
+                            }
+                          },
+                          "replacement": {
+                            "type": "string",
+                            "description": "The text to put there."
+                          }
+                        }
+                      }
                     }
                   }
                 }

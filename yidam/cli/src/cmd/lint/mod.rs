@@ -18,6 +18,7 @@ pub(crate) mod commits;
 pub(crate) mod deliberation;
 pub(crate) mod edge_claims;
 pub(crate) mod elector_receipt;
+pub(crate) mod fix;
 pub(crate) mod history;
 pub(crate) mod independence;
 pub(crate) mod input;
@@ -127,6 +128,10 @@ pub struct Options {
     /// unreachable had no `lint-baseline.yml` at all, so a ratchet had nothing to ratchet
     /// against and reported clean.
     pub init_baseline: bool,
+    /// Make the repairs the checks attach, then report what is left (#2539).
+    pub fix: bool,
+    /// With [`Self::fix`]: print the edits as a diff and write nothing.
+    pub dry_run: bool,
     /// Output format. `text` is what this command has always printed.
     pub format: crate::report::Format,
     /// The catalog's commit history, shared with whoever else in this run dates the catalog.
@@ -141,6 +146,17 @@ pub fn run_checks(root: &Path, opts: &Options) -> Vec<Check> {
 
 /// Every check, reading through `overlay` rather than straight from disk.
 pub fn run_checks_with(root: &Path, opts: &Options, overlay: &Overlay) -> Vec<Check> {
+    run_entries(root, opts, overlay, |_| true)
+}
+
+/// The checks this run asks that `wanted` also picks by id. `lint --fix` runs the few that
+/// attach a repair, once per round, without paying for the whole roster each time.
+fn run_entries(
+    root: &Path,
+    opts: &Options,
+    overlay: &Overlay,
+    wanted: fn(&str) -> bool,
+) -> Vec<Check> {
     // One read of the corpus for the whole run (#925). Nodes, classes, sources and the
     // resolved graph come from here and are loaded at most once each, where this function
     // used to run three walks and three loaders of its own and every edge-reading check
@@ -159,7 +175,7 @@ pub fn run_checks_with(root: &Path, opts: &Options, overlay: &Overlay) -> Vec<Ch
 
     let mut all: Vec<Check> = ROSTER
         .iter()
-        .filter(|e| e.asked.of(opts))
+        .filter(|e| e.asked.of(opts) && wanted(e.spec.id))
         .map(|e| (e.run)(&input))
         .collect();
 
@@ -180,6 +196,7 @@ pub fn run_checks_with(root: &Path, opts: &Options, overlay: &Overlay) -> Vec<Ch
 
     suppress_unparsed(&mut all, &corpus, input.universal());
     attribute_projected(&mut all, root);
+    fix::withhold(&mut all, root, &authorship, overlay);
     all
 }
 
@@ -1224,7 +1241,14 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
     refuse_unloadable(&root, &crate::config::Config::at(&root))?;
-    let all = run_checks(&root, &opts);
+    let mut all = run_checks(&root, &opts);
+    if opts.fix {
+        match fix::run(&root, &opts, all)? {
+            Some(after) => all = after,
+            // `--dry-run`: the diff was the answer, and nothing on disk changed to gate on.
+            None => return Ok(()),
+        }
+    }
 
     // JSON short-circuits the prose path entirely rather than interleaving with it: the
     // text output is a contract of its own, and a report that half-prints is worse than

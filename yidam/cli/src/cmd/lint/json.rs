@@ -218,6 +218,37 @@ pub struct ViolationOut {
     pub in_baseline: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub span: Option<Span>,
+    /// The one correct repair, where the check knows it (#2539): edits to make together.
+    ///
+    /// Absent on almost every finding, and absence says only that no single edit follows from
+    /// the tree. Unlike `span`, this is exact. `lint --fix` makes these same edits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fix: Vec<FixOut>,
+}
+
+/// One replacement inside one line.
+#[derive(Debug, Serialize)]
+pub struct FixOut {
+    /// Repo-relative path of the file to edit.
+    pub path: String,
+    pub range: FixRange,
+    pub replacement: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FixRange {
+    pub start: FixPosition,
+    /// Excluded, and on the same line as `start`.
+    pub end: FixPosition,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FixPosition {
+    /// 1-based, as `span.line` is.
+    pub line: usize,
+    /// 0-based offset into the line in UTF-8 bytes. Named for its unit, because an editor
+    /// counts UTF-16 code units and has to convert.
+    pub byte: usize,
 }
 
 /// How long a corpus-state finding has held.
@@ -327,6 +358,18 @@ fn baselined_flags(check: &Check, baseline: &Baseline) -> Vec<bool> {
         .collect()
 }
 
+fn fix_out(e: &super::model::FixEdit) -> FixOut {
+    let at = |byte| FixPosition { line: e.line, byte };
+    FixOut {
+        path: e.path.clone(),
+        range: FixRange {
+            start: at(e.start),
+            end: at(e.end),
+        },
+        replacement: e.replacement.clone(),
+    }
+}
+
 pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintReport {
     let mut flags: BTreeMap<&str, Vec<bool>> = BTreeMap::new();
     for check in all {
@@ -369,6 +412,7 @@ pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintR
                             &v.detail,
                             v.span_scope.unwrap_or(check.span_scope),
                         ),
+                        fix: v.fix.iter().map(fix_out).collect(),
                     })
                     .collect(),
             }
