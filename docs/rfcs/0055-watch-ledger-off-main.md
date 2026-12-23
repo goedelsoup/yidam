@@ -292,7 +292,8 @@ the second.
 
 - **The branch name.** `yidam/watch` cannot coexist with a branch named exactly `yidam`, which
   git refuses as a directory/file conflict. No corpus on the measuring machine has one. Is the
-  `yidam/` namespace worth reserving for template-owned branches in general?
+  `yidam/` namespace worth reserving for template-owned branches in general? #2421 put a second
+  ledger there, `yidam/acts` ([RFC-0075's amendment](0075-a-skill-declares-where-it-stops.md#amendment--an-act-leaves-a-record-2026-12-23)).
 - **Branch protection.** A ruleset that matches every branch would refuse the bot's push to
   `yidam/watch`. Today's push to the default branch is refused by any protection on it, so
   this is no worse, and probably better. Should the arming commands also create a ruleset
