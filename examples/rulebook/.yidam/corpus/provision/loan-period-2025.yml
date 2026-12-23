@@ -1,0 +1,19 @@
+class: provision
+label: "Rule 7 as amended in 2025: fourteen days"
+description: |
+  In force from the meeting that adopted it. [verified]
+properties:
+  in_force_from: 2025-05-13
+  wording: A member may keep a tool for fourteen days.
+  claim_tag: verified
+links:
+  - target: ../provision.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2025-05.md
+    relationship: sourced-from
+  - target: ../rule/loan-period.yml
+    relationship: words
+  - target: loan-period-2019.yml
+    relationship: replaces
+  - target: ../resolution/2025-05-revision.yml
+    relationship: adopted-by

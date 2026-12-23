@@ -1,0 +1,19 @@
+class: resolution
+label: Mileage for collections, carried in April 2026
+description: |
+  The motion postponed in March, carried with a starting date of 1 January 2026 in its
+  words. [verified]
+properties:
+  decided_on: 2026-04-14
+  outcome: carried
+  present: 17
+  votes_for: 14
+  votes_against: 3
+  claim_tag: verified
+links:
+  - target: ../resolution.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2026-04.md
+    relationship: sourced-from
+  - target: 2026-03-collection-mileage.yml
+    relationship: takes-up

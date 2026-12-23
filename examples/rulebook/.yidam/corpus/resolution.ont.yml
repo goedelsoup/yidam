@@ -1,0 +1,40 @@
+class: resolution
+label: Resolution
+description: |
+  A motion put to a general meeting of the association, and what became of it. One node for
+  each time a motion was decided, so a motion postponed in March and carried in April is two.
+
+  The tally is properties and not nodes (`decisions/a-vote-is-not-a-class`).
+
+  This is the association's own act. A *sangha* resolution, under `.yidam/sangha/`, is the
+  keepers of this corpus settling how to record one.
+edge_policy: exhaustive
+properties:
+  - name: decided_on
+    type: date
+    required: true
+    description: The date of the meeting.
+  - name: outcome
+    type: string
+    values: [carried, lost, postponed]
+    required: true
+    description: What the meeting did with the motion.
+  - name: present
+    type: number
+    description: Members present when the vote was taken, as the minutes count them.
+  - name: votes_for
+    type: number
+    description: Votes for what the meeting did.
+  - name: votes_against
+    type: number
+    description: Votes against it.
+  - name: claim_tag
+    type: claim
+    description: The evidence standing of this node, as a tag rather than as prose.
+edges:
+  - relationship: takes-up
+    target: resolution
+    direction: out
+    cardinality: zero-or-one
+    acyclic: true
+    description: The earlier motion this one brought back.

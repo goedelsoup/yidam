@@ -1,0 +1,19 @@
+id: a-rule-outlives-its-wordings
+summary: The numbered rule is a class of its own, because two wordings can only be found to overlap if they are wordings of one thing.
+context: |
+  With `provision` and `resolution` settled, the dialogue asked whether a third class was
+  needed. Three were offered: `rule`, `meeting` and `member`. A provision could instead have
+  carried its rule's number as a property.
+decision: |
+  A `rule` class. A provision links the rule it words, and the interval on `provision` is
+  `exclusive_over: words`.
+rationale: |
+  Members say "rule 4" and mean the thing that was fifteen members and is now ten. It keeps its
+  number through every amendment, so it is not any one of its wordings.
+
+  An interval is exclusive over a link and not over a property. With the number as a property,
+  two wordings of rule 4 in force on one day would be two nodes that happen to share a 4, and
+  `interval-overlap` would have nothing to compare them by.
+
+  `meeting` would hold a date and a count that the resolution and its minutes already hold.
+  `member` would put people in the graph to answer no question anybody asked.

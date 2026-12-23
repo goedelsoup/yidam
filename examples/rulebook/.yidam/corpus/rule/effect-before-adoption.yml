@@ -1,0 +1,16 @@
+class: rule
+label: "? Whether a backdated wording governs what members did before the meeting adopted it"
+description: |
+  No numbered rule says. The April 2026 motion states a date three months before the meeting,
+  and the minutes do not record what the date was meant to do. [open]
+
+  Chapter 501B says who must approve an amendment and is silent on one that takes effect
+  before its approval. The published questions and answers on Robert's Rules do not address it
+  either. The book itself has not been read for this.
+links:
+  - target: ../rule.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/iowa-code-501b.md
+    relationship: sourced-from
+  - target: ../../catalog/roberts-rules-of-order.md
+    relationship: sourced-from

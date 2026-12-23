@@ -1,0 +1,11 @@
+class: rule
+label: "Rule 11: mileage for collecting donated tools"
+description: |
+  What a member is paid for driving to collect a donated tool. New in 2026. [verified]
+properties:
+  number: 11
+links:
+  - target: ../rule.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/minutes-2026-04.md
+    relationship: sourced-from

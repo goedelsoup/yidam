@@ -1,0 +1,13 @@
+class: rule
+label: Rule
+description: |
+  One numbered rule of the association, as the thing that keeps its number while its wording
+  changes. It holds no wording: each wording is a `provision`, and the rule is what two
+  wordings are both wordings of (`decisions/a-rule-outlives-its-wordings`).
+
+  A rule whose label begins with `?` is a question the rulebook has no rule on yet.
+properties:
+  - name: number
+    type: number
+    required: false
+    description: The number the rule sheet gives it. Absent where the rulebook has no such rule.

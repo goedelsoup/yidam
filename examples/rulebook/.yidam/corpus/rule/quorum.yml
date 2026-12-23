@@ -1,0 +1,15 @@
+class: rule
+label: "Rule 4: quorum at a general meeting"
+description: |
+  How many members must be present for a general meeting to decide anything. The act leaves
+  the number to the association's own governing principles (section 501B.17), and Robert's
+  Rules allow no substantive business without a quorum (RONR 12th ed., 40:12). [verified]
+properties:
+  number: 4
+links:
+  - target: ../rule.ont.yml
+    relationship: instance-of
+  - target: ../../catalog/iowa-code-501b.md
+    relationship: sourced-from
+  - target: ../../catalog/roberts-rules-of-order.md
+    relationship: sourced-from

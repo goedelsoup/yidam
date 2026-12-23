@@ -19,6 +19,7 @@ ontology rather than someone else's eight nodes. It is compiled into the binary 
 | [genealogy/](genealogy/) | Family history from parish and census records | Two records that disagree about a birth year held as one `[open]` event rather than a field, a person node that carries nothing a record could contradict, and a **domain article with its Rego rule** sealed into the constitution at genesis, which `lint` tests and evaluates |
 | [language-documentation/](language-documentation/) | Documenting Japanese from recorded sessions | **Multi-script content** — orthography, kana and romanization as three fields of one lexeme — consent recorded per session rather than per speaker, and an etymology left `[open]` because the corpus will not adopt a view on secondary authority |
 | [obligations/](obligations/) | What a small organisation owes under the agreements it has signed | A **quotation** property checked against the signed text, whose bytes ship in an in-repository `file:vault`; an **interval** class where one counterparty may have one agreement in force at a time; an edge of **cardinality** exactly one; a `date` compared by order in a query; and a rejected `clause` class |
+| [rulebook/](rulebook/) | A small association's standing rules, under amendment | A **sangha**: three electors on `ma/*` branches, their positions, one resolution on `rigpa/*` and the question it left open; two **domain articles with Rego rules**, one reading the sangha and one the corpus; wordings as intervals, asked both by the date they held and `--at` the meeting; and a rejected `vote` class |
 
 ## The pages are transcripts, and they are re-run
 
@@ -51,7 +52,9 @@ format works in place.
 
 An example that needs its own commit history — because the page asks a question with `--at` or
 `replay` — ships a `history.toml`, and the gate builds the repository from it one commit at a
-time. `property/` and `incidents/` do; the others get a single genesis commit.
+time. `property/`, `incidents/`, `obligations/` and `rulebook/` do; the others get a single genesis
+commit. `rulebook/`'s is not a line: its manifest also names the branch an entry lands on and the
+branch it merges, and says so at the top.
 
 ## Why these exist rather than a link to a real repository
 
