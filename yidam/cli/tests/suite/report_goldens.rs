@@ -579,6 +579,8 @@ const LIVE: &[(&str, &[&str])] = &[
     // It writes nothing — every half reads a surface that reads — and unlike `propose` it
     // needs no flag to make that true.
     ("cycle", &["cycle"]),
+    // `propose list`'s reason, below: a child that carries `--format` itself.
+    ("cycle-acts", &["cycle", "acts"]),
     ("regen", &["regen", "--check"]),
     ("propose", &["propose", "--dry-run"]),
     // A child of a group that carries `--format` itself, so the population does not ask for it.
@@ -2931,6 +2933,11 @@ const UNREACHED: &[(&str, &str)] = &[
          invocation over a tree, and a delta is two rounds over a tree that moved between them. \
          `cmd/cycle/round/tests.rs` records one, moves the corpus, and asserts every key of the \
          serialized delta against these names",
+    ),
+    (
+        "acts[]",
+        "`cycle acts` lists what `cycle settle` recorded, and this fixture settles nothing. \
+         `cycle_ledger.rs` settles several and holds every emitted path to this schema (#2421)",
     ),
     (
         "since_last_unread",

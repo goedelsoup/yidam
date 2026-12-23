@@ -2469,6 +2469,138 @@ export interface YidamReportEnvelope {
    */
   since_last_unread?: string;
   /**
+   * `cycle acts` only. The ledger of acts, newest first: the local `yidam/acts` branch and the remote-tracking one read together. An `undone` act is pipeline information. It makes no claim about the corpus.
+   */
+  acts?: {
+    /**
+     * The entry's own format.
+     */
+    format: number;
+    /**
+     * When the act was settled, in UTC.
+     */
+    at: string;
+    /**
+     * The branch the round was on. Null on a detached HEAD.
+     */
+    branch: string | null;
+    /**
+     * The full commit the act was settled on. Null before the first one.
+     */
+    commit: string | null;
+    /**
+     * The act, where it is one yidam hands out. Null for any other argv, whose words may hold a secret or somebody's words and are not stored.
+     */
+    argv: string[] | null;
+    /**
+     * `kept`: its result stands. `undone`: it ran and its result was taken back. `refused`: it did not run, or changed nothing.
+     */
+    outcome: "kept" | "undone" | "refused";
+    /**
+     * One line, as whoever settled the act wrote it. Null only on a kept act that gave none.
+     */
+    reason: string | null;
+    /**
+     * The full commit `before` was read on.
+     */
+    before_commit: string | null;
+    /**
+     * The gates at the last round recorded on the branch. Null where none was.
+     */
+    before: {
+      lint: {
+        /**
+         * Every finding the gate counts, those the baseline accepts included.
+         */
+        findings: number;
+        /**
+         * What the gate would fail on. Zero is a passing gate.
+         */
+        failing: number;
+      };
+      graph_check: {
+        /**
+         * Every finding the gate counts, those the baseline accepts included.
+         */
+        findings: number;
+        /**
+         * What the gate would fail on. Zero is a passing gate.
+         */
+        failing: number;
+      };
+    } | null;
+    /**
+     * The gates when the act was settled. Null where they could not be read.
+     */
+    after: {
+      lint: {
+        /**
+         * Every finding the gate counts, those the baseline accepts included.
+         */
+        findings: number;
+        /**
+         * What the gate would fail on. Zero is a passing gate.
+         */
+        failing: number;
+      };
+      graph_check: {
+        /**
+         * Every finding the gate counts, those the baseline accepts included.
+         */
+        findings: number;
+        /**
+         * What the gate would fail on. Zero is a passing gate.
+         */
+        failing: number;
+      };
+    } | null;
+    /**
+     * The checks whose findings changed between the two readings, by count and with no node named. Null where either reading is missing.
+     */
+    moved:
+      | {
+          gate: string;
+          check: string;
+          arrived: number;
+          left: number;
+        }[]
+      | null;
+    /**
+     * Settled since the last round recorded on this branch in this checkout. Null where none is recorded.
+     */
+    since_last: boolean | null;
+    /**
+     * Settled on the commit this checkout stands on.
+     */
+    at_head: boolean;
+    /**
+     * The newest entry for its argv, and not kept. Always false where the argv was withheld.
+     */
+    failed_last: boolean;
+  }[];
+  /**
+   * `cycle acts` only. What the ledger is, beside its entries.
+   */
+  acts_ledger?: {
+    branch: string;
+    /**
+     * Whether any ledger is in this clone. A consumer MUST NOT read false as nothing having been tried: a single-branch clone holds none.
+     */
+    present: boolean;
+    /**
+     * Entries in another format, or damaged. In no other count.
+     */
+    unread: number;
+    /**
+     * Entries the remote-tracking branch does not hold.
+     */
+    unpushed: number;
+    /**
+     * The push that shares them. The CLI never runs it. Null where there is no remote.
+     */
+    push: string | null;
+  };
+  /**
    * `cycle` only. The UNSETTLED inquiry refs — `phases`' own rows, filtered to the state it publishes. A settled phase and a standing position are both absent, and that filter is the point: a list headed "in flight" holding refs that have landed is the conflation `phases` grew a `state` column to undo.
    */
   in_flight?: {
