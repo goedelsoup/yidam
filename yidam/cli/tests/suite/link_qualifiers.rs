@@ -10,6 +10,7 @@
 //! | `state` → `mill` | none |
 //! | `state` → `quarry` | `pending` and, on a second link, `issued` |
 
+use std::fmt::Write;
 use std::path::Path;
 
 use crate::common;
@@ -47,9 +48,12 @@ fn agency(root: &Path, id: &str, links: &[(&str, &str)]) {
          links:\n"
     );
     for (site, extra) in links {
-        text += &format!("  - target: ../site/{site}.yml\n    relationship: permits\n");
+        let _ = write!(
+            text,
+            "  - target: ../site/{site}.yml\n    relationship: permits\n"
+        );
         if !extra.is_empty() {
-            text += &format!("    {extra}\n");
+            let _ = writeln!(text, "    {extra}");
         }
     }
     write(root, &format!("agency/{id}.yml"), &text);
