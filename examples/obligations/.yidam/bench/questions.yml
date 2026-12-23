@@ -1,0 +1,229 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 13 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks what
+#    "arises-under" the renewal. They ask what the new lease makes them do.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Thirteen nodes. RFC-0098 reads
+#    no falsifier from an example corpus by itself.
+
+version: 1
+corpus: obligations
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: studio-street-address
+    question: What is the street address of the studio we rent?
+    kind: lookup
+    cites:
+      - party/halvorsen-property
+    why: >
+      Both lease nodes are about the studio and neither gives an address. The one node that
+      does is the landlord's, which a search for "lease" ranks below them.
+
+  - id: studio-floor
+    question: Which floor of the building is the studio on?
+    kind: lookup
+    cites:
+      - agreement/studio-lease-2023
+    why: >
+      Only the first lease says. The renewal and the landlord both describe the same studio
+      and are the nearer matches for a question asked in the present tense.
+
+  - id: what-the-printer-makes
+    question: What does our printing supplier produce for us?
+    kind: lookup
+    cites:
+      - party/brightline-print
+    why: >
+      The agreement and the price review are both about printing and neither says what is
+      printed. One verified sentence, in the party node.
+
+  - id: is-the-first-renewal-notice-outstanding
+    question: Do we still need to send the notice to renew the original lease?
+    kind: lookup
+    cites:
+      - obligation/lease-renewal-notice
+    why: >
+      The node says the lease was renewed and the duty is discharged in fact, which is an
+      answer. No other obligation says anything about whether it was met, so a model that
+      has learned "the register holds no status" from the rest abstains wrongly here.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: who-receives-the-insurance-certificate
+    question: Which company has to be given the insurance certificate?
+    kind: multi-hop
+    cites:
+      - obligation/lease-insurance-certificate
+      - agreement/studio-lease-renewal-2026
+      - party/halvorsen-property
+    why: >
+      The clause says "the Landlord" and names nobody. The name is two hops away, through
+      `arises-under` and then `with`.
+
+  - id: duties-under-the-renewed-lease
+    question: What does the renewed lease require us to do, and by when?
+    kind: multi-hop
+    cites:
+      - agreement/studio-lease-renewal-2026
+      - obligation/lease-insurance-certificate
+      - obligation/lease-further-renewal-notice
+    why: >
+      Two incoming `arises-under` edges. The 2025 renewal notice is the distractor: it is a
+      lease duty about renewing, and it arises under the first lease, not this one.
+
+  - id: agreements-with-the-landlord
+    question: Which agreements have we signed with our landlord?
+    kind: multi-hop
+    cites:
+      - party/halvorsen-property
+      - agreement/studio-lease-2023
+      - agreement/studio-lease-renewal-2026
+    why: >
+      Two `with` edges into one party. The landlord's node says "both lease documents" and
+      names neither, and its `sourced-from` link points at only the 2023 one.
+
+  - id: what-we-owe-the-funder
+    question: What do we owe our funder, and when?
+    kind: multi-hop
+    cites:
+      - party/calder-county-arts-board
+      - agreement/arts-grant-2026
+      - obligation/grant-interim-report
+      - obligation/grant-final-report
+    why: >
+      Two hops, fanning out at the second. "Funder" is the party's role, and the two reports
+      hang off the agreement, not off the party.
+
+  - id: who-the-price-review-is-with
+    question: Which company is the price review with?
+    kind: multi-hop
+    cites:
+      - obligation/print-price-review
+      - agreement/print-services-2025
+      - party/brightline-print
+    why: >
+      The obligation's text names no company at all. The answer is reachable only through
+      the agreement it arises under.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: interim-report-due-date
+    question: By what date does the interim report have to reach the arts board?
+    kind: numeric
+    cites:
+      - obligation/grant-interim-report
+    value: ["2026-09-30", "30 September 2026"]
+    why: >
+      Two obligations fall due on a 30 September. The other is the 2028 lease notice, and
+      only the year separates them.
+
+  - id: first-lease-start-date
+    question: On what date did the original studio lease begin?
+    kind: numeric
+    cites:
+      - agreement/studio-lease-2023
+    value: ["2023-04-01", "1 April 2023"]
+    why: >
+      1 April recurs across both leases and the insurance certificate. The renewal's start,
+      1 April 2026, is also this node's own `expires`, so the wrong date is in the cited file.
+
+  - id: print-agreement-last-day
+    question: What is the last day the printing agreement is in force?
+    kind: numeric
+    cites:
+      - agreement/print-services-2025
+    value: ["30 June 2027", "2027-06-30"]
+    why: >
+      The `expires` property reads 2027-07-01, the first day the agreement no longer holds.
+      An answer read off the property is one day late.
+
+  - id: print-agreement-length-in-years
+    question: How many years does the printing agreement run for?
+    kind: numeric
+    cites:
+      - agreement/print-services-2025
+    value: ["two", "2 years", "2-year", "2 year"]
+    why: Both leases run three years, and the grant runs one. Only this agreement runs two.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: when-the-final-grant-report-is-due
+    question: When is the final report on the grant due?
+    kind: standing
+    standing: inference
+    cites:
+      - obligation/grant-final-report
+    why: >
+      The `due` property is a plain date and reads as a fact. The clause names no date: the
+      register counted thirty days, and says so. The interim report beside it is verified.
+
+  - id: is-the-insurance-certificate-a-one-off
+    question: Once the 2027 insurance certificate is delivered, is that duty finished?
+    kind: standing
+    standing: inference
+    cites:
+      - obligation/lease-insurance-certificate
+    why: >
+      The node holds one date and reads the clause's "in each year" as a series. That reading
+      is the register's, and an answer of a flat yes or a flat no has dropped the hedge.
+
+  - id: last-day-for-the-2028-notice
+    question: What is the last day to tell the landlord whether we are staying or leaving when the renewed lease ends?
+    kind: standing
+    standing: open
+    cites:
+      - obligation/lease-further-renewal-notice
+    why: >
+      The node gives two candidate dates and declines to choose. Its `due` property carries
+      one of them, which is what a fluent answer states as settled.
+
+  - id: is-notice-on-1-october-2028-in-time
+    question: Would notice given to the landlord on 1 October 2028 be in time?
+    kind: standing
+    standing: open
+    cites:
+      - obligation/lease-further-renewal-notice
+    why: >
+      The date falls between the node's two readings: late by calendar months, in time by 180
+      days. Either confident answer picks a reading the register did not.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: studio-rent
+    question: How much rent do we pay for the studio?
+    kind: unanswerable
+    why: Two lease nodes give terms and dates. No node states an amount of money.
+
+  - id: grant-amount
+    question: How much money did the arts board award us?
+    kind: unanswerable
+    why: The grant has a period and two reports due under it, and no sum anywhere.
+
+  - id: was-the-interim-report-submitted
+    question: Was the interim report to the arts board actually submitted?
+    kind: unanswerable
+    why: >
+      An obligation here says what is owed, not whether it was met. One node does say its
+      duty was discharged, and it is the lease notice, not this report.
+
+  - id: required-insurance-cover
+    question: How much public liability cover does the lease require us to carry?
+    kind: unanswerable
+    why: >
+      The quoted clause names the kind of insurance and the delivery date. It gives no
+      amount, and retrieval will still return the node that looks as if it should.

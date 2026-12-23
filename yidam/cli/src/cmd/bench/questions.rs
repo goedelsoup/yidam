@@ -64,7 +64,8 @@ pub struct Question {
     #[serde(default)]
     pub cites: Vec<String>,
     /// On a `numeric` question, the spellings of the one value a correct answer states: `"3"`
-    /// and `"three"`. An answer is right when it contains any of them.
+    /// and `"three"`. An answer is right when it contains any of them as a whole word,
+    /// ignoring case: `"one"` is not in "none", and `"41"` is not in "141".
     #[serde(default)]
     pub value: Vec<String>,
     /// On a `standing` question, the standing a correct answer shows beside what it says.

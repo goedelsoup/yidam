@@ -23,11 +23,16 @@
 # `decisions/an-unlocated-instrument-is-a-node` makes, and putting it last is what lets the
 # page show it rather than assert it.
 
+# `.yidam/bench` rides in the genesis commit. The question set under it is a benchmark's
+# input and not part of the corpus, and a commit of its own would move every `HEAD~n` and
+# every commit count the walkthrough records.
+
 [[commit]]
 message = "genesis: property — a chain of title for Lot 14"
 date = "2026-07-06T09:00:00+00:00"
 paths = [
   "README.md",
+  ".yidam/bench",
   ".yidam/corpus/parcel.ont.yml",
   ".yidam/corpus/instrument.ont.yml",
   ".yidam/corpus/party.ont.yml",

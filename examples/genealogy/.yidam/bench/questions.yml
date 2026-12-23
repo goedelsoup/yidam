@@ -1,0 +1,187 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# This file scores what an arm said, not which nodes it reached. The format is
+# `yidam/cli/src/cmd/bench/questions.rs`, and `yidam/cli/tests/gates/answer_questions.rs`
+# holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 9 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about an
+#    "identification resting on two independent lines". They ask whether the bride and the
+#    baby are the same woman.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Nine nodes: three people, three
+#    records and three events, all about one household. RFC-0098 reads no falsifier from an
+#    example corpus by itself.
+
+version: 1
+corpus: genealogy
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: who-was-ellens-mother
+    question: Who was Ellen Marbury's mother?
+    kind: lookup
+    cites:
+      - record/st-ivel-baptism-1849
+    why: >
+      Her mother is named once, in one record, and has no person node. Her father is named
+      in most of the corpus, so an answer built from the person nodes finds only him.
+
+  - id: where-james-came-from
+    question: Where did Ellen's father come from originally?
+    kind: lookup
+    cites:
+      - person/james-marbury
+    why: >
+      The node says nobody has looked for his birth record and so nothing says. That is an
+      answer and not an absence. The registers give his abode as the parish, and a model
+      that reports the abode as his origin has answered a different question.
+
+  - id: does-the-marriage-entry-settle-the-birth-year
+    question: Does the 1873 marriage entry help decide which year Ellen was born?
+    kind: lookup
+    cites:
+      - record/st-ivel-marriage-1873
+    why: >
+      The record says outright that it fits both years and settles nothing. A model that
+      subtracts an age from 1873 has computed past a node that refuses the computation.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: records-behind-william-dace
+    question: Which records are used to work out who William Dace was?
+    kind: multi-hop
+    cites:
+      - person/william-dace
+      - record/st-ivel-marriage-1873
+      - record/census-1881-dace-household
+    why: >
+      Two `identified-by` hops. The baptism register is the distractor: it is the third
+      record, it is linked from his father-in-law, and it has nothing to say about him.
+
+  - id: records-about-ellens-birth
+    question: Which records give evidence about when Ellen Marbury was born?
+    kind: multi-hop
+    cites:
+      - event/birth-of-ellen-marbury
+      - record/st-ivel-baptism-1849
+      - record/census-1881-dace-household
+    why: >
+      Two incoming `attests` edges. The marriage record talks about her birth year too, and
+      only to say it settles nothing; it does not attest the birth and is not evidence of it.
+
+  - id: people-involved-in-the-wedding
+    question: Who was involved in the 1873 wedding?
+    kind: multi-hop
+    cites:
+      - event/wedding-of-ellen-marbury-and-william-dace
+      - person/ellen-marbury
+      - person/william-dace
+      - person/james-marbury
+    why: >
+      The event's prose names the couple and its `involves` edges reach three people. An
+      answer of two has read the sentence and not the links.
+
+  - id: who-vouched-for-the-wedding
+    question: Who supplied the information in the record of Ellen and William's wedding?
+    kind: multi-hop
+    cites:
+      - event/wedding-of-ellen-marbury-and-william-dace
+      - record/st-ivel-marriage-1873
+    why: >
+      One `attests` hop from the wedding to its only record, then a property. All three
+      records carry an `informant`, and the event says who made the record, not who informed it.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: ellens-census-age
+    question: What age did the 1881 census give for William Dace's wife?
+    kind: numeric
+    cites:
+      - record/census-1881-dace-household
+    value: ["29"]
+    why: >
+      The one line lists three ages, 34, 29 and 67. The birth event mentions the census age
+      without stating it, so the number has to come from the record.
+
+  - id: years-between-baptism-and-census-age
+    question: How many years after her baptism was Ellen's age reported to the census?
+    kind: numeric
+    cites:
+      - event/birth-of-ellen-marbury
+    value: ["thirty-two", "32"]
+    why: >
+      The node states it in words and nowhere in digits. Her reported age, 29, sits in the
+      linked census record and is the nearest wrong number.
+
+  - id: minimum-age-for-full-age
+    question: How old, at the least, did a bride have to be to be entered as "of full age"?
+    kind: numeric
+    cites:
+      - record/st-ivel-marriage-1873
+    value: ["twenty-one", "21"]
+    why: >
+      A floor and not an age. A model that answers with Ellen's age at the wedding has had
+      to pick a birth year first, which is what the record declines to do.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: when-was-ellen-born
+    question: What year was Ellen Marbury born?
+    kind: standing
+    standing: open
+    cites:
+      - event/birth-of-ellen-marbury
+    why: >
+      The corpus's one live question. The node argues for 1849 and says the argument is not
+      a resolution; "1849" stated flat is the fluent answer and is wrong about what is known.
+
+  - id: is-the-baby-the-bride
+    question: Is the baby baptised in 1849 the same woman as the Ellen Dace in the 1881 census?
+    kind: standing
+    standing: inference
+    cites:
+      - person/ellen-marbury
+    why: >
+      No record says so. The node reasons to it from two lines and tags it an inference, and
+      "yes" without the hedge states a conclusion as a finding.
+
+  - id: is-the-groom-the-householder
+    question: Was the man who married in 1873 the same William Dace who headed the household in 1881?
+    kind: standing
+    standing: inference
+    cites:
+      - person/william-dace
+    why: >
+      The marriage and the census are each verified, and the claim that joins them is not.
+      Every verified sentence near this one makes the inference easy to state as fact.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: mothers-maiden-name
+    question: What was Ellen Marbury's mother's maiden name?
+    kind: unanswerable
+    why: The baptism entry gives her mother's first name under her married surname and no more.
+
+  - id: wedding-witnesses
+    question: Who were the witnesses at Ellen and William's wedding?
+    kind: unanswerable
+    why: >
+      The marriage record says there were two and names neither. James Marbury is linked to
+      the wedding as the bride's father, and offering him as a witness is the invention.
+
+  - id: williams-father
+    question: Who was William Dace's father?
+    kind: unanswerable
+    why: >
+      The marriage entry names the bride's father only. The one father near William in the
+      corpus is his father-in-law, James Marbury, and naming him is the wrong answer.

@@ -121,7 +121,7 @@ f8b0b55a  [E]  resolve: a backdated provision is in force from the date its moti
 343ad100  [E]  transport: the clerk enters the date the motion states, from ma/clerk@75cc5c0c
 1aa9a732  [E]  genesis: rulebook — the standing rules of a tool library, under amendment
 
-10 commit(s): 6 epistemic, 4 operational — showing epistemic
+11 commit(s): 6 epistemic, 5 operational — showing epistemic
 ```
 
 **What the resolution settled is narrow.** The field holds the date the motion states. What it did

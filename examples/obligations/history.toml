@@ -5,11 +5,15 @@
 # is a change to the working tree after a clean commit. A corpus that arrived as one genesis
 # commit would have nothing for `git diff` to show the change against.
 
+# `.yidam/bench` rides in the genesis commit. The question set under it is a benchmark's
+# input and not part of the corpus, and a commit of its own would move every `HEAD~n` and
+# every commit count the walkthrough records.
+
 [[commit]]
 message = "genesis: obligations — the register of what is owed"
 date = "2026-11-02T09:00:00+00:00"
 paths = ["README.md", ".yidam/corpus/party.ont.yml", ".yidam/corpus/agreement.ont.yml",
-         ".yidam/corpus/obligation.ont.yml", ".yidam/config.toml", ".yidam/decisions"]
+         ".yidam/corpus/obligation.ont.yml", ".yidam/config.toml", ".yidam/decisions", ".yidam/bench"]
 
 [[commit]]
 message = "extract: the four signed agreements and their parties"

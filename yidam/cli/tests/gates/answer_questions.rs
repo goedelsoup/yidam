@@ -83,7 +83,9 @@ fn every_shipped_question_set_is_true_of_its_corpus() {
                     ));
                 }
             }
-            if !q.value.is_empty() && !q.value.iter().any(|v| cited_text.contains(v.as_str())) {
+            // Case is ignored, as the scorer ignores it: a node may open a sentence with "Two".
+            let lowered = cited_text.to_lowercase();
+            if !q.value.is_empty() && !q.value.iter().any(|v| lowered.contains(&v.to_lowercase())) {
                 wrong.push(format!(
                     "{path}: `{}` expects one of {:?}, and none is in a node it cites",
                     q.id, q.value

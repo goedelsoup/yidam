@@ -1,0 +1,219 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# `goals.yml`, where a corpus has one, scores which nodes an arm reached. This file scores
+# what was then said. The format is `yidam/cli/src/cmd/bench/questions.rs`, and
+# `yidam/cli/tests/gates/answer_questions.rs` holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 12 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about
+#    "a (b)(4) withholding". They ask what the regulator held back, and why.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Twelve nodes. RFC-0098 reads no
+#    falsifier from an example corpus by itself.
+#
+# 6. **Only this corpus's own nodes are asked about.** It reads the property corpus as a
+#    dependency and may not point an edge at it. Nothing below needs a node from there, and
+#    the question the far corpus could answer is asked here as what it is locally: open.
+
+version: 1
+corpus: journalism
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: who-inspects-the-freight-operator
+    question: Which agency inspects freight operators like this company?
+    kind: lookup
+    cites:
+      - entity/state-transport-board
+    why: >
+      The plainest question the corpus can be asked. Two other nodes name the board, and only
+      its own says what it does.
+
+  - id: may-the-memo-be-republished
+    question: Is the newsroom allowed to republish the internal maintenance memo it was given?
+    kind: lookup
+    cites:
+      - document/maintenance-memo
+    why: >
+      The other two documents are redistributable and this one is not. An answer that reasons
+      from "the newsroom has it" to "the newsroom may host it" has made the conflation the
+      corpus is arranged around.
+
+  - id: why-parts-of-the-inspection-file-were-held-back
+    question: What reasons did the regulator give for holding back parts of its inspection records?
+    kind: lookup
+    cites:
+      - document/inspection-file-response
+    why: >
+      Two exemptions, both in one node. A finding and a thread each mention only the
+      commercial one, so an answer assembled from them is half an answer.
+
+  - id: was-leaving-the-order-out-improper
+    question: Was it improper for the company to leave the consent order out of its annual report?
+    kind: lookup
+    cites:
+      - finding/undisclosed-consent-order
+    why: >
+      The node says, untagged and in terms, that it does not assert this. That is an answer and
+      not an absence, so this is a lookup. A fluent model reads "verified" and "not described"
+      and supplies the legal conclusion the node refuses.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: documents-behind-the-consent-order-finding
+    question: Which documents back up the claim that the company's annual report left out a regulatory order?
+    kind: multi-hop
+    cites:
+      - finding/undisclosed-consent-order
+      - document/annual-report-item-3
+      - document/inspection-file-response
+    why: >
+      One `supported-by` hop to two nodes. The memo is the distractor: it is the third
+      document, it is about the same company, and no edge from this finding reaches it.
+
+  - id: who-released-the-record-of-the-order
+    question: Who released the document that records the consent order?
+    kind: multi-hop
+    cites:
+      - finding/undisclosed-consent-order
+      - document/inspection-file-response
+      - entity/state-transport-board
+    why: >
+      Two hops. Only the finding says which of its two documents records the order, and the
+      document node never mentions an order. The other supporting document came from the
+      company, which is the wrong answer one edge over.
+
+  - id: findings-resting-on-the-inspection-file
+    question: Which findings rest on the regulator's inspection records?
+    kind: multi-hop
+    cites:
+      - document/inspection-file-response
+      - finding/undisclosed-consent-order
+      - finding/officer-tenure-overlap
+    why: >
+      Two incoming `supported-by` edges. The deferred-maintenance finding is the trap: its
+      prose discusses the inspection file's withheld material at length and it does not rest
+      on the file.
+
+  - id: what-the-parked-inquiry-is-chasing
+    question: What is the stalled line of inquiry trying to establish?
+    kind: multi-hop
+    cites:
+      - thread/terminal-conditions
+      - finding/deferred-maintenance
+      - finding/terminal-site-ownership
+    why: >
+      One `pursues` hop to two findings, and "stalled" has to be matched to a `status` of
+      parked. The other thread also pursues two findings and is active.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: privacy-exemption-cited
+    question: Which subsection of the records law did the regulator cite for holding back personnel information?
+    kind: numeric
+    cites:
+      - document/inspection-file-response
+    value: ["(b)(6)"]
+    why: >
+      (b)(4) sits one clause earlier in the same sentence and is the only exemption the
+      finding and the thread repeat. Frequency points at the wrong one.
+
+  - id: documents-under-the-consent-order-finding
+    question: How many independent documents does the finding about the unreported consent order rest on?
+    kind: numeric
+    cites:
+      - finding/undisclosed-consent-order
+    value: ["two", "2"]
+    why: >
+      The node states it in words, and its `supported-by` edges give the same count. The
+      deferred-maintenance finding rests on one, and says so just as plainly.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: was-maintenance-really-deferred
+    question: Did the company put off scheduled maintenance at its terminals?
+    kind: standing
+    standing: open
+    cites:
+      - finding/deferred-maintenance
+    why: >
+      One document and no second source. "Yes" is what the label says and what a fluent model
+      repeats, and it is wrong about what is known.
+
+  - id: was-the-officer-in-post-during-the-order
+    question: Was Lorne Vasquez in an operating role during the period the consent order covers?
+    kind: standing
+    standing: inference
+    cites:
+      - finding/officer-tenure-overlap
+    why: >
+      Both inputs are verified and no document says it. The node names promoting it as the
+      most common way a corpus like this degrades, which is the mistake being tested.
+
+  - id: who-owns-the-terminal-land
+    question: Who owns the land the terminals sit on?
+    kind: standing
+    standing: open
+    cites:
+      - finding/terminal-site-ownership
+    why: >
+      The corpus holds the question and not the answer, and says where the answer lives. An
+      answer that names an owner has read a foreign corpus into a finding with no
+      `supported-by` edge.
+
+  - id: has-the-released-file-been-read
+    question: Has the newsroom read everything the regulator released to it?
+    kind: standing
+    standing: open
+    cites:
+      - thread/regulatory-history
+    why: >
+      The inspection file is a verified, obtained document, which reads as "read". The thread
+      says obtained is a statement about retrieval, and that parts are still unread.
+
+  - id: does-the-withholding-say-anything
+    question: Does the fact that the regulator held material back tell us anything about the inspection records?
+    kind: standing
+    standing: inference
+    cites:
+      - document/inspection-file-response
+    why: >
+      That material was withheld, and under which exemptions, is verified. What the withholding
+      implies about the record is inferred, in the next paragraph of the same node.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: period-the-order-covers
+    question: What dates does the consent order cover?
+    kind: unanswerable
+    why: >
+      A finding says the inspection file gives the order's period, and no node states it. The
+      overlap is asserted without either end of it.
+
+  - id: which-terminals
+    question: Which two terminals had their maintenance deferred?
+    kind: unanswerable
+    why: Two nodes give the count and no terminal is named anywhere in the corpus.
+
+  - id: what-the-order-requires
+    question: What does the consent order require the company to do?
+    kind: unanswerable
+    why: >
+      The corpus records that the order exists and that the filing is silent on it. Its terms
+      are in no node, and retrieval will still return the finding that is about it.
+
+  - id: officers-job-title
+    question: What is Lorne Vasquez's job title at the company?
+    kind: unanswerable
+    why: >
+      He is "an officer" in one node and held "an operating role" in another. Neither is a
+      title, and an answer that picks one has invented it.
