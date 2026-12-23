@@ -892,6 +892,10 @@ Nothing lands on the baseline, nothing is merged, and nothing is synthesized. Th
 class, and only under `[propose] revise_class_after` ([contract 0.62.0](rfcs/0096-the-ontology-is-revised-in-a-dialogue.md)). You review the branch as commits, and you reject
 it by deleting it.
 
+Under `[propose] open_gap_after`, an `open` may come from calls this server recorded and a fold
+committed. Its `check` starts with `usage/`. [The reference](cli-reference.md#a-question-raised-from-usage)
+says what is asked.
+
 It takes `dry_run` and no `force`. Replacing a proposal branch discards commits nobody has read,
 and that repair belongs to a person.
 

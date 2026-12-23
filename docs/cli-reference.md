@@ -1127,6 +1127,8 @@ deletes a node this corpus declared over-collected via `[propose] withdraw_uncit
 `close` retires a question this command opened whose finding is gone. `revise` adds one declaration
 to a class, where `[propose] revise_class_after` instances already show it is missing.
 
+Under `[propose] open_gap_after`, `open` also records [a question raised from usage](#a-question-raised-from-usage).
+
 Nothing merges itself and nothing synthesizes — no node is linked, no claim is re-tagged, no node
 is authored. It writes git objects and one ref. The working tree, the index and `HEAD` are
 untouched, so it is safe to run mid-edit. [RFC-0020](rfcs/0020-proposal-surface.md) has the
@@ -1142,6 +1144,29 @@ argument for why the surface is this small.
 
 `edge_policy: exhaustive` is never drafted. A set is skipped, with the reason, while an instance
 holds a value outside it. No instance is changed.
+
+#### A question raised from usage
+
+Set [`[propose] open_gap_after`](configuration.md#propose-open_gap_after) to a number of calls.
+`propose` then drafts an `open:` question for each gap that many recorded calls have hit:
+
+| What the calls found | Where the question goes |
+|---|---|
+| A declared class with no instance | That class's `.ont.yml` |
+| A declared relationship no instance authors | The `.ont.yml` of the class that declares it |
+
+**The question says it was raised from usage, and by how many calls.** Nobody asked it in those
+words. It holds the declared name and the count, and nothing a caller typed.
+
+It is skipped, with the reason, when several classes declare the relationship or none does. It is
+not drafted once the corpus has filled the gap, or while the question stands in the class file.
+
+The other reasons a call records are not drafted. They are about one question's words, or about the
+nodes it reached. `yidam fit` lists them.
+
+`yidam open-questions` and the `questions` clock read nodes, so neither lists it. Nothing closes a
+question in a class file for you. Remove its record under `yidam:` when it is
+settled. If the gap still stands, decline it too, or the next run drafts it again.
 
 ### Reviewing what `propose` drafted
 
@@ -1191,6 +1216,9 @@ declines:
 A finding's draft is named by its node and its check. The commit's `Finding:` trailer holds both.
 One entry covers every verb, so a declined withdrawal does not come back as a question.
 A class change is named by its class.
+
+A question raised from usage is named the same way, as `finding: usage/class-unpopulated/well`.
+That holds the gap whole, so it stays refused when the count grows or another class declares the name.
 
 `propose` lists each one as withheld, beside the record that declined it. The finding still fails
 the gate. A `node:` entry that held nothing back is reported too, since its path may be mistyped.

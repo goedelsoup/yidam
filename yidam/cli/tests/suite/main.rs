@@ -159,6 +159,7 @@ mod unanswerable;
 mod upgrade_journey;
 mod upgrade_offers;
 mod upkeep_args;
+mod usage_questions;
 mod vault;
 mod vault_materialize_root;
 mod vault_s3;

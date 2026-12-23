@@ -29,6 +29,7 @@
 //! not declare ([`prose_set`], RFC-0096).
 
 mod asked;
+pub(crate) use asked::{authored, populated};
 mod prose_set;
 
 use anyhow::Result;

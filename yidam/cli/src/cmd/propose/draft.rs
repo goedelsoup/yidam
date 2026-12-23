@@ -206,7 +206,7 @@ fn stem(node: &str) -> &str {
 /// The verb and stem are already spent, so this is what remains of 72 columns. Cut on a word
 /// boundary: a subject ending mid-word reads as truncated output rather than as a sentence
 /// somebody meant.
-fn subject_tail(detail: &str, spent: usize) -> String {
+pub(super) fn subject_tail(detail: &str, spent: usize) -> String {
     let flat = detail.split_whitespace().collect::<Vec<_>>().join(" ");
     let room = 72usize.saturating_sub(spent);
     if flat.chars().count() <= room {

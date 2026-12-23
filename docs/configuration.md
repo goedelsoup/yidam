@@ -106,6 +106,7 @@ escalate_after = 100
 [propose]
 withdraw_uncited_after = 400
 revise_class_after = 5
+open_gap_after = 20
 
 [catalog]
 ttl_days = 180
@@ -224,6 +225,20 @@ How many instances make a kind depends on how many the corpus holds, so no defau
 neither is one above it: nothing gates on this key.
 
 A person [declines a draft](cli-reference.md#refusing-a-draft) in a decision record, and it is not drafted again.
+
+### `[propose] open_gap_after`
+
+Recorded calls that must hit one gap before [`yidam propose`](cli-reference.md#a-question-raised-from-usage)
+drafts an `open:` question for it. A gap is a class with no instance, or a relationship no instance
+authors. `0` reads as `1`.
+
+Absent means no question is ever drafted from usage. `yidam fit` reports the same gaps either way.
+
+**It counts calls, not distinct questions.** One question asked of two machines has two ids in the
+record, so a count of questions would run high.
+
+It reads only `.yidam/consumption.json`, which `yidam record --fold`
+commits. So it needs `[serve] record`, and calls not yet folded do not count.
 
 ### `[catalog] ttl_days`
 

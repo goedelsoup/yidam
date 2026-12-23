@@ -145,6 +145,12 @@
 # nodes. Absent means none is drafted; `yidam fit` reports them either way. To decline one,
 # name it under `declines:` in a decision record.
 # revise_class_after = 5
+#
+# Recorded calls that must hit one gap before `yidam propose` drafts an `open:` question for
+# it: a class with no instance, or a relationship no instance authors. Counted in calls, from
+# the fold `yidam record --fold` commits, so it needs `[serve] record`. Absent means none is
+# drafted; `yidam fit` reports the gaps either way.
+# open_gap_after = 20
 
 [doctor]
 # Offers this repository examined and does not want, each naming the record that argues it.

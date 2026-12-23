@@ -487,6 +487,7 @@ fn the_report_says_nothing_was_merged() {
         withdraw_uncited_after: None,
         withheld: Vec::new(),
         revise_class_after: None,
+        open_gap_after: None,
     };
     let text = render(&r, false);
     assert!(
@@ -516,6 +517,7 @@ fn a_quiet_run_says_the_withdrawal_threshold_is_undeclared() {
         withdraw_uncited_after: None,
         withheld: Vec::new(),
         revise_class_after: None,
+        open_gap_after: None,
     };
     let text = render(&r, false);
     assert!(text.contains("withdraw_uncited_after"), "{text}");

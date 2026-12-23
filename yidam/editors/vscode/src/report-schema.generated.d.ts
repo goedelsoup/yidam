@@ -189,7 +189,7 @@ export interface YidamReportEnvelope {
      */
     subject: string;
     /**
-     * The lint check whose finding this proposal answers, or, on a `revise`, the `fit` row it was drafted from: `fit/undeclared`, `fit/prose_sets` or `fit/edge_policy`.
+     * The lint check whose finding this proposal answers, or, on a `revise`, the `fit` row it was drafted from: `fit/undeclared`, `fit/prose_sets` or `fit/edge_policy`. On a question raised from usage, `usage/<code>/<name>`: the gap the calls hit (#1909).
      */
     check: string;
     /**
@@ -230,6 +230,10 @@ export interface YidamReportEnvelope {
    * `propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096).
    */
   revise_class_after?: number | null;
+  /**
+   * `propose` only. What the corpus licensed via `[propose] open_gap_after`, counted in recorded calls. Null means no question is ever drafted from usage there, which is every corpus that has not said otherwise (#1909). The MCP `propose` tool does not answer with it.
+   */
+  open_gap_after?: number | null;
   /**
    * `propose list` only. The branch the proposals were read against. Null on a detached HEAD.
    */

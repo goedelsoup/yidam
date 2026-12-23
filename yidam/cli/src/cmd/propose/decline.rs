@@ -20,6 +20,12 @@
 //!
 //! The verb is left out on purpose. An orphan drafted as a withdrawal and refused would
 //! otherwise come back as a question about the same finding.
+//!
+//! # A usage gap is its finding alone
+//!
+//! `usage/relationship-unauthored/near` already holds the code and the declared name, and those
+//! are the gap (#1909). So the node is not compared for one: a declaration that moves to another
+//! class is the same gap, and stays refused. The count is in neither.
 
 use yidam_core::yaml::Value;
 
@@ -50,6 +56,15 @@ struct Decline {
     key: &'static str,
     value: String,
     record: String,
+}
+
+impl Decline {
+    /// Whether this refuses `check`'s finding on `node`.
+    fn refuses(&self, node: &str, check: &str) -> bool {
+        self.key == FINDING
+            && self.value == check
+            && (self.about == node || check.starts_with(super::usage::PREFIX))
+    }
 }
 
 impl Declines {
@@ -103,7 +118,10 @@ impl Declines {
 
     /// The record that declined `check`'s finding on `node`.
     pub fn finding(&self, node: &str, check: &str) -> Option<&str> {
-        self.of(node, FINDING, check)
+        self.0
+            .iter()
+            .find(|d| d.refuses(node, check))
+            .map(|d| d.record.as_str())
     }
 
     /// `check`'s draft on `node`, withheld, where a record declined it.
@@ -124,11 +142,7 @@ impl Declines {
         self.0
             .iter()
             .filter(|d| d.key == FINDING)
-            .filter(|d| {
-                !withheld
-                    .iter()
-                    .any(|w| w.node == d.about && w.check == d.value)
-            })
+            .filter(|d| !withheld.iter().any(|w| d.refuses(&w.node, &w.check)))
             .map(|d| {
                 unheld(
                     &d.record,
