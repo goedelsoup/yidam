@@ -1120,6 +1120,25 @@ fn a_hop_over_a_relationship_the_maps_do_not_bind_names_it() {
     );
 }
 
+/// The reason names the filter, and not a relationship that does correspond.
+#[test]
+fn a_filter_on_a_hop_is_unaligned_by_name() {
+    let spec: Spec =
+        toml::from_str(&format!("question = \"q\"\nquery = \"paper\"\n{VENUES}")).unwrap();
+    let hop = |filter: &str| {
+        let q = lang::parse(&format!("paper -reviewed_by{filter}-> reviewer")).unwrap();
+        translate(&q, &spec.peers["harbor"].maps(), &spec)
+    };
+    let err = hop("[round=first]").unwrap_err();
+    assert!(
+        err.contains("no correspondence carries a link qualifier"),
+        "{err}"
+    );
+    assert!(err.contains("`round=first`"), "{err}");
+    let plain = hop("").err().unwrap_or_default();
+    assert!(!plain.contains("link qualifier"), "{plain}");
+}
+
 /// The answer is read where the query lands, so a class there with no answer bound makes the
 /// whole peer unaligned rather than asking it the classes that have one.
 #[test]

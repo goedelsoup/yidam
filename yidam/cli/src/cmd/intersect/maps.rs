@@ -237,6 +237,28 @@ mod tests {
         );
     }
 
+    /// No map binds a link qualifier (RFC-0097). The filtered hop is unaligned and names the
+    /// filter: translated without it, the peer would answer about every permit.
+    #[test]
+    fn a_filter_on_a_hop_is_a_term_with_no_binding() {
+        let peer: Correspondence = toml::from_str(
+            r#"
+            classes = { agency = "authority", site = "place" }
+            relationships = { permits = { relationship = "licenses", direction = "same" } }
+            "#,
+        )
+        .expect("the peer table parses");
+        let ask = |text: &str| translate(&lang::parse(text).expect("it parses"), &peer.maps());
+        assert!(matches!(
+            ask("agency -permits-> site"),
+            Translation::Translated { .. }
+        ));
+        assert_eq!(
+            ask("agency -permits[status=pending]-> site"),
+            Translation::Unaligned(vec!["status=pending".to_string()])
+        );
+    }
+
     #[test]
     fn a_flat_property_is_read_for_every_pair_of_classes() {
         let peer: Correspondence = toml::from_str(
