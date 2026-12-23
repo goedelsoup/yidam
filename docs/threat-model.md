@@ -32,7 +32,8 @@ for a hostile bundle:
 
 - No entry is written outside the directory the bundle unpacks into, and no link is created.
 - A bundle that claims more than it may hold is refused before any of it is written.
-- `serve --bundle` ignores a `config.toml` in the bundle, so a bundle cannot turn on writes.
+- `serve --bundle` ignores a `config.toml` in a `.yiz`, so one cannot turn on writes. A branch's
+  own bundle turns them on only where you also pass `--drafts`.
 - The digest in `.yidam/tonpa.lock` is compared before anything is unpacked. A changed bundle is
   refused. The first install has no digest to compare.
 
@@ -48,11 +49,15 @@ address you bind decides who can ask.
 |---|---|---|
 | Loopback, the default | Any process on this machine | Reads. Writes too, where the corpus sets `[serve] act` |
 | Anything else | Anyone who can reach the port | Reads only. `act` is refused |
+| Anything else, with `--drafts` | The same, holding a token your identity provider signed | Reads. A mapped caller may also leave a proposal in the vault. The server holds no git key |
 
 - **No browser page by default.** A request with an `Origin` you did not allow is refused, which
   stops a web page from driving a server on your loopback.
 - **A token limits who can read.** It does not name the caller. `--oauth` does.
 - **Off loopback with neither, the server warns at startup.** It lists the tools anyone can call.
+- **A server that drafts can be made to draft badly.** What it leaves is checked by the lander and
+  then read by a person. [Cluster runs](cluster-runs.md#land-what-a-server-drafted) says what a
+  compromised one could do.
 - **Each request is limited, and the number of requests is not.** [Limits](#limits) has the
   sizes. The server answers one request at a time, so a busy client slows the others. Put a proxy
   that limits rate in front of a server other people reach.

@@ -59,7 +59,7 @@ fn agency(root: &Path, id: &str, links: &[(&str, &str)]) {
     write(root, &format!("agency/{id}.yml"), &text);
 }
 
-fn permits() -> tempfile::TempDir {
+pub(crate) fn permits() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     write(root, "agency.ont.yml", AGENCY);

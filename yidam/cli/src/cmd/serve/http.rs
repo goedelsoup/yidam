@@ -1504,7 +1504,7 @@ mod tests {
     }
 
     /// The caller reaches the dispatcher as the transport identified it, and the answer is
-    /// the one any other caller gets: no tool reads it until #429.
+    /// the one any other caller gets: only a server started with `--drafts` reads who it is.
     #[test]
     fn the_caller_reaches_the_dispatcher() {
         let mut state = super::super::tests::test_state();

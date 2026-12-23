@@ -1,0 +1,465 @@
+//! `propose` on a server another machine reaches, from the call to the landed branch (#429).
+//!
+//! The server is the real binary on `0.0.0.0` with `--drafts`, called with an access token an
+//! identity provider's key signed. It serves the bundle `cluster pin` made, as the pod does, or
+//! a checkout. It and the sweep share a vault directory and nothing else.
+
+use super::drafts::Server;
+use super::*;
+use crate::serve_http as http;
+
+const ADA: &str = "Ada Lovelace <ada@example.org>";
+
+/// What the token's subject, `00u1`, is mapped to here. `drafts.rs`'s corpus maps two others.
+const MAPPED: &str = r#"
+[serve]
+act = "when-identity"
+
+[serve.oauth.authors]
+"00u1" = "Ada Lovelace <ada@example.org>"
+
+[propose]
+withdraw_uncited_after = 1
+revise_class_after = 2
+"#;
+
+struct Served {
+    s: Server,
+    conf: tempfile::TempDir,
+    oauth: String,
+}
+
+impl Served {
+    fn new() -> Self {
+        Self::with(MAPPED)
+    }
+
+    fn with(config: &str) -> Self {
+        let s = Server::new();
+        s.c.push_to_main("policy: who this corpus lets draft", |root| {
+            std::fs::write(root.join(".yidam/config.toml"), config).unwrap();
+        });
+        let conf = tempfile::tempdir().unwrap();
+        let oauth = http::oauth_file(conf.path(), &http::jwks_server())
+            .display()
+            .to_string();
+        Self { s, conf, oauth }
+    }
+
+    /// The digest `cluster pin` gave the branch, which is what a landing calls `next.bundle`.
+    fn pin(&self) -> String {
+        s(&self.s.c.pin()["bundle"]).to_string()
+    }
+
+    /// A drafting server off loopback, over `source`. Whoever runs it has named themself in
+    /// its environment, which no draft may carry.
+    fn start(&self, source: &[&str]) -> Calls {
+        let vault = self.s.c.vault_url();
+        let mut args = vec![
+            "--bind",
+            "0.0.0.0",
+            "--oauth",
+            &self.oauth,
+            "--drafts",
+            "--vault-url",
+            &vault,
+        ];
+        args.extend(source);
+        let server = http::start_with_env(
+            self.conf.path(),
+            &args,
+            None,
+            &[
+                ("GIT_COMMITTER_NAME", Path::new("The Pod")),
+                ("GIT_COMMITTER_EMAIL", Path::new("pod@example.org")),
+            ],
+        );
+        Calls(server)
+    }
+
+    fn start_pinned(&self) -> Calls {
+        let digest = self.pin();
+        self.start(&["--bundle", &digest])
+    }
+
+    /// The names in `drafts/incoming`, or none where nothing was ever left.
+    fn incoming(&self) -> Vec<String> {
+        let Ok(dir) = std::fs::read_dir(self.s.incoming()) else {
+            return Vec::new();
+        };
+        dir.map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+}
+
+struct Calls(http::Server);
+
+impl Calls {
+    fn rpc(&self, method: &str, params: Value) -> Value {
+        let token = format!("Bearer {}", http::oauth_fixture("subject.jwt"));
+        let r = http::request(
+            &self.0.addr,
+            "POST",
+            "/mcp",
+            &[
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("authorization", &token),
+            ],
+            &json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string(),
+        );
+        assert_eq!(http::status_of(&r), 200, "{r}");
+        let v: Value = serde_json::from_str(http::body_of(&r)).unwrap();
+        v["result"].clone()
+    }
+
+    fn call(&self, tool: &str, args: Value) -> Value {
+        self.rpc("tools/call", json!({"name": tool, "arguments": args}))
+    }
+
+    fn propose(&self, args: Value) -> Value {
+        let result = self.call("propose", args);
+        assert_ne!(result["isError"], true, "{result}");
+        let answer = result["structuredContent"].clone();
+        let outside: Vec<String> = crate::mcp_serve::output_validators()["propose"]
+            .iter_errors(&answer)
+            .map(|e| format!("{e} at {}", e.instance_path()))
+            .collect();
+        assert!(outside.is_empty(), "outside its outputSchema: {outside:?}");
+        answer
+    }
+
+    fn refused(&self, tool: &str, args: Value) -> String {
+        let result = self.call(tool, args);
+        assert_eq!(result["isError"], true, "{result}");
+        s(&result["content"][0]["text"]).to_string()
+    }
+}
+
+/// An answer that says a proposal is drafted, and nothing that reads as a branch.
+fn assert_waiting(answer: &Value) -> String {
+    assert_eq!(answer["written"], Value::Null, "{answer}");
+    let draft = &answer["draft"];
+    assert_eq!(draft["state"], "waiting", "{draft}");
+    for key in ["branch", "commit", "reason"] {
+        assert_eq!(draft[key], Value::Null, "{draft}");
+    }
+    assert!(s(&draft["note"]).contains("No branch exists"), "{draft}");
+    s(&draft["id"]).to_string()
+}
+
+/// The whole of it: drafted, asked about, landed, and asked about again.
+#[test]
+fn a_remote_caller_drafts_and_learns_that_it_landed_and_where() {
+    let v = Served::new();
+    let main = v.s.c.main_tip();
+    let server = v.start_pinned();
+    assert!(
+        server.0.banner.contains("act: DECLARED"),
+        "{}",
+        server.0.banner
+    );
+
+    let hello = server.rpc("initialize", json!({"protocolVersion": "2025-06-18"}));
+    assert_eq!(hello["capabilities"]["yidam"]["act"], true, "{hello}");
+    assert_eq!(
+        hello["capabilities"]["yidam"]["corpus"]["commit"],
+        out(&v.s.c.remote(), &["rev-parse", "--short", "main"]),
+        "a pin is served at the commit it pins"
+    );
+
+    let first = server.propose(json!({}));
+    let verbs: Vec<&str> = first["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| s(&p["verb"]))
+        .collect();
+    for verb in ["withdraw", "open", "close", "revise"] {
+        assert!(verbs.contains(&verb), "no `{verb}` was drafted: {verbs:?}");
+    }
+    let id = assert_waiting(&first);
+    assert_eq!(v.s.proposals(), "", "the server reached the remote");
+    assert_eq!(v.incoming().len(), 2, "one record and its bundle");
+
+    // Asked again either way, and no second draft.
+    assert_eq!(assert_waiting(&server.propose(json!({}))), id);
+    assert_eq!(assert_waiting(&server.propose(json!({"draft": id}))), id);
+    assert_eq!(v.incoming().len(), 2);
+
+    let swept = v.s.sweep();
+    assert_eq!(swept["settled"][0]["outcome"], "landed", "{swept}");
+
+    for args in [json!({}), json!({"draft": id})] {
+        let answer = server.propose(args);
+        let draft = &answer["draft"];
+        assert_eq!(draft["id"], id.as_str());
+        assert_eq!(draft["state"], "landed", "{draft}");
+        assert_eq!(draft["reason"], Value::Null);
+        let branch = format!("refs/heads/{}", s(&draft["branch"]));
+        assert_eq!(
+            v.s.c.remote_ref(&branch).as_deref(),
+            draft["commit"].as_str(),
+            "the branch the answer names is not there: {draft}"
+        );
+        assert_eq!(answer["written"], Value::Null, "this call wrote nothing");
+        let people = out(
+            &v.s.c.remote(),
+            &[
+                "log",
+                "--format=%an|%cn <%ce>",
+                &format!("{main}..{branch}"),
+            ],
+        );
+        assert_eq!(people.lines().count(), verbs.len());
+        for line in people.lines() {
+            assert_eq!(line, format!("yidam propose|{ADA}"));
+        }
+    }
+    assert_eq!(v.incoming().len(), 2, "a landed draft was drafted again");
+
+    // A server that was restarted has forgotten the draft, and still answers for its id.
+    drop(server);
+    let again = v.start_pinned();
+    assert_eq!(
+        again.propose(json!({"draft": id}))["draft"]["state"],
+        "landed"
+    );
+}
+
+/// The other end: refused by the lander, and the caller reads the lander's reason.
+#[test]
+fn a_remote_caller_learns_that_a_draft_was_refused_and_why() {
+    let v = Served::new();
+    let server = v.start_pinned();
+    let id = assert_waiting(&server.propose(json!({})));
+    // Somebody else's proposal at this commit lands first.
+    let short = out(&v.s.c.remote(), &["rev-parse", "--short", "main"]);
+    let taken = format!("propose/{short}");
+    git(&v.s.c.remote(), &["branch", &taken, "main~1"]);
+    v.s.sweep();
+
+    let recorded = v.s.settled(&id).unwrap();
+    for args in [json!({"draft": id}), json!({})] {
+        let draft = server.propose(args)["draft"].clone();
+        assert_eq!(draft["id"], id.as_str());
+        assert_eq!(draft["state"], "refused", "{draft}");
+        assert_eq!(draft["reason"], recorded["reason"]);
+        assert!(s(&draft["reason"]).contains(&taken), "{draft}");
+        assert_eq!(draft["branch"], Value::Null, "{draft}");
+    }
+}
+
+/// The server and the sweep are deployed apart. An outcome a later release wrote is said to be
+/// one, and not guessed at.
+#[test]
+fn an_outcome_this_release_cannot_read_is_said_to_be_one() {
+    let v = Served::new();
+    let server = v.start_pinned();
+    let id = "0".repeat(64);
+    let dir = v.s.c.work.path().join("vault/drafts/settled");
+    std::fs::create_dir_all(&dir).unwrap();
+    let outcome = json!({"format_version": 9, "id": id, "outcome": "landed"});
+    std::fs::write(dir.join(format!("{id}.json")), outcome.to_string()).unwrap();
+    let why = server.refused("propose", json!({"draft": id}));
+    assert!(why.contains("format_version 9"), "{why}");
+}
+
+/// A served checkout is read and not written: no ref, no object, no file.
+#[test]
+fn drafting_writes_nothing_to_the_checkout_it_serves() {
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let state = || {
+        (
+            out(&dir, &["for-each-ref"]),
+            out(&dir, &["count-objects", "-v"]),
+            out(&dir, &["status", "--porcelain", "--ignored"]),
+        )
+    };
+    let before = state();
+    let server = v.start(&["--root", dir.to_str().unwrap()]);
+    assert_waiting(&server.propose(json!({})));
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn a_caller_nobody_mapped_is_refused_and_nothing_is_left() {
+    let v = Served::with(&MAPPED.replace("00u1", "somebody-else"));
+    let server = v.start_pinned();
+    for args in [
+        json!({}),
+        json!({"dry_run": true}),
+        json!({"draft": "0".repeat(64)}),
+    ] {
+        let why = server.refused("propose", args);
+        assert!(why.starts_with("propose-refused: "), "{why}");
+        assert!(why.contains("maps your token's subject to nobody"), "{why}");
+    }
+    assert_eq!(v.incoming(), Vec::<String>::new());
+}
+
+/// `act` is declared, and the one tool of the tier that carries a reader's words is not served.
+#[test]
+fn doubt_stays_local() {
+    let v = Served::new();
+    let server = v.start_pinned();
+    let listed = server.rpc("tools/list", json!({}));
+    let names: Vec<&str> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| s(&t["name"]))
+        .collect();
+    assert!(names.contains(&"propose") && names.contains(&"cycle"));
+    assert!(!names.contains(&"doubt"), "{names:?}");
+    let why = server.refused(
+        "doubt",
+        json!({"id": "concept/low-flow", "detail": "this does not hold"}),
+    );
+    assert!(why.starts_with("capability-not-supported: "), "{why}");
+    assert!(why.contains("`--drafts`"), "{why}");
+    assert_eq!(v.incoming(), Vec::<String>::new());
+}
+
+#[test]
+fn a_dry_run_and_a_question_about_an_id_leave_no_draft() {
+    let v = Served::new();
+    let server = v.start_pinned();
+    let dry = server.propose(json!({"dry_run": true}));
+    assert!(!dry["proposals"].as_array().unwrap().is_empty());
+    assert_eq!(dry["draft"], Value::Null, "{dry}");
+    // It cannot tell a draft from a mistyped id, and says so.
+    let unknown = server.propose(json!({"draft": "0".repeat(64)}));
+    assert_waiting(&unknown);
+    let note = s(&unknown["draft"]["note"]);
+    assert!(note.contains("mistyped"), "{note}");
+    // An id becomes part of an object's name.
+    for bad in ["../../sha256/x", "ABC", ""] {
+        let why = server.refused("propose", json!({"draft": bad}));
+        assert!(why.starts_with("invalid-argument: "), "{why}");
+    }
+    assert_eq!(v.incoming(), Vec::<String>::new());
+}
+
+/// Findings about an uninstalled dependency are about this machine and not the corpus.
+#[test]
+fn a_dependency_that_is_not_installed_is_refused_rather_than_drafted_about() {
+    let v = Served::new();
+    v.s.c.push_to_main("policy: depend on a corpus", |root| {
+        std::fs::write(
+            root.join(".yidam/tonpa.toml"),
+            "[dependencies.upstream]\ngithub = \"example/upstream\"\ntag = \"v1\"\n",
+        )
+        .unwrap();
+    });
+    let why = v.start_pinned().refused("propose", json!({}));
+    assert!(
+        why.starts_with("propose-refused: ") && why.contains("upstream"),
+        "{why}"
+    );
+    assert_eq!(v.incoming(), Vec::<String>::new());
+}
+
+/// A vault it cannot write to is an answer, and the server serves on.
+#[test]
+fn a_vault_that_takes_no_draft_is_refused_and_tried_again() {
+    let v = Served::new();
+    let server = v.start_pinned();
+    let area = v.s.c.work.path().join("vault/drafts");
+    std::fs::write(&area, "in the way").unwrap();
+    let why = server.refused("propose", json!({}));
+    assert!(why.contains("leaving the draft in"), "{why}");
+    std::fs::remove_file(&area).unwrap();
+    assert_waiting(&server.propose(json!({})));
+}
+
+/// A branch bundle served without `--drafts` answers and writes nothing, and says why.
+#[test]
+fn a_pin_served_without_drafts_only_reads() {
+    let v = Served::with(&MAPPED.replace("\"when-identity\"", "true"));
+    let digest = v.pin();
+    let vault = v.s.c.vault_url();
+    let server = Calls(http::start_with_env(
+        v.conf.path(),
+        &[
+            "--oauth",
+            &v.oauth,
+            "--bundle",
+            &digest,
+            "--vault-url",
+            &vault,
+        ],
+        None,
+        &[],
+    ));
+    let why = server.refused("propose", json!({}));
+    assert!(why.starts_with("capability-not-supported: "), "{why}");
+    assert!(why.contains("serves a bundle"), "{why}");
+    let node = server.call("get_node", json!({"id": "concept/low-flow"}));
+    assert_ne!(node["isError"], true, "{node}");
+}
+
+/// Each thing a drafting server cannot do without stops it at the command.
+#[test]
+fn a_server_that_could_not_draft_does_not_start() {
+    let v = Served::with(&MAPPED.replace("act = \"when-identity\"", "act = false"));
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let vault = v.s.c.vault_url();
+    let oauth = ["--oauth", v.oauth.as_str()];
+    let to = ["--vault-url", vault.as_str()];
+    let yiz = v.conf.path().join("x.yiz");
+    std::fs::write(&yiz, "anything that is not a git bundle").unwrap();
+    let yiz = yiz.to_str().unwrap();
+    let cases: [(&str, Vec<&str>); 6] = [
+        ("--oauth", [&["--drafts"][..], &to].concat()),
+        ("--vault-url", [&["--drafts"][..], &oauth].concat()),
+        (
+            "cannot be used with",
+            [&["--drafts", "--profile", "openai"][..], &oauth, &to].concat(),
+        ),
+        (
+            "does not declare `[serve] act`",
+            [&["--drafts"][..], &oauth, &to].concat(),
+        ),
+        (
+            "carries no history",
+            [&["--drafts", "--bundle", yiz][..], &oauth, &to].concat(),
+        ),
+        ("neither was passed", [&oauth[..], &to].concat()),
+    ];
+    for (words, args) in cases {
+        let err = http::refuses_to_start(&dir, &args, None);
+        assert!(
+            err.contains(words),
+            "{args:?} did not say `{words}`:\n{err}"
+        );
+    }
+
+    // A corpus that declares the tier, and a url that names no store.
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let args = ["--drafts", "--oauth", &v.oauth, "--vault-url", "ftp://x"];
+    let err = http::refuses_to_start(&dir, &args, None);
+    assert!(err.contains("ftp://x"), "{err}");
+}
+
+/// `draft` asks a question. A server that keeps no drafts does not answer it with a branch.
+#[test]
+fn a_server_that_writes_its_own_branch_refuses_a_question_about_a_draft() {
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let server = Calls(http::start_with_env(
+        &dir,
+        &["--oauth", &v.oauth],
+        None,
+        &[],
+    ));
+    let why = server.refused("propose", json!({"draft": "0".repeat(64)}));
+    assert!(why.starts_with("propose-refused: "), "{why}");
+    let refs = || out(&dir, &["for-each-ref", "refs/heads/propose"]);
+    assert_eq!(refs(), "");
+    let answer = server.propose(json!({}));
+    assert!(answer.get("draft").is_none(), "{answer}");
+    assert_ne!(refs(), "");
+}

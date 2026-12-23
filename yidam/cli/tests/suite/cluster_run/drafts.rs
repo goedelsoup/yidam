@@ -30,8 +30,8 @@ revise_class_after = 2
 "#;
 
 /// A corpus `yidam propose` drafts all four of its acts over, and its vault.
-struct Server {
-    c: Cluster,
+pub(super) struct Server {
+    pub(super) c: Cluster,
     clones: Cell<usize>,
 }
 
@@ -43,7 +43,7 @@ struct Left {
 }
 
 impl Server {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let c = Cluster::over(Example::materialize("streamflow"));
         c.push_to_main("establish: a corpus with something to propose", |root| {
             std::fs::write(root.join(".yidam/config.toml"), CONFIG).unwrap();
@@ -92,7 +92,7 @@ impl Server {
     }
 
     /// A clone of the remote's `main` that commits as `who`, which is all a server drafts in.
-    fn clone_as(&self, who: (&str, &str)) -> PathBuf {
+    pub(super) fn clone_as(&self, who: (&str, &str)) -> PathBuf {
         let n = self.clones.replace(self.clones.get() + 1);
         let dir = self.c.work.path().join(format!("server-{n}"));
         let (from, to) = (self.c.remote(), dir.clone());
@@ -155,7 +155,7 @@ impl Server {
         self.left(&self.propose_as(ADA), "user-ada")
     }
 
-    fn incoming(&self) -> PathBuf {
+    pub(super) fn incoming(&self) -> PathBuf {
         self.c.work.path().join("vault/drafts/incoming")
     }
 
@@ -202,13 +202,13 @@ impl Server {
     }
 
     /// A sweep that nothing went wrong in.
-    fn sweep(&self) -> Value {
+    pub(super) fn sweep(&self) -> Value {
         let (record, stderr, code) = self.sweep_raw();
         assert_eq!(code, 0, "{record}\n{stderr}");
         record
     }
 
-    fn settled(&self, id: &str) -> Option<Value> {
+    pub(super) fn settled(&self, id: &str) -> Option<Value> {
         let path = self
             .c
             .work
@@ -219,7 +219,7 @@ impl Server {
     }
 
     /// Every `propose/*` branch on the remote, as `sha name` lines.
-    fn proposals(&self) -> String {
+    pub(super) fn proposals(&self) -> String {
         out(
             &self.c.remote(),
             &[

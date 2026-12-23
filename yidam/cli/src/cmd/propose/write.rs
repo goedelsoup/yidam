@@ -337,25 +337,50 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
         return Err(already_proposed(root, branch).into());
     }
 
-    // Held for the whole function: dropping it deletes the index the commits are built from.
-    let scratch = TempIndex::new(root, "propose")?;
-    let index = scratch.path().to_path_buf();
-    git(root, Some(&index), &["read-tree", "HEAD"], None)?;
+    let shas = build(root, &full, &short, proposals, None)?;
+    let commits = shas.iter().map(|sha| short_of(root, sha)).collect();
+    let Some(tip) = shas.last() else {
+        return Ok(Written { branch, commits });
+    };
+    land(root, &branch, tip, standing.as_deref())?;
+    if standing.is_none() {
+        settle_room(root, &branch, tip)?;
+    }
+    Ok(Written { branch, commits })
+}
 
-    let mut parent = full.clone();
+/// Build one commit per proposal on `base` in `repo`, and move no ref. The shas in full,
+/// oldest first.
+///
+/// `committer` is the person the commits are committed as, or `None` for the one git resolves
+/// in `repo`. A server drafting for a caller names one (RFC-0029 §2.2, #429), and there it
+/// wins over the environment, where whoever runs the server may have named themself.
+pub(crate) fn build(
+    repo: &Path,
+    base: &str,
+    short: &str,
+    proposals: &[Proposal],
+    committer: Option<&crate::config::Committer>,
+) -> Result<Vec<String>> {
+    // Held for the whole function: dropping it deletes the index the commits are built from.
+    let scratch = TempIndex::new(repo, "propose")?;
+    let index = scratch.path().to_path_buf();
+    git(repo, Some(&index), &["read-tree", base], None)?;
+
+    let mut parent = base.to_string();
     let mut commits = Vec::new();
     for p in proposals {
         for change in &p.changes {
             match change {
                 Change::Write { path, content } => {
                     let blob = git(
-                        root,
+                        repo,
                         Some(&index),
                         &["hash-object", "-w", "--stdin"],
                         Some(content),
                     )?;
                     git(
-                        root,
+                        repo,
                         Some(&index),
                         &[
                             "update-index",
@@ -368,7 +393,7 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
                 }
                 Change::Remove { path } => {
                     git(
-                        root,
+                        repo,
                         Some(&index),
                         &["update-index", "--force-remove", path],
                         None,
@@ -376,23 +401,18 @@ pub fn write(root: &Path, proposals: &[Proposal], force: bool) -> Result<Written
                 }
             }
         }
-        let tree = git(root, Some(&index), &["write-tree"], None)?;
-        let sha = commit_tree(root, &tree, &parent, &p.message(&short), who().pair())?;
-        commits.push(short_of(root, &sha));
-        parent = sha;
+        let tree = git(repo, Some(&index), &["write-tree"], None)?;
+        parent = commit_tree_as(
+            repo,
+            &tree,
+            &parent,
+            &p.message(short),
+            who().pair(),
+            committer,
+        )?;
+        commits.push(parent.clone());
     }
-
-    if commits.is_empty() {
-        return Ok(Written {
-            branch,
-            commits: vec![],
-        });
-    }
-    land(root, &branch, &parent, standing.as_deref())?;
-    if standing.is_none() {
-        settle_room(root, &branch, &parent)?;
-    }
-    Ok(Written { branch, commits })
+    Ok(commits)
 }
 
 fn already_proposed(root: &Path, branch: String) -> AlreadyProposed {
@@ -490,12 +510,28 @@ pub(crate) fn commit_tree(
     message: &str,
     author: (&str, &str),
 ) -> Result<String> {
-    crate::git::Git::new(root)
+    commit_tree_as(root, tree, parent, message, author, None)
+}
+
+/// [`commit_tree`], committed as `committer` where one is named.
+fn commit_tree_as(
+    root: &Path,
+    tree: &str,
+    parent: &str,
+    message: &str,
+    author: (&str, &str),
+    committer: Option<&crate::config::Committer>,
+) -> Result<String> {
+    let mut cmd = crate::git::Git::new(root)
         .args(["commit-tree", tree, "-p", parent, "-F", "-"])
         .env("GIT_AUTHOR_NAME", author.0)
-        .env("GIT_AUTHOR_EMAIL", author.1)
-        .stdin(message.as_bytes().to_vec())
-        .run()
+        .env("GIT_AUTHOR_EMAIL", author.1);
+    if let Some(c) = committer {
+        cmd = cmd
+            .env("GIT_COMMITTER_NAME", &c.name)
+            .env("GIT_COMMITTER_EMAIL", &c.email);
+    }
+    cmd.stdin(message.as_bytes().to_vec()).run()
 }
 
 pub(crate) fn short_of(root: &Path, sha: &str) -> String {

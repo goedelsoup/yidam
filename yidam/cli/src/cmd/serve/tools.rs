@@ -173,6 +173,9 @@ pub(crate) fn list(state: &ServerState) -> Value {
         .iter()
         .filter(|t| backs(t["tier"].as_str().unwrap_or("core"), &capabilities))
         .filter(|t| served(state, t["name"].as_str().unwrap_or_default()))
+        .filter(|t| {
+            super::drafts::not_served(state, t["name"].as_str().unwrap_or_default()).is_none()
+        })
         .map(|t| {
             json!({
                 "name": t["name"],
@@ -426,17 +429,16 @@ pub(crate) fn call(state: &mut ServerState, name: &str, args: &Value) -> Value {
 
 /// [`call`], from a caller a transport identified.
 ///
-/// `_caller` is who sent the call, as the transport verified it (#427). Nothing reads it yet:
-/// #429's remote write path is its consumer, and until then no `act` tool is declared where a
-/// caller could be anyone but the local author.
+/// `caller` is who sent the call, as the transport verified it (#427). `propose` reads it on a
+/// server that drafts ([`super::drafts`]), and nothing else does.
 pub(crate) fn call_as(
     state: &mut ServerState,
-    _caller: &super::Caller,
+    caller: &super::Caller,
     name: &str,
     args: &Value,
 ) -> Value {
     let started = std::time::Instant::now();
-    let outcome = dispatch(state, name, args);
+    let outcome = dispatch(state, caller, name, args);
     // `state.record` and `state.commit` are disjoint fields, and the commit is read here rather
     // than cached at open because an `act` call reloads the snapshot underneath this line.
     let elapsed = started.elapsed();
@@ -456,7 +458,12 @@ pub(crate) fn call_as(
 /// `results` and `degraded` back out of a pretty-printed string inside `content[0].text` would
 /// have been a second parse of bytes this process had just serialised, on the read path, to
 /// recover fields it was holding a moment earlier.
-fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, String> {
+fn dispatch(
+    state: &mut ServerState,
+    caller: &super::Caller,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
     // Before `refuse_unbacked`: under a profile a canonical name refuses with `not-in-profile`
     // whether or not its tier is backed (RFC-0027 §2), and the profile's own tools render the
     // read arms below rather than adding to them.
@@ -469,11 +476,14 @@ fn dispatch(state: &mut ServerState, name: &str, args: &Value) -> Result<Value, 
     if let Some(refusal) = refuse_unbacked(state, name) {
         return Err(refusal);
     }
+    if let Some(refusal) = super::drafts::not_served(state, name) {
+        return Err(refusal);
+    }
     check_arguments(name, args)?;
     // The write tier, dispatched before the read arms and returning early, because it is the
     // only path that may leave the snapshot below it stale. Everything after this line reads
     // `&*state` and could not tell a reload had happened.
-    if let Some(outcome) = act(state, name, args) {
+    if let Some(outcome) = act(state, caller, name, args) {
         return outcome;
     }
     match name {
@@ -571,9 +581,17 @@ pub(super) fn internal(e: impl std::fmt::Display) -> String {
 ///
 /// Nothing else is reachable. There is no `merge`, no `run`, no `index-build`, and adding one
 /// is a contract event under RFC-0005 rather than an arm in this match.
-fn act(state: &mut ServerState, name: &str, args: &Value) -> Option<Result<Value, String>> {
+fn act(
+    state: &mut ServerState,
+    caller: &super::Caller,
+    name: &str,
+    args: &Value,
+) -> Option<Result<Value, String>> {
     Some(match name {
-        "propose" => act_propose(state, args),
+        "propose" => match super::drafts::propose(state, caller, args) {
+            Some(drafted) => drafted,
+            None => act_propose(state, args),
+        },
         "doubt" => super::doubt::doubt(state, args),
         "cycle" => act_cycle(state),
         _ => return None,
@@ -601,6 +619,14 @@ fn act(state: &mut ServerState, name: &str, args: &Value) -> Option<Result<Value
 /// from the corpus this call produced. See [`ServerState::reload`] for what that changed about
 /// a published promise.
 fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
+    // Not read as absent: that would write a branch for a caller who asked a question.
+    if !args["draft"].is_null() {
+        return Err(
+            "propose-refused: this server writes its branch itself and leaves no drafts, so \
+             there is no draft to ask about. Call it without `draft`."
+                .to_string(),
+        );
+    }
     let dry_run = args["dry_run"].as_bool().unwrap_or(false);
     let opts = crate::cmd::propose::Options {
         dry_run,
@@ -617,12 +643,7 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         }
     })?;
     let wrote = report.written.is_some();
-    let mut value = serde_json::to_value(&report).map_err(internal)?;
-    // The CLI's report says which number licensed a usage question (#1909). The contract's
-    // answer has no such field, and what is drafted reads the same without it.
-    if let Some(answer) = value.as_object_mut() {
-        answer.remove("open_gap_after");
-    }
+    let value = proposed(&report)?;
 
     // Only where something was written. A dry run and a run with nothing to propose both
     // leave the corpus exactly as it was, and reloading for them would pay the startup cost
@@ -631,6 +652,17 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         state
             .reload()
             .map_err(|e| format!("propose-wrote-but-reload-failed: {e}"))?;
+    }
+    Ok(value)
+}
+
+/// A `propose` report as the contract answers it.
+pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Value, String> {
+    let mut value = serde_json::to_value(report).map_err(internal)?;
+    // The CLI's report says which number licensed a usage question (#1909). The contract's
+    // answer has no such field, and what is drafted reads the same without it.
+    if let Some(answer) = value.as_object_mut() {
+        answer.remove("open_gap_after");
     }
     Ok(value)
 }
@@ -1587,8 +1619,7 @@ fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
         true => state.installed(),
         false => Vec::new(),
     };
-    let ctx =
-        crate::cmd::query::Context::served(graph, Some(&state.retrieval), installed).over_mcp();
+    let ctx = crate::cmd::query::Context::served(graph, Some(&state.retrieval), installed);
     let report = crate::cmd::query::run_on(&ctx, text, &opts);
     // **Nothing translates the code, so the roster is what holds it frozen.** This function
     // serialises the CLI's report verbatim, which is the right shape — a second answer to
@@ -1703,8 +1734,7 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
             .max(1) as usize,
     };
     let ctx =
-        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed())
-            .over_mcp();
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
     serde_json::to_value(crate::cmd::estimate::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
@@ -1728,8 +1758,7 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
             .max(1) as usize,
     };
     let ctx =
-        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed())
-            .over_mcp();
+        crate::cmd::query::Context::served(&state.graph, Some(&state.retrieval), state.installed());
     serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
