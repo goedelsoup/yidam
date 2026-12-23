@@ -36,7 +36,7 @@
 use anyhow::{Context as _, Result};
 use std::path::{Path, PathBuf};
 
-use super::CycleReport;
+use super::{acts, CycleReport};
 use crate::cmd::due::State;
 use crate::git::Git;
 
@@ -81,6 +81,13 @@ pub struct Round {
     /// reads as format 1 still — a record without it is one no fingerprint can match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
+    /// The gates' counts, which `cycle settle` compares an act against (#2421). Absent in a
+    /// record written before it existed, and an act settled against that one has no `before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gates: Option<acts::Gates>,
+    /// The tips the ledger of acts was read from, so `cycle acts` can say what was settled since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acts: Vec<String>,
 }
 
 impl Round {
@@ -117,6 +124,8 @@ impl Round {
             in_flight,
             proposals: proposals(root),
             fingerprint: None,
+            gates: Some(acts::Gates::of(&report.blocked, &report.findings)),
+            acts: acts::tips(root),
         }
     }
 
@@ -150,6 +159,7 @@ fn proposals(root: &Path) -> Vec<String> {
 /// is what lets those turns cost one `git status` instead. It covers HEAD, every ref and the
 /// object it names (in-flight refs, proposals), each path `git status` reports with its size
 /// and modification time (the working tree, which `lint` walks), and the day (the clocks).
+/// Every ref but the ledger of acts: settling one moves nothing a round reads.
 ///
 /// **A match means nothing changed; a mismatch means only that something might have.** A
 /// change git cannot see — an edit to an ignored file — is missed, and those are not files a
@@ -162,7 +172,11 @@ pub fn fingerprint(root: &Path, today: i64) -> Option<String> {
         .unwrap_or_default();
     let refs = Git::new(root)
         .args(["for-each-ref", "--format=%(objectname) %(refname)"])
-        .try_run()?;
+        .try_run()?
+        .lines()
+        .filter(|l| !l.split_once(' ').is_some_and(|(_, r)| acts::is_ledger(r)))
+        .collect::<Vec<_>>()
+        .join("\n");
     // Raw, not `try_run`: that trims, and the first entry's status column can be a space.
     let out = Git::new(root)
         .args([
@@ -336,7 +350,7 @@ pub struct Moved<T> {
 impl<T: Ord + Clone> Moved<T> {
     /// Multiset difference both ways, so a node tripping one check twice where it tripped it
     /// once is an arrival — the baseline's own accounting, and for its reason.
-    fn between(before: &[T], after: &[T]) -> Self {
+    pub(super) fn between(before: &[T], after: &[T]) -> Self {
         Self {
             arrived: minus(after, before),
             left: minus(before, after),

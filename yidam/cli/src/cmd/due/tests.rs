@@ -738,7 +738,7 @@ fn the_text_report_caps_the_expired_sources_it_lists() {
     let mut clock = Clock::new("catalog", "Q", State::Due, "many").owing(
         SUBJECTS_SHOWN + 3,
         "yidam propose",
-        Actor::tool(&["yidam", "propose"]),
+        Actor::tool(ToolAct::Propose),
     );
     clock.expired = (0..SUBJECTS_SHOWN + 3).map(row).collect();
     let out = render(&DueReport::new(vec![clock], false), Path::new("/tmp/x"));

@@ -260,7 +260,8 @@ A derived repository receives nothing, since `yidam/` is not vendored into one.
 1. **Does a skill run ever leave a record?** The nearest thing is `yidam cycle --since-last
    --record`, which `running-a-round` runs at the end of each round and keeps under
    `.yidam/loop/`. A status written there would be the first reader of `ends`. Written: no
-   record. §2 closes the set anyway.
+   record. §2 closes the set anyway. **Answered in part 2026-12-23 (#2421):** each act leaves
+   one. See the amendment below.
 2. **Should the status set and `dispatch`'s `Outcome` be one type?** They share `refused`, and
    elsewhere they describe different runs. Written: two sets, since outside `refused` no
    status here has a counterpart there.
@@ -268,3 +269,34 @@ A derived repository receives nothing, since `yidam/` is not vendored into one.
    Written: no. §Problem counts seventeen words beyond the `Calls` cells, over five skills,
    and most of them are mentions. That list would be one nothing else reads.
 4. **Do a corpus's own skills follow?** See §What this does not touch. Written: not here.
+
+## Amendment — an act leaves a record (2026-12-23)
+
+[#2421](https://github.com/goedelsoup/yidam/issues/2421) found that `undone` was a status nobody could
+read afterwards. `running-a-round` undid the act, said so, and the sentence went with the session. The
+next run could try the same act again.
+
+**The skill now settles each act as it learns what became of it.** `yidam cycle settle` commits one entry
+to the ledger of acts, and `yidam cycle acts` reads them. The outcomes are `kept`, `undone` and `refused`.
+They describe an *act*. §2's four statuses describe where a *run* ended, and still have no reader.
+
+**The ledger is an orphan branch, `yidam/acts`,** on [RFC-0055](0055-watch-ledger-off-main.md)'s
+argument. A commit per act on the working branch would put bookkeeping in the history of what a corpus
+knows. A custom ref would not arrive with a clone.
+
+**It differs from the watch's ledger in one way: each entry is a file.** The watch has one writer, whose
+rounds are serialised. The loop has as many as there are sessions. One appended file conflicts whenever two
+ledgers merge, and files of their own never do. So a writer that loses the branch to another rebuilds on the
+winner, and one that finds a diverged remote-tracking ledger joins it.
+
+**The branch is meant to be pushed, so an entry holds little.** An argv is stored only where it is one yidam
+hands out. `Actor::tool` takes a member of that roster, so a new act cannot be handed out without deciding
+what the ledger keeps of it. A finding is a check name and a count. The commits name nobody.
+The reason is free text, because a closed set of reasons would say less than the gate counts beside it
+already do. It is one short line, and nothing checks it for a secret.
+
+**The CLI pushes nothing.** It prints the push. A ledger nobody pushed is lost with its checkout, and the
+skill's hand-back says so.
+
+**An undone act is not epistemic.** It opens no question. Proposing one from an act that keeps failing is
+[#1909](https://github.com/goedelsoup/yidam/issues/1909)'s shape, and is not done here.

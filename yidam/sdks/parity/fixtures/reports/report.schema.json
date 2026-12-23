@@ -6013,6 +6013,260 @@
       "type": "string",
       "description": "`cycle --since-last` only, and absent unless it was asked: why there is no delta \u2014 no round recorded for this branch, or a record this binary cannot read. A consumer MUST NOT read its presence as nothing having moved."
     },
+    "acts": {
+      "type": "array",
+      "description": "`cycle acts` only. The ledger of acts, newest first: the local `yidam/acts` branch and the remote-tracking one read together. An `undone` act is pipeline information. It makes no claim about the corpus.",
+      "items": {
+        "type": "object",
+        "required": [
+          "format",
+          "at",
+          "branch",
+          "commit",
+          "argv",
+          "outcome",
+          "reason",
+          "before_commit",
+          "before",
+          "after",
+          "moved",
+          "since_last",
+          "at_head",
+          "failed_last"
+        ],
+        "properties": {
+          "format": {
+            "type": "integer",
+            "description": "The entry's own format."
+          },
+          "at": {
+            "type": "string",
+            "description": "When the act was settled, in UTC."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch the round was on. Null on a detached HEAD."
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The full commit the act was settled on. Null before the first one."
+          },
+          "argv": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The act, where it is one yidam hands out. Null for any other argv, whose words may hold a secret or somebody's words and are not stored."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "kept",
+              "undone",
+              "refused"
+            ],
+            "description": "`kept`: its result stands. `undone`: it ran and its result was taken back. `refused`: it did not run, or changed nothing."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line, as whoever settled the act wrote it. Null only on a kept act that gave none."
+          },
+          "before_commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The full commit `before` was read on."
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The gates at the last round recorded on the branch. Null where none was.",
+            "required": [
+              "lint",
+              "graph_check"
+            ],
+            "properties": {
+              "lint": {
+                "type": "object",
+                "required": [
+                  "findings",
+                  "failing"
+                ],
+                "properties": {
+                  "findings": {
+                    "type": "integer",
+                    "description": "Every finding the gate counts, those the baseline accepts included."
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "What the gate would fail on. Zero is a passing gate."
+                  }
+                }
+              },
+              "graph_check": {
+                "type": "object",
+                "required": [
+                  "findings",
+                  "failing"
+                ],
+                "properties": {
+                  "findings": {
+                    "type": "integer",
+                    "description": "Every finding the gate counts, those the baseline accepts included."
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "What the gate would fail on. Zero is a passing gate."
+                  }
+                }
+              }
+            }
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The gates when the act was settled. Null where they could not be read.",
+            "required": [
+              "lint",
+              "graph_check"
+            ],
+            "properties": {
+              "lint": {
+                "type": "object",
+                "required": [
+                  "findings",
+                  "failing"
+                ],
+                "properties": {
+                  "findings": {
+                    "type": "integer",
+                    "description": "Every finding the gate counts, those the baseline accepts included."
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "What the gate would fail on. Zero is a passing gate."
+                  }
+                }
+              },
+              "graph_check": {
+                "type": "object",
+                "required": [
+                  "findings",
+                  "failing"
+                ],
+                "properties": {
+                  "findings": {
+                    "type": "integer",
+                    "description": "Every finding the gate counts, those the baseline accepts included."
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "What the gate would fail on. Zero is a passing gate."
+                  }
+                }
+              }
+            }
+          },
+          "moved": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "The checks whose findings changed between the two readings, by count and with no node named. Null where either reading is missing.",
+            "items": {
+              "type": "object",
+              "required": [
+                "gate",
+                "check",
+                "arrived",
+                "left"
+              ],
+              "properties": {
+                "gate": {
+                  "type": "string"
+                },
+                "check": {
+                  "type": "string"
+                },
+                "arrived": {
+                  "type": "integer"
+                },
+                "left": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "since_last": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Settled since the last round recorded on this branch in this checkout. Null where none is recorded."
+          },
+          "at_head": {
+            "type": "boolean",
+            "description": "Settled on the commit this checkout stands on."
+          },
+          "failed_last": {
+            "type": "boolean",
+            "description": "The newest entry for its argv, and not kept. Always false where the argv was withheld."
+          }
+        }
+      }
+    },
+    "acts_ledger": {
+      "type": "object",
+      "description": "`cycle acts` only. What the ledger is, beside its entries.",
+      "required": [
+        "branch",
+        "present",
+        "unread",
+        "unpushed",
+        "push"
+      ],
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "present": {
+          "type": "boolean",
+          "description": "Whether any ledger is in this clone. A consumer MUST NOT read false as nothing having been tried: a single-branch clone holds none."
+        },
+        "unread": {
+          "type": "integer",
+          "description": "Entries in another format, or damaged. In no other count."
+        },
+        "unpushed": {
+          "type": "integer",
+          "description": "Entries the remote-tracking branch does not hold."
+        },
+        "push": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The push that shares them. The CLI never runs it. Null where there is no remote."
+        }
+      }
+    },
     "in_flight": {
       "type": "array",
       "description": "`cycle` only. The UNSETTLED inquiry refs \u2014 `phases`' own rows, filtered to the state it publishes. A settled phase and a standing position are both absent, and that filter is the point: a list headed \"in flight\" holding refs that have landed is the conflation `phases` grew a `state` column to undo.",
