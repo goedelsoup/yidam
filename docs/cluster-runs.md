@@ -398,11 +398,11 @@ bundles:
 |---|---|---|
 | `s3:PutObject` | `drafts/incoming/*` | `drafts/settled/*` |
 | `s3:GetObject` | `drafts/settled/*`, and the bundle it serves | `drafts/*` |
-| `s3:ListBucket` | none for drafts | the bucket, under the prefix `drafts/` |
+| `s3:ListBucket` | the bucket, under the prefix `drafts/settled/` | the bucket, under the prefix `drafts/` |
 
-Put your vault's own prefix before each. A run's pods already need `s3:ListBucket`, because S3
-answers 403 for a missing object without it. The generated sweep uses the run's vault secret. To
-narrow it, point `[cluster.names] vault_secret` at a secret with the keys above when you generate.
+Put your vault's own prefix before each. The generated sweep reads the run's vault secret, which
+may do more than this. To narrow it, patch the pod's `envFrom` in your overlay to name a secret
+with these keys.
 
 **What a compromised server could do.** It could draft as any person in `[serve.oauth.authors]`,
 since the lander cannot see whether they asked. It could put its own words in a finding, or

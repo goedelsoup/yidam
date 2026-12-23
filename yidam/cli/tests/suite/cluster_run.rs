@@ -25,7 +25,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::git::{git, out, succeeded};
+use common::git::{git, git_from, out, succeeded};
 use common::Example;
 use serde_json::{json, Value};
 

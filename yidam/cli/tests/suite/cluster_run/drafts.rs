@@ -661,6 +661,39 @@ fn a_hostile_draft_is_refused_for_its_own_reason_and_stops_no_other() {
         }),
         "deletes one node",
     );
+    hostile(
+        "a file too large to read",
+        changed("open", &|dir| {
+            let body = format!("class: concept\nnote: {}\n", "x".repeat(5 * 1024 * 1024));
+            instead(dir, "open", LOW_FLOW, Some(&body))
+        }),
+        "a file of over",
+    );
+    hostile(
+        "more commits than a sweep will check",
+        {
+            let dir = s.clone_as(ADA);
+            let tree = out(&dir, &["rev-parse", "HEAD^{tree}"]);
+            let mut stream = String::new();
+            for n in 0..1001 {
+                let from = if n == 0 {
+                    "from refs/remotes/origin/main^0\n"
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    stream,
+                    "commit refs/heads/long\ncommitter A <a@x> {n} +0000\ndata 1\nx\n{from}\n"
+                );
+            }
+            std::fs::write(dir.join(".git/stream"), stream).unwrap();
+            git_from(&dir, &["fast-import", "--quiet"], &dir.join(".git/stream"));
+            git(&dir, &["checkout", "-q", "long"]);
+            assert_eq!(out(&dir, &["rev-parse", "HEAD^{tree}"]), tree);
+            s.left(&dir, "user-ada")
+        },
+        "commits a draft may hold",
+    );
     #[cfg(unix)]
     hostile(
         "a node made a link",
@@ -829,6 +862,100 @@ fn a_corpus_that_turned_the_tier_off_takes_no_draft() {
         "{said}"
     );
     assert_eq!(s.proposals(), "");
+}
+
+// ── while a sweep is running ──────────────────────────────────────────────────
+
+/// Run `script` on the lander's machine just before its first push reaches the remote.
+///
+/// git runs `pre-push` after it has read the remote's refs, so what the script does there is what
+/// somebody else did in the one interval no check can close.
+#[cfg(unix)]
+fn before_the_first_push(s: &Server, script: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let hooks = s.c.work.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("pre-push");
+    let body = format!(
+        "#!/bin/sh\nrm -f '{}'\nunset GIT_DIR\n{script}\n",
+        hook.display()
+    );
+    std::fs::write(&hook, body).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = s.c.work.path().join("gitconfig");
+    let had = std::fs::read_to_string(&config).unwrap();
+    let set = format!("{had}[core]\n\thooksPath = {}\n", hooks.display());
+    std::fs::write(config, set).unwrap();
+}
+
+/// Another writer takes the branch after the sweep found it free. The push is refused by the
+/// remote, the sweep reads the branch again, and what it finds is the answer.
+#[cfg(unix)]
+#[test]
+fn a_branch_taken_during_the_push_is_not_moved() {
+    let s = Server::new();
+    let main = s.c.main_tip();
+    let short = out(&s.c.e.path(), &["rev-parse", "--short", "origin/main"]);
+    let id = s.put(&s.honest());
+    let branch = format!("refs/heads/propose/{short}");
+    before_the_first_push(
+        &s,
+        &format!(
+            "git --git-dir='{}' update-ref {branch} {main}",
+            s.c.remote().display()
+        ),
+    );
+    s.sweep();
+    let said = s
+        .settled(&id)
+        .expect("a lost race is answered in the same sweep");
+    assert!(
+        super::s(&said["reason"]).contains("already stands"),
+        "{said}"
+    );
+    assert_eq!(s.proposals(), format!("{main} propose/{short}"));
+}
+
+/// A draft another sweep settled after this one listed it is left as it was settled.
+#[cfg(unix)]
+#[test]
+fn a_draft_settled_since_the_listing_is_not_taken_up() {
+    let s = Server::new();
+    let older = s.honest();
+    s.c.push_to_main("regen: something unrelated", |root| {
+        std::fs::write(root.join("NOTES.md"), "later\n").unwrap();
+    });
+    let mut drafts = [older, s.honest()].map(|left| (s.put(&left), left));
+    drafts.sort_by(|a, b| a.0.cmp(&b.0));
+    let [(first, one), (second, _)] = drafts;
+    let settled = s.c.work.path().join("vault/drafts/settled");
+    before_the_first_push(
+        &s,
+        &format!(
+            "mkdir -p '{0}'\necho '{{}}' > '{0}/{second}.json'",
+            settled.display()
+        ),
+    );
+    let swept = s.sweep();
+    s.assert_landed(&first, &one);
+    assert_eq!(swept["settled"].as_array().unwrap().len(), 1, "{swept}");
+    assert_eq!(swept["left"], json!([]));
+    assert_eq!(s.settled(&second), Some(json!({})));
+    assert_eq!(s.proposals().lines().count(), 1);
+}
+
+/// A flood is worked through a sweep at a time, so one pod's work is bounded.
+#[test]
+fn a_flood_is_taken_a_sweep_at_a_time() {
+    let s = Server::new();
+    for n in 0..203 {
+        s.put_record(format!("noise {n}").as_bytes());
+    }
+    let swept = s.sweep();
+    assert_eq!(swept["settled"].as_array().unwrap().len(), 200);
+    assert_eq!(swept["left"].as_array().unwrap().len(), 3);
+    assert_eq!(swept["left"][0]["fault"], false);
+    assert_eq!(s.sweep()["settled"].as_array().unwrap().len(), 3);
 }
 
 // ── leaving it for the next sweep ─────────────────────────────────────────────

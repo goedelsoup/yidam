@@ -486,11 +486,9 @@ impl Lander<'_> {
             let (Some(commit), Some(parent), None) = (shas.next(), shas.next(), shas.next()) else {
                 return refuse("its commits are not a single line: one is a merge or a root");
             };
-            match chain.last() {
-                None => base = Some(parent.to_string()),
-                Some(last) if last == parent => {}
-                Some(_) => return refuse("its commits are not a single line"),
-            }
+            // Walked from one commit through one parent each, so every other line's parent is the
+            // line before it. The first line's is the commit the branch already holds.
+            base.get_or_insert_with(|| parent.to_string());
             chain.push(commit.to_string());
         }
         let base = base.context("a chain with a first commit has a base")?;
@@ -602,7 +600,7 @@ impl Lander<'_> {
             return refuse("it does not change exactly one file, and a proposal's commit does");
         };
         let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
-        let [was, is, old, new, status] = meta[..] else {
+        let [_, is, old, new, status] = meta[..] else {
             return Err(anyhow!("git described a change as {} fields", meta.len()).into());
         };
         let new = match status {
@@ -619,9 +617,6 @@ impl Lander<'_> {
                 ))
             }
         };
-        if !was.starts_with("100") {
-            return refuse(format!("{path:?} was not a plain file"));
-        }
         Ok((path.to_string(), old.to_string(), new))
     }
 

@@ -71,6 +71,17 @@ pub fn succeeded(dir: &Path, args: &[&str]) -> bool {
     spawn(dir, args, None).status.success()
 }
 
+/// The same as [`git`], reading `input` as its standard input: for `fast-import`, which writes a
+/// thousand commits in the time `commit` writes one.
+pub fn git_from(dir: &Path, args: &[&str], input: &Path) {
+    let file = std::fs::File::open(input).unwrap();
+    check(
+        dir,
+        args,
+        command(dir, args, None).stdin(file).output().unwrap(),
+    );
+}
+
 /// A fresh repository in `dir` on `main`, committing as `name <email>` (#1638).
 ///
 /// The branch is spelled, because git's default comes from the developer's
@@ -113,7 +124,7 @@ pub fn hooked_at(dir: &Path, args: &[&str], date: &str) -> Output {
         .unwrap_or_else(|e| panic!("spawning git {args:?} in {}: {e}", dir.display()))
 }
 
-fn spawn(dir: &Path, args: &[&str], date: Option<&str>) -> Output {
+fn command(dir: &Path, args: &[&str], date: Option<&str>) -> Command {
     let mut cmd = Command::new("git");
     for k in INHERITED_IDENTITY {
         cmd.env_remove(k);
@@ -122,7 +133,12 @@ fn spawn(dir: &Path, args: &[&str], date: Option<&str>) -> Output {
     if let Some(d) = date {
         cmd.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
     }
-    cmd.output()
+    cmd
+}
+
+fn spawn(dir: &Path, args: &[&str], date: Option<&str>) -> Output {
+    command(dir, args, date)
+        .output()
         .unwrap_or_else(|e| panic!("spawning git {args:?} in {}: {e}", dir.display()))
 }
 

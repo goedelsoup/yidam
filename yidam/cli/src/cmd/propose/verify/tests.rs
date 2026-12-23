@@ -210,6 +210,46 @@ fn a_close_that_removes_anything_beside_its_question_is_refused() {
     other.refused("removes one question");
 }
 
+/// A block that does not read is a person's to repair: writing a record there would drop what it
+/// holds, so `propose` drafts nothing onto it.
+#[test]
+fn an_open_onto_a_block_that_does_not_read_is_refused() {
+    let before = format!("{TEXT}yidam:\n  findings: words\n");
+    let f = Finding::open("orphan-in", DETAIL, &BASE[..7]);
+    let mut d = open();
+    d.after = findings::add(&before, &f);
+    assert!(d.after.is_some());
+    d.before = before;
+    d.refused("adds one finding record");
+}
+
+/// A record in a class file that a person has settled is theirs, though one on a node is not
+/// held to that.
+#[test]
+fn a_class_file_keeps_a_record_a_person_changed() {
+    let mut f = Finding::open("orphan-in", DETAIL, &BASE[..7]);
+    f.standing = "answered".into();
+    let held = findings::add(TEXT, &f).unwrap();
+    let mut d = Drafted::of(&close_record_proposal(NODE, &held, &f).unwrap(), &held);
+    d.check().unwrap();
+    d.message = d.message.replace(NODE, ".yidam/corpus/concept.ont.yml");
+    d.path = ".yidam/corpus/concept.ont.yml".into();
+    d.refused("removes one question");
+}
+
+/// The paragraph an earlier release wrote, which `propose` still closes.
+#[test]
+fn a_paragraph_from_an_earlier_release_is_closed() {
+    let before = format!(
+        "class: concept\ndescription: |\n  A claim.\n\n  {}1234567 [orphan-in] — {DETAIL}\n\
+         properties: {{}}\n",
+        draft::MARKER
+    );
+    let m = draft::marked(&before).remove(0);
+    let d = Drafted::of(&draft::close_proposal(NODE, &before, &m), &before);
+    d.check().unwrap();
+}
+
 #[test]
 fn a_withdrawal_deletes_a_node_and_nothing_else() {
     let mut class = withdraw();

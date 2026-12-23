@@ -381,7 +381,7 @@ A draft is waiting while `settled/` holds nothing under its id. Three shapes wer
 
 | | A listed area | One index object at a fixed name | A key derived from each HEAD |
 |---|---|---|---|
-| **S3, the server** | put in `incoming/`, get in `settled/` | get and put on the index, which holds everybody's drafts | put on the key |
+| **S3, the server** | put in `incoming/`, list and get in `settled/` | get and put on the index, which holds everybody's drafts | put on the key |
 | **S3, the sweep** | list and get in `drafts/`, put in `settled/` | get and put on the index | get, and list as well |
 | **Two servers at once** | two names, so neither sees the other | a lost update, unless the store has a conditional write | one overwrites the other |
 | **A job dying halfway** | the draft still waits, and the next sweep reads what landed off the remote | the same, if the index was not half-written | the same |
@@ -390,10 +390,11 @@ A draft is waiting while `settled/` holds nothing under its id. Three shapes wer
 
 The index is turned down because a server that can add its entry can remove another's. The derived
 key avoids a listing only in appearance. S3 answers 403 for a missing key where the caller may not
-list, so probing needs that permission too. It is the permission `has` already needs there.
+list, so probing needs that permission too. It is the permission `has` already needs there. For
+the same reason a read of a draft asks the listing whether the object is there.
 
-**What each principal is given.** The server needs to put under `drafts/incoming/` and get under
-`drafts/settled/`, beside the read of its bundle that it has today. The sweep needs to list
+**What each principal is given.** The server needs to put under `drafts/incoming/` and to list and get
+under `drafts/settled/`, beside the read of its bundle that it has today. The sweep needs to list
 `drafts/`, get under it, and put under `drafts/settled/`. Neither is given a delete. On a `file://`
 vault the server mounts `drafts/incoming` to write, and the rest as today, read-only.
 
