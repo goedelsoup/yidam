@@ -360,7 +360,9 @@ check read, the language server's unsaved buffer included.
 
 **A check attaches one only where exactly one edit is correct** and the edit leaves what the corpus claims
 unchanged. A finding with two defensible repairs has none. A claim's standing, a link's relationship and a
-node's text are never repaired. The list is made whole or not at all: a citation's fragment and its label
+node's text are never repaired. Neither is anything in a file that is itself a record: a domain article, or
+a sangha resolution or position, whose original text `PROTOCOL.md` says is never edited. The finding is
+still reported. The list is made whole or not at all: a citation's fragment and its label
 are two edits of one repair.
 
 **The unit is in the name.** `line` is 1-based, as `span.line` is. `byte` is a 0-based UTF-8 offset into

@@ -71,8 +71,8 @@ use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::cmd::sangha::Resolution;
 use crate::corpus::resolve_target;
 
-const RESOLUTIONS: &str = ".yidam/sangha/resolutions";
-const POSITIONS: &str = ".yidam/sangha/positions";
+pub(super) const RESOLUTIONS: &str = ".yidam/sangha/resolutions";
+pub(super) const POSITIONS: &str = ".yidam/sangha/positions";
 
 /// One node or edge a resolution's commit put into the corpus.
 #[derive(Debug, Clone, PartialEq, Eq)]

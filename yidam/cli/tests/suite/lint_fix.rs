@@ -281,6 +281,49 @@ fn text_this_repository_does_not_write_has_no_fix() {
     refuses(sealed.path(), "broken-prose-link");
 }
 
+/// A resolution and a position are records, so nothing in either is respelled, whichever check
+/// found it. The finding still stands. The same line in a document, and in a seat's own index
+/// of its positions, is repaired.
+#[test]
+fn a_sangha_record_is_reported_and_never_edited() {
+    let line =
+        "é [t](yidam/target.md) and \"the river keeps its old bed\" ([l](RELtarget.md#L1))\n";
+    let stage = |rel: &str, up: &str| {
+        let tmp = repo();
+        put(tmp.path(), "yidam/target.md", PASSAGE);
+        put(
+            tmp.path(),
+            rel,
+            &line.replace("REL", &format!("{up}yidam/")),
+        );
+        tmp
+    };
+    for rel in [
+        ".yidam/sangha/resolutions/bed.md",
+        ".yidam/sangha/positions/advocate-bed.md",
+    ] {
+        let tmp = stage(rel, "../../../");
+        for check in ["broken-prose-link", "slid-line-citation"] {
+            assert_eq!(only(tmp.path(), check)["node"], format!("{rel}:1"));
+            refuses(tmp.path(), check);
+        }
+    }
+    for (rel, up) in [
+        ("docs/bed.md", "../"),
+        (".yidam/sangha/commitments/advocate.md", "../../../"),
+    ] {
+        let tmp = stage(rel, up);
+        common::run(tmp.path(), &["lint", "--fix", "--warn"]).ok();
+        assert_eq!(
+            read(tmp.path(), rel),
+            line.replace("(yidam/", &format!("({up}yidam/"))
+                .replace("REL", &format!("{up}yidam/"))
+                .replace("#L1", "#L3")
+        );
+        second_run_is_idle(tmp.path());
+    }
+}
+
 // ── the line citations ───────────────────────────────────────────────────────
 
 const PASSAGE: &str = "one\n\nthe river keeps its old bed\nthree\n";

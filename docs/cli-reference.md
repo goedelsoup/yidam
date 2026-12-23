@@ -95,7 +95,8 @@ None of them changes what the corpus claims. Six checks attach one:
 | `catalog-pin-abbreviated` | Writes all 40 digits | The abbreviation names one commit |
 
 A finding outside its *when* has no repair, and stays for a person. So does one in a REGEN block, a
-declared authorship region, a projected corpus or a domain article. `--fix` runs until no
+declared authorship region, a projected corpus or a domain article. A sangha resolution or position
+is a record, so a finding there has none either. `--fix` runs until no
 repair is left, so a second run changes nothing. It skips a file that changed while it ran,
 and a repair that overlaps another, and names each.
 
