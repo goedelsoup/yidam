@@ -107,6 +107,31 @@ fn a_file_linked_from_outside_the_repository_is_not_written() {
     assert!(p.skipped.iter().any(|s| s.why.contains("outside")));
 }
 
+/// What an editor is offered is what `--fix` would write: whole, over the text as it is now,
+/// and in a file of this repository. A buffer with no file behind it is one of those.
+#[cfg(unix)]
+#[test]
+fn a_repair_is_offered_where_fix_would_make_it() {
+    let one = vec![edit(0, 3, "one", "1")];
+    let tmp = file("one two\n");
+    let mut overlay = Overlay::default();
+    assert_eq!(offered(tmp.path(), &overlay, &one), Some(one.clone()));
+    assert_eq!(offered(tmp.path(), &overlay, &[]), None);
+    let half = [edit(0, 3, "one", "1"), edit(4, 7, "TWO", "2")];
+    assert_eq!(offered(tmp.path(), &overlay, &half), None);
+    overlay.set(tmp.path().join("a.md"), "typed\n".into());
+    assert_eq!(offered(tmp.path(), &overlay, &one), None);
+
+    let unsaved = tempfile::tempdir().unwrap();
+    let mut overlay = Overlay::default();
+    overlay.set(unsaved.path().join("a.md"), "one\n".into());
+    assert_eq!(offered(unsaved.path(), &overlay, &one), Some(one.clone()));
+
+    let linked = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("a.md"), linked.path().join("a.md")).unwrap();
+    assert_eq!(offered(linked.path(), &Overlay::default(), &one), None);
+}
+
 #[test]
 fn repairs_that_never_settle_are_an_error() {
     let tmp = file("a\n");

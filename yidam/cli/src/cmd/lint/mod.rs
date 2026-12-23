@@ -1214,8 +1214,9 @@ fn carried_line(d: &baseline::Diff) -> Option<String> {
 /// The checks degrade on each, so the editor keeps answering mid-edit. A command with an error
 /// channel calls this before it runs them, so a typo is reported as the file it is in and not
 /// as whatever the checks find without that file. `lint` gates on the result, `propose` drafts
-/// commits from it and `cycle` lists it as blocked (#2007). The language server does not call
-/// this: it is the caller the degrade is for.
+/// commits from it and `cycle` lists it as blocked (#2007). The language server publishes
+/// what the degraded checks find, since it is the caller the degrade is for, and asks this only
+/// before it offers a repair.
 pub(crate) fn refuse_unloadable(root: &Path, config: &crate::config::Config) -> Result<()> {
     // The manifest degrades to the built-ins. A gate reading that would re-scan every region
     // the file declares and report the flood as a corpus that got worse, rather than as a
