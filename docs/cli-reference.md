@@ -240,6 +240,69 @@ branch with no record is told so, which is not the same as nothing having moved.
 
 `cycle --brief` is the report cut to a token budget, 500 by default. `--budget` changes it.
 
+### The ledger keeps what a round tried
+
+A round that undoes its act leaves the tree as it found it. So the history cannot say the act was
+tried. `cycle settle` writes that down, and `cycle acts` reads it back:
+
+```bash
+yidam cycle settle undone --reason "the build left a dangling link" -- yidam index build
+```
+
+| Outcome | What it means |
+|---|---|
+| `kept` | The act's result stands. `--reason` is optional |
+| `undone` | It ran, and its result was taken back. Settle it before you undo it, so the gates are still as it left them |
+| `refused` | It did not run, or it changed nothing |
+
+Each entry holds the time, the branch, the commit, the act, the outcome and the reason. It also
+holds the counts of `lint` and `graph-check`, before and after. *Before* is the last round
+`cycle --record` or a hook kept on this branch. With none, there is no before.
+
+`cycle acts` lists the acts that failed the last time they were tried. Then it lists those settled
+since the last round, and then the rest. `--format json` carries every entry. An undone act is a fact
+about the pipeline. It opens no question and makes no claim.
+
+**The ledger is a branch, `yidam/acts`, that shares no history with yours.** Settling an act leaves
+your files, index, `HEAD` and current branch alone. No report that counts branches or commits reads
+it. Two sessions or worktrees may settle at once, and both entries land. While a worktree has the
+branch checked out, `cycle settle` refuses.
+
+**Nothing is pushed.** The ledger outlives the checkout only once you push it:
+
+```bash
+git push origin yidam/acts
+```
+
+A plain clone then has it, and `cycle acts` reads it from there. A `--single-branch` clone does
+not, and the report says so.
+
+**Two machines' ledgers join without a conflict,** because each act is a file of its own. When the
+push is refused, run `git fetch origin`. The next `cycle settle` joins the two, and then the push
+works. With no act to settle, merge them by hand:
+
+```bash
+git worktree add ../acts yidam/acts
+```
+
+```bash
+git -C ../acts merge --allow-unrelated-histories origin/yidam/acts
+```
+
+```bash
+git worktree remove ../acts
+```
+
+**What is stored is what is safe to publish:**
+
+- **The act's words, only when `cycle` or `due` hands them out.** Today those are `yidam run`,
+  `yidam index build` and `yidam propose`. Any other command may hold a secret or somebody's words.
+  So none of it is stored, and the entry says the argv was withheld.
+- **The reason, exactly as written.** Nothing checks it for secrets. It is one line of at most 200
+  characters. Write it as you would a commit subject.
+- **Check names and counts, and no node.** The branch name and the commit are stored as they are.
+- **No identity.** Each ledger commit is by `yidam cycle`, as author and as committer.
+
 ### The hooks hand a session the loop
 
 `yidam hook` is what `.claude/settings.json` and `.codex/hooks.json` run, so you rarely type it. The
