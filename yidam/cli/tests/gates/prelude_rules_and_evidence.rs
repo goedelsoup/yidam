@@ -386,9 +386,13 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// **Raised by 40 on every occasion of `sadhana/root/AGENTS.md`, when it gained the way to
 /// settle a merge conflict inside a REGEN block (#2538).** The delta is the one paragraph in
 /// *The gate* naming `yidam regen --resolve`.
+///
+/// **Raised on the phase occasion of both routes, when a proposal gained `propose list` and
+/// `propose accept` (#2537).** The delta is **27 words in `GRAPH.md`**, under *A tool may write
+/// four of these verbs*. The derived route had one word of slack, so it moves by 26.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_876),
-    ("AGENTS.md", "Before you run a phase", 4_943),
+    ("AGENTS.md", "Before you run a phase", 4_970),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
@@ -401,7 +405,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
         "Before you write or revise a node",
         8_695,
     ),
-    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_762),
+    ("sadhana/root/AGENTS.md", "Before you run a phase", 5_788),
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
@@ -791,7 +795,10 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 22,524 when `propose` gained a class change to draft (#2134, RFC-0096).** The delta
 /// is **89 words in `GRAPH.md`** and **28 in `directories.md`**, the same words [`READ_CEILING`]
 /// names. 22,407 + 117 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_524;
+///
+/// **Raised to 22,551 when a proposal gained `propose list` and `propose accept` (#2537).** The
+/// delta is **27 words in `GRAPH.md`**. 22,524 + 27 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_551;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

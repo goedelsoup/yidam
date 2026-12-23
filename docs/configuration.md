@@ -223,7 +223,7 @@ How many instances make a kind depends on how many the corpus holds, so no defau
 `yidam fit` prints the counts to choose from. A coinage below the number is not a fault, and
 neither is one above it: nothing gates on this key.
 
-A person declines a draft with `declines:` in a decision record, and it is not drafted again.
+A person [declines a draft](cli-reference.md#refusing-a-draft) in a decision record, and it is not drafted again.
 
 ### `[catalog] ttl_days`
 

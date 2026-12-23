@@ -47,6 +47,10 @@
 > `Proposal::carries` checks the quoted row as it checks a finding. "No edges" below reads as no
 > link between nodes. A tool still never revises a node.
 
+> **Amended 2026-12-23 (#2537).** A reviewer has two commands and a record, where this RFC gave
+> them bare git. [What a reviewer does](#what-a-reviewer-does) is the new section. Deleting the
+> branch is still how a proposal is dropped, and it is no longer how a draft is refused.
+
 ## Summary
 
 Every gate this repository ships names a task and hands it to a human who may never come
@@ -341,7 +345,7 @@ clock does: a date is a function of when you ran the command, and a commit is a 
 repository. The branch names the corpus state it was computed against, so two runs at the same
 HEAD address the same branch, and a stale proposal branch is visibly stale.
 
-**Nothing merges itself.** The branch is reviewed as commits and rejected by deleting it.
+**Nothing merges itself.** The branch is reviewed as commits and dropped by deleting it.
 `propose` never checks it out, never fast-forwards anything onto it, and refuses to write over
 an existing `propose/<head>` without `--force`.
 
@@ -439,6 +443,62 @@ Reject them by deleting the branch.
 
 — because the failure mode of a command that writes epistemic commits is a reader who assumes
 they landed.
+
+## What a reviewer does
+
+*Added 2026-12-23 (#2537).* One proposal read by the person who ran it needs only `git log`. Ten
+proposals, or two reviewers, need three things git does not give.
+
+**See what is open.** `yidam propose list` prints every `propose/*` branch. For each draft it gives
+the commit, the verb and the paths it changes. For each branch it says whether the current branch
+still holds the commit the proposal was drafted from. A draft whose base is gone was read against a
+corpus that no longer exists, and is worth drafting again rather than taking. The base is read off
+the branch's name, which every writer of a proposal ends in it.
+
+**Take some of it.** `yidam propose accept <commit>...` cherry-picks the named drafts, oldest first,
+and runs the gate over the result. Either all of them land or the branch is where it was:
+
+| What it meets | What it does |
+|---|---|
+| `.yidam/` uncommitted, or anything staged | refuses before it starts |
+| a conflict | aborts, and names the files |
+| a finding the gate did not report before | puts the branch back with `git reset --keep` |
+| a gate that was already red | takes the drafts, and lists what still fails |
+
+The last row follows from what a draft is. An `open:` carries a failing finding and does not answer
+it, so a rule that refused on any red gate would refuse most of what `propose` writes. A warning
+that has escalated counts as reported before: the clock moved it, and any commit would have.
+
+An elector's position is refused. It is held on `ma/<seat>` by whoever answers for the seat.
+
+**Refuse a draft.** A deleted branch is no record. Reproduced at `db7ea7e1`: a draft whose branch was
+deleted was drafted again, word for word, at the next `HEAD`. A refusal is therefore written where
+RFC-0096 put a declined class change, under `declines:` in a decision record:
+
+```yaml
+declines:
+  - node: .yidam/corpus/concept/low-flow.yml
+    finding: orphan-in
+```
+
+`propose` reads it, drafts nothing for it, and lists it under `withheld` with the record. It stands
+until another record supersedes that one. It holds back the draft and not the finding, which fails the
+gate as before.
+
+**A draft is its node and its finding.** That pair is the lint baseline's identity and the commit's
+own `Finding:` trailer. A commit would not do, since each `HEAD` writes new ones, nor would the
+finding's words, which count commits. The verb is left out: a refused withdrawal would otherwise come
+back as a question about the same finding.
+
+An entry that held nothing back is reported, because the person who wrote it expects it to hold. A
+mistyped path and a finding since fixed read the same way, and only a person can tell which it is.
+
+The other two places a refusal could live were a commit trailer and a ref of its own. A trailer needs
+a commit to sit on, and refusing makes none. A ref is not reviewed, and is lost to a clone that does
+not fetch it.
+
+**Nothing here merges by itself and nothing pushes.** Both commands are a person's, at a shell. The
+MCP contract gains neither.
 
 ## What this does not touch
 
