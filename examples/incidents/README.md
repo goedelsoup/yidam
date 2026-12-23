@@ -78,7 +78,7 @@ each recording the inventory commit it was asked against.
 [`.yidam/config.toml`](.yidam/config.toml) says an open question is owed an answer after one
 commit, so `yidam cycle` names an act as this corpus ships.
 
-**A history worth replaying.** [`history.toml`](history.toml) names eleven commits with their
+**A history worth replaying.** [`history.toml`](history.toml) names twelve commits with their
 dates. `yidam/cli/tests/suite/example_corpus.rs` replays them when materialising this example;
 examples without a manifest get the single genesis commit they always did.
 
