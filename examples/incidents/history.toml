@@ -76,3 +76,8 @@ paths = [".yidam/decisions", ".yidam/skills"]
 message = "open: two questions to the cloud inventory, about where the services run"
 date = "2026-08-12T10:30:00+00:00"
 paths = [".yidam/tonpa.toml", ".yidam/asks", ".yidam/config.toml"]
+
+[[commit]]
+message = "scaffold: a question set an answer from this corpus is scored against"
+date = "2026-12-23T12:00:00+00:00"
+paths = [".yidam/bench"]

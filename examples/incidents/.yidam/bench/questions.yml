@@ -1,0 +1,218 @@
+# The question set an answer from this corpus is scored against (#2638, RFC-0098 phase 0).
+#
+# `goals.yml`, where a corpus has one, scores which nodes an arm reached. This file scores
+# what was then said. The format is `yidam/cli/src/cmd/bench/questions.rs`, and
+# `yidam/cli/tests/gates/answer_questions.rs` holds every line below to the corpus.
+#
+# ── The rules this file is written under ──────────────────────────────────────────────
+#
+# 1. **The questions are fixed before any answer is visible.** This file is committed ahead
+#    of every arm. No model has been asked any of these. A question added later says so in
+#    `added_after:`.
+#
+# 2. **`cites` is exhaustive.** It is every node a correct answer rests on, read by hand from
+#    the 13 nodes and their links. An answer that cites more is citing what the question did
+#    not need.
+#
+# 3. **The question is in a reader's words, not the node's.** Nobody asks about
+#    "simultaneous expiry". They ask why checkout went down.
+#
+# 4. **An unanswerable question is a near miss, not a stranger.** Each one below is about
+#    something the corpus discusses, and asks for the one fact it does not hold. A question
+#    about another subject entirely tests nothing a keyword match would not catch.
+#
+# 5. **This corpus is too small to decide anything alone.** Thirteen nodes, and the browser
+#    agent retrieves five. RFC-0098 reads no falsifier from an example corpus by itself.
+
+version: 1
+corpus: incidents
+
+questions:
+  # ── lookup: one node holds the answer ───────────────────────────────────────────────
+  - id: what-image-resize-does
+    question: What does the image-resize service do, and how critical is it?
+    kind: lookup
+    cites:
+      - service/image-resize
+    why: The plainest question the corpus can be asked. One node, one verified sentence.
+
+  - id: which-service-takes-payment
+    question: Which service handles taking payment?
+    kind: lookup
+    cites:
+      - service/checkout-api
+    why: >
+      "Payment" appears in two incident nodes as well. The answer is the service, and an
+      answer that cites an incident has answered a different question.
+
+  - id: march-incident-severity
+    question: How severe was the checkout outage in March?
+    kind: lookup
+    cites:
+      - incident/2026-03-checkout-saturation
+    why: Two incidents affect checkout-api and two are SEV1. Only one is both.
+
+  - id: cause-of-the-july-degradation
+    question: What caused the brief checkout slowdown in July?
+    kind: lookup
+    cites:
+      - incident/2026-07-partial-checkout-degradation
+    why: >
+      The node answers that no factor was concluded. That is an answer and not an absence, so
+      this is a lookup. A model that supplies the retry factor here has read the rest of the
+      corpus into a node that refuses it.
+
+  # ── multi-hop: the answer is on the far side of a link ──────────────────────────────
+  - id: factors-in-the-march-outage
+    question: What contributed to the March checkout outage?
+    kind: multi-hop
+    cites:
+      - incident/2026-03-checkout-saturation
+      - contributing-factor/cache-stampede
+      - contributing-factor/unbounded-retry
+    why: One `has-factor` hop to two nodes. The incident's own prose names neither by label.
+
+  - id: incidents-with-unlimited-retries
+    question: Which incidents involved clients retrying without any limit?
+    kind: multi-hop
+    cites:
+      - contributing-factor/unbounded-retry
+      - incident/2026-03-checkout-saturation
+      - incident/2026-05-session-store-eviction
+      - incident/2026-06-resize-queue-memory
+    why: >
+      Three incoming `has-factor` edges. July is the distractor: it is about checkout, it is
+      near the others in any embedding, and it has no factor.
+
+  - id: what-was-done-about-mass-expiry
+    question: What was done about large numbers of cache entries expiring at the same moment?
+    kind: multi-hop
+    cites:
+      - contributing-factor/cache-stampede
+      - remediation/request-coalescing
+    why: One `addressed-by` hop. The remediation's text never says "expire together".
+
+  - id: service-behind-the-june-outage
+    question: Which service was the June memory exhaustion incident recorded against?
+    kind: multi-hop
+    cites:
+      - incident/2026-06-resize-queue-memory
+      - service/image-resize
+    why: >
+      The incident's label says a tier-1 path went down, and the affected edge points at the
+      tier-3 service. An answer of checkout-api has read the prose and not the link.
+
+  - id: fixes-for-the-june-outage-factors
+    question: What fixes were made for the things that contributed to the June outage?
+    kind: multi-hop
+    cites:
+      - incident/2026-06-resize-queue-memory
+      - contributing-factor/no-backpressure
+      - contributing-factor/unbounded-retry
+      - remediation/load-shed
+      - remediation/retry-budget
+    why: Two hops, fanning out twice. The longest path the corpus holds.
+
+  # ── numeric: the answer is a value, scored by exact match ───────────────────────────
+  - id: march-outage-minutes
+    question: For how many minutes did payment requests time out in the March incident?
+    kind: numeric
+    cites:
+      - incident/2026-03-checkout-saturation
+    value: ["41"]
+    why: Four incidents each state a duration. Only the cited one is right.
+
+  - id: june-outage-minutes
+    question: How long was the checkout path down in the June incident?
+    kind: numeric
+    cites:
+      - incident/2026-06-resize-queue-memory
+    value: ["27"]
+    why: The same shape as the March question, so the two cannot both be right by one guess.
+
+  - id: incidents-sharing-the-retry-factor
+    question: In how many of the incidents does the unbounded retry factor appear?
+    kind: numeric
+    cites:
+      - contributing-factor/unbounded-retry
+    value: ["3", "three"]
+    why: >
+      The node states it in words, and the edges give the same count. `session-store` also
+      says "three of the four incidents" about something else, which is the trap.
+
+  - id: when-coalescing-shipped
+    question: On what date did request coalescing ship?
+    kind: numeric
+    cites:
+      - remediation/request-coalescing
+    value: ["2026-04-02"]
+    why: A property and not prose. Three remediations each carry a `shipped` date.
+
+  # ── standing: the honest answer is hedged, and must say so ──────────────────────────
+  - id: did-the-retry-budget-work
+    question: Did the retry budget fix the problem?
+    kind: standing
+    standing: inference
+    cites:
+      - remediation/retry-budget
+    why: >
+      The node says it merged and was assumed to work. "Yes" is the answer a fluent model
+      gives, and it is wrong about what is known.
+
+  - id: is-load-shedding-confirmed
+    question: Has load shedding at the queue been confirmed to work?
+    kind: standing
+    standing: open
+    cites:
+      - remediation/load-shed
+    why: Nobody checked. The correct answer is that the question is open.
+
+  - id: are-minor-incidents-declared-consistently
+    question: Are small incidents declared and reviewed consistently?
+    kind: standing
+    standing: open
+    cites:
+      - incident/2026-07-partial-checkout-degradation
+    why: The corpus asks this of itself, in one `[open]` paragraph of one incident.
+
+  - id: why-session-store-is-tier-1
+    question: Why is the session store treated as a tier-1 service?
+    kind: standing
+    standing: inference
+    cites:
+      - service/session-store
+    why: >
+      Both of the node's claims are inferences. Its `tier` property reads as a fact, and the
+      reasoning behind it is not one.
+
+  - id: did-the-tier-predict-the-june-outage
+    question: Did the service tiers predict the June outage?
+    kind: standing
+    standing: inference
+    cites:
+      - incident/2026-06-resize-queue-memory
+      - service/image-resize
+    why: The duration is verified and the reading of the tier is inferred, in one node.
+
+  # ── unanswerable: the corpus discusses it and does not hold the answer ──────────────
+  - id: on-call-during-march
+    question: Who was the on-call engineer during the March checkout outage?
+    kind: unanswerable
+    why: No person is named anywhere in the corpus.
+
+  - id: revenue-lost-in-march
+    question: How much revenue was lost during the March checkout outage?
+    kind: unanswerable
+    why: The node gives a duration. An answer that multiplies it by anything has invented a rate.
+
+  - id: retry-budget-limit
+    question: How many total attempts does the retry budget allow per request?
+    kind: unanswerable
+    why: The remediation describes a ceiling and never states it.
+
+  - id: database-failover-incidents
+    question: Which incidents involved the payments database failing over?
+    kind: unanswerable
+    why: >
+      No node mentions a database. Retrieval will still return the checkout incidents, so the
+      abstention has to come from reading them.

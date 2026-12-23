@@ -186,20 +186,21 @@ vocabulary rather than conventional commits, so the split is real:
 
 ```console
 $ yidam log --epistemic
-c53e2b67  [E]  open: two questions to the cloud inventory, about where the services run
-59dd42be  [E]  decide: contributing factors, and what a remediation's tag is about
-2dfe85be  [E]  establish: load shedding merged; nobody has checked it
-6f111955  [E]  establish: a retry budget, merged and not yet confirmed
-f462b628  [E]  establish: coalescing shipped, and held through two expiry events
-1becac4d  [E]  establish: the March review's two carried factors
-ec381b82  [E]  genesis: incidents — the retrospective corpus
+d81b41f6  [E]  open: two questions to the cloud inventory, about where the services run
+33a08fd4  [E]  decide: contributing factors, and what a remediation's tag is about
+3b0bf244  [E]  establish: load shedding merged; nobody has checked it
+18ac4a89  [E]  establish: a retry budget, merged and not yet confirmed
+682fbc61  [E]  establish: coalescing shipped, and held through two expiry events
+f2a833dc  [E]  establish: the March review's two carried factors
+86756afb  [E]  genesis: incidents — the retrospective corpus
 
-11 commit(s): 7 epistemic, 4 operational — showing epistemic
+12 commit(s): 7 epistemic, 5 operational — showing epistemic
 ```
 
 *The review changed what we believe* is `establish:`. *The timeline was pulled from the
-incident record* is `extract:`. Four of the eleven commits here are the pipeline moving and
-seven are the understanding changing, and the two are not the same activity.
+incident record* is `extract:`. Five of the twelve commits here are operational. Four are
+the pipeline moving, and the last adds a benchmark file. Seven are the understanding changing,
+and the two are not the same activity.
 
 ## Asking the corpus next door
 
