@@ -2,7 +2,7 @@
 
 *A worked yidam corpus: what the reporting rests on, and what may leave the building.*
 
-Eleven instances across four classes, three catalog sources, two decision records, one skill,
+Twelve instances across four classes, three catalog sources, two decision records, one skill,
 and a two-vault configuration. Small enough to read in ten minutes, and arranged around the
 one condition that makes this domain different from the others here: **the newsroom may
 publish a finding about a document it may not host.**
@@ -40,7 +40,7 @@ shows, rather than a plausible-looking string that is the hash of nothing.
       ostreza-freight   annual-report-item-3       undisclosed-consent-order  regulatory-history
       lorne-vasquez     inspection-file-response   deferred-maintenance       terminal-conditions
       state-transport-  maintenance-memo           officer-tenure-overlap
-        board
+        board                                      terminal-site-ownership
   catalog/edgar-filings.md
   catalog/transport-board-records.md
   catalog/confidential-material.md
@@ -88,7 +88,7 @@ memo *by name*, under the audience of the store it was headed for.
 ```sh
 cp -R examples/journalism /tmp/journalism
 cd /tmp/journalism && git init -q && git add -A && git commit -qm "genesis: journalism"
-yidam graph-check     # 11 instances across 4 classes — all clean
+yidam graph-check     # 12 instances across 4 classes — all clean
 yidam lint            # 0 finding(s), no errors
 yidam open-questions  # four live questions
 yidam vault list      # two stores, their audiences, and what routes to each

@@ -3,7 +3,7 @@
 *A newsroom can hold every document a story rests on and still not be able to say, before
 publication, which findings would collapse if one source turned out to be wrong.*
 
-The corpus is [`examples/journalism/`](../../examples/journalism/README.md) — eleven instances
+The corpus is [`examples/journalism/`](../../examples/journalism/README.md) — twelve instances
 across four classes, and a two-vault configuration. Every transcript here is output from a run
 against it.
 
