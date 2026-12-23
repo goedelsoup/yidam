@@ -72,6 +72,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `--warn` | Report findings but always exit 0 |
 | `--bless` | Rewrite `.yidam/lint-baseline.yml` from this run instead of gating on it |
 | `--init-baseline` | Write the baseline only if absent, then exit — safe to run unconditionally |
+| `--resolve` | Merge both sides of a baseline a merge left in conflict, then lint |
 | `--staged` | Check the tree the next commit would hold, not the working tree |
 | `--fix` | Make the repairs that have exactly one correct edit, then lint again |
 | `--dry-run` | With `--fix`, print the edits as a diff and write nothing |
@@ -111,6 +112,21 @@ run exits 0. With `--format json`, stdout holds the report alone and the list of
 `--fix --dry-run --format json` is refused, because each finding in `lint --format json` already
 carries its repair as `fix`. `serve --lsp` offers the same edits as
 [quick fixes](editor-setup.md#what-it-serves), one finding at a time.
+
+**`--resolve` merges a baseline that conflicts** ([#2607](https://github.com/goedelsoup/yidam/issues/2607)).
+Two branches that each bless a finding can conflict in `.yidam/lint-baseline.yml`. Taking one side and
+blessing again restarts the other side's `since` and drops its notes. `--resolve` keeps both sides:
+
+- An entry either side recorded stays while its finding still occurs. The rest are dropped and named.
+- An entry on both sides keeps the older `since`. Two different notes are both kept, ours first.
+- A finding neither side recorded is not written. The lint that follows reports it as introduced.
+- Sides that differ on `expire_after`, `expire_record` or the argument block are not chosen between.
+  Only that part stays in conflict, and the run fails until you settle it.
+- An entry for a check this run did not ask is kept, unless one side removed it.
+
+Nothing is staged. It refuses, and leaves the file as it was, while any other file is unmerged. It
+does the same where a side does not parse, or where one side deleted the file. With no conflict it
+only lints. It takes no `--bless`, `--init-baseline`, `--fix`, `--staged` or `--warn`.
 
 `lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
 baseline is what makes that the question. — see

@@ -361,6 +361,7 @@ fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
             init_baseline: false,
             fix: false,
             dry_run: false,
+            resolve: false,
             format: crate::report::Format::Text,
             history: Default::default(),
         },
