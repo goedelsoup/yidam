@@ -232,7 +232,7 @@ impl Server {
         self.graph.as_ref().expect("just built")
     }
 
-    /// The `target:` value under a cursor, resolved to a corpus id.
+    /// The `target:` value under a cursor, resolved to a corpus id, with its columns.
     fn target_at(
         &self,
         uri: &str,
@@ -247,6 +247,7 @@ impl Server {
         let text = crate::findings::mask(&text);
         let line_text = text.lines().nth(line)?;
         let (start, end, value) = rename::target_on(line_text)?;
+        let (start, end) = columns(line_text, start, end);
         if character < start || character > end {
             return None;
         }
@@ -619,13 +620,14 @@ impl Server {
             let Some(line_text) = text.lines().nth(e.line - 1) else {
                 continue;
             };
-            let Some(column) = line_text.find(&e.from) else {
+            let Some(at) = line_text.find(&e.from) else {
                 continue;
             };
+            let (start, end) = columns(line_text, at, at + e.from.len());
             let edit = json!({
                 "range": {
-                    "start": {"line": e.line - 1, "character": column},
-                    "end": {"line": e.line - 1, "character": column + e.from.chars().count()},
+                    "start": {"line": e.line - 1, "character": start},
+                    "end": {"line": e.line - 1, "character": end},
                 },
                 "newText": e.to,
             });
@@ -658,14 +660,14 @@ impl Server {
             let (range, new_text) = match lines.get(e.line - 1) {
                 Some(old) => (
                     json!({"start": {"line": e.line - 1, "character": 0},
-                           "end": {"line": e.line - 1, "character": old.chars().count()}}),
+                           "end": {"line": e.line - 1, "character": units(old)}}),
                     line,
                 ),
                 // Past the end. A file without a final newline needs one before the new line.
                 None => {
                     let (at, new_text) = match lines.last() {
                         Some(last) if !text.ends_with('\n') => (
-                            json!({"line": lines.len() - 1, "character": last.chars().count()}),
+                            json!({"line": lines.len() - 1, "character": units(last)}),
                             format!("\n{line}\n"),
                         ),
                         _ => (
@@ -784,6 +786,14 @@ fn units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
+/// The LSP columns of the bytes `start..end` of `line`. Every range this server sends that is
+/// not a whole line goes through here or [`units`]: a byte offset and a `char` count both
+/// agree with a column on ASCII, and so look right until a node is named `café` or `𝒜`.
+fn columns(line: &str, start: usize, end: usize) -> (usize, usize) {
+    let from = units(&line[..start]);
+    (from, from + units(&line[start..end]))
+}
+
 /// The byte just past `key:` when the key is in key position — indentation, then at most one
 /// list dash — or none. `graph.ts`'s `^\s*(?:-\s*)?key:`.
 fn after_key(line: &str, key: &str) -> Option<usize> {
@@ -811,8 +821,8 @@ fn scalar_at(line: &str, character: usize, key: &str) -> Option<(String, usize, 
         true => &value[1..value.len() - 1],
         false => value,
     };
-    let from = units(&line[..start]) + usize::from(quoted);
-    let to = from + units(value);
+    let start = start + usize::from(quoted);
+    let (from, to) = columns(line, start, start + value.len());
     (from..=to)
         .contains(&character)
         .then(|| (value.to_string(), from, to))
@@ -1889,6 +1899,172 @@ mod tests {
             1,
             "one edit list for the moved node: {changes:?}"
         );
+    }
+
+    // ── columns ──────────────────────────────────────────────────────────────
+    //
+    // An LSP `character` counts UTF-16 code units. `é` is two bytes, one `char` and one unit;
+    // `𝒜` is four bytes, one `char` and two units. So a byte count is wrong on both, and a
+    // `char` count is wrong on the second only.
+
+    /// The text a client selects for `range` in `text`, counting columns as it does. Panics
+    /// on a column past the end of the line, which a client would clamp and hide.
+    fn selected(text: &str, range: &Value) -> String {
+        let at = |end: &str, field: &str| range[end][field].as_u64().unwrap() as usize;
+        assert_eq!(at("start", "line"), at("end", "line"), "{range}");
+        let line = text.lines().nth(at("start", "line")).unwrap();
+        let line: Vec<u16> = line.encode_utf16().collect();
+        let (start, end) = (at("start", "character"), at("end", "character"));
+        assert!(end <= line.len(), "{range} ends past column {}", line.len());
+        String::from_utf16(&line[start..end]).unwrap()
+    }
+
+    /// `concept/a.yml` pointing at `concept/<stem>.yml`, which exists; the text of the former.
+    fn point_at(root: &Path, stem: &str) -> String {
+        let concept = root.join(".yidam/corpus/concept");
+        std::fs::rename(concept.join("b.yml"), concept.join(format!("{stem}.yml"))).unwrap();
+        let text = format!(
+            "class: concept\nlabel: A\ndescription: The first.\nlinks:\n  - target: \"../concept/{stem}.yml\" # é𝒜\n    relationship: relates-to\n"
+        );
+        std::fs::write(concept.join("a.yml"), &text).unwrap();
+        text
+    }
+
+    /// One request at a position, against `id` opened with `text`.
+    fn ask(root: &Path, method: &str, id: &str, text: &str, at: (usize, usize)) -> Value {
+        let out = exchange(
+            root,
+            vec![
+                open(root, id, text),
+                json!({
+                    "jsonrpc": "2.0", "id": 20, "method": method,
+                    "params": {
+                        "textDocument": {"uri": uri(root, id)},
+                        "position": {"line": at.0, "character": at.1},
+                        "newName": "beta",
+                    },
+                }),
+            ],
+        );
+        out.iter().find(|m| m["id"] == 20).unwrap()["result"].clone()
+    }
+
+    /// The edits a rename to `beta` makes to `id`.
+    fn rename_edits(root: &Path, from: &str, id: &str) -> Vec<Value> {
+        let text = on_disk(root, from);
+        let result = ask(root, "textDocument/rename", from, &text, (0, 0));
+        result["documentChanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["textDocument"]["uri"] == uri(root, id))
+            .unwrap_or_else(|| panic!("no edits to {id}: {result}"))["edits"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn a_rename_selects_the_whole_of_an_accented_target() {
+        let (_t, root) = fixture();
+        let text = point_at(&root, "café");
+        let edits = rename_edits(&root, "concept/café.yml", "concept/a.yml");
+        assert_eq!(selected(&text, &edits[0]["range"]), "../concept/café.yml");
+    }
+
+    #[test]
+    fn a_rename_selects_the_whole_of_a_target_outside_the_bmp() {
+        let (_t, root) = fixture();
+        let text = point_at(&root, "𝒜𝒷");
+        let edits = rename_edits(&root, "concept/𝒜𝒷.yml", "concept/a.yml");
+        assert_eq!(selected(&text, &edits[0]["range"]), "../concept/𝒜𝒷.yml");
+    }
+
+    /// The line being replaced names the node's previous stem.
+    #[test]
+    fn a_rename_replaces_the_whole_moved_from_line() {
+        let (_t, root) = fixture();
+        let old = "moved-from: ../concept/𝒜𝒷.yml";
+        let text = format!("class: concept\nlabel: B\ndescription: The second.\n{old}\n");
+        std::fs::write(root.join(".yidam/corpus/concept/b.yml"), &text).unwrap();
+        let edits = rename_edits(&root, "concept/b.yml", "concept/beta.yml");
+        assert_eq!(edits.len(), 1, "{edits:?}");
+        assert_eq!(selected(&text, &edits[0]["range"]), old);
+    }
+
+    /// With no final newline the new line is inserted at the end of the last one, and a
+    /// column short of it splits what the author wrote.
+    #[test]
+    fn a_moved_from_line_is_added_past_the_end_of_an_unterminated_line() {
+        for last in ["description: Un café", "description: The set 𝒜𝒷"] {
+            let (_t, root) = fixture();
+            let text = format!("class: concept\nlabel: B\n{last}");
+            std::fs::write(root.join(".yidam/corpus/concept/b.yml"), &text).unwrap();
+            let edits = rename_edits(&root, "concept/b.yml", "concept/beta.yml");
+            assert_eq!(edits.len(), 1, "{edits:?}");
+            assert_eq!(
+                edits[0]["range"]["start"],
+                json!({"line": 2, "character": last.encode_utf16().count()}),
+                "{last}"
+            );
+        }
+    }
+
+    #[test]
+    fn hover_selects_the_whole_of_a_non_ascii_target() {
+        for stem in ["café", "𝒜𝒷"] {
+            let (_t, root) = fixture();
+            let text = point_at(&root, stem);
+            let hover = ask(&root, "textDocument/hover", "concept/a.yml", &text, (4, 14));
+            assert_eq!(
+                selected(&text, &hover["range"]),
+                format!("../concept/{stem}.yml")
+            );
+        }
+    }
+
+    /// The cursor is on the target up to the value's last column and not past it, for each
+    /// request that reads one. `references` off a target answers for the file itself, whose
+    /// one inbound edge is in the other node.
+    #[test]
+    fn a_cursor_past_a_non_ascii_target_is_not_on_it() {
+        for stem in ["café", "𝒜𝒷"] {
+            let (_t, root) = fixture();
+            let text = point_at(&root, stem);
+            let target = format!("concept/{stem}.yml");
+            // `  - target: "` is thirteen columns.
+            let end = 13 + format!("../{target}").encode_utf16().count();
+            let at = |method: &str, column: usize| {
+                ask(&root, method, "concept/a.yml", &text, (4, column))
+            };
+
+            let on = at("textDocument/definition", end);
+            assert_eq!(on["uri"], uri(&root, &target));
+            assert_eq!(at("textDocument/definition", end + 1), Value::Null);
+
+            assert_ne!(at("textDocument/hover", end), Value::Null);
+            assert_eq!(at("textDocument/hover", end + 1), Value::Null);
+
+            let on = at("textDocument/references", end);
+            assert_eq!(on[0]["uri"], uri(&root, "concept/a.yml"));
+            let off = at("textDocument/references", end + 1);
+            assert_eq!(off[0]["uri"], uri(&root, &target));
+        }
+    }
+
+    /// Completion counted UTF-16 units before the others did; this keeps it there.
+    #[test]
+    fn completion_replaces_the_whole_of_a_non_ascii_target() {
+        for stem in ["café", "𝒜𝒷"] {
+            let (_t, root) = fixture();
+            let text = point_at(&root, stem);
+            let end = 13 + format!("../concept/{stem}.yml").encode_utf16().count();
+            let items = complete(&root, "concept/a.yml", &text, 4, end);
+            assert_eq!(
+                selected(&text, &items[0]["textEdit"]["range"]),
+                format!("../concept/{stem}.yml")
+            );
+        }
     }
 
     /// A refusal is an error, not an empty edit.
