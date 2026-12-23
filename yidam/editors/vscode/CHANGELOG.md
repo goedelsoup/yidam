@@ -7,6 +7,30 @@ The extension and the `yidam` CLI version independently (VERSIONING.md, Layer 4)
 they negotiate on is neither version but the report contract, `format_version` — so an
 entry that changes which contract this build understands says so explicitly.
 
+## 0.5.0
+
+Report contract: still **1**. Two entries need a newer `yidam`, and one of them now needs it
+for something 0.4.0 did with an older binary.
+
+- **The Semantic index row and Sources work with a current `yidam` again.** 0.4.0 asks for
+  `yidam index-status` and `yidam catalog-audit`, which `yidam` 0.33.0 removed. This build asks
+  for `yidam index status` and `yidam catalog audit`. Both views now need `yidam` 0.32.0 or
+  later: an older binary does not know the new names.
+
+- **Quick fixes for what `yidam lint --fix` can repair.** A diagnostic with a repair offers it,
+  one finding at a time. The extension writes no file; you save it. A line that has changed
+  since the last lint is offered nothing. Needs `yidam` 0.35.0 or later.
+
+- **A link target can be found by a node's other names.** Completion on `target:` also matches
+  the `aliases:` a node declares, and names the alias that matched. The New node picker shows
+  them. Needs `yidam` 0.29.0 or later.
+
+- **Bless runs the binary the extension found.** It typed a bare `yidam` into the terminal,
+  which could be a different build from the one that reported the findings.
+
+- **Phase checkout refuses a ref it cannot type safely.** A branch name holding a character a
+  shell would read as syntax is reported instead of being typed into the terminal.
+
 ## 0.4.0
 
 Report contract: still **1**. Every field this build reads that 0.3.0 did not is optional,
