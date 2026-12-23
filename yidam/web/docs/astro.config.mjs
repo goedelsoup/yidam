@@ -248,6 +248,7 @@ const sidebar = [
       { slug: 'rfcs/0095-what-was-asked-for-and-is-not-modeled', label: '0095 · what was asked for and is not modeled' },
       { slug: 'rfcs/0096-the-ontology-is-revised-in-a-dialogue', label: '0096 · the ontology is revised in a dialogue' },
       { slug: 'rfcs/0097-an-edge-declares-a-link-qualifier', label: '0097 · an edge declares a link qualifier' },
+      { slug: 'rfcs/0098-a-question-is-answered-from-evidence', label: '0098 · a question is answered from evidence' },
     ],
   },
   {
