@@ -1,0 +1,6 @@
+class: report
+label: Second report
+description: The report the first supersedes, which superseded it in turn.
+links:
+  - target: ../report/first.yml
+    relationship: follows

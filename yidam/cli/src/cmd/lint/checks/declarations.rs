@@ -413,6 +413,71 @@ pub fn edge_cardinality_invalid(classes: &[Class]) -> Check {
     Check::new(&EDGE_CARDINALITY_INVALID, violations)
 }
 
+pub const EDGE_QUALIFIER_INVALID: CheckSpec = CheckSpec {
+    id: "edge-qualifier-invalid",
+    title: "Class declares an edge qualifier that cannot be read",
+    severity: Severity::Error,
+    rationale: "An edge's `qualifiers:` is a list of `{name, values}`, and each names one key a \
+         link of that relationship may carry and the closed set of strings it may hold. A name \
+         is missing, declared twice, taken by a key every link has, or not one `query` can \
+         write; or the values are missing, empty, repeated or not strings. `name` and `values` \
+         are the only keys, so one such as `required` is reported rather than ignored. Either \
+         end of a relationship may declare its qualifiers, and two declarations that cover the \
+         same links must list the same values: until they do, a link may hold a value from \
+         either (RFC-0097).",
+};
+
+/// One finding per fault of each entry's `qualifiers:`, and one per pair of declarations that
+/// cover the same links with different values, on the first of the two class files.
+pub fn edge_qualifier_invalid(classes: &[Class]) -> Check {
+    let mut violations = Vec::new();
+    for c in classes {
+        for e in &c.edges {
+            let (declared, mut faults) = e.qualifier_verdict();
+            faults.extend(
+                declared
+                    .iter()
+                    .filter(|q| !crate::cmd::query::lang::ident_ok(q.name))
+                    .map(|q| {
+                        format!(
+                            "qualifier `{}` is not a name `query` can write: use letters, \
+                             digits, `-` and `_`, starting with a letter or `_`",
+                            q.name
+                        )
+                    }),
+            );
+            violations.extend(faults.into_iter().map(|fault| {
+                Violation::new(
+                    &c.rel,
+                    format!("`{}` to `{}`: {fault}", e.relationship, e.target),
+                )
+            }));
+        }
+    }
+    let listed = |values: &[&str]| {
+        values
+            .iter()
+            .map(|v| format!("`{v}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for d in Qualifiers::of(classes).disagreements() {
+        let [(first, a), (second, b)] = &d.ends;
+        violations.push(Violation::new(
+            *first,
+            format!(
+                "`{}` declares qualifier `{}` twice for the same links with different values: {} \
+                 here, and {} in `{second}` — list the same values in both, or declare it once",
+                d.relationship,
+                d.name,
+                listed(a),
+                listed(b),
+            ),
+        ));
+    }
+    Check::new(&EDGE_QUALIFIER_INVALID, violations)
+}
+
 pub const EDGE_TARGET_NOT_A_STRING: CheckSpec = CheckSpec {
     id: "edge-target-not-a-string",
     title: "Class declares an edge whose target is not a string",
@@ -701,6 +766,67 @@ mod tests {
              cardinality: many\n",
         )
         .is_empty());
+    }
+
+    // ── edge-qualifier-invalid ───────────────────────────────────────────────
+
+    fn qualified(qualifiers: &str) -> Vec<String> {
+        let check = edge_qualifier_invalid(&ont(&format!(
+            "edges:\n  - relationship: permits\n    target: site\n    qualifiers: {qualifiers}\n"
+        )));
+        assert_eq!(check.severity, Severity::Error);
+        check.violations.iter().map(|v| v.detail.clone()).collect()
+    }
+
+    #[test]
+    fn a_readable_qualifier_passes_and_each_fault_is_a_finding() {
+        assert!(qualified("[{name: status, values: [pending, issued]}]").is_empty());
+        assert_eq!(
+            qualified("[{name: note, values: [a]}, {name: s, values: [a, a]}]"),
+            vec![
+                "`permits` to `site`: qualifier `note` takes the name of a key every link has",
+                "`permits` to `site`: qualifier `s` lists `a` twice",
+            ]
+        );
+        let found = qualified("[{name: permit status, values: [a]}]");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("not a name `query` can write"),
+            "{found:?}"
+        );
+    }
+
+    /// One contradiction, one finding, naming both files.
+    #[test]
+    fn two_ends_listing_different_values_are_one_finding() {
+        let end = |name: &str, target: &str, direction: &str, value: &str| {
+            Class::parse(
+                format!(".yidam/corpus/{name}.ont.yml"),
+                format!(
+                    "edges:\n  - relationship: permits\n    target: {target}\n    \
+                     direction: {direction}\n    \
+                     qualifiers: [{{name: status, values: [pending, {value}]}}]\n"
+                ),
+            )
+        };
+        let c = edge_qualifier_invalid(&[
+            end("agency", "site", "out", "issued"),
+            end("site", "agency", "in", "denied"),
+        ]);
+        assert_eq!(c.violations.len(), 1, "{c:#?}");
+        assert_eq!(c.violations[0].node, ".yidam/corpus/agency.ont.yml");
+        assert!(
+            c.violations[0].detail.contains(
+                "`pending`, `issued` here, and `pending`, `denied` in \
+                           `.yidam/corpus/site.ont.yml`"
+            ),
+            "{c:#?}"
+        );
+        let same = [
+            end("agency", "site", "out", "issued"),
+            end("site", "agency", "in", "issued"),
+        ];
+        assert!(edge_qualifier_invalid(&same).passed());
     }
 
     // ── alias-declaration-invalid ────────────────────────────────────────────

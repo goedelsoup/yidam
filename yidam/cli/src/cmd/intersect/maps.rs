@@ -112,6 +112,12 @@ pub(crate) fn translate(query: &lang::Query, maps: &Maps) -> Translation {
         {
             unbound.push(hop.relationship.clone());
         }
+        // The maps bind classes, properties and relationships, and no link qualifier
+        // (RFC-0097). Asked without its filter the hop would be a wider question than the one
+        // written, so the filter is a term with no binding.
+        if !hop.filter.is_empty() {
+            unbound.push(hop.spelled_filter());
+        }
     }
     if !unbound.is_empty() {
         return Translation::Unaligned(unbound);
@@ -139,6 +145,7 @@ pub(crate) fn translate(query: &lang::Query, maps: &Maps) -> Translation {
             Some(lang::Hop {
                 relationship: b.relationship.clone(),
                 direction: b.direction.apply(h.direction),
+                filter: h.filter.clone(),
             })
         })
         .collect();

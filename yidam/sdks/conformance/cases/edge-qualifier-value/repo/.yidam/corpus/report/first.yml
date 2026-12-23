@@ -1,0 +1,7 @@
+class: report
+label: First report
+description: A report whose link holds a value its class does not list.
+links:
+  - target: ../report/second.yml
+    relationship: follows
+    basis: provisional

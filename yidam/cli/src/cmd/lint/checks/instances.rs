@@ -836,6 +836,7 @@ mod tests {
             direction: Some(direction.into()),
             cardinality: None,
             acyclic: None,
+            qualifiers: None,
             description: String::new(),
         }
     }
@@ -1356,6 +1357,7 @@ mod tests {
                 direction: None,
                 cardinality: None,
                 acyclic: None,
+                qualifiers: None,
                 description: String::new(),
             }],
             label: String::new(),

@@ -282,6 +282,20 @@
       "severity": "warn"
     }
   ],
+  "edge-qualifier-invalid": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/edge-qualifier-invalid.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-qualifier-value": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/report/edge-qualifier-value.yml",
+      "severity": "error"
+    }
+  ],
   "edge-source-unresolved": [
     {
       "corpus": "catalog",

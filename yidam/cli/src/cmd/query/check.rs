@@ -13,6 +13,7 @@
 //! | relationships | closed only as far as `edge_policy` closed them |
 //! | targets | closed where the class named one — `edge-target-class` is Error |
 //! | property names | closed by the class, widened by `universal.yml` |
+//! | link qualifiers | closed by the relationship's declarations, at either end (RFC-0097) |
 //! | property values | closed for `=` only; `!=` and `~` are satisfiable against values the type cannot hold |
 //!
 //! And the requirement that an unknown name never look like an empty result is met by a
@@ -24,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::lang::{Dir, Op, Pred, Query, Step};
-use crate::corpus::{Class, EdgePolicy};
+use crate::corpus::{Class, EdgePolicy, Qualifiers};
 use crate::universal::Universal;
 
 /// A note about a step that ran anyway.
@@ -199,7 +200,8 @@ pub mod code {
     pub const PARSE: Code = Code("parse");
     /// A step names a class the corpus does not declare.
     pub const UNKNOWN_CLASS: Code = Code("unknown-class");
-    /// A predicate names a property no candidate class declares.
+    /// A predicate names a property no candidate class declares, or a link qualifier no class
+    /// declares for the hop (RFC-0097).
     pub const UNDECLARED_PROPERTY: Code = Code("undeclared-property");
     /// An ordering operator against a property whose declared type has no order (#725).
     pub const UNORDERED_PROPERTY: Code = Code("unordered-property");
@@ -721,6 +723,88 @@ fn check_hop(
     Ok(())
 }
 
+/// Check a hop's filter against the qualifiers the ontology declares for its links (RFC-0097).
+///
+/// From both ends, because either may declare one: every declaration that could cover a link
+/// from the authoring step's class to the other's, with `*` as any class. A name none of them
+/// declares is refused, and so is `=` against a value none of them lists. `!=` against one is
+/// true of every link that carries the qualifier, which is the warning a property gets.
+fn check_hop_filter(
+    hop_index: usize,
+    hop: &super::lang::Hop,
+    from: &Step,
+    to: &Step,
+    qualifiers: &Qualifiers,
+    out: &mut Vec<Diagnostic>,
+) -> Result<(), Rejection> {
+    let (author, landing) = match hop.direction {
+        Dir::Out => (from, to),
+        Dir::In => (to, from),
+    };
+    let class = |s: &Step| (s.class != "*").then(|| s.class.clone());
+    let covering = qualifiers.covering(
+        &hop.relationship,
+        class(author).as_deref(),
+        class(landing).as_deref(),
+    );
+    let rel = &hop.relationship;
+    let ends = format!("`{}` to `{}`", author.class, landing.class);
+    for pred in &hop.filter {
+        let name = pred.prop.as_str();
+        let Some(allowed) = covering.get(name) else {
+            let declared: Vec<&str> = covering.keys().copied().collect();
+            return Err(reject(
+                code::UNDECLARED_PROPERTY,
+                Some(hop_index),
+                format!(
+                    "`{name}` is not a qualifier any class declares for `{rel}` from {ends}{}",
+                    match near_miss(name, declared.iter().copied()) {
+                        Some(near) => format!(" — did you mean `{near}`?"),
+                        None if declared.is_empty() => " — none is declared".to_string(),
+                        None => format!(" — declared: {}", declared.join(", ")),
+                    }
+                ),
+            ));
+        };
+        if pred.op == Op::Absent
+            || allowed.unreadable
+            || allowed.values.contains(pred.value.as_str())
+        {
+            continue;
+        }
+        let values: Vec<&str> = allowed.values.iter().copied().collect();
+        let why = format!(
+            "`{}` is not one of the values declared for it: {}",
+            pred.value,
+            values.join(", ")
+        );
+        if pred.op == Op::Ne {
+            out.push(Diagnostic {
+                level: level::WARN,
+                step: hop_index,
+                code: diagnostic_code::TRIVIAL_PREDICATE,
+                message: format!(
+                    "`{}` is true of every `{rel}` link that carries `{name}`: {why}",
+                    pred.spelled()
+                ),
+            });
+            continue;
+        }
+        return Err(reject(
+            code::UNSATISFIABLE_PREDICATE,
+            Some(hop_index),
+            format!(
+                "`{name}` on `{rel}` cannot hold that value: {why}{}",
+                match near_miss(&pred.value, values.iter().copied()) {
+                    Some(near) => format!(" — did you mean `{near}`?"),
+                    None => String::new(),
+                }
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Check a degree predicate against one class: **it is the hop it counts, checked as one** (#2298).
 ///
 /// `class[#rel=1]` counts what `class -rel-> *` would reach, and `class[#^rel=1]` what
@@ -955,6 +1039,11 @@ pub fn check(query: &Query, schema: &Schema) -> Result<Checked, Rejection> {
         narrowed.push(classes);
     }
 
+    // Read off the ontology only for a query that asks: no other hop needs them.
+    let qualifiers = match !unschematised && query.hops.iter().any(|h| !h.filter.is_empty()) {
+        true => Qualifiers::of(schema.classes),
+        false => Qualifiers::default(),
+    };
     for (index, hop) in query.hops.iter().enumerate() {
         let (from, to) = query.ends(index);
         check_hop(
@@ -966,6 +1055,9 @@ pub fn check(query: &Query, schema: &Schema) -> Result<Checked, Rejection> {
             schema,
             &mut diagnostics,
         )?;
+        if !unschematised {
+            check_hop_filter(index, hop, from, to, &qualifiers, &mut diagnostics)?;
+        }
     }
 
     Ok(Checked {

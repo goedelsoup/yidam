@@ -411,6 +411,11 @@ pub struct ClassEdge {
     /// [`ClassEdge::acyclic_declared`] is the one place that reads it.
     #[serde(default)]
     pub acyclic: Option<yidam_core::yaml::Value>,
+    /// `qualifiers:` as written (RFC-0097): the closed values a link of this relationship may
+    /// carry. Kept raw for the reason `cardinality` is, and [`ClassEdge::qualifier_verdict`] is
+    /// the one place that reads it.
+    #[serde(default)]
+    pub qualifiers: Option<yidam_core::yaml::Value>,
 }
 
 /// How one edge entry declares its relationship loop-free (RFC-0089, amended by #2382).

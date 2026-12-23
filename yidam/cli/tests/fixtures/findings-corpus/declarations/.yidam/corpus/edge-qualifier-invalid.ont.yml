@@ -1,0 +1,11 @@
+class: edge-qualifier-invalid
+label: Edge qualifier invalid
+description: A class whose link qualifier lists no values.
+edges:
+  - relationship: follows
+    target: edge-qualifier-invalid
+    direction: out
+    qualifiers:
+      - name: status
+        values: []
+    description: A qualifier that says nothing about what it may hold.

@@ -76,6 +76,10 @@
     "rationale": "An edge's `cardinality:` is one of `one`, `zero-or-one`, `one-or-more` or `many`, and bounds a group: every entry of one relationship in one direction, whatever its target. A value outside the four, two entries of a group declaring different values, or one declaring a value where another declares none, leaves nothing saying which bound the class meant. Such a group is not checked on instances and not exported with a bound. A declaration with no direction counts as `out` (RFC-0072)."
   },
   {
+    "id": "edge-qualifier-invalid",
+    "rationale": "An edge's `qualifiers:` is a list of `{name, values}`, and each names one key a link of that relationship may carry and the closed set of strings it may hold. A name is missing, declared twice, taken by a key every link has, or not one `query` can write; or the values are missing, empty, repeated or not strings. `name` and `values` are the only keys, so one such as `required` is reported rather than ignored. Either end of a relationship may declare its qualifiers, and two declarations that cover the same links must list the same values: until they do, a link may hold a value from either (RFC-0097)."
+  },
+  {
     "id": "edge-target-not-a-string",
     "rationale": "An edge's `target:` names a class, and a class is named by a string. A number, a boolean, a list or a mapping names none, and the readers of the file do not agree on what it means instead: this gate holds links to a class spelled as the value is written, which no class is, while the SDKs and `licensed_edges` hold the target as empty, which licenses a link to any class. Quote the value if a class really has that name. An absent target is not reported."
   },
@@ -89,7 +93,11 @@
   },
   {
     "id": "edge-key-undeclared",
-    "rationale": "An edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, and nothing else is read: no check grades an extra key, `query` cannot select it, and the export drops it. A key written on an edge is therefore unchecked and unreadable by every tool, which is the silence an undeclared node property is an error for. This is a warning because the class contract cannot yet declare an edge qualifier, so there is nowhere to move the key to but a node of its own."
+    "rationale": "Every edge may carry `target`, `relationship`, `note`, `claim_tag` and `source`, and one of a relationship that declares `qualifiers:` may carry those names too (RFC-0097). Any other key is read by nothing: no check grades it, `query` cannot filter on it, and the export drops it, which is the silence an undeclared node property is an error for. Declare the key as a qualifier of the relationship, on the class at either end, if it holds one of a closed set of values. Otherwise move it to a node of its own, or into `note`."
+  },
+  {
+    "id": "edge-qualifier-value",
+    "rationale": "A class that lists `qualifiers:` on a relationship has said which values a link of it may hold, and the list is closed. A value outside it is a misspelling or a state the ontology does not know, and `query` filters on the exact value, so the link drops out of every answer that asks for it. A value must be a string: quote one that YAML reads as a number or a boolean. A link that carries no qualifier is not reported, because a qualifier is optional (RFC-0097)."
   },
   {
     "id": "edge-target-class",
