@@ -17,7 +17,8 @@
  * getting right is exercised by plain node.
  */
 
-import type { Check, GraphCheckReport, LintReport, Violation } from './reports.ts'
+import type { Edit } from './quickfix.ts'
+import type { Check, GraphCheckReport, LintReport, ReportedFix, Violation } from './reports.ts'
 
 /** Editor-neutral severity. Mapped to `vscode.DiagnosticSeverity` at the boundary. */
 export type Level = 'error' | 'warning' | 'information' | 'hint'
@@ -36,6 +37,10 @@ export interface Finding {
   baselined: boolean
   /** `yidam` or `yidam (baseline)`, so the panel's own grouping separates debt from news. */
   source: string
+  /** The repair as the report gives it, where the check knows one. */
+  fix?: ReportedFix
+  /** The same repair in an editor's units, where `withEdits` could place all of it. */
+  edits?: Edit[]
 }
 
 /**
@@ -145,6 +150,7 @@ export function fromLint(report: LintReport, opts: Options = DEFAULT_OPTIONS): M
         rationale: check.rationale,
         baselined: v.in_baseline,
         source: v.in_baseline ? 'yidam (baseline)' : 'yidam',
+        ...(v.fix ? { fix: v.fix } : {}),
       })
     }
   }

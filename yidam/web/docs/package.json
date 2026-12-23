@@ -13,18 +13,18 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "^7.3.10",
-    "@astrojs/react": "^7.1.9",
-    "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.14",
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/react": "^7.1.10",
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@types/node": "^26.6.11",
-    "oxlint": "^1.96",
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.98",
     "typescript": "^6.0.3"
   }
 }

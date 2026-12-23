@@ -85,8 +85,12 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
             mcpb_platform: darwin
+          # An Intel image, not `macos-latest`, which is Arm. Two reasons. Arm macOS runners
+          # queue separately, and three attempts at `cli/v0.34.0` were cancelled on this row
+          # with "not acquired by Runner". And the build is native
+          # here, so the step after it can run the binary it is about to publish.
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-26-intel
             mcpb_platform: darwin
           # ── ubuntu-24.04, not ubuntu-latest ──────────────────────────
           #
@@ -199,11 +203,12 @@ jobs:
             --target ${{ matrix.target }} "$@"
 
       # The binary must be able to say what it is before it is published. This is
-      # the check that a cross-compiled artifact is at least the right shape, and
-      # for the two native targets it is a real smoke test. The x86_64 keyword
-      # row is native too, and it also checks that `vector-read` is really out.
+      # a real smoke test for the targets built on their own architecture: both
+      # macOS rows and x86_64 Linux. The x86_64 keyword row is native too, and it
+      # also checks that `vector-read` is really out. aarch64 Linux is
+      # cross-compiled and cannot run here.
       - name: Say what was built
-        if: matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-unknown-linux-gnu'
+        if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: |
           set -eu
           out=$(yidam/cli/target/${{ matrix.target }}/release/yidam --version)

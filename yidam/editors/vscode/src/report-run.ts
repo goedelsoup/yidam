@@ -24,6 +24,7 @@
 
 import { fromGraphCheck, fromLint, type Mapped, type Options } from './diagnostics.ts'
 import { readHandshake, type Handshake } from './handshake.ts'
+import { diskAt, withEdits } from './quickfix.ts'
 import type {
   CatalogAuditReport,
   CorpusIndexReport,
@@ -80,12 +81,15 @@ export async function runReports(
   opts: Options,
   run: Spawn,
 ): Promise<Outcome> {
+  const started = Date.now()
   const lintRun = await run(bin, ['lint', '--format', 'json'], cwd)
   const handshake = readHandshake(lintRun.stdout, lintRun.stderr)
   if (!handshake.ok) return { ok: false, handshake }
 
   const lintReport = JSON.parse(lintRun.stdout) as LintReport
   const mappedLint = fromLint(lintReport, opts)
+  // Before anything else runs: the edits are placed in the text lint has just read.
+  const lintFindings = await withEdits(mappedLint.findings, diskAt(cwd, started))
 
   // Lint first, then graph-check against what lint already covered. The order is the
   // whole point: lint carries baseline membership and spans, so where both object to the
@@ -103,7 +107,7 @@ export async function runReports(
     lint: lintReport,
     graph: graphReport,
     mapped: {
-      findings: [...mappedLint.findings, ...mappedGraph.findings],
+      findings: [...lintFindings, ...mappedGraph.findings],
       conditions: [...mappedLint.conditions, ...mappedGraph.conditions],
     },
   }
