@@ -535,7 +535,8 @@ enum Command {
     /// declared over-collected via `[propose] withdraw_uncited_after`, `close`
     /// retires a question this command opened whose finding is gone, and `revise`
     /// adds a declaration to a class that `[propose] revise_class_after` instances
-    /// already show it lacks (RFC-0096).
+    /// already show it lacks (RFC-0096). `[propose] open_gap_after` also licenses an `open`
+    /// on a class that recorded calls keep finding empty.
     ///
     /// Nothing merges itself and nothing synthesizes: no node is linked, no claim is
     /// re-tagged, and no node is authored. Drafting writes git objects and one ref, and the

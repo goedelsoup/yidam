@@ -538,6 +538,22 @@ pub struct ProposeConfig {
     /// It drafts and never gates: `edge_policy: characteristic` licenses the coinage before
     /// the draft, beside it and after a person declines it.
     pub revise_class_after: Option<usize>,
+
+    /// Recorded calls that must hit one gap before `propose` drafts an `open:` question for it.
+    ///
+    /// A gap is a class that holds no instance, or a relationship no instance authors. The
+    /// count is read from `.yidam/consumption.json`, which `yidam record --fold` commits. It
+    /// counts calls and not distinct questions, because one question asked of two machines has
+    /// two ids there.
+    ///
+    /// Absent means none is ever drafted, for [`Self::withdraw_uncited_after`]'s reason. How
+    /// many calls make a gap worth a person's time depends on how much a corpus is asked.
+    ///
+    /// ```toml
+    /// [propose]
+    /// open_gap_after = 20
+    /// ```
+    pub open_gap_after: Option<usize>,
 }
 
 /// What this corpus has decided about how its sources age.

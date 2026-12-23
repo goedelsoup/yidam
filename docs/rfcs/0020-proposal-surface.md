@@ -51,6 +51,10 @@
 > them bare git. [What a reviewer does](#what-a-reviewer-does) is the new section. Deleting the
 > branch is still how a proposal is dropped, and it is no longer how a draft is refused.
 
+> **Amended 2026-12-23 (#1909).** `open` has a second source: a gap that recorded calls keep
+> hitting. [A question raised from usage](#a-question-raised-from-usage) is the new section. The
+> four acts are unchanged, and so is what this RFC forbids a tool.
+
 ## Summary
 
 Every gate this repository ships names a task and hands it to a human who may never come
@@ -443,6 +447,53 @@ Reject them by deleting the branch.
 
 — because the failure mode of a command that writes epistemic commits is a reader who assumes
 they landed.
+
+## A question raised from usage
+
+*Added 2026-12-23 (#1909).* A gap callers keep hitting is an open question nobody wrote down.
+RFC-0095 reports it. Under one key, `propose` drafts it:
+
+```toml
+[propose]
+open_gap_after = 20
+```
+
+**The licence is a count of calls.** Absent, nothing is drafted, as for the other two keys. The
+unit is calls and not distinct questions, because a question's id is keyed per machine
+(RFC-0095 §4). One question asked of two machines has two ids.
+
+**It reads the committed fold and never the local record.** A draft then depends on the commit it
+was made from, and any clone drafts the same one.
+
+**Two codes are drafted.** A code qualifies when it is about the corpus, and names a declaration
+somebody can answer for:
+
+| Code | Drafted |
+|---|---|
+| `class-unpopulated` | On the class |
+| `relationship-unauthored` | On the class that declares the relationship |
+| `no-edge-from-here`, `edge-lands-elsewhere` | No. Both are said only of a relationship the corpus authors. They are about the nodes one question reached, which its anchor and predicate chose |
+| `class-undeclared` | No. It is said only where no class is declared. It cannot be told from a misspelling, and there is no class file to ask in |
+| Every other code | No. It is about a value, an unknown name, or how the call was written |
+
+- **A gap filled since is skipped.** The class has an instance now, or the relationship is authored.
+- **A relationship several classes declare is skipped, and the report says so.** So is one that none
+  declares now. Choosing the class would be the tool's judgement.
+- **The record says where it came from.** Its words begin *Raised from usage, and asked by nobody
+  in these words*, with the count. The commit quotes them, which is the carriage rule.
+- **It holds nothing a caller typed.** The fold has a code, a declared name and counts. The question
+  ids it also has are not repeated. A word `covers` could not place is not in the fold, and is not
+  offered: a draft would commit it, and RFC-0095 §2 rules that out.
+- **Its check is the gap**: `usage/<code>/<name>`. One that stands in the class file is not drafted
+  again. One declined on the record stays declined, whatever the count and whichever class declares
+  the name.
+
+It puts nothing on a `due` clock. The MCP `propose` tool drafts it too, in the fields it already
+answers with.
+
+**`close` does not reach it, and `open-questions` does not list it.** The first reads nodes and
+catalog entries, the second reads nodes. A person removes a record on
+a class file, as they already did for one a lint finding left there.
 
 ## What a reviewer does
 

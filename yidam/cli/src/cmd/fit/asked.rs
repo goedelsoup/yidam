@@ -188,6 +188,21 @@ fn names_a(code: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether the class has an instance here.
+pub(crate) fn populated(corpus: &Corpus, class: &str) -> bool {
+    corpus.nodes().iter().any(|n| super::class_of(n) == class)
+}
+
+/// Whether an instance here authors the relationship.
+pub(crate) fn authored(corpus: &Corpus, relationship: &str) -> bool {
+    let (nodes, edges) = (corpus.nodes(), corpus.edges());
+    nodes.iter().enumerate().any(|(i, n)| {
+        edges
+            .instance_links(i)
+            .any(|(e, _)| e.written_as(n).relationship.as_deref() == Some(relationship))
+    })
+}
+
 /// The corpus as it is now, asked whether it has since answered a row.
 struct Now<'a> {
     read: &'a Corpus,
@@ -203,13 +218,6 @@ impl Now<'_> {
         })
     }
 
-    fn populated(&self, class: &str) -> bool {
-        self.read
-            .nodes()
-            .iter()
-            .any(|n| super::class_of(n) == class)
-    }
-
     fn declares(&self, relationship: &str) -> bool {
         self.read
             .classes()
@@ -217,22 +225,13 @@ impl Now<'_> {
             .any(|c| c.edges.iter().any(|e| e.relationship == relationship))
     }
 
-    fn authors(&self, relationship: &str) -> bool {
-        let (nodes, edges) = (self.read.nodes(), self.read.edges());
-        nodes.iter().enumerate().any(|(i, n)| {
-            edges
-                .instance_links(i)
-                .any(|(e, _)| e.written_as(n).relationship.as_deref() == Some(relationship))
-        })
-    }
-
     /// Whether the gap this code names has closed. False where the corpus alone cannot say.
     fn closed(&self, code: &str, class: Option<&str>, relationship: Option<&str>) -> bool {
         match (code, class, relationship) {
-            ("class-unpopulated", Some(class), _) => self.populated(class),
+            ("class-unpopulated", Some(class), _) => populated(self.read, class),
             ("class-undeclared", Some(class), _) => self.has_class(class),
-            ("relationship-unauthored", _, Some(r)) => self.authors(r),
-            ("relationship-unknown", _, Some(r)) => self.declares(r) || self.authors(r),
+            ("relationship-unauthored", _, Some(r)) => authored(self.read, r),
+            ("relationship-unknown", _, Some(r)) => self.declares(r) || authored(self.read, r),
             // `unlicensed-hop` stays open. It is a relationship the class does not declare, or
             // one it declares toward another class, and the record does not hold which.
             _ => false,
@@ -396,7 +395,7 @@ fn name_rows(lines: &[Line], now: &Now, out: &mut Read) -> BTreeSet<(String, Str
     for ((kind, name), questions) in by_name {
         let closed = match kind {
             "class" => now.has_class(name),
-            _ => now.declares(name) || now.authors(name),
+            _ => now.declares(name) || authored(now.read, name),
         };
         if closed {
             out.modeled_since += 1;

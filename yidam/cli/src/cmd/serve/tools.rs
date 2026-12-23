@@ -617,7 +617,12 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         }
     })?;
     let wrote = report.written.is_some();
-    let value = serde_json::to_value(&report).map_err(internal)?;
+    let mut value = serde_json::to_value(&report).map_err(internal)?;
+    // The CLI's report says which number licensed a usage question (#1909). The contract's
+    // answer has no such field, and what is drafted reads the same without it.
+    if let Some(answer) = value.as_object_mut() {
+        answer.remove("open_gap_after");
+    }
 
     // Only where something was written. A dry run and a run with nothing to propose both
     // leave the corpus exactly as it was, and reloading for them would pay the startup cost

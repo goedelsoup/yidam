@@ -22,7 +22,7 @@
 //! So: **nothing merges itself, and nothing synthesizes.** Four acts, each asserting only
 //! what a finding or the corpus's own declarations already assert — `open`, `withdraw`,
 //! `close`, and `revise` on a class file ([`ontology`]). No instance gains an edge, no claim
-//! is retagged, no node is new.
+//! is retagged, no node is new. [`usage`] opens a question from what callers keep asking for.
 //!
 //! # Why a branch and not the working tree
 //!
@@ -39,6 +39,7 @@ pub mod decline;
 pub mod draft;
 pub mod list;
 pub mod ontology;
+mod usage;
 pub mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -213,6 +214,9 @@ pub struct ProposeReport {
     /// Nodes that must show a class lacks a declaration before one is drafted. `null` means
     /// no class change may ever be drafted here.
     pub revise_class_after: Option<usize>,
+    /// Recorded calls that must hit one gap before a question is drafted for it. `null` means
+    /// none is ever drafted here.
+    pub open_gap_after: Option<usize>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -544,6 +548,18 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
         &head,
         corpus.decisions(),
     )?;
+    // Read only where licensed, so a fold this binary cannot read stops nobody else.
+    let folded = match cfg.propose.open_gap_after {
+        Some(_) => crate::cmd::record::fold::load(root)?,
+        None => None,
+    };
+    usage::questions(
+        &corpus,
+        folded.as_ref().map(|f| &f.tally),
+        cfg.propose.open_gap_after,
+        &head,
+        &mut drafts,
+    );
     // Last, as `revise:` sorts last: a class file may already hold an `open:` drafted above.
     ontology::candidates(&corpus, cfg.propose.revise_class_after, &mut drafts);
     let Drafts {
@@ -581,6 +597,7 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<ProposeReport> {
         withdraw_uncited_after: cfg.propose.withdraw_uncited_after,
         withheld,
         revise_class_after: cfg.propose.revise_class_after,
+        open_gap_after: cfg.propose.open_gap_after,
     })
 }
 
@@ -635,6 +652,12 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
             out.push_str(
                 "\n\n`[propose] revise_class_after` is not declared, so no class change is \
                  ever drafted here. `yidam fit` reports what one would be drafted from.",
+            );
+        }
+        if r.open_gap_after.is_none() {
+            out.push_str(
+                "\n\n`[propose] open_gap_after` is not declared, so no question is ever drafted \
+                 here from what callers asked for. `yidam fit` reports that too.",
             );
         }
         return out;

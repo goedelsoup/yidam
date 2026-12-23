@@ -9,7 +9,8 @@
     left the comparison with the questions to #2135. This adds it to the same report.
   - RFC-0077 (`covers`). §5 keeps a count of unmatched words and never the words. §2 here
     answers its reason, and amends it for a corpus that opts in.
-  - #1909 (the usage record), which stays open. §6 draws the line between the two.
+  - #1909 (questions raised from usage). §6 draws the line between the two, and RFC-0020 has what
+    it built.
   - #719 and #1018, the consumption record and its fold, which this reads and extends.
   - RFC-0094 (the ontology clock). Nothing here feeds it.
 - **Versioning layers touched:**
@@ -25,6 +26,11 @@
 - **Downstream reference case:**
   - The last part of `yidam/cli/tests/suite/fit.rs`: a real server is asked for what a corpus
     does not have, and `fit` says what it was asked for.
+
+> **Amended 2026-12-23 (#1909).** `propose` now drafts a question from two of the `gaps` codes, under
+> `[propose] open_gap_after`.
+> [RFC-0020](0020-proposal-surface.md#a-question-raised-from-usage) has the rule. Nothing in this RFC
+> changes: the record keeps what it kept, `fit` has no threshold, and the words stay out of git.
 
 ## Summary
 
@@ -232,7 +238,7 @@ It did not settle the words. A draft made from them would have to put them in a 
 
 - **`due` and `cycle`.** The `ontology` clock ranks classes by what `fit` reports about
   instances, as RFC-0094 defines it. What was asked for does not move that order.
-- **`propose`.** No draft is made from a row (#1909, #2134).
+- **`propose`.** No draft is made from a row by this RFC (#2134). #1909 has since added one.
 - **`lint`.** No check reads the record. A clone and a CI runner do not have it.
 - **`yidam record`.** Its report is as it was. It says how the served surface is used. `fit`
   says what the ontology lacks.
