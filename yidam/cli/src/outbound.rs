@@ -90,13 +90,25 @@ fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
 
 /// The crypto provider every outbound connection uses.
 ///
-/// `ring`'s default with RFC-0081 §4's hybrid group prepended, so the groups offered are
-/// `X25519MLKEM768`, then `ring`'s X25519, P-256 and P-384, the ones offered before #2213. The
-/// first `ClientHello` carries two key shares, the hybrid's and its X25519 half, about 1.2 kB
-/// more than before.
+/// `ring`'s default with the key exchange groups of RFC-0081 §4: `X25519MLKEM768`, then `ring`'s
+/// X25519, P-256 and P-384, the ones offered before #2213. The first `ClientHello` carries two
+/// key shares, the hybrid's and its X25519 half, about 1.2 kB more than before.
+///
+/// The order is written out and not `ring`'s own. rustls 0.23.48 moved P-384 to the front of
+/// that one, and 0.23.49 sends a share for the first classical group. X25519 is the only group
+/// whose share the hybrid already carries, so with it first the second share costs nothing.
 fn provider() -> Arc<CryptoProvider> {
+    #[expect(
+        deprecated,
+        reason = "deprecated for having no post-quantum group, which the groups below add"
+    )]
     let mut provider = rustls::crypto::ring::default_provider();
-    provider.kx_groups.insert(0, hybrid::X25519MLKEM768);
+    provider.kx_groups = vec![
+        hybrid::X25519MLKEM768,
+        rustls::crypto::ring::kx_group::X25519,
+        rustls::crypto::ring::kx_group::SECP256R1,
+        rustls::crypto::ring::kx_group::SECP384R1,
+    ];
     Arc::new(provider)
 }
 
@@ -219,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hybrid_is_offered_first_then_rings_defaults() {
+    fn the_hybrid_is_offered_first_then_x25519() {
         let names: Vec<_> = provider().kx_groups.iter().map(|g| g.name()).collect();
         assert_eq!(
             names,
@@ -265,6 +277,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/private-ca");
         let chain = vec![CertificateDer::from_pem_file(dir.join("leaf.pem")).unwrap()];
         let key = PrivateKeyDer::from_pem_file(dir.join("leaf.key")).unwrap();
+        #[expect(deprecated, reason = "the server's groups are the test's own")]
         let mut provider = rustls::crypto::ring::default_provider();
         provider.kx_groups = groups;
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
@@ -329,14 +342,18 @@ mod tests {
         }
     }
 
-    fn rings_groups() -> Vec<&'static dyn rustls::crypto::SupportedKxGroup> {
-        rustls::crypto::ring::ALL_KX_GROUPS.to_vec()
+    /// The groups of a classical server that takes X25519. `ring`'s P-384 is left out: a rustls
+    /// server from 0.23.49 picks it over X25519 wherever the client offers both, and asks for
+    /// its share with a `HelloRetryRequest`.
+    fn classical_groups() -> Vec<&'static dyn rustls::crypto::SupportedKxGroup> {
+        use rustls::crypto::ring::kx_group::{SECP256R1, X25519};
+        vec![X25519, SECP256R1]
     }
 
     #[test]
     fn a_server_with_the_hybrid_negotiates_it() {
         let mut groups = vec![hybrid::X25519MLKEM768];
-        groups.extend(rings_groups());
+        groups.extend(classical_groups());
         assert_eq!(
             handshake(server(groups, rustls::ALL_VERSIONS)),
             Handshake {
@@ -359,7 +376,7 @@ mod tests {
     #[test]
     fn a_classical_server_completes_on_the_reused_x25519_share() {
         assert_eq!(
-            handshake(server(rings_groups(), rustls::ALL_VERSIONS)),
+            handshake(server(classical_groups(), rustls::ALL_VERSIONS)),
             Handshake {
                 group: rustls::NamedGroup::X25519,
                 version: rustls::ProtocolVersion::TLSv1_3,
@@ -386,7 +403,7 @@ mod tests {
     #[test]
     fn a_tls_1_2_server_completes_on_x25519() {
         let mut groups = vec![hybrid::X25519MLKEM768];
-        groups.extend(rings_groups());
+        groups.extend(classical_groups());
         let h = handshake(server(groups, &[&rustls::version::TLS12]));
         assert_eq!(h.group, rustls::NamedGroup::X25519);
         assert_eq!(h.version, rustls::ProtocolVersion::TLSv1_2);
@@ -416,7 +433,7 @@ mod tests {
     #[test]
     fn a_probe_names_the_hybrid_a_server_negotiated() {
         let mut groups = vec![hybrid::X25519MLKEM768];
-        groups.extend(rings_groups());
+        groups.extend(classical_groups());
         assert_eq!(
             probed(server(groups, rustls::ALL_VERSIONS)),
             Negotiated {
@@ -430,7 +447,7 @@ mod tests {
     #[test]
     fn a_probe_names_the_classical_group_a_server_fell_back_to() {
         assert_eq!(
-            probed(server(rings_groups(), rustls::ALL_VERSIONS)),
+            probed(server(classical_groups(), rustls::ALL_VERSIONS)),
             Negotiated {
                 group: "X25519".into(),
                 hybrid: false,
@@ -442,7 +459,7 @@ mod tests {
     #[test]
     fn a_probe_of_a_tls_1_2_server_says_so() {
         let mut groups = vec![hybrid::X25519MLKEM768];
-        groups.extend(rings_groups());
+        groups.extend(classical_groups());
         let got = probed(server(groups, &[&rustls::version::TLS12]));
         assert_eq!((got.hybrid, got.tls13), (false, false));
         assert_eq!(got.group, "X25519");

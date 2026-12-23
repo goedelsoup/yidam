@@ -855,14 +855,30 @@ mod decided {
         assert_eq!(ours("---\n"), Value::Null);
     }
 
-    /// New, for a typed field only: `"7"`, quoted, reads into a `u32`. Read as a tree it is
-    /// still the string `"7"`, which is what `property-type` checks.
+    /// As before: `"7"`, quoted, is text, and a `u32` field refuses it. `serde-saphyr` 2.2.0
+    /// read it into the field, and 3.0.0 stopped. A tree always held the string `"7"`, which is
+    /// what `property-type` checks.
     #[test]
-    fn a_quoted_number_reads_into_an_integer_field() {
-        assert_eq!(from_str::<Count>("n: \"7\"\n").unwrap(), Count { n: 7 });
+    fn a_quoted_number_is_refused_by_an_integer_field() {
+        assert_eq!(from_str::<Count>("n: 7\n").unwrap(), Count { n: 7 });
+        assert!(from_str::<Count>("n: \"7\"\n").is_err());
         assert_eq!(ours("n: \"7\"\n")["n"], text("7"));
-        // Converting a tree stays strict, as before.
         assert!(from_value::<Count>(ours("n: \"7\"\n")).is_err());
+    }
+
+    /// As before: an uppercase radix prefix is text (`lowercase_radix_prefixes_only`), and a
+    /// number with underscores is too (`allow_numeric_underscores`).
+    #[test]
+    fn an_uppercase_radix_prefix_and_an_underscore_are_text() {
+        assert_eq!(ours("0XFF\n"), text("0XFF"));
+        assert_eq!(ours("1_000\n"), text("1_000"));
+        assert_eq!(ours("0xFF\n"), Value::Number(Number::from(255_u8)));
+    }
+
+    /// A tag on a field's name is dropped, as one on a value is (`reject_tagged_field_names`).
+    #[test]
+    fn a_tag_on_a_field_name_is_dropped() {
+        assert_eq!(from_str::<Count>("!thing n: 7\n").unwrap(), Count { n: 7 });
     }
 
     /// New: a tab is accepted where it indents a whole document or follows a sequence's dash.

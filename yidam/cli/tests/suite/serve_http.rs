@@ -1012,15 +1012,18 @@ fn jwks_server_behind_a_private_ca() -> String {
     let dir = private_ca();
     let chain = vec![CertificateDer::from_pem_file(dir.join("leaf.pem")).unwrap()];
     let key = PrivateKeyDer::from_pem_file(dir.join("leaf.key")).unwrap();
+    #[expect(
+        deprecated,
+        reason = "a loopback test server needs no post-quantum group"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
     let config = std::sync::Arc::new(
-        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .unwrap(),
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap(),
     );
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
