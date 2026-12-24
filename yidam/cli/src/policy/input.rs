@@ -59,12 +59,14 @@ pub fn record(root: &Path, a: &Named, declared: &[String]) -> Value {
 /// answering for it. That is the half of #443 this fixes at the root: the release workflow used
 /// to keep its own copy of that list, and the copy was wrong.
 pub fn derived(root: &Path, d: Derived, declared: &[String]) -> Value {
+    built_from(root, d.kind(), crate::vault::derived_sources(d), declared)
+}
+
+/// The same question about an artifact no vault stores, such as an export (#2541).
+pub fn built_from(root: &Path, kind: &str, sources: &[&str], declared: &[String]) -> Value {
     json!({
         "repo": {"private_paths": private_paths(root, declared)},
-        "subject": {
-            "kind": d.kind(),
-            "sources": crate::vault::derived_sources(d),
-        },
+        "subject": {"kind": kind, "sources": sources},
     })
 }
 

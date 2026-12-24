@@ -118,6 +118,7 @@ mod orchestration_args;
 mod phase_record;
 mod plain_commands_args;
 mod policy;
+mod private_paths;
 mod projection;
 mod propose;
 mod query_goldens;

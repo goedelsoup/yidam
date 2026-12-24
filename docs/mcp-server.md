@@ -445,6 +445,11 @@ a loopback bind, or `--drafts`, is among the conditions. The defaults reflect th
 | [`YIDAM_SERVE_TOKEN`](configuration.md#corpus-and-runtime) or `--token-file` | Unset. Set one, and every request must carry `Authorization: Bearer <token>`. |
 | `--allow-origin` | Empty. A request carrying an `Origin` header is refused unless you name it; one carrying none — `curl`, and every server-to-server client — passes. |
 
+**A corpus that declares a private path is not served to other machines.** With a path in
+`.yidam/private-paths` that covers what the server reads, any address off loopback is refused at
+startup. So is `--oauth`, on any address. A token does not lift either refusal. See
+[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
+
 The `Origin` rule is the MCP spec's defence against DNS rebinding. That is where a page on some
 other site drives a server bound to your loopback. A browser always sends the header. Naming the
 origins that may reach it is what makes the check mean something:

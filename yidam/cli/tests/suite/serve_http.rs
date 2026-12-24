@@ -1424,3 +1424,99 @@ fn a_body_past_the_limit_is_refused_and_the_server_serves_on() {
     );
     assert_eq!(status, 200);
 }
+
+// ── Declared-private material (#2541) ────────────────────────────────────────────────────────
+
+/// A corpus that declares part of itself private, committed.
+fn declaring_repo() -> tempfile::TempDir {
+    let repo = fixture_repo();
+    std::fs::write(
+        repo.path().join(".yidam/private-paths"),
+        ".yidam/corpus/concept/\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "declare"]);
+    repo
+}
+
+/// Loopback is this machine, with or without a token, and is served as it always was.
+#[test]
+fn a_private_path_is_served_on_loopback() {
+    let repo = declaring_repo();
+    for token in [None, Some("s3cret")] {
+        let server = start_with_token(repo.path(), &[], token);
+        let response = request(&server.addr, "GET", "/readyz", &[], "");
+        assert_eq!(status_of(&response), 200, "{response}");
+    }
+}
+
+/// `--oauth` says that callers elsewhere will hold tokens for it, whatever it binds.
+#[test]
+fn a_private_path_is_not_served_behind_an_identity_provider() {
+    let repo = declaring_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = oauth_file(conf.path(), &jwks_server());
+    let err = refuses_to_start(repo.path(), &["--oauth", file.to_str().unwrap()], None);
+    assert!(
+        err.contains("refusing to serve")
+            && err.contains("--oauth")
+            && err.contains(".yidam/corpus/concept"),
+        "{err}"
+    );
+}
+
+/// A corpus read through a `path` dependency is served beside this one, so its own declaration
+/// counts, and the refusal names the dependency.
+#[test]
+fn a_dependency_that_declares_a_private_path_is_not_served_off_loopback() {
+    let dep = declaring_repo();
+    let repo = fixture_repo();
+    std::fs::write(
+        repo.path().join(".yidam/tonpa.toml"),
+        format!(
+            "[dependencies.sibling]\npath = {:?}\n",
+            dep.path().to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let err = refuses_to_start(repo.path(), &["--bind", "0.0.0.0"], None);
+    assert!(
+        err.contains("refusing to serve") && err.contains("`sibling`"),
+        "{err}"
+    );
+    drop(start(repo.path(), &[]));
+}
+
+/// A branch bundle has the checkout's declaration in it and is refused by it. A `.yiz` has none:
+/// `yidam bundle` is where that corpus was refused.
+#[test]
+fn a_branch_bundle_carries_its_declaration_and_a_yiz_does_not() {
+    let repo = declaring_repo();
+    let out = tempfile::TempDir::new().unwrap();
+    let file = out.path().join("branch.bundle");
+    let branch = common::git::out(repo.path(), &["branch", "--show-current"]);
+    git(
+        repo.path(),
+        &[
+            "bundle",
+            "create",
+            "-q",
+            file.to_str().unwrap(),
+            branch.trim(),
+        ],
+    );
+    let err = refuses_to_start(
+        out.path(),
+        &["--bind", "0.0.0.0", "--bundle", file.to_str().unwrap()],
+        None,
+    );
+    assert!(err.contains("refusing to serve"), "{err}");
+
+    let yiz = out.path().join("corpus.yiz");
+    std::fs::write(&yiz, streamflow_bundle()).unwrap();
+    drop(start(
+        out.path(),
+        &["--bind", "0.0.0.0", "--bundle", yiz.to_str().unwrap()],
+    ));
+}

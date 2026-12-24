@@ -2484,7 +2484,8 @@ A path `.yidam/private-paths` declares private that **intersects** one of those 
 direction — refuses the push, naming the path. This is the rule
 `sadhana/github/workflows/release.yml` already applies to a bundle, for the reason it gives:
 *the artifact outlives the access.* A declared directory holding only a `README.md` or a
-`.gitkeep` is intent rather than material and does not refuse.
+`.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
+[asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
 Unlike a catalog artifact, a repository's own output is pushed **by default**. There is no
 `redistributable` to set, because there is no third party whose licence it could be.
@@ -2683,6 +2684,11 @@ the reliable answer, because two of the nine are feature-gated:
 **A directory that is not a corpus is refused, not exported empty.** `export`, `bundle` and
 `schema` check for `.yidam/` first. `schema --settings` is the exception: it prints a
 compiled-in mapping and reads no corpus.
+
+**A declared private path refuses the export.** `export`, in every format, and `bundle` write
+nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and
+a `serve --mcp --http` that others can reach refuse the same way. See
+[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
 
 ## Serving the domain computer
 

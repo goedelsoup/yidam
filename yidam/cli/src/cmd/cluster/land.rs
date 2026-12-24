@@ -88,6 +88,9 @@ pub(super) fn run(
         let root = scratch.path().join("corpus");
         clone_branch_as(&url, &remote.branch, &root, &push)?;
         crate::projection::refuse_if_projection(&root, "cluster land")?;
+        // The landing ends by pinning the branch in the vault, which a declared private path
+        // refuses (#2541). Asked here so that it refuses before a ref has moved.
+        crate::publish::clear_repository(&root)?;
         super::commits_as_the_pod(&root)?;
         let record = land_in(&root, scratch.path(), &claim, remote, &push, store.as_ref())?;
         Ok::<_, anyhow::Error>((scratch, root, record))
