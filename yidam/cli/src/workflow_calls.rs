@@ -202,6 +202,8 @@ struct RunSource {
     key: usize,
     /// The lines of a `|` block, trimmed; `None` for any other style.
     block: Option<Vec<String>>,
+    /// The lines of a `>` block joined, which is nearly the script it folds into.
+    folded: String,
     /// What follows the key on its own line.
     inline: String,
 }
@@ -253,6 +255,11 @@ fn run_sources(text: &str) -> Vec<RunSource> {
         if name == "run" {
             found.push(RunSource {
                 key: header,
+                folded: if literal {
+                    String::new()
+                } else {
+                    block.join(" ")
+                },
                 block: literal.then_some(block),
                 inline: value.to_string(),
             });
@@ -275,7 +282,9 @@ fn take_source(sources: &mut Vec<RunSource>, script: &str) -> Option<RunSource> 
             }
             block[..held] == wanted[..]
         }
-        None => wanted.first().is_some_and(|w| s.inline.contains(w)),
+        None => wanted
+            .first()
+            .is_some_and(|w| s.inline.contains(w) || s.folded.contains(w)),
     })?;
     Some(sources.remove(at))
 }
