@@ -152,7 +152,7 @@ Command::IndexBuild { model } => {
 ```
 
 So absent capabilities announce themselves and name the fix, instead of disappearing.
-`export --list` ([`cmd/export.rs:81-113`](../../yidam/cli/src/cmd/export.rs#L81-L113): *"pub fn list_formats() { … needs --features export-sqlite"*) is amended to mark each format `compiled` /
+`export --list` ([`cmd/export.rs:124-156`](../../yidam/cli/src/cmd/export.rs#L124-L156): *"pub fn list_formats() { … needs --features export-sqlite"*) is amended to mark each format `compiled` /
 `needs --features export-sqlite` so `--list` tells the truth about *this* build.
 
 **Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
