@@ -1,0 +1,7 @@
+version: 1
+corpus: question-set-malformed
+questions:
+  - id: how-a-node-is-reached
+    question: How is a node reached by walking?
+    kind: recall
+    cites: [concept/traversal]

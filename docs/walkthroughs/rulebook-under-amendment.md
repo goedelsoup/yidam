@@ -236,12 +236,18 @@ $ yidam lint
 ERROR [domain-article-violated] The corpus breaks a domain article this repository was born with — 1 finding(s)
   .yidam/constitution/a-provision-in-force-names-its-resolution.rego: .yidam/corpus/provision/quorum-2025.yml is in force and names no resolution that adopted it (as sealed at 1aa9a732e261)
 
+WARN [question-unsupported] Question whose cited nodes may no longer support its answer — 1 finding(s)
+  .yidam/bench/questions.yml:69: question `wordings-the-2025-motion-brought-in`: it is `multi-hop`, and no links between the nodes of `cites` join them all
+
 not in the baseline — introduced by this change:
   [domain-article-violated] .yidam/constitution/a-provision-in-force-names-its-resolution.rego
 
 run `yidam lint --bless` to record the current state as the new baseline.
 Error: lint: 1 introduced, 0 expired, 0 stale
 ```
+
+The warning is about this repository's question set. One question is answered by following the link
+that was dropped.
 
 <!-- transcript-setup -->
 ```sh

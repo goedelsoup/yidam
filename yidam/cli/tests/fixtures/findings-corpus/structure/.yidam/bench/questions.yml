@@ -1,0 +1,5 @@
+# Trips question-set-malformed: the kind is not one of the five.
+version: 1
+corpus: structure
+questions:
+  - {id: question-set-malformed, question: What is traversal?, kind: recall, cites: [concept/traversal]}

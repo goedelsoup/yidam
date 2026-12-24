@@ -30,6 +30,7 @@ pub(crate) mod local_citations;
 pub(crate) mod model;
 pub(crate) mod pins;
 pub(crate) mod prose_commits;
+pub(crate) mod questions;
 pub(crate) mod quotations;
 #[cfg(test)]
 mod records_are_not_prose;
@@ -968,6 +969,22 @@ const ROSTER: &[Entry] = &[
         spec: &skills::SKILL_STATUS_UNSTATED,
         asked: Asked::Always,
         run: |i| skills::skill_status_unstated(i.skills()),
+    },
+    // The question set beside the corpus, where there is one (#2654).
+    Entry {
+        spec: &questions::QUESTION_SET_MALFORMED,
+        asked: Asked::Always,
+        run: |i| i.question_checks().question_set_malformed.clone(),
+    },
+    Entry {
+        spec: &questions::QUESTION_CITE_UNRESOLVED,
+        asked: Asked::Always,
+        run: |i| i.question_checks().question_cite_unresolved.clone(),
+    },
+    Entry {
+        spec: &questions::QUESTION_UNSUPPORTED,
+        asked: Asked::Always,
+        run: |i| i.question_checks().question_unsupported.clone(),
     },
     // The typed calculator arm, refused from the manifest rather than from a step (#1099). Two
     // of the three are in the report only where the build has a typechecker; see

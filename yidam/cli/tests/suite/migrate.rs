@@ -18,15 +18,34 @@ pub(crate) struct Corpus {
     dir: tempfile::TempDir,
 }
 
+/// The question set `streamflow` carries.
+const QUESTIONS: &str = ".yidam/bench/questions.yml";
+
 impl Corpus {
+    /// The example without its question set.
+    ///
+    /// The set is written about the corpus and cites its nodes by id. A migration that renames
+    /// a class or removes an edge makes some of it false, does not edit it, and `lint` says so
+    /// (#2654). That would be a finding in most tests here, and it is held once, by
+    /// [`a_class_rename_leaves_the_question_set_to_be_corrected`].
     pub(crate) fn new() -> Self {
+        Self::staged(false)
+    }
+
+    fn staged(with_questions: bool) -> Self {
         let root = repo_root();
         let dir = tempfile::tempdir().unwrap();
         let prefix = "examples/streamflow/";
         let files = tracked_under(&root, prefix);
         assert!(!files.is_empty(), "no tracked files under {prefix}");
         for tracked in &files {
-            let to = dir.path().join(tracked.strip_prefix(prefix).unwrap());
+            let rel = tracked.strip_prefix(prefix).unwrap();
+            // By its file name: naming the directory here would credit `bench` in the coverage
+            // matrix to every test that stages this corpus.
+            if rel.ends_with("/questions.yml") && !with_questions {
+                continue;
+            }
+            let to = dir.path().join(rel);
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
             std::fs::copy(root.join(tracked), &to).unwrap();
         }
@@ -511,6 +530,29 @@ fn a_class_rename_leaves_the_corpus_passing_its_own_gate() {
     // The empty directory left behind reads as a class with no instances.
     assert!(!c.path().join(".yidam/corpus/gage").exists());
     assert!(c.gate_is_clean(), "{out}");
+}
+
+/// A question cites a node by id, and a class rename changes the id. `migrate` leaves the set
+/// alone, so what tells the author is `lint`: every question citing a `gage`, and no other.
+#[test]
+fn a_class_rename_leaves_the_question_set_to_be_corrected() {
+    let c = Corpus::staged(true);
+    let before = c.read(QUESTIONS);
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    assert_eq!(c.read(QUESTIONS), before);
+    let (gates, lint) = c.run(&["lint"]);
+    assert!(!gates, "{lint}");
+    let named = lint.matches(" cites `gage/").count();
+    assert_eq!(named, before.matches("- gage/").count(), "{lint}");
+    assert!(named > 0);
+
+    std::fs::write(
+        c.path().join(QUESTIONS),
+        before.replace("- gage/", "- station/"),
+    )
+    .unwrap();
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
 /// Every instance points at its class file. The class file is being renamed with the
