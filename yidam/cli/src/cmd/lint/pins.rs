@@ -657,7 +657,7 @@ pub(crate) fn place(root: &Path, repo: Option<&str>, config: &crate::deps::Tonpa
         return Place::Unresolved(format!("`repo: {name}` is not a dependency ({declared})"));
     };
     match &dep.path {
-        Some(p) => Place::Dir(root.join(p)),
+        Some(p) => Place::Dir(crate::worktree::sibling(root, p)),
         None => Place::Unchecked(format!(
             "`repo: {name}` is a `url`/`github` dependency with no local checkout to look in"
         )),

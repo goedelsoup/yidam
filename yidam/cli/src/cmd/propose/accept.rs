@@ -79,8 +79,16 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
 fn require_ready(root: &Path) -> Result<String> {
     let Some(branch) = current_branch(root) else {
         bail!(
-            "HEAD is detached, so there is no branch to take a draft onto. Switch to one first. \
-             Nothing was changed."
+            "HEAD is detached, so there is no branch to take a draft onto. Nothing was changed.\n  {}",
+            match crate::git::base_branch(root).map(|b| (crate::worktree::holding(root, &b), b)) {
+                Some((Some(at), base)) => format!(
+                    "{base} is checked out at {}; run `yidam propose accept` there.",
+                    at.display()
+                ),
+                Some((None, base)) =>
+                    format!("`git switch {base}` first, then run this again."),
+                None => "`git switch <branch>` first, then run this again.".to_string(),
+            }
         );
     };
     if let Some(what) = in_progress(root)? {

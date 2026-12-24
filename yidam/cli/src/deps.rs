@@ -809,7 +809,7 @@ pub fn pinned_dependency(root: &Path, name: &str) -> anyhow::Result<(PathBuf, St
         bail!(
             "'{name}' is an unpinned path dependency, read from its working tree\n  \
              it has no commit to read at; query it with `--root {}`",
-            root.join(rel).display()
+            crate::worktree::sibling(root, rel).display()
         );
     }
     let Some((rel, rev)) = dep.pinned_path() else {
@@ -827,7 +827,7 @@ pub fn pinned_dependency(root: &Path, name: &str) -> anyhow::Result<(PathBuf, St
             locked.and_then(|p| p.rev.as_deref()).unwrap_or("nothing")
         );
     }
-    let sibling = root.join(rel);
+    let sibling = crate::worktree::sibling(root, rel);
     if !sibling.is_dir() {
         bail!(
             "'{name}' needs its sibling repository, and there is none at {}\n  \
@@ -899,7 +899,7 @@ pub fn resolved(root: &Path) -> anyhow::Result<Vec<ResolvedDependency>> {
         let Some(rel) = &dep.path else { continue };
         // Relative to the repository root, which is what a person writing `../sibling` in
         // `.yidam/tonpa.toml` means — not relative to the config file two levels down.
-        let corpus_dir = crate::paths::yidam_corpus_dir(&root.join(rel));
+        let corpus_dir = crate::paths::yidam_corpus_dir(&crate::worktree::sibling(root, rel));
         if corpus_dir.is_dir() {
             out.push(ResolvedDependency {
                 name: name.clone(),
@@ -1050,7 +1050,7 @@ pub fn shadowed(root: &Path, config: &TonpaConfig) -> Vec<ShadowedDependency> {
             continue;
         }
         let Some(rel) = &dep.path else { continue };
-        let sibling = root.join(rel);
+        let sibling = crate::worktree::sibling(root, rel);
         if !crate::paths::yidam_corpus_dir(&sibling).is_dir() {
             continue;
         }

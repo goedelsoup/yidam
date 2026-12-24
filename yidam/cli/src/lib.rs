@@ -151,6 +151,8 @@ mod warehouse;
 /// The `yidam` commands a GitHub workflow calls (#2601). Private but for [`scan_workflows`],
 /// which the binary's gate over the scaffold asks with the binary's own command tree.
 mod workflow_calls;
+/// What a linked worktree on a detached HEAD can do next (#2563).
+mod worktree;
 #[doc(hidden)]
 pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 

@@ -117,7 +117,7 @@ fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String,
         crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve_commits(&root.join(path), &missing) else {
+        let Some(there) = resolve_commits(&crate::worktree::sibling(root, path), &missing) else {
             continue;
         };
         for (hex, lookup) in missing.iter().zip(there) {
