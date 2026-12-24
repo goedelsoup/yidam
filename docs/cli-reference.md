@@ -56,7 +56,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | Command | What it answers |
 |---|---|
 | `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. `--remote` also asks which key exchange each S3 vault negotiates, the one question that opens a connection. See [Troubleshooting](troubleshooting.md) |
-| `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree |
+| `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
 | `lint` | Corpus quality checks against the baseline ratchet |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)* |
@@ -76,6 +76,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `--staged` | Check the tree the next commit would hold, not the working tree |
 | `--fix` | Make the repairs that have exactly one correct edit, then lint again |
 | `--dry-run` | With `--fix`, print the edits as a diff and write nothing |
+| `--format <FORMAT>` | `text`, `json`, `github` or `sarif`. `graph-check` takes the same four. See [below](#findings-on-a-pull-request) |
 
 **`--staged` checks what a commit would hold** ([RFC-0070](rfcs/0070-a-gate-reads-the-staged-tree.md)).
 `graph-check`, `lint` and `regen --check` each take it. The index is checked out over a scratch
@@ -131,6 +132,51 @@ only lints. It takes no `--bless`, `--init-baseline`, `--fix`, `--staged` or `--
 `lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
 baseline is what makes that the question. — see
 [Configuration](configuration.md#yidamlint-baselineyml).
+
+### Findings on a pull request
+
+**`lint` and `graph-check` can put each finding on the file it is about**
+([#2540](https://github.com/goedelsoup/yidam/issues/2540)). `--format github` prints one line per
+finding, and then one GitHub Actions annotation for each. An annotation carries the path, the line
+where there is one, the check id and the check's rationale. The scaffold's `ci.yml` uses it.
+`--format sarif` prints a SARIF 2.1.0 file. No exit code depends on the format.
+
+| Finding | `github` | `sarif` |
+|---|---|---|
+| Error severity | error | `error` |
+| Warn severity | warning | `warning` |
+| Info severity | notice | `note` |
+| Already in the baseline | notice, titled as such | `note`, with a suppression |
+| Expired or stale in the baseline | error | `error` |
+
+**A finding about a commit or a branch has no file.** `--commits` reports these. In `github` the
+annotation names the commit and sits on the run's summary page. In `sarif` it is a tool
+notification and not a result, because code scanning shows no result without a location. So code
+scanning does not list it.
+
+**Only some findings carry a line.** The rest annotate the file. `graph-check` finds a line for a
+broken link alone.
+
+**GitHub keeps ten annotations of each level from one step.** Where there are more, the first
+notice says how many were kept, and so does the log. The log always lists every finding.
+
+Paths are relative to the top of the git repository, whichever directory the command ran in.
+Neither format runs beside `--fix`, `--bless`, `--init-baseline` or `--resolve`, which write files.
+Neither is covered by the report contract's `format_version`. Read `--format json` for a verdict.
+
+**SARIF needs GitHub code scanning**, which not every private repository has. To use it, add a job
+of your own outside the `YIDAM:CI` markers. Install `yidam` there as the `corpus` job does, then:
+
+```yaml
+      - run: yidam lint --format sarif > lint.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: lint.sarif
+```
+
+The job also needs `permissions: security-events: write`. A failed gate fails its step, so the
+upload needs `if: always()`.
 
 ### `derive`
 
@@ -2484,7 +2530,8 @@ A path `.yidam/private-paths` declares private that **intersects** one of those 
 direction — refuses the push, naming the path. This is the rule
 `sadhana/github/workflows/release.yml` already applies to a bundle, for the reason it gives:
 *the artifact outlives the access.* A declared directory holding only a `README.md` or a
-`.gitkeep` is intent rather than material and does not refuse.
+`.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
+[asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
 Unlike a catalog artifact, a repository's own output is pushed **by default**. There is no
 `redistributable` to set, because there is no third party whose licence it could be.
@@ -2684,6 +2731,11 @@ the reliable answer, because two of the nine are feature-gated:
 `schema` check for `.yidam/` first. `schema --settings` is the exception: it prints a
 compiled-in mapping and reads no corpus.
 
+**A declared private path refuses the export.** `export`, in every format, and `bundle` write
+nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and
+a `serve --mcp --http` that others can reach refuse the same way. See
+[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
+
 ## Serving the domain computer
 
 | Command | What it does |
@@ -2694,6 +2746,7 @@ compiled-in mapping and reads no corpus.
 | `serve --mcp --tools <names>` | Only the named canonical tools, comma-separated; every other refuses with `not-in-profile`. Overrides `[serve] tools`. Not with `--profile`. See [Connecting an agent](mcp-server.md#serving-fewer-tools) |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
+| `record --node <id>` | The recorded calls that returned one node or asked for it by id, and how many more may have. Reads only, and exits 0 |
 | `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit, naming each question by a keyed digest. Commits nothing when nothing is new |
 
 **`--root <DIR>` matters most here**, and `serve` is where it started (#421). A client
@@ -2720,6 +2773,41 @@ question the record answers. Those are the empty answers, degraded retrieval, `a
 and tools never called. It also names the corpus nodes no recorded `retrieve` returned. A missing file is reported as *nothing was recorded*. That is not the same
 as *nothing was asked*, and the command says which one it found. It never gates: the file is
 gitignored, so a fresh clone or CI runner does not have it.
+
+**`yidam record --node concept/a` lists the calls that reached one node**, for when you withdraw or
+revise it. Each has its time, the commit served, the tool, the outcome and the row count:
+
+```
+$ yidam record --node concept/a
+concept/a: 3 recorded calls returned it or asked for it, of 6 in .yidam/record/calls.jsonl.
+It is not in the corpus now. Commit 2bb499a is the last that touched it.
+
+  2026-12-23T14:02:11Z  2bb499a  retrieve  ok, 5 rows
+  2026-12-23T14:02:12Z  2bb499a  get_node  ok
+  2026-12-23T14:02:12Z  2bb499a  claims    ok, 4 rows
+
+1 more call may have returned it, and the record cannot say:
+  claims  1  it was filtered by class or not at all, or named a node with arguments not tried
+
+This is a lower bound: it lists the recorded calls that can be matched to this id. No match does not mean that nobody read the node.
+Only the id concept/a was searched for. If the node was renamed, search for each id it had.
+```
+
+A `retrieve` line names the nodes it returned. For `get_node`, `fetch`, `claims` and `neighbors` the
+command digests the arguments a client would send. Then it looks for that digest. **It is always a
+lower bound**, and the report says so each time:
+
+- An unusual argument is missed. The limits and depths tried are the common ones.
+- A call that names no node is counted by tool and not listed. That is an unfiltered `claims`, and
+  any `query`, `pack` or `list_nodes`.
+- A read of another node that the corpus has now is ruled out, and is not in that count. Neither is
+  a refused call, which returned nothing.
+- Calls that only the committed fold holds are counted and not searched. The fold keeps no call.
+
+The id need not exist. The report says whether the corpus has it now. If not, it says whether this
+branch's history does. So a mistyped id does not read as a node nobody asked for.
+[RFC-0095](rfcs/0095-what-was-asked-for-and-is-not-modeled.md#7-which-calls-reached-a-node) has the
+reasons.
 
 A record line also carries `unmatched`. For a `covers` call it counts the question's words that
 matched no corpus name. It is null for every other tool, and it never holds the words.

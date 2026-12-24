@@ -132,9 +132,12 @@ and delete the rest.
 read. It corrects nothing, and this page does not run it.
 
 **Which answers rested on a node since withdrawn.** An operator would ask this after finding a
-claim was wrong. The server's record keeps node ids only for `retrieve`, so what was read with
-`get_node` or `claims` cannot be traced
-([#2303](https://github.com/goedelsoup/yidam/issues/2303), open).
+claim was wrong. Where the server keeps a record,
+[`yidam record --node <id>`](../cli-reference.md#serving-the-domain-computer) lists the calls that
+returned the node or asked for it, through `retrieve`, `get_node` or `claims`. This page does not
+run it. The list is a lower bound. A `claims` with no filter may have returned the node, and the
+record cannot say, so such calls are counted and not listed. It also names calls and not replies.
+Which customer got which answer is for the agent to keep.
 
 **The text of a source.** `claims` names a catalog entry by its path. No tool serves what the
 entry says, so the agent can name a source and cannot quote it.

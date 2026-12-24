@@ -30,12 +30,13 @@ Markdown), so renaming `a/old.yml` → `a/new.yml` silently invalidates every in
 
 The detection *exists but does not gate.* `graph-check` already resolves each outgoing link against
 the filesystem and reports a break
-([`graph_check.rs:135-137`](../../yidam/cli/src/corpus/graph_check.rs#L135-L137)):
+([`graph_check.rs:186-190`](../../yidam/cli/src/corpus/graph_check.rs#L186-L190)):
 
 ```rust
 let resolved = crate::corpus::resolve_target(path, target);
 if !resolved.exists() {
-    node_issues.push(format!("broken link: {target}"));
+    node_issues
+        .push(Issue::new(DANGLING_EDGE, format!("broken link: {target}")));
 }
 ```
 
@@ -48,12 +49,12 @@ atomic rename.
 ## Proposal
 
 **1 — No-dangling-edges gate.** Promote the existing broken-link finding
-([`graph_check.rs:137`](../../yidam/cli/src/corpus/graph_check.rs#L137) — "broken link") from advisory report to enforced
+([`graph_check.rs:189`](../../yidam/cli/src/corpus/graph_check.rs#L189) — "broken link") from advisory report to enforced
 invariant: a commit whose corpus contains a link to a nonexistent target **fails**. This is nearly
 free — the check is already written; only its *status* changes from "printed" to "gating." Its home is
 RFC-0001's report contract (a versioned rule with a golden fixture), enforced in CI via RFC-0004's
 `check-drift`, and runnable in a local pre-commit hook via RFC-0003's light binary. It is the natural
-sibling of the existing orphan rule ([`graph_check.rs:129`](../../yidam/cli/src/corpus/graph_check.rs#L129) — "no
+sibling of the existing orphan rule ([`graph_check.rs:177`](../../yidam/cli/src/corpus/graph_check.rs#L177) — "no
 outgoing links") — orphans forbid a node with *no* edge; this forbids an edge to *no* node.
 
 **2 — `yidam rename <old> <new>`.** A CLI command that, in a single atomic commit:

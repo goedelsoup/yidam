@@ -17,7 +17,12 @@ use crate::vault::{ContentHash, Store};
 /// `what` is a rev-list argument: a ref name for a whole history, `<base>..<ref>` for one
 /// with a prerequisite. A bare sha is refused by git — a bundle needs a ref to name what it
 /// carries — which is why the step pod points `refs/yidam/out` at its commit first.
+///
+/// Every bundle made here is on its way to the vault, so this is where a repository that
+/// declares a private path is refused (#2541): `vault push` sends no such material to any
+/// vault, and a bundle carries every tracked file.
 pub(super) fn create(root: &Path, file: &Path, what: &[&str]) -> Result<()> {
+    crate::publish::clear_repository(root)?;
     Git::new(root)
         .args(["bundle", "create"])
         .arg(file)

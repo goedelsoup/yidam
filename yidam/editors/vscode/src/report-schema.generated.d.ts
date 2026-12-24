@@ -2912,6 +2912,102 @@ export interface YidamReportEnvelope {
     }[];
   }[];
   /**
+   * `record --node <id>` only (#2303). Which calls in `.yidam/record/calls.jsonl` returned one node or asked for it by id, and how many may have returned it and cannot be told. It is a lower bound. A consumer MUST NOT read an empty `calls` as a node nobody read.
+   */
+  node_calls?: {
+    /**
+     * The one id searched for: `class/name`, or `pkg::class/name` for a dependency's node. A renamed node's other ids are not searched.
+     */
+    node: string;
+    /**
+     * Whether the id names a node. `present`: in the corpus or an installed dependency now. `removed`: not now, and this branch's history has it. `unknown`: neither, so likely a mistyped id. `unchecked`: not now, and history could not say, as in a shallow clone or for a dependency's node.
+     */
+    state: "present" | "removed" | "unknown" | "unchecked";
+    /**
+     * The last commit that touched the node's file, when `state` is `removed`. Null otherwise.
+     */
+    last_commit: string | null;
+    /**
+     * The file searched, always `.yidam/record/calls.jsonl`.
+     */
+    path: string;
+    /**
+     * Whether `.yidam/config.toml` declares `[serve] record = true` now.
+     */
+    declared: boolean;
+    /**
+     * Whether the file exists. False means nothing was searched.
+     */
+    present: boolean;
+    /**
+     * Calls read from the file.
+     */
+    searched: number;
+    /**
+     * Lines that were not a JSON object naming a `tool`. They are in no other count.
+     */
+    unreadable: number;
+    /**
+     * The calls that returned the node or asked for it, in the order the file holds them.
+     */
+    calls: {
+      /**
+       * When the call ran, in seconds since the epoch.
+       */
+      at: number | null;
+      /**
+       * The corpus commit the call was answered from.
+       */
+      commit: string | null;
+      tool: string;
+      /**
+       * `error` is a call that was refused, so it returned nothing of the node.
+       */
+      outcome: "ok" | "error";
+      /**
+       * How many rows the whole answer held, where the line says. Zero is an answer that held nothing.
+       */
+      results: number | null;
+    }[];
+    /**
+     * Answered calls that may have returned the node, where the record cannot say. A call known to be about another node is not counted, and neither is a refused one.
+     */
+    unmatched: {
+      /**
+       * Every tool's together.
+       */
+      calls: number;
+      /**
+       * One row per tool, most calls first.
+       */
+      tools: {
+        tool: string;
+        calls: number;
+        /**
+         * Why a line of this tool cannot be told, in prose.
+         */
+        why: string;
+      }[];
+    };
+    /**
+     * Calls counted in `.yidam/consumption.json` that this file does not hold. The committed counts name no call, so they are not searched.
+     */
+    folded_only: {
+      /**
+       * How many.
+       */
+      calls: number;
+      /**
+       * How many times `retrieve` returned the node in them.
+       */
+      returned: number;
+    };
+    /**
+     * The sentence saying that this is a lower bound. The same in every report.
+     */
+    note: string;
+  };
+  /**
    * `record --fold` only (#1018). What one fold counted from `.yidam/record/calls.jsonl` into the tracked `.yidam/consumption.json`, and the `refresh:` commit that holds it. The file is never truncated: `from` and `to` are the bytes this fold counted, and a line past `to` is the next fold's.
    */
   fold?: {

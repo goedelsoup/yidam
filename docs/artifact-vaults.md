@@ -106,7 +106,8 @@ verbatim. So `push --index` asks whether *everything it was derived from* may le
 
 A path `.yidam/private-paths` declares private that intersects one of those refuses the push
 and names it. That is the same rule the release workflow applies to a bundle, for the reason it
-gives: *the artifact outlives the access.*
+gives: *the artifact outlives the access.* [Every other command that
+publishes](sharing-derivations.md#two-audiences-are-two-repositories) refuses for it too.
 
 **A text reading goes where its PDF goes.** `catalog extract` records a reading under the PDF's
 record. The reading takes the PDF's `vault` and `redistributable`. The text of a document has the

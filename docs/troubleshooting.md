@@ -31,6 +31,7 @@ yidam doctor — /home/you/my-domain
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
                                        → yidam migrate scaffold, then mise run yidam-vendor-update
   ok    ci                             runs yidam graph-check, yidam lint, yidam regen --check
+  ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
   fail  corpora                        not installed: hydrology
                                        → mise run tonpa-install
@@ -79,6 +80,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `routes` | Does `AGENTS.md` carry the reading routes a re-vendor updates? |
 | `scaffold` | Do `ci.yml` and `CLAUDE.md` mark the part a re-vendor updates? |
 | `ci` | Does this repository's CI run a corpus gate? |
+| `workflows` | Does this binary have every command the workflows call? |
 | `catalog` | Have any source records aged out? |
 | `corpora` | Did the corpora this repository depends on arrive? |
 | `corpus` | Can every corpus file be read? |
@@ -281,6 +283,22 @@ nothing to run.
 
 Only commands beginning `yidam` are judged. A block your own tooling refreshes is left alone,
 as is one a document shows inside a code fence.
+
+## `workflows` names a command this binary does not have
+
+```
+  warn  workflows                      yidam 0.35.0 does not have what is called here: `.github/workflows/index.yml:149` calls `yidam index-build` — now `yidam index build`
+```
+
+A workflow is yours from genesis, and a re-vendor rewrites only the `YIDAM:CI` region of
+`ci.yml`. A command renamed or removed since then is still spelled where it was. Change the
+line to the spelling shown.
+
+The check compares each call with the binary you ran it with. Your workflow installs its own
+`yidam`, which may be another version, so read the finding against that one. It reads the `run:`
+steps of `.github/workflows/` and reports commands and flags, never values. A call it cannot
+read, such as a subcommand held in a variable, is named as not judged. A script the workflow
+calls, and CI elsewhere, are not read.
 
 ## The editor shows nothing, or disagrees with CI
 

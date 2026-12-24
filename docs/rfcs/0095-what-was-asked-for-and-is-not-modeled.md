@@ -32,6 +32,10 @@
 > [RFC-0020](0020-proposal-surface.md#a-question-raised-from-usage) has the rule. Nothing in this RFC
 > changes: the record keeps what it kept, `fit` has no threshold, and the words stay out of git.
 
+> **Amended 2026-12-23 (#2303).** `yidam record --node <id>` finds the recorded calls that reached one
+> node, by checking guesses against the digests a line already keeps. §7 has the decision. No line
+> and no fold changes.
+
 ## Summary
 
 `yidam fit` now ends with what callers asked for more than once and did not find. It has four
@@ -234,13 +238,53 @@ are not.
 It did not settle the words. A draft made from them would have to put them in a commit, which
 §2 rules out. If #1909 wants that, it has to argue it.
 
+### 7. Which calls reached a node
+
+*Added 2026-12-23 (#2303).* An operator withdraws a node and asks which answers rested on it. A
+`retrieve` line lists the nodes it returned. A `get_node` or `claims` line lists none.
+
+| Route | Verdict |
+|---|---|
+| Record node ids for `get_node` and `claims` too | Refused |
+| Look the node up in the digests already kept | **Chosen**, as `yidam record --node <id>` |
+| Decline, and leave the audit trail to the agent | Refused |
+
+**The module doc's argument stands.** It says that `get_node` returns the node its caller named, so
+recording it answers *was this reached*, which `args_digest` answers already. Nothing read that
+answer until now. An id the caller named is an argument, and an argument is what a line keeps only
+a digest of. Recording it would put every caller's choice of node in the clear to answer about one.
+
+**Declining would leave the corpus's owner without an answer the file holds.** The agent's operator
+and the corpus's are often different people.
+
+**The lookup reveals nothing new.** §4 says that a plain digest does not hide what can be guessed. The
+file that holds one stays on the serving machine for that reason. The lookup makes those guesses for
+the person who can already read the file. It tries node ids and the contract's own arguments, and
+never a caller's words. It does not try the fold's keyed digests. They name only questions whose
+answer held nothing, and carry no commit.
+
+**The answer is a lower bound, and the report gives the size of the doubt.** A digest that matches
+no guess says nothing. So answered calls that may have returned the node are counted by tool,
+with the reason. A call is left out of that count when its digest is what asking for another
+node of the corpus gives, or when its tool returns no node.
+
+- **Guesses are read from the MCP contract.** A new argument on a matched tool fails a test until
+  someone gives it values to try. A new tool fails one until someone says what its lines can show.
+- **Limits and depths are a fixed list of common values.** A `claims` with `k: 7777` is counted and
+  not listed.
+- **An id that is not in the corpus is searched all the same.** The report says whether history has it.
+  It searches for the one id given, so a renamed node needs a search for each id it had.
+
+It is a flag on `yidam record` because that command is the reader of this file. It is not a section
+of the plain report, because it needs an id to ask about.
+
 ## What this does not touch
 
 - **`due` and `cycle`.** The `ontology` clock ranks classes by what `fit` reports about
   instances, as RFC-0094 defines it. What was asked for does not move that order.
 - **`propose`.** No draft is made from a row by this RFC (#2134). #1909 has since added one.
 - **`lint`.** No check reads the record. A clone and a CI runner do not have it.
-- **`yidam record`.** Its report is as it was. It says how the served surface is used. `fit`
+- **`yidam record`.** Its plain report is as it was, and §7 adds a flag. It says how the served surface is used. `fit`
   says what the ontology lacks.
 - **The MCP contract.** No answer changes, and `fit` is still not a tool.
 

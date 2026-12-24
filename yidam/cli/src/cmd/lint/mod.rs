@@ -5,6 +5,7 @@
 //! Conflating the two is what produces a gate that is either permanently red or
 //! permanently ignored; see [`baseline`].
 
+mod annotated;
 pub(crate) mod args;
 pub(crate) mod articles;
 pub(crate) mod asks;
@@ -105,6 +106,11 @@ pub(crate) fn commit_verb_severity() -> Severity {
     commits::unrecognized_verb(&[], &crate::kuten::Registers::corpus_only()).severity
 }
 
+/// The spec of the check `id` names.
+pub(crate) fn spec(id: &str) -> Option<&'static CheckSpec> {
+    ROSTER.iter().map(|e| e.spec).find(|s| s.id == id)
+}
+
 use crate::corpus::Overlay;
 use crate::walk::walk_linkable_files;
 
@@ -137,7 +143,7 @@ pub struct Options {
     /// Merge both sides of a baseline in conflict, then gate on the result (#2607).
     pub resolve: bool,
     /// Output format. `text` is what this command has always printed.
-    pub format: crate::report::Format,
+    pub format: crate::annotate::GateFormat,
     /// The catalog's commit history, shared with whoever else in this run dates the catalog.
     /// A clone shares it. `Default` is a handle nobody else holds.
     pub history: std::sync::Arc<ttl::History>,
@@ -1222,6 +1228,25 @@ fn verdict(d: &baseline::Diff) -> String {
     }
 }
 
+/// What `--warn` says in place of a verdict.
+fn warn_line(findings: usize) -> String {
+    format!("lint: {findings} finding(s) (reported, not failing)")
+}
+
+/// The ratchet's verdict where it agrees with the run.
+fn clean_line(all: &[Check]) -> String {
+    let n: usize = all.iter().map(|c| c.violations.len()).sum();
+    let errs: usize = all
+        .iter()
+        .map(|c| c.violations.iter().filter(|v| c.gates(v)).count())
+        .sum();
+    if errs > 0 {
+        format!("lint: {n} finding(s); {errs} error(s), all baselined — no regression")
+    } else {
+        format!("lint: {n} finding(s), no errors")
+    }
+}
+
 /// One line naming the baseline entries this run did not compare, or nothing.
 ///
 /// A gate that stays green over entries it never looked at owes the reader the list, and the
@@ -1267,6 +1292,9 @@ pub(crate) fn refuse_unloadable(root: &Path, config: &crate::config::Config) -> 
 }
 
 pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
+    if opts.format.is_annotated() {
+        return crate::annotate::finish(opts.format, || annotated::run(root, &opts));
+    }
     let root = crate::paths::resolve_root(root)?;
     // Same reason as `graph_check`: `lint` reported "0 finding(s), no errors" from an empty
     // directory that was not a repository at all.
@@ -1373,23 +1401,14 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // baseline that does not parse must not be able to fail it (#1623).
     if opts.warn_only {
         let n: usize = all.iter().map(|c| c.violations.len()).sum();
-        eprintln!("lint: {n} finding(s) (reported, not failing)");
+        eprintln!("{}", warn_line(n));
         return Ok(());
     }
 
     let d = baseline::gate(&root, &all)?.diff;
 
     if d.is_clean() {
-        let n: usize = all.iter().map(|c| c.violations.len()).sum();
-        let errs: usize = all
-            .iter()
-            .map(|c| c.violations.iter().filter(|v| c.gates(v)).count())
-            .sum();
-        if errs > 0 {
-            println!("lint: {n} finding(s); {errs} error(s), all baselined — no regression");
-        } else {
-            println!("lint: {n} finding(s), no errors");
-        }
+        println!("{}", clean_line(&all));
         if let Some(line) = carried_line(&d) {
             println!("{line}");
         }

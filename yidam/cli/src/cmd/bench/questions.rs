@@ -61,10 +61,10 @@
 //! # What is not checked here
 //!
 //! Whether a cited node exists, whether a `value` appears in it, whether it makes a claim at
-//! the declared `standing` and whether links join it are facts about a corpus. `parse_questions` reads one file and
-//! no corpus. `yidam lint` holds a set to the corpus beside it (#2654), in
-//! `cmd/lint/questions.rs`, and `tests/gates/answer_questions.rs` runs the same code over each
-//! shipped set.
+//! the declared `standing` and whether links join it are facts about a corpus.
+//! `parse_questions` reads one file and no corpus. `yidam lint` holds a set to the corpus
+//! beside it (#2654), in `cmd/lint/questions.rs`, and `tests/gates/answer_questions.rs` runs
+//! the same code over each shipped set.
 
 use anyhow::{anyhow, bail, Result};
 

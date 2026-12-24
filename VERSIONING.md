@@ -378,6 +378,9 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
    `PROTOCOL_VERSION` const, or `yidam/sdks/parity/VERSION`).
 3. **Run `mise run ci`** — all tests must pass.
+   For a `cli` release, also run `mise run fleet-check`. It compares the last released binary
+   with this tree over the derived repositories listed in `.local/fleet.txt`, on the machine that
+   has them. It fails on a changed verdict that no upgrade note names.
 4. **For SDK changes**, run `mise run parity` — all three SDK parity suites must pass.
    The `ci (parity)` job runs it on every push and pull request.
 5. **Tag** the affected layers with [`./release.sh`](release.sh) — `mise run release

@@ -245,8 +245,8 @@ Open question 4 asks what that costs in parity functions.
 ### 6. What an ask records
 
 `serve` records an `evidence` call as it records `retrieve`, with the digest and the handles
-returned. #2303 is the open issue on what the serve record names, and this adds no second
-record beside it.
+returned. [RFC-0095 §7](0095-what-was-asked-for-and-is-not-modeled.md#7-which-calls-reached-a-node)
+says what the serve record names (#2303), and this adds no second record beside it.
 
 ## What this does not touch
 

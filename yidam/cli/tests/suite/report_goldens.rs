@@ -3018,6 +3018,13 @@ const UNREACHED: &[(&str, &str)] = &[
          from a real server's lines and holds each field against this schema (#1020)",
     ),
     (
+        "node_calls",
+        "`record --node` lists calls only over a record, and this fixture serves none — see \
+         `asked.read`. `a_recorded_session_names_the_calls_that_reached_a_node` in \
+         `mcp_serve.rs` searches a real server's lines and holds every emitted path against this \
+         schema (#2303)",
+    ),
+    (
         "fold",
         "`record --fold` writes a commit, and the golden fixture runs read-only commands over a \
          committed corpus that holds no record to fold. \

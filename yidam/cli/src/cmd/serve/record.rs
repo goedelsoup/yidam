@@ -69,6 +69,22 @@
 //! `args_digest`. The listing and graph tools return what their arguments select rather than
 //! what a question surfaced. `retrieve` is the one tool whose answer the corpus chose.
 //!
+//! **That second question was asked (#2303), and `yidam record --node` reads its answer out of
+//! `args_digest`** (`cmd/record/by_node.rs`). An operator who withdraws a node wants the calls
+//! that reached it. The lookup digests what a client would send to ask for the node and compares.
+//! So the argument above holds, and no line changed. What a caller named is an argument, and an
+//! argument is what this file keeps only a digest of. Writing the id beside it would name in the
+//! clear what the digest withholds, for every node, to answer about one.
+//!
+//! **The lookup tells its reader nothing the file did not.** It checks guesses against a plain
+//! digest, which anyone who can read this file can already do. It guesses node ids and the
+//! contract's own arguments, never a caller's text. It reads only the local file: the fold's
+//! digests are keyed, and it does not try them.
+//!
+//! **What it costs is certainty.** An unfiltered `claims` may have returned the node, and its
+//! digest does not say. The lookup counts such calls each time and calls its answer a lower
+//! bound. Recording what every tool returned would close that, at the price above.
+//!
 //! **This is closer to the query than a count is, and the argument above is reaffirmed rather
 //! than assumed.** A returned id set is not the words, but it is a better index into them than
 //! a digest: two calls that got the same ids asked related things, and the ids say roughly
@@ -342,7 +358,7 @@ fn unmatched(tool: &str, body: &Value) -> Option<u64> {
 /// before* and *these forty calls were the same question* answerable at all. It holds because
 /// `serde_json::Map` is a `BTreeMap` in this build — `preserve_order` is off, and
 /// `a_digest_ignores_key_order` is the case that goes red if it is ever turned on.
-fn digest(args: &Value) -> String {
+pub(crate) fn digest(args: &Value) -> String {
     format!(
         "sha256:{}",
         crate::deps::sha256_hex(args.to_string().as_bytes())

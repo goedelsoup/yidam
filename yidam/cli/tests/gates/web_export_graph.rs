@@ -212,18 +212,21 @@ const g = require(path.join(__dirname, 'graph.cjs'));
 // The same span with the neighbour cap lowered until it binds on the synthetic corpus.
 const tight = require(path.join(__dirname, 'graph-tight.cjs'));
 
-const node = (id, label, content, targets) => ({
-  id, class: id.split('/')[0], label, content,
+// `standings` is what the CLI wrote for the node: its claims', and `?` for one it counts open.
+const node = (id, label, standings, targets) => ({
+  id, class: id.split('/')[0], label,
+  claims: standings.filter((s) => s !== '?').map((standing) => ({ standing })),
+  open: standings.includes('?') || standings.includes('open'),
   links: targets.map((target) => ({ target, relationship: 'link' })),
 });
 const fixture = [
-  node('concept/a', 'A', 'description: a fact [verified]', ['concept/b', 'question/q']),
-  node('concept/b', 'B', 'description: a reading [inference]', ['concept/a', 'concept/missing', 'concept/b']),
-  node('concept/c', 'C', 'description: nothing tagged', ['source/s']),
-  node('question/q', '?why', 'label: "?why"', ['concept/a']),
-  node('question/r', 'R', 'description: unknown [open]', ['concept/c']),
-  node('source/s', 'S', 'description: [verified] and [open]', []),
-  node('source/lonely', 'Lonely', 'description: on its own', []),
+  node('concept/a', 'A', ['verified'], ['concept/b', 'question/q']),
+  node('concept/b', 'B', ['inference'], ['concept/a', 'concept/missing', 'concept/b']),
+  node('concept/c', 'C', [], ['source/s']),
+  node('question/q', '?why', ['?'], ['concept/a']),
+  node('question/r', 'R', ['open'], ['concept/c']),
+  node('source/s', 'S', ['verified', 'open'], []),
+  node('source/lonely', 'Lonely', [], []),
 ];
 const STANDINGS = new Set(g.GRAPH_STANDINGS);
 const CLASSES = new Set(['concept', 'question', 'source']);
@@ -247,8 +250,8 @@ let seed = 12345;
 const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const big = [];
 for (let i = 0; i < 2000; i++) {
-  const tag = ['[verified]', '[inference]', '[open]', ''][i % 4];
-  big.push(node(`c${i % 8}/n${i}`, `n${i}`, `description: ${tag}`, []));
+  const tag = [['verified'], ['inference'], ['open'], []][i % 4];
+  big.push(node(`c${i % 8}/n${i}`, `n${i}`, tag, []));
 }
 for (const n of big) {
   if (next() < 0.05) continue;
@@ -267,7 +270,7 @@ const direct = g.layoutGraph([...f.nodes].reverse(), [...f.edges].reverse());
 const bigDirect = g.layoutGraph([...bigFiltered.nodes].reverse(), [...bigFiltered.edges].reverse());
 
 console.log(JSON.stringify({
-  standings: Object.fromEntries(fixture.map((n) => [n.id, g.claimStandings(n.label, n.content)])),
+  standings: Object.fromEntries(fixture.map((n) => [n.id, g.claimStandings(n)])),
   all: view(CLASSES, STANDINGS),
   again: view(CLASSES, STANDINGS),
   shuffled: view(CLASSES, STANDINGS, shuffled),
@@ -341,7 +344,7 @@ fn strings(v: &serde_json::Value) -> Vec<String> {
 fn the_layout_is_deterministic_and_the_filters_hide_links_with_their_nodes() {
     let r = run_layout();
 
-    // Standing is read the way the page already reads it.
+    // Standing is the CLI's, and `open` is wider than an `[open]` claim.
     let standings = &r["standings"];
     assert_eq!(strings(&standings["concept/a"]), ["verified"]);
     assert_eq!(strings(&standings["concept/b"]), ["inference"]);
@@ -349,7 +352,7 @@ fn the_layout_is_deterministic_and_the_filters_hide_links_with_their_nodes() {
     assert_eq!(
         strings(&standings["question/q"]),
         ["open"],
-        "a `?` label is an open question, as the overview counts it"
+        "a node counted open with no claim, as a `?` label is, is still open"
     );
     assert_eq!(strings(&standings["source/s"]), ["verified", "open"]);
 

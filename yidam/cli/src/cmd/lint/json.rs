@@ -291,7 +291,7 @@ pub(crate) fn node_line(node: &str) -> Option<(&str, usize)> {
 /// `claim_tag:` answers a search for the property a *node* was found not to carry, and sends
 /// the reader to the one line in the file that makes the finding look wrong (#861). Masking
 /// blanks in place, so a line number found in either half is a line number in the original.
-fn span_for(root: &Path, node: &str, detail: &str, scope: SpanScope) -> Option<Span> {
+pub(crate) fn span_for(root: &Path, node: &str, detail: &str, scope: SpanScope) -> Option<Span> {
     let mask: fn(&str) -> String = match scope {
         SpanScope::Body => crate::claims::mask_links,
         SpanScope::Links => crate::claims::mask_outside_links,
