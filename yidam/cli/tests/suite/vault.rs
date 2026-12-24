@@ -3611,9 +3611,44 @@ fn gc_with_one_orphan_and_no_temporary_prints_only_the_artifact_line() {
     );
 }
 
+// ── the store the journalism example ships (#2141) ──────────────────────────
+
+/// **`vault pull` and `vault materialize` work on the example as committed**: no config
+/// replaced, no digest rewritten, no credential. What arrives is byte for byte what the store
+/// holds, and each stored file says it is invented.
+#[test]
+fn the_journalism_example_pulls_and_materializes_from_its_own_store() {
+    let example = common::Example::materialize("journalism");
+    let root = example.path();
+    let holder = tempfile::tempdir().unwrap();
+    let cache = holder.path().join("cache");
+
+    let pull = run(&root, &cache, &["vault", "pull"]).ok().said();
+    assert!(
+        pull.contains("2 fetched; 0 already cached; 0 unavailable"),
+        "{pull}"
+    );
+
+    run(&root, &cache, &["vault", "materialize"]).ok();
+    for entry in ["edgar-filings", "transport-board-records"] {
+        let placed = root.join(format!(".yidam/vault/{entry}/{entry}.txt"));
+        let bytes = std::fs::read(&placed).unwrap();
+        assert!(
+            bytes.starts_with(b"Invented example text."),
+            "{entry}: a stored artifact says it is invented"
+        );
+        let digest = {
+            use sha2::{Digest, Sha256};
+            hex::encode(Sha256::digest(&bytes))
+        };
+        let stored = root.join(format!("vault/sha256/{}/{digest}", &digest[..2]));
+        assert_eq!(std::fs::read(&stored).unwrap(), bytes, "{entry}");
+    }
+}
+
 // ── what an interrupted put left in a file:// store (#1704) ──────────────────
 
-/// The journalism example, with its two `s3://` vaults replaced by `config`.
+/// The journalism example, with the two vaults it declares replaced by `config`.
 fn journalism(config: &str) -> tempfile::TempDir {
     let tmp = common::stage(
         &common::repo_root().join("examples/journalism"),

@@ -969,10 +969,10 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
 /// their own through `yidam_env_in`: on a shared cache B's pull would find A's bytes already
 /// there and fetch nothing, and this would pass for the wrong reason.
 ///
-/// `examples/journalism` is the one example whose catalog names artifacts. Its own vault urls
-/// are `s3://`, which no test may reach, so the copy's config is replaced with a `file://`
-/// vault, and the digests of two of its records are replaced with those of bytes this test
-/// holds, because the digests it ships name documents nobody has.
+/// `examples/journalism` is the one example whose catalog names artifacts. Its own store is a
+/// directory of the corpus, which the two clones would each have a copy of, so the copy's config
+/// is replaced with one `file://` vault outside both, and one record's digest is replaced and
+/// another is given a record, both for bytes this test holds, so that what crosses is what this test wrote.
 #[test]
 fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
     let mut j = Journey::example("journalism");
@@ -1039,14 +1039,16 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
             edit(
                 root,
                 ".yidam/catalog/edgar-filings.md",
-                "sha256: b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862\n    bytes: 30",
+                "sha256: b17f29831bbd464250b3ec64d22988bdd5f81461e653f09bb9ab9f6e96981d19\n    bytes: 249",
                 &format!("sha256: {d_public}\n    bytes: 16"),
             );
             edit(
                 root,
                 ".yidam/catalog/confidential-material.md",
-                "sha256: ff40055a0b9a10eef324dc61916f7825703ef2932cfb0d53995217b81c3dc2b3\n    bytes: 25",
-                &format!("sha256: {d_memo}\n    bytes: 20"),
+                "---\n\n# Material licensed to read",
+                &format!(
+                    "artifacts:\n  - sha256: {d_memo}\n    bytes: 20\n    redistributable: false\n---\n\n# Material licensed to read"
+                ),
             );
             write(root, ".gitignore", ".yidam/vault/\n");
         },

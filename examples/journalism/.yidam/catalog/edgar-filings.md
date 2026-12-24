@@ -9,8 +9,8 @@ location:
     value: https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}&type=10-K
     description: Company filing index by registrant identifier.
 artifacts:
-  - sha256: b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862
-    bytes: 30
+  - sha256: b17f29831bbd464250b3ec64d22988bdd5f81461e653f09bb9ab9f6e96981d19
+    bytes: 249
     media_type: text/plain
     retrieved: 2026-08-30
     redistributable: true
@@ -33,6 +33,9 @@ the receiving regulator, which is why the artifact here is `redistributable: tru
 
 The **registrant is invented.** There is no Ostreza Freight Holdings, no filing, and no
 proceeding. See the corpus README.
+
+The stored artifact is an **invented excerpt** of that item, a few lines long, held in the
+corpus's own store.
 
 ## What it does not answer
 

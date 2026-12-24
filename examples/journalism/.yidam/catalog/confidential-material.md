@@ -8,29 +8,19 @@ location:
   - kind: address
     value: Provided directly to the newsroom
     description: Terms recorded at the time of receipt; not obtained from a published location.
-artifacts:
-  - sha256: ff40055a0b9a10eef324dc61916f7825703ef2932cfb0d53995217b81c3dc2b3
-    bytes: 25
-    media_type: text/plain
-    retrieved: 2026-08-26
-    redistributable: false
 ---
 
 # Material licensed to read, not to host
 
 The terms are the point of this entry. The newsroom may report what the document establishes
-and may not republish the document. Those are two permissions and the record carries both:
-`obtained: true` says the bytes were retrieved, and `redistributable: false` says they may not
-leave this machine.
+and may not republish the document. Those are two permissions: `obtained: true` says the
+document was received, and the terms here say it may not leave the newsroom.
 
-`docs/artifact-vaults.md` states the design constraint this rests on:
-
-> A vault stores bytes. Git stores the record of them — which bytes, and which vault they are
-> allowed in.
-
-Which is why the digest is committed and the bytes are not. The record of what supports the
-reporting survives in git whether or not any vault still holds the document, and a later reader
-can tell that a specific document was read even if they cannot read it themselves.
+An `artifacts:` record states the second one in a form a command acts on, as
+`redistributable: false` beside the document's digest. **This entry has none, because the
+example does not ship the memo.** `yidam vault pull` fetches every digest the catalog names and
+fails on one that no store holds. The walkthrough records a stand-in in a throwaway copy, to
+show what a push then does.
 
 ## What this corpus takes from it
 
@@ -47,6 +37,6 @@ property of the finding rather than of the document — see the finding node, wh
 for that reason and not because the document is doubted.
 
 **Terms are not a licence you can look up.** They were agreed with a person, they are recorded
-here in prose, and nothing can check them. `redistributable: false` is the machine-actionable
-half; this paragraph is the half a person has to read. If the terms change, this entry is what
+here in prose, and nothing can check them. A `redistributable: false`
+record is the machine-actionable half; this paragraph is the half a person has to read. If the terms change, this entry is what
 gets edited, and the commit is the record of when.

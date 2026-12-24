@@ -25,9 +25,10 @@ part* with each withholding cited to its exemption — **5 U.S.C. § 552(b)(4)**
 commercial information and **§ 552(b)(6)** for personal privacy; and the fact that a released
 public record may be republished while material provided under terms may not.
 
-The artifact digests are real `sha256` values — each is the hash of its own short name, so
-`printf 'edgar-item-3' > f && yidam vault put f` reproduces the cache state the walkthrough
-shows, rather than a plausible-looking string that is the hash of nothing.
+The two public documents are stored with the corpus, under [`vault/`](vault/): a few lines of
+an invented filing and an invented response letter, each saying so in its first line, and each
+in a file named by the `sha256` of its bytes. The memo is **not in this repository**, and its
+catalog entry records terms and no digest.
 
 ## The shape of it
 
@@ -47,6 +48,8 @@ shows, rather than a plausible-looking string that is the hash of nothing.
   decisions/allegation-is-not-a-class.yml
   decisions/hosting-and-standing-are-separate.yml
   skills/assess-a-finding.md
+vault/                       the store for source documents that may be redistributed
+.gitignore                   keeps what `vault materialize` writes out of git
 ```
 
 ## What each piece is here to demonstrate
@@ -80,8 +83,11 @@ being honoured rather than a gap. `yidam query --across` reaches the title resea
 here may point at it.
 
 **Two audiences, two stores.** [`config.toml`](.yidam/config.toml) declares a public store for
-derived output and a newsroom store for source documents. `vault push --dry-run` refuses the
-memo *by name*, under the audience of the store it was headed for.
+derived output and, for source documents, `file:vault`: a directory of this repository, so every
+copy of the corpus has something to fetch. `vault pull` fetches the two stored artifacts and
+`vault materialize` gives them names a person can open. The walkthrough records a stand-in for
+the memo as `redistributable: false`, and `vault push` refuses it *by name*, under the audience
+of the store it was headed for.
 
 ## Running the gates
 
@@ -92,6 +98,8 @@ yidam graph-check     # 12 instances across 4 classes — all clean
 yidam lint            # 0 finding(s), no errors
 yidam open-questions  # four live questions
 yidam vault list      # two stores, their audiences, and what routes to each
+yidam vault pull      # fetches the two stored artifacts
+yidam vault materialize   # the two fetched artifacts, under .yidam/vault/
 ```
 
 The walkthrough is

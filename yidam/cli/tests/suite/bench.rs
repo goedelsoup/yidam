@@ -334,3 +334,30 @@ fn bench_keyword_refuses_scaling() {
         "the refusal must say why: {stderr}"
     );
 }
+
+/// **`lint` reads the question set of every example that ships one (#2141).**
+///
+/// An example whose gate reports nothing proves its set is true only if the gate read it. So
+/// each set gains one question citing a node that does not exist, in a copy, and `lint` has to
+/// name it.
+#[test]
+fn lint_reads_the_question_set_of_every_example_that_ships_one() {
+    const PROBE: &str = "\n  - id: probe-cites-nothing\n    question: Is this set read?\n    \
+                         kind: lookup\n    cites: [probe/no-such-node]\n";
+    let mut read = 0;
+    for name in common::examples() {
+        let example = common::Example::materialize(&name);
+        let set = example.path().join(".yidam/bench/questions.yml");
+        let Ok(committed) = std::fs::read_to_string(&set) else {
+            continue;
+        };
+        std::fs::write(&set, committed + PROBE).unwrap();
+        let (stdout, stderr, _) = example.run(&["lint"]);
+        assert!(
+            stdout.contains("question-cite-unresolved") && stdout.contains("probe/no-such-node"),
+            "{name}: lint did not read its question set\n{stdout}{stderr}"
+        );
+        read += 1;
+    }
+    assert!(read > 1, "only {read} example(s) ship a question set");
+}
