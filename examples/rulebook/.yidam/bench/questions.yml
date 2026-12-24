@@ -124,10 +124,13 @@ questions:
     kind: numeric
     cites:
       - provision/collection-mileage-2026
+    also:
+      - [resolution/2026-04-collection-mileage]
     value: ["2026-01-01", "1 January 2026"]
     why: >
-      The same node also gives 14 April 2026, the day it was adopted, and the April
-      resolution carries that date as a property. The corpus exists to keep the two apart.
+      The provision gives 14 April 2026 too, the day it was adopted, and the April resolution
+      carries that date as a property. The corpus exists to keep the two apart. The
+      resolution's prose states the starting date as well, so either node is a whole source.
 
   - id: members-present-for-the-april-mileage-vote
     question: How many members were in the room for the April 2026 vote on mileage?
