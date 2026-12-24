@@ -3382,8 +3382,10 @@ mod dates_clock {
 
 mod template_kept {
     use super::super::template::{
-        kept_listing, kept_path, list_releases_within, load_kept, Kept, HOOK, KEPT_SECS,
+        kept_listing, kept_path, list_releases_within, load_kept, start_read, wait_bounded, Kept,
+        HOOK, KEPT_SECS,
     };
+    use crate::cmd::hook::tests::{dripping_origin, CUT_OFF};
 
     const ORIGIN: &str = "git@example.test:o/yidam.git";
     const T: u64 = 1_800_000_000;
@@ -3489,24 +3491,66 @@ mod template_kept {
         assert_eq!(out.as_deref(), Some("again"));
     }
 
-    /// An https origin that accepts the connection and never answers is given up on at the
-    /// hook's bound, not the live read's twenty seconds. No network: a listener on loopback.
+    /// An origin that never finishes answering is given up on at the hook's bound, not the live
+    /// read's twenty seconds. No network: a listener on loopback.
+    ///
+    /// Timed from the origin accepting the connection, so a machine that takes the whole deadline
+    /// to start git passes: that read was cut off too. The test below shows a read connects.
     #[test]
     fn a_stalled_origin_is_abandoned_at_the_hooks_bound() {
-        let (origin, accepted) = crate::cmd::hook::tests::stalled_origin();
+        let (origin, accepted) = dripping_origin();
         let tmp = tempfile::TempDir::new().unwrap();
-        let start = std::time::Instant::now();
         let out = list_releases_within(tmp.path(), &origin, &crate::env::Env::default(), HOOK);
-        let took = start.elapsed();
+        let ended = std::time::SystemTime::now();
         assert_eq!(out, None);
+        let took = accepted
+            .lock()
+            .unwrap()
+            .first()
+            .and_then(|at| ended.duration_since(*at).ok())
+            .unwrap_or_default();
+        assert!(took < CUT_OFF, "the read took {took:?}");
+    }
+
+    /// Past the deadline nothing the read started is running, though the origin is still sending
+    /// to it (#2646). The deadline is held back until the origin is reached, however long that takes.
+    ///
+    /// Every process the read starts names the origin in its command line. Before the deadline they
+    /// must be in this process's group: a terminal's Ctrl-C reaches no other, and a program outside
+    /// it is stopped when it asks for a passphrase.
+    #[cfg(unix)]
+    #[test]
+    fn no_process_a_read_started_outlives_its_deadline() {
+        use crate::process_tree::tests::{left_after, running};
+        use std::time::{Duration, Instant};
+
+        let (origin, accepted) = dripping_origin();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let child = start_read(tmp.path(), &origin, &crate::env::Env::default(), HOOK).unwrap();
+        let start = Instant::now();
+        while accepted.lock().unwrap().is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(60), "never connected");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let me = std::process::id().to_string();
+        let ours = std::process::Command::new("ps")
+            .args(["-o", "pgid=", "-p", &me])
+            .output()
+            .unwrap();
+        let ours: u32 = String::from_utf8(ours.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let before = running(&origin);
+        assert!(before.len() > 1, "git started no helper: {before:?}");
         assert!(
-            took < HOOK.deadline + std::time::Duration::from_secs(1),
-            "took {took:?}"
+            before.iter().all(|&(_, group)| group == ours),
+            "not in group {ours}: {before:?}"
         );
-        assert!(
-            accepted.load(std::sync::atomic::Ordering::SeqCst) >= 1,
-            "the read reached the listener"
-        );
+
+        assert_eq!(wait_bounded(child, Duration::from_millis(100)), None);
+        assert_eq!(left_after(&origin, Duration::from_secs(3)), []);
     }
 }
 
