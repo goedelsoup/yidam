@@ -19,6 +19,9 @@
 //! dependency, which becomes `repo:`, and only if `value` exists at it. It is written expanded
 //! to all 40 digits (Decision 4).
 //!
+//! A hex word with no digit, such as `defaced`, is a read only where one of those repositories
+//! has a commit it abbreviates. Elsewhere it is prose, and the read before it stands.
+//!
 //! # What it will not guess
 //!
 //! A body that names no commit, a commit that resolves nowhere or in two dependencies, and a
@@ -33,12 +36,12 @@
 //! exactly the `commit` and `repo` they were meant to. An entry that does not is reported and
 //! left as it was.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::Result;
 
-use super::lint::pins::{resolve, Lookup, Query};
+use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
 use super::migrate::{file_eol, raw_scalar_on, rel, settle_ends, unquoted, MigrateReport};
 use super::rename::{join_lines, split_lines, Edit, Unhandled};
 use crate::parse::parse_frontmatter;
@@ -69,6 +72,9 @@ pub(crate) fn plan(root: &Path, report: &mut MigrateReport) {
             }
         }
     }
+    let Some(dated) = confirm(root, dated, report) else {
+        return;
+    };
     let Some(pins) = locate(root, &dated, report) else {
         return;
     };
@@ -157,12 +163,20 @@ struct Unpinned {
     path: String,
 }
 
-/// An entry with unpinned `file` locations and the commit its body last dates a read at.
+/// An entry with unpinned `file` locations and the reads its body dates.
 #[derive(Debug)]
 struct Dated {
     file: String,
-    commit: String,
+    /// Never empty, in the body's order. [`confirm`] cuts it after the one that counts.
+    reads: Vec<String>,
     locations: Vec<Unpinned>,
+}
+
+impl Dated {
+    /// The commit the entry is pinned at: the last read, once [`confirm`] has run.
+    fn commit(&self) -> &str {
+        self.reads.last().map_or("", String::as_str)
+    }
 }
 
 #[derive(Debug)]
@@ -171,7 +185,7 @@ enum Scan {
     Nothing,
     /// Unpinned locations this cannot pin, each with the reason.
     Skipped(Vec<Unhandled>),
-    /// Unpinned locations and a commit to look up, with any it reported along the way.
+    /// Unpinned locations and commits to look up, with any it reported along the way.
     Dated(Dated, Vec<Unhandled>),
 }
 
@@ -189,7 +203,7 @@ fn key_column(line: &str) -> usize {
         }
 }
 
-/// Read one entry: its unpinned `file` locations, and the commit its body dates.
+/// Read one entry: its unpinned `file` locations, and the reads its body dates.
 fn scan(file: &str, text: &str) -> Scan {
     let lines: Vec<&str> = text.lines().collect();
     if lines.first().map(|l| l.trim_end()) != Some("---") {
@@ -303,38 +317,41 @@ fn scan(file: &str, text: &str) -> Scan {
             Scan::Skipped(skipped)
         };
     }
-    let body = lines[close + 1..].join("\n");
-    let Some(commit) = last_dated(&body) else {
-        skipped.extend(found.iter().map(|u| {
-            skip(
-                u.kind_line,
-                format!(
-                    "`{}`: the body dates no read (\"read at <commit>\" or \"read again at \
-                     <commit>\")",
-                    u.path
-                ),
-            )
-        }));
+    let reads = dated_reads(&lines[close + 1..].join("\n"));
+    if reads.is_empty() {
+        skipped.extend(found.iter().map(|u| undated(file, u)));
         return Scan::Skipped(skipped);
-    };
+    }
     Scan::Dated(
         Dated {
             file: file.to_string(),
-            commit,
+            reads,
             locations: found,
         },
         skipped,
     )
 }
 
-/// The commit of the last "read at", "read at commit" or "read again at" in `body`, lowercased:
-/// 7 to 40 hex digits, at least one a digit so an English word is not read as one, optionally
-/// in backticks.
-fn last_dated(body: &str) -> Option<String> {
+/// Why a location is left unpinned when the body names no commit for it.
+fn undated(file: &str, u: &Unpinned) -> Unhandled {
+    Unhandled {
+        file: file.to_string(),
+        line: u.kind_line,
+        text: format!(
+            "`{}`: the body dates no read (\"read at <commit>\" or \"read again at <commit>\")",
+            u.path
+        ),
+    }
+}
+
+/// What follows every "read at", "read at commit" or "read again at" in `body`, in order and
+/// lowercased: 7 to 40 hex digits, optionally in backticks. One with no digit may be a word,
+/// which [`confirm`] settles.
+fn dated_reads(body: &str) -> Vec<String> {
     let lower = body.to_ascii_lowercase();
     let bytes = lower.as_bytes();
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let mut last = None;
+    let mut reads = Vec::new();
     let mut from = 0;
     while let Some(k) = lower[from..].find("read") {
         let i = from + k;
@@ -359,11 +376,11 @@ fn last_dated(body: &str) -> Option<String> {
         let len = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
         let hex = &rest[..len];
         let bounded = rest.as_bytes().get(len).is_none_or(|b| !word(*b));
-        if bounded && (7..=40).contains(&len) && hex.bytes().any(|b| b.is_ascii_digit()) {
-            last = Some(hex.to_string());
+        if bounded && (7..=40).contains(&len) {
+            reads.push(hex.to_string());
         }
     }
-    last
+    reads
 }
 
 /// `s` past the whitespace that must start it, or `None` when none does.
@@ -373,6 +390,85 @@ fn spaced(s: &str) -> Option<&str> {
 }
 
 // ── resolving ───────────────────────────────────────────────────────────────────
+
+/// Whether a read cannot be an English word, so it needs no repository to be a commit.
+fn has_digit(read: &str) -> bool {
+    read.bytes().any(|b| b.is_ascii_digit())
+}
+
+/// Cut each entry's reads after the last one that is a commit: one holding a digit, or one with
+/// none that this repository or a `path` dependency has a commit for. An entry left with no
+/// read is reported. `None`, with the reason in `blocked`, when that cannot be asked.
+fn confirm(
+    root: &Path,
+    dated: Vec<(Dated, String)>,
+    report: &mut MigrateReport,
+) -> Option<Vec<(Dated, String)>> {
+    let mut words: Vec<String> = dated
+        .iter()
+        .flat_map(|(d, _)| &d.reads)
+        .filter(|r| !has_digit(r))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect();
+    let mut commits: BTreeSet<String> = BTreeSet::new();
+    // The object's own id must start with the word: a branch named `defaced` resolves too.
+    let mut ask = |dir: &Path, words: &mut Vec<String>| -> Option<()> {
+        let answers = resolve_commits(dir, words)?;
+        let mut answers = answers.into_iter();
+        words.retain(|w| {
+            let named = match answers.next() {
+                Some(Lookup::Found { oid, .. }) => oid.starts_with(w.as_str()),
+                Some(Lookup::Ambiguous) => true,
+                _ => false,
+            };
+            if named {
+                commits.insert(w.clone());
+            }
+            !named
+        });
+        Some(())
+    };
+    if !words.is_empty() {
+        if ask(root, &mut words).is_none() {
+            report
+                .blocked
+                .push("git cannot read this repository, so no commit can be resolved".into());
+            return None;
+        }
+        if !words.is_empty() {
+            let config = match crate::deps::load_config(&crate::paths::tonpa_config_path(root)) {
+                Ok(config) => config,
+                Err(e) => {
+                    report.blocked.push(format!("{e:#}"));
+                    return None;
+                }
+            };
+            for path in config.dependencies.values().filter_map(|d| d.path.as_ref()) {
+                // A dependency git cannot read answers for nothing, as in `locate`.
+                let _ = ask(&crate::worktree::sibling(root, path), &mut words);
+            }
+        }
+    }
+    let mut kept = Vec::new();
+    for (mut d, text) in dated {
+        let counts = d
+            .reads
+            .iter()
+            .rposition(|r| has_digit(r) || commits.contains(r));
+        match counts {
+            Some(i) => {
+                d.reads.truncate(i + 1);
+                kept.push((d, text));
+            }
+            None => report
+                .unhandled
+                .extend(d.locations.iter().map(|u| undated(&d.file, u))),
+        }
+    }
+    Some(kept)
+}
 
 /// One `(value line, full commit, repo)` per location to pin, per entry, in `dated`'s order.
 ///
@@ -390,7 +486,7 @@ fn locate(
             .iter()
             .flat_map(|d| {
                 d.locations.iter().map(|u| Query {
-                    commit: d.commit.clone(),
+                    commit: d.commit().to_string(),
                     path: u.path.clone(),
                     contents: false,
                 })
@@ -428,7 +524,7 @@ fn locate(
                             report,
                             d,
                             u,
-                            format!("not in this repository at {}", d.commit),
+                            format!("not in this repository at {}", d.commit()),
                         );
                     }
                 }
@@ -439,7 +535,7 @@ fn locate(
                         report,
                         d,
                         u,
-                        format!("`{}` names more than one object here", d.commit),
+                        format!("`{}` names more than one object here", d.commit()),
                     );
                 }
             }
@@ -489,7 +585,7 @@ fn locate(
                     if *here {
                         out[n].push((u.value_line, oid.clone(), Some(name.clone())));
                     } else {
-                        say(report, d, u, format!("not in `{name}` at {}", d.commit));
+                        say(report, d, u, format!("not in `{name}` at {}", d.commit()));
                     }
                 }
             }
@@ -498,13 +594,13 @@ fn locate(
                     format!(
                         "{} is in no `path` dependency, and this clone is shallow, so it may \
                          be here and unseen",
-                        d.commit
+                        d.commit()
                     )
                 } else {
                     format!(
                         "{} is in neither this repository nor any `path` dependency in \
                          `.yidam/tonpa.toml`",
-                        d.commit
+                        d.commit()
                     )
                 };
                 for u in &d.locations {
@@ -520,7 +616,7 @@ fn locate(
                         u,
                         format!(
                             "{} is in {}; which one was read is the author's to say",
-                            d.commit,
+                            d.commit(),
                             names.join(" and ")
                         ),
                     );
@@ -612,26 +708,28 @@ mod tests {
     fn the_last_dated_read_is_the_one_kept() {
         let body = "Read at commit 4f5a52d, where it moved.\nAt 6fabd52 it adds x.\n\
                     Re-read at e6ba169b. Read again at `C7DECF31`, the re-pin.";
-        assert_eq!(last_dated(body).as_deref(), Some("c7decf31"));
         assert_eq!(
-            last_dated("read at 4f5a52d and again at 9ab98070").as_deref(),
-            Some("4f5a52d")
+            dated_reads(body).last().map(String::as_str),
+            Some("c7decf31")
+        );
+        assert_eq!(
+            dated_reads("read at 4f5a52d and again at 9ab98070"),
+            ["4f5a52d"]
         );
     }
 
     #[test]
     fn a_word_or_a_bare_at_is_not_a_dated_read() {
         // "At <hex>" dates a change, not this entry's read; "unread at" is not "read at";
-        // `defaced` is hex but no commit; nine digits run into a word.
+        // nine digits run into a word.
         for body in [
             "At 6fabd52 it adds x.",
             "unread at 4f5a52d",
-            "read at defaced",
             "read at 4f5a52dz",
             "read at 4f5a5",
             "readat 4f5a52d",
         ] {
-            assert_eq!(last_dated(body), None, "{body}");
+            assert!(dated_reads(body).is_empty(), "{body}");
         }
     }
 
@@ -658,7 +756,7 @@ mod tests {
             "Read at 4f5a52d.",
         );
         let d = dated(&text);
-        assert_eq!(d.commit, "4f5a52d");
+        assert_eq!(d.commit(), "4f5a52d");
         let paths: Vec<&str> = d.locations.iter().map(|u| u.path.as_str()).collect();
         assert_eq!(paths, ["src/a.rs", "src/b.rs"]);
         assert_eq!(d.locations[1].value_line, 7);
@@ -774,6 +872,94 @@ mod tests {
             &format!(".yidam/catalog/{name}.md"),
             &entry(location, body),
         );
+    }
+
+    /// A commit on `dir`'s `HEAD` whose 7-digit abbreviation is all letters, one hash in
+    /// about 960. Candidates are hashed by the thousand in one git process.
+    fn letters_commit(dir: &Path) -> String {
+        let tree = git_out(dir, &["rev-parse", "HEAD^{tree}"]);
+        let parent = git_out(dir, &["rev-parse", "HEAD"]);
+        let scratch = tempfile::tempdir().unwrap();
+        for round in 0.. {
+            let paths: Vec<PathBuf> = (0..2000)
+                .map(|n| {
+                    let p = scratch.path().join(n.to_string());
+                    let commit = format!(
+                        "tree {}\nparent {}\nauthor a <a@b> 0 +0000\ncommitter a <a@b> 0 \
+                         +0000\n\n{round}-{n}\n",
+                        tree.trim(),
+                        parent.trim()
+                    );
+                    std::fs::write(&p, commit).unwrap();
+                    p
+                })
+                .collect();
+            let input: String = paths.iter().map(|p| format!("{}\n", p.display())).collect();
+            let out = crate::git::Git::new(dir)
+                .args(["hash-object", "-t", "commit", "--stdin-paths"])
+                .stdin(input)
+                .output()
+                .unwrap();
+            let oids = String::from_utf8(out.stdout).unwrap();
+            let letters = |o: &str| o.bytes().take(7).all(|b| b.is_ascii_alphabetic());
+            if let Some((i, oid)) = oids.lines().enumerate().find(|(_, o)| letters(o)) {
+                let path = paths[i].to_str().unwrap();
+                git_out(dir, &["hash-object", "-t", "commit", "-w", path]);
+                git_out(dir, &["update-ref", "HEAD", oid]);
+                return oid.to_string();
+            }
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn an_all_letter_hash_is_a_read_where_it_names_a_commit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (here, ..) = three(tmp.path());
+        let ours = letters_commit(&here);
+        let theirs = letters_commit(&tmp.path().join("sib"));
+        let file = |v: &str| format!("  - kind: file\n    value: {v}\n");
+        catalog(
+            &here,
+            "mine",
+            &file("src/a.rs"),
+            &format!("Read at {}.", &ours[..7]),
+        );
+        catalog(
+            &here,
+            "theirs",
+            &file("lib/b.rs"),
+            &format!("Read at {}.", &theirs[..7]),
+        );
+        let report = planned(&here);
+        assert_eq!(
+            report.edits.iter().map(|e| &e.to).collect::<Vec<_>>(),
+            [
+                &format!("commit: {ours}"),
+                &format!("commit: {theirs}"),
+                &"repo: sib".to_string()
+            ],
+            "{:?}",
+            report.unhandled
+        );
+    }
+
+    #[test]
+    fn a_hex_word_that_names_no_commit_is_passed_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (here, ours, ..) = three(tmp.path());
+        // A branch of the same name is not a commit the word abbreviates.
+        git_out(&here, &["branch", "defaced"]);
+        let file = "  - kind: file\n    value: src/a.rs\n";
+        catalog(&here, "word", file, "The sign was read at defaced.");
+        let report = planned(&here);
+        assert!(report.edits.is_empty(), "{:?}", report.edits);
+        assert!(report.unhandled[0].text.contains("dates no read"));
+
+        // And it does not displace the read before it.
+        let body = format!("Read at {}. Later read at defaced.", &ours[..8]);
+        catalog(&here, "word", file, &body);
+        assert_eq!(planned(&here).edits[0].to, format!("commit: {ours}"));
     }
 
     #[test]
