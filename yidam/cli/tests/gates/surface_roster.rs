@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use yidam::git::Git;
 
-use crate::common::canonical_repo_root;
+use crate::common::{canonical_repo_root, tracked_under};
 use crate::plugin_version::last_release;
 
 const ROSTER: &str = "yidam/cli/surface/roster.json";
@@ -182,13 +182,14 @@ fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel} is unreadable: {e}"))
 }
 
-/// Skipped where there is no release to compare with, as `plugin_version` is, and where the
-/// last release is older than the roster.
+/// Skipped where there is no release to compare with, and where the last release is older than
+/// the roster. Under CI the first is a failure: every job that runs this fetches the whole
+/// history, and one that stopped would pass here for good.
 #[test]
 fn no_public_name_left_since_the_last_release_without_a_line() {
     let root = canonical_repo_root();
     let Some(tag) = last_release(&root) else {
-        ci_report::skipped(
+        ci_report::skipped_unless_ci(
             "run `git fetch --tags --unshallow` first: the public names are compared with the \
              last `cli/v*` release, and no such tag is reachable here",
         );
@@ -249,17 +250,63 @@ fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
     for (section, entries) in doc.as_object().expect("sections") {
         for entry in entries.as_array().expect("entries") {
             assert!(entry["tier"].is_string(), "{section}: no tier on {entry}");
-            let lint = section == "checks"
-                && entry["name"]
-                    .as_str()
-                    .is_some_and(|n| n.starts_with("lint:"));
+            let declares = section == "checks"
+                && entry["name"].as_str().is_some_and(|n| {
+                    ["lint:", "derive:", "check-diff:"]
+                        .iter()
+                        .any(|command| n.starts_with(command))
+                });
             assert_eq!(
                 entry["severity"].is_string(),
-                lint,
-                "{section}: a lint check, and nothing else, declares a severity: {entry}"
+                declares,
+                "{section}: a severity where the command declares one, and nowhere else: {entry}"
             );
         }
     }
+}
+
+/// A command that starts to report under an id of its own is found by its golden report, and
+/// not by somebody remembering `declared_checks`.
+#[test]
+fn every_check_a_golden_report_carries_is_on_the_roster() {
+    fn checks(value: &Value, out: &mut BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                out.extend(map.get("check").and_then(Value::as_str).map(String::from));
+                map.values().for_each(|v| checks(v, out));
+            }
+            Value::Array(items) => items.iter().for_each(|v| checks(v, out)),
+            _ => {}
+        }
+    }
+    let root = canonical_repo_root();
+    let mut carried = BTreeSet::new();
+    for file in tracked_under(&root, "yidam/sdks/parity/fixtures/reports") {
+        if file.contains("/expected/") && file.ends_with(".json") {
+            let doc = serde_json::from_str(&read(&root, &file))
+                .unwrap_or_else(|e| panic!("{file} is not JSON ({e})"));
+            checks(&doc, &mut carried);
+        }
+    }
+    assert!(
+        carried.contains("unmodelled-concept"),
+        "the golden reports were not read: {carried:?}"
+    );
+    let rostered = &roster(&read(&root, ROSTER))["checks"];
+    let known = |check: &str| {
+        rostered.iter().any(|entry| {
+            let id = entry.split_once(':').map_or(entry.as_str(), |(_, id)| id);
+            match id.strip_suffix("<name>") {
+                Some(family) => check.starts_with(family),
+                None => check == id,
+            }
+        })
+    };
+    let missing: Vec<&String> = carried.iter().filter(|c| !known(c)).collect();
+    assert!(
+        missing.is_empty(),
+        "reports carry checks `declared_checks` does not list: {missing:?}"
+    );
 }
 
 #[test]

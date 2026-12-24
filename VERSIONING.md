@@ -358,9 +358,11 @@ in the same change, so the floor is still the toolchain every gate builds with.
 ### Every public name is on one roster
 
 [`roster.json`](yidam/cli/surface/roster.json) lists the names a script, an editor or a corpus
-can depend on: commands, flags, report paths with their closed values, check ids with their
-severities, config keys, and environment variables. It is generated, and `UPDATE_GOLDENS=1`
-rewrites it with the other goldens. Cargo feature names and mise task names are not on it.
+can depend on: commands, flags, report paths and config keys with their closed values, check
+ids with their severities, and environment variables. The variables are the ones the binary
+reads, and the `YIDAM_` ones that `install.sh`, the plugin's launchers and `mise.yidam.toml`
+read. It is generated, and `UPDATE_GOLDENS=1` rewrites it with the other goldens. Cargo feature
+names and mise task names are not on it.
 
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster
@@ -368,6 +370,14 @@ cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by
 with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
 the gate reports itself skipped.
+
+Two removals of a report field get past it:
+
+- The report paths come from `report.schema.json`, which is kept by hand. A test holds the
+  schema to what the commands emit, except for the families it lists as `UNREACHED`. A field in
+  one of those can stop being emitted while the schema still has it.
+- A path does not say which command reports it. `index_present` could leave `status` unnoticed
+  while `index-status` still has it.
 
 ### Pinning in derived repos
 

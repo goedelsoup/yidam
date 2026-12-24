@@ -63,6 +63,13 @@ const DRAFTED: &[(&str, About)] = &[
     ("relationship-unauthored", About::Relationship),
 ];
 
+/// What the check of a usage record can be, with the declared name left open.
+pub(super) fn checks() -> impl Iterator<Item = String> {
+    DRAFTED
+        .iter()
+        .map(|(code, _)| format!("{PREFIX}{code}/<name>"))
+}
+
 /// One gap, and how many recorded calls hit it.
 struct Gap<'a> {
     code: &'static str,
