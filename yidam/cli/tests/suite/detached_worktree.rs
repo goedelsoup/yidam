@@ -478,8 +478,13 @@ fn setup_does_not_trust_what_an_interrupted_one_left() {
 #[test]
 fn setup_with_a_dependency_it_cannot_get_names_it_and_exits_nonzero() {
     let desk = Desk::new();
-    std::fs::remove_dir_all(desk.local().join(".yidam/tonpa/upstream")).unwrap();
+    let unpacked = ".yidam/tonpa/upstream";
+    // The source is gone and the first checkout has it unpacked, which is enough.
     std::fs::remove_dir_all(desk.dir.path().join("work/sibling")).unwrap();
+    says(desk.setup().ok(), &["Ready. To start"]);
+    for root in [desk.local(), desk.linked()] {
+        std::fs::remove_dir_all(root.join(unpacked)).unwrap();
+    }
     let run = desk.setup();
     run.failed();
     says(&run, &["FAIL upstream", "INCOMPLETE: a dependency"]);
@@ -528,4 +533,10 @@ fn setup_says_which_search_the_worktree_has() {
         desk.setup().ok(),
         &["by keyword: the model did not load", "Ready. To start"],
     );
+
+    // What a copy killed partway leaves here: a cache directory, and no model in it.
+    write(&desk.linked(), ".fastembed_cache/models--x/partial", "x");
+    let run = desk.setup();
+    says(run.ok(), &["by keyword: the model did not load"]);
+    assert!(!run.said().contains("the model is here"), "{}", run.said());
 }

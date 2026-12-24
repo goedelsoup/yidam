@@ -1525,19 +1525,20 @@ yidam doctor --only commit --only corpora --only index \\
 
 # ── 4. Search ─────────────────────────────────────────────────────────
 # A worktree reads the main worktree's index (RFC-0069), and embeds each question with a model
-# it keeps for itself. Copied from the main worktree; never downloaded here.
+# it keeps for itself. Copied from the main worktree; never downloaded here. A cache already here
+# is loaded before it is believed, since a copy or download killed partway leaves the directory.
 echo
+why=""
 if ! yidam index status --format json 2>/dev/null | grep -q '"index_present": *true'; then
   echo "search        by keyword: there is no index this worktree can read"
-elif [ -n "$main" ] && [ -d "$main/.fastembed_cache" ] && [ ! -d .fastembed_cache ]; then
-  if why=$(yidam model fetch --from "$main/.fastembed_cache" 2>&1); then
-    echo "search        by meaning: the model is copied from $main"
-  else
-    echo "search        by keyword: the model did not load"
-    printf '%s\\n' "$why" | sed 's/^/                /'
-  fi
-elif [ -d .fastembed_cache ]; then
+elif [ -d .fastembed_cache ] && why=$(yidam model fetch --from .fastembed_cache 2>&1); then
   echo "search        by meaning: the model is here"
+elif [ -n "$main" ] && [ -d "$main/.fastembed_cache" ] \\
+  && why=$(yidam model fetch --from "$main/.fastembed_cache" 2>&1); then
+  echo "search        by meaning: the model is copied from $main"
+elif [ -n "$why" ]; then
+  echo "search        by keyword: the model did not load"
+  printf '%s\\n' "$why" | sed 's/^/                /'
 else
   echo "search        the index is readable and no model is cached under this repository. The first"
   echo "              search downloads one unless another cache is configured, and answers by"
