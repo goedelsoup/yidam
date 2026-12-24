@@ -86,7 +86,10 @@ const MAY_SPAWN_GIT: &[(&str, &str)] = &[
 /// a program name — a config key, a match arm, a format argument. Each is re-checked by
 /// [`every_exemption_is_still_describing_its_file`], because an exemption whose file no
 /// longer contains what it excuses has stopped being an exemption and become a hole.
-const NOT_A_SPAWN: &[(&str, &str)] = &[];
+const NOT_A_SPAWN: &[(&str, &str)] = &[(
+    "src/cmd/hook/shell.rs",
+    "reads a command line an agent is about to run, and matches the word in it (#2555)",
+)];
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

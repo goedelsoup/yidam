@@ -1,6 +1,6 @@
 //! The arguments of `status`, `open-questions`, `corpus-index`, `index-status`, `gates`,
-//! `routes`, `agents-index`, `skills-index`, `crates-index`, `packages-index`, `bundle-status`
-//! and `vault-status` reach the command through the binary.
+//! `routes`, `agents-index`, `skills-index`, `native-skills`, `crates-index`, `packages-index`,
+//! `bundle-status` and `vault-status` reach the command through the binary.
 //!
 //! Each command's arguments live in a `clap::Args` struct (#1629), and `run(self)` hands the
 //! fields on to the command's function. A parser test holds that a flag lands in its field; it
@@ -13,7 +13,7 @@
 //! report, and once without it, read as the prose it has always printed. A `run` that forced
 //! either format fails one of the two.
 //!
-//! The eight that take a root only are generators: each prints the block it writes and then
+//! The nine that take a root only are generators: each prints the block it writes and then
 //! writes it into a README the staged repository already holds, between the markers the
 //! generator names. The test seeds that block with a placeholder and reads the whole block back.
 //!
@@ -354,6 +354,16 @@ fn skills_index_reads_and_writes_the_staged_root() {
          | Skill | Status | Description |\n\
          |---|---|---|\n\
          | [pace](pace.md) | unstated | Sets the pace. |",
+    );
+}
+
+#[test]
+fn native_skills_reads_and_writes_the_staged_root() {
+    assert_generated(
+        "native-skills",
+        ".agents/skills/README.md",
+        "0 of 1 skill offered.\n\n| Skill | Offered |\n|---|---|\n\
+         | pace | no: states no `status:` |",
     );
 }
 

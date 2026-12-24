@@ -8,6 +8,8 @@ resources across three classes, one ruling in a fourth, and the only example tha
 transcript is output from a run against it. The design is
 [RFC-0049](../rfcs/0049-warehouse-contract.md); this page is the route through it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/), with nothing installed.
+
 ## The work, before a corpus
 
 A team running on GCP and AWS has two inventories. Cloud Asset Inventory can export every

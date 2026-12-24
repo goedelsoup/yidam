@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use crate::common::repo_root;
+use crate::common::{examples, repo_root};
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);
@@ -1134,4 +1134,46 @@ fn every_surface_that_describes_the_whole_says_the_same_sentence() {
         "yidam/cli/src/main.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
          can say something other than the sentence in .github/repository.json."
     );
+}
+
+// ── the example corpus pages (#2099) ─────────────────────────────────────────
+
+/// Every example's published page is linked from quickstart §2, and the site builds it.
+///
+/// `scripts/corpora.mjs` reads `examples/` itself, so a new example is published without
+/// anything being edited, and published where no page points at it. This is what names it.
+/// The other direction, a link to an example that is gone, fails the docs build in
+/// `rewrite-repo-links.ts`.
+#[test]
+fn every_example_is_published_and_linked_from_the_quickstart() {
+    let quickstart = read("docs/quickstart.md");
+    let section = quickstart
+        .split("\n## 2.")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("docs/quickstart.md has no section 2");
+
+    let names = examples();
+    assert!(!names.is_empty(), "no example was found to ask about");
+    let unlinked: Vec<&String> = names
+        .iter()
+        .filter(|name| {
+            !section.contains(&format!(
+                "](https://goedelsoup.github.io/yidam/main/corpora/{name}/)"
+            ))
+        })
+        .collect();
+    assert!(
+        unlinked.is_empty(),
+        "published and not linked from quickstart §2: {unlinked:?}"
+    );
+
+    let render = "scripts/corpora.mjs --out dist/corpora";
+    for rel in [".github/workflows/docs.yml", "yidam/web/docs/package.json"] {
+        assert!(
+            read(rel).contains(render),
+            "{rel} does not run `{render}`, so the site it builds has no corpus pages and \
+             every link to one is dead."
+        );
+    }
 }

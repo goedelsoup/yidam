@@ -12,6 +12,8 @@ beside it. The design is
 [RFC-0087](../rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md), and this page is its
 reference case.
 
+With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/), [the group policy](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) and [the site rule](https://goedelsoup.github.io/yidam/main/corpora/site-controls/) as pages.
+
 ## The work, before either rule
 
 The group's policy says that no owner answers for more than three assets. A site that runs

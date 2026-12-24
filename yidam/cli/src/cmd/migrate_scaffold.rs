@@ -69,10 +69,17 @@
 //! from git and puts that root's pin first, as the hooks do. It holds no absolute path, so it
 //! moves with the repository. Codex passes a server only a short list of variables, so the three
 //! that choose a corpus, a binary or a tool list are named in `env_vars`.
+//!
+//! The six `-guard-hooks` and `-lint-hook` entries add the hooks around a tool call (#2555) to
+//! the same three files. They are the only entries that edit a file that is there, and
+//! [`super::migrate_tool_hooks`] says how. `native-skills` writes the README that turns on
+//! `yidam regen native-skills` (#2562).
 
 use std::path::Path;
 
 use super::migrate::{file_eol, settle_ends, MigrateReport};
+use super::migrate_tool_hooks::{Set, CLAUDE_ROOT, CODEX_ROOT};
+use super::native_skills;
 use super::rename::{join_lines, split_lines};
 
 /// The workflow, relative to the repository root.
@@ -115,6 +122,20 @@ pub enum Entry {
     CodexHooks,
     /// `.codex/config.toml`, registering `yidam serve --mcp` at this root's pin, for Codex
     CodexMcp,
+    /// `.agents/skills/README.md`, listing built skills for Codex and Antigravity
+    NativeSkills,
+    /// Refuse vendored edits and off-vocabulary commits, in `.claude/settings.json`
+    ClaudeGuardHooks,
+    /// Lint a corpus file after an edit, in `.claude/settings.json`
+    ClaudeLintHook,
+    /// Refuse vendored edits and off-vocabulary commits, in `.codex/hooks.json`
+    CodexGuardHooks,
+    /// Lint a corpus file after an edit, in `.codex/hooks.json`
+    CodexLintHook,
+    /// Refuse vendored edits and off-vocabulary commits, in `.agents/hooks.json`
+    AntigravityGuardHooks,
+    /// Lint a corpus file after an edit, in `.agents/hooks.json`
+    AntigravityLintHook,
 }
 
 impl Entry {
@@ -123,9 +144,13 @@ impl Entry {
         match self {
             Self::Gemini => GEMINI,
             Self::VscodeMcp => VSCODE_MCP,
-            Self::AntigravityHooks => ANTIGRAVITY_HOOKS,
-            Self::CodexHooks => CODEX_HOOKS,
+            Self::AntigravityHooks | Self::AntigravityGuardHooks | Self::AntigravityLintHook => {
+                ANTIGRAVITY_HOOKS
+            }
+            Self::CodexHooks | Self::CodexGuardHooks | Self::CodexLintHook => CODEX_HOOKS,
             Self::CodexMcp => CODEX_MCP,
+            Self::NativeSkills => native_skills::README,
+            Self::ClaudeGuardHooks | Self::ClaudeLintHook => SETTINGS,
         }
     }
 }
@@ -292,6 +317,20 @@ fn wrap_antigravity(text: &str) -> Planned {
     ))
 }
 
+/// `.agents/skills/README.md`, created holding the block; a file with text of its own is not
+/// edited.
+fn wrap_native_skills(text: &str) -> Planned {
+    if text.trim().is_empty() {
+        let wrote = vec!["native-skills".to_string()];
+        return Ok((native_skills::README_SCAFFOLD.to_string(), wrote));
+    }
+    Err(format!(
+        "{} has text of its own, and this does not edit it — add this where the list belongs:\n\
+         <!-- REGEN: yidam native-skills -->\n<!-- /REGEN -->",
+        native_skills::README
+    ))
+}
+
 /// The shell line Codex's server runs. The pin in `.yidam/bin` is ahead of `PATH`, and
 /// `.local/bin` behind it, as the plugin's launcher resolves them; `YIDAM_BIN` beats all three.
 const CODEX_LAUNCH: &str = "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); \
@@ -352,14 +391,14 @@ fn wrap_codex_mcp(text: &str) -> Planned {
     })
 }
 
-/// How a command in [`HOOKS`] reaches the project root, and how one in Codex's file does: as
-/// they stand inside a JSON string.
-const CLAUDE_ROOT: &str = r#"cd \"$CLAUDE_PROJECT_DIR\""#;
-const CODEX_ROOT: &str = r#"cd \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\""#;
+/// `text` as it stands inside a JSON string.
+fn quoted(text: &str) -> String {
+    text.replace('"', "\\\"")
+}
 
 /// The text of `.codex/hooks.json`: [`settings_scaffold`], reaching the root Codex's way.
 pub(crate) fn codex_scaffold() -> String {
-    settings_scaffold().replace(CLAUDE_ROOT, CODEX_ROOT)
+    settings_scaffold().replace(&quoted(CLAUDE_ROOT), &quoted(CODEX_ROOT))
 }
 
 /// `.codex/hooks.json`, created holding the hooks; a file with text of its own is not edited.
@@ -521,6 +560,9 @@ pub struct ScaffoldFile {
     pub owned: bool,
     /// What goes inside the new region: job names, or headings. Empty for an empty region.
     pub wrapped: Vec<String>,
+    /// Which hooks around a tool call this is about, for the text report.
+    #[serde(skip)]
+    pub(crate) tool_hooks: Option<Set>,
 }
 
 impl ScaffoldFile {
@@ -771,6 +813,8 @@ struct Kind {
     wrap: fn(&str) -> Planned,
     /// An absent file is planned as empty text, which `wrap` creates, rather than skipped.
     create: bool,
+    /// Which hooks around a tool call this adds, where that is what it does.
+    tool_hooks: Option<Set>,
 }
 
 /// The three files, in the order the report lists them. Every workflow is the template's to
@@ -783,6 +827,7 @@ const KINDS: [Kind; 3] = [
         template: |_| true,
         wrap: wrap_ci,
         create: false,
+        tool_hooks: None,
     },
     Kind {
         rel: CLAUDE,
@@ -790,6 +835,7 @@ const KINDS: [Kind; 3] = [
         template: claude_is_template,
         wrap: wrap_claude,
         create: false,
+        tool_hooks: None,
     },
     Kind {
         rel: SETTINGS,
@@ -797,11 +843,12 @@ const KINDS: [Kind; 3] = [
         template: |_| true,
         wrap: wrap_settings,
         create: true,
+        tool_hooks: None,
     },
 ];
 
 /// The optional files, by the entry that asks for each.
-const OPTIONAL: [(Entry, Kind); 5] = [
+const OPTIONAL: [(Entry, Kind); 12] = [
     (
         Entry::CodexMcp,
         Kind {
@@ -810,6 +857,7 @@ const OPTIONAL: [(Entry, Kind); 5] = [
             template: |_| true,
             wrap: wrap_codex_mcp,
             create: true,
+            tool_hooks: None,
         },
     ),
     (
@@ -820,6 +868,7 @@ const OPTIONAL: [(Entry, Kind); 5] = [
             template: |_| true,
             wrap: wrap_gemini,
             create: true,
+            tool_hooks: None,
         },
     ),
     (
@@ -830,6 +879,7 @@ const OPTIONAL: [(Entry, Kind); 5] = [
             template: |_| true,
             wrap: wrap_vscode_mcp,
             create: true,
+            tool_hooks: None,
         },
     ),
     (
@@ -840,6 +890,7 @@ const OPTIONAL: [(Entry, Kind); 5] = [
             template: |_| true,
             wrap: wrap_antigravity,
             create: true,
+            tool_hooks: None,
         },
     ),
     (
@@ -850,6 +901,105 @@ const OPTIONAL: [(Entry, Kind); 5] = [
             template: |_| true,
             wrap: wrap_codex,
             create: true,
+            tool_hooks: None,
+        },
+    ),
+    // After the entries that create the same three files, so a run asking for both finds them.
+    (
+        Entry::ClaudeGuardHooks,
+        Kind {
+            rel: SETTINGS,
+            has: |t| Set::Guards.runs_in(t),
+            template: |_| true,
+            wrap: |t| {
+                Ok((
+                    Set::Guards.add(SETTINGS, t, CLAUDE_ROOT)?,
+                    Set::Guards.runs(),
+                ))
+            },
+            create: true,
+            tool_hooks: Some(Set::Guards),
+        },
+    ),
+    (
+        Entry::ClaudeLintHook,
+        Kind {
+            rel: SETTINGS,
+            has: |t| Set::Lint.runs_in(t),
+            template: |_| true,
+            wrap: |t| Ok((Set::Lint.add(SETTINGS, t, CLAUDE_ROOT)?, Set::Lint.runs())),
+            create: true,
+            tool_hooks: Some(Set::Lint),
+        },
+    ),
+    (
+        Entry::CodexGuardHooks,
+        Kind {
+            rel: CODEX_HOOKS,
+            has: |t| Set::Guards.runs_in(t),
+            template: |_| true,
+            wrap: |t| {
+                Ok((
+                    Set::Guards.add(CODEX_HOOKS, t, CODEX_ROOT)?,
+                    Set::Guards.runs(),
+                ))
+            },
+            create: true,
+            tool_hooks: Some(Set::Guards),
+        },
+    ),
+    (
+        Entry::CodexLintHook,
+        Kind {
+            rel: CODEX_HOOKS,
+            has: |t| Set::Lint.runs_in(t),
+            template: |_| true,
+            wrap: |t| Ok((Set::Lint.add(CODEX_HOOKS, t, CODEX_ROOT)?, Set::Lint.runs())),
+            create: true,
+            tool_hooks: Some(Set::Lint),
+        },
+    ),
+    (
+        Entry::AntigravityGuardHooks,
+        Kind {
+            rel: ANTIGRAVITY_HOOKS,
+            has: |t| Set::Guards.runs_in(t),
+            template: |_| true,
+            wrap: |t| {
+                Ok((
+                    Set::Guards.add_antigravity(ANTIGRAVITY_HOOKS, t)?,
+                    Set::Guards.runs(),
+                ))
+            },
+            create: true,
+            tool_hooks: Some(Set::Guards),
+        },
+    ),
+    (
+        Entry::AntigravityLintHook,
+        Kind {
+            rel: ANTIGRAVITY_HOOKS,
+            has: |t| Set::Lint.runs_in(t),
+            template: |_| true,
+            wrap: |t| {
+                Ok((
+                    Set::Lint.add_antigravity(ANTIGRAVITY_HOOKS, t)?,
+                    Set::Lint.runs(),
+                ))
+            },
+            create: true,
+            tool_hooks: Some(Set::Lint),
+        },
+    ),
+    (
+        Entry::NativeSkills,
+        Kind {
+            rel: native_skills::README,
+            has: native_skills::enabled,
+            template: |_| true,
+            wrap: wrap_native_skills,
+            create: true,
+            tool_hooks: None,
         },
     ),
 ];
@@ -872,6 +1022,7 @@ fn plan_file(root: &Path, kind: &Kind) -> (ScaffoldFile, Option<Planned>) {
         template,
         wrap,
         create,
+        tool_hooks,
     } = kind;
     let mut f = ScaffoldFile {
         file: rel.to_string(),
@@ -879,6 +1030,7 @@ fn plan_file(root: &Path, kind: &Kind) -> (ScaffoldFile, Option<Planned>) {
         absent: false,
         owned: false,
         wrapped: vec![],
+        tool_hooks: *tool_hooks,
     };
     let text = match std::fs::read_to_string(root.join(rel)) {
         Ok(t) => t,
@@ -896,19 +1048,19 @@ fn plan_file(root: &Path, kind: &Kind) -> (ScaffoldFile, Option<Planned>) {
         f.owned = true;
         return (f, None);
     }
-    let planned = wrap(&text);
-    if let Ok((_, wrapped)) = &planned {
+    let result = wrap(&text);
+    if let Ok((_, wrapped)) = &result {
         f.wrapped.clone_from(wrapped);
     }
-    (f, Some(planned))
+    (f, Some(result))
 }
 
 /// Plan it. Every refusal goes in `blocked`.
 pub(crate) fn plan(root: &Path, entries: &[Entry], report: &mut MigrateReport) {
     let mut files = vec![];
     for kind in kinds(entries) {
-        let (f, planned) = plan_file(root, kind);
-        if let Some(Err(why)) = planned {
+        let (f, result) = plan_file(root, kind);
+        if let Some(Err(why)) = result {
             report.blocked.push(why);
         }
         files.push(f);
@@ -924,20 +1076,18 @@ pub(crate) fn apply(
     report: &MigrateReport,
 ) -> anyhow::Result<Vec<String>> {
     let mut written = vec![];
-    for Kind {
-        rel,
-        has,
-        wrap,
-        create,
-        ..
-    } in kinds(entries)
-    {
-        let planned = report
-            .scaffold
-            .as_ref()
-            .and_then(|s| s.files.iter().find(|f| f.file == *rel))
-            .is_some_and(ScaffoldFile::to_write);
-        if !planned {
+    // One planned file per kind, in the order `kinds` gives: a file two entries write is there
+    // twice, and its second write reads what the first left.
+    let planned = report.scaffold.iter().flat_map(|s| &s.files);
+    for (kind, file) in kinds(entries).zip(planned) {
+        let Kind {
+            rel,
+            has,
+            wrap,
+            create,
+            ..
+        } = kind;
+        if !file.to_write() {
             continue;
         }
         let path = root.join(rel);
@@ -954,7 +1104,9 @@ pub(crate) fn apply(
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(&path, out)?;
-        written.push(rel.to_string());
+        if !written.iter().any(|w| w == rel) {
+            written.push(rel.to_string());
+        }
     }
     Ok(written)
 }
@@ -964,9 +1116,14 @@ pub(crate) fn summary(entries: &[Entry]) -> String {
     let mut out = "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's hooks in \
                    .claude/settings.json"
         .to_string();
-    for e in entries {
-        out.push_str(", and ");
-        out.push_str(e.rel());
+    let mut named = vec![];
+    for rel in entries.iter().map(|e| e.rel()) {
+        // The settings are in the sentence already.
+        if rel != SETTINGS && !named.contains(&rel) {
+            named.push(rel);
+            out.push_str(", and ");
+            out.push_str(rel);
+        }
     }
     out
 }
@@ -1173,11 +1330,14 @@ jobs:
     /// and the pinned command have one spelling (#2561).
     #[test]
     fn the_codex_hooks_are_claude_code_s_reaching_the_root_from_git() {
-        assert!(settings_scaffold().contains(CLAUDE_ROOT));
+        assert!(settings_scaffold().contains(&quoted(CLAUDE_ROOT)));
         let text = codex_scaffold();
         assert!(settings_has_hooks(&text), "{text}");
         assert!(!text.contains("CLAUDE_PROJECT_DIR"), "{text}");
-        assert_eq!(text.replace(CODEX_ROOT, CLAUDE_ROOT), settings_scaffold());
+        assert_eq!(
+            text.replace(&quoted(CODEX_ROOT), &quoted(CLAUDE_ROOT)),
+            settings_scaffold()
+        );
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         let command = v["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             .as_str()

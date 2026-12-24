@@ -104,3 +104,12 @@ repository with `git rev-parse --show-toplevel`, and yidam is not a corpus.
 the corpus a reader writes is the one the pages were checked against.
 
 [quickstart.md](../docs/quickstart.md) walks through this and then breaks it on purpose.
+
+## The published pages
+
+The docs build writes each example into a repository of its own, the way above, and publishes
+what `yidam export --format web` makes of it, at `corpora/<name>/` under the site
+([`corpora.mjs`](../yidam/web/docs/scripts/corpora.mjs)). A new directory here with a
+`.yidam/` in it is picked up without editing a list; it needs a link in quickstart §2, which
+`docs_site.rs` asks for. A link to a page is written with the `main` address,
+`https://goedelsoup.github.io/yidam/main/corpora/<name>/`, and each version of the site points it at its own copy.

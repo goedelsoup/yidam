@@ -49,7 +49,7 @@ editor diagnostic in all but serialization.
 ### The reports render prose, not data
 
 There is no `--format json` on any command. The full surface is 26 subcommand variants, one feature-gated
-([`main.rs:27-155`](../../yidam/cli/src/main.rs#L27-L155)) and every report writes human text:
+([`main.rs:27-163`](../../yidam/cli/src/main.rs#L27-L163)) and every report writes human text:
 `graph-check` and `lint` print findings and exit nonzero, `corpus-index` and `catalog-audit`
 rewrite REGEN blocks in place, `status` and `phases` print tables. The only structured output in
 the tree is written *to disk* for other purposes — `embed.config.json`, `meta.json`, bundle
@@ -84,7 +84,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1450`](../../yidam/cli/src/cmd/lint/mod.rs#L1450): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1471`](../../yidam/cli/src/cmd/lint/mod.rs#L1471): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a

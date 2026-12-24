@@ -2668,6 +2668,20 @@ fn render_routes(r: &MigrateReport) -> String {
     out.trim_end().to_string()
 }
 
+/// The line for a file the hooks around a tool call go in, or `None` for any other.
+fn tool_hooks_line(f: &super::migrate_scaffold::ScaffoldFile) -> Option<String> {
+    let set = f.tool_hooks?;
+    let (file, called) = (&f.file, set.called());
+    if f.already {
+        return Some(format!("  {file}  already runs the {called}\n"));
+    }
+    let mut out = format!("  {file}  adds the {called}: {}\n", f.wrapped.join(", "));
+    if f.file == super::migrate_scaffold::CODEX_HOOKS {
+        out.push_str("    Codex skips them until you review them in `/hooks`\n");
+    }
+    Some(out)
+}
+
 /// A scaffold migration: each file, and what its region takes in.
 fn render_scaffold(r: &MigrateReport) -> String {
     let mut out = String::new();
@@ -2693,12 +2707,17 @@ fn render_scaffold(r: &MigrateReport) -> String {
         let _ = writeln!(out, "{verb} {}:", r.summary);
     }
     for f in &scaffold.files {
+        if let Some(line) = tool_hooks_line(f) {
+            out.push_str(&line);
+            continue;
+        }
         // Not a region: an entry point is created once, and a re-vendor never touches it.
         if f.file == super::migrate_scaffold::GEMINI
             || f.file == super::migrate_scaffold::VSCODE_MCP
             || f.file == super::migrate_scaffold::ANTIGRAVITY_HOOKS
             || f.file == super::migrate_scaffold::CODEX_HOOKS
             || f.file == super::migrate_scaffold::CODEX_MCP
+            || f.file == super::native_skills::README
         {
             if f.already {
                 let _ = writeln!(out, "  {}  already in place", f.file);
@@ -2712,6 +2731,9 @@ fn render_scaffold(r: &MigrateReport) -> String {
                 }
                 if f.file == super::migrate_scaffold::CODEX_MCP {
                     let _ = writeln!(out, "    Codex loads it once you trust the project");
+                }
+                if f.file == super::native_skills::README {
+                    let _ = writeln!(out, "    `yidam regen native-skills` then lists the skills");
                 }
             }
             continue;
@@ -2893,6 +2915,15 @@ pub enum MigrateCommand {
     /// `--entry codex-hooks` creates `.codex/hooks.json` (both hooks), and `--entry codex-mcp`
     /// creates `.codex/config.toml` (the server, at this root's pin). Each is written where
     /// absent, a file of your own is not edited, and nothing is written unless asked.
+    ///
+    /// `--entry claude-guard-hooks` adds two hooks to `.claude/settings.json`: one refuses an
+    /// agent's edit under `.yidam/.vendor/`, the other a `git commit` whose subject is outside
+    /// the vocabulary. `--entry claude-lint-hook` adds one that lints a corpus file after an
+    /// edit. The `codex-` and `antigravity-` forms add the same to `.codex/hooks.json` and
+    /// `.agents/hooks.json`. These six do edit a file you have, unless it already declares that
+    /// kind of hook. `--entry native-skills` creates `.agents/skills/README.md`, which turns on
+    /// `yidam regen native-skills`.
+    ///
     /// Idempotent; run it with `--dry-run` first.
     Scaffold {
         /// Another harness's entry point to create too; repeat for more than one

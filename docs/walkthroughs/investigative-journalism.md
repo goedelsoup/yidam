@@ -7,6 +7,8 @@ The corpus is [`examples/journalism/`](../../examples/journalism/README.md) — 
 across four classes, and a two-vault configuration. Every transcript here is output from a run
 against it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/journalism/), with nothing installed.
+
 **Nothing in it is real.** Ostreza Freight Holdings, its officers, the regulator and every
 finding are invented. That line is drawn harder in this domain than anywhere else in yidam's
 examples, and [the corpus README says why](../../examples/journalism/README.md#nothing-here-is-real-and-in-this-domain-that-line-is-drawn-hard).

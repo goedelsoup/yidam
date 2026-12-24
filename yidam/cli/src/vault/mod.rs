@@ -59,11 +59,11 @@ pub use derived::{
     LOCK_FORMAT_VERSION,
 };
 pub use drafts::{Area, Drafts, Found};
-pub(crate) use policy::holds_content;
 pub use policy::{
     derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, Disposition,
     Named, Role,
 };
+pub(crate) use policy::{holds_content, is_private};
 pub use store::{
     anchor, file_store_root, file_url, is_repository_relative, open, FileStore, Store,
 };

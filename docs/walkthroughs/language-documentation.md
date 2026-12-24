@@ -12,6 +12,8 @@ article sealed at genesis. It is the seed set at
 after a bootstrap, and every `console` block on this page is re-run against it by the test
 suite.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/), with nothing installed.
+
 ## Why the words are Japanese
 
 **The subject here is consent, and the example had to be chosen so that it asks nobody's.**

@@ -120,6 +120,7 @@ mod migrate_move;
 mod migrate_reclass;
 mod migrate_remove;
 mod migrate_restructure;
+mod native_skills;
 mod near_copies;
 mod node_id_spellings;
 mod notes_import;
@@ -172,6 +173,7 @@ mod subcommand_holders_args;
 mod task_layer;
 mod template_root;
 mod template_source_packs;
+mod tool_hooks;
 mod unanswerable;
 // Runs a vendored task, which is POSIX shell: mise hands it to `cmd` on Windows (#1673).
 #[cfg(unix)]

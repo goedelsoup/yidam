@@ -1356,10 +1356,17 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
     // What the index holds against `HEAD`, kept to the files that carry a block. The rest
     // of the index is somebody's work in progress, and `phase run`'s record on a checkout
     // it left behind; neither is this step's to describe.
-    let staged = paths(git(root, None, &["diff", "--cached", "--name-only"], None))
+    // Without rename detection, which names a renamed entry's new path and drops the old.
+    let index = ["diff", "--cached", "--name-only", "--no-renames"];
+    let staged = paths(git(root, None, &index, None))
         .into_iter()
         .filter(|rel| {
-            std::fs::read_to_string(root.join(rel)).is_ok_and(|text| text.contains("<!-- REGEN:"))
+            // A removed native skill entry is read as `HEAD` had it.
+            let text = std::fs::read_to_string(root.join(rel))
+                .or_else(|_| git(root, None, &["show", &format!("HEAD:{rel}")], None));
+            text.is_ok_and(|text| {
+                text.contains("<!-- REGEN:") || crate::cmd::native_skills::wrote(rel, &text)
+            })
         })
         .collect();
 
