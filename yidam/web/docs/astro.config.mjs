@@ -106,6 +106,7 @@ const sidebar = [
       { slug: 'walkthroughs/rulebook-under-amendment', label: 'Rulebook under amendment' },
       { slug: 'walkthroughs/curriculum-map', label: 'Curriculum map (sketch)' },
       { slug: 'walkthroughs/assurance-case', label: 'Assurance case (sketch)' },
+      { slug: 'walkthroughs/design-bible', label: 'Design bible (sketch)' },
     ],
   },
   {

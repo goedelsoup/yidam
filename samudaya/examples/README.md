@@ -7,7 +7,7 @@ Two different things live here.
 | | What it is | Read it to learn |
 |---|---|---|
 | `axiom.md`, `hint.md`, `constraint.md`, `augmentation.md` | One stub per `kind`, with the frontmatter and the shape of a body | The **format** |
-| `genealogy/`, `museum-provenance/`, `language-documentation/`, `curriculum-map/`, `assurance-case/` | Complete seed sets for one domain each | What a seed set **says** |
+| `genealogy/`, `museum-provenance/`, `language-documentation/`, `curriculum-map/`, `assurance-case/`, `design-bible/` | Complete seed sets for one domain each | What a seed set **says** |
 
 The stubs answer "what does the file look like". They have never seeded anything, and a
 reader following [quickstart](../../docs/quickstart.md) step 4 — *"write it into `samudaya/`
