@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use crate::common::{self, examples, repo_root, tracked_under};
 
-fn node(dir: &Path, script: &str) -> Value {
+pub(super) fn node(dir: &Path, script: &str) -> Value {
     let out = Command::new("node")
         .arg(dir.join(script))
         .output()
@@ -238,15 +238,7 @@ fn open(source: &Path, extra: Value) -> Page {
         &["export", "--format", "web", "--out", out.to_str().unwrap()],
     )
     .ok();
-    // Node reads a module by its extension; a browser reads it by the `type` in the page.
-    std::fs::copy(out.join("assets/main.js"), out.join("assets/main.mjs")).unwrap();
-    let mut site = serde_json::json!({ "dir": out, "query": "the", "near": "" });
-    for (k, v) in extra.as_object().unwrap() {
-        site[k] = v.clone();
-    }
-    std::fs::write(scratch.path().join("site.json"), site.to_string()).unwrap();
-    std::fs::write(scratch.path().join("boot.mjs"), BOOT).unwrap();
-    let shown = node(scratch.path(), "boot.mjs");
+    let shown = show(scratch.path(), &out, extra);
     let html = std::fs::read_to_string(out.join("index.html")).unwrap();
     let (_, rest) = html.split_once("id=\"corpus-data\">").unwrap();
     let data = serde_json::from_str(rest.split_once("</script").unwrap().0).unwrap();
@@ -261,6 +253,19 @@ fn open(source: &Path, extra: Value) -> Page {
         shown,
         claims: report["claims"].as_array().unwrap().clone(),
     }
+}
+
+/// Boot the page exported to `out`, working in `scratch`, and answer with what it showed.
+pub(super) fn show(scratch: &Path, out: &Path, extra: Value) -> Value {
+    // Node reads a module by its extension; a browser reads it by the `type` in the page.
+    std::fs::copy(out.join("assets/main.js"), out.join("assets/main.mjs")).unwrap();
+    let mut site = serde_json::json!({ "dir": out, "query": "the", "near": "" });
+    for (k, v) in extra.as_object().unwrap() {
+        site[k] = v.clone();
+    }
+    std::fs::write(scratch.join("site.json"), site.to_string()).unwrap();
+    std::fs::write(scratch.join("boot.mjs"), BOOT).unwrap();
+    node(scratch, "boot.mjs")
 }
 
 fn strings(v: &Value) -> Vec<&str> {
