@@ -503,9 +503,9 @@ designing A0's own confound into A0's deliverable. So (#572, scope decision 6):
   every re-vendor.
 - **Cross-revision comparison refuses or annotates, never silently proceeds.** The precedent is
   the harness's cross-`PROTOCOL_VERSION` rule
-  ([`VERSIONING.md:138-141`](../../VERSIONING.md#L138-L141)): comparisons are valid only at the
-  same version, and the tool *"rejects cross-version diffs with an explicit error rather than
-  silently producing misleading output."* `score` (A5) and `fit` (A7) inherit that shape
+  ([`VERSIONING.md:145-148`](../../VERSIONING.md#L145-L148): *"rejects cross-version diffs with an
+  explicit error rather than silently producing misleading output."*): comparisons are valid only
+  at the same version. `score` (A5) and `fit` (A7) inherit that shape
   verbatim.
 - **A kuten may change after genesis** as a `decide:` commit with a superseding decision record
   (scope decision 4). `replay` marks the discontinuity rather than smoothing it, and `score`

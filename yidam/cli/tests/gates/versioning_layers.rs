@@ -435,9 +435,8 @@ fn layer_4_manifests() -> Vec<String> {
 ///
 /// `tools.json`'s `contract` field is the live one — `serve --mcp` compiles it in and
 /// returns it in the `yidam` capability block, and the E2E test asserts the server reports
-/// what the file says. `mcp/VERSION` is read by nothing, which is the whole problem: a
-/// version nobody reads is a version nobody notices going stale, and the next hand-bump has
-/// even odds of touching one and not the other.
+/// what the file says. `mcp/VERSION` is not compiled into anything, so without a check the
+/// next hand-bump has even odds of touching one and not the other.
 ///
 /// It lives here rather than in `mcp_serve.rs` for a reason that has since been fixed one
 /// directory over: that file used to open `#![cfg(feature = "index")]`, so a check placed
@@ -1023,4 +1022,41 @@ fn every_registry_layer_2_names_has_something_that_publishes_to_it() {
         named > 0,
         "Layer 2's table names no registry at all; this test is guarding nothing"
     );
+}
+
+/// Each tracked file named `VERSION`, and a file that reads it and can fail on it.
+const VERSION_READERS: &[(&str, &str)] = &[
+    (
+        "yidam/sdks/conformance/VERSION",
+        "yidam/cli/tests/suite/conformance_cases.rs",
+    ),
+    (
+        "yidam/sdks/parity/mcp/VERSION",
+        "yidam/cli/tests/gates/versioning_layers.rs",
+    ),
+];
+
+/// A version number nothing reads goes stale unnoticed. `parity/VERSION` and
+/// `domains/parity/VERSION` were bumped by hand with no reader, and are gone (#2598).
+#[test]
+fn every_version_file_has_a_named_reader() {
+    let root = repo_root();
+    let found: Vec<String> = common::tracked_under(&root, ".")
+        .into_iter()
+        .filter(|path| path.rsplit('/').next() == Some("VERSION"))
+        .collect();
+    let named: Vec<&str> = VERSION_READERS.iter().map(|(file, _)| *file).collect();
+    assert_eq!(
+        found, named,
+        "the tracked `VERSION` files are not the ones VERSION_READERS names, in order. A new \
+         one needs a reader that can fail; name it there."
+    );
+    for (file, reader) in VERSION_READERS {
+        let text = std::fs::read_to_string(root.join(reader))
+            .unwrap_or_else(|e| panic!("{file}: its reader {reader} is unreadable ({e})"));
+        assert!(
+            text.contains("join(\"VERSION\")"),
+            "{file}: {reader} is named as its reader and reads no `VERSION` file"
+        );
+    }
 }
