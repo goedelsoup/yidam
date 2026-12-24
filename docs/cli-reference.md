@@ -2752,7 +2752,7 @@ is not whether the index may leave but whether *everything it was derived from* 
 |---|---|
 | `index` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/index` itself |
 | `embeddings` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/embeddings` itself |
-| `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index` |
+| `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index`, and `.yidam/bundle.yiz` itself |
 
 A path `.yidam/private-paths` declares private that **intersects** one of those — in either
 direction — refuses the push, naming the path. This is the rule

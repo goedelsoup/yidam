@@ -55,11 +55,11 @@ pub fn record(root: &Path, a: &Named, declared: &[String]) -> Value {
 
 /// `disclose/derived` — a computed artifact, judged by what it was built from.
 ///
-/// `sources` comes from `vault::derived_sources`, which is the binary that owns the bundle
+/// `sources` comes from `vault::sent_sources`, which is the binary that owns the bundle
 /// answering for it. That is the half of #443 this fixes at the root: the release workflow used
 /// to keep its own copy of that list, and the copy was wrong.
 pub fn derived(root: &Path, d: Derived, declared: &[String]) -> Value {
-    built_from(root, d.kind(), crate::vault::derived_sources(d), declared)
+    built_from(root, d.kind(), &crate::vault::sent_sources(d), declared)
 }
 
 /// The same question about an artifact no vault stores, such as an export (#2541).
