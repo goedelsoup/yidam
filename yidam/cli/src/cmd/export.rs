@@ -196,7 +196,8 @@ pub fn export(
             );
         }
         ExportFormat::Web => {
-            let files = render_web(model, options.webllm_model.as_deref())?;
+            let data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            let files = render_web(model, &data, options.webllm_model.as_deref())?;
             for (rel, bytes) in &files {
                 let path = out.join(rel);
                 if let Some(parent) = path.parent() {
@@ -211,7 +212,7 @@ pub fn export(
             };
             println!(
                 "Web agent written: {} file(s) → {} ({retrieval_note})\n\
-                 Serve the directory or open index.html and drop the bundle onto the page.",
+                 Open index.html, or serve the directory.",
                 files.len(),
                 out.display(),
             );

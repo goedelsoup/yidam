@@ -1,11 +1,16 @@
-// yidam web agent — offline browser agent over a .yiz bundle.
+// yidam web agent — a corpus as a page.
 // Design contract: yidam/design/ui_kits/web-agent/DESIGN.md
 //
-// No build step, no framework. transformers.js, apache-arrow, and WebLLM are
-// dynamically imported from the CDN URLs pinned in web.config.json — nothing
-// heavy loads until the stage that needs it.
+// No build step, no framework. The corpus arrives already read: the exporter writes its nodes,
+// claims, edges and sources into the page (`export_web_data.rs`), and nothing here parses YAML.
+// Every word of it is shown through `textContent`, never as markup.
+//
+// transformers.js, apache-arrow, and WebLLM are imported from the CDN URLs pinned in
+// web.config.json, and only after the visitor asks: opening a page requests nothing from
+// another host.
 
 const config = JSON.parse(document.getElementById('web-config').textContent);
+const corpus = JSON.parse(document.getElementById('corpus-data').textContent);
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -16,85 +21,44 @@ const el = (tag, cls, text) => {
 };
 
 const state = {
-  nodes: new Map(),   // id -> {id, class, label, description, content, links: [{target, relationship}]}
-  incoming: new Map(),// id -> [{source, relationship}]
-  index: null,        // {rows: [{path, class, label, text, vector}], dims}
+  nodes: new Map(corpus.nodes.map((n) => [n.id, { ...n, label: n.label || n.id.split('/').pop() }])),
+  sources: new Map(corpus.sources.map((s) => [s.id, s])),
+  incoming: new Map(), // id -> [{source, relationship}]
+  index: null,         // {rows: [{path, class, label, text, vector}], dims}
   embedder: null,
   chat: { engine: null, status: 'off' },
   selected: null,
 };
+for (const node of state.nodes.values()) {
+  for (const link of node.links) {
+    if (link.kind !== 'node' && link.kind !== 'source') continue;
+    if (!state.incoming.has(link.target)) state.incoming.set(link.target, []);
+    state.incoming.get(link.target).push({ source: node.id, relationship: link.relationship });
+  }
+}
 
 // ── status bar ──────────────────────────────────────────────────────
 
 function setStatus() {
   const parts = [config.domain || 'corpus', `${state.nodes.size} nodes`];
-  parts.push(state.index ? `index: ${config.embed_config?.model_id ?? 'unknown'}` : 'index: absent');
+  const model = config.embed_config?.model_id ?? 'unknown';
+  parts.push(`index: ${state.index ? model : config.embed_config ? 'not loaded, keyword search' : 'absent'}`);
   parts.push(`webllm: ${state.chat.status}`);
   $('status').textContent = parts.join(' · ');
 }
 
-// ── load sequence (states 1–2) ──────────────────────────────────────
-
-const stages = {};
-function stage(name, progress, done = false) {
-  const list = $('load-stages');
-  list.classList.remove('hidden');
-  if (!stages[name]) {
-    const row = el('div', 'load-stage');
-    row.append(el('span', 'label', name), el('span', 'progress'));
-    list.append(row);
-    stages[name] = row;
-  }
-  stages[name].querySelector('.progress').textContent = progress;
-  stages[name].classList.toggle('done', done);
-}
-
-function loadError(message) {
-  const banner = $('load-error');
-  banner.textContent = message;
-  banner.classList.remove('hidden');
-}
-
-async function boot() {
+function boot() {
   $('header-domain').textContent = config.domain || 'yidam';
-  setStatus();
-
-  const drop = $('drop-target');
-  const input = $('file-input');
-  drop.addEventListener('click', () => input.click());
-  input.addEventListener('change', () => input.files[0] && loadFromFile(input.files[0]));
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('hover'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('hover'));
-  drop.addEventListener('drop', (e) => {
-    e.preventDefault();
-    drop.classList.remove('hover');
-    const file = e.dataTransfer.files[0];
-    if (file) loadFromFile(file);
-  });
-
-  // Auto-fetch the co-located bundle; expected to fail under file://, in
-  // which case the drop target stays as the entry point.
-  try {
-    const resp = await fetch(config.bundle_path);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const bytes = await resp.arrayBuffer();
-    stage('bundle', `fetched · ${fmtBytes(bytes.byteLength)}`, true);
-    await loadBundle(bytes);
-  } catch {
-    // stay in state 1
-  }
-}
-
-async function loadFromFile(file) {
-  stage('bundle', `read · ${fmtBytes(file.size)}`, true);
-  await loadBundle(await file.arrayBuffer()).catch((e) => loadError(String(e)));
+  if (config.domain) document.title = `${config.domain} — yidam`;
+  $('header-provenance').textContent = `genesis ${config.genesis} · ${state.nodes.size} nodes`;
+  enterSearchState();
 }
 
 function fmtBytes(n) {
   return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(1)} KB`;
 }
 
-// ── bundle: gunzip + untar ──────────────────────────────────────────
+// ── bundle: gunzip + untar, for the vector index alone ──────────────
 
 async function gunzip(buffer) {
   const ds = new DecompressionStream('gzip');
@@ -125,96 +89,114 @@ async function untar(view) {
   return files;
 }
 
-async function loadBundle(buffer) {
-  const raw = await gunzip(buffer);
-  stage('decompress', 'done', true);
-  const files = await untar(raw);
+// ── prose: pure reading (#2659) ─────────────────────────────────────
+//
+// From this line to "end of the pure reading" nothing reads the DOM or the network.
 
-  parseCorpus(files);
-  stage('corpus', `${state.nodes.size} nodes parsed`, true);
-
-  const arrow = files.get('index/corpus.arrow');
-  if (arrow) {
-    await parseArrow(arrow);
-    stage('vector index', `${state.index.rows.length} rows · ${state.index.dims} dims`, true);
-  } else {
-    stage('vector index', 'absent — keyword search only', true);
-  }
-
-  const dec = new TextDecoder();
-  const provenance = [];
-  const manifest = files.get('manifest.yml');
-  if (manifest) {
-    const genesis = /genesis:\s*"?([^"\n]+)/.exec(dec.decode(manifest));
-    if (genesis) provenance.push(`genesis ${genesis[1]}`);
-  }
-  provenance.push(`${state.nodes.size} nodes`);
-  $('header-provenance').textContent = provenance.join(' · ');
-
-  if (state.index && config.embed_config) {
-    await initEmbedder();
-  } else if (state.index) {
-    stage('embedding model', 'no embed.config.json — keyword search only', true);
-    state.index = null;
-  }
-
-  enterSearchState();
-}
-
-// ── corpus parsing (minimal YAML for the instance schema) ──────────
-
-function parseInstanceYaml(text) {
-  const node = { label: '', description: '', links: [] };
-  let current = null;
+// Prose as blocks: `{kind: 'p' | 'h' | 'li' | 'quote' | 'pre', text}`. Enough markdown for the
+// paragraphs a corpus is written in. A shape it does not know stays a paragraph, words intact.
+function proseBlocks(text) {
+  const out = [];
+  let open = null;
+  let fence = null;
   for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (fence) { out.push(fence); fence = null; } else fence = { kind: 'pre', text: '' };
+      open = null;
+      continue;
+    }
+    if (fence) { fence.text += (fence.text ? '\n' : '') + line; continue; }
+    const trimmed = line.trim();
+    if (!trimmed) { open = null; continue; }
     let m;
-    if ((m = /^label:\s*"?(.*?)"?\s*$/.exec(line))) node.label = m[1];
-    else if ((m = /^description:\s*"?(.*?)"?\s*$/.exec(line))) node.description = m[1];
-    else if (/^\s+-\s+target:/.test(line)) {
-      m = /target:\s*"?(.*?)"?\s*$/.exec(line);
-      current = { target: m ? m[1] : '', relationship: 'link' };
-      node.links.push(current);
-    } else if (current && (m = /^\s+relationship:\s*"?(.*?)"?\s*$/.exec(line))) {
-      current.relationship = m[1];
+    if ((m = /^#{1,6}\s+(.*)$/.exec(trimmed))) { out.push({ kind: 'h', text: m[1] }); open = null; continue; }
+    if (trimmed.startsWith('|')) {
+      if (open?.kind === 'pre') open.text += `\n${trimmed}`;
+      else out.push(open = { kind: 'pre', text: trimmed });
+      continue;
     }
+    if ((m = /^(?:[-*]|\d+\.)\s+(.*)$/.exec(trimmed))) { out.push(open = { kind: 'li', text: m[1] }); continue; }
+    const quote = /^>\s?(.*)$/.exec(trimmed);
+    const kind = quote ? 'quote' : 'p';
+    const words = quote ? quote[1] : trimmed;
+    if (open && (open.kind === kind || (open.kind === 'li' && kind === 'p'))) open.text += ` ${words}`;
+    else out.push(open = { kind, text: words });
   }
-  return node;
+  if (fence) out.push(fence);
+  return out;
 }
 
-function resolveTarget(sourceClass, target) {
-  const parts = [sourceClass];
-  for (const comp of target.split('/')) {
-    if (comp === '.' || comp === '') continue;
-    if (comp === '..') { if (!parts.pop()) return target; }
-    else parts.push(comp);
+// A line of prose as runs: `{kind: 'text' | 'claim' | 'strong' | 'em' | 'code' | 'link', text}`.
+function proseRuns(text) {
+  const out = [];
+  const RUN = /\[((?:verified|inference|open)(?:\s*[—–:-][^\]]*)?)\](?!\()|`([^`]+)`|\*\*(.+?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  let from = 0;
+  for (const m of text.matchAll(RUN)) {
+    if (m.index > from) out.push({ kind: 'text', text: text.slice(from, m.index) });
+    if (m[1]) out.push({ kind: 'claim', text: m[1] });
+    else if (m[2]) out.push({ kind: 'code', text: m[2] });
+    else if (m[3]) out.push({ kind: 'strong', text: m[3] });
+    else if (m[4]) out.push({ kind: 'em', text: m[4] });
+    else out.push({ kind: 'link', text: m[5], href: m[6] });
+    from = m.index + m[0].length;
   }
-  return parts.join('/').replace(/\.yml$/, '');
+  if (from < text.length) out.push({ kind: 'text', text: text.slice(from) });
+  return out;
 }
 
-function parseCorpus(files) {
-  const dec = new TextDecoder();
-  for (const [path, bytes] of files) {
-    const m = /^corpus\/([^/]+)\/([^/]+)\.yml$/.exec(path);
-    if (!m) continue;
-    const [, cls, name] = m;
-    const content = dec.decode(bytes);
-    const parsed = parseInstanceYaml(content);
-    const id = `${cls}/${name}`;
-    state.nodes.set(id, {
-      id, class: cls, label: parsed.label || name, description: parsed.description,
-      content,
-      links: parsed.links.map((l) => ({ target: resolveTarget(cls, l.target), relationship: l.relationship })),
-    });
-  }
-  for (const node of state.nodes.values()) {
-    for (const link of node.links) {
-      if (!state.incoming.has(link.target)) state.incoming.set(link.target, []);
-      state.incoming.get(link.target).push({ source: node.id, relationship: link.relationship });
-    }
-  }
-}
+// ── end of the pure reading ─────────────────────────────────────────
 
 // ── vector index ────────────────────────────────────────────────────
+
+// The bundle beside the page is fetched for its index, and only once something needs one:
+// search by meaning, or chat, whose answers are grounded in the rows it holds.
+let semantic = null;
+function loadSemantic(progress) {
+  semantic ??= (async () => {
+    progress('reading the vector index…');
+    const answer = await fetch(config.bundle_path);
+    if (!answer.ok) throw new Error(`${config.bundle_path}: HTTP ${answer.status}`);
+    const files = await untar(await gunzip(await answer.arrayBuffer()));
+    const arrow = files.get('index/corpus.arrow');
+    if (!arrow) throw new Error('the bundle holds no vector index');
+    await parseArrow(arrow);
+    await initEmbedder(progress);
+  })().catch((e) => {
+    semantic = null;
+    state.index = null;
+    state.embedder = null;
+    throw e;
+  });
+  return semantic;
+}
+
+const hostOf = (url) => new URL(url).host;
+
+// The offer under the search box. Nothing is fetched until its button is pressed.
+function offerSemantic() {
+  if (!config.embed_config) return;
+  const box = $('semantic');
+  const model = config.embed_config.model_id;
+  const button = el('button', 'ghost', 'Search by meaning');
+  const note = el('span', 'note', `Downloads ${model} from huggingface.co and the code that runs it from ` +
+    `${hostOf(config.cdn.transformers)}. Until then, search matches words.`);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    const progress = (text) => { note.textContent = text; };
+    try {
+      await loadSemantic(progress);
+      button.remove();
+      progress(`Searching by meaning with ${model}.`);
+      runSearch();
+    } catch (e) {
+      button.disabled = false;
+      progress(`Not available: ${e.message ?? e}. Search still matches words.`);
+    }
+    setStatus();
+  });
+  box.replaceChildren(button, note);
+  box.classList.remove('hidden');
+}
 
 async function parseArrow(bytes) {
   const { tableFromIPC } = await import(config.cdn.arrow);
@@ -236,9 +218,9 @@ async function parseArrow(bytes) {
   state.index = { rows, dims };
 }
 
-async function initEmbedder() {
+async function initEmbedder(progress) {
   const ec = config.embed_config;
-  stage('embedding model', `loading ${ec.model_id}…`);
+  progress(`loading ${ec.model_id}…`);
   const { pipeline } = await import(`${config.cdn.transformers}`);
   // The embed contract pins the weights file; quantized and fp32 exports of
   // the same model are ~1e-2 apart per element — dtype must match.
@@ -247,11 +229,10 @@ async function initEmbedder() {
     dtype,
     progress_callback: (p) => {
       if (p.status === 'progress' && p.total) {
-        stage('embedding model', `downloading · ${fmtBytes(p.loaded)} / ${fmtBytes(p.total)}`);
+        progress(`downloading ${ec.model_id} · ${fmtBytes(p.loaded)} / ${fmtBytes(p.total)}`);
       }
     },
   });
-  stage('embedding model', 'ready', true);
 }
 
 async function embedQuery(text) {
@@ -263,10 +244,10 @@ async function embedQuery(text) {
 // ── search (state 3) ────────────────────────────────────────────────
 
 function enterSearchState() {
-  $('load-state').classList.add('hidden');
-  $('search').classList.add('active');
   setStatus();
   renderOverview();
+  renderBrowse();
+  offerSemantic();
   initChatPanel();
 
   let debounce;
@@ -274,7 +255,47 @@ function enterSearchState() {
     clearTimeout(debounce);
     debounce = setTimeout(runSearch, 250);
   });
-  $('query').focus();
+  window.addEventListener('hashchange', route);
+  route();
+  if (!location.hash) $('query').focus();
+}
+
+// What the corpus holds, listed before anything is searched for: a group per class, then the
+// catalog. A small corpus opens its groups; a large one fills a group when it is opened.
+function renderBrowse() {
+  const groups = new Map();
+  for (const n of state.nodes.values()) {
+    if (!groups.has(n.class)) groups.set(n.class, []);
+    groups.get(n.class).push(n);
+  }
+  const ordered = [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
+  if (state.sources.size) ordered.push(['catalog sources', [...state.sources.values()]]);
+  const small = state.nodes.size + state.sources.size <= GRAPH_LABEL_LIMIT;
+
+  $('browse').replaceChildren(...ordered.map(([name, entries]) => {
+    const box = el('details', 'browse-group');
+    box.append(el('summary', null, `${name} · ${entries.length}`));
+    const fill = () => {
+      if (box.querySelector('ul')) return;
+      const list = el('ul');
+      for (const entry of entries.sort((a, b) => a.label.localeCompare(b.label))) {
+        const item = el('li');
+        item.append(linkTo(entry.id, entry.label));
+        if (!state.sources.has(entry.id)) item.append(...standingMarkers(entry));
+        list.append(item);
+      }
+      box.append(list);
+    };
+    box.addEventListener('toggle', () => box.open && fill());
+    if (small) { fill(); box.open = true; }
+    return box;
+  }));
+}
+
+function standingMarkers(node) {
+  return claimStandings(node)
+    .filter((s) => s !== 'untagged')
+    .map((s) => el('span', `marker ${s}`, `[${s}]`));
 }
 
 function renderOverview() {
@@ -282,7 +303,7 @@ function renderOverview() {
   let open = 0;
   for (const n of state.nodes.values()) {
     counts.set(n.class, (counts.get(n.class) ?? 0) + 1);
-    if (n.label.startsWith('?') || n.content.includes('[open]')) open++;
+    if (n.open) open++;
   }
   const overview = $('overview');
   overview.replaceChildren();
@@ -292,12 +313,9 @@ function renderOverview() {
   if (open) overview.append(el('span', 'badge open', `${open} open`));
 }
 
-async function runSearch() {
-  const query = $('query').value.trim();
-  const results = $('results');
-  if (!query) { results.replaceChildren(); return; }
-
-  let ranked;
+// The `limit` nodes that best answer `query`, by meaning once that is on and by words until
+// then.
+async function retrieve(query, limit) {
   if (state.index && state.embedder) {
     const qv = await embedQuery(query);
     // One entry per node, scored by its best passage, and cut after grouping (RFC-0060 §2.3).
@@ -309,32 +327,46 @@ async function runSearch() {
       const seen = best.get(r.path);
       if (!seen || score > seen.score) best.set(r.path, { ...r, score });
     }
-    ranked = [...best.values()]
+    return [...best.values()]
       .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
-      .slice(0, 8);
-  } else {
-    const terms = query.toLowerCase().split(/\s+/);
-    ranked = [...state.nodes.values()]
-      .map((n) => {
-        const haystack = `${n.label} ${n.description} ${n.content}`.toLowerCase();
-        const hits = terms.filter((t) => haystack.includes(t)).length;
-        return { path: `.yidam/corpus/${n.id}.yml`, class: n.class, label: n.label,
-                 text: n.description, score: hits / terms.length };
-      })
-      .filter((r) => r.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8);
+      .slice(0, limit);
   }
+  const terms = query.toLowerCase().split(/\s+/);
+  return [...state.nodes.values()]
+    .map((n) => {
+      const haystack = `${n.label} ${n.text}`.toLowerCase();
+      const hits = terms.filter((t) => haystack.includes(t)).length;
+      return { path: `.yidam/corpus/${n.id}.yml`, class: n.class, label: n.label,
+               text: n.description ?? '', score: hits / terms.length };
+    })
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+}
 
+async function runSearch() {
+  const query = $('query').value.trim();
+  const results = $('results');
+  $('browse').classList.toggle('hidden', query !== '');
+  if (!query) { results.replaceChildren(); return; }
+
+  const ranked = await retrieve(query, 8);
+  // A slower answer to an earlier query does not replace this one's.
+  if ($('query').value.trim() !== query) return;
   results.replaceChildren();
+  if (!ranked.length) results.append(el('div', 'note', 'No node matches.'));
   for (const r of ranked) {
     const id = /corpus\/(.+)\.yml$/.exec(r.path)?.[1] ?? r.path;
     const node = state.nodes.get(id);
-    const card = el('div', 'result-card');
+    const card = linkTo(id, '', 'result-card');
     const top = el('div', 'top');
     top.append(el('span', 'label', r.label), el('span', 'score', r.score.toFixed(3)));
     card.append(top);
-    card.append(el('div', 'desc', node?.description || r.text));
+    const desc = el('div', 'desc');
+    // The card is a link, so a link inside its text is shown as words.
+    const first = proseBlocks(node?.description || r.text)[0]?.text ?? '';
+    desc.append(...proseRuns(first).map((run) => (run.kind === 'link' ? document.createTextNode(run.text) : renderRun(run))));
+    card.append(desc);
     const meta = el('div', 'meta');
     meta.append(el('span', 'badge', r.class));
     if (node) {
@@ -342,97 +374,201 @@ async function runSearch() {
       meta.append(el('span', 'links', `→ ${node.links.length} · ← ${inc}`));
     }
     card.append(meta);
-    card.addEventListener('click', () => openDetail(id));
     results.append(card);
   }
 }
 
 // ── node detail (state 4) ───────────────────────────────────────────
 
+// Every entry has an address: `#<class>/<name>` for a node, `#catalog/<name>.md` for a source.
+// Opening one sets the fragment and the fragment opens the panel, so the browser's back button,
+// a bookmark and a link from elsewhere all work.
+const addressOf = (id) => `#${id.split('/').map(encodeURIComponent).join('/')}`;
+
 function openDetail(id) {
-  const node = state.nodes.get(id);
-  if (!node) return;
-  state.selected = node;
+  if (location.hash === addressOf(id)) route();
+  else location.hash = addressOf(id);
+}
+
+function route() {
+  const raw = location.hash.slice(1);
+  if (!raw) { $('panel').classList.remove('open'); return; }
+  let id = raw;
+  try { id = decodeURIComponent(raw); } catch { /* not an address this page wrote: show it as it is */ }
+  showDetail(id);
+}
+
+function closePanel() {
+  if (location.hash) location.hash = '';
+  else route();
+}
+
+$('panel-close').addEventListener('click', closePanel);
+
+function linkTo(id, text, cls) {
+  const a = el('a', cls, text);
+  a.href = addressOf(id);
+  // The fragment does not change when the open entry is clicked again, and its panel may show chat.
+  a.addEventListener('click', () => { if (location.hash === addressOf(id)) route(); });
+  return a;
+}
+
+function showDetail(id) {
+  const entry = state.nodes.get(id) ?? state.sources.get(id);
   $('panel').classList.add('open');
   switchTab('detail');
+  $('panel').scrollTop = 0;
 
   const detail = $('detail');
   detail.replaceChildren();
-  detail.append(el('div', 'crumb', `corpus / ${node.class} / ${node.id.split('/')[1]}`));
-  detail.append(el('h2', null, node.label));
-
-  const badges = el('div', 'badges');
-  badges.append(el('span', 'badge', node.class));
-  for (const marker of ['verified', 'inference', 'open']) {
-    if (node.content.includes(`[${marker}]`)) badges.append(el('span', `marker ${marker}`, `[${marker}]`));
+  state.selected = entry ?? null;
+  if (!entry) {
+    detail.append(el('div', 'crumb', id), el('h2', null, 'Not in this corpus'),
+      el('p', 'prose', 'No node or source has this address. It may have been renamed or removed since the link was made.'));
+    return;
   }
+
+  const isSource = state.sources.has(id);
+  detail.append(el('div', 'crumb', (isSource ? id : `corpus/${id}`).split('/').join(' / ')));
+  detail.append(el('h2', null, entry.label));
+  const badges = el('div', 'badges');
+  badges.append(el('span', 'badge', isSource ? 'catalog source' : entry.class));
+  if (!isSource) badges.append(...standingMarkers(entry));
   detail.append(badges);
 
-  const dl = el('dl');
-  for (const line of node.content.split('\n')) {
-    const m = /^(\w[\w-]*):\s*(.*)$/.exec(line);
-    if (m && m[1] !== 'links') {
-      dl.append(el('dt', null, m[1]), el('dd', null, m[2].replace(/^"|"$/g, '')));
-    }
-  }
-  detail.append(dl);
+  if (entry.malformed) detail.append(el('p', 'note', `This file does not parse: ${entry.malformed}`));
+  if (entry.description) detail.append(renderProse(entry.description));
+  if (entry.properties?.length) detail.append(renderFields(entry.properties));
+  if (entry.fields.length) detail.append(renderFields(entry.fields));
+  if (isSource) detail.append(renderProse(entry.body));
 
-  renderMinimap(detail, node);
+  if (!isSource) renderLinks(detail, 'links to', entry.links);
+  renderLinks(detail, isSource ? 'cited by' : 'linked from',
+    (state.incoming.get(id) ?? []).map((l) => ({ ...l, kind: 'node', target: l.source })));
+  if (!isSource) renderClaims(detail, entry.claims);
+  detail.append(disclosure('the file as written', el('pre', null, entry.text)));
 
-  if (state.chat.status === 'ready' || state.chat.status === 'available') {
+  if (!isSource && (state.chat.status === 'ready' || state.chat.status === 'available')) {
     const ask = el('button', 'ghost', 'Ask about this node');
     ask.addEventListener('click', () => {
       switchTab('chat');
-      $('chat-input').value = `Tell me about ${node.label}`;
-      $('chat-input').focus();
+      const input = $('chat-input');
+      if (!input) return; // chat is not enabled yet: its consent card is what the tab shows
+      input.value = `Tell me about ${entry.label}`;
+      input.focus();
     });
     detail.append(ask);
   }
 }
 
-function renderMinimap(container, node) {
-  const out = node.links.map((l) => ({ id: l.target, rel: l.relationship, dir: 'out' }));
-  const inc = (state.incoming.get(node.id) ?? []).map((l) => ({ id: l.source, rel: l.relationship, dir: 'in' }));
-  const all = [...inc, ...out];
-  if (!all.length) return;
+const RUN_TAGS = { strong: 'strong', em: 'em', code: 'code' };
 
-  container.append(el('div', 'section-label', `links · → ${out.length} · ← ${inc.length}`));
-  const H = Math.max(120, 34 * Math.max(inc.length, out.length) + 40);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('id', 'minimap');
-  svg.setAttribute('viewBox', `0 0 356 ${H}`);
+function renderRun(run) {
+  if (run.kind === 'claim') return el('span', `marker ${run.text.split(/[^a-z]/)[0]}`, `[${run.text}]`);
+  if (run.kind === 'link') return external(run.href, run.text);
+  if (run.kind === 'text') return document.createTextNode(run.text);
+  const node = el(RUN_TAGS[run.kind]);
+  if (run.kind === 'code') node.textContent = run.text;
+  else node.append(...proseRuns(run.text).map(renderRun));
+  return node;
+}
 
-  const mk = (name, attrs, text) => {
-    const n = document.createElementNS('http://www.w3.org/2000/svg', name);
-    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-    if (text) n.textContent = text;
-    return n;
-  };
-  const cy = H / 2;
-  svg.append(mk('circle', { class: 'hub', cx: 178, cy, r: 6 }));
+function external(href, text) {
+  const a = el('a', null, text);
+  a.href = href;
+  a.rel = 'noopener noreferrer';
+  return a;
+}
 
-  const place = (items, side) => {
-    items.forEach((item, i) => {
-      const y = 24 + i * ((H - 40) / Math.max(1, items.length - 1) || 0);
-      const x = side === 'in' ? 30 : 326;
-      const line = mk('line', {
-        class: 'edge',
-        x1: side === 'in' ? x + 6 : 172, y1: side === 'in' ? y : cy,
-        x2: side === 'in' ? 172 : x - 6, y2: side === 'in' ? cy : y,
-      });
-      svg.append(line);
-      svg.append(mk('circle', { class: 'spoke', cx: x, cy: y, r: 4 }));
-      const label = mk('text', {
-        x: side === 'in' ? x - 8 : x + 8, y: y + 3,
-        'text-anchor': side === 'in' ? 'end' : 'start',
-      }, (state.nodes.get(item.id)?.label ?? item.id).slice(0, 24));
-      label.addEventListener('click', () => openDetail(item.id));
-      svg.append(label);
-    });
-  };
-  place(inc, 'in');
-  place(out, 'out');
-  container.append(svg);
+const BLOCK_TAGS = { p: 'p', h: 'h3', quote: 'blockquote', pre: 'pre' };
+
+function renderProse(text) {
+  const box = el('div', 'prose');
+  let list = null;
+  for (const block of proseBlocks(text)) {
+    if (block.kind === 'li') {
+      if (!list) box.append(list = el('ul'));
+      const item = el('li');
+      item.append(...proseRuns(block.text).map(renderRun));
+      list.append(item);
+      continue;
+    }
+    list = null;
+    const node = el(BLOCK_TAGS[block.kind]);
+    if (block.kind === 'pre') node.textContent = block.text;
+    else node.append(...proseRuns(block.text).map(renderRun));
+    box.append(node);
+  }
+  return box;
+}
+
+// Fields arrive as `{name, value}` in the order the author wrote them.
+function renderFields(fields) {
+  const dl = el('dl');
+  for (const { name, value } of fields) {
+    const dd = el('dd');
+    dd.append(renderValue(value));
+    dl.append(el('dt', null, name.replaceAll('_', ' ')), dd);
+  }
+  return dl;
+}
+
+function disclosure(title, ...content) {
+  const box = el('details', 'browse-group');
+  box.append(el('summary', null, title), ...content);
+  return box;
+}
+
+// What the node asserts, as the CLI counts it: each statement with its standing.
+function renderClaims(container, claims) {
+  if (!claims.length) return;
+  const list = el('ul');
+  for (const claim of claims) {
+    const row = el('li');
+    const tag = claim.qualifier ? `${claim.standing} — ${claim.qualifier}` : claim.standing;
+    row.append(el('span', `marker ${claim.standing}`, `[${tag}]`),
+      document.createTextNode(` ${claim.scope === 'node' ? `the node, by its ${claim.text}` : claim.text}`));
+    list.append(row);
+  }
+  container.append(disclosure(`claims · ${claims.length}`, list));
+}
+
+function renderValue(value) {
+  if (Array.isArray(value)) {
+    if (!value.length) return document.createTextNode('none');
+    const list = el('ul');
+    for (const item of value) {
+      const li = el('li');
+      li.append(renderValue(item));
+      list.append(li);
+    }
+    return list;
+  }
+  if (value === null) return document.createTextNode('—');
+  if (typeof value === 'object') return renderFields(Object.entries(value).map(([name, v]) => ({ name, value: v })));
+  if (typeof value !== 'string') return document.createTextNode(String(value));
+  if (/^https?:\/\/[^\s{}]+$/.test(value)) return external(value, value);
+  if (value.trim().includes('\n')) return renderProse(value);
+  const line = el('span');
+  line.append(...proseRuns(value).map(renderRun));
+  return line;
+}
+
+// A node's edges as rows, each naming its relationship and what is at the other end.
+function renderLinks(container, title, links) {
+  if (!links.length) return;
+  container.append(el('div', 'section-label', `${title} · ${links.length}`));
+  const list = el('ul', 'edges');
+  for (const link of links) {
+    const row = el('li');
+    row.append(el('span', 'rel', link.relationship ?? '(no relationship)'));
+    if (link.kind === 'node') row.append(linkTo(link.target, state.nodes.get(link.target).label));
+    else if (link.kind === 'source') row.append(linkTo(link.target, state.sources.get(link.target).label));
+    else row.append(el('span', null, link.kind === 'class' ? `${link.target} (class)` : link.target));
+    if (link.fields?.length) row.append(renderFields(link.fields));
+    list.append(row);
+  }
+  container.append(list);
 }
 
 // ── corpus graph: pure layout (#1671) ───────────────────────────────
@@ -441,16 +577,13 @@ function renderMinimap(container, node) {
 // a random source. `yidam/cli/tests/gates/web_export_graph.rs` cuts this span out of the file
 // and runs it under node: the same bundle must give the same drawing on every load.
 
-// The page's own reading of a claim's standing, which the detail panel's markers and the
-// overview's open count already use: a bare `[verified]`, `[inference]` or `[open]` tag in the
-// node, and a `?` label for an open question. A node carrying none of them is `untagged`.
+// The standings a node's claims are made at, as the CLI read them, and `open` where it counts
+// the node as carrying an open question. A node with no claim is `untagged`.
 const GRAPH_STANDINGS = ['verified', 'inference', 'open', 'untagged'];
 
-function claimStandings(label, content) {
-  const found = [];
-  for (const s of ['verified', 'inference', 'open']) {
-    if (content.includes(`[${s}]`) || (s === 'open' && label.startsWith('?'))) found.push(s);
-  }
+function claimStandings(node) {
+  const found = ['verified', 'inference', 'open'].filter((s) =>
+    node.claims.some((c) => c.standing === s) || (s === 'open' && node.open));
   return found.length ? found : ['untagged'];
 }
 
@@ -471,7 +604,7 @@ function filterGraph(nodes, classes, standings) {
   const kept = new Map();
   for (const n of nodes) {
     if (!classes.has(n.class)) continue;
-    const st = claimStandings(n.label, n.content);
+    const st = claimStandings(n);
     if (!st.some((s) => standings.has(s))) continue;
     kept.set(n.id, { id: n.id, class: n.class, label: n.label, standings: st,
                      standing: primaryStanding(st), links: n.links });
@@ -679,7 +812,7 @@ function renderGraph() {
   const standingCounts = new Map(GRAPH_STANDINGS.map((s) => [s, 0]));
   for (const n of all) {
     classCounts.set(n.class, (classCounts.get(n.class) ?? 0) + 1);
-    for (const s of claimStandings(n.label, n.content)) standingCounts.set(s, standingCounts.get(s) + 1);
+    for (const s of claimStandings(n)) standingCounts.set(s, standingCounts.get(s) + 1);
   }
 
   const filters = el('div', 'graph-filters');
@@ -806,7 +939,8 @@ function initChatPanel() {
   const consent = el('div', 'consent');
   consent.append(el('div', null, 'Chat runs a language model entirely in your browser.'));
   const size = el('div', 'size');
-  size.textContent = `${config.webllm.model} · large download, cached by your browser`;
+  const extra = config.embed_config ? ` and ${config.embed_config.model_id}` : '';
+  size.textContent = `${config.webllm.model}${extra} · large download, cached by your browser`;
   consent.append(size);
   const enable = el('button', 'primary', 'Download and enable');
   enable.addEventListener('click', () => startChat(chat));
@@ -818,6 +952,16 @@ async function startChat(chat) {
   chat.replaceChildren(el('div', 'progress', 'initialising…'));
   state.chat.status = 'loading';
   setStatus();
+  // Answers are grounded in the index's rows, so a corpus that has an index loads it first.
+  // Without one the model is told there is none, and so is the reader.
+  let ungrounded = '';
+  if (config.embed_config) {
+    try {
+      await loadSemantic((text) => { chat.querySelector('.progress').textContent = text; });
+    } catch (e) {
+      ungrounded = `The corpus index did not load, so answers will not draw on it: ${e.message ?? e}`;
+    }
+  }
   try {
     const webllm = await import(config.cdn.webllm);
     const engine = await webllm.CreateMLCEngine(config.webllm.model, {
@@ -850,6 +994,7 @@ async function startChat(chat) {
   chat.replaceChildren();
   const thread = el('div');
   thread.id = 'thread';
+  if (ungrounded) thread.append(el('div', 'note', ungrounded));
   const input = el('input');
   input.id = 'chat-input';
   input.placeholder = 'Ask a question about the corpus…';
