@@ -206,6 +206,13 @@ fn a_policy_gate_tells_a_refusal_from_a_question_it_cannot_ask() {
         exits(1, &impure.path(), &with(&["policy", "check"]));
         exits(2, &unparsed.path(), &with(&["policy", "check"]));
     }
+    // `gates run` explains a refusal by the repository being public, and only a refusal.
+    let gate = ["gates", "run", "private-paths"];
+    let hint = "taken to be public";
+    assert!(exits(1, &private.path(), &gate).stdout.contains(hint));
+    let r = exits(2, &unparsed.path(), &gate);
+    assert!(!r.stdout.contains(hint), "{}", r.stdout);
+
     // A publishing command asks the same rule and gives the same code.
     exits(1, &private.path(), &["export", "--format", "graphml"]);
 }
@@ -233,4 +240,12 @@ fn the_other_checks_tell_a_verdict_from_an_input_they_cannot_read() {
     exits(1, &unloadable.path(), &["doctor", "--only", "config"]);
     exits(2, &unloadable.path(), &["due", "--strict"]);
     exits(2, bare.path(), &["cycle", "--strict"]);
+
+    // So is a pack that does not parse, which is what `source check` reads.
+    let pack = corpus(|root| write(root, ".yidam/sources/mine/pack.toml", "[pack\n"));
+    exits(1, &pack.path(), &["source", "check"]);
+    // The report is what tells a refused question from a plain error.
+    exits(1, &here, &["neighbors", "reach/nowhere"]);
+    exits(2, &here, &["show", "reach/nowhere"]);
+    exits(2, &here, &["signal", "reach/nowhere", "status"]);
 }

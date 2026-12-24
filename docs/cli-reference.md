@@ -63,8 +63,9 @@ Every command exits with one of these. This table is the only copy of it
 | `1` | A gate ran and the repository failed it. The report says why |
 | `2` | The command could not run: a usage error, a file that does not load, any other error |
 
-So a CI step that reads 2 has a broken install or a broken setup, not a finding. The code does not
-depend on `--format`. A panic exits 101 and is a defect in `yidam`.
+So a CI step that reads 2 has no complete verdict, and usually a broken install or setup.
+`gates run` can hold both: it exits 2 where any gate could not run, and still names each gate that
+failed. The code does not depend on `--format`. A panic exits 101 and is a defect in `yidam`.
 
 Some commands that are not gates also answer no, and exit 1:
 
@@ -74,7 +75,16 @@ Some commands that are not gates also answer no, and exit 1:
   report of what they refused.
 - `vault path` exits 1 where the cache does not hold the artifact.
 - `phase settle --merge` and `propose accept` exit 1 where their check of the repository fails.
-- A command that publishes exits 1 where `.yidam/private-paths` covers what it would send.
+- A command that publishes exits 1 where `.yidam/private-paths` covers what it would send. A plain
+  `vault push` is the exception. It skips a catalog artifact it refuses, and exits 0.
+
+Three codes depend on what the command was asked:
+
+- `doctor` exits 1 on a config that does not load. The setup is what it checks, so that is its
+  finding.
+- `source check` exits 1 on a pack that does not parse, for the same reason.
+- `show` and `signal` exit 2 on a name they do not know, because they print no report.
+  `neighbors` prints one that says it refused, and exits 1.
 
 ---
 

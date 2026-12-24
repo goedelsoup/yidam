@@ -137,7 +137,7 @@ const REPORTS: Record<string, Ran> = {
   }),
 }
 
-const NOT_A_REPOSITORY = ran(1, '', `Error: not a yidam repository: ${ROOT} has no .yidam/ directory\n`)
+const NOT_A_REPOSITORY = ran(2, '', `Error: not a yidam repository: ${ROOT} has no .yidam/ directory\n`)
 
 /** What the stand-in engine is asked to be for one test. */
 type World = {
@@ -261,14 +261,13 @@ test('outside a corpus the git-only sections draw and the rest carry the refusal
       'graph-check': NOT_A_REPOSITORY,
       lint: NOT_A_REPOSITORY,
       'check-diff': NOT_A_REPOSITORY,
-      // `regen --check` answers wherever a REGEN block is: what it found is drawn, and not as a verdict.
-      regen: report({ passed: false, stale: [{ file: 'AGENTS.md', generator: 'routes' }], unclaimed: [] }, 1, 'Error: 1 REGEN block(s) stale\n'),
+      regen: NOT_A_REPOSITORY,
     },
   })
   const said = await $.command.run({ ...RUN, args: '' })
   // A refusal reads as one in the summary too, in the pane's word for it.
   expect(said.text).toBe(
-    'yidam review of f1d67712..HEAD: 3 commits, 2 nodes changed, graph-check declined, lint declined, regen 1 stale block (no .yidam/ here). The pane holds the rest.',
+    'yidam review of f1d67712..HEAD: 3 commits, 2 nodes changed, graph-check declined, lint declined, regen declined (no .yidam/ here). The pane holds the rest.',
   )
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -276,13 +275,12 @@ test('outside a corpus the git-only sections draw and the rest carry the refusal
   expect(texts).toContain('no .yidam/ here: only the reports that read plain git history answer')
   expect(texts).toContain('Commits · 3 (3 epistemic, 0 operational)')
   expect(texts).toContain('Knowledge · 2 nodes, 2 edges')
-  expect(texts.filter(text => text === `  yidam declined: not a yidam repository: ${ROOT} has no .yidam/ directory`)).toHaveLength(3)
+  expect(texts.filter(text => text === `  yidam declined: not a yidam repository: ${ROOT} has no .yidam/ directory`)).toHaveLength(4)
   expect(texts).toContain("Gates · a corpus's CI runs these; this folder is not one")
   expect(texts).not.toContain('Gates · what CI will say')
-  // No CI here holds that verdict, so the row does not carry its word.
-  expect(texts).toContain('  regen --check · 1 stale block, 0 unclaimed · nothing here gates on it')
-  expect(texts).not.toContain('  regen --check failed')
-  expect(texts).toContain('      stale AGENTS.md (routes)')
+  // `regen --check` needs a corpus as the other two gates do, and carries no verdict's word.
+  expect(texts).toContain('  regen --check')
+  expect(texts.filter(text => /regen --check (passed|failed)/.test(text))).toEqual([])
   await ui.unmount()
 
   // No tool for Claude and no loop band where there is no corpus to read.

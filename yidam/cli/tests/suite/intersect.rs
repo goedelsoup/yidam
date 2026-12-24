@@ -277,8 +277,8 @@ fn run_passes_over_gaps_and_check_does_not() {
     let root = tmp.path().join("host");
     let said = intersect(&root, &["run", "evidence"]).ok().said();
     assert!(said.contains("unbound-subject-class"), "{said}");
-    intersect(&root, &["check", "evidence"]).failed();
-    intersect(&root, &["check"]).failed();
+    intersect(&root, &["check", "evidence"]).refuted();
+    intersect(&root, &["check"]).refuted();
 }
 
 /// A binding with nothing left unbound and every norm selecting something passes `check`.
@@ -473,7 +473,7 @@ fn check_fails_a_norm_its_own_role_refuses() {
     let rules = tmp.path().join("rules");
     norm(&rules, "colour", r#"claim[colour = "red"]"#);
     let out = intersect(&rules, &["check", "--format", "json"])
-        .failed()
+        .refuted()
         .json();
     let failures = out["roles"][0]["failures"].as_array().unwrap();
     assert_eq!(failures.len(), 1, "{out:#}");
@@ -1135,7 +1135,7 @@ fn the_law_holds_for_each_layer_alone() {
     write(&more, ".yidam/roles/evidence/certainty.rego", READS_FIRST);
     std::fs::remove_file(more.join(".yidam/roles/evidence/certainty_test.rego")).unwrap();
     let report = intersect(&root, &["run", "evidence", "--format", "json"])
-        .failed()
+        .refuted()
         .json();
     let failures = report["failures"].as_array().unwrap();
     assert!(
@@ -1516,7 +1516,7 @@ fn land_prints_the_mapping_when_none_holds_the_record() {
 
 /// `--land` after `mutate` is refused with `needle`, and nothing was written or committed.
 #[track_caller]
-fn land_refused(mutate: impl Fn(&Path, &Path), needle: &str) {
+fn land_refused(mutate: impl Fn(&Path, &Path), needle: &str) -> Run {
     let (tmp, root, _) = landable_world();
     mutate(&root, &tmp.path().join("rules"));
     let before = head(&root);
@@ -1529,6 +1529,7 @@ fn land_refused(mutate: impl Fn(&Path, &Path), needle: &str) {
     );
     assert_eq!(head(&root), before);
     assert!(!root.join(RECORD).exists());
+    out
 }
 
 #[test]
@@ -1600,7 +1601,8 @@ fn land_refuses_a_run_with_a_norm_that_could_not_be_evaluated() {
             commit_host(root, "revise: repin rules");
         },
         "norm/colour",
-    );
+    )
+    .refuted();
 }
 
 #[test]

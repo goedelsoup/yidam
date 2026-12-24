@@ -163,17 +163,19 @@ impl GatesRunArgs {
                 .env(crate::env::ROOT.name, &root)
                 .status()
                 .with_context(|| format!("running the {} gate", gate.name()))?;
-            if !status.success() {
-                match status.code() {
-                    Some(1) => failed.push(gate.name()),
-                    _ => unrun.push(gate.name()),
+            match status.code() {
+                Some(0) => {}
+                Some(1) => {
+                    failed.push(gate.name());
+                    // A gate that could not run refused nothing, so there is nothing to explain.
+                    if gate == Gate::PrivatePaths && !self.private {
+                        println!(
+                            "The repository was taken to be public. Pass `--private` only where \
+                             the forge says it is private."
+                        );
+                    }
                 }
-                if gate == Gate::PrivatePaths && !self.private {
-                    println!(
-                        "The repository was taken to be public. Pass `--private` only where the \
-                         forge says it is private."
-                    );
-                }
+                _ => unrun.push(gate.name()),
             }
             println!();
         }

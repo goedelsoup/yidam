@@ -118,7 +118,7 @@ fn path_exits_nonzero_for_an_artifact_the_cache_does_not_hold() {
     let tmp = repo(None);
     let cache = tmp.path().join("cache");
     let absent = "0".repeat(64);
-    run(tmp.path(), &cache, &["vault", "path", &absent]).failed();
+    run(tmp.path(), &cache, &["vault", "path", &absent]).refuted();
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn get_fetches_from_the_vault_when_the_cache_misses_and_caches_it() {
     let cache = tmp.path().join("cache");
 
     // Not in the cache to begin with.
-    run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+    run(tmp.path(), &cache, &["vault", "path", &digest]).refuted();
 
     let got = run(tmp.path(), &cache, &["vault", "get", &digest]);
     let at = PathBuf::from(got.ok().stdout.trim());
@@ -1090,7 +1090,7 @@ fn pull_verify_replaces_a_damaged_copy_a_plain_pull_keeps() {
         "{}",
         plain.said()
     );
-    run(tmp.path(), &cache, &["vault", "verify"]).failed();
+    run(tmp.path(), &cache, &["vault", "verify"]).refuted();
 
     let r = run(tmp.path(), &cache, &["vault", "pull", "--verify"]);
     r.ok();
@@ -1583,7 +1583,7 @@ fn status_exits_nonzero_when_a_kept_local_artifact_is_not_what_the_corpus_record
     std::fs::write(&at, b"rotted").unwrap();
 
     let said = run(tmp.path(), &cache, &["vault", "status"])
-        .failed()
+        .refuted()
         .said();
     assert!(row(&said, &digest).starts_with("CORRUPT "), "{said}");
     assert!(
@@ -4062,7 +4062,7 @@ fn materialize_refuses_a_damaged_artifact_and_removes_its_earlier_file() {
     std::fs::write(&copy, b"not the paper").unwrap();
 
     let r = run(tmp.path(), &cache, &["vault", "materialize"]);
-    r.failed();
+    r.refuted();
     assert_eq!(r.stdout, ".yidam/vault/data/data.csv\n");
     assert!(
         r.stderr.contains(&format!(

@@ -9,9 +9,19 @@ A step that fails on any non-zero code behaves as before, and the scaffolded wor
 steps. Search your scripts for a comparison with 1, such as `[ $? -eq 1 ]`. Decide there whether it
 means the finding or the fault.
 
+**A hook of your own that runs `yidam` can now block a tool call.** Claude Code and Codex read exit 2
+from a hook as a refusal. They let the call through on exit 1. So a hook that runs `yidam lint`
+directly now blocks the call where a config does not load. End its line with an `echo` that lets the call
+through. The hooks that `yidam migrate scaffold` adds end that way.
+
 Three gates also pass less often:
 
-- `yidam regen --check` exits 2 in a directory with no `.yidam/`. It passed there before.
+- `yidam regen --check` exits 2 in a directory with no `.yidam/`. Before, it read any REGEN block
+  there, and passed where it found none.
 - `yidam policy check --format json` and `yidam policy test --format json` exit 1 on a failure. They
   exited 0 before, though the same command without `--format json` failed.
 - `yidam gates run` exits 2 where a gate could not run, and names that gate on its own line.
+
+In the Rust crate, `yidam::report::GateFailed` is no longer a unit struct. Code that builds it as
+`GateFailed`, or matches it by value, does not compile. Test for it with
+`downcast_ref::<GateFailed>().is_some()`, which works before and after.

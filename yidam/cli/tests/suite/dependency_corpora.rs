@@ -1101,7 +1101,7 @@ fn add_with_an_export_unpacks_and_locks_it_at_the_pin() {
     assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
 
     std::fs::write(&unpacked, "{}\n").unwrap();
-    assert_ne!(run(&consumer, &["tonpa", "verify"]).code, 0);
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 1);
     assert_eq!(run(&consumer, &["tonpa", "install"]).code, 0);
     assert_eq!(std::fs::read_to_string(&unpacked).unwrap(), "{\"v\":1}\n");
 }
@@ -1122,7 +1122,7 @@ fn verify_fails_an_export_the_lock_does_not_hash() {
     std::fs::write(&lock_path, lock).unwrap();
 
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(
         r.stdout.contains("no hash for it") && r.stderr.contains("tonpa install"),
         "stdout: {}\nstderr: {}",
@@ -1162,7 +1162,7 @@ fn a_pinned_path_carries_and_locks_each_role() {
 
     std::fs::write(&installed, "edited\n").unwrap();
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(
         r.stdout.contains("role court does not match"),
         "{}",
@@ -1181,7 +1181,7 @@ fn a_pinned_path_carries_and_locks_each_role() {
         .collect();
     std::fs::write(&lock_path, stripped).unwrap();
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(r.stdout.contains("has roles at"), "{}", r.stdout);
     let r = run(&consumer, &["tonpa", "install"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
@@ -1403,10 +1403,10 @@ fn derive_records_read_an_export_against_the_corpus_at_the_pin() {
     std::fs::remove_dir_all(consumer.join(".yidam/tonpa/producer/export")).unwrap();
     // Reported, not propagated: the refusal is a finding on stdout, in either format.
     let r = run(&consumer, &["derive", "check"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(r.stdout.contains("tonpa install"), "stdout: {}", r.stdout);
     let r = run(&consumer, &["derive", "check", "--format", "json"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(
         doc["derivations"][0]["findings"][0]["check"],
