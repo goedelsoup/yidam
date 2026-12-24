@@ -8,13 +8,12 @@ for x86-64 Windows. Both hold the keyword build, so `retrieve` there matches wor
 in these places:
 
 - a capability's `reads`, `writes` and `stamps_input_commit`
-- `.yidam/private-paths`
 - a pinned `file` location in the catalog, and a table's
 - a source pack's `transforms/` and `fixtures/` paths
 - a `file:` vault URL inside the repository
 
-On macOS and Linux such a path named nothing, so a line in `private-paths` written that way protected
-nothing. On Windows it could name a place outside the corpus. Write `/` instead.
+On macOS and Linux such a path named nothing. On Windows it could name a place outside the corpus. Write
+`/` instead. `.yidam/private-paths` has the same rule, and the `vault push` note (#2666) covers it.
 
 If you built `yidam` for Windows yourself, two things changed:
 

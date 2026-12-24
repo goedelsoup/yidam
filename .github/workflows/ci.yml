@@ -1121,6 +1121,11 @@ jobs:
             *'"serverInfo"'*) echo "the packed bundle answers" ;;
             *) echo "the packed bundle gave no handshake: $reply" >&2; exit 1 ;;
           esac
+          # `gates run` starts this binary again for each gate, and the web export names a
+          # directory after each node.
+          "zip/$name/yidam.exe" gates run --root ../examples/streamflow
+          "zip/$name/yidam.exe" export --format web --root ../examples/streamflow --out site
+          test -s site/node/gage/canyon-outlet/index.html
       - name: Unit tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
         env:
