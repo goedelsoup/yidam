@@ -264,9 +264,9 @@ jobs:
           echo one
           echo two
       - name: graph-check
-        run: yidam graph-check
+        run: yidam graph-check --format github
       - name: lint
-        run: yidam lint --commits --range origin/main..HEAD
+        run: yidam lint --commits --range origin/main..HEAD --format github
       - name: REGEN blocks are current
         run: yidam regen --check
   crates:
@@ -318,9 +318,9 @@ jobs:
             .filter(|r| r.job == "corpus (graph gate)")
             .map(|r| r.runs.as_str())
             .collect();
-        assert!(runs.contains(&"`yidam graph-check`"), "{runs:?}");
+        assert!(runs.contains(&"`yidam graph-check --format github`"), "{runs:?}");
         assert!(
-            runs.contains(&"`yidam lint --commits --range origin/main..HEAD`"),
+            runs.contains(&"`yidam lint --commits --range origin/main..HEAD --format github`"),
             "{runs:?}"
         );
         assert!(runs.contains(&"`yidam regen --check`"), "{runs:?}");
@@ -385,8 +385,8 @@ jobs:
         let text = std::fs::read_to_string(root.join("sadhana/github/workflows/ci.yml")).unwrap();
         let rows = rows(&yidam_core::yaml::from_str(&text).unwrap());
         for gate in [
-            "`yidam graph-check`",
-            "`yidam lint --commits --range origin/main..HEAD`",
+            "`yidam graph-check --format github`",
+            "`yidam lint --commits --range origin/main..HEAD --format github`",
             "`yidam regen --check`",
         ] {
             assert!(
