@@ -88,7 +88,9 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::capabilities::{Manifest, MANIFEST};
-use crate::cmd::propose::write::{commit_tree, current_branch, git, head, short_of, TempIndex};
+use crate::cmd::propose::write::{
+    commit_tree, current_branch, git, head, short_of, swap_branch, Swap, TempIndex,
+};
 use crate::cmd::run::receipt::sha256;
 use crate::paths::require_yidam_repo;
 use crate::report::Format;
@@ -123,6 +125,13 @@ pub enum PhaseCommand {
         /// The phase type, checked against the vendored kuten's list where one is held
         #[arg(long = "type", value_name = "TYPE")]
         kind: String,
+        /// The baseline to branch from, by name: `main`, or an elector's `ma/<name>`
+        ///
+        /// For a checkout on a detached HEAD, which has no branch to read the baseline from, and
+        /// where `main` is checked out in another worktree. HEAD must stand at that branch's tip,
+        /// because the snapshot is of this checkout. Nothing is switched.
+        #[arg(long, value_name = "BRANCH")]
+        from: Option<String>,
         /// Output format. `json` emits the machine-readable report contract (RFC-0016)
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
@@ -163,7 +172,12 @@ pub enum PhaseCommand {
 
 pub fn run(sub: PhaseCommand) -> Result<()> {
     match sub {
-        PhaseCommand::Start { name, kind, format } => start(&name, &kind, format),
+        PhaseCommand::Start {
+            name,
+            kind,
+            from,
+            format,
+        } => start(&name, &kind, from.as_deref(), format),
         PhaseCommand::Run { dry_run, format } => run_phase(dry_run, format),
         PhaseCommand::Settle {
             merge,
@@ -239,8 +253,12 @@ struct StartReport {
     phase: String,
     r#type: String,
     branch: String,
-    /// The branch `start` was invoked from, which is still the checkout — see the module doc.
+    /// The branch the phase begins from: the one `start` was invoked on, which is still the
+    /// checkout (see the module doc), or the one `--from` named.
     from: String,
+    /// Whether this checkout is on no branch, so the text cannot say it is still on `from`.
+    #[serde(skip)]
+    detached: bool,
     commit: String,
     record: String,
     input: Input,
@@ -289,7 +307,57 @@ fn branch_exists(root: &Path, branch: &str) -> bool {
     .is_ok()
 }
 
-pub fn start(name: &str, kind: &str, format: Format) -> Result<()> {
+/// The baseline a phase begins from: the branch checked out, or the one `--from` names.
+///
+/// A detached HEAD is never read as a baseline, even at `main`'s own commit. Which branch a
+/// phase settles onto is what `main` and `ma/<name>` differ in, and both can stand at one commit,
+/// so the person says. `--from` moves nothing: a baseline checked out in another worktree cannot
+/// be checked out here, and does not have to be (#2563).
+///
+/// A named baseline must stand at HEAD. The snapshot digests the files in this checkout, and a
+/// phase whose record described one commit and whose parent was another would be neither.
+fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Result<String> {
+    let Some(named) = named else {
+        if let Some(branch) = current_branch(root) {
+            return Ok(branch);
+        }
+        let base = crate::git::base_branch(root).unwrap_or_else(|| "<baseline>".into());
+        bail!(
+            "HEAD is detached, so nothing here says which baseline this phase branches from.\n  \
+             PHASES.md branches a phase from `main`, or from the elector's `ma/<name>` position. \
+             Name it, and no checkout moves:\n\n    \
+             yidam phase start {slug} --type {kind} --from {base}"
+        );
+    };
+    let is_base = crate::git::base_branch(root).as_deref() == Some(named);
+    let is_position = named.strip_prefix("ma/").is_some_and(|n| !n.is_empty());
+    if !is_base && !is_position {
+        bail!(
+            "`{named}` is not a baseline — PHASES.md branches a phase from `main`, or from the \
+             elector's `ma/<name>` position.\n  Name one of those with `--from`."
+        );
+    }
+    let Some(tip) = crate::cmd::propose::write::branch_tip(root, named) else {
+        bail!(
+            "there is no local branch `{named}` to branch a phase from.\n  \
+             `git branch --list main 'ma/*'` lists the baselines here."
+        );
+    };
+    let (at, short) = head(root)?;
+    if tip != at {
+        bail!(
+            "this checkout is at {short}, and {named} is at {}. The phase would record these \
+             files as {named}'s.\n  \
+             Move this checkout there first, which moves no branch:\n\n    \
+             git switch --detach {named}\n    \
+             yidam phase start {slug} --type {kind} --from {named}",
+            short_of(root, &tip)
+        );
+    }
+    Ok(named.to_string())
+}
+
+pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Result<()> {
     let root = crate::paths::working_root()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "phase start")?;
@@ -305,22 +373,22 @@ pub fn start(name: &str, kind: &str, format: Format) -> Result<()> {
     }
     let branch = format!("{PHASE_PREFIX}{slug}");
     if branch_exists(&root, &branch) {
+        // One branch, one worktree: `git switch` is refused where another holds it.
+        let next = match crate::worktree::holding(&root, &branch) {
+            Some(at) => format!("continue it in the worktree at {}", at.display()),
+            None => format!("`git switch {branch}` to continue it"),
+        };
         bail!(
             "{branch} already exists — a phase is opened once.\n  \
-             Read it with `yidam phases`, or `git switch {branch}` to continue it."
+             Read it with `yidam phases`, or {next}."
         );
     }
 
     let held = held_kuten(&root)?;
     held.validate(kind)?;
 
-    let Some(from) = current_branch(&root) else {
-        bail!(
-            "HEAD is detached, so there is no baseline for a phase to branch from.\n  \
-             PHASES.md branches a phase from the baseline — `main`, or the elector's \
-             `ma/<name>` position. Check one out first."
-        );
-    };
+    let from = baseline_for(&root, from, slug, kind)?;
+    let still_on = current_branch(&root);
     let (parent, short_parent) = head(&root)?;
 
     let input = Input {
@@ -332,7 +400,7 @@ pub fn start(name: &str, kind: &str, format: Format) -> Result<()> {
     };
     let rec = Record::opened(slug, kind, input);
     let subject = format!("scaffold: phase {slug} — {kind} opened at {short_parent}");
-    let message = start_message(&subject, &rec, &from);
+    let message = start_message(&subject, &rec, &from, still_on.as_deref() == Some(&from));
     let sha = land(&root, &branch, &parent, None, &rec, &message)?;
 
     let report = StartReport {
@@ -340,6 +408,7 @@ pub fn start(name: &str, kind: &str, format: Format) -> Result<()> {
         r#type: kind.to_string(),
         branch,
         from,
+        detached: still_on.is_none(),
         commit: short_of(&root, &sha),
         record: record::path(slug),
         input: rec.input,
@@ -347,7 +416,7 @@ pub fn start(name: &str, kind: &str, format: Format) -> Result<()> {
     crate::report::finish(&root, format, report, |r| println!("{}", render_start(r)))
 }
 
-fn start_message(subject: &str, rec: &Record, from: &str) -> String {
+fn start_message(subject: &str, rec: &Record, from: &str, checked_out: bool) -> String {
     let mut body = format!("{subject}\n\n");
     let _ = writeln!(
         body,
@@ -376,10 +445,15 @@ fn start_message(subject: &str, rec: &Record, from: &str) -> String {
             );
         }
     }
+    let still = if checked_out {
+        "which is still checked out"
+    } else {
+        "which this checkout stood at and was not on"
+    };
     let _ = write!(
         body,
         "\nOperational: the pipeline advanced and no understanding changed. Branched from\n\
-         {from}, which is still checked out — nothing in the working tree or the index moved.\n"
+         {from}, {still} — nothing in the working tree or the index moved.\n"
     );
     body
 }
@@ -392,10 +466,18 @@ fn render_start(r: &StartReport) -> String {
         &r.input.commit[..7]
     );
     let _ = writeln!(out, "  {}  {}", r.commit, r.record);
+    let still = if r.detached {
+        format!(
+            "Branched from {}. This checkout is still on a detached HEAD.",
+            r.from
+        )
+    } else {
+        format!("You are still on {}.", r.from)
+    };
     let _ = write!(
         out,
-        "\nYou are still on {}. Continue the phase with:\n\n  git switch {}\n",
-        r.from, r.branch
+        "\n{still} Continue the phase with:\n\n  git switch {}\n",
+        r.branch
     );
     out
 }
@@ -410,7 +492,10 @@ fn render_start(r: &StartReport) -> String {
 /// branch nobody was looking at.
 fn current_phase(root: &Path) -> Result<(String, String, Record)> {
     let Some(branch) = current_branch(root) else {
-        bail!("HEAD is detached, so there is no phase branch to act on");
+        bail!(
+            "HEAD is detached, so this checkout is on no phase branch.\n  {}",
+            crate::worktree::from_detached(root)
+        );
     };
     let Some(slug) = branch.strip_prefix(PHASE_PREFIX).map(str::to_string) else {
         bail!(
@@ -452,6 +537,9 @@ fn digest_of(root: &Path, rel: &str) -> String {
 /// spelling of *must not exist* — the same guarantee in the one case where there is no old
 /// value to name. `cmd/run` makes the argument for it; a phase run is a longer interval than
 /// a calculator's and wants it more.
+///
+/// A failure under a git directory this process cannot write is reported as that, first: git
+/// names the lock file or object it could not make, which a reader cannot act on (#2563).
 fn land(
     root: &Path,
     branch: &str,
@@ -460,8 +548,28 @@ fn land(
     rec: &Record,
     message: &str,
 ) -> Result<String> {
-    const ABSENT: &str = "0000000000000000000000000000000000000000";
+    write_record(root, branch, parent, expected, rec, message)
+        .map_err(|e| explain_blocked(root, e, &format!("{branch} was not written")))
+}
 
+/// `e`, led by the blocked git directory where that is what stopped the write, and by `left`:
+/// what the block left undone.
+fn explain_blocked(root: &Path, e: anyhow::Error, left: &str) -> anyhow::Error {
+    match crate::worktree::write_blocked(root) {
+        Some(why) => e.context(format!("{why}\n  {left}")),
+        None => e,
+    }
+}
+
+/// [`land`], with git's own error for whatever stopped it.
+fn write_record(
+    root: &Path,
+    branch: &str,
+    parent: &str,
+    expected: Option<&str>,
+    rec: &Record,
+    message: &str,
+) -> Result<String> {
     let scratch = TempIndex::new(root, "phase")?;
     let index = scratch.path().to_path_buf();
     git(root, Some(&index), &["read-tree", parent], None)?;
@@ -486,21 +594,12 @@ fn land(
     )?;
     let tree = git(root, Some(&index), &["write-tree"], None)?;
     let sha = commit_tree(root, &tree, parent, message, who().pair())?;
-    git(
-        root,
-        None,
-        &[
-            "update-ref",
-            &format!("refs/heads/{branch}"),
-            &sha,
-            expected.unwrap_or(ABSENT),
-        ],
-        None,
-    )
-    .with_context(|| {
-        format!("{branch} moved while the phase record was being written; nothing was landed")
-    })?;
-    Ok(sha)
+    match swap_branch(root, branch, &sha, expected)? {
+        Swap::Moved => Ok(sha),
+        Swap::Lost { .. } => {
+            bail!("{branch} moved while the phase record was being written; nothing was landed")
+        }
+    }
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
@@ -924,6 +1023,9 @@ struct SettleReport {
     /// Whether this phase built something the conventions do not lay out, and whether it told
     /// the template. A question and never a refusal: `ready` does not read it (#1469).
     upstream: UpstreamAsk,
+    /// The other worktree the baseline is checked out in, where the merge has to be written.
+    #[serde(skip)]
+    baseline_at: Option<std::path::PathBuf>,
     /// What `--merge` wrote. Absent without `--merge`, where nothing is written.
     #[serde(skip_serializing_if = "Option::is_none")]
     merged: Option<Merged>,
@@ -1146,6 +1248,7 @@ fn settle(merge: Option<Option<String>>, format: Format) -> Result<()> {
     let held = held_kuten(&root)?;
     let upstream = UpstreamAsk::read(&root, &slug, &branch, &baseline);
     let mut report = SettleReport {
+        baseline_at: crate::worktree::holding(&root, &baseline),
         phase: slug,
         r#type: rec.r#type.clone(),
         branch,
@@ -1247,16 +1350,14 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
             r.branch
         );
     }
-    let elsewhere = git(root, None, &["worktree", "list", "--porcelain"], None)
-        .unwrap_or_default()
-        .lines()
-        .any(|l| l.trim() == format!("branch {base_ref}"));
-    if elsewhere {
+    if let Some(at) = &r.baseline_at {
         bail!(
-            "{} is checked out in another worktree (`git worktree list`), and moving its ref \
-             would leave that checkout looking as if somebody had reverted the phase.\n  \
-             Run the printed sequence there instead. Nothing was merged.",
-            r.baseline
+            "{} is checked out in another worktree, at {}, and moving its ref would leave that \
+             checkout looking as if somebody had reverted the phase. Nothing was merged.\n  \
+             Write the merge there yourself, which moves its files too:\n\n  {}",
+            r.baseline,
+            at.display(),
+            by_hand(r)
         );
     }
 
@@ -1345,7 +1446,11 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
             crate::cmd::refresh_quietly(root)?;
             let mut add = vec!["add", "--"];
             add.extend(stale.iter().map(|s| s.file.as_str()));
-            git(root, None, &add, None).context("staging the refreshed REGEN blocks")?;
+            git(root, None, &add, None)
+                .context("staging the refreshed REGEN blocks")
+                .map_err(|e| {
+                    explain_blocked(root, e, "The blocks were refreshed and not staged")
+                })?;
             // Asked again rather than assumed. A generator that reads outside the tree
             // writes a block that is stale the moment it is written — #895's defect — and
             // the only way to know is to look.
@@ -1401,6 +1506,33 @@ fn merge_subject(slug: &str, commits: usize, files: usize) -> String {
         if commits == 1 { "" } else { "s" },
         if files == 1 { "" } else { "s" }
     )
+}
+
+/// The commands a person writes the merge with, one per line.
+///
+/// `git switch <baseline>` is refused where another worktree holds the baseline, so there the
+/// merge is run in that worktree, which moves its files with its branch. This checkout then
+/// leaves the phase before it is deleted: git keeps a branch that is checked out.
+fn by_hand(r: &SettleReport) -> String {
+    let mut lines = Vec::new();
+    if !r.regen.staged.is_empty() {
+        lines.push(format!("git commit -m \"{}\"", regen_subject(&r.phase)));
+    }
+    let merge = format!("merge --no-ff -m \"{}\" {}", r.subject, r.branch);
+    match &r.baseline_at {
+        None => {
+            lines.push(format!("git switch {}", r.baseline));
+            lines.push(format!("git {merge}"));
+            lines.push(format!("git branch -d {}", r.branch));
+        }
+        Some(at) => {
+            let there = format!("git -C \"{}\"", at.display());
+            lines.push(format!("{there} {merge}"));
+            lines.push("git switch --detach".to_string());
+            lines.push(format!("{there} branch -d {}", r.branch));
+        }
+    }
+    lines.join("\n  ")
 }
 
 fn render_settle(r: &SettleReport) -> String {
@@ -1462,22 +1594,21 @@ fn render_settle(r: &SettleReport) -> String {
         return out;
     }
 
-    let regen_line = if r.regen.staged.is_empty() {
-        String::new()
-    } else {
-        format!("git commit -m \"{}\"\n  ", regen_subject(r.phase.as_str()))
+    let who_writes = match &r.baseline_at {
+        None => "it, or `--merge` writes it:".to_string(),
+        Some(at) => format!(
+            "it. {} is checked out at {}, so it is written there and\n`--merge` refuses:",
+            r.baseline,
+            at.display()
+        ),
     };
     let _ = write!(
         out,
         "Ready. `phase:` is an epistemic verb, so this drafts the merge and a person writes\n\
-         it, or `--merge` writes it:\n\n  \
-         {regen_line}\
-         git switch {}\n  \
-         git merge --no-ff -m \"{}\" {}\n  \
-         git branch -d {}\n\n\
+         {who_writes}\n\n  {}\n\n\
          The subject is a draft. Replace the tally with what the phase produced; it is checked\n\
          against the vocabulary like any other commit, and a git-generated one is exempt.\n",
-        r.baseline, r.subject, r.branch, r.branch
+        by_hand(r)
     );
     if !r.regen.staged.is_empty() {
         out.push_str(
@@ -1623,7 +1754,13 @@ mod args_tests {
             .unwrap()
             .sub
         {
-            PhaseCommand::Start { name, kind, format } => {
+            PhaseCommand::Start {
+                name,
+                kind,
+                from,
+                format,
+            } => {
+                assert_eq!(from, None);
                 assert_eq!(name, "outcome-axis");
                 assert_eq!(kind, "Investigation");
                 assert!(!format.is_json());
