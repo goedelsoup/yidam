@@ -141,7 +141,7 @@ pub struct Step {
     pub filter: Vec<Pred>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Dir {
     /// `-rel->` — follow the edge in its authoring direction.
     Out,

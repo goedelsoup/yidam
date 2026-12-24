@@ -52,7 +52,7 @@ Three things in it are not obvious and are the reason the RFC is longer than the
 
 `walk_neighbors` chains outbound and inbound edges unconditionally and filters on neither
 relationship nor direction
-([`graph.rs:346-355`](../../yidam/cli/src/cmd/graph.rs#L346-L355)):
+([`graph.rs:346-355` at `38066d7`](https://github.com/goedelsoup/yidam/blob/38066d7c651c013ffe5dd5873e52876d8c205b31/yidam/cli/src/cmd/graph.rs#L346-L355)):
 
 ```rust
 let outward = edges.iter().filter(|(from, _, _)| *from == current) …
@@ -70,11 +70,11 @@ at depth 2 and all of it at depth 3.
 `.ont.yml` now declares, and lint now enforces: the class an instance belongs to
 ([`unknown-class`](../../yidam/cli/src/cmd/lint/checks/instances.rs#L22), Error), the properties it may
 and must carry ([`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42),
-[`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L270)), the type of each value
-([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L464)), which relationships a class
-licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L137)), and which class
+[`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L276)), the type of each value
+([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L470)), which relationships a class
+licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L169)), and which class
 each relationship may land on
-([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L184), Error).
+([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L216), Error).
 
 `unlicensed-edge`'s own rationale states the gap in as many words
 ([`edges.rs:61-62`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L61-L62)):
@@ -291,7 +291,7 @@ relationship the class does not declare resolves as:
 
 The first row is load-bearing and is easy to omit. `unlicensed_edge` short-circuits on an empty
 edge list **before** it consults the policy
-([`edges.rs:143-144`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L143-L144)):
+([`edges.rs:175-176`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L175-L176)):
 
 ```rust
 if class.edges.is_empty() || class.edge_policy == EdgePolicy::Characteristic { continue; }
@@ -345,7 +345,7 @@ If a class declares the relationship but only toward class C, a hop asking for c
 **rejected**, naming the declared targets. `edge-target-class` is Error severity for the same
 reason: an edge to the wrong thing resolves, traverses, and exports, and is simply false. A
 declaration with an empty `target` licenses every class, exactly as the check reads it
-([`edge_target_class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L184-L206)), and so does a query hop
+([`edge_target_class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L216-L206)), and so does a query hop
 against it. `*` on the target side is the query-side twin of that empty `target:` and licenses
 every class in the same way.
 
@@ -644,18 +644,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`tools.rs:747`](../../yidam/cli/src/cmd/serve/tools.rs#L747)). `*~"…"` remains available and
+([`tools.rs:740`](../../yidam/cli/src/cmd/serve/tools.rs#L740)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`tools.rs:931`](../../yidam/cli/src/cmd/serve/tools.rs#L931)) is right for retrieval and
+  ([`tools.rs:932`](../../yidam/cli/src/cmd/serve/tools.rs#L932)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`tools.rs:1360`](../../yidam/cli/src/cmd/serve/tools.rs#L1360)) — correct for
+  ([`tools.rs:1358`](../../yidam/cli/src/cmd/serve/tools.rs#L1358)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -689,7 +689,7 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`tools.rs:1292`](../../yidam/cli/src/cmd/serve/tools.rs#L1292))
+> "reason.is_some()" ([`tools.rs:1290`](../../yidam/cli/src/cmd/serve/tools.rs#L1290))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 

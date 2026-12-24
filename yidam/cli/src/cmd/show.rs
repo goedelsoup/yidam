@@ -18,6 +18,10 @@
 //! `show --format json` with no `--select` is `get_node`'s answer and `claims --format json`
 //! is `claims`'s, by construction.
 //!
+//! `show` takes one shortcut (#2685). An id spelled `class/name` is two files, so it reads
+//! those and builds the answer with `get_node`'s own function, and does not load the corpus.
+//! Every other id is asked of the tool.
+//!
 //! `--select` is the one thing `get_node` does not have. It takes `query`'s field names
 //! (`label`, `description`, `body`, `properties.<name>`) beside `get_node`'s own (`links`,
 //! `aliases`, `class`, `origin`, `content`), so an agent that wants one part pays for one
@@ -64,6 +68,20 @@ fn call(state: &mut crate::cmd::serve::ServerState, tool: &str, args: &Value) ->
         .ok_or_else(|| anyhow::anyhow!("the {tool} envelope carried no JSON payload"))
 }
 
+/// `get_node`'s answer read from the node's own files, or `None` where the tool must be asked.
+///
+/// A corpus that keeps a record of what it is asked (`[serve] record`) is asked through the
+/// tool, which is what writes the line.
+fn read_alone(root: &std::path::Path, node: &str) -> Result<Option<Value>> {
+    crate::paths::require_yidam_repo(root)?;
+    let config = crate::config::Config::at(root);
+    let serve = &config.strict()?.serve;
+    if serve.record || serve.record_words {
+        return Ok(None);
+    }
+    Ok(crate::cmd::serve::tools::get_one(root, node))
+}
+
 /// Print one node, as `get_node` answers it, projected onto `select` when it is given.
 pub fn show(
     root: Option<&std::path::Path>,
@@ -73,8 +91,13 @@ pub fn show(
 ) -> Result<()> {
     let select = parse_select(select)?;
     let root = crate::paths::resolve_root(root)?;
-    let mut state = crate::cmd::serve::ServerState::load(&root)?;
-    let payload = call(&mut state, "get_node", &json!({ "id": node }))?;
+    let payload = match read_alone(&root, node)? {
+        Some(payload) => payload,
+        None => {
+            let mut state = crate::cmd::serve::ServerState::load(&root)?;
+            call(&mut state, "get_node", &json!({ "id": node }))?
+        }
+    };
 
     let shown = match &select {
         Some(fields) => project(&payload, fields),
@@ -401,6 +424,58 @@ mod tests {
 
     fn sel(s: &str) -> Vec<String> {
         parse_select(Some(s)).unwrap().unwrap()
+    }
+
+    /// #2685: the two files `show` reads give the answer the loaded server gives, for every node
+    /// of a corpus with nested nodes, aliases of both kinds and a node of an undeclared class.
+    #[test]
+    fn a_node_read_alone_is_the_node_the_tool_answers_with() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let corpus = crate::paths::yidam_corpus_dir(root);
+        for (rel, text) in [
+            (
+                "org.ont.yml",
+                "class: org\nalias_properties: [ticker]\nproperties:\n  - {name: ticker, type: string, description: d}\n",
+            ),
+            (
+                "org/acme.yml",
+                "class: org\nlabel: Acme\naliases: [Acme Co]\nproperties:\n  ticker: ACM\nlinks:\n  - {target: sub/unit.yml, relationship: owns}\n  - {target: ../../catalog/s.md, relationship: cites}\n",
+            ),
+            ("org/sub/unit.yml", "class: org\nlabel: Unit\n"),
+            ("loose/x.yml", "class: loose\nlabel: X\naliases: [Y]\n"),
+            ("org/bad.yml", "label: \"unclosed\n"),
+        ] {
+            let path = corpus.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut state = crate::cmd::serve::ServerState::load(root).unwrap();
+        let ids: Vec<String> = state.nodes.iter().map(|n| n.id.clone()).collect();
+        assert_eq!(ids.len(), 4, "{ids:?}");
+        for id in &ids {
+            let alone = crate::cmd::serve::tools::get_one(root, id);
+            let served = call(&mut state, "get_node", &json!({ "id": id })).unwrap();
+            assert_eq!(alone, Some(served), "{id}");
+        }
+        let acme = crate::cmd::serve::tools::get_one(root, "org/acme").unwrap();
+        assert_eq!(
+            acme["aliases"],
+            json!([{"name": "Acme Co"}, {"name": "ACM"}])
+        );
+
+        // Not settled here, and so asked of the tool. The third opens a file on a disk that
+        // folds case, and no node has that id.
+        for id in [
+            "org/nope",
+            "org",
+            "Org/Acme",
+            "org.ont",
+            "org/../org/acme",
+            "upstream::org/acme",
+        ] {
+            assert_eq!(crate::cmd::serve::tools::get_one(root, id), None, "{id}");
+        }
     }
 
     #[test]

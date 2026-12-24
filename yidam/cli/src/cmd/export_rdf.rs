@@ -330,6 +330,8 @@ fn build_view(model: &DomainModel, public_base: Option<&str>) -> Result<RdfView>
         read_classes.push(read);
     }
 
+    let by_name = crate::cmd::lint::checks::classes_by_name(&read_classes);
+
     let mut relationships: BTreeMap<String, ()> = BTreeMap::new();
     let mut unresolved: BTreeMap<String, ()> = BTreeMap::new();
     let mut instances = Vec::new();
@@ -365,7 +367,7 @@ fn build_view(model: &DomainModel, public_base: Option<&str>) -> Result<RdfView>
                     file.rel.clone(),
                     String::from_utf8_lossy(&file.content).into_owned(),
                 )
-                .kept_aliases(read_classes.iter().find(|c| c.name == node.class)),
+                .kept_aliases(by_name.get(node.class.as_str()).copied()),
             ),
             links,
         });

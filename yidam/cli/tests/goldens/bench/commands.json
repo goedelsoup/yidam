@@ -17,40 +17,40 @@
       "node": "c11/n3999",
       "commands": {
         "status": {
-          "seconds": 0.67,
-          "cpu_seconds": 0.65,
+          "seconds": 5.25,
+          "cpu_seconds": 1.05,
           "peak_mb": 33,
           "stdout_bytes": 88
         },
         "lint": {
-          "seconds": 2.03,
-          "cpu_seconds": 2.02,
-          "peak_mb": 77,
+          "seconds": 3.97,
+          "cpu_seconds": 1.94,
+          "peak_mb": 73,
           "stdout_bytes": 41396
         },
         "query": {
-          "seconds": 3.87,
-          "cpu_seconds": 3.86,
-          "peak_mb": 49,
+          "seconds": 0.55,
+          "cpu_seconds": 0.4,
+          "peak_mb": 39,
           "stdout_bytes": 1502
         },
         "show": {
-          "seconds": 0.97,
-          "cpu_seconds": 0.94,
-          "peak_mb": 52,
+          "seconds": 0.12,
+          "cpu_seconds": 0.06,
+          "peak_mb": 17,
           "stdout_bytes": 308
         },
         "regen": {
-          "seconds": 1.84,
-          "cpu_seconds": 1.8,
-          "peak_mb": 44,
+          "seconds": 9.27,
+          "cpu_seconds": 3.91,
+          "peak_mb": 46,
           "stdout_bytes": 302829
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (b16f1fdc) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 6.4,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12
@@ -73,40 +73,40 @@
       "node": "c11/n15999",
       "commands": {
         "status": {
-          "seconds": 2.4,
-          "cpu_seconds": 2.37,
+          "seconds": 13.93,
+          "cpu_seconds": 3.45,
           "peak_mb": 77,
           "stdout_bytes": 90
         },
         "lint": {
-          "seconds": 8.91,
-          "cpu_seconds": 8.88,
-          "peak_mb": 243,
+          "seconds": 9.22,
+          "cpu_seconds": 5.93,
+          "peak_mb": 228,
           "stdout_bytes": 165591
         },
         "query": {
-          "seconds": 72.13,
-          "cpu_seconds": 71.68,
-          "peak_mb": 138,
+          "seconds": 1.34,
+          "cpu_seconds": 1.23,
+          "peak_mb": 103,
           "stdout_bytes": 1504
         },
         "show": {
-          "seconds": 4.27,
-          "cpu_seconds": 4.24,
-          "peak_mb": 143,
+          "seconds": 0.11,
+          "cpu_seconds": 0.07,
+          "peak_mb": 17,
           "stdout_bytes": 312
         },
         "regen": {
-          "seconds": 6.92,
-          "cpu_seconds": 6.85,
-          "peak_mb": 114,
+          "seconds": 11.22,
+          "cpu_seconds": 8.63,
+          "peak_mb": 115,
           "stdout_bytes": 1231799
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (b16f1fdc) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 6.4,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12
@@ -129,40 +129,40 @@
       "node": "c11/n63999",
       "commands": {
         "status": {
-          "seconds": 11.19,
-          "cpu_seconds": 9.99,
+          "seconds": 8.96,
+          "cpu_seconds": 8.93,
           "peak_mb": 251,
           "stdout_bytes": 92
         },
         "lint": {
-          "seconds": 49.85,
-          "cpu_seconds": 49.84,
-          "peak_mb": 932,
+          "seconds": 15.5,
+          "cpu_seconds": 15.6,
+          "peak_mb": 853,
           "stdout_bytes": 696037
         },
         "query": {
-          "seconds": 2152.75,
-          "cpu_seconds": 1658.06,
-          "peak_mb": 497,
+          "seconds": 2.89,
+          "cpu_seconds": 2.87,
+          "peak_mb": 355,
           "stdout_bytes": 1606
         },
         "show": {
-          "seconds": 29.98,
-          "cpu_seconds": 28.03,
-          "peak_mb": 504,
+          "seconds": 0.04,
+          "cpu_seconds": 0.03,
+          "peak_mb": 17,
           "stdout_bytes": 314
         },
         "regen": {
-          "seconds": 26.67,
-          "cpu_seconds": 26.55,
-          "peak_mb": 403,
+          "seconds": 26.99,
+          "cpu_seconds": 26.92,
+          "peak_mb": 399,
           "stdout_bytes": 5024073
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (8d9204b8) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 11.7,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12
@@ -185,40 +185,40 @@
       "node": "c1999/n15999",
       "commands": {
         "status": {
-          "seconds": 3.0,
-          "cpu_seconds": 2.97,
-          "peak_mb": 112,
+          "seconds": 2.8,
+          "cpu_seconds": 2.78,
+          "peak_mb": 111,
           "stdout_bytes": 90
         },
         "lint": {
-          "seconds": 26.66,
-          "cpu_seconds": 26.58,
-          "peak_mb": 346,
+          "seconds": 5.37,
+          "cpu_seconds": 5.37,
+          "peak_mb": 316,
           "stdout_bytes": 820483
         },
         "query": {
-          "seconds": 6.99,
-          "cpu_seconds": 6.96,
-          "peak_mb": 157,
+          "seconds": 1.22,
+          "cpu_seconds": 1.21,
+          "peak_mb": 137,
           "stdout_bytes": 645
         },
         "show": {
-          "seconds": 7.66,
-          "cpu_seconds": 7.63,
-          "peak_mb": 255,
+          "seconds": 0.04,
+          "cpu_seconds": 0.04,
+          "peak_mb": 20,
           "stdout_bytes": 340
         },
         "regen": {
-          "seconds": 9.1,
-          "cpu_seconds": 9.04,
-          "peak_mb": 167,
+          "seconds": 8.85,
+          "cpu_seconds": 8.79,
+          "peak_mb": 165,
           "stdout_bytes": 1307881
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (b16f1fdc) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 6.4,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12
@@ -241,40 +241,40 @@
       "node": "c11/n15999",
       "commands": {
         "status": {
-          "seconds": 2.53,
-          "cpu_seconds": 2.52,
+          "seconds": 2.45,
+          "cpu_seconds": 2.43,
           "peak_mb": 93,
           "stdout_bytes": 91
         },
         "lint": {
-          "seconds": 17.69,
-          "cpu_seconds": 17.69,
-          "peak_mb": 268,
+          "seconds": 4.4,
+          "cpu_seconds": 4.4,
+          "peak_mb": 253,
           "stdout_bytes": 165591
         },
         "query": {
-          "seconds": 70.82,
-          "cpu_seconds": 70.64,
-          "peak_mb": 139,
+          "seconds": 0.69,
+          "cpu_seconds": 0.68,
+          "peak_mb": 104,
           "stdout_bytes": 1504
         },
         "show": {
-          "seconds": 13.27,
-          "cpu_seconds": 13.24,
-          "peak_mb": 143,
+          "seconds": 0.03,
+          "cpu_seconds": 0.03,
+          "peak_mb": 17,
           "stdout_bytes": 313
         },
         "regen": {
-          "seconds": 8.3,
-          "cpu_seconds": 8.23,
-          "peak_mb": 129,
+          "seconds": 7.4,
+          "cpu_seconds": 7.34,
+          "peak_mb": 132,
           "stdout_bytes": 1792200
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (b16f1fdc) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 6.4,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12
@@ -297,40 +297,40 @@
       "node": "c1999/n15999",
       "commands": {
         "status": {
-          "seconds": 2.59,
-          "cpu_seconds": 2.57,
-          "peak_mb": 86,
+          "seconds": 2.43,
+          "cpu_seconds": 2.4,
+          "peak_mb": 85,
           "stdout_bytes": 90
         },
         "lint": {
-          "seconds": 9.37,
-          "cpu_seconds": 9.36,
-          "peak_mb": 271,
+          "seconds": 4.32,
+          "cpu_seconds": 4.32,
+          "peak_mb": 267,
           "stdout_bytes": 929051
         },
         "query": {
-          "seconds": 3.0,
-          "cpu_seconds": 2.98,
-          "peak_mb": 146,
+          "seconds": 0.86,
+          "cpu_seconds": 0.85,
+          "peak_mb": 114,
           "stdout_bytes": 1651
         },
         "show": {
-          "seconds": 5.36,
-          "cpu_seconds": 5.32,
-          "peak_mb": 166,
+          "seconds": 0.04,
+          "cpu_seconds": 0.03,
+          "peak_mb": 17,
           "stdout_bytes": 328
         },
         "regen": {
-          "seconds": 7.53,
-          "cpu_seconds": 7.46,
+          "seconds": 7.37,
+          "cpu_seconds": 7.3,
           "peak_mb": 124,
           "stdout_bytes": 1307881
         }
       },
       "measured": {
-        "yidam": "yidam 0.36.0 (b16f1fdc) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
-        "load": 6.4,
-        "runs": 1,
+        "yidam": "yidam 0.36.0 (38066d7c) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]",
+        "load": 21.5,
+        "runs": 2,
         "system": "Darwin",
         "arch": "arm64",
         "cpus": 12

@@ -28,11 +28,21 @@ pub(crate) fn page_data(corpus: &Corpus) -> Value {
         .iter()
         .map(|s| (crate::corpus::normalize(&s.path), source_id(s)))
         .collect();
+    let classes = crate::cmd::lint::checks::classes_by_name(corpus.classes());
     let nodes: Vec<Value> = corpus
         .nodes()
         .iter()
         .enumerate()
-        .map(|(i, n)| node(corpus, n, corpus.edges().out(i), &claim_fields, &sources))
+        .map(|(i, n)| {
+            node(
+                corpus,
+                &classes,
+                n,
+                corpus.edges().out(i),
+                &claim_fields,
+                &sources,
+            )
+        })
         .collect();
     let sources: Vec<Value> = corpus.sources().iter().map(source).collect();
     json!({ "nodes": nodes, "sources": sources })
@@ -44,6 +54,7 @@ fn id_of(node: &Node) -> String {
 
 fn node(
     corpus: &Corpus,
+    classes: &HashMap<&str, &crate::corpus::Class>,
     node: &Node,
     edges: &[Edge],
     claim_fields: &ClaimFields,
@@ -53,7 +64,7 @@ fn node(
     let class = id.split('/').next().unwrap_or_default().to_string();
     let label = node.inst.label.clone().unwrap_or_default();
     let doc = yaml::from_str::<yaml::Value>(node.prose()).unwrap_or(yaml::Value::Null);
-    let declared = corpus.classes().iter().find(|c| c.name == class);
+    let declared = classes.get(class.as_str()).copied();
     let fields = claim_fields.for_class(&class);
 
     let properties: Vec<Value> = entries(doc.get("properties"), &[])

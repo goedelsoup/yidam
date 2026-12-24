@@ -23,7 +23,7 @@
 //! predicate, tested for a hop's class, or returned in the projection* — the agent's cost,
 //! which is the only one the benchmark's arms can be compared on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::check::Checked;
 use super::lang::{Dir, Op, Pred, Query, Step};
@@ -280,52 +280,67 @@ pub(crate) fn json_scalars(value: &serde_json::Value) -> Vec<String> {
 
 /// How many distinct nodes each node reaches over each relationship, each way (#2298).
 ///
-/// Keyed by `(node id, relationship, direction)`. Built once per query from the same edge
+/// Keyed by `(node, relationship, direction)`. Built once per query from the same edge
 /// list the walk reads, so a step's degree and the hops after it agree about which links are
 /// traversable. A node absent from the map reaches nothing, and its count is zero.
-type Degrees = BTreeMap<(String, String, Dir), usize>;
+type Degrees<'a> = HashMap<(usize, &'a str, Dir), usize>;
 
-fn degrees(edges: &[(String, String, String)]) -> Degrees {
+/// One traversable edge. Both ends are positions in the corpus, so a hop reaches a node
+/// without looking for it and corpus order is the order of the numbers (#2685).
+struct Hop<'a> {
+    from: usize,
+    relationship: &'a str,
+    to: usize,
+    /// Which of the author's `links:` it is, which is where a hop's filter reads the link's
+    /// qualifiers.
+    index: usize,
+}
+
+fn degrees<'a>(edges: &[Hop<'a>]) -> Degrees<'a> {
     // Distinct ends, not links: two links to one node count once, RFC-0072's rule.
-    let mut ends: BTreeMap<(String, String, Dir), BTreeSet<&str>> = BTreeMap::new();
-    for (from, relationship, to) in edges {
-        ends.entry((from.clone(), relationship.clone(), Dir::Out))
+    let mut ends: HashMap<(usize, &'a str, Dir), HashSet<usize>> = HashMap::new();
+    for e in edges {
+        ends.entry((e.from, e.relationship, Dir::Out))
             .or_default()
-            .insert(to);
-        ends.entry((to.clone(), relationship.clone(), Dir::In))
+            .insert(e.to);
+        ends.entry((e.to, e.relationship, Dir::In))
             .or_default()
-            .insert(from);
+            .insert(e.from);
     }
     ends.into_iter().map(|(k, v)| (k, v.len())).collect()
+}
+
+/// Whether any predicate of any step counts links, which is when [`degrees`] is worth building.
+fn counts_links(query: &Query) -> bool {
+    query
+        .steps
+        .iter()
+        .any(|s| s.filter.iter().any(|p| p.degree.is_some()))
 }
 
 /// Whether a node satisfies a step: its class, then its predicates.
 ///
 /// A degree predicate reads the node's count off `degrees` and compares it as a `number`, so
 /// `#supported-by>=2` and `pages>=2` are one comparison over two kinds of value.
+///
+/// `allowed` is the check's narrowing — for `*` with a predicate, the classes that actually
+/// declare it. For a named class it is that class.
 fn step_holds(
     node: &Node,
-    id: &str,
+    at: usize,
     step: &Step,
     checked: &Checked,
-    index: usize,
-    degrees: &Degrees,
+    allowed: &HashSet<&str>,
+    degrees: &Degrees<'_>,
 ) -> bool {
     let class = class_of(node);
-    // The check's narrowing — for `*` with a predicate, the classes that actually declare
-    // it. For a named class it is that class.
-    let allowed = checked
-        .narrowed
-        .get(index)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    if !allowed.contains(&class) {
+    if !allowed.contains(class.as_str()) {
         return false;
     }
     step.filter.iter().all(|p| {
         if let Some(direction) = p.degree {
             let count = degrees
-                .get(&(id.to_string(), p.prop.clone(), direction))
+                .get(&(at, p.prop.as_str(), direction))
                 .copied()
                 .unwrap_or(0);
             return pred_holds_over(&[count.to_string()], p, Some("number"));
@@ -351,58 +366,81 @@ pub fn execute(
     corpus_dir: &str,
     entry: Option<&super::anchor::Entered>,
 ) -> Outcome {
-    let id = |n: &Node| id_of(n, corpus_dir);
+    let id = |at: usize| id_of(&nodes[at], corpus_dir);
 
-    // Every traversable edge once: (from id, relationship, to id). The gate's own set.
-    let mut edges: Vec<(String, String, String)> = Vec::new();
-    // Beside each: the node that wrote it and which of its `links:` it is, which is where a
-    // hop's filter reads the link's qualifiers.
-    let mut written: Vec<(usize, usize)> = Vec::new();
-    for (i, node) in nodes.iter().enumerate() {
-        for (edge, to) in resolved_edges.instance_links(i) {
-            edges.push((
-                id(node),
-                edge.written_as(node)
+    // Every traversable edge once, in corpus order. The gate's own set.
+    let mut edges: Vec<Hop<'_>> = Vec::new();
+    for (from, node) in nodes.iter().enumerate() {
+        for (edge, to) in resolved_edges.instance_links(from) {
+            edges.push(Hop {
+                from,
+                relationship: edge
+                    .written_as(node)
                     .relationship
-                    .clone()
+                    .as_deref()
                     .unwrap_or_default(),
-                id(&nodes[to]),
-            ));
-            written.push((i, edge.index));
+                to,
+                index: edge.index,
+            });
         }
     }
 
-    let degrees = degrees(&edges);
-    let mut read: BTreeSet<String> = BTreeSet::new();
+    let degrees = match counts_links(query) {
+        true => degrees(&edges),
+        false => Degrees::new(),
+    };
+    // The nodes charged for, and the ids an anchor read that name none of them: retrieval
+    // may answer from an index older than the corpus.
+    let mut read: HashSet<usize> = HashSet::new();
+    let mut read_elsewhere: BTreeSet<&str> = BTreeSet::new();
     let mut edges_walked = 0usize;
 
+    let narrowed: Vec<HashSet<&str>> = (0..query.steps.len())
+        .map(|step| {
+            let classes = checked.narrowed.get(step).into_iter().flatten();
+            classes.map(String::as_str).collect()
+        })
+        .collect();
     // The entry step: every node whose class and predicates hold. Corpus order, which
     // `walk_corpus_instances` already sorts, so the result order is specified rather than
     // incidental — golden fixtures depend on it.
-    let empty = Vec::new();
-    let allowed = |index: usize| checked.narrowed.get(index).unwrap_or(&empty);
-    let mut current: Vec<String> = Vec::new();
+    let mut current: Vec<usize> = Vec::new();
     match entry {
         // Anchored: the entry set is what retrieval returned, in score order — the one place
         // in this surface where the order is not corpus order. The step's predicates still
         // apply, so `reach~"…"[claim_tag=open]` means what it reads as; what the anchor
         // replaces is *which nodes were considered*, not what qualifies them.
         Some(resolved) => {
+            let by_id: HashMap<String, usize> = (0..nodes.len()).map(|at| (id(at), at)).collect();
             for id in &resolved.read {
-                read.insert(id.clone());
+                match by_id.get(id) {
+                    Some(at) => {
+                        read.insert(*at);
+                    }
+                    None => {
+                        read_elsewhere.insert(id);
+                    }
+                }
             }
             for want in &resolved.entries {
-                let Some(node) = nodes.iter().find(|n| id(n) == *want) else {
+                let Some(&at) = by_id.get(want) else {
                     continue;
                 };
-                read.insert(want.clone());
-                if step_holds(node, want, &query.steps[0], checked, 0, &degrees) {
-                    current.push(want.clone());
+                read.insert(at);
+                if step_holds(
+                    &nodes[at],
+                    at,
+                    &query.steps[0],
+                    checked,
+                    &narrowed[0],
+                    &degrees,
+                ) {
+                    current.push(at);
                 }
             }
         }
         None => {
-            for node in nodes {
+            for (at, node) in nodes.iter().enumerate() {
                 // **Class narrowing is a directory listing, not a read.** A corpus stores
                 // each class in its own directory, so an agent that knows the class never
                 // opens the others — and charging the entry step for the whole corpus would
@@ -412,12 +450,12 @@ pub fn execute(
                 // Every node of a *candidate* class is charged, matching or not: a predicate
                 // has to be evaluated against a node to reject it, and charging only for the
                 // matches would make a filter that rejects everything look free.
-                if !allowed(0).contains(&class_of(node)) {
+                if !narrowed[0].contains(class_of(node).as_str()) {
                     continue;
                 }
-                read.insert(id(node));
-                if step_holds(node, &id(node), &query.steps[0], checked, 0, &degrees) {
-                    current.push(id(node));
+                read.insert(at);
+                if step_holds(node, at, &query.steps[0], checked, &narrowed[0], &degrees) {
+                    current.push(at);
                 }
             }
         }
@@ -432,59 +470,64 @@ pub fn execute(
 
     for (index, hop) in query.hops.iter().enumerate() {
         let landing = &query.steps[index + 1];
-        let mut next: Vec<String> = Vec::new();
+        let leaving: HashSet<usize> = current.iter().copied().collect();
+        // Corpus order again, not discovery order: two runs must agree. The set keeps it, and
+        // holds a node two edges reach once.
+        let mut next: BTreeSet<usize> = BTreeSet::new();
         let mut into = 0usize;
         let mut away = 0usize;
-        for ((from, relationship, to), (author, index_in_file)) in edges.iter().zip(&written) {
-            if relationship != &hop.relationship {
+        for edge in &edges {
+            if edge.relationship != hop.relationship {
                 continue;
             }
             // `-rel->` walks the edge in its authoring direction; `<-rel-` walks it
             // backwards. The edge itself is stored once, on the node that wrote it.
             let (source, target) = match hop.direction {
-                Dir::Out => (from, to),
-                Dir::In => (to, from),
+                Dir::Out => (edge.from, edge.to),
+                Dir::In => (edge.to, edge.from),
             };
-            if !current.contains(source) {
+            if !leaving.contains(&source) {
                 continue;
             }
             if !hop.filter.is_empty() {
                 // The author's file is read to test its link, whichever end it is.
-                read.insert(from.clone());
+                read.insert(edge.from);
                 let links = links
-                    .entry(*author)
-                    .or_insert_with(|| written_links(&nodes[*author]));
-                if !link_holds(links.get(*index_in_file), &hop.filter) {
+                    .entry(edge.from)
+                    .or_insert_with(|| written_links(&nodes[edge.from]));
+                if !link_holds(links.get(edge.index), &hop.filter) {
                     away += 1;
                     continue;
                 }
             }
             edges_walked += 1;
             into += 1;
-            let Some(node) = nodes.iter().find(|n| id(n) == *target) else {
-                continue;
-            };
-            read.insert(target.clone());
-            if step_holds(node, target, landing, checked, index + 1, &degrees)
-                && !next.contains(target)
+            read.insert(target);
+            if !next.contains(&target)
+                && step_holds(
+                    &nodes[target],
+                    target,
+                    landing,
+                    checked,
+                    &narrowed[index + 1],
+                    &degrees,
+                )
             {
-                next.push(target.clone());
+                next.insert(target);
             }
         }
-        // Corpus order again, not discovery order: two runs must agree.
-        next.sort_by_key(|target| nodes.iter().position(|n| id(n) == *target).unwrap_or(0));
-        current = next;
+        current = next.into_iter().collect();
         reached.push(current.len());
         followed.push(into);
         turned_away.push(away);
     }
 
     Outcome {
-        matched: current,
+        matched: current.into_iter().map(id).collect(),
         cost: Cost {
             steps: query.steps.len(),
             edges_walked,
-            nodes_read: read.len(),
+            nodes_read: read.len() + read_elsewhere.len(),
             corpus_nodes: nodes.len(),
             ..Cost::default()
         },

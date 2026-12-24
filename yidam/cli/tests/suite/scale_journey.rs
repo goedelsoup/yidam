@@ -54,47 +54,37 @@ type Bounds = &'static [(&'static str, f64)];
 const STATUS_4K: Duration = Duration::from_secs(60);
 const STATUS_16K: Duration = Duration::from_secs(190);
 
-// Beside each multiple is what was measured, on an M-series laptop with one journey running and
-// on the `cli-full` runner with four: debug builds, December 2026, before #2685. The bound is
-// about twice the larger. They hold the slow paths where they are, and do not say that they are
-// acceptable. #2685 is what should bring these down:
-//
-// - `query` in `LARGEST`, to 1. It is the quadratic step, and `CLASSES` shows what is left
-//   without it: a query that reaches few nodes costs 0.5. Both machines would then fail on
-//   the figures here.
-// - `query` in `NODES` and `SOURCES`, to 1, for the same reason and with less to spare.
-// - `lint` in `SOURCES`, to whatever `NODES` has. The difference is the sources × nodes loop.
-//   It is small on the runner, so read `mise run bench-commands` for that one too.
-// - `show`, in all three. It reads one node and costs a whole load and more.
-// - `lint` in `LARGEST_CLASSES`. The same classes with three edges declared by each
-//   (`16k-classes-sparse`) cost 4.1 on the laptop. 5.5 would fail on the laptop's figure and
-//   not on the runner's, so measure the runner again before choosing.
+// Beside each multiple is what was measured, on an M-series laptop with three journeys running and
+// on the `cli-full` runner with four: debug builds, December 2026. After it is what the same step
+// cost before #2685, on the runner. A bound sits between the two, so the loops that issue removed
+// (nodes × results, nodes × sources, links × declared edges, a parse for each end of an edge)
+// cannot come back without failing here. `regen`, `export` and `graph-check` were not changed.
 const NODES: Bounds = &[
-    ("graph-check", 0.5), // 0.16, 0.14
-    ("lint", 7.0),        // 3.5, 3.4
-    ("query", 3.0),       // 1.5, 1.1
-    ("show", 2.5),        // 1.1, 0.8
-    ("regen", 5.0),       // 2.3, 2.0
-    ("export", 11.0),     // 5.4, 4.2
+    ("graph-check", 0.5), // 0.16, RUN
+    ("lint", 3.0),        // 1.4, RUN; was 3.4
+    ("query", 0.5),       // 0.17, RUN; was 1.1
+    ("show", 0.1),        // 0.01, RUN; was 0.8
+    ("regen", 5.0),       // 2.3, RUN
+    ("export", 11.0),     // 5.4, RUN
 ];
 const CLASSES: Bounds = &[
-    ("lint", 7.0),  // 3.6, 3.3
-    ("query", 1.0), // 0.5, 0.4
-    ("show", 5.0),  // 2.6, 2.4
-    ("regen", 5.5), // 2.8, 2.7
+    ("lint", 3.0),  // 1.8, RUN; was 3.3
+    ("query", 1.0), // 0.4, RUN; was 0.4, over a relationship that reaches few nodes
+    ("show", 0.1),  // 0.01, RUN; was 2.4
+    ("regen", 5.5), // 2.8, RUN
 ];
 const SOURCES: Bounds = &[
-    ("lint", 12.0), // 6.0, 4.2
-    ("query", 3.0), // 1.4, 1.1
-    ("show", 8.0),  // 3.8, 1.8
-    ("regen", 5.0), // 2.5, 2.1
+    ("lint", 3.0),  // 1.4, RUN; was 4.2
+    ("query", 0.5), // 0.16, RUN; was 1.1
+    ("show", 0.1),  // 0.01, RUN; was 1.8
+    ("regen", 5.0), // 2.3, RUN
 ];
 const LARGEST: Bounds = &[
-    ("lint", 8.0),   // 4.0, 2.8
-    ("query", 13.0), // 6.7, 3.0
+    ("lint", 2.6),  // 1.4, RUN; was 2.8
+    ("query", 0.5), // 0.17, RUN; was 3.0
 ];
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 13.0), // 6.8, 3.7
+    ("lint", 3.2), // 1.6, RUN; was 3.7
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
@@ -282,8 +272,8 @@ fn journey_full_a_corpus_of_thousands_of_sources_costs_what_its_nodes_do() {
     s.finish();
 }
 
-/// The `16k` row of #2684's table. `query` is quadratic in nodes, and at 4,096 of them that is
-/// still hidden under the load, so its bound is held where the table's figure stands clear.
+/// The `16k` row of #2684's table. A `query` quadratic in nodes hides under the load at 4,096 of
+/// them, so its bound is held here, where that would stand clear.
 #[test]
 fn journey_full_the_largest_corpus_lints_and_answers_a_one_hop_query() {
     let mut s = Scale::over("16k", STATUS_16K, LARGEST);

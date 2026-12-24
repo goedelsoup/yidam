@@ -26,6 +26,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::cmd::lint::checks::classes_by_name;
 use crate::cmd::review::Review;
 use crate::corpus::{normalize, resolve_target, Acyclic, Corpus, Omission};
 
@@ -333,7 +334,15 @@ fn walk(
     depth: usize,
     filter: &WalkFilter,
 ) -> Vec<Neighbor> {
-    use std::collections::{BTreeSet, VecDeque};
+    use std::collections::{BTreeSet, HashMap, VecDeque};
+
+    // Each node's edges, in the order `edges` holds them, which is the output's.
+    let mut outward: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut inward: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, (from, to, _)) in edges.iter().enumerate() {
+        outward.entry(from).or_default().push(i);
+        inward.entry(to).or_default().push(i);
+    }
 
     let mut seen: BTreeSet<String> = BTreeSet::from([start.to_string()]);
     let mut queue: VecDeque<(String, usize)> = VecDeque::from([(start.to_string(), 0)]);
@@ -343,26 +352,22 @@ fn walk(
         if hop == depth {
             continue;
         }
-        let outward = edges
-            .iter()
-            .filter(|(from, _, _)| *from == current)
-            .map(|(_, to, rel)| (to.clone(), rel.clone(), "out"));
-        let inward = edges
-            .iter()
-            .filter(|(_, to, _)| *to == current)
-            .map(|(from, _, rel)| (from.clone(), rel.clone(), "in"));
+        let out = outward.get(current.as_str()).into_iter().flatten();
+        let into = inward.get(current.as_str()).into_iter().flatten();
 
-        for (next, relationship, direction) in outward.chain(inward).collect::<Vec<_>>() {
-            if !filter.admits(direction, &relationship) || !seen.insert(next.clone()) {
+        for (&i, direction) in out.map(|i| (i, "out")).chain(into.map(|i| (i, "in"))) {
+            let (from, to, relationship) = &edges[i];
+            let next = if direction == "out" { to } else { from };
+            if !filter.admits(direction, relationship) || !seen.insert(next.clone()) {
                 continue;
             }
             found.push(Neighbor {
                 id: next.clone(),
-                relationship,
+                relationship: relationship.clone(),
                 direction,
                 depth: hop + 1,
             });
-            queue.push_back((next, hop + 1));
+            queue.push_back((next.clone(), hop + 1));
         }
     }
     found
@@ -408,6 +413,7 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
     // absolute (#1967), so a link climbing past its parent into another directory named `repo`
     // reads as outside the corpus, and `exists` asks about the file in the repository named.
     let lands_in = normalize(corpus);
+    let by_name = classes_by_name(read.classes());
     let nodes = read
         .nodes()
         .iter()
@@ -434,7 +440,7 @@ fn graph_data_with(read: &Corpus, reviews: &crate::cmd::review::Reviews) -> Grap
                 .collect();
             // The class an instance is read against is its directory's, as the lint reads it.
             let class = crate::paths::class_of_path(path.strip_prefix(corpus).unwrap_or(path));
-            let class = read.classes().iter().find(|c| c.name == class);
+            let class = by_name.get(class.as_str()).copied();
             GraphNode {
                 aliases: ont_aliases(n.kept_aliases(class)),
                 node: slash(path.strip_prefix(corpus).unwrap_or(path)),
@@ -613,10 +619,12 @@ pub(crate) fn neighbors_data(
         Some(_) => vec![],
         None => walk(&edges, &start.node, depth.max(1), filter),
     };
+    let by_id: std::collections::HashMap<&str, &GraphNode> =
+        graph.nodes.iter().map(|n| (n.node.as_str(), n)).collect();
     let neighbors = hits
         .into_iter()
         .map(|hit| {
-            let node = graph.nodes.iter().find(|n| n.node == hit.id);
+            let node = by_id.get(hit.id.as_str());
             NeighborRow {
                 class: node.map(|n| n.class.clone()).unwrap_or_default(),
                 label: node.map(|n| n.label.clone()).unwrap_or_default(),

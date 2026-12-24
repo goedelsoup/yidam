@@ -45,16 +45,16 @@ corpus.
 
 That is not a latent tidiness issue. [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)
 interpolates `node.id` into the URI, and the loop it sits in reads `state.nodes` only —
-[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#L111) is a separate field by deliberate design.
+[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#L114) is a separate field by deliberate design.
 So a dependency node has **no resource URI at all**, while
-[`find_any_node`](../../yidam/cli/src/cmd/serve/tools.rs#L733) reads one happily by its qualified
+[`find_any_node`](../../yidam/cli/src/cmd/serve/tools.rs#L729) reads one happily by its qualified
 id. One server answers a question through its tool surface that its resource surface cannot
 address, and RFC-0005 declares the scheme normative without mentioning dependencies.
 
 ### 2 — The RDF export mints subjects in a scheme nothing can dereference
 
 [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) types every instance at
-`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L377)
+`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L379)
 names the dataset with a bare authority. No RDF consumer can follow either, and two corpora
 holding `concept/foo` mint the same subject. The export already knows the distinction it is
 failing to apply: *"gets it as a literal rather than a parse failure"*
