@@ -138,8 +138,15 @@ fn the_derived_decision_says_what_derived_may_push_says() {
         }
     }
 
+    // The bundle is a file, and one declaration can name it alone (#2677).
+    std::fs::write(root.join(".yidam/bundle.yiz"), "x").unwrap();
+
     let mut checked = 0;
-    for (p, _) in layout {
+    for p in layout
+        .map(|(p, _)| p)
+        .into_iter()
+        .chain([".yidam/bundle.yiz"])
+    {
         // One declared path at a time, so a disagreement names the path that caused it.
         let declared = vec![p.to_string()];
         for d in Derived::ALL {
@@ -157,7 +164,7 @@ fn the_derived_decision_says_what_derived_may_push_says() {
             checked += 1;
         }
     }
-    assert_eq!(checked, layout.len() * Derived::ALL.len());
+    assert_eq!(checked, (layout.len() + 1) * Derived::ALL.len());
 
     // And all of them together, which is the shape a real repository has.
     let declared: Vec<String> = layout.iter().map(|(p, _)| p.to_string()).collect();

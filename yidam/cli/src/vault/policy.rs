@@ -245,6 +245,20 @@ pub fn derived_sources(d: Derived) -> &'static [&'static str] {
     }
 }
 
+/// What a push of `d`, or the release gate, compares a declaration with: what it is built from,
+/// and the bundle's own file.
+///
+/// Not a row of [`derived_sources`], which `export` reads too (#2677). An export writes a new
+/// bundle and does not send the one at that path.
+pub fn sent_sources(d: Derived) -> Vec<&'static str> {
+    let own: &[&str] = match d {
+        Derived::Bundle => &[".yidam/bundle.yiz"],
+        // Their directories are in their rows already.
+        Derived::Index | Derived::Embeddings => &[],
+    };
+    [derived_sources(d), own].concat()
+}
+
 /// May this computed artifact be uploaded?
 ///
 /// **The reference implementation for `disclose/derived`**, on the same footing as
@@ -269,7 +283,7 @@ pub fn derived_may_push(root: &Path, d: Derived, private: &[String]) -> Disposit
         if !holds_content(&root.join(p)) {
             continue;
         }
-        for src in derived_sources(d) {
+        for src in sent_sources(d) {
             let intersects =
                 p == src || p.starts_with(&format!("{src}/")) || src.starts_with(&format!("{p}/"));
             if intersects {
@@ -622,6 +636,13 @@ mod tests {
     #[test]
     fn the_sources_of_each_kind_are_what_builds_it_reads() {
         assert!(derived_sources(Derived::Bundle).contains(&".yidam/skills"));
+        for d in Derived::ALL {
+            let own = d.path(Path::new(""));
+            assert!(
+                sent_sources(d).iter().any(|s| Path::new(s) == own),
+                "{d:?} is compared with {own:?}"
+            );
+        }
         assert!(!derived_sources(Derived::Index).contains(&".yidam/skills"));
         for d in Derived::ALL {
             assert!(

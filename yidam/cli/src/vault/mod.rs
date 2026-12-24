@@ -60,8 +60,8 @@ pub use derived::{
 };
 pub use drafts::{Area, Drafts, Found};
 pub use policy::{
-    derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, Disposition,
-    Named, Role,
+    derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, sent_sources,
+    Disposition, Named, Role,
 };
 pub(crate) use policy::{holds_content, is_private};
 #[cfg(feature = "tonpa")]

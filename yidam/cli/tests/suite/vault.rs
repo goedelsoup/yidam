@@ -2514,6 +2514,37 @@ fn an_index_or_embedding_set_declared_private_itself_is_not_pushed() {
     }
 }
 
+/// A corpus may declare the bundle's own file and nothing it is built from (#2677). The push
+/// sends that file, so it is refused; an export writes a new one and is not.
+#[test]
+fn a_bundle_declared_private_itself_is_not_pushed() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+    write(
+        &tmp.path().join(".yidam/private-paths"),
+        b".yidam/bundle.yiz\n",
+    );
+
+    let pushed = run(tmp.path(), &cache, &["vault", "push", "--bundle"]);
+    let asked = run(
+        tmp.path(),
+        &cache,
+        &["policy", "gate", "disclose/derived", "--kind", "bundle"],
+    );
+    pushed.failed();
+    asked.failed();
+    for said in [pushed.said(), asked.said()] {
+        assert!(said.contains("refuse"), "{said}");
+        assert!(said.contains("`.yidam/bundle.yiz`"), "{said}");
+    }
+    assert!(!store.path().join("sha256").exists(), "it was sent");
+    assert!(!tmp.path().join(".yidam/index.lock").exists());
+
+    run(tmp.path(), &cache, &["export", "--format", "bundle"]).ok();
+}
+
 /// A line that names no path refuses each push and each decision, and is quoted (#2666). It used
 /// to match nothing, which read as nothing being in the way.
 #[test]
