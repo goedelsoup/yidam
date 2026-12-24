@@ -118,7 +118,7 @@ pub(crate) fn capabilities(state: &ServerState) -> Value {
     clippy::expect_used,
     reason = "`CONTRACT` is `include_str!` of `mcp-contract.json`, which the conformance tests parse; it is valid or the binary was built from a broken tree"
 )]
-pub(super) fn contract() -> &'static Value {
+pub(crate) fn contract() -> &'static Value {
     static PARSED: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     PARSED.get_or_init(|| {
         serde_json::from_str(CONTRACT).expect("the compiled-in MCP contract is valid JSON")

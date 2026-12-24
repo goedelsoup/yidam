@@ -48,6 +48,7 @@ use serde::Serialize;
 use crate::cmd::serve::record::PATH;
 use crate::report::Format;
 
+pub(crate) mod by_node;
 pub(crate) mod fold;
 pub(crate) mod key;
 pub(crate) mod tally;
@@ -559,6 +560,10 @@ pub struct RecordArgs {
     /// Commit the file's new lines into `.yidam/consumption.json` as a `refresh:` commit
     #[arg(long)]
     fold: bool,
+    /// List the recorded calls that returned this node or asked for it, and count the ones that
+    /// cannot be told
+    #[arg(long, value_name = "ID", conflicts_with = "fold")]
+    node: Option<String>,
     #[command(flatten)]
     root: crate::cmd::RootArg,
     #[command(flatten)]
@@ -566,21 +571,23 @@ pub struct RecordArgs {
 }
 
 /// What `yidam record`'s flags ask for, decided before anything is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Act {
     /// Read the record and report on it. Writes nothing.
     Report,
     /// `--fold`: commit the record's new lines, then report on both ([`fold::fold`]).
     Fold,
+    /// `--node`: search the file for one node ([`by_node::node`]). Writes nothing.
+    Node(String),
 }
 
 impl RecordArgs {
     /// The act these flags select. Reads nothing.
     pub(crate) fn act(&self) -> Act {
-        if self.fold {
-            Act::Fold
-        } else {
-            Act::Report
+        match &self.node {
+            Some(id) => Act::Node(id.clone()),
+            None if self.fold => Act::Fold,
+            None => Act::Report,
         }
     }
 
@@ -588,6 +595,7 @@ impl RecordArgs {
     pub fn run(self) -> Result<()> {
         match self.act() {
             Act::Fold => fold::fold(self.root.as_deref(), self.format.value),
+            Act::Node(id) => by_node::node(self.root.as_deref(), &id, self.format.value),
             Act::Report => record(self.root.as_deref(), self.format.value),
         }
     }
@@ -618,6 +626,16 @@ mod args_tests {
     #[test]
     fn fold_folds() {
         assert_eq!(parse(&["--fold"]).act(), Act::Fold);
+    }
+
+    #[test]
+    fn node_searches_and_does_not_fold() {
+        assert_eq!(
+            parse(&["--node", "concept/a"]).act(),
+            Act::Node("concept/a".to_string())
+        );
+        let both = ["record", "--node", "concept/a", "--fold"];
+        assert!(Harness::try_parse_from(both).is_err());
     }
 }
 

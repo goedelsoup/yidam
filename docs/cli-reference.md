@@ -2740,6 +2740,7 @@ compiled-in mapping and reads no corpus.
 | `serve --mcp --tools <names>` | Only the named canonical tools, comma-separated; every other refuses with `not-in-profile`. Overrides `[serve] tools`. Not with `--profile`. See [Connecting an agent](mcp-server.md#serving-fewer-tools) |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
+| `record --node <id>` | The recorded calls that returned one node or asked for it by id, and how many more may have. Reads only, and exits 0 |
 | `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit, naming each question by a keyed digest. Commits nothing when nothing is new |
 
 **`--root <DIR>` matters most here**, and `serve` is where it started (#421). A client
@@ -2766,6 +2767,41 @@ question the record answers. Those are the empty answers, degraded retrieval, `a
 and tools never called. It also names the corpus nodes no recorded `retrieve` returned. A missing file is reported as *nothing was recorded*. That is not the same
 as *nothing was asked*, and the command says which one it found. It never gates: the file is
 gitignored, so a fresh clone or CI runner does not have it.
+
+**`yidam record --node concept/a` lists the calls that reached one node**, for when you withdraw or
+revise it. Each has its time, the commit served, the tool, the outcome and the row count:
+
+```
+$ yidam record --node concept/a
+concept/a: 3 recorded calls returned it or asked for it, of 6 in .yidam/record/calls.jsonl.
+It is not in the corpus now. Commit 2bb499a is the last that touched it.
+
+  2026-12-23T14:02:11Z  2bb499a  retrieve  ok, 5 rows
+  2026-12-23T14:02:12Z  2bb499a  get_node  ok
+  2026-12-23T14:02:12Z  2bb499a  claims    ok, 4 rows
+
+1 more call may have returned it, and the record cannot say:
+  claims  1  it was filtered by class or not at all, or named a node with arguments not tried
+
+This is a lower bound: it lists the recorded calls that can be matched to this id. No match does not mean that nobody read the node.
+Only the id concept/a was searched for. If the node was renamed, search for each id it had.
+```
+
+A `retrieve` line names the nodes it returned. For `get_node`, `fetch`, `claims` and `neighbors` the
+command digests the arguments a client would send. Then it looks for that digest. **It is always a
+lower bound**, and the report says so each time:
+
+- An unusual argument is missed. The limits and depths tried are the common ones.
+- A call that names no node is counted by tool and not listed. That is an unfiltered `claims`, and
+  any `query`, `pack` or `list_nodes`.
+- A read of another node that the corpus has now is ruled out, and is not in that count. Neither is
+  a refused call, which returned nothing.
+- Calls that only the committed fold holds are counted and not searched. The fold keeps no call.
+
+The id need not exist. The report says whether the corpus has it now. If not, it says whether this
+branch's history does. So a mistyped id does not read as a node nobody asked for.
+[RFC-0095](rfcs/0095-what-was-asked-for-and-is-not-modeled.md#7-which-calls-reached-a-node) has the
+reasons.
 
 A record line also carries `unmatched`. For a `covers` call it counts the question's words that
 matched no corpus name. It is null for every other tool, and it never holds the words.
