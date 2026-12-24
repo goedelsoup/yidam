@@ -46,7 +46,11 @@ fn the_marketplace_entry_installs_from_the_branch_a_release_moves() {
         source["source"], "git-subdir",
         "a relative path installs the plugin from the default branch, ahead of any binary"
     );
-    assert_eq!(source["url"], "goedelsoup/yidam");
+    assert_eq!(
+        source["url"], "https://github.com/goedelsoup/yidam.git",
+        "Claude Code may clone the `owner/repo` shorthand over SSH, and an install from `/plugin` \
+         then fails for a person with no GitHub SSH key"
+    );
     assert_eq!(source["path"], "yidam/plugin");
     assert!(
         source.get("sha").is_none(),

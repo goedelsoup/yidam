@@ -11,7 +11,7 @@
       "name": "yidam",
       "source": {
         "source": "git-subdir",
-        "url": "goedelsoup/yidam",
+        "url": "https://github.com/goedelsoup/yidam.git",
         "path": "yidam/plugin",
         "ref": "plugin-release"
       },
