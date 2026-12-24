@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.63.0",
+    "contract": "0.64.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1014,6 +1014,13 @@ capability gate, and unreachable from a conforming server.
 recorded fixtures and none depends on what Crossref answers today. Its search fixture lists four
 results, and one has no DOI. A server answering four has offered an identifier `source add`
 cannot take. The catalog already holds `doi:10.1000/xyz`, so `catalogued` has a path to report.
+
+### A corpus whose dependencies are published (contract 0.64.0)
+
+`corpus-cited/` installs three dependencies, and the lock records a `public_base` for one of them,
+none for the second, and an address nobody can follow for the third. It is the only corpus on which
+the `openai` profile cites a dependency's node, and so the only one where a server that cites it
+under its own base, or by its qualified id, answers something wrong.
 
 ### `corpora.json`
 

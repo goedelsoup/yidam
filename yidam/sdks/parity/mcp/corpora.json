@@ -64,6 +64,15 @@
         "act": false,
         "sources": false
       }
+    },
+    "corpus-cited": {
+      "why": "One local node and three installed dependencies, which differ in the one thing the `openai` profile reads of them: the `public_base` their lock entry records (RFC-0027 §5, contract 0.64.0, #2568). `gauges` records one, `fieldnotes` records none, and `misdeclared` records a `yidam://` name, which is not an address a reader can follow. It exists because `corpus/`'s one dependency has no base, so a server that omitted every dependency, or cited every one under its own base, passes each case there. The word `datum` is in all four nodes, so one search meets all four answers at once.",
+      "capabilities": {
+        "ontology": true,
+        "dependencies": true,
+        "act": false,
+        "sources": false
+      }
     }
   }
 }

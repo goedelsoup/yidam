@@ -79,6 +79,13 @@
 > closed: nobody hosts one, and yidam ships the server with its deployment docs. So the base is
 > each operator's own, and §5 now says what to publish there. The locator has not changed.
 
+> **Amended 2026-12-24 (#2568): a dependency is cited under its own base.** §5 left the
+> per-package branch unwritten until a lock could feed it. A dependency's declared `public_base`
+> now travels in its manifest, or is read at its pinned commit, and `tonpa.lock` records it in an
+> optional field. `search` lists the nodes of a dependency that has one, and `fetch` gives the same
+> `url`. A dependency without one is omitted and counted, exactly as before. §5 has the design
+> under **A dependency's own base**.
+
 ## Summary
 
 #426 was filed on a requirement that does not exist. The ChatGPT surfaces do **not** demand a
@@ -441,14 +448,90 @@ is that package's own declared base. Where a dependency declares none:
 > `yidam.omitted` and, when the omission empties the answer, in a notice of its own,
 > `yidam:notice/omitted`. Never silently. `fetch` renders such a node's `url` as null.
 
-**Today that is every dependency.** `LockedPackage` has no base field and nothing copies a
-dependency's `public_base` into the lock, so the per-package branch has no input and the omission
-branch is the only reachable one. That is acceptable for this RFC — the omission is counted, and
-`fetch` still reads a dependency node by its qualified id (§6) — but carrying a base through
-`deps install` is its own change to the lock format and is **not** specified here. Writing the
-branch before a lock can feed it is the surface-with-no-consumer shape RFC-0032 declined for the
-same reason; the profile implements omit-and-count only, and the per-package branch lands with
-whatever puts a base in the lock.
+~~**Today that is every dependency.**~~ That was so until #2568: no lock had a base field, so the
+omission branch was the only reachable one, and the per-package branch was left to land with
+whatever put a base in the lock. The rest of this section is that change.
+
+#### A dependency's own base (#2568)
+
+> A dependency node renders `<its base>/node/<class>/<name>`, where its base is the one that
+> dependency's own corpus declared **at the revision the lock pins**. Nothing else supplies one.
+
+**Where it is read.** Both reads happen at install, from material the pin already identifies:
+
+| Dependency | The base is read from |
+|---|---|
+| A fetched bundle | `public_base` in the bundle's `manifest.yml`, inside the archive the lock hashes. `yidam bundle` writes it from the corpus's `.yidam/config.toml`. |
+| A path pinned at a commit | `public_base` in the sibling's `.yidam/config.toml` **at that commit**, read from git objects like the corpus is |
+| A live path | Nothing. It has no pin, so no revision has a base that goes with it. Its nodes stay omitted. |
+
+**How it is recorded.** `[[package]]` gains one optional key, `public_base`, beside `commit` and
+`sha256`. The server reads the lock and not the manifest: the lock is committed, so the address a
+corpus will cite is a line somebody can review. The manifest field is written only where a base is
+declared, under the bundle's own rule that a new field is not a new version.
+
+**Compatibility.** Nothing here is breaking, and no version moves but the MCP contract's.
+
+| Reader | Meets | Result |
+|---|---|---|
+| An older `yidam` | a lock with `public_base` | Reads it and ignores the key. If it then writes the lock, it drops the key, as it drops any it does not know. |
+| This one | an older lock, or an older bundle | No base. The nodes are omitted and counted. |
+| This one | a lock an older `yidam` rewrote, or wrote first | The next `tonpa install` or `update` fills the key in from the copy already installed, and fetches nothing. |
+
+A dependency that declares no base leaves its entry byte for byte as it was. One that declares a
+base changes its entry once. So a lock moves only when a base does, unless two people alternate
+between a `yidam` that knows the key and one that does not.
+
+**A base that cannot be used is no base.** One that is missing, is not a string, is not an absolute
+`http` or `https` URL, or carries a user name, a query or a fragment is not recorded, and `tonpa`
+says which dependency and why. The server applies the same test to what the lock holds. A loopback
+base is accepted, for the reason given above, and it is the dependency's owner who committed it.
+`tonpa verify` fails on a lock whose base is not the one the pinned material declares, so a
+hand-written one does not pass for the owner's.
+
+**What a reader sees when the dependency moves on.** The base goes with the pin and moves when the
+pin does.
+
+- **The site is ahead of the pin.** This is the usual case, and nobody can prevent it: a site has
+  one current state and a lock may name any past one. The link opens the page the dependency's owner
+  publishes *now*, which names the revision it was written from. A node since removed is the host's
+  404, or the page's "not in this corpus". So a `url` is where the owner publishes the node, and
+  **not** a promise that the page says what the pin says. The text that supports an answer is the
+  one `fetch` returns, and `metadata.revision` now names the commit it was read at, to hold beside
+  the page's.
+- **The owner changes the base.** The lock keeps the old address until `tonpa update` takes a
+  revision that declares the new one. If the old address stopped answering, so do the links.
+- **The owner drops the base.** The same: links remain until the pin moves, then the nodes are
+  omitted and counted.
+- **The lock is ahead of the installed copy,** as after a pull with no `tonpa install`. The nodes
+  served are the old copy's and the base is another revision's, so the base is not used.
+
+**Access.** A public link must be something the dependency's owner chose, never a consequence of
+installing it.
+
+- The base is only ever the owner's own declaration. It is never this corpus's base, never
+  `--public-base`, and never made from the `url`, `github` or `path` a dependency was installed
+  from. A private dependency that declares no base has no link.
+- Where the owner declares a base, the declaration is the consent, for a site behind a sign-in as
+  for an open one. The link shows a reader a class and a name. What opens is the site's to decide.
+- **A corpus that declares a private path has no base here,** if the path meets anything a site is
+  built from. `export` refuses that corpus whole (#2541), so no page is behind the address, and a
+  link would name a node its owner withheld. A bundle of such a corpus cannot be written. A pinned
+  path reads the sibling's commit without asking `export`, so the install asks: it reads
+  `.yidam/private-paths` at the same commit, and records no base if a declared path holding
+  anything meets one, or if the file cannot be read or applied. Declaring `.yidam/config.toml`
+  private withholds the base from a bundle too.
+
+**One package at a time.** A base covers the nodes of the package that declared it, and no others. A
+dependency's own dependencies are not installed with it, so their nodes are not served and need no
+base. Where this repository declares one of them itself, it is a package here with a base or
+without one. A name declared as a live path is read from the working tree even where an unpacked
+copy and a lock entry of that name remain, and that entry's base is not used for it. `yidam overlay`
+copies the template into a repository and installs no dependency, so it has no part in this.
+
+**Not changed: RDF subjects.** RFC-0032 §4.2 allows a dependency's subject to render under a
+per-package base. Doing so would rename subjects already in somebody's store, so it is left as its
+own decision.
 
 ~~`url` is what still makes D1 concrete: until #428 exists, the only true thing `--public-base` can
 name is a loopback address or a tunnel.~~ #428 will not exist. `--public-base` names the site an
@@ -534,6 +617,9 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
   the existing dispatch; it adds no retrieval or read path. It is meaningful on stdio as well as
   `--http` — nothing in the projection depends on the transport — though only `--http` reaches a
   platform.
+- **Lock and manifest (#2568).** `tonpa.lock` and a bundle's `manifest.yml` each gain an optional
+  `public_base`. §5 has the table of old and new readers. Contract 0.64.0 says what the profile
+  now renders.
 - **RDF export.** Unchanged by this RFC. Once `public_base` exists, `instance_iri`'s locator
   branch has its input, and turning it on is RFC-0032's change to make, not this one's. It did
   (#2290, RFC-0032 §4.2), and a dependency's subject keeps its URN there, for this section's reason.

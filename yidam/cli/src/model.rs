@@ -164,6 +164,9 @@ pub struct Provenance {
     pub corpus_id: Option<String>,
     /// The producer, when the corpus is a projection (RFC-0064 §1).
     pub generated_by: Option<String>,
+    /// The base others may cite this corpus's nodes under, where it declares a usable one
+    /// ([`crate::public_base::of_corpus`]). A bundle's manifest carries it (#2568).
+    pub public_base: Option<String>,
 }
 
 /// The one `Provenance` every test fixture in this crate is built from.
@@ -200,6 +203,7 @@ pub fn test_provenance() -> Provenance {
         genesis_hash: None,
         corpus_id: None,
         generated_by: None,
+        public_base: None,
     }
 }
 
@@ -655,6 +659,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
             genesis_hash,
             corpus_id,
             generated_by,
+            public_base: crate::public_base::of_corpus(root).unwrap_or_default(),
         },
         rendered: RenderedViews {
             corpus_index,

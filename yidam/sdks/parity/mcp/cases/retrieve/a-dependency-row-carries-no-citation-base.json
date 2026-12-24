@@ -1,0 +1,21 @@
+{
+  "tool": "retrieve",
+  "corpus": "corpus-cited",
+  "why": "A base recorded in the lock changes what a profile renders and nothing in the canonical answer: the row is the dependency's node by its qualified id, with its `origin`, and no `url` (RFC-0027 §5).",
+  "call": {
+    "query": "recorder"
+  },
+  "expect": {
+    "count": {
+      "results": 1
+    },
+    "equalsAt": {
+      "results.0.id": "gauges::concept/stage-recorder",
+      "results.0.origin": "gauges"
+    },
+    "absentAt": [
+      "results.0.url",
+      "results.0.public_base"
+    ]
+  }
+}

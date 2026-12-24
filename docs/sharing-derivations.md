@@ -42,7 +42,8 @@ index/embed.config.json    embedding reproducibility contract, if an index was p
 
 `manifest.yml` carries `bundle_version`, `commit`, `genesis`, `genesis_hash`,
 `generated_at`, `domain`, and counts of `classes`, `instances`, `skills` and `decisions`,
-plus `vector_index_model` — which is `null` when the bundle carries no index.
+plus `vector_index_model` — which is `null` when the bundle carries no index. It carries
+`public_base` only where the corpus declares one.
 
 Two of those name the first commit, and they answer different questions. `genesis` is its
 ISO date, so it can order two bundles. `genesis_hash` is its full SHA. It is the only field
@@ -176,6 +177,32 @@ answer the person who holds the checkout. So does `yidam serve` over stdio or on
 - **A repository can state its own rule** in `.yidam/policy/disclose/derived.rego`. All of these
   commands ask it, as `yidam vault push` does.
 
+### Let others cite your nodes
+
+A corpus that installs yours can link each of your nodes to your own site. ChatGPT gets that
+link through [the `openai` profile](mcp-server.md#as-two-tools-for-chatgpt-deep-research). Without
+a base, your nodes are left out of its `search`.
+
+1. Publish a web export of the corpus. `yidam export --format web` writes one.
+2. Declare its address in `.yidam/config.toml`, above the first section header, and commit it:
+
+   ```toml
+   public_base = "https://corpus.example.org"
+   ```
+
+3. Publish a new bundle. `bundle` copies the address into `manifest.yml`.
+4. Ask each consumer to run `yidam tonpa update <name>`.
+
+The address must be an absolute `http` or `https` URL. It may have a path, and no user name, query
+or fragment. `bundle` and `export` warn where they cannot use it, and the bundle carries none.
+
+A consumer gets the address of the revision they pinned. **If your site moves, keep the old address
+answering.** A consumer's links change only when they update. A consumer who installs you by a live
+path gets no address. One who pins a path gets it from the pinned commit. They get none if you keep
+part of what a site is made from private.
+
+A base makes nothing public. The site decides who may read a page.
+
 ### An index is opt-in, by omission
 
 `export --format bundle` includes a vector index **only when one is already built and
@@ -209,7 +236,7 @@ does not read the unpacked prose: its links resolve in the corpus it came from, 
 |---|---|
 | `tonpa status` | Is each declared dependency installed, locked, and intact? |
 | `tonpa list` | What is installed — node counts, embedding model, genesis date |
-| `tonpa verify` | Do the installed bundles still hash to what the lock says? Nonzero if not |
+| `tonpa verify` | Do the installed bundles still hash to what the lock says? Does each pin declare the `public_base` the lock records? Nonzero if not |
 | `tonpa install` | Bring the tree into agreement with the lock, fetching at the pinned hash |
 | `tonpa update [name]` | Re-fetch at the *latest* bundle and move the pin. An `org/repo` dependency moves to the latest release, whatever `tag` it declares |
 | `tonpa remove <name>` | Drop the declaration, the lock entry, and the files |
@@ -217,6 +244,10 @@ does not read the unpacked prose: its links resolve in the corpus it came from, 
 The distinction that matters is `install` versus `update`. **`install` fetches at the hash
 in the lock; `update` fetches whatever is published now and rewrites the lock.** A CI job
 runs `install` and `verify`. A person decides to `update`.
+
+The lock also records the `public_base` a dependency declares, if it declares one. A lock written by
+an older `yidam` has none. `install` and `update` add it from the copy already installed, once, and
+print the line. An entry with no base does not change.
 
 A fetched dependency is **stale by construction**: it is whatever was published, until
 someone updates it. That is not a defect. It is the only property that makes a consumer's

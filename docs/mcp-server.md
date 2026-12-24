@@ -719,8 +719,24 @@ notice back, with `metadata.kind` set to `notice`.
 
 **Every `url` needs a base.** A node renders `<base>/node/<class>/<name>`. The base comes from
 `--public-base`, or from a top-level [`public_base`](configuration.md#public_base). Without one the
-server refuses to start. A dependency's nodes have no base of their own. `search` omits them and
-counts them in `yidam.omitted`. `fetch` still reads one by its qualified id, with a null `url`.
+server refuses to start.
+
+**A dependency's node is cited under the dependency's own base.** That is the `public_base` its
+owner declared at the revision you installed, and `tonpa.lock` records it. The `id` stays
+qualified. The `url` does not name the package:
+
+| | |
+|---|---|
+| `id` | `streamflow::gage/canyon-outlet` |
+| `url` | `https://streamflow.example.org/node/gage/canyon-outlet` |
+
+- **Where the lock records no base**, `search` omits the node and counts it in `yidam.omitted`.
+  `fetch` still reads it by its qualified id, with a null `url`. A dependency read from a live path
+  is always one of these. Your own base is never used for it.
+- **The page is what the owner publishes now.** It may be newer than your copy, and it names its
+  revision. `metadata.revision` in a `fetch` names the commit your copy was read at.
+- **A bundle published before its owner declared a base has none.** See
+  [Let others cite your nodes](sharing-derivations.md#let-others-cite-your-nodes) for both sides.
 
 **Publish a web export at that base, or the links open nothing.** This server answers `/mcp` and
 serves no page for a node. `yidam export --format web` writes a file at every
@@ -1262,7 +1278,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.63.0",
+{"contract": "0.64.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

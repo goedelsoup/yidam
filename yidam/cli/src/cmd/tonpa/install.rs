@@ -236,6 +236,14 @@ pub async fn install_package(
         );
     }
 
+    let public_base = usable(
+        name,
+        manifest
+            .public_base
+            .as_deref()
+            .map(crate::public_base::citable)
+            .transpose(),
+    );
     let nodes = corpus_nodes(name, &dest);
     let dims = read_index_dims(&dest);
 
@@ -257,6 +265,15 @@ pub async fn install_package(
         export: None,
         export_sha256: None,
         roles: Default::default(),
+        public_base,
+    })
+}
+
+/// The base to lock for `name`, saying so where it declares one that cannot be used.
+pub fn usable(name: &str, declared: Result<Option<String>>) -> Option<String> {
+    declared.unwrap_or_else(|why| {
+        eprintln!("  warning: {name}: {why:#} — its nodes are not cited");
+        None
     })
 }
 

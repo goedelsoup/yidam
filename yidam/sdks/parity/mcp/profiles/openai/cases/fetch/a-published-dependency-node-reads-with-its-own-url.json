@@ -1,0 +1,20 @@
+{
+  "tool": "fetch",
+  "corpus": "corpus-cited",
+  "why": "The `url` is the one `search` gave for the same id. `metadata.revision` is the commit this text was read at, because the page at the `url` is what the dependency publishes now and may be of a later one (RFC-0027 §5).",
+  "call": {
+    "id": "gauges::concept/stage-recorder"
+  },
+  "expect": {
+    "equals": {
+      "id": "gauges::concept/stage-recorder",
+      "title": "Stage recorder",
+      "url": "https://gauges.example.org/corpus/node/concept/stage-recorder"
+    },
+    "equalsAt": {
+      "metadata.kind": "node",
+      "metadata.origin": "gauges",
+      "metadata.revision": "g000001"
+    }
+  }
+}

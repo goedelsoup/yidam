@@ -41,8 +41,8 @@ pub struct YidamConfig {
     /// A node's locator is `<public_base>/node/<class>/<name>`. Top-level rather than under
     /// `[serve]` because it is a fact about the corpus and not about one server: the profile
     /// `serve --mcp --profile openai` renders every `url` from it and refuses to start
-    /// without one, and `export --format rdf` is its second reader: it renders the corpus's own
-    /// nodes as locators under it (#2290). `serve --public-base` overrides it for one run, which
+    /// without one, `export --format rdf` renders the corpus's own nodes as locators under it
+    /// (#2290), and a bundle carries it to whoever installs this corpus (#2568). `serve --public-base` overrides it for one run, which
     /// is what a tunnel or a loopback test wants.
     #[serde(default)]
     pub public_base: Option<String>,

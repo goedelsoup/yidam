@@ -37,6 +37,10 @@ for a hostile bundle:
 - The digest in `.yidam/tonpa.lock` is compared before anything is unpacked. A changed bundle is
   refused. The first install has no digest to compare.
 
+**That author also chooses where their nodes link to.** A dependency's `public_base` is the address
+the `openai` profile puts in each citation of its nodes. yidam never opens it. `tonpa add` does not
+ask about it, and `tonpa.lock` shows it in review.
+
 **The publisher of a document supplies bytes.** Extracting text from one never runs it. A
 document the extractor cannot read is reported, and the run goes on to the next entry.
 

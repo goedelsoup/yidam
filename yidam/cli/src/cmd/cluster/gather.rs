@@ -218,6 +218,7 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
             export: None,
             export_sha256: None,
             roles: Default::default(),
+            public_base: None,
         }],
     };
     let lock_path = crate::paths::tonpa_lock_path(root);

@@ -1,0 +1,22 @@
+{
+  "tool": "search",
+  "corpus": "corpus-cited",
+  "why": "`gauges` declared a base and the lock records it, so its node is a result. The `id` stays qualified, which is what `fetch` takes. The `url` is under the dependency's base and names the node by the id it has in its own corpus: `<its base>/node/gauges::concept/…` is an address nobody publishes, and this server's base would say this corpus publishes it (RFC-0027 §5).",
+  "call": {
+    "query": "recorder"
+  },
+  "expect": {
+    "projects": true,
+    "count": {
+      "results": 2
+    },
+    "equalsAt": {
+      "results.0.id": "gauges::concept/stage-recorder",
+      "results.0.title": "Stage recorder",
+      "results.0.url": "https://gauges.example.org/corpus/node/concept/stage-recorder",
+      "results.1.id": "yidam:notice/degraded",
+      "results.1.url": "http://localhost:8787",
+      "yidam.omitted.dependency_without_base": 0
+    }
+  }
+}
