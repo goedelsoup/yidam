@@ -129,8 +129,8 @@ fn rename_follows_the_node_into_the_question_set() {
     assert_eq!(edits.iter().filter(own).count(), cited, "{v}");
     assert_eq!(std::fs::read_to_string(&set).unwrap(), before);
     let moved = ".yidam/corpus/reach/below-the-dam.yml";
-    let inbound = edits.iter().filter(|e| e["file"] != moved).count();
-    let counted = format!("{inbound} inbound link(s) and question citation(s) rewritten");
+    let links = edits.iter().filter(|e| e["file"] != moved).count() - cited;
+    let counted = format!("{links} inbound link(s) and {cited} question citation(s) rewritten");
 
     let (stdout, stderr, code) = e.run(&args);
     assert_eq!(code, 0, "{stdout}{stderr}");

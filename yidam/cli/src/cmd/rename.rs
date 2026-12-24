@@ -176,14 +176,17 @@ impl RenameReport {
         self.edits.iter().filter(move |e| e.file != moved)
     }
 
-    /// What [`Self::inbound`] counts, in the words the summary and the commit subject share.
-    fn inbound_noun(&self) -> &'static str {
+    /// What [`Self::inbound`] counts, as the summary and the commit subject both say it. The
+    /// question set's edits have a number of their own, because a citation is not a link.
+    fn counted(&self) -> String {
+        let all = self.inbound().count();
         if self.catalog {
-            "citation(s)"
-        } else if self.edits.iter().any(|e| e.file == rename_questions::FILE) {
-            "inbound link(s) and question citation(s)"
-        } else {
-            "inbound link(s)"
+            return format!("{all} citation(s)");
+        }
+        let cited = |e: &&Edit| e.file == rename_questions::FILE;
+        match self.edits.iter().filter(cited).count() {
+            0 => format!("{all} inbound link(s)"),
+            n => format!("{} inbound link(s) and {n} question citation(s)", all - n),
         }
     }
 }
@@ -718,11 +721,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
         &old_text,
         relative_target(&to, &from),
     ));
-    report.commit_subject = format!(
-        "migrate: {from} → {to} ({} {} rewritten)",
-        report.inbound().count(),
-        report.inbound_noun()
-    );
+    report.commit_subject = format!("migrate: {from} → {to} ({} rewritten)", report.counted());
     report
 }
 
@@ -1119,12 +1118,11 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
     // subject. One number for both is a summary that says four over a message that says three.
     let inbound: Vec<&Edit> = r.inbound().collect();
     let mut out = format!(
-        "{} {} → {}\n{} {} rewritten across {} file(s)\n",
+        "{} {} → {}\n{} rewritten across {} file(s)\n",
         if r.applied { "Renamed" } else { "Would rename" },
         r.from,
         r.to,
-        inbound.len(),
-        r.inbound_noun(),
+        r.counted(),
         inbound
             .iter()
             .map(|e| e.file.as_str())

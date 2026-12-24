@@ -585,8 +585,8 @@ fn journey_smoke_the_quickstart_break_and_fix_loop_behaves_as_documented() {
     let r = j.ok(&["rename", "concept/low-flow", "concept/low-flow-statistics"]);
     j.expect(
         r.stdout
-            .contains("3 inbound link(s) rewritten across 3 file(s)"),
-        "rename rewrites the three inbound links",
+            .contains("3 inbound link(s) and 2 question citation(s) rewritten across 4 file(s)"),
+        "rename rewrites the three inbound links, and the two questions citing the node",
     );
     let r = j.ok(&["graph-check"]);
     j.expect(
