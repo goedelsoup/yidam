@@ -26,6 +26,7 @@
 //! the kubelet rotates it.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 
@@ -36,6 +37,12 @@ use crate::env::{self, Env};
 /// How long before expiry a lease is exchanged again. Long enough that a request signed just
 /// before the line still arrives in time, and the margin the AWS SDKs use.
 pub const REFRESH_BEFORE: u64 = 300;
+
+/// How long one exchange may take: a form of a few kilobytes and an answer as small, which STS
+/// gives in well under a second. Short because it is repeated: [`retry::ATTEMPTS`] of these and
+/// the pauses between them are 22 seconds, and under `serve` a caller waits through all of it.
+const TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A role to assume, and the token that proves the pod may.
 pub struct WebIdentity {
@@ -111,7 +118,9 @@ pub fn exchange(w: &WebIdentity) -> Result<Lease> {
     retry::Policy::default().run(|| -> Attempt<Lease> {
         let client = crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
-            ..Default::default()
+            connect_timeout: CONNECT_TIMEOUT,
+            limit: crate::outbound::Limit::Total(TIMEOUT),
+            redirect: None,
         })
         .context("building the HTTP client")?;
         let body = body.clone();
