@@ -75,6 +75,8 @@ Slides in from the right when a result card (or link chip, or source chip)
 is clicked. Contents top-to-bottom:
 
 - breadcrumb path (mono, tertiary): `corpus / <class> / <name>`
+- the corpus revision (mono, tertiary), and whether files had changed since it.
+  A missing address shows it too: a citation is followed long after it is made
 - node label as display-font heading; `?`-prefixed labels keep the `?`
   (open questions are first-class, not decorated away)
 - class badge + `[verified]`/`[inference]`/`[open]` markers found in the body
@@ -130,6 +132,9 @@ Above 150 visible nodes, labels show only in each node's title.
 `#<class>/<name>` is a node and `#catalog/<name>.md` a source. The fragment opens
 the panel, so back, bookmarks and links from elsewhere work. An address the
 corpus does not hold opens a panel that says so. "close" clears it.
+
+`node/<class>/<name>` is a node's public address on a host. The file there
+(`node.html`) shows nothing: it sends the browser to the page's fragment.
 
 ## Component inventory
 

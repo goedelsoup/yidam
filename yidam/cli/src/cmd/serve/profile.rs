@@ -480,12 +480,10 @@ fn degraded_notice(profile: &Profile, reason: &str) -> &'static Value {
     &entry(profile)["notices"]["degraded"][reason]
 }
 
-/// A node's locator under the profile's base: RFC-0032 §4.2, through the one renderer.
+/// A node's locator under the profile's base: RFC-0032 §4.2, and the address a published
+/// `export --format web` serves that node at (#2566).
 fn locator(profile: &Profile, id: &str) -> Value {
-    match yidam_core::uri::parse_reference(id) {
-        Some(reference) => json!(yidam_core::uri::render_locator(&profile.base, &reference)),
-        None => Value::Null,
-    }
+    json!(crate::cmd::export_web::node_locator(&profile.base, id))
 }
 
 /// `fetch(id)` → `get_node({id})`, rendered — or the notice the id names (RFC-0027 §3, §4b).
@@ -705,6 +703,11 @@ mod tests {
         assert_eq!(
             locator(&openai(), "concept/weir"),
             json!("http://localhost:8787/node/concept/weir")
+        );
+        // A class may be named for a kind. Its nodes are still nodes.
+        assert_eq!(
+            locator(&openai(), "skill/weir"),
+            json!("http://localhost:8787/node/skill/weir")
         );
     }
 

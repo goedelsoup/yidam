@@ -125,7 +125,13 @@ opened from disk, so search by meaning needs the directory to be served.
 
 The page lists every node by class, then every catalog source. Opening one shows its text, its
 properties and its links, each named by its relationship. A citation opens the source it names.
-Each has an address: `#concept/low-flow` for a node and `#catalog/usgs-nwis.md` for a source.
+Each has an address: `#concept/low-flow` for a node and `#catalog/usgs-nwis.md` for a source. The
+panel and the header name the commit the page was written from, and say if files had changed since.
+
+A node also has a path, `node/concept/low-flow`, with a small file there that opens the page at the
+node. That is the node's locator when the site is published at the corpus's
+[`public_base`](configuration.md#public_base). So a [ChatGPT citation](mcp-server.md#as-two-tools-for-chatgpt-deep-research)
+and an RDF subject both open the node. The path works only from a server.
 
 **The web format publishes the catalog.** `index.html` holds each `.yidam/catalog/` entry in full.
 The bundle holds none of them.

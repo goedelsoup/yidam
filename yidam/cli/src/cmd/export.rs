@@ -196,7 +196,13 @@ pub fn export(
             );
         }
         ExportFormat::Web => {
-            let data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            let mut data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            // The page names the commit it was written from, and the files it was written from
+            // may have moved past it. Outside a repository there is no commit to qualify.
+            let read = [".yidam/corpus", ".yidam/catalog"].map(String::from);
+            data["uncommitted"] = super::operational::dirty(root, &read)
+                .is_ok_and(|changed| !changed.is_empty())
+                .into();
             let files = render_web(model, &data, options.webllm_model.as_deref())?;
             for (rel, bytes) in &files {
                 let path = out.join(rel);

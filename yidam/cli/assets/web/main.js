@@ -37,6 +37,10 @@ for (const node of state.nodes.values()) {
   }
 }
 
+// The state of the corpus this page was written from. A link may be followed long after that, and
+// the node it names may since have changed.
+const REVISION = `revision ${config.commit}${corpus.uncommitted ? ' with uncommitted changes' : ''}`;
+
 // ── status bar ──────────────────────────────────────────────────────
 
 function setStatus() {
@@ -50,7 +54,7 @@ function setStatus() {
 function boot() {
   $('header-domain').textContent = config.domain || 'yidam';
   if (config.domain) document.title = `${config.domain} — yidam`;
-  $('header-provenance').textContent = `genesis ${config.genesis} · ${state.nodes.size} nodes`;
+  $('header-provenance').textContent = `${REVISION} · genesis ${config.genesis} · ${state.nodes.size} nodes`;
   enterSearchState();
 }
 
@@ -424,12 +428,15 @@ function showDetail(id) {
   state.selected = entry ?? null;
   if (!entry) {
     detail.append(el('div', 'crumb', id), el('h2', null, 'Not in this corpus'),
-      el('p', 'prose', 'No node or source has this address. It may have been renamed or removed since the link was made.'));
+      el('p', 'prose', 'No node or source has this address. It may have been renamed or removed since the link was made, ' +
+        'or added since this page was.'),
+      el('div', 'crumb', REVISION));
     return;
   }
 
   const isSource = state.sources.has(id);
   detail.append(el('div', 'crumb', (isSource ? id : `corpus/${id}`).split('/').join(' / ')));
+  detail.append(el('div', 'crumb', REVISION));
   detail.append(el('h2', null, entry.label));
   const badges = el('div', 'badges');
   badges.append(el('span', 'badge', isSource ? 'catalog source' : entry.class));

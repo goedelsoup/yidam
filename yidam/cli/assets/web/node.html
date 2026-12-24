@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__NODE_TITLE__</title>
+<!-- A node's public address, `node/<class>/<name>`. It opens the corpus page at that node, so
+     the node is written once, in the page. The way up is read from the address and not written
+     as `../../..`, which leads elsewhere on a host that serves this without a closing slash. -->
+<script type="application/json" id="node">__NODE_JSON__</script>
+</head>
+<body>
+<noscript>The corpus page that shows this node needs JavaScript.</noscript>
+<script>
+const node = JSON.parse(document.getElementById('node').textContent);
+const here = location.pathname.replace(/\/(index\.html)?$/, '').split('/');
+const root = here.slice(0, -node.depth).join('/');
+const page = location.protocol === 'file:' ? 'index.html' : '';
+location.replace(`${root}/${page}#${node.id.split('/').map(encodeURIComponent).join('/')}`);
+</script>
+</body>
+</html>
