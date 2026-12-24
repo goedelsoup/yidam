@@ -123,13 +123,12 @@ mod web;
 pub use args::{FormatArg, GateFormatArg, RootArg};
 pub use backfill::BackfillArgs;
 pub use bench::args::BenchArgs;
+pub use bench::on_disk::{CorpusSpec as ScalingCorpusSpec, WrittenCorpus as WrittenScalingCorpus};
 pub use bench::questions::{
     parse_questions as parse_bench_questions, Question as BenchQuestion,
     QuestionSet as BenchQuestionSet, QUESTIONS_FILE as BENCH_QUESTIONS_FILE,
 };
-pub use bench::scaling::{
-    config as scaling_config, generate as generate_scaling_corpus, SynthCorpus, SynthNode,
-};
+pub use bench::scaling::{config as scaling_config, SynthCorpus, SynthNode};
 pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet};
 pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
 pub use bundle::BundleArgs;

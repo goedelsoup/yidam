@@ -27,7 +27,8 @@
 //! # The corpora are in memory
 //!
 //! Nothing is written to disk. Both scaling arms are structural, so a generated corpus is a
-//! graph and a per-node size, not a directory of YAML nobody reads.
+//! graph and a per-node size, not a directory of YAML nobody reads. `--write` is the other
+//! case, where the reader is a command: see [`super::on_disk`].
 
 use anyhow::{bail, Result};
 use std::fmt::Write as _;
@@ -55,6 +56,10 @@ pub struct ScalingConfig {
     pub goals_per_size: usize,
     pub max_hops: usize,
     pub seed: u64,
+    /// The corpora `--write` produces. Left out of the scaling report, which measures none of
+    /// them and prints the parameters it did use.
+    #[serde(skip_serializing)]
+    pub on_disk: super::on_disk::OnDisk,
 }
 
 pub fn config() -> Result<ScalingConfig> {
@@ -79,10 +84,10 @@ pub fn config() -> Result<ScalingConfig> {
 /// clock, because a benchmark whose corpora move between runs cannot be a regression guard.
 /// The generator is the input; an input that changes when nothing else did makes every
 /// comparison across commits meaningless.
-struct Rng(u64);
+pub(super) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         // A zero state is a fixed point of xorshift; the constant is arbitrary and only has
         // to be non-zero.
         Self(seed.max(1))
@@ -97,7 +102,7 @@ impl Rng {
         x.wrapping_mul(0x2545_f491_4f6c_dd1d)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub(super) fn below(&mut self, bound: usize) -> usize {
         match bound {
             0 => 0,
             n => (self.next() % n as u64) as usize,
@@ -177,8 +182,17 @@ pub fn allocate(shares: &[f64], total: usize) -> Vec<usize> {
 
 /// Build one corpus of `size` nodes from the committed parameters.
 pub fn generate(config: &ScalingConfig, size: usize) -> SynthCorpus {
-    let mut rng = Rng::new(config.seed ^ size as u64);
-    let class_sizes = allocate(&config.class_shares, size);
+    grow(
+        config,
+        allocate(&config.class_shares, size),
+        config.seed ^ size as u64,
+    )
+}
+
+/// Draw the graph over classes of these sizes.
+pub(super) fn grow(config: &ScalingConfig, class_sizes: Vec<usize>, seed: u64) -> SynthCorpus {
+    let size: usize = class_sizes.iter().sum();
+    let mut rng = Rng::new(seed);
     let class_count = class_sizes.len();
 
     // Each class licenses up to three relationships, each toward one class. Three because
@@ -193,8 +207,11 @@ pub fn generate(config: &ScalingConfig, size: usize) -> SynthCorpus {
         })
         .collect();
 
+    // Nodes are numbered class by class, so a class's members are a run starting here.
     let mut class_of = Vec::with_capacity(size);
+    let mut first_of = Vec::with_capacity(class_count);
     for (class, count) in class_sizes.iter().enumerate() {
+        first_of.push(class_of.len());
         class_of.extend(std::iter::repeat_n(class, *count));
     }
 
@@ -204,8 +221,7 @@ pub fn generate(config: &ScalingConfig, size: usize) -> SynthCorpus {
     let floor = config.mean_out_degree.floor() as usize;
     let fraction = config.mean_out_degree - config.mean_out_degree.floor();
     let mut nodes: Vec<SynthNode> = Vec::with_capacity(size);
-    for index in 0..size {
-        let class = class_of[index];
+    for (index, &class) in class_of.iter().enumerate() {
         let extra = usize::from((rng.below(10_000) as f64) < fraction * 10_000.0);
         let degree = floor + extra;
         let mut out = Vec::with_capacity(degree);
@@ -220,13 +236,18 @@ pub fn generate(config: &ScalingConfig, size: usize) -> SynthCorpus {
             // Uniform over the target class's members, and a self-edge is dropped rather
             // than retried: retrying would bias degree upward on the smallest classes,
             // which are the ones the ceiling is computed from.
-            let candidates: Vec<usize> = (0..size)
-                .filter(|other| class_of[*other] == target_class && *other != index)
-                .collect();
-            if candidates.is_empty() {
+            //
+            // Picked by position in the class's run rather than out of a collected list. The
+            // list is a pass over every node for every edge, which at 64,000 nodes is longer
+            // than most of what `--write` exists to measure.
+            let own = target_class == class;
+            let candidates = class_sizes[target_class] - usize::from(own);
+            if candidates == 0 {
                 continue;
             }
-            out.push((candidates[rng.below(candidates.len())], relationship));
+            let picked = first_of[target_class] + rng.below(candidates);
+            let past_itself = own && picked >= index;
+            out.push((picked + usize::from(past_itself), relationship));
         }
         nodes.push(SynthNode { class, out });
     }

@@ -3057,12 +3057,18 @@ them. Losing it gives repeat questions new ids. See
 
 | Command | What it does |
 |---|---|
-| `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--keyword` |
+| `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--write`, `--corpus`, `--keyword` |
 | `fit` | Where each class and its instances have parted: what is authored and not declared, and declared and not used. Then what was asked for and is not modeled. `--class` |
 
 `--scaling` measures the arms that are functions of N, over generated corpora rather than this
 repository's own. It needs no index. The flat arm is constant in N, and is excluded by argument
 rather than by omission.
+
+`--scaling --write <dir>` writes generated corpora to disk and measures nothing. Each is a git
+repository with a catalog and a history, in its own directory. Use one to time a command at a
+size no example has. `--corpus` names one corpus, or a set of them, and an unknown name prints
+both lists. It defaults to `table`, which is five corpora of up to 64,000 nodes. A directory
+that already holds something is refused.
 
 Without an index, `bench` refuses to run. `--keyword` runs every arm on keyword search instead,
 index or not, with no model. The report says `retrieval: keyword`, and the run never fails on

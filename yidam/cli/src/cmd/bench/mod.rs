@@ -69,6 +69,7 @@
 //! the means and are counted on a line of their own, which is absent when a goal set has none.
 
 pub(crate) mod args;
+pub mod on_disk;
 pub mod questions;
 pub mod scaling;
 
@@ -1161,6 +1162,24 @@ pub fn render(report: &BenchReport) -> String {
 }
 
 /// Measure the goal set against every arm.
+/// `yidam bench --scaling --write`: generated corpora as repositories under `dir`.
+pub(crate) fn write(
+    dir: &std::path::Path,
+    corpus: &str,
+    keyword: bool,
+    format: crate::report::Format,
+) -> Result<()> {
+    if keyword {
+        bail!("`--keyword` chooses how an arm retrieves, and `--write` runs no arm");
+    }
+    let report = on_disk::run(dir, corpus)?;
+    if format.is_json() {
+        return crate::report::emit(&crate::paths::working_root()?, report);
+    }
+    println!("{}", on_disk::render(&report));
+    Ok(())
+}
+
 pub fn bench(
     root: Option<&std::path::Path>,
     budget: usize,

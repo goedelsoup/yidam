@@ -70,3 +70,142 @@ max_hops = 2
 # Fixed, so two runs of the same binary over the same config produce the same corpora and
 # the same goals. A benchmark whose inputs move between runs cannot be a regression guard.
 seed = 20260823
+
+# ── The corpora written to disk ───────────────────────────────────────────────
+#
+# `yidam bench --scaling --write <dir> --corpus <name or set>` writes these as repositories,
+# from the same graph generator and the parameters above, so that a command's time and memory
+# can be measured at a size (#2684). `mise run bench-commands` is what measures them.
+#
+# **The objection at the top of this file applies to these rows with more force.** The class
+# and source counts are not derived from the 102-node corpus or from any other. They are
+# chosen to show an effect: 2,000 classes and 8,000 sources are where a loop over
+# classes × nodes or sources × nodes stops being lost in the load. A row says what a command
+# costs on that shape. It does not say that a real corpus has it.
+#
+# Also assumed, and not measured:
+#
+#   - one citation a node, dealt in rotation, so citations are spread evenly over sources
+#   - a class count other than twelve stretches `class_shares` (see `class_sizes`)
+#   - prose of ordinary words in random order, so nothing about its content is realistic
+#   - after the second commit, a history that only settles existing nodes, eight at a time
+[on_disk]
+revised_per_commit = 8
+
+# `table`: the five corpora of #2684's table. They are at its node size, about 400 characters
+# and not the measured 5,900, so that a run can be read against the issue's figures.
+[[on_disk.corpora]]
+set = "table"
+name = "4k"
+nodes = 4000
+classes = 12
+sources = 200
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "table"
+name = "16k"
+nodes = 16000
+classes = 12
+sources = 800
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "table"
+name = "64k"
+nodes = 64000
+classes = 12
+sources = 3200
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "table"
+name = "16k-classes"
+nodes = 16000
+classes = 2000
+sources = 800
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "table"
+name = "16k-sources"
+nodes = 16000
+classes = 12
+sources = 8000
+node_chars = 400
+commits = 2
+
+# `size`: `4k` and `16k` again with nodes of the measured size, `node_chars` above. The
+# difference from their `table` rows is what parsing and holding real prose costs.
+[[on_disk.corpora]]
+set = "size"
+name = "4k-prose"
+nodes = 4000
+classes = 12
+sources = 200
+node_chars = 5900
+commits = 2
+
+[[on_disk.corpora]]
+set = "size"
+name = "16k-prose"
+nodes = 16000
+classes = 12
+sources = 800
+node_chars = 5900
+commits = 2
+
+# `history`: `4k` with the same final tree behind 500 commits. The difference from its
+# `table` row is what a command pays for reading history.
+[[on_disk.corpora]]
+set = "history"
+name = "4k-history"
+nodes = 4000
+classes = 12
+sources = 200
+node_chars = 400
+commits = 500
+
+# `check`: small enough for a pull request's suite to write and to run every command over. It
+# has the measured node size and a history, so both are tested where they are cheap.
+[[on_disk.corpora]]
+set = "check"
+name = "tiny"
+nodes = 64
+classes = 16
+sources = 8
+node_chars = 5900
+commits = 6
+
+# `journey`: what `tests/suite/scale_journey.rs` runs over, one row per axis. The node count is
+# the largest of `sizes`, and the first row is the one the other two are read against.
+[[on_disk.corpora]]
+set = "journey"
+name = "journey-nodes"
+nodes = 4096
+classes = 12
+sources = 200
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "journey"
+name = "journey-classes"
+nodes = 4096
+classes = 2000
+sources = 200
+node_chars = 400
+commits = 2
+
+[[on_disk.corpora]]
+set = "journey"
+name = "journey-sources"
+nodes = 4096
+classes = 12
+sources = 4096
+node_chars = 400
+commits = 2
