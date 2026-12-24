@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 228,
+    "covered": 238,
     "of": 792,
     "rows": [
       {
@@ -46,7 +46,7 @@
       },
       {
         "name": "claims",
-        "cells": "----------x"
+        "cells": "xxxxxxxxxxx"
       },
       {
         "name": "clone",

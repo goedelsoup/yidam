@@ -30,6 +30,7 @@ mod export_rdf;
 #[cfg(feature = "export-sqlite")]
 mod export_sqlite;
 mod export_web;
+mod export_web_data;
 pub(crate) mod fit;
 #[cfg(any(test, fuzzing))]
 pub mod fuzz;

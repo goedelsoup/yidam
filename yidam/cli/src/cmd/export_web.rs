@@ -29,14 +29,14 @@ const DESIGN_FONTS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/desig
 
 /// Render the static web agent site: relative paths and their contents.
 ///
-/// Pure `DomainModel → files` transform; the caller writes them under the
-/// output directory. Layout:
+/// Pure transform of `model` and `data`, the corpus as [`super::export_web_data::page_data`]
+/// reads it; the caller writes the files under the output directory. Layout:
 ///
 /// ```text
-/// index.html            entry point (web.config.json inlined for file:// use)
+/// index.html            entry point (web.config.json and the corpus inlined for file:// use)
 /// web.config.json       { bundle_path, domain, embed_config, webllm, cdn }
 /// bundle.yiz            the same bytes `export --format bundle` produces
-/// assets/main.js        retrieval + UI logic (vanilla ES module)
+/// assets/main.js        retrieval + UI logic (vanilla, no module: see index.html)
 /// assets/main.css       the design system, then the page's own styles
 /// assets/fonts/…        the four font families as woff2, each with its LICENSE
 /// ```
@@ -46,6 +46,7 @@ const DESIGN_FONTS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/desig
 /// configuration, never hardcoded in the JS.
 pub(crate) fn render_web(
     model: &DomainModel,
+    data: &serde_json::Value,
     webllm_model: Option<&str>,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let embed_config = model
@@ -61,6 +62,7 @@ pub(crate) fn render_web(
         "bundle_path": "bundle.yiz",
         "domain": model.provenance.domain,
         "commit": model.provenance.commit,
+        "genesis": model.provenance.genesis,
         "embed_config": embed_config,
         "webllm": {
             "model": webllm_model.unwrap_or(DEFAULT_WEBLLM_MODEL),
@@ -74,7 +76,15 @@ pub(crate) fn render_web(
     });
     let config_json = serde_json::to_string_pretty(&config)?;
 
-    let index_html = INDEX_HTML.replace("__WEB_CONFIG_JSON__", &config_json);
+    // The corpus goes in first and the config second, each once: the config's place comes
+    // earlier in the page, so a node that writes either placeholder is left as it wrote it.
+    let index_html = INDEX_HTML
+        .replacen(
+            "__CORPUS_JSON__",
+            &inline_json(&serde_json::to_string(data)?),
+            1,
+        )
+        .replacen("__WEB_CONFIG_JSON__", &inline_json(&config_json), 1);
     let bundle = render_bundle(model)?;
 
     let mut files = vec![
@@ -96,6 +106,14 @@ pub(crate) fn render_web(
             .map(|(rel, bytes)| (format!("assets/{rel}"), bytes.to_vec())),
     );
     Ok(files)
+}
+
+/// `json` as it may be written inside a `<script>` element.
+///
+/// A browser ends the element at the first `</script`, wherever it falls, and corpus text may
+/// hold one. JSON has `<` only inside its strings, where the escape means the same character.
+fn inline_json(json: &str) -> String {
+    json.replace('<', "\\u003c")
 }
 
 #[cfg(test)]
@@ -139,6 +157,40 @@ mod tests {
         }))
     }
 
+    fn no_corpus() -> serde_json::Value {
+        serde_json::json!({ "nodes": [], "sources": [] })
+    }
+
+    /// The JSON the page reads back out of the `<script>` element called `id`, found the way a
+    /// browser finds it: up to the first `</script`.
+    fn inlined(html: &str, id: &str) -> serde_json::Value {
+        let open = format!("id=\"{id}\">");
+        let rest = &html[html.find(&open).unwrap() + open.len()..];
+        serde_json::from_str(&rest[..rest.to_lowercase().find("</script").unwrap()]).unwrap()
+    }
+
+    /// Corpus text cannot end the element that holds it, open another, or pass for the
+    /// exporter's own placeholder (#2659).
+    #[test]
+    fn hostile_corpus_text_stays_inside_the_data() {
+        let hostile = "</script><img src=x onerror=alert(1)><!-- <script> __WEB_CONFIG_JSON__";
+        let data = serde_json::json!({ "nodes": [{ "label": hostile }], "sources": [] });
+        let mut m = indexed_model();
+        m.provenance.domain = format!("{hostile} __CORPUS_JSON__");
+        let files = render_web(&m, &data, None).unwrap();
+        let html = std::str::from_utf8(file(&files, "index.html")).unwrap();
+        assert_eq!(inlined(html, "corpus-data"), data);
+        assert_eq!(inlined(html, "web-config")["domain"], m.provenance.domain);
+        assert!(
+            !html.contains("<img"),
+            "corpus text reached the page as markup"
+        );
+        assert_eq!(
+            html.matches("<script").count(),
+            INDEX_HTML.matches("<script").count()
+        );
+    }
+
     fn file<'a>(files: &'a [(String, Vec<u8>)], name: &str) -> &'a [u8] {
         &files
             .iter()
@@ -149,7 +201,7 @@ mod tests {
 
     #[test]
     fn renders_the_five_page_files_then_the_fonts() {
-        let files = render_web(&indexed_model(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             names[..5],
@@ -182,7 +234,7 @@ mod tests {
     /// first family of each `--font-*` stack is the brand face, and it needs a rule.
     #[test]
     fn every_font_the_stylesheet_names_is_written_beside_it() {
-        let files = render_web(&indexed_model(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
         let css = std::str::from_utf8(file(&files, "assets/main.css")).unwrap();
         let mut rules = String::new();
         let mut rest = css;
@@ -247,7 +299,7 @@ mod tests {
 
     #[test]
     fn config_carries_embed_contract_and_models() {
-        let files = render_web(&indexed_model(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
         let config: serde_json::Value =
             serde_json::from_slice(file(&files, "web.config.json")).unwrap();
         assert_eq!(config["bundle_path"], "bundle.yiz");
@@ -270,8 +322,12 @@ mod tests {
 
     #[test]
     fn webllm_model_is_configurable() {
-        let files =
-            render_web(&indexed_model(), Some("Phi-3.5-mini-instruct-q4f16_1-MLC")).unwrap();
+        let files = render_web(
+            &indexed_model(),
+            &no_corpus(),
+            Some("Phi-3.5-mini-instruct-q4f16_1-MLC"),
+        )
+        .unwrap();
         let config: serde_json::Value =
             serde_json::from_slice(file(&files, "web.config.json")).unwrap();
         assert_eq!(
@@ -282,19 +338,20 @@ mod tests {
 
     #[test]
     fn index_html_inlines_the_config() {
-        let files = render_web(&indexed_model(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
         let html = std::str::from_utf8(file(&files, "index.html")).unwrap();
         assert!(
             !html.contains("__WEB_CONFIG_JSON__"),
             "placeholder replaced"
         );
+        assert_eq!(inlined(html, "corpus-data"), no_corpus());
         assert!(html.contains("\"model_id\": \"Xenova/all-MiniLM-L6-v2\""));
         assert!(html.contains("assets/main.js"));
     }
 
     #[test]
     fn embed_config_is_null_without_index() {
-        let files = render_web(&model(None), None).unwrap();
+        let files = render_web(&model(None), &no_corpus(), None).unwrap();
         let config: serde_json::Value =
             serde_json::from_slice(file(&files, "web.config.json")).unwrap();
         assert!(config["embed_config"].is_null());
@@ -313,7 +370,7 @@ mod tests {
     /// asserted present first, because an empty stylesheet imports nothing either.
     #[test]
     fn the_stylesheet_requests_nothing_over_the_network() {
-        let files = render_web(&indexed_model(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
         let css = std::str::from_utf8(file(&files, "assets/main.css")).unwrap();
         assert!(
             css.contains("--font-serif:") && css.contains("--ink-900:"),
@@ -348,7 +405,7 @@ mod tests {
     #[test]
     fn bundle_matches_render_bundle_output() {
         let m = indexed_model();
-        let files = render_web(&m, None).unwrap();
+        let files = render_web(&m, &no_corpus(), None).unwrap();
         assert_eq!(
             file(&files, "bundle.yiz"),
             render_bundle(&m).unwrap().as_slice()
