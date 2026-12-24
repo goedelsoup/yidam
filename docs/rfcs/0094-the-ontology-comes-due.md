@@ -75,6 +75,11 @@ merged after it adds its commits to the age, because the review did not read the
 The row also reports the date of the last class change. It is there to be read, and it never
 sets the age. §2 says why.
 
+**A class file written in a merge commit itself is not seen.** The clock reads class changes from
+`git log`, which prints none for a merge. A first class file added there does not start the count,
+and a last change made there is not the date reported. What a merged branch committed is read as
+usual. Reviews do not have this limit (§2).
+
 ### 2. What discharges it
 
 A record in `.yidam/decisions/` that carries one marker:
@@ -261,5 +266,6 @@ file. In an old corpus that will be due at once, which is a true statement about
 1. **What interval do corpora choose?** The kuten waits on three of them.
 2. **Should a review name the classes it read?** The per-class marker above is an extension of
    this one: a list whose entries are not `ontology` discharges nothing today.
-3. **Does the ranking hold up?** It is argued and not measured. #2134 runs a dialogue over the
-   same report and will show whether the class it opens first was the one worth opening.
+3. **Does the ranking hold up?** It is argued and not measured. #2134 was expected to show whether
+   the class the clock names first was the one worth opening. It is closed and did not: its
+   dialogue ran over a test corpus only. This waits for a review of a real one.

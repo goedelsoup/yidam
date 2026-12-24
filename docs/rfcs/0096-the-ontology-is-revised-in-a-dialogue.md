@@ -197,3 +197,7 @@ are reported. They warn and do not gate. The dialogue settles them in the same s
    corpus shows a decline that stood too long.
 3. **Is `a | b | c` the only shape worth reading?** A description that writes *one of a, b or c* is
    not seen. Reading it means parsing prose, which RFC-0080 measured as a guess.
+4. **Does the skill hold up with a person in it?** Not measured as of 2026-12-23. The test runs the
+   commands of one dialogue over a small corpus, with the answers fixed in advance. No run of
+   `revising-a-class` in a live agent session is recorded, so nothing shows whether its order suits
+   the person answering. The first run on a real corpus would also answer RFC-0094's question 3.
