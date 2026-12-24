@@ -326,8 +326,9 @@ pub fn run(step: Option<&str>, opts: Options) -> Result<()> {
 pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<RunReport> {
     let Some(branch) = current_branch(root) else {
         bail!(
-            "HEAD is detached, so there is no branch for a run to advance.\n  \
-             A run's output is a commit on the branch it was invoked from; check one out first."
+            "HEAD is detached, so there is no branch for a run to advance. A run's output is a \
+             commit on the branch it was invoked from.\n  {}",
+            crate::worktree::from_detached(root)
         );
     };
     let (resolved_at, _) = head(root)?;

@@ -720,10 +720,23 @@ jobs:
           ls -l "goedelsoup-yidam-edit-${expected}.tgz"
 
   mcpb-bundle:
-    name: .mcpb on the release
+    name: .mcpb on the release (${{ matrix.platform }})
     needs: released
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin
+            os: macos-latest
+            asset: aarch64-apple-darwin
+          - platform: win32
+            os: windows-latest
+            asset: x86_64-pc-windows-msvc-keyword
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: The bundle a Claude Desktop user is told to download
         env:
@@ -732,15 +745,15 @@ jobs:
           set -euo pipefail
           expected="${{ needs.released.outputs.version }}"
           tag="${{ needs.released.outputs.tag }}"
-          bundle="yidam-${expected}-aarch64-apple-darwin.mcpb"
+          bundle="yidam-${expected}-${{ matrix.asset }}.mcpb"
 
           # Fetched to a file rather than piped into grep: with `pipefail`, a failed
           # API call inside an `if !` is indistinguishable from "the key is absent",
           # and a transient outage would silently green this channel forever.
           gh api "repos/${{ github.repository }}/contents/.github/workflows/release.yml?ref=${tag}" \
             -H "Accept: application/vnd.github.raw" > release-at-tag.yml
-          if ! grep -v '^[[:space:]]*#' release-at-tag.yml | grep -q 'mcpb_platform:'; then
-            echo "${tag} was built by a release.yml with no bundle step, so this channel"
+          if ! grep -v '^[[:space:]]*#' release-at-tag.yml | grep -q 'mcpb_platform: ${{ matrix.platform }}'; then
+            echo "${tag} was built by a release.yml with no ${{ matrix.platform }} bundle, so this channel"
             echo "did not exist when it was cut. Nothing to obtain; nothing is claimed."
             echo "This job arms itself on the first release that can build one."
             exit 0
@@ -766,7 +779,8 @@ jobs:
           # not here, so `shasum -c` cannot be used. Compare the hashes themselves — and
           # refuse an empty one, which compares equal to an empty `got` (editor-vsix).
           want=$(cut -d' ' -f1 < "${bundle}.sha256")
-          got=$(shasum -a 256 "$bundle" | cut -d' ' -f1)
+          # Git for Windows has the first and macOS the second.
+          got=$( (sha256sum "$bundle" 2>/dev/null || shasum -a 256 "$bundle") | cut -d' ' -f1)
           [ -n "$want" ] || { echo "::error::${bundle}.sha256 records no hash"; exit 1; }
           [ "$want" = "$got" ] || {
             echo "::error::${bundle} hashes ${got}; the release records ${want}"
@@ -775,8 +789,14 @@ jobs:
 
           # The manifest inside the archive is this channel's `yidam --version`: an asset
           # that downloads and unpacks is not evidence it is the one that was cut.
-          unzip -q "$bundle" -d unpacked
-          got_version=$(jq -r '.version // ""' unpacked/manifest.json)
+          # The Windows runner has 7-Zip and no `unzip`, and macOS the reverse.
+          if [ "${{ matrix.platform }}" = win32 ]; then
+            7z x -bd -bso0 -ounpacked "$bundle"
+          else
+            unzip -q "$bundle" -d unpacked
+          fi
+          # `jq` on Windows ends a line with CRLF.
+          got_version=$(jq -r '.version // ""' unpacked/manifest.json | tr -d '\r')
           echo "mcpb manifest: version=${got_version}  expected=${expected}"
           [ "$got_version" = "$expected" ] || {
             echo "::error::${bundle} declares version ${got_version}; ${tag} released ${expected}"
@@ -786,10 +806,12 @@ jobs:
           # And the binary it carries must be that release too. A manifest can be right
           # about a binary that is not — they are packaged by the same step and there is
           # no reason for anyone to notice if they ever stop agreeing.
-          entry=$(jq -r '.server.entry_point // ""' unpacked/manifest.json)
+          entry=$(jq -r '.server.entry_point // ""' unpacked/manifest.json | tr -d '\r')
           [ -n "$entry" ] || { echo "::error::the manifest names no entry_point"; exit 1; }
+          # Claude Desktop adds `.exe` to the entry point on Windows, so the file carries it.
+          [ "${{ matrix.platform }}" != win32 ] || entry="${entry}.exe"
           chmod +x "unpacked/${entry}"
-          bin_version=$("unpacked/${entry}" --version)
+          bin_version=$("unpacked/${entry}" --version | tr -d '\r')
           echo "bundled binary: ${bin_version}"
           # `yidam <version> (<commit>) [<features>]` — clap prefixes the binary name, so a
           # pattern anchored on the bare version matches nothing. This was `"$expected"*`

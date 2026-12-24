@@ -413,6 +413,7 @@ fn check_pack(root: &Path, pack: &Pack, m: &Manifest, out: &mut Findings<'_>) {
             let Some(path) = path else { continue };
             let inside = path.starts_with("transforms/")
                 && path.ends_with(".glu")
+                && crate::paths::foreign_path(path).is_none()
                 && !path.split('/').any(|c| c == ".." || c.is_empty());
             if !inside {
                 out.error(
@@ -937,6 +938,7 @@ fn check_resolve(name: &str, s: &manifest::Scheme, names: &[String], out: &mut F
 fn inside_fixtures(file: &str) -> bool {
     !file.is_empty()
         && !file.starts_with('/')
+        && crate::paths::foreign_path(file).is_none()
         && !file
             .split('/')
             .any(|c| c == ".." || c == "." || c.is_empty())

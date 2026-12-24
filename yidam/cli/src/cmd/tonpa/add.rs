@@ -18,7 +18,7 @@ fn root_of(tonpa_dir: &Path) -> std::path::PathBuf {
 
 /// Where a path dependency's corpus should be, relative to the current repository.
 fn repo_root_of(tonpa_dir: &Path, rel: &str) -> std::path::PathBuf {
-    crate::paths::yidam_corpus_dir(&root_of(tonpa_dir).join(rel))
+    crate::paths::yidam_corpus_dir(&crate::worktree::sibling(&root_of(tonpa_dir), rel))
 }
 
 pub async fn cmd_add(
@@ -74,7 +74,7 @@ pub async fn cmd_add(
 
         // Pinned: resolve the commit, write the corpus as it stood there, and lock it.
         if let Some(rev) = dep.rev.clone() {
-            let sibling = root_of(tonpa_dir).join(&rel);
+            let sibling = crate::worktree::sibling(&root_of(tonpa_dir), &rel);
             let sha = super::pinned::resolve(&sibling, &rev)?;
             println!("Adding {name} at {sha}");
             let locked = super::pinned::materialize(

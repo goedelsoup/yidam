@@ -50,6 +50,10 @@ const FEATURES_VAR: &str = "CLI_FEATURES_WITHOUT_VECTOR_READ";
 /// later provides it, the job belongs in the aggregate, and this entry should go.
 const EXCLUDED_JOBS: &[(&str, &str)] = &[
     (
+        "windows",
+        "needs a Windows machine: it compiles for and runs on `x86_64-pc-windows-msvc`",
+    ),
+    (
         "verify",
         "needs `lake` from elan, which lean-action installs in CI and mise does not \
          provision, plus a Dafny install",

@@ -1465,7 +1465,10 @@ fn an_unreadable_tonpa_toml_stops_the_clocks() {
     asked_at_the_lock(root);
     std::fs::write(root.join(".yidam/tonpa.toml"), "[dependencies.up\n").unwrap();
     let line = stopped(root);
-    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml"),
+        "{line}"
+    );
     assert!(!line.contains("tonpa.lock"), "{line}");
     assert!(!line.contains('\n'), "one line: {line}");
 }
@@ -2485,14 +2488,17 @@ fn a_tonpa_toml_that_does_not_load_does_not_turn_an_owed_entry_into_a_question()
     std::fs::write(&tonpa, format!("{declared}\n[broken\n")).unwrap();
     let line = stopped(&root);
     assert!(
-        line.contains(".yidam/tonpa.toml") && line.contains("line 5"),
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml") && line.contains("line 5"),
         "names the file and the line: {line}"
     );
     assert!(!line.contains('\n'), "one line: {line}");
 
     std::fs::write(&tonpa, "[dependencies.\"..\"]\npath = \"../sib\"\n").unwrap();
     let line = stopped(&root);
-    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml"),
+        "{line}"
+    );
 
     std::fs::remove_file(&tonpa).unwrap();
     let c = find(&clocks(&root), "catalog").clone();
@@ -3382,9 +3388,11 @@ mod dates_clock {
 
 mod template_kept {
     use super::super::template::{
-        kept_listing, kept_path, list_releases_within, load_kept, start_read, wait_bounded, Kept,
-        HOOK, KEPT_SECS,
+        kept_listing, kept_path, list_releases_within, load_kept, Kept, HOOK, KEPT_SECS,
     };
+    // For the test that a timeout ends a process group, which Windows has none of.
+    #[cfg(unix)]
+    use super::super::template::{start_read, wait_bounded};
     use crate::cmd::hook::tests::{dripping_origin, CUT_OFF};
 
     const ORIGIN: &str = "git@example.test:o/yidam.git";

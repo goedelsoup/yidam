@@ -54,9 +54,9 @@ installs a `--features full` binary into `.local/bin`.
 
 ### Claude Desktop, as a bundle
 
-The one route with no terminal in it. Download the `.mcpb` for your Mac from the [latest CLI
+The one route with no terminal in it. Download the `.mcpb` for your machine from the [latest CLI
 release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Desktop's
-Extensions pane, or use a shell:
+Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
 open yidam-0.35.0-aarch64-apple-darwin.mcpb    # Apple silicon
@@ -69,10 +69,11 @@ serve**: a directory picker fills `--root`, replacing the `cd` incantation two s
 That question is the whole reason this channel exists. It is the one thing every other route
 leaves to the working directory.
 
-Two things to know. The bundle carries the **default build**, so `retrieve` is semantic once
+Two things to know. The Mac bundles carry the **default build**, so `retrieve` is semantic once
 the corpus has an index (§1). On an Intel Mac that also needs `brew install onnxruntime`.
-Without it, `retrieve` over an index answers with an error that says so. It is also **macOS only**. Claude Desktop runs on macOS and Windows, and this repository cross-compiles no Windows
-target. A Linux user wants one of the routes below.
+Without it, `retrieve` over an index answers with an error that says so. The **Windows** bundle, new in `cli/v0.36.0`, carries the
+[keyword build](installation.md#windows), so its `retrieve` matches words only. A Linux user wants one of
+the routes below.
 
 The version is the CLI's own: `yidam-0.35.0-…` carries `yidam 0.35.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
@@ -279,8 +280,9 @@ corpus. From a shell in the project, this prints it and exits:
 .yidam/bin/yidam serve --mcp </dev/null
 ```
 
-**A linked worktree has no pin of its own** until you run `mise run yidam-build` there. Until then
-it serves the worktree's corpus with the `yidam` on `PATH`.
+**A linked worktree has no pin of its own** until you run `mise run worktree-setup` there. Until
+then it serves the worktree's corpus with the `yidam` on `PATH`. See
+[Working in a Codex worktree](cli-reference.md#working-in-a-codex-worktree).
 
 **Fewer tools.** Set [`[serve] tools`](configuration.md#serve-tools) in the corpus, or export
 `YIDAM_SERVE_TOOLS`. Codex can also filter on its side, with `enabled_tools` in the table.

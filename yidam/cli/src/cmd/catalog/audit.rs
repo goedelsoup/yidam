@@ -171,7 +171,7 @@ pub(crate) fn draws_on(read: &Corpus) -> HashMap<PathBuf, Cited> {
             continue;
         }
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let rel = crate::paths::rel_to(root, path);
         let is_node = graph.holds(path);
         for target in crate::cmd::lint::checks::linked_paths(
             path,

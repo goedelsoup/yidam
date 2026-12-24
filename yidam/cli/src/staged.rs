@@ -465,7 +465,8 @@ mod tests {
     #[test]
     fn the_scratch_tree_is_named_as_the_repository() {
         let s = Path::new("/r/.git/yidam-staged-1-0");
-        let pairs = spellings(&[(&s.join("sub"), Path::new("sub")), (s, Path::new("/r"))]);
+        let sub = Path::new("/r/.git/yidam-staged-1-0/sub");
+        let pairs = spellings(&[(sub, Path::new("sub")), (s, Path::new("/r"))]);
         assert_eq!(
             r(
                 "/r/.git/yidam-staged-1-0/.yidam/corpus/a.yml: broken",

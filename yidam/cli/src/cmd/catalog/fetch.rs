@@ -962,11 +962,7 @@ pub(crate) fn fetch_in(
     // question no entry in this run is asking would be the ordinary run's whole cost.
     let mut citing: Option<std::collections::HashMap<PathBuf, Vec<String>>> = None;
     for path in &entries {
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(&root, path);
         let name = path
             .file_stem()
             .unwrap_or_default()

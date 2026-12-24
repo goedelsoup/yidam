@@ -25,6 +25,8 @@ mod common;
 mod absolute_root_dotdot;
 mod acyclic_ends;
 mod antigravity_plugin;
+// Runs a POSIX shell script for a Debian runner.
+#[cfg(unix)]
 mod apt_install;
 mod asks;
 mod backslash_link_target;
@@ -44,6 +46,8 @@ mod class_derivation;
 mod class_of_a_nested_node;
 mod claude_plugin;
 mod cli_reference;
+// Runs the cluster scripts, which are POSIX shell for a Linux pod.
+#[cfg(unix)]
 mod cluster_run;
 mod codex_plugin;
 mod cohort;
@@ -63,6 +67,7 @@ mod derive_check;
 mod derived_ci_binary;
 mod derived_repo_smoke;
 mod design_lint;
+mod detached_worktree;
 mod dispatch;
 mod doctor;
 mod domain_articles;
@@ -75,6 +80,8 @@ mod example_corpus;
 mod findings_corpus;
 mod first_corpus;
 mod fit;
+// Its stand-in for a second build is a POSIX shell script.
+#[cfg(unix)]
 mod fleet_check;
 mod gather;
 mod git_hygiene;
@@ -89,6 +96,8 @@ mod index_push;
 mod index_verify;
 mod init_corpus;
 mod install_channels;
+// Runs `install.sh`, which does not install on Windows.
+#[cfg(unix)]
 mod install_glibc;
 mod intersect;
 mod intersect_collate;
@@ -99,6 +108,8 @@ mod library_surface;
 mod link_qualifiers;
 mod lint_annotations;
 mod lint_fix;
+// Runs a workflow step written in POSIX shell.
+#[cfg(unix)]
 mod lint_install_retry;
 mod lint_resolve;
 mod lint_warn_baseline;
@@ -166,6 +177,8 @@ mod template_root;
 mod template_source_packs;
 mod tool_hooks;
 mod unanswerable;
+// Runs a vendored task, which is POSIX shell: mise hands it to `cmd` on Windows (#1673).
+#[cfg(unix)]
 mod upgrade_journey;
 mod upgrade_offers;
 mod upkeep_args;

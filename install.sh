@@ -35,6 +35,8 @@ case "$os-$arch" in
   Darwin-x86_64)               target=x86_64-apple-darwin ;;
   Linux-x86_64|Linux-amd64)    target=x86_64-unknown-linux-gnu ;;
   Linux-aarch64|Linux-arm64)   target=aarch64-unknown-linux-gnu ;;
+  MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64)
+    fail "this script does not install on Windows — download the .zip: https://github.com/$REPO/blob/main/docs/installation.md#windows" ;;
   *) fail "no prebuilt binary for $os-$arch — build from source: cargo install --git https://github.com/$REPO --locked yidam" ;;
 esac
 

@@ -263,20 +263,18 @@ fn verify_summary(plan: &VerifyPlan<'_>, outcome: &VerifyOutcome) -> String {
 /// relative to the cache, without its newline. Quoted, because what is wrong with the name is
 /// whitespace a bare name would hide, and a newline in it would break the line (#1928).
 fn misnamed_line(cache: &Cache, path: &Path) -> String {
-    let rel = path.strip_prefix(cache.root()).unwrap_or(path);
     format!(
         "misnamed   {:?}: not named exactly for a digest, so not counted as an artifact",
-        rel.display().to_string()
+        crate::paths::rel_to(cache.root(), path)
     )
 }
 
 /// The line for a file named for a digest but filed under another shard, naming it relative to
 /// the cache, without its newline.
 fn misplaced_line(cache: &Cache, path: &Path) -> String {
-    let rel = path.strip_prefix(cache.root()).unwrap_or(path);
     format!(
         "misplaced  {}: not filed under its own shard, so not counted as an artifact",
-        rel.display()
+        crate::paths::rel_to(cache.root(), path)
     )
 }
 
@@ -638,6 +636,8 @@ mod tests {
     /// **A name that only parses as a digest is not an artifact (#1928).** Named quoted on a
     /// line of its own after the misplaced ones, neither counted nor said to have disappeared,
     /// and it does not decide the exit.
+    // Windows drops a trailing space from a file name, so this file cannot exist there.
+    #[cfg(unix)]
     #[test]
     fn a_verify_names_a_misnamed_digest_quoted_and_counts_only_artifacts() {
         let tmp = tempfile::TempDir::new().unwrap();

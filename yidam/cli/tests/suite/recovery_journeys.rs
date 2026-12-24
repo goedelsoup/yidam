@@ -108,8 +108,8 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
             root,
             ".yidam/config.toml",
             &format!(
-                "[vault.default]\nurl = \"file://{}\"\naudience = \"anyone reading this corpus\"\n",
-                vault.display()
+                "[vault.default]\nurl = \"{}\"\naudience = \"anyone reading this corpus\"\n",
+                yidam::vault::file_url(&vault)
             ),
         );
         edit(
@@ -176,8 +176,10 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
         !filed(&cache, &d_draft).exists(),
         "the damaged draft is gone from the cache",
     );
+    // Windows has no cheap answer to whether that process still runs, so there a leftover is
+    // kept until it is a day old, and `docs/installation.md` says so (#1673).
     j.expect(
-        !part.exists(),
+        part.exists() == cfg!(windows),
         "the interrupted fetch's leftover is gone, its process having exited",
     );
     let clean = j.yidam_env_in(&root, &env, &["vault", "verify"]);
@@ -213,6 +215,8 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| n.starts_with('.'))
+            // The killed fetch's own, which Windows keeps for a day: see above.
+            .filter(|n| !(cfg!(windows) && part.ends_with(n)))
             .collect::<Vec<_>>()
     });
     j.expect(
@@ -306,7 +310,7 @@ fn a_cluster_gathering_from(j: &mut Journey, work: &Path, peers: &[Peer]) {
 }
 
 fn vault_url(work: &Path) -> String {
-    format!("file://{}", work.join("vault").display())
+    yidam::vault::file_url(&work.join("vault"))
 }
 
 /// The record a `cluster` command delivers under `--format json`; fails the journey if it

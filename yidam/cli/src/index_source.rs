@@ -112,7 +112,7 @@ fn holds_anything(dir: &Path) -> bool {
 /// checkouts, spawns nothing here. And a `root` below a worktree's top level, or a directory
 /// with no repository of its own inside one, never reads `<main>/.yidam/index`, which would be
 /// another corpus's index.
-fn main_worktree(root: &Path) -> Option<PathBuf> {
+pub(crate) fn main_worktree(root: &Path) -> Option<PathBuf> {
     if !root.join(".git").is_file() {
         return None;
     }
@@ -136,7 +136,7 @@ fn main_worktree(root: &Path) -> Option<PathBuf> {
     Some(main)
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,

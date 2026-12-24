@@ -133,7 +133,7 @@ impl World {
     fn store(&self) -> Box<dyn Store> {
         VaultArgs {
             vault: "default".into(),
-            vault_url: format!("file://{}", self.vault.display()),
+            vault_url: crate::vault::file_url(&self.vault),
             vault_region: None,
             vault_endpoint: None,
             vault_path_style: false,

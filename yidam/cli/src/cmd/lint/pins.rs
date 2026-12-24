@@ -622,7 +622,11 @@ pub(crate) fn shape(loc: &CatalogLocation) -> Result<(String, String), String> {
     if path.is_empty() {
         return Err("a pinned `file` location needs a `value`".into());
     }
-    if path.starts_with('/') || path.split('/').any(|seg| seg == "..") || path.contains('\n') {
+    if path.starts_with('/')
+        || path.split('/').any(|seg| seg == "..")
+        || path.contains('\n')
+        || crate::paths::foreign_path(path).is_some()
+    {
         return Err(format!(
             "`value: {raw}` must be a path from the repository's top level, not absolute and \
              without `..`"
@@ -653,7 +657,7 @@ pub(crate) fn place(root: &Path, repo: Option<&str>, config: &crate::deps::Tonpa
         return Place::Unresolved(format!("`repo: {name}` is not a dependency ({declared})"));
     };
     match &dep.path {
-        Some(p) => Place::Dir(root.join(p)),
+        Some(p) => Place::Dir(crate::worktree::sibling(root, p)),
         None => Place::Unchecked(format!(
             "`repo: {name}` is a `url`/`github` dependency with no local checkout to look in"
         )),

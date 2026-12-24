@@ -89,7 +89,8 @@ pub fn cmd_status(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
             continue;
         }
         if let Some(rel) = &dep.path {
-            let corpus = crate::paths::yidam_corpus_dir(&root_of(tonpa_dir).join(rel));
+            let corpus =
+                crate::paths::yidam_corpus_dir(&crate::worktree::sibling(&root_of(tonpa_dir), rel));
             if corpus.is_dir() {
                 println!("  [linked]         {name}  → {rel}  (path, unpinned)");
             } else {
@@ -208,7 +209,8 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
             .get(&p.name)
             .and_then(|d| d.pinned_path())
         {
-            if super::pinned::roles_unlocked(&root_of(tonpa_dir).join(rel), p) {
+            if super::pinned::roles_unlocked(&crate::worktree::sibling(&root_of(tonpa_dir), rel), p)
+            {
                 println!(
                     "  FAIL  {} — has roles at {} and tonpa.lock has no hash for them",
                     p.name,
@@ -288,7 +290,10 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                 // So are roles the lock does not hash (RFC-0079 §11).
                 if lk.export == dep.export
                     && verify_installed(name, tonpa_dir, lk).unwrap_or(false)
-                    && !super::pinned::roles_unlocked(&root_of(tonpa_dir).join(rel), lk)
+                    && !super::pinned::roles_unlocked(
+                        &crate::worktree::sibling(&root_of(tonpa_dir), rel),
+                        lk,
+                    )
                 {
                     println!(
                         "  ok  {name} (pinned path → {rel} @ {}, already installed)",
@@ -304,7 +309,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                     continue;
                 }
             }
-            let sibling = root_of(tonpa_dir).join(rel);
+            let sibling = crate::worktree::sibling(&root_of(tonpa_dir), rel);
             match super::pinned::materialize(
                 name,
                 rel,
@@ -667,7 +672,7 @@ fn update_pinned(
     tonpa_dir: &Path,
     lock: &LockFile,
 ) -> Result<Option<(LockedPackage, String)>> {
-    let sibling = root_of(tonpa_dir).join(rel);
+    let sibling = crate::worktree::sibling(&root_of(tonpa_dir), rel);
     let mut head = super::pinned::resolve(&sibling, "HEAD")?;
     // With an export, "latest" is the commit that last wrote it: the corpus's own
     // `compute:` commit, and never a corpus newer than the export (RFC-0063 §1).

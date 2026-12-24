@@ -136,7 +136,14 @@ pub fn anchor(url: &str, root: &Path) -> Result<String> {
              inside the repository takes none, `file:vault`."
         );
     }
-    let rel = PathBuf::from(percent_decode(rel)?);
+    let rel = percent_decode(rel)?;
+    if let Some(why) = crate::paths::foreign_path(&rel) {
+        bail!(
+            "vault url {url:?} does not name a directory inside the repository: {why}.\n  \
+             Write `file:vault`, or an absolute url such as `file:///C:/archive/yidam`."
+        );
+    }
+    let rel = PathBuf::from(rel);
     if rel
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -156,7 +163,7 @@ pub fn anchor(url: &str, root: &Path) -> Result<String> {
             abs.display()
         );
     };
-    Ok(format!("file://{}", abs.replace('%', "%25")))
+    Ok(file_url(Path::new(&abs.replace('%', "%25"))))
 }
 
 /// Whether `url` is a `file:dir` url, which only a repository can resolve.
@@ -204,7 +211,13 @@ fn file_url_path(rest: &str, whole: &str) -> Result<PathBuf> {
              `file:vault`."
         );
     }
-    Ok(PathBuf::from(percent_decode(&path)?))
+    let path = percent_decode(&path)?;
+    Ok(PathBuf::from(crate::paths::from_url_path(&path)))
+}
+
+/// `path` as the `file://` url a message prints, with nothing escaped.
+pub fn file_url(path: &Path) -> String {
+    format!("file://{}", crate::paths::to_url_path(path))
 }
 
 /// Decode `%XX` escapes, and only those.
@@ -277,7 +290,7 @@ impl FileStore {
 
 impl Store for FileStore {
     fn describe(&self) -> String {
-        format!("file://{}", self.root.display())
+        file_url(&self.root)
     }
 
     fn has(&self, hash: &ContentHash) -> Result<bool> {
@@ -555,17 +568,26 @@ mod tests {
         assert_eq!((&listed[0].path, listed[0].bytes), (&part, 7));
     }
 
+    /// An absolute directory here. `/srv` has no drive on Windows, so it is not absolute there.
+    const SRV: &str = if cfg!(windows) { "C:/srv" } else { "/srv" };
+
+    fn srv_url(below: &str) -> String {
+        let root = if cfg!(windows) { "/C:/srv" } else { SRV };
+        format!("file://{root}/{below}")
+    }
+
     /// `file:vault` names a directory inside the repository, so a committed config carries
     /// its store into every copy (#2148).
     #[test]
     fn a_relative_file_url_is_anchored_at_the_repository() {
-        let root = Path::new("/srv/corpus");
+        let root = Path::new(SRV).join("corpus");
+        let root = root.as_path();
         for (url, want) in [
-            ("file:vault", "file:///srv/corpus/vault"),
-            ("file:./store/a", "file:///srv/corpus/store/a"),
-            ("file:My%20Vault", "file:///srv/corpus/My Vault"),
+            ("file:vault", "corpus/vault"),
+            ("file:./store/a", "corpus/store/a"),
+            ("file:My%20Vault", "corpus/My Vault"),
         ] {
-            assert_eq!(anchor(url, root).unwrap(), want, "for {url}");
+            assert_eq!(anchor(url, root).unwrap(), srv_url(want), "for {url}");
         }
         let store = open(
             "default",
@@ -573,16 +595,17 @@ mod tests {
             &crate::env::Env::default(),
         )
         .unwrap();
-        assert_eq!(store.describe(), "file:///srv/corpus/vault");
+        assert_eq!(store.describe(), srv_url("corpus/vault"));
     }
 
     /// A `%` in the repository's own path survives the trip through a url.
     #[test]
     fn an_anchored_url_escapes_the_repository_path() {
-        let url = anchor("file:vault", Path::new("/srv/100%real")).unwrap();
-        assert_eq!(url, "file:///srv/100%25real/vault");
+        let at = Path::new(SRV).join("100%real");
+        let url = anchor("file:vault", &at).unwrap();
+        assert_eq!(url, srv_url("100%25real/vault"));
         let root = file_store_root(&url).unwrap().unwrap();
-        assert_eq!(root, PathBuf::from("/srv/100%real/vault"));
+        assert_eq!(root, at.join("vault"));
     }
 
     #[test]

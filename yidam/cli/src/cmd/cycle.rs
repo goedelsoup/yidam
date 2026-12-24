@@ -923,7 +923,7 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
         let _ = writeln!(out, "  {:<10} {why}", "practice");
     }
     if report.next.is_empty() {
-        let _ = writeln!(out, "  nothing to do — the loop is quiet");
+        let _ = writeln!(out, "  {}", quiet(report));
     }
 
     let owed = match (report.due, report.stale_steps.len()) {
@@ -954,6 +954,19 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
                    practice — and not a kuten's: no profile declares a phase order.";
     let _ = write!(out, "\n{head}\n{line}\n{ranking}");
     out
+}
+
+/// What `next` says when it names nothing.
+///
+/// Not *quiet* where the manifest's steps could not be planned, on a detached HEAD for one: a
+/// step may be owed, and the reader who stops at this line would never learn it (#2563).
+fn quiet(report: &CycleReport) -> &'static str {
+    match report.stale_steps_unread {
+        None => "nothing to do — the loop is quiet",
+        Some(_) => {
+            "nothing known to do — whether a manifest step is owed is unread, as `owed` says"
+        }
+    }
 }
 
 /// `--brief`: the report cut to `budget` tokens, to open a session with (#1443).
@@ -1001,7 +1014,7 @@ pub(crate) fn render_brief(
     };
 
     if report.next.is_empty() {
-        body.push("next: nothing to do — the loop is quiet".to_string());
+        body.push(format!("next: {}", quiet(report)));
     } else {
         body.push("next:".to_string());
         capped(

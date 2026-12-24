@@ -174,6 +174,7 @@ mod tests {
             ".yidam/corpus/secret/*",
             ".yidam/corpus/secret # embargoed",
             ".yidam\\corpus\\secret",
+            "C:/corpus/secret",
             "\u{feff}.yidam/corpus/secret",
         ] {
             let tmp = corpus(&format!("{line}\n"));

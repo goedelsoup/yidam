@@ -170,6 +170,8 @@ pub const AWS_ENDPOINT_URL_STS: Var = var("AWS_ENDPOINT_URL_STS", Kind::ThirdPar
 pub const AWS_REGION: Var = var("AWS_REGION", Kind::ThirdParty, Type::String);
 pub const AWS_DEFAULT_REGION: Var = var("AWS_DEFAULT_REGION", Kind::ThirdParty, Type::String);
 pub const XDG_CACHE_HOME: Var = var("XDG_CACHE_HOME", Kind::ThirdParty, Type::Path);
+/// Read on Windows only, where HOME is usually unset.
+pub const LOCALAPPDATA: Var = var("LOCALAPPDATA", Kind::ThirdParty, Type::Path);
 pub const HOME: Var = var("HOME", Kind::ThirdParty, Type::Path);
 pub const PATH: Var = var("PATH", Kind::ThirdParty, Type::String);
 /// Where the embedding model's files are cached, below `[index] cache_dir`.
@@ -248,6 +250,7 @@ pub const REGISTRY: &[&Var] = &[
     &AWS_REGION,
     &AWS_DEFAULT_REGION,
     &XDG_CACHE_HOME,
+    &LOCALAPPDATA,
     &HOME,
     &PATH,
     &FASTEMBED_CACHE_DIR,

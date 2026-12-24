@@ -261,7 +261,11 @@ fn scan(file: &str, text: &str) -> Scan {
         }
         let raw = unquoted(&value_raw).unwrap_or(&value_raw).trim();
         let path = raw.strip_prefix("./").unwrap_or(raw).trim_end_matches('/');
-        if path.is_empty() || path.starts_with('/') || path.split('/').any(|s| s == "..") {
+        if path.is_empty()
+            || path.starts_with('/')
+            || path.split('/').any(|s| s == "..")
+            || crate::paths::foreign_path(path).is_some()
+        {
             skipped.push(skip(
                 j + 1,
                 format!("`value: {raw}` is not a path from the repository's top level"),
@@ -462,7 +466,7 @@ fn locate(
     let mut owners: Vec<Vec<(String, String, Vec<bool>)>> = vec![Vec::new(); missing.len()];
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve(&root.join(path), &qs) else {
+        let Some(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
             continue;
         };
         let mut answers = there.into_iter();

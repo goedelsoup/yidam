@@ -28,7 +28,8 @@ fn renderer() -> PathBuf {
 /// Run in the environment `common::yidam()` gives the binary, as everything this file starts
 /// is (#1638); the script needs only `sh` and `cat`, found on the handed-on `PATH`.
 fn render(version: &str, platform: &str) -> std::process::Output {
-    common::cleared(renderer())
+    common::cleared("sh")
+        .arg(renderer())
         .args([version, platform])
         .current_dir(repo_root())
         .output()
@@ -216,6 +217,46 @@ fn the_release_uploads_the_bundle_it_builds() {
     }
 }
 
+/// The Windows row is packed by a script rather than a step, and it is the row a person on
+/// Windows downloads (#1673). It writes both assets under the names the upload lists.
+#[test]
+fn the_release_bundles_the_windows_target() {
+    let windows: Vec<_> = release_targets()
+        .into_iter()
+        .filter(|(t, _)| t.contains("windows"))
+        .collect();
+    assert_eq!(
+        windows,
+        [(
+            "x86_64-pc-windows-msvc".to_string(),
+            Some("win32".to_string())
+        )]
+    );
+
+    let out = tempfile::TempDir::new().unwrap();
+    let bin = out.path().join("built.exe");
+    std::fs::write(&bin, "not a binary, and copied as it is").unwrap();
+    let ran = common::cleared("bash")
+        .arg(repo_root().join(".github/scripts/package-windows.sh"))
+        .arg(&bin)
+        .args(["yidam-1.2.3-x", "1.2.3"])
+        .arg(out.path().join("packed"))
+        .output()
+        .expect("running package-windows.sh");
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    for ext in ["zip", "zip.sha256", "mcpb", "mcpb.sha256"] {
+        let path = out
+            .path()
+            .join("packed")
+            .join(format!("yidam-1.2.3-x.{ext}"));
+        assert!(path.is_file(), "no {}", path.display());
+    }
+}
+
 /// Uploaded is not published. `publish` names the assets it attaches one glob at a time —
 /// `dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS` — and the bundle matched none of them, so
 /// the whole packaging step above would have run green on every release and shipped nothing.
@@ -233,8 +274,8 @@ fn the_release_publishes_and_attests_the_bundle() {
         .find(|r| r.contains("gh release create"))
         .expect("the publish job creates a release");
     assert!(
-        create.contains("dist/*.mcpb"),
-        "`gh release create` attaches no .mcpb, so the bundle is built, uploaded and never \
+        create.contains("dist/*.mcpb") && create.contains("dist/*.zip"),
+        "`gh release create` attaches no .mcpb or no .zip, so the bundle is built, uploaded and never \
          published:\n{create}"
     );
 
@@ -248,7 +289,7 @@ fn the_release_publishes_and_attests_the_bundle() {
         .expect("the publish job attests its artifacts");
     let subjects = attest["with"]["subject-path"].as_str().unwrap_or_default();
     assert!(
-        subjects.contains("*.mcpb"),
+        subjects.contains("*.mcpb") && subjects.contains("*.zip"),
         "the bundle carries a binary and is not a provenance subject: {subjects:?}"
     );
 }
@@ -365,7 +406,10 @@ fn the_bundle_serves_the_corpus_its_manifest_names() {
     let entry = m["server"]["entry_point"].as_str().unwrap();
     let placed = bundle.path().join(entry);
     std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), &placed).unwrap();
+    // Claude Desktop adds `.exe` to `command` and `entry_point` on Windows, so the bundle's file
+    // carries it and the manifest does not.
+    let file = format!("{}{}", placed.display(), std::env::consts::EXE_SUFFIX);
+    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), file).unwrap();
 
     let cfg = &m["server"]["mcp_config"];
     let command = substitute(

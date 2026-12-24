@@ -180,7 +180,7 @@ fn store_dirs(declared: &BTreeMap<String, vault::VaultConfig>, repo: &Path) -> V
         }
         seen.insert(key, out.len());
         out.push(StoreDir {
-            label: format!("file://{}", root.display()),
+            label: vault::file_url(&root),
             vaults: vec![name.clone()],
             root: Ok(root),
         });
@@ -448,11 +448,7 @@ fn store_listing(out: &mut String, store: &StorePlan) {
 
 /// A store temporary's path under the store's directory, which the listing has printed.
 fn store_temporary_name(store: &StorePlan, l: &vault::Leftover) -> String {
-    l.path
-        .strip_prefix(&store.root)
-        .unwrap_or(&l.path)
-        .display()
-        .to_string()
+    crate::paths::rel_to(&store.root, &l.path)
 }
 
 /// One thing a sweep did, in the order it did it.
@@ -932,11 +928,7 @@ fn still_writing(l: &vault::Leftover) -> bool {
 
 /// A temporary's path under the cache root, which the report has already printed.
 fn leftover_name(cache: &Cache, l: &vault::Leftover) -> String {
-    l.path
-        .strip_prefix(cache.root())
-        .unwrap_or(&l.path)
-        .display()
-        .to_string()
+    crate::paths::rel_to(cache.root(), &l.path)
 }
 
 #[cfg(test)]
@@ -1026,7 +1018,7 @@ mod tests {
     fn on_disk(cache: &Cache) -> Vec<String> {
         let mut out: Vec<String> = files_under(cache.root())
             .iter()
-            .map(|p| p.strip_prefix(cache.root()).unwrap().display().to_string())
+            .map(|p| crate::paths::rel_to(cache.root(), p))
             .collect();
         out.sort();
         out
@@ -1442,7 +1434,7 @@ mod tests {
     fn store_in(tmp: &Path) -> (PathBuf, Vec<StoreDir>) {
         let root = tmp.join("store");
         std::fs::create_dir_all(&root).unwrap();
-        let url = format!("file://{}", root.display());
+        let url = vault::file_url(&root);
         (
             root,
             store_dirs(&declared(&[("default", &url)]), Path::new("/repo")),
@@ -1458,7 +1450,10 @@ mod tests {
         pid: u32,
         written: Option<std::time::SystemTime>,
     ) -> PathBuf {
-        let p = root.join(part(digest, pid));
+        // A component at a time, so its text is the one a directory listing gives.
+        let p: PathBuf = std::iter::once(root.as_os_str())
+            .chain(part(digest, pid).split('/').map(std::ffi::OsStr::new))
+            .collect();
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, "partial").unwrap();
         r.written.borrow_mut().insert(p.clone(), written);
@@ -1517,12 +1512,12 @@ mod tests {
         assert_eq!(plan.stores[0].recent.len(), 4);
         let listed = format!(
             "{}\n  0 artifacts named by this repository\n  nothing unreferenced.\n\n\
-             file://{}  (vault `default`)\n  \
+             {}  (vault `default`)\n  \
              1 left by an interrupted write over 24 hours ago, 7 bytes\n\n  {}  7 bytes\n\n  \
              4 not over 24 hours old, possibly a write in progress, left alone\n\n",
             cache.root().display(),
-            root.display(),
-            old.strip_prefix(&root).unwrap().display(),
+            vault::file_url(&root),
+            crate::paths::rel_to(&root, &old),
         );
         assert_eq!(
             gc_listing(&plan, false),
@@ -1566,8 +1561,8 @@ mod tests {
         assert_eq!(
             gc_summary(&plan, &outcome),
             format!(
-                "Removed 1 interrupted write(s) from file://{}, 7 bytes.\n",
-                root.display()
+                "Removed 1 interrupted write(s) from {}, 7 bytes.\n",
+                vault::file_url(&root)
             )
         );
         assert!(gc_verdict(outcome.failed(), 0).is_ok());
@@ -1610,9 +1605,9 @@ mod tests {
         assert_eq!(
             gc_summary(&plan, &outcome),
             format!(
-                "Removed 0 interrupted write(s) from file://{0}, 0 bytes.\n\
-                 Left 3 in file://{0}: not over 24 hours old when reached, or already gone.\n",
-                root.display()
+                "Removed 0 interrupted write(s) from {0}, 0 bytes.\n\
+                 Left 3 in {0}: not over 24 hours old when reached, or already gone.\n",
+                vault::file_url(&root)
             )
         );
         assert!(gc_verdict(outcome.failed(), 0).is_ok());
@@ -1641,8 +1636,8 @@ mod tests {
         assert_eq!(
             gc_summary(&plan, &outcome),
             format!(
-                "Removed 0 interrupted write(s) from file://{}, 0 bytes; 1 could not be removed.\n",
-                root.display()
+                "Removed 0 interrupted write(s) from {}, 0 bytes; 1 could not be removed.\n",
+                vault::file_url(&root)
             )
         );
         assert_eq!(
@@ -1663,8 +1658,8 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
         let stores = store_dirs(
             &declared(&[
-                ("default", &format!("file://{}", outer.display())),
-                ("sources", &format!("file://{}", inner.display())),
+                ("default", &vault::file_url(&outer)),
+                ("sources", &vault::file_url(&inner)),
             ]),
             Path::new("/repo"),
         );
@@ -1685,10 +1680,10 @@ mod tests {
         assert_eq!(
             gc_summary(&plan, &outcome),
             format!(
-                "Removed 1 interrupted write(s) from file://{}, 7 bytes.\n\
-                 Removed 1 interrupted write(s) from file://{}, 10 bytes; 1 could not be removed.\n",
-                outer.display(),
-                inner.display()
+                "Removed 1 interrupted write(s) from {}, 7 bytes.\n\
+                 Removed 1 interrupted write(s) from {}, 10 bytes; 1 could not be removed.\n",
+                vault::file_url(&outer),
+                vault::file_url(&inner)
             )
         );
     }
@@ -1706,7 +1701,7 @@ mod tests {
         let held = root.join(format!("sha256/{}/{paper}", paper.shard()));
         std::fs::create_dir_all(held.parent().unwrap()).unwrap();
         std::fs::write(&held, "a paper").unwrap();
-        let absent = format!("file://{}", tmp.path().join("nowhere").display());
+        let absent = vault::file_url(&tmp.path().join("nowhere"));
         stores.extend(store_dirs(
             &declared(&[("sources", &absent)]),
             Path::new("/repo"),
@@ -1735,8 +1730,8 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().join("store");
         std::fs::create_dir_all(&root).unwrap();
-        let spelled = format!("file://{}", root.display());
-        let respelled = format!("file://{}/../store", root.display());
+        let spelled = vault::file_url(&root);
+        let respelled = format!("{}/../store", vault::file_url(&root));
         let dirs = store_dirs(
             &declared(&[
                 ("a", &spelled),
@@ -1785,8 +1780,8 @@ mod tests {
         assert_eq!(plan.unreadable(), 1);
         let said = gc_listing(&plan, false);
         let head = format!(
-            "\nfile://{}  (vault `default`)\n  could not be read: reading ",
-            root.display()
+            "\n{}  (vault `default`)\n  could not be read: reading ",
+            vault::file_url(&root)
         );
         assert!(said.contains(&head), "{said}");
         assert_eq!(

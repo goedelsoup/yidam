@@ -47,7 +47,10 @@ pub(super) fn load(
     norm: &str,
     name: &str,
 ) -> anyhow::Result<Measure> {
-    let bare = !name.contains('/') && !name.contains('\\') && name != ".." && name != ".";
+    let bare = !name.contains('/')
+        && crate::paths::foreign_path(name).is_none()
+        && name != ".."
+        && name != ".";
     if !bare || !name.ends_with(".glu") {
         anyhow::bail!(
             "norm `{norm}` of role `{role}` is measured by `{name}`; a measure is the name of a \

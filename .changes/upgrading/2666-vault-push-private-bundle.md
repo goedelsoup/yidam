@@ -18,14 +18,15 @@ The inherited index workflow now fails at its push if `.yidam/index` is declared
 that declares nothing private sees no change.
 
 **A line nobody can apply now refuses too.** Before, `../x`, `/x`, `x/*` and `x # why` matched
-nothing, so the push went ahead. A leading `./` was also missed, and now names its path. These read
+nothing, so the push went ahead. So did a line in Windows spelling, such as `x\y` or `C:/x`, on every
+system (#1673). A leading `./` was also missed, and now names its path. These read
 `.yidam/private-paths` strictly now, and quote the line:
 
 - `yidam vault push`, for catalog artifacts, `--index`, `--embeddings` and `--bundle`
 - `yidam policy gate`, which the CI privacy job, the release gate and the index workflow run
 - `yidam native-skills`, which leaves private skills out of its list
 
-**What to do.** Write one path per line, relative to the repository root. Put a comment on a line of
+**What to do.** Write one path per line, relative to the repository root, with `/`. Put a comment on a line of
 its own. For a private role, keep two repositories. See
 [Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
 

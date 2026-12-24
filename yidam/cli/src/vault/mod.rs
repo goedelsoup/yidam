@@ -64,7 +64,9 @@ pub use policy::{
     Named, Role,
 };
 pub(crate) use policy::{holds_content, is_private};
-pub use store::{anchor, file_store_root, is_repository_relative, open, FileStore, Store};
+pub use store::{
+    anchor, file_store_root, file_url, is_repository_relative, open, FileStore, Store,
+};
 
 #[cfg(feature = "vault-s3")]
 pub use s3::{S3Store, SignedRequest, MAX_SINGLE_PUT};

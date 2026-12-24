@@ -1032,8 +1032,8 @@ fn journey_full_two_clones_share_artifacts_through_a_file_vault() {
                 root,
                 ".yidam/config.toml",
                 &format!(
-                    "[vault.default]\nurl = \"file://{}\"\naudience = \"anyone reading this corpus\"\n",
-                    vault.display()
+                    "[vault.default]\nurl = \"{}\"\naudience = \"anyone reading this corpus\"\n",
+                    yidam::vault::file_url(&vault)
                 ),
             );
             edit(

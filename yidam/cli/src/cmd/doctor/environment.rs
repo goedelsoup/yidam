@@ -24,15 +24,7 @@ pub(super) fn check_env(
         Ok(cache) => settings.push(format!(
             "vault cache {} ({})",
             cache.root().display(),
-            first_set(
-                env,
-                &[
-                    &crate::env::CACHE_DIR,
-                    &crate::env::XDG_CACHE_HOME,
-                    &crate::env::HOME
-                ]
-            )
-            .unwrap_or("default")
+            cache_from(env).unwrap_or("default")
         )),
         Err(e) => warning = Some(first_line(&e.to_string())),
     }
@@ -99,6 +91,15 @@ pub(super) fn check_env(
     }
 }
 
+/// The variable the vault cache's directory came from, in the order `Cache::resolve` asks.
+fn cache_from(env: &Env) -> Option<&'static str> {
+    use crate::env::{CACHE_DIR, HOME, LOCALAPPDATA, XDG_CACHE_HOME};
+    match cfg!(windows) {
+        true => first_set(env, &[&CACHE_DIR, &XDG_CACHE_HOME, &LOCALAPPDATA, &HOME]),
+        false => first_set(env, &[&CACHE_DIR, &XDG_CACHE_HOME, &HOME]),
+    }
+}
+
 /// The first of `vars` that is set, by name.
 fn first_set(env: &Env, vars: &[&Var]) -> Option<&'static str> {
     vars.iter().find_map(|v| env.source(v))
@@ -140,7 +141,7 @@ mod tests {
             a.detail
         );
         assert!(
-            a.detail
+            crate::paths::slash_str(&a.detail)
                 .contains("vault cache /home/you/.cache/yidam/vault (HOME)"),
             "{}",
             a.detail
