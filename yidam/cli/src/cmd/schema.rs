@@ -1147,7 +1147,7 @@ fn with_link_qualifiers(schema: &mut Value, root: &Path) {
         crate::walk::walk_ont_files(&crate::paths::yidam_corpus_dir(root))
             .iter()
             .map(|path| {
-                let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+                let rel = crate::paths::rel_to(root, path);
                 crate::corpus::Class::parse(rel, std::fs::read_to_string(path).unwrap_or_default())
             })
             .collect();
@@ -1185,11 +1185,7 @@ fn compiled_classes(root: &Path) -> (Vec<(String, String, Value)>, Vec<Unreadabl
     let mut compiled = vec![];
     let mut unreadable = vec![];
     for path in crate::walk::walk_ont_files(&corpus) {
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         // **The filename governs, not the `class:` field** (#1636). `corpus::Class` names a
         // class by its stem, the name `unknown-class` compares an instance's `class:`

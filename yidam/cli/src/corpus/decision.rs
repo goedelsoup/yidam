@@ -128,11 +128,7 @@ pub(crate) fn load_decisions(root: &Path, dir: &Path) -> Vec<DecisionRecord> {
         .into_iter()
         .map(|p| {
             let text = std::fs::read_to_string(&p).unwrap_or_default();
-            let rel = p
-                .strip_prefix(root)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .to_string();
+            let rel = crate::paths::rel_to(root, &p);
             DecisionRecord::parse(p, rel, &text)
         })
         .collect()

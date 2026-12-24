@@ -60,6 +60,13 @@ pub enum Verdict {
     Absent,
 }
 
+/// Where Windows keeps a program's machine-local data, `%LOCALAPPDATA%`, and `None` elsewhere.
+fn local_app_data(env: &Env) -> Option<PathBuf> {
+    cfg!(windows)
+        .then(|| env.path(&env::LOCALAPPDATA))
+        .flatten()
+}
+
 impl Cache {
     /// A cache rooted at an explicit directory.
     ///
@@ -88,6 +95,11 @@ impl Cache {
         let base = match env.path(&env::XDG_CACHE_HOME) {
             Some(x) => x,
             None => {
+                // Asked before HOME, which a Git Bash window sets and no other window does: one
+                // person's two windows would otherwise keep two caches.
+                if let Some(local) = local_app_data(env) {
+                    return Ok(Self::at(local.join("yidam").join("vault")));
+                }
                 let home = env.path(&env::HOME).context(
                     "cannot locate a cache directory: neither YIDAM_CACHE_DIR, \
                          XDG_CACHE_HOME nor HOME is set. Set YIDAM_CACHE_DIR to say where \
@@ -443,6 +455,24 @@ mod tests {
         assert_eq!(c.root(), Path::new("/home/x/.cache/yidam/vault"));
     }
 
+    /// Windows sets no HOME outside a Git Bash window, which does set one: `%LOCALAPPDATA%`
+    /// answers in both, and first, so the two windows share a cache.
+    #[test]
+    fn local_app_data_wins_over_home_on_windows_and_is_not_read_elsewhere() {
+        let both = [("LOCALAPPDATA", "/local"), ("HOME", "/home/x")];
+        let c = Cache::resolve(&env(&both)).unwrap();
+        let want = match cfg!(windows) {
+            true => "/local/yidam/vault",
+            false => "/home/x/.cache/yidam/vault",
+        };
+        assert_eq!(c.root(), Path::new(want));
+        assert_eq!(
+            Cache::resolve(&env(&both[..1])).is_ok(),
+            cfg!(windows),
+            "only Windows has a cache with LOCALAPPDATA alone"
+        );
+    }
+
     /// An empty variable is not a location. Treating `XDG_CACHE_HOME=""` as a directory
     /// roots the cache at the filesystem root, which is the kind of thing that is noticed
     /// only after it has happened.
@@ -663,6 +693,8 @@ mod tests {
 
     /// **A name that only parses as a digest is not an artifact (#1928).** `parse` trims, so
     /// `<digest> ` used to be listed as `<digest>`, whose path is not that file's.
+    // Windows drops a trailing space from a file name, so this file cannot exist there.
+    #[cfg(unix)]
     #[test]
     fn a_digest_with_a_trailing_space_is_misnamed_not_an_artifact() {
         assert!(only_the_exact_name_is_an_artifact(|h| format!("{h} ")));
@@ -691,6 +723,8 @@ mod tests {
 
     /// Misnamed wins over misplaced: a name that is not exactly a digest is not named for one,
     /// whichever shard it sits in, so it is listed once and as misnamed.
+    // Windows drops a trailing space from a file name, so this file cannot exist there.
+    #[cfg(unix)]
     #[test]
     fn a_misnamed_file_in_another_shard_is_misnamed_not_misplaced() {
         let tmp = TempDir::new().unwrap();

@@ -566,9 +566,8 @@ mod tests {
             .map(|e| e.unwrap())
             .filter(|e| e.file_type().is_file())
             .map(|e| {
-                let rel = e.path().strip_prefix(dir).unwrap();
                 (
-                    rel.to_string_lossy().into_owned(),
+                    crate::paths::rel_to(dir, e.path()),
                     std::fs::read(e.path()).unwrap(),
                 )
             })

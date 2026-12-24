@@ -135,10 +135,10 @@ pub(crate) fn parse_private_paths(
 
 /// `line` as the plain relative path the policy compares, or `None` where it is not one.
 fn applicable(exists: impl Fn(&str) -> bool, line: &str) -> Option<String> {
+    // `foreign_path` refuses a `\` and a drive on every system (#1673).
     if line.starts_with('/')
-        || line
-            .chars()
-            .any(|c| c == '\\' || c.is_control() || c == '\u{feff}')
+        || crate::paths::foreign_path(line).is_some()
+        || line.chars().any(|c| c.is_control() || c == '\u{feff}')
     {
         return None;
     }
@@ -329,11 +329,7 @@ pub fn named_artifacts(root: &Path) -> Vec<Named> {
     for path in crate::walk::walk_md_files(&catalog) {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let fm = crate::parse::parse_frontmatter(&text);
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(root, &path);
         for a in fm.artifacts.unwrap_or_default() {
             // A record whose digest does not parse names nothing, and
             // `catalog-artifact-malformed` reports it. Skipping it here rather than failing
@@ -510,6 +506,24 @@ mod tests {
             read_private_paths(tmp.path()).unwrap(),
             ["dossier", "x # why"]
         );
+    }
+
+    #[test]
+    fn a_line_in_windows_spelling_is_an_error_and_not_a_line_that_protects_nothing() {
+        for line in [r".yidam\corpus\secret", "C:/corpus/secret", r"\\srv\share"] {
+            let tmp = TempDir::new().unwrap();
+            std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+            std::fs::write(
+                tmp.path().join(".yidam/private-paths"),
+                format!("dossier/\n{line}\n"),
+            )
+            .unwrap();
+            let e = format!("{:#}", read_private_paths(tmp.path()).unwrap_err());
+            assert!(
+                e.contains(line) && e.contains("not a path this can apply"),
+                "{e}"
+            );
+        }
     }
 
     #[test]

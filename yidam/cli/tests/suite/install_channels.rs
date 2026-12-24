@@ -715,7 +715,8 @@ fn the_cross_compile_check_mirrors_the_release_build() {
     );
 }
 
-/// ci.yml's `keyword-build` job is release.yml's two keyword rows, run on every pull request.
+/// ci.yml's `keyword-build` job is release.yml's two Linux keyword rows, run on every pull
+/// request, and its `windows` job builds the Windows row's feature set on that row's image.
 ///
 /// The same rehearsal argument as the cross job, for the build #1674 added (#1805). The rows
 /// must match field for field: the image is the glibc floor, and the linker, CC_* and apt
@@ -754,12 +755,18 @@ fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
                 })
                 .collect()
         };
-    let released = rows(&build["strategy"]["matrix"]["include"], true);
+    let (windows, released): (Vec<_>, Vec<_>) = rows(&build["strategy"]["matrix"]["include"], true)
+        .into_iter()
+        .partition(|r| {
+            r.get("target")
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| t.contains("windows"))
+        });
     let rehearsed = rows(&job["strategy"]["matrix"]["include"], false);
     assert_eq!(
         released.len(),
         2,
-        "release.yml no longer has two keyword rows; this test and the job need revisiting"
+        "release.yml no longer has two Linux keyword rows; this test and the job need revisiting"
     );
     assert_eq!(
         rehearsed, released,
@@ -813,6 +820,38 @@ fn the_keyword_build_check_mirrors_the_release_keyword_rows() {
             our_run.contains(flag) && their_run.contains(flag),
             "both Build steps must pass `{flag}`"
         );
+    }
+
+    // The Windows row (#1673). Its rehearsal is a debug build in a job of its own, so what is
+    // held is the image, the feature set and the script that packs the assets.
+    assert_eq!(windows.len(), 1, "release.yml has one Windows row");
+    let rehearsal = &ci["jobs"]["windows"];
+    assert_eq!(
+        rehearsal["runs-on"].as_str(),
+        windows[0].get("os").and_then(|o| o.as_str()),
+        "ci.yml's windows job runs on a different image from the Windows release row"
+    );
+    assert_eq!(
+        derivation(step(rehearsal)["run"].as_str().expect("a Build run")),
+        derivation(their_run),
+        "ci.yml's windows job derives the keyword feature set differently"
+    );
+    let runs = |j: &yidam_core::yaml::Value| -> String {
+        let steps = j["steps"].as_sequence().expect("a job with steps");
+        let runs: Vec<_> = steps.iter().filter_map(|s| s["run"].as_str()).collect();
+        runs.join("\n")
+    };
+    for (job, text) in [
+        ("release.yml's build", runs(build)),
+        ("ci.yml's windows", runs(rehearsal)),
+    ] {
+        for held in [
+            ".github/scripts/package-windows.sh",
+            "core.autocrlf false",
+            "core.symlinks true",
+        ] {
+            assert!(text.contains(held), "{job} job no longer runs `{held}`");
+        }
     }
 }
 

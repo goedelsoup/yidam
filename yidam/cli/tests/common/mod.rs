@@ -225,8 +225,8 @@ pub fn cleared_from(
 ///   Unset, the profile lands in the binary's working directory, which is the tree the test is
 ///   reading, and every "writes nothing" test fails on a `default_*.profraw`.
 ///
-/// No Windows names (`SYSTEMROOT`, `TMP`, `TEMP`): the suite runs on Linux and macOS only,
-/// and already assumes `/dev/null`.
+/// - `SYSTEMROOT`, `TEMP`, `TMP`, `PATHEXT`: Windows only, and unset elsewhere. Without the
+///   first no program there can open a socket or read random bytes, `git` among them.
 pub const PASSED_THROUGH: &[&str] = &[
     "PATH",
     "TMPDIR",
@@ -235,6 +235,10 @@ pub const PASSED_THROUGH: &[&str] = &[
     "RUSTUP_TOOLCHAIN",
     "ORT_DYLIB_PATH",
     "LLVM_PROFILE_FILE",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
 ];
 
 /// The `HOME` every binary a test starts is given: one directory per target dir, shared by

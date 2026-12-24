@@ -1738,7 +1738,7 @@ mod tests {
     fn a_strict_read_fails_the_same_way_every_time() {
         let body = "[due]\nquestions_afer = 3\n";
         let tmp = corpus_with_config(body);
-        let path = tmp.path().join(".yidam/config.toml");
+        let path = tmp.path().join(".yidam").join("config.toml");
         let fresh = anyhow::Error::new(toml::from_str::<YidamConfig>(body).unwrap_err())
             .context(format!("parsing {}", path.display()));
         let config = Config::at(tmp.path());

@@ -50,8 +50,8 @@ platform="${2:-}"
 }
 
 # Claude Desktop runs on macOS and Windows only, so `linux` is not a value this
-# manifest can carry — and the release matrix builds two Linux targets, which is
-# why the bundle step selects targets rather than packaging all four. A Linux
+# manifest can carry — and the release matrix builds Linux targets, which is why
+# the bundle step selects targets rather than packaging all of them. A Linux
 # bundle would install nowhere.
 case "$platform" in
   darwin|win32) ;;

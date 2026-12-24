@@ -92,11 +92,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     for path in &seed_files {
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let (seed, malformed) = parse_samudaya_seed_reporting(&text);
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(&root, path);
 
         // Said first, and said instead of the field complaints below (#1081). A seed whose
         // header the parser rejected declares nothing, so every `missing 'x:'` line after this

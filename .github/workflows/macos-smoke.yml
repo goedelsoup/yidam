@@ -23,7 +23,7 @@
 # `tests/gates/` (the job cap, the toolchain read, the pins) and its command by running it on
 # a macOS machine by hand.
 #
-# Not here: Windows. No install channel names it.
+# Not here: Windows. `ci.yml`'s `windows` job runs these journeys on every pull request (#1673).
 
 name: macOS smoke journeys
 

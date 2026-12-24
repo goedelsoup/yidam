@@ -1222,7 +1222,7 @@ fn journey_smoke_an_http_session_over_a_bundle_in_a_vault_applies_origin_token_a
     let cache = tempfile::tempdir().unwrap();
     // A directory that is not a corpus: the server's cwd, so a bundle is the only corpus it has.
     let elsewhere = tempfile::tempdir().unwrap();
-    let vault_url = format!("file://{}", vault.path().display());
+    let vault_url = yidam::vault::file_url(vault.path());
     let cache_env = [("YIDAM_CACHE_DIR", cache.path())];
 
     // ── export: bundle, vault, digest ────────────────────────────────────────────────────
