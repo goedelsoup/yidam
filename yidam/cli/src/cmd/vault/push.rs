@@ -12,7 +12,7 @@ use super::{
 };
 use crate::paths::{require_yidam_repo, resolve_root};
 use crate::vault::{self, Cache, Vaults};
-use anyhow::{bail, Result};
+use anyhow::{bail, Context as _, Result};
 
 // ── push: decide, then act, then say (#1643) ─────────────────────────────────
 //
@@ -319,7 +319,7 @@ pub(super) fn push(
         bail!("this repository declares no vault — `yidam vault list` shows the shape.");
     }
     let cache = cache()?;
-    let private = vault::read_private_paths(&root)?;
+    let private = vault::read_private_paths(&root).context("refusing to push to a vault")?;
     let select = select.selection(&root, artifact)?;
     let planned = plan(&root, &vaults, &select, only)?;
     if planned.is_empty() {

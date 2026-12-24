@@ -2673,8 +2673,9 @@ is not whether the index may leave but whether *everything it was derived from* 
 
 | Artifact | Derived from |
 |---|---|
-| `index`, `embeddings` | `.yidam/corpus`, `.yidam/catalog` |
-| `bundle` | those, plus `.yidam/skills`, `.yidam/decisions` |
+| `index` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/index` itself |
+| `embeddings` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/embeddings` itself |
+| `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index` |
 
 A path `.yidam/private-paths` declares private that **intersects** one of those — in either
 direction — refuses the push, naming the path. This is the rule
@@ -2682,6 +2683,10 @@ direction — refuses the push, naming the path. This is the rule
 *the artifact outlives the access.* A declared directory holding only a `README.md` or a
 `.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
+
+**A refused `--index`, `--embeddings` or `--bundle` exits 1**, and so does its `--dry-run`. Another
+artifact named in the same command is still sent, recorded and committed first. The refused one is
+not. A catalog artifact that is refused is skipped and leaves the exit at 0.
 
 Unlike a catalog artifact, a repository's own output is pushed **by default**. There is no
 `redistributable` to set, because there is no third party whose licence it could be.
@@ -2763,7 +2768,8 @@ independent checks, and neither implies the other:
 
 - **`.yidam/private-paths`** — about *this repository*. An artifact whose record sits under a
   declared path is never uploaded, whatever its licence says. Same rule the release workflow
-  applies to a bundle, for the reason it gives: *the artifact outlives the access.*
+  applies to a bundle, for the reason it gives: *the artifact outlives the access.* A line that
+  is not a path, such as `x/*`, refuses the whole push and is quoted.
 - **`redistributable`** — about *the source*. A catalog artifact is **not pushed unless its record
   says `redistributable: true`.** A default of "upload unless told otherwise" would make the first
   push anybody runs a redistribution nobody chose. A catalog is full of papers.

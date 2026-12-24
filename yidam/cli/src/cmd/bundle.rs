@@ -478,6 +478,85 @@ mod tests {
         assert_eq!(decoded.genesis, None, "{manifest}");
     }
 
+    /// What a bundle packs is what a private path is compared with (#2666). `vault push`, the
+    /// release gate and `export` all read that list, and it had neither roles nor the index.
+    ///
+    /// Every `.yidam/` directory of the fixture holds a word of its own, so a directory whose
+    /// text comes out under another one's name is caught too.
+    #[test]
+    fn the_list_a_private_path_is_compared_with_is_what_a_bundle_packs() {
+        use crate::vault::{derived_sources, Derived};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        let word = |dir: &str| format!("canary-{dir}-end");
+        for (dir, file, text) in [
+            ("corpus", "note.ont.yml", "class: note\nlabel: WORD\n"),
+            (
+                "corpus",
+                "note/a.yml",
+                "class: note\nlabel: WORD\nlinks:\n  - target: ../../catalog/c.md\n    relationship: cites\n",
+            ),
+            ("catalog", "c.md", "---\nname: WORD\n---\nWORD\n"),
+            (
+                "skills",
+                "s.md",
+                "---\nname: s\ndescription: WORD\n---\n# S\n",
+            ),
+            ("decisions", "d.yml", "id: d\ntitle: WORD\n"),
+            ("roles", "critic/role.toml", "name = \"WORD\"\n"),
+            ("index", "corpus.arrow", "WORD"),
+            ("index", "meta.json", "{\"model_name\": \"WORD\"}"),
+            ("asks", "a.yml", "WORD"),
+            ("bench", "b.yml", "WORD"),
+            ("computed", "c.json", "WORD"),
+            ("constitution", "c.md", "WORD"),
+            ("embeddings", "note/a.json", "WORD"),
+            ("policy", "p.rego", "# WORD"),
+            ("sangha", "s.md", "WORD"),
+            ("sources", "s.toml", "# WORD"),
+            ("warehouse", "w.toml", "# WORD"),
+        ] {
+            let at = root.join(".yidam").join(dir).join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text.replace("WORD", &word(dir))).unwrap();
+        }
+        let model = load_domain_model(root).unwrap();
+        // No `..`: a kind of material added to a bundle stops here until the fixture holds one.
+        let DomainModel {
+            classes,
+            instances,
+            skills,
+            decisions,
+            roles,
+            index,
+            provenance: _,
+            rendered: _,
+        } = &model;
+        assert!(!classes.is_empty() && !instances.is_empty() && !skills.is_empty());
+        assert!(!decisions.is_empty() && !roles.is_empty() && index.is_some());
+
+        let entries = archive_entries(&render_bundle(&model).unwrap());
+        let mut packed: std::collections::BTreeSet<String> = entries
+            .iter()
+            .filter_map(|(path, _)| Some(format!(".yidam/{}", path.split_once('/')?.0)))
+            .collect();
+        for dir in std::fs::read_dir(root.join(".yidam")).unwrap() {
+            let dir = dir.unwrap().file_name().into_string().unwrap();
+            let word = word(&dir);
+            let holds = |d: &[u8]| d.windows(word.len()).any(|w| w == word.as_bytes());
+            if entries.iter().any(|(_, data)| holds(data)) {
+                packed.insert(format!(".yidam/{dir}"));
+            }
+        }
+        // No file of the catalog is packed. The rows of a real index carry its text, and this
+        // index is not a real one. See `derived_sources`.
+        packed.insert(".yidam/catalog".to_string());
+
+        let listed = derived_sources(Derived::Bundle);
+        assert_eq!(packed, listed.iter().map(|s| s.to_string()).collect());
+    }
+
     /// The corpus index in a bundle is read from where it sits, `index/corpus.md`, and each
     /// link in it resolves to an instance the same bundle carries at `corpus/<class>/<file>`.
     ///

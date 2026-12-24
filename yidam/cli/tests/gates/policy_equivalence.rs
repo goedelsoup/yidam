@@ -118,13 +118,15 @@ fn the_derived_decision_says_what_derived_may_push_says() {
 
     // Inside a source directory, containing every source directory, and disjoint from all of
     // them — each in a real-material and a placeholder-only variant.
-    let layout: [(&str, bool); 6] = [
+    let layout: [(&str, bool); 8] = [
         (".yidam/corpus/secret", true),
         (".yidam/corpus/hollow", false),
         (".yidam", true),
         ("dossier", true),
         (".yidam/catalog/private", true),
         (".yidam/skills/hollow", false),
+        (".yidam/index", true),
+        (".yidam/embeddings", true),
     ];
     for (p, material) in layout {
         std::fs::create_dir_all(root.join(p)).unwrap();

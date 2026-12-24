@@ -8,8 +8,9 @@
 //!
 //! [`clear`] asks `disclose/derived`, the decision `vault push` asks, and hands it what this
 //! artifact is built from. The intersection test, what counts as a placeholder and a
-//! repository's own override in `.yidam/policy/` are therefore the same here as there. Only
-//! the list of sources is this module's, and each caller states its own.
+//! repository's own override in `.yidam/policy/` are therefore the same here as there. So is
+//! how the declaration is read. Each caller states its own sources, and one that writes what a
+//! vault also stores states [`crate::vault::derived_sources`].
 //!
 //! # Whole, or not at all
 //!
@@ -28,44 +29,31 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use crate::vault::{derived_sources, Derived};
+use crate::vault::read_private_paths;
 
 /// Where the two-repository answer is written down.
 const TWO_REPOSITORIES: &str =
     "https://github.com/goedelsoup/yidam/blob/main/docs/sharing-derivations.md#two-audiences-are-two-repositories";
 
-/// What a bundle carries: the vault's list for one, and the two directories
-/// [`crate::cmd::bundle::render_bundle`] also packs that the list does not name.
-pub(crate) fn bundle_sources() -> Vec<&'static str> {
-    [
-        derived_sources(Derived::Bundle),
-        &[".yidam/roles", ".yidam/index"],
-    ]
-    .concat()
-}
-
-/// What a row of the vector index carries, and the index itself.
-pub(crate) fn index_sources() -> Vec<&'static str> {
-    [derived_sources(Derived::Index), &[".yidam/index"]].concat()
-}
-
-/// What a server answers from. A bundle's sources without the roles, which no tool serves, and
-/// with the two directories a tool reads that no bundle carries.
+/// What a server answers from. Its own list and not a bundle's: no tool serves a role, and two
+/// of these are read by a tool and carried by no bundle.
 #[cfg(feature = "serve-http")]
-fn served_sources() -> Vec<&'static str> {
-    [
-        derived_sources(Derived::Bundle),
-        &[".yidam/index", ".yidam/asks", ".yidam/sources"],
-    ]
-    .concat()
-}
+const SERVED: &[&str] = &[
+    ".yidam/corpus",
+    ".yidam/catalog",
+    ".yidam/skills",
+    ".yidam/decisions",
+    ".yidam/index",
+    ".yidam/asks",
+    ".yidam/sources",
+];
 
 /// Refuse to go on if anything `root` declares private is part of `sources`.
 ///
 /// `doing` completes "refusing to …" and `kind` names the artifact. Called before anything is
 /// written, bound or sent. A repository that declares nothing does not reach the policy engine.
 pub(crate) fn clear(root: &Path, doing: &str, kind: &str, sources: &[&str]) -> Result<()> {
-    let private = declared(root).with_context(|| format!("refusing to {doing}"))?;
+    let private = read_private_paths(root).with_context(|| format!("refusing to {doing}"))?;
     if private.is_empty() {
         return Ok(());
     }
@@ -97,7 +85,7 @@ pub(crate) fn clear(root: &Path, doing: &str, kind: &str, sources: &[&str]) -> R
 /// seen, as it is not by the rule for material at rest.
 pub(crate) fn clear_repository(root: &Path) -> Result<()> {
     const DOING: &str = "put a git bundle of this repository in the vault";
-    if declared(root)
+    if read_private_paths(root)
         .with_context(|| format!("refusing to {DOING}"))?
         .is_empty()
     {
@@ -122,7 +110,7 @@ pub(crate) fn clear_server(root: &Path, how: &str) -> Result<()> {
         root,
         &format!("serve this corpus with {how}"),
         "served corpus",
-        &served_sources(),
+        SERVED,
     )?;
     let config = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     for (name, dep) in &config.dependencies {
@@ -135,57 +123,6 @@ pub(crate) fn clear_server(root: &Path, how: &str) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-/// The declared paths, read so that a line this cannot apply is a refusal.
-///
-/// [`crate::vault::read_private_paths`] owns the format. It returns a line as it was written,
-/// and a line the intersection test cannot match, such as `../x` or `a/*`, would then read as
-/// "not in the way". A person who wrote it meant to protect something.
-fn declared(root: &Path) -> Result<Vec<String>> {
-    let file = root.join(".yidam").join("private-paths");
-    match std::fs::symlink_metadata(&file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => {
-            return Err(e).with_context(|| format!("reading {}", file.display()));
-        }
-        // A link to nothing is a declaration nobody can read, and not an absent one.
-        Ok(_) => std::fs::metadata(&file).with_context(|| format!("reading {}", file.display()))?,
-    };
-    crate::vault::read_private_paths(root)?
-        .into_iter()
-        .map(|line| {
-            applicable(root, &line).with_context(|| {
-                format!(
-                    "`{line}` in .yidam/private-paths is not a path this can apply. Write one \
-                     file or directory per line, relative to the repository root, with any \
-                     comment on a line of its own"
-                )
-            })
-        })
-        .collect()
-}
-
-/// `line` as the plain relative path the policy compares, or `None` where it is not one.
-fn applicable(root: &Path, line: &str) -> Option<String> {
-    if line.starts_with('/')
-        || line
-            .chars()
-            .any(|c| c == '\\' || c.is_control() || c == '\u{feff}')
-    {
-        return None;
-    }
-    let parts: Vec<&str> = line
-        .split('/')
-        .filter(|p| !p.is_empty() && *p != ".")
-        .collect();
-    if parts.is_empty() || parts.contains(&"..") {
-        return None;
-    }
-    let path = parts.join("/");
-    // A name may hold any of these, so one that is there is taken at its word.
-    let pattern = path.contains(['*', '?', '[']) || path.contains(" #");
-    (!pattern || root.join(&path).exists()).then_some(path)
 }
 
 #[cfg(test)]

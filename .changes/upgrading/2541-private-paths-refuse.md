@@ -24,7 +24,7 @@ If a path no longer needs protecting, remove its line.
 
 A corpus with no `.yidam/private-paths`, or an empty one, sees no change. Neither does one whose
 declared paths hold nothing yet. `yidam serve` over stdio or on loopback still answers in full.
-`yidam vault push` and the release workflow decide as before.
+`yidam vault push` and the release gate read it more strictly too (#2666).
 
 A bundle you published earlier is not recalled. If one was exported from such a corpus, it carries
 the private text.

@@ -140,7 +140,10 @@ fn gate(
     format: Format,
 ) -> Result<()> {
     crate::paths::require_yidam_repo(root)?;
-    let declared = crate::vault::read_private_paths(root)?;
+    // A line it cannot apply refuses, `disclose/at_rest` included: read as "nothing declared",
+    // the material it was meant to name would sit in a public repository with this job green.
+    let declared =
+        crate::vault::read_private_paths(root).with_context(|| format!("{decision} refused"))?;
 
     let doc = match decision {
         "disclose/at_rest" => crate::policy::input::at_rest(root, &declared, !public),
