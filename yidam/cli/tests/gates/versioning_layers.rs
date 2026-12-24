@@ -1024,3 +1024,97 @@ fn every_registry_layer_2_names_has_something_that_publishes_to_it() {
         "Layer 2's table names no registry at all; this test is guarding nothing"
     );
 }
+
+// ── #2599: `yidam-core` and 1.0 ─────────────────────────────────────────────
+
+/// The `pub struct`s in `source` with no `#[non_exhaustive]` among their attributes.
+///
+/// Read by line, upwards from each declaration to the end of the item before it. Only the bare
+/// attribute counts: inside a `cfg_attr` it holds in some builds and not in others.
+fn exhaustive_structs(source: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let declared = line.strip_prefix("pub struct ")?;
+            let marked = lines[..i]
+                .iter()
+                .rev()
+                .filter(|l| !l.starts_with("//"))
+                .take_while(|l| !l.is_empty() && !l.ends_with(['{', '}', ';']))
+                .any(|l| l.contains("#[non_exhaustive]"));
+            let name = declared
+                .split(['<', '(', '{', ';', ' '])
+                .next()
+                .unwrap_or(declared);
+            (!marked).then(|| name.to_string())
+        })
+        .collect()
+}
+
+/// What stands between `yidam-core` and the version its manifest declares: nothing at major 0,
+/// and every exhaustive public struct above it.
+fn blocking_a_release_of_core(version: &str, sources: &[(String, String)]) -> Vec<String> {
+    if version.split('.').next() == Some("0") {
+        return Vec::new();
+    }
+    sources
+        .iter()
+        .flat_map(|(path, text)| {
+            exhaustive_structs(text)
+                .into_iter()
+                .map(move |name| format!("{path}: {name}"))
+        })
+        .collect()
+}
+
+/// `VERSIONING.md` keeps `yidam-core` outside the CLI's 1.0 promise, and lets it reach 1.0
+/// only once its data types are `#[non_exhaustive]` (RFC-0099 D10).
+///
+/// The crate is at 0.x, so the real tree passes on the major alone. The rest of the rule is run
+/// on a planted 1.0.0, so it does not first execute on the day of the release it guards.
+#[test]
+fn yidam_core_reaches_1_0_only_with_non_exhaustive_structs() {
+    let planted = [(
+        "planted.rs".to_string(),
+        "#[non_exhaustive]\n/// Doc.\n#[derive(\n    Debug,\n)]\npub struct Marked {\n    \
+         pub a: u8,\n}\n\n#[derive(Debug)]\npub struct Open<'a>(&'a str);\n"
+            .to_string(),
+    )];
+    assert_eq!(
+        blocking_a_release_of_core("1.0.0", &planted),
+        ["planted.rs: Open"]
+    );
+    assert!(blocking_a_release_of_core("0.99.0", &planted).is_empty());
+
+    let root = repo_root();
+    let manifest = std::fs::read_to_string(root.join("yidam/sdks/rust/Cargo.toml"))
+        .expect("yidam-core's Cargo.toml");
+    let version = manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
+        .expect("yidam-core's manifest declares no version");
+
+    let sources: Vec<(String, String)> = common::tracked_under(&root, "yidam/sdks/rust/src")
+        .into_iter()
+        .filter(|path| path.ends_with(".rs"))
+        .map(|path| {
+            let text = std::fs::read_to_string(root.join(&path))
+                .unwrap_or_else(|e| panic!("{path} is unreadable ({e})"));
+            (path, text)
+        })
+        .collect();
+    assert!(
+        sources.iter().any(|(_, text)| text.contains("pub struct ")),
+        "no public struct was read under yidam/sdks/rust/src, so the rule below is vacuous"
+    );
+
+    let blocking = blocking_a_release_of_core(version, &sources);
+    assert!(
+        blocking.is_empty(),
+        "yidam-core declares {version}, and may not leave 0.x while these public structs lack \
+         #[non_exhaustive] (VERSIONING.md, Layer 2):\n{}",
+        blocking.join("\n")
+    );
+}

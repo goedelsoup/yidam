@@ -106,6 +106,12 @@ to drift from the Rust one.
 written down because a deferral with no condition attached is how a promise survives the
 decision not to keep it — which is what the previous version of this table was.
 
+**`yidam-core` is outside the CLI's 1.0 promise.** The Rust crate stays at 0.x, where a
+breaking change takes a minor, and a CLI 1.0 promises nothing about its API. It may not reach
+1.0 until its data types are `#[non_exhaustive]` and have constructors. Without the attribute,
+a new field on a public struct breaks every literal that builds one. `versioning_layers.rs`
+refuses a manifest past major 0 while any public struct under `yidam/sdks/rust/src` lacks it.
+
 **Parity surface version.** The parity functions are versioned jointly in
 `yidam/sdks/parity/VERSION`. The authoritative list is the `functions` loop in the
 `parity-check` task in `mise.toml`, which fails if any of them has no fixture — this
