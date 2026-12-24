@@ -24,6 +24,9 @@ neither as `unstated`, and counts all three, so the table does not read as more 
 than it holds. `yidam lint` reports a skill that says neither as `skill-status-unstated`,
 at info severity, which never fails the gate.
 
+Codex and Antigravity list skills from `.agents/skills/`. `yidam migrate scaffold --entry
+native-skills` turns on an entry there for each built one.
+
 A skill another derivation also wrote is evidence that the procedure is general, not that it
 is a skill. Its arithmetic may be a domain function, its obligation a rule, and only the judgment
 left over a skill. [Repeated procedures](../.vendor/prelude/guidelines/repeated-procedures.md)

@@ -140,6 +140,14 @@ enum Command {
     /// nothing; `yidam regen skills-index` writes it.
     #[command(name = "skills-index")]
     SkillsIndex(yidam::SkillsIndexArgs),
+    /// List which domain skills are offered to agents that read `.agents/skills/`.
+    ///
+    /// Codex and Antigravity list skills from there. Prints the `<!-- REGEN: yidam native-skills
+    /// -->` block of `.agents/skills/README.md`, and writes nothing; `yidam regen native-skills`
+    /// writes the block and one entry per built skill. Off until `yidam migrate scaffold --entry
+    /// native-skills` adds that file.
+    #[command(name = "native-skills")]
+    NativeSkills(yidam::NativeSkillsArgs),
     /// Index the domain-computer crates in `crates/`.
     ///
     /// Prints the `<!-- REGEN: yidam crates-index -->` block of the repository's README, and writes
@@ -729,6 +737,7 @@ fn run() -> Result<()> {
         Command::Routes(args) => args.run(),
         Command::AgentsIndex(args) => args.run(),
         Command::SkillsIndex(args) => args.run(),
+        Command::NativeSkills(args) => args.run(),
         Command::CratesIndex(args) => args.run(),
         Command::PackagesIndex(args) => args.run(),
         Command::BundleStatus(args) => args.run(),

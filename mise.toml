@@ -137,6 +137,10 @@ run = "yidam agents-index"
 description = "Regenerate skills/README.md index table."
 run = "yidam skills-index"
 
+[tasks.native-skills]
+description = "Report the built skills .agents/skills/ lists for Codex and Antigravity."
+run = "yidam native-skills"
+
 [tasks.crates-index]
 description = "Regenerate crates/README.md index table."
 run = "yidam crates-index"

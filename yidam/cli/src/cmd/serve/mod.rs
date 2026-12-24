@@ -1773,6 +1773,11 @@ mod args_tests {
     }
 }
 
+/// Whether the plugin, and so the server, has a skill called `name`.
+pub(crate) fn is_plugin_skill(name: &str) -> bool {
+    plugin_skills::SKILLS.iter().any(|(n, _)| *n == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

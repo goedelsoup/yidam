@@ -13,8 +13,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 238,
-    "of": 792,
+    "covered": 239,
+    "of": 803,
     "rows": [
       {
         "name": "agents-index",
@@ -174,6 +174,10 @@
       },
       {
         "name": "model",
+        "cells": "----------x"
+      },
+      {
+        "name": "native-skills",
         "cells": "----------x"
       },
       {

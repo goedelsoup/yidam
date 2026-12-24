@@ -165,6 +165,11 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
         &["concept/low-flow", "--format", "json"],
         Tell::Envelope,
     ),
+    (
+        "native-skills",
+        &[],
+        Tell::Stale(".agents/skills/README.md"),
+    ),
     ("open-questions", &["--format", "json"], Tell::Envelope),
     ("pack", &["low-flow", "--format", "json"], Tell::Envelope),
     ("packages-index", &[], Tell::Stale("packages/README.md")),
@@ -174,7 +179,7 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("query", &["low-flow", "--format", "json"], Tell::Envelope),
     ("record", &["--format", "json"], Tell::Envelope),
     // `--check`, so this reads the blocks rather than rewriting the ones the `Stale` rows
-    // seeded. The writing mode runs the same eighteen generators through the same list.
+    // seeded. The writing mode runs the same nineteen generators through the same list.
     ("regen", &["--check", "--format", "json"], Tell::Envelope),
     ("replay", &["--format", "json"], Tell::Envelope),
     (

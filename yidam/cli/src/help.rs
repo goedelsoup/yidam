@@ -176,6 +176,7 @@ pub const GROUPS: &[Group] = &[
             r("corpus-index"),
             r("agents-index"),
             r("skills-index"),
+            r("native-skills"),
             r("crates-index"),
             r("packages-index"),
             r("bundle-status"),

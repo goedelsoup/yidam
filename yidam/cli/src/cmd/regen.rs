@@ -15,7 +15,7 @@ mod resolve;
 /// Every generator takes the corpus rather than resolving one, because `regen --root` has to
 /// mean the same thing as running each of these commands with `--root` (#918). A generator
 /// that resolved its own root would refresh *this* repository's blocks while the reader had
-/// named another — and the eighteen would not even agree with each other about which.
+/// named another — and the nineteen would not even agree with each other about which.
 type Generator = (&'static str, fn(Option<&std::path::Path>) -> Result<()>);
 
 /// Every generator that writes a REGEN block.
@@ -55,6 +55,9 @@ const GENERATORS: &[Generator] = &[
     }),
     ("agents-index", super::agents_index),
     ("skills-index", super::skills_index),
+    // The only one that writes files as well as its block: an entry under `.agents/skills/` for
+    // each built skill (#2562). A repository without that block is its own no-op.
+    ("native-skills", super::native_skills),
     ("crates-index", super::crates_index),
     ("packages-index", super::packages_index),
     ("bundle-status", super::bundle_status),
@@ -79,7 +82,7 @@ const GENERATORS: &[Generator] = &[
     // than authored (#287). A repository keeping no `PRACTICE.md` has opted out, and the
     // generator is its own no-op there, before `update_file_regen`'s.
     ("practice", super::practice::block),
-    // One of the two generators that are not handed their file. The other sixteen write a
+    // One of the two generators that are not handed their file. The other seventeen write a
     // block at a path they know; this one reads the tracked markdown set for blocks whose
     // command is `yidam count <query>` and answers each with a number (RFC-0043). A repository
     // with no such block is its own no-op, which is every repository the day this lands.
@@ -651,6 +654,11 @@ fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Resul
     refresh_quietly(tree)?;
     let mut files = Vec::new();
     for rel in paths {
+        // A native skill entry whose skill is gone. The landing did not remove the skill, so the
+        // entry was stale before it, and `yidam regen` removes it.
+        if !tree.join(&rel).exists() {
+            continue;
+        }
         let bytes = std::fs::read(tree.join(&rel)).with_context(|| format!("reading {rel}"))?;
         files.push((rel, bytes));
     }
@@ -716,7 +724,7 @@ fn repository_paths(root: &std::path::Path, stale: &[crate::regen::Stale]) -> Re
             (Some(here), false) => here.join(named),
             _ => named.to_path_buf(),
         };
-        let absolute = absolute.canonicalize().unwrap_or(absolute);
+        let absolute = crate::regen::canonical(&absolute);
         let rel = absolute.strip_prefix(&base).with_context(|| {
             format!(
                 "`yidam {}` wrote {}, which is outside {}",
