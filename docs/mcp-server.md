@@ -496,7 +496,8 @@ Give the client the same header:
   needs. `[serve] act` stays refused off loopback with a token set. `--oauth` names each caller,
   and [`--drafts`](#drafting-for-callers-on-other-machines) needs it.
 - **It does not encrypt.** The token crosses the network in the clear unless something in
-  front of the server terminates TLS. Put one there.
+  front of the server terminates TLS. Put one there. A token on any address off loopback prints a
+  warning at startup that says so.
 - **It does not reach a browser.** A browser sends a preflight `OPTIONS` before an
   `Authorization` header, and this server answers `OPTIONS` with `405`.
 - **It serves no OAuth metadata.** A client that probes `/.well-known/oauth-protected-resource`

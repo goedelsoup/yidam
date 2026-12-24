@@ -641,9 +641,10 @@ fn a_token_is_required_on_every_request_and_the_right_one_is_served() {
 }
 
 /// A token is the repair the bind warning names, so with one set off loopback the banner says
-/// auth is required and does not warn.
+/// auth is required and does not say the tools are open. It says the token travels in cleartext
+/// (#2697), and does not print it.
 #[test]
-fn a_token_off_loopback_says_auth_and_does_not_warn() {
+fn a_token_off_loopback_says_auth_and_that_the_token_is_sent_in_cleartext() {
     let repo = fixture_repo();
     let server = start_with_token(repo.path(), &["--bind", "0.0.0.0"], Some("s3cret"));
     assert!(
@@ -651,7 +652,17 @@ fn a_token_off_loopback_says_auth_and_does_not_warn() {
         "{}",
         server.banner
     );
-    assert!(!server.banner.contains("not loopback"), "{}", server.banner);
+    assert!(
+        !server.banner.contains("authenticates nobody"),
+        "{}",
+        server.banner
+    );
+    assert!(
+        server.banner.contains("sent in cleartext"),
+        "no warning for a token every interface can receive:\n{}",
+        server.banner
+    );
+    assert!(!server.banner.contains("s3cret"), "{}", server.banner);
 }
 
 /// An empty token is not "auth off". The server refuses to start rather than serving open.
