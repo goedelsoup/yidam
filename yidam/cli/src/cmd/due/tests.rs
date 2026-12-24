@@ -1465,7 +1465,10 @@ fn an_unreadable_tonpa_toml_stops_the_clocks() {
     asked_at_the_lock(root);
     std::fs::write(root.join(".yidam/tonpa.toml"), "[dependencies.up\n").unwrap();
     let line = stopped(root);
-    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml"),
+        "{line}"
+    );
     assert!(!line.contains("tonpa.lock"), "{line}");
     assert!(!line.contains('\n'), "one line: {line}");
 }
@@ -2485,7 +2488,7 @@ fn a_tonpa_toml_that_does_not_load_does_not_turn_an_owed_entry_into_a_question()
     std::fs::write(&tonpa, format!("{declared}\n[broken\n")).unwrap();
     let line = stopped(&root);
     assert!(
-        line.contains(".yidam/tonpa.toml") && line.contains("line 5"),
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml") && line.contains("line 5"),
         "names the file and the line: {line}"
     );
     assert!(!line.contains('\n'), "one line: {line}");

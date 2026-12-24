@@ -36,7 +36,7 @@ yidam vault verify                           # re-hashes everything cached
 
 The cache lives at `$XDG_CACHE_HOME/yidam/vault` (or `YIDAM_CACHE_DIR`) and is deliberately
 **not** partitioned by vault or by repository — two corpora citing the same paper store it
-once. A cache hit answers *do I have these bytes*, never *may I send them*.
+once. On Windows the default is `%LOCALAPPDATA%\yidam\vault`. A cache hit answers *do I have these bytes*, never *may I send them*.
 
 ## Declare a store
 

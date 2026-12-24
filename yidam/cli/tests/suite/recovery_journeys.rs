@@ -108,8 +108,8 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
             root,
             ".yidam/config.toml",
             &format!(
-                "[vault.default]\nurl = \"file://{}\"\naudience = \"anyone reading this corpus\"\n",
-                vault.display()
+                "[vault.default]\nurl = \"{}\"\naudience = \"anyone reading this corpus\"\n",
+                yidam::vault::file_url(&vault)
             ),
         );
         edit(
@@ -306,7 +306,7 @@ fn a_cluster_gathering_from(j: &mut Journey, work: &Path, peers: &[Peer]) {
 }
 
 fn vault_url(work: &Path) -> String {
-    format!("file://{}", work.join("vault").display())
+    yidam::vault::file_url(&work.join("vault"))
 }
 
 /// The record a `cluster` command delivers under `--format json`; fails the journey if it

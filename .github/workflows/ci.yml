@@ -968,7 +968,7 @@ jobs:
     # build ran only on a `cli/v*` tag, which is the `cross` job's story again: a dependency
     # that needs a newer glibc, or stops building without `vector-read`, is found mid-release.
     #
-    # A mirror of release.yml's two keyword rows, and only that: same image, same linker and
+    # A mirror of release.yml's two Linux keyword rows, and only that: same image, same linker and
     # CC_*, same apt packages, and the same feature derivation, read from Cargo.toml rather
     # than spelled. `install_channels.rs` holds the two equal. No tests run here; the binary
     # saying what it is, on the native row, is the release's own check and this one's.
@@ -1016,7 +1016,8 @@ jobs:
                        --manifest-path yidam/cli/Cargo.toml \
             | jq -r '.packages[] | select(.name == "yidam") | .features.default
                      | if index("vector-read") then . - ["vector-read"] | join(",")
-                       else error("the default set no longer holds vector-read") end')
+                       else error("the default set no longer holds vector-read") end' \
+            | tr -d '\r')
           [ -n "$features" ] || { echo "the keyword feature set came out empty" >&2; exit 1; }
           echo "keyword build: --no-default-features --features $features"
           cargo build --release --locked \
@@ -1041,6 +1042,87 @@ jobs:
             echo "::error::$bin is not an aarch64 binary — cc-rs likely fell back to the host compiler"
             exit 1
           }
+
+  windows:
+    # The Windows build release.yml ships, compiled and used on every pull request (#1673).
+    #
+    # The keyword feature set, on the release's own runner image. A debug build, because the
+    # journeys need the test binary anyway and one compile serves both. What it holds: the crate
+    # and its tests compile there, the `smoke` journeys pass, and the two release assets are
+    # packed by the release's own script and their contents run.
+    #
+    # The unit tests run on main only. They add about four minutes, and the paths a separator
+    # breaks are the ones the journeys walk. The rest of the suite does not run on Windows: much
+    # of it drives POSIX shell.
+    name: ci (cli · windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # As release.yml's Windows row checks out, and for the reason given there.
+      - name: Check out as the other targets do
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the toolchain rust-toolchain.toml names
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -eu
+          features=$(cargo metadata --locked --no-deps --format-version 1 \
+                       --manifest-path yidam/cli/Cargo.toml \
+            | jq -r '.packages[] | select(.name == "yidam") | .features.default
+                     | if index("vector-read") then . - ["vector-read"] | join(",")
+                       else error("the default set no longer holds vector-read") end' \
+            | tr -d '\r')
+          [ -n "$features" ] || { echo "the keyword feature set came out empty" >&2; exit 1; }
+          echo "keyword build: --no-default-features --features $features"
+          echo "FEATURES=$features" >> "$GITHUB_ENV"
+          cargo test --no-run --locked --manifest-path yidam/cli/Cargo.toml \
+            --no-default-features --features "$features" --lib --test suite
+      - name: Smoke journeys and the bundle's own tests
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          cargo test --locked --manifest-path yidam/cli/Cargo.toml \
+            --no-default-features --features "$FEATURES" \
+            --test suite --no-fail-fast -- journey_smoke mcpb_bundle
+      - name: Pack the release assets, and run what is inside them
+        run: |
+          set -eu
+          name=yidam-dev-x86_64-pc-windows-msvc-keyword
+          .github/scripts/package-windows.sh yidam/cli/target/debug/yidam.exe "$name" 0.0.0 packed
+          cd packed
+          sha256sum -c "$name.zip.sha256" "$name.mcpb.sha256"
+          unzip -q "$name.zip" -d zip
+          unzip -q "$name.mcpb" -d mcpb
+          "zip/$name/yidam.exe" --version
+          [ "$(jq -r '.compatibility.platforms[0]' mcpb/manifest.json | tr -d '\r')" = win32 ]
+          entry=$(jq -r '.server.entry_point' mcpb/manifest.json | tr -d '\r')
+          reply=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' \
+            | "mcpb/$entry.exe" serve --mcp --root ../examples/streamflow)
+          case "$reply" in
+            *'"serverInfo"'*) echo "the packed bundle answers" ;;
+            *) echo "the packed bundle gave no handshake: $reply" >&2; exit 1 ;;
+          esac
+      - name: Unit tests
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          cargo test --locked --manifest-path yidam/cli/Cargo.toml \
+            --no-default-features --features "$FEATURES" --lib --no-fail-fast
 
   quality:
     # One `quality-report.json` out of every gate's fragment (#467).

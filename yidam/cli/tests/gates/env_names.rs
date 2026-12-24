@@ -54,8 +54,8 @@ const FIXED_BY_A_TOOL: &[(&str, &str)] = &[
     ("PYTHONPATH", "Python's module search path"),
     ("RUSTC", "cargo, for the compiler it is running under"),
     (
-        "SYSTEMROOT",
-        "Windows, where a process without it cannot open a socket",
+        "LOCALAPPDATA",
+        "Windows, for a program's machine-local data",
     ),
     ("TMPDIR", "the C library's temporary directory"),
     ("FASTEMBED_CACHE_DIR", "fastembed's model cache"),

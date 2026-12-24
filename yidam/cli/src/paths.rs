@@ -718,10 +718,94 @@ pub fn slash_str(s: &str) -> String {
 /// The separator is rewritten on Windows only. Elsewhere `\` is a character a file name may
 /// hold, and a path read off the disk there keeps it.
 pub fn rel_to(root: &Path, path: &Path) -> String {
-    let rel = path.strip_prefix(root).unwrap_or(path);
+    on_disk(path.strip_prefix(root).unwrap_or(path))
+}
+
+/// A path read off this machine's disk, with its separators as `/`: [`slash`] on Windows, and
+/// the path as it is elsewhere.
+pub fn on_disk(path: &Path) -> String {
     match cfg!(windows) {
-        true => slash(rel),
-        false => rel.to_string_lossy().into_owned(),
+        true => slash(path),
+        false => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// `path` as the path of a `file://` url: it starts with `/`, and nothing is escaped yet.
+///
+/// On Windows `C:\a` is `/C:/a`, and the verbatim `\\?\` that canonicalization adds is dropped,
+/// because no other program reads it in a url. [`from_url_path`] is the way back.
+pub fn to_url_path(path: &Path) -> String {
+    match cfg!(windows) {
+        true => windows_url_path(&slash(path)),
+        false => path.to_string_lossy().into_owned(),
+    }
+}
+
+fn windows_url_path(slashed: &str) -> String {
+    let bare = match slashed.strip_prefix("//?/UNC/") {
+        Some(share) => format!("//{share}"),
+        None => slashed.strip_prefix("//?/").unwrap_or(slashed).to_string(),
+    };
+    match has_drive(&bare) {
+        true => format!("/{bare}"),
+        false => bare,
+    }
+}
+
+/// The path a decoded `file://` url path names. On Windows `/C:/a` is `C:/a`.
+pub fn from_url_path(path: &str) -> &str {
+    match cfg!(windows) {
+        true => windows_path_of_url(path),
+        false => path,
+    }
+}
+
+fn windows_path_of_url(path: &str) -> &str {
+    path.strip_prefix('/')
+        .filter(|rest| has_drive(rest))
+        .unwrap_or(path)
+}
+
+/// Whether `s` begins with a drive, `C:`, and a separator or nothing.
+fn has_drive(s: &str) -> bool {
+    matches!(s.as_bytes(), [d, b':'] | [d, b':', b'/', ..] if d.is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+mod url_path_tests {
+    use super::*;
+
+    /// Both directions, for the Windows rules on any platform.
+    #[test]
+    fn a_windows_path_survives_the_trip_through_a_url_path() {
+        for (path, url, back) in [
+            ("C:/a/b c.yml", "/C:/a/b c.yml", "C:/a/b c.yml"),
+            ("c:/", "/c:/", "c:/"),
+            ("//?/C:/a", "/C:/a", "C:/a"),
+            ("//?/UNC/host/share/a", "//host/share/a", "//host/share/a"),
+            ("//host/share/a", "//host/share/a", "//host/share/a"),
+            ("/a/b", "/a/b", "/a/b"),
+        ] {
+            assert_eq!(windows_url_path(path), url);
+            assert_eq!(windows_path_of_url(url), back);
+        }
+    }
+
+    /// A name that only looks like a drive is a name.
+    #[test]
+    fn only_a_drive_is_read_as_one() {
+        for path in ["/ab:/c", "/1:/c", "/C:x/y", "/"] {
+            assert_eq!(windows_path_of_url(path), path);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_path_is_its_own_url_path() {
+        for path in ["/C:/a", "/a\\b", "/a b"] {
+            assert_eq!(to_url_path(Path::new(path)), path);
+            assert_eq!(from_url_path(path), path);
+        }
     }
 }
 

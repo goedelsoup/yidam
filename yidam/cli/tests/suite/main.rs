@@ -167,6 +167,8 @@ mod task_layer;
 mod template_root;
 mod template_source_packs;
 mod unanswerable;
+// Runs a vendored task, which is POSIX shell: mise hands it to `cmd` on Windows (#1673).
+#[cfg(unix)]
 mod upgrade_journey;
 mod upgrade_offers;
 mod upkeep_args;

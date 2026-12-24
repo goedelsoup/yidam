@@ -1605,6 +1605,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `YIDAM_BUDGET_MINUTES` | count | — | unset | `hook session-start`, `cycle --record` | How many minutes an unattended run of the loop may take. Read as `YIDAM_BUDGET_ROUNDS` is |
 | `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
 | `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_CACHE_DIR` is unset |
+| `LOCALAPPDATA` | path | — | unset | the vault cache, on Windows | Where Windows keeps the vault cache when neither name above is set: `%LOCALAPPDATA%\yidam\vault`. Not read elsewhere |
 | `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
 | `PATH` | string | — | unset | `doctor`; a step's process | Searched for tools. Handed to every step and elector |
 | `FASTEMBED_CACHE_DIR` | path | — | unset | `index build`, `retrieve`, `model fetch` | The model cache when `[index] cache_dir` is unset |

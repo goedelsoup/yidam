@@ -168,7 +168,7 @@ pub(crate) fn outbound(
         .filter(|l| {
             let target = normalize(&l.resolved);
             target.strip_prefix(&base).is_ok_and(|rel| {
-                let rel = rel.to_string_lossy();
+                let rel = crate::paths::on_disk(rel);
                 !rel.starts_with(".yidam/") && registers.register_of(&rel) == Register::Object
             })
         })

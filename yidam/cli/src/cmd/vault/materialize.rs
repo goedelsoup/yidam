@@ -224,7 +224,7 @@ fn plan_materialize(root: &Path, named: &[vault::Named], cache: &Cache) -> Resul
         };
         let dir = dest_root.join(&slug);
         let dest = dir.join(format!("{stem}.{ext}"));
-        let shown = dest.strip_prefix(root).unwrap_or(&dest).to_path_buf();
+        let shown = PathBuf::from(crate::paths::rel_to(root, &dest));
         let at = Placement {
             dir,
             dest,
@@ -506,7 +506,7 @@ fn ensure_ignored(root: &Path, dest: &Path) -> Result<()> {
             "{} is not ignored by git, and materialized artifacts must never be committable.\n  \
              Add `.yidam/vault/` to `.gitignore`. A licensed document in a tracked path is the \
              leak `vault push` refuses, arriving through `git add -A` instead.",
-            rel.display()
+            crate::paths::on_disk(rel)
         ),
         // Anything else means git could not answer, and an unanswered question about whether
         // these bytes would be committed is not a yes.
@@ -852,7 +852,8 @@ mod tests {
         let shown = PathBuf::from(format!(".yidam/vault/{slug}/{name}"));
         MaterializeItem::Place(Placement {
             dir: PathBuf::from(format!("/repo/.yidam/vault/{slug}")),
-            dest: Path::new("/repo").join(&shown),
+            // Not a join: that writes `\` on Windows, and the calls below are read as text.
+            dest: PathBuf::from(format!("/repo/{}", shown.display())),
             src: PathBuf::from(format!("/cache/{name}")),
             shown,
         })

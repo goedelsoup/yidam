@@ -487,7 +487,7 @@ fn hook_gates(root: &Path, own_task: &dyn Fn(&str) -> Option<String>) -> HookGat
         }
         let shown = canon(&path)
             .strip_prefix(canon(root))
-            .map_or_else(|_| path.display().to_string(), |p| p.display().to_string());
+            .map_or_else(|_| path.display().to_string(), crate::paths::on_disk);
         let labels = |staged: Option<bool>| {
             hits.iter()
                 .filter(|h| staged.is_none_or(|s| h.staged == s))
