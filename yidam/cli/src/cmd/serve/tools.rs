@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 
+use super::refusal::{Code, Refusal};
 use super::resources::has_open_claim;
 #[cfg(feature = "vector-read")]
 use super::Retrieval;
@@ -209,16 +210,16 @@ fn served(state: &ServerState, name: &str) -> bool {
 /// makes the tool reachable, so `capability-not-supported` would send the caller to fix
 /// something that is not the obstacle. A name the contract does not carry falls through, so
 /// `dispatch` refuses it as an unknown tool.
-fn refuse_unserved(state: &ServerState, name: &str) -> Option<String> {
+fn refuse_unserved(state: &ServerState, name: &str) -> Option<Refusal> {
     let tools = state.tools.as_ref()?;
     if served(state, name) || tier(name).is_none() {
         return None;
     }
-    Some(format!(
-        "not-in-profile: `{name}` is a canonical tool, and this server was started to serve \
+    Some(Code::NotInProfile.refuse(format!(
+        "`{name}` is a canonical tool, and this server was started to serve \
          only {} (`--tools` or `[serve] tools`). Restart it with `{name}` named to call it.",
         super::profile::names_sentence(tools)
-    ))
+    )))
 }
 
 /// The tier a tool sits at, or `None` for a name the contract does not carry.
@@ -256,7 +257,7 @@ fn tier(name: &str) -> Option<String> {
 /// argument of type `object`, and a test fails if one does.
 ///
 /// A name the contract does not carry passes, so `dispatch` refuses it as an unknown tool.
-fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
+fn check_arguments(name: &str, args: &Value) -> Result<(), Refusal> {
     let Some(tool) = contract()["tools"]
         .as_array()
         .and_then(|tools| tools.iter().find(|t| t["name"] == name))
@@ -267,10 +268,10 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
         Value::Null => return Ok(()),
         Value::Object(args) => args,
         other => {
-            return Err(format!(
-                "invalid-argument: the arguments must be an object, got {}",
+            return Err(Code::InvalidArgument.refuse(format!(
+                "the arguments must be an object, got {}",
                 described(other)
-            ))
+            )))
         }
     };
     let properties = &tool["inputSchema"]["properties"];
@@ -283,10 +284,10 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
         .filter(|key| properties.get(key.as_str()).is_none())
         .min()
     {
-        return Err(format!(
-            "invalid-argument: {undeclared} is not an argument of {name}, which takes {}",
+        return Err(Code::InvalidArgument.refuse(format!(
+            "{undeclared} is not an argument of {name}, which takes {}",
             takes(properties)
-        ));
+        )));
     }
     for (key, value) in args {
         let schema = &properties[key.as_str()];
@@ -297,11 +298,11 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
             if let (Some(allowed), Some(text)) = (schema["enum"].as_array(), value.as_str()) {
                 if !allowed.iter().any(|a| a.as_str() == Some(text)) {
                     let names: Vec<&str> = allowed.iter().filter_map(Value::as_str).collect();
-                    return Err(format!(
-                        "invalid-argument: {key} must be one of {}, got {}",
+                    return Err(Code::InvalidArgument.refuse(format!(
+                        "{key} must be one of {}, got {}",
                         names.join(", "),
                         described(value)
-                    ));
+                    )));
                 }
             }
             continue;
@@ -316,10 +317,10 @@ fn check_arguments(name: &str, args: &Value) -> Result<(), String> {
             Some(other) => format!("a {other}"),
             None => continue,
         };
-        return Err(format!(
-            "invalid-argument: {key} must be {expected}, got {}",
+        return Err(Code::InvalidArgument.refuse(format!(
+            "{key} must be {expected}, got {}",
             described(value)
-        ));
+        )));
     }
     Ok(())
 }
@@ -383,13 +384,13 @@ fn described(value: &Value) -> String {
 /// the caller mistyped a name, the other says this server declines a name that exists — and a
 /// client told the first when the second is true will go looking for a spelling error in a
 /// tool the contract froze.
-fn refuse_unbacked(state: &ServerState, name: &str) -> Option<String> {
+fn refuse_unbacked(state: &ServerState, name: &str) -> Option<Refusal> {
     let tier = tier(name)?;
     match backs(&tier, &capabilities(state)) {
         true => None,
         false => {
             let mut text = format!(
-                "capability-not-supported: `{name}` is served only by a server declaring the \
+                "`{name}` is served only by a server declaring the \
                  `{tier}` capability, and this one declares it false. It is absent from \
                  `tools/list` for the same reason."
             );
@@ -401,7 +402,7 @@ fn refuse_unbacked(state: &ServerState, name: &str) -> Option<String> {
                     text.push_str(why);
                 }
             }
-            Some(text)
+            Some(Code::CapabilityNotSupported.refuse(text))
         }
     }
 }
@@ -463,7 +464,7 @@ fn dispatch(
     caller: &super::Caller,
     name: &str,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     // Before `refuse_unbacked`: under a profile a canonical name refuses with `not-in-profile`
     // whether or not its tier is backed (RFC-0027 §2), and the profile's own tools render the
     // read arms below rather than adding to them.
@@ -504,9 +505,7 @@ fn dispatch(
         "covers" => super::covers::covers(state, args),
         "search_sources" => super::sources::search_sources(state, args),
         "resolve_source" => super::sources::resolve_source(state, args),
-        other => Err(format!(
-            "unknown-tool: {other} is not a tool of this server"
-        )),
+        other => Err(Code::UnknownTool.refuse(format!("{other} is not a tool of this server"))),
     }
 }
 
@@ -515,7 +514,7 @@ fn dispatch(
 /// One function, where [`call`] and [`act`] each held a copy of the same two arms. They could
 /// not drift while both were three lines long; they could once the record needed the outcome and
 /// only one of them had it.
-fn wrap(outcome: Result<Value, String>) -> Value {
+fn wrap(outcome: Result<Value, Refusal>) -> Value {
     match outcome {
         Ok(result) => {
             let text = serde_json::to_string_pretty(&result).unwrap_or_default();
@@ -526,32 +525,16 @@ fn wrap(outcome: Result<Value, String>) -> Value {
             // know. The text block stays for that older client.
             json!({"content": [{"type": "text", "text": text}], "structuredContent": result})
         }
-        Err(message) => {
-            // Every refusal begins with a code the contract freezes (#2455), so a client branches
-            // on the code and never on the words after it. Asserted here, the one place every
-            // refusal passes, so a new one written without a code fails the first test that
-            // reaches it rather than shipping as free text.
-            debug_assert!(
-                refusal_code(&message).is_some(),
-                "a refusal begins with none of the contract's `refusals` codes: {message}"
-            );
-            json!({"content": [{"type": "text", "text": message}], "isError": true})
+        Err(refusal) => {
+            let text = refusal.to_string();
+            json!({"content": [{"type": "text", "text": text}], "isError": true})
         }
     }
 }
 
-/// The code a refusal begins with, when it is one the contract's `refusals` freezes.
-///
-/// A code is the text before the first `:`, so `unknown-node: …` is `unknown-node` and a
-/// message that opens with a word of prose has none.
-pub(crate) fn refusal_code(message: &str) -> Option<&str> {
-    let (code, _) = message.split_once(':')?;
-    contract()["refusals"].get(code).map(|_| code)
-}
-
 /// A failure this server did not expect to reach, such as serialising a report it built.
-pub(super) fn internal(e: impl std::fmt::Display) -> String {
-    format!("internal-error: {e}")
+pub(super) fn internal(e: impl std::fmt::Display) -> Refusal {
+    Code::InternalError.refuse(e)
 }
 
 // ── the act tier ──────────────────────────────────────────────────────────────
@@ -586,7 +569,7 @@ fn act(
     caller: &super::Caller,
     name: &str,
     args: &Value,
-) -> Option<Result<Value, String>> {
+) -> Option<Result<Value, Refusal>> {
     Some(match name {
         "propose" => match super::drafts::propose(state, caller, args) {
             Some(drafted) => drafted,
@@ -618,14 +601,13 @@ fn act(
 /// **The snapshot is reloaded after a write**, so the `get_node` the agent runs next answers
 /// from the corpus this call produced. See [`ServerState::reload`] for what that changed about
 /// a published promise.
-fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
+fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> {
     // Not read as absent: that would write a branch for a caller who asked a question.
     if !args["draft"].is_null() {
-        return Err(
-            "propose-refused: this server writes its branch itself and leaves no drafts, so \
-             there is no draft to ask about. Call it without `draft`."
-                .to_string(),
-        );
+        return Err(Code::ProposeRefused.refuse(
+            "this server writes its branch itself and leaves no drafts, so \
+             there is no draft to ask about. Call it without `draft`.",
+        ));
     }
     let dry_run = args["dry_run"].as_bool().unwrap_or(false);
     let opts = crate::cmd::propose::Options {
@@ -638,8 +620,8 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
         // The CLI's text for this one ends "re-run with --force", which this tool does not
         // take (#2159). Every other refusal reads the same on both surfaces.
         match e.downcast_ref::<crate::cmd::propose::write::AlreadyProposed>() {
-            Some(already) => format!("propose-refused: {}", already.for_agent()),
-            None => format!("propose-refused: {e}"),
+            Some(already) => Code::ProposeRefused.refuse(already.for_agent()),
+            None => Code::ProposeRefused.refuse(e),
         }
     })?;
     let wrote = report.written.is_some();
@@ -651,13 +633,13 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, String> {
     if wrote {
         state
             .reload()
-            .map_err(|e| format!("propose-wrote-but-reload-failed: {e}"))?;
+            .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(e))?;
     }
     Ok(value)
 }
 
 /// A `propose` report as the contract answers it.
-pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Value, String> {
+pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Value, Refusal> {
     let mut value = serde_json::to_value(report).map_err(internal)?;
     // The CLI's report says which number licensed a usage question (#1909). The contract's
     // answer has no such field, and what is drafted reads the same without it.
@@ -679,9 +661,9 @@ pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Va
 /// today, how far the index is behind HEAD — and none of it is in the corpus `ServerState`
 /// loaded. A `cycle` answering from the startup snapshot would tell an agent that a phase it
 /// settled this session is still in flight.
-fn act_cycle(state: &ServerState) -> Result<Value, String> {
+fn act_cycle(state: &ServerState) -> Result<Value, Refusal> {
     let report = crate::cmd::cycle::read_cycle(&state.root, false, crate::dates::today_days())
-        .map_err(|e| format!("cycle-unreadable: {e}"))?;
+        .map_err(|e| Code::CycleUnreadable.refuse(e))?;
     serde_json::to_value(&report).map_err(internal)
 }
 
@@ -720,7 +702,7 @@ pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a supe
 /// and `neighbors` refuses to walk one, so offering one there would be offering a refusal.
 /// `read_from` names where the caller reads an id, in the vocabulary it was offered: a profile
 /// that lists no `retrieve` must not send a caller there.
-pub(super) fn unknown_node(state: &ServerState, id: &str, deps: bool, read_from: &str) -> String {
+pub(super) fn unknown_node(state: &ServerState, id: &str, deps: bool, read_from: &str) -> Refusal {
     let qualified: Vec<String> = match deps {
         true => state.dep_nodes.iter().map(|n| n.qualified_id()).collect(),
         false => Vec::new(),
@@ -732,7 +714,7 @@ pub(super) fn unknown_node(state: &ServerState, id: &str, deps: bool, read_from:
         .chain(qualified.iter().map(String::as_str));
     let hint = crate::cmd::query::check::unknown_node_hint(id, ids)
         .unwrap_or_else(|| format!("write it as `class/name`, {read_from}"));
-    format!("unknown-node: `{id}` names no node in this corpus — {hint}")
+    Code::UnknownNode.refuse(format!("`{id}` names no node in this corpus — {hint}"))
 }
 
 /// Where a canonical caller reads an id, as [`unknown_node`] names it.
@@ -759,7 +741,7 @@ pub(super) fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a 
     }
 }
 
-pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     // The class argument, resolved once: by name, else by alias (RFC-0076 §5). Resolved here
     // rather than inside the answer so the response can say how, whichever arm answered.
     let class_filter = args["class"].as_str();
@@ -774,7 +756,7 @@ pub(super) fn retrieve(state: &ServerState, args: &Value) -> Result<Value, Strin
         Err(rejection) => {
             args["query"]
                 .as_str()
-                .ok_or("invalid-argument: query is required")?;
+                .ok_or_else(|| Code::InvalidArgument.refuse("query is required"))?;
             body(
                 state.retrieval.degraded_reason(),
                 Vec::new(),
@@ -942,10 +924,10 @@ fn retrieve_answer(
     state: &ServerState,
     args: &Value,
     class_filter: Option<&str>,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let query = args["query"]
         .as_str()
-        .ok_or("invalid-argument: query is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("query is required"))?;
     let k = args["k"].as_u64().unwrap_or(5).max(1) as usize;
     // A predicate over declared date and number properties, in `query`'s grammar (#1029).
     // Read before anything runs and checked after the names are: a `where` naming an
@@ -954,7 +936,7 @@ fn retrieve_answer(
     let where_text = match &args["where"] {
         Value::Null => None,
         Value::String(text) => Some(text.as_str()),
-        _ => return Err("invalid-argument: where must be a string".to_string()),
+        _ => return Err(Code::InvalidArgument.refuse("where must be a string")),
     };
 
     // The same argument one field over. A corpus named by a nickname this repository never
@@ -969,7 +951,7 @@ fn retrieve_answer(
     let mut across = Vec::with_capacity(named.len());
     for name in named {
         let Some(name) = name.as_str() else {
-            return Err("invalid-argument: corpora must be an array of strings".to_string());
+            return Err(Code::InvalidArgument.refuse("corpora must be an array of strings"));
         };
         match state.corpus_aliases.id_of(name) {
             Some(id) => across.push(id),
@@ -1039,31 +1021,30 @@ fn retrieve_answer(
                 // it (#1672). The scan scores every admitted row whatever `k` is, so this
                 // costs a sort, not a search.
                 fused = true;
-                Some(crate::retrieval::vector::search(
-                    index,
-                    query,
-                    usize::MAX,
-                    &filter,
-                    |hit| match &bound {
-                        // A dependency's row is asked of the dependency's ontology, and a
-                        // row its own corpus never narrowed to was not asked at all (#2333).
-                        Some(bound) => match bound.admits_row(
-                            hit.origin.as_deref(),
-                            &hit.class,
-                            hit.properties.as_deref(),
-                        ) {
-                            Some(holds) => {
-                                evaluated.set(evaluated.get() + 1);
-                                if holds {
-                                    admitted.set(admitted.get() + 1);
+                Some(
+                    crate::retrieval::vector::search(index, query, usize::MAX, &filter, |hit| {
+                        match &bound {
+                            // A dependency's row is asked of the dependency's ontology, and a
+                            // row its own corpus never narrowed to was not asked at all (#2333).
+                            Some(bound) => match bound.admits_row(
+                                hit.origin.as_deref(),
+                                &hit.class,
+                                hit.properties.as_deref(),
+                            ) {
+                                Some(holds) => {
+                                    evaluated.set(evaluated.get() + 1);
+                                    if holds {
+                                        admitted.set(admitted.get() + 1);
+                                    }
+                                    holds
                                 }
-                                holds
-                            }
-                            None => false,
-                        },
-                        None => true,
-                    },
-                )?)
+                                None => false,
+                            },
+                            None => true,
+                        }
+                    })
+                    .map_err(internal)?,
+                )
             }
             #[cfg(feature = "s3-vectors")]
             Retrieval::Remote(remote) => {
@@ -1087,14 +1068,10 @@ fn retrieve_answer(
                 // no dependencies installed.
                 let corpora = remote.corpora(&across);
                 spanned = corpora.is_across();
-                Some(crate::retrieval::remote::search(
-                    remote,
-                    query,
-                    k,
-                    &corpora,
-                    &filter,
-                    |_| true,
-                )?)
+                Some(
+                    crate::retrieval::remote::search(remote, query, k, &corpora, &filter, |_| true)
+                        .map_err(internal)?,
+                )
             }
             _ => None,
         };
@@ -1572,10 +1549,10 @@ fn fused_results(
 /// the code and the near miss, which is exactly what #261 requires an unknown name to produce
 /// instead of an empty result. `check_subject` returns its verdict in the payload for the same
 /// reason. `isError` stays for a tool that could not run at all.
-fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn query(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let text = args["query"]
         .as_str()
-        .ok_or("invalid-argument: query is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("query is required"))?;
     let opts = crate::cmd::query::Options {
         select: match args["select"].as_str() {
             Some(select) => select
@@ -1665,15 +1642,15 @@ fn query(state: &ServerState, args: &Value) -> Result<Value, String> {
 ///
 /// **Local only, and no `across`.** A hop never crosses corpora, so a chain between two nodes
 /// never leaves the corpus it started in, and a foreign id answers `unknown-node`.
-fn paths(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn paths(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     use crate::cmd::query::{check::code, paths};
 
     let from = args["from"]
         .as_str()
-        .ok_or("invalid-argument: from is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("from is required"))?;
     let to = args["to"]
         .as_str()
-        .ok_or("invalid-argument: to is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("to is required"))?;
     let max_hops = args["max_hops"]
         .as_u64()
         .unwrap_or(paths::DEFAULT_MAX_HOPS as u64)
@@ -1710,10 +1687,10 @@ fn paths(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// pack figure is derived from the same report rather than from a second run, because a quote
 /// that resolved the similarity anchor twice would charge double for the thing it exists to
 /// call affordable.
-fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn estimate(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let text = args["query"]
         .as_str()
-        .ok_or("invalid-argument: query is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("query is required"))?;
     let opts = crate::cmd::estimate::Options {
         select: match args["select"].as_str() {
             Some(select) => select
@@ -1743,10 +1720,10 @@ fn estimate(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// Answers from the same `Graph` and the same `Retrieval` as `query` and `retrieve`, so the
 /// three can never come to disagree about what this corpus holds or about why retrieval is
 /// degraded. That sharing is the whole reason the state is loaded once at startup.
-fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn pack(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let text = args["query"]
         .as_str()
-        .ok_or("invalid-argument: query is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("query is required"))?;
     let opts = crate::cmd::pack::Options {
         // Absent means unbounded, and there is no default. A server that picked one would
         // truncate the first pack a caller ever asked for, and report it honestly — which is
@@ -1762,10 +1739,10 @@ fn pack(state: &ServerState, args: &Value) -> Result<Value, String> {
     serde_json::to_value(crate::cmd::pack::run_on(&ctx, text, &opts)).map_err(internal)
 }
 
-pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let id = args["id"]
         .as_str()
-        .ok_or("invalid-argument: id is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("id is required"))?;
     let node =
         find_any_node(state, id).ok_or_else(|| unknown_node(state, id, true, CANONICAL_IDS))?;
     Ok(json!({
@@ -1785,10 +1762,10 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Strin
     }))
 }
 
-fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn neighbors(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let id = args["id"]
         .as_str()
-        .ok_or("invalid-argument: id is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("id is required"))?;
     let depth = args["depth"].as_u64().unwrap_or(1).max(1) as usize;
     // A qualified id names a dependency's node. `retrieve` and `get_node` will both answer
     // for one; traversal will not, and the difference is the whole boundary — an edge is a
@@ -1798,10 +1775,10 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, String> {
     // One parser answers it now, so a `yidam://<corpus>/…` identifier is refused here for the
     // same reason `pkg::class/name` is, rather than being read as a local id with an odd name.
     if yidam_core::uri::parse_reference(id).is_some_and(|r| r.corpus.is_some()) {
-        return Err(format!(
-            "crosses-corpus: `{id}` belongs to an installed dependency, and traversal does not \
+        return Err(Code::CrossesCorpus.refuse(format!(
+            "`{id}` belongs to an installed dependency, and traversal does not \
              cross corpus boundaries. Read it with get_node, or search it with retrieve."
-        ));
+        )));
     }
     let start =
         find_node(state, id).ok_or_else(|| unknown_node(state, id, false, CANONICAL_IDS))?;
@@ -2093,10 +2070,10 @@ fn claims(state: &ServerState, args: &Value) -> Value {
 /// `unknown-class` compares an instance's `class:` against the set of stems, so the stem is
 /// what governs; answering from the file's own `class:` field would license edges for a
 /// class no instance belongs to.
-fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let want = args["class"]
         .as_str()
-        .ok_or("invalid-argument: class is required")?
+        .ok_or_else(|| Code::InvalidArgument.refuse("class is required"))?
         .trim()
         .trim_end_matches(".ont.yml");
 
@@ -2104,33 +2081,30 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
     let (want, resolved_from) = match super::absence::resolve_class(state, want) {
         super::absence::ClassArg::Class(c) => (c.name, c.from),
         super::absence::ClassArg::Ambiguous(owners) => {
-            return Err(format!(
-                "unknown-class: {}",
-                super::absence::ambiguous_message(want, &owners)
-            ));
+            return Err(Code::UnknownClass.refuse(super::absence::ambiguous_message(want, &owners)));
         }
         super::absence::ClassArg::Unknown => (want.to_string(), None),
     };
     let want = want.as_str();
     let Some((name, class)) = state.classes.iter().find(|(n, _)| n == want) else {
-        return Err(format!(
-            "unknown-class: no class `{want}` — this corpus declares: {}",
+        return Err(Code::UnknownClass.refuse(format!(
+            "no class `{want}` — this corpus declares: {}",
             state
                 .classes
                 .iter()
                 .map(|(n, _)| n.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
+        )));
     };
     // A class file that does not parse has declared nothing anyone could read, which is not
     // the same as declaring no edges: answering "has said nothing" would read a broken gate
     // as a silent class (#1636).
     let class = class.as_ref().map_err(|reason| {
-        format!(
-            "class-unreadable: `{name}.ont.yml` does not parse ({reason}), so what `{name}` \
+        Code::ClassUnreadable.refuse(format!(
+            "`{name}.ont.yml` does not parse ({reason}), so what `{name}` \
              may link to cannot be read. `yidam lint` reports it as malformed-yaml."
-        )
+        ))
     })?;
 
     // Every declared edge, both directions. An edge is documented from both ends and the
@@ -2239,10 +2213,10 @@ fn licensed_edges(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// **Never an error.** An unrecognized verb is a finding in the payload: the gate reports it
 /// at warn severity because history cannot be rewritten to fix a verb, and a tool that
 /// failed harder than the gate would assert a verdict nobody agreed to.
-fn check_subject(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn check_subject(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let subject = args["subject"]
         .as_str()
-        .ok_or("invalid-argument: subject is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("subject is required"))?;
     let checked = crate::cmd::vocabulary::check_subject_at(&state.root, subject);
     let mut out = serde_json::to_value(&checked).map_err(internal)?;
     // The closed list travels with the verdict, so a caller that got it wrong can correct
@@ -2281,11 +2255,12 @@ fn check_subject(state: &ServerState, args: &Value) -> Result<Value, String> {
 /// Without a package there is no question — nothing names a corpus to check against. Without
 /// a node there is still a question, and its answer is a finding the gate would also give,
 /// so it comes back as one.
-fn check_citation(state: &ServerState, args: &Value) -> Result<Value, String> {
+fn check_citation(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     use crate::cmd::lint::citations;
 
     let field = |name: &str| args[name].as_str().map(str::to_string);
-    let package = field("package").ok_or("invalid-argument: package is required")?;
+    let package =
+        field("package").ok_or_else(|| Code::InvalidArgument.refuse("package is required"))?;
     let cite = crate::parse::ExternalCitation {
         package: Some(package),
         node: field("node"),
@@ -2603,6 +2578,10 @@ mod tests {
     }
 
     /// The text of the tool error `name` answers `args` with.
+    fn checked_text(name: &str, args: &Value) -> Result<(), String> {
+        check_arguments(name, args).map_err(|refusal| refusal.to_string())
+    }
+
     fn refusal(name: &str, args: Value) -> String {
         let result = call(&mut test_state(), name, &args);
         assert_eq!(result["isError"], true, "{result}");
@@ -3684,7 +3663,7 @@ mod tests {
                     "string" => json!(1),
                     _ => json!("1"),
                 };
-                let Err(refused) = check_arguments(name, &json!({ key.clone(): wrong.clone() }))
+                let Err(refused) = checked_text(name, &json!({ key.clone(): wrong.clone() }))
                 else {
                     panic!("{name}.{key} accepted {wrong}");
                 };
@@ -3708,7 +3687,7 @@ mod tests {
             "invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where"
         );
         assert_eq!(
-            check_arguments("get_node", &json!({"id": "concept/graph", "node": "x"})),
+            checked_text("get_node", &json!({"id": "concept/graph", "node": "x"})),
             Err(
                 "invalid-argument: node is not an argument of get_node, which takes id".to_string()
             )
@@ -3726,11 +3705,11 @@ mod tests {
             "corpora": [],
             "where": null,
         });
-        assert_eq!(check_arguments("retrieve", &valid), Ok(()));
+        assert_eq!(checked_text("retrieve", &valid), Ok(()));
         let mut with_stray = valid.clone();
         with_stray["limit"] = json!(2);
         assert_eq!(
-            check_arguments("retrieve", &with_stray),
+            checked_text("retrieve", &with_stray),
             Err("invalid-argument: limit is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
     }
@@ -3740,11 +3719,11 @@ mod tests {
     #[test]
     fn an_undeclared_argument_sent_as_null_is_refused() {
         assert_eq!(
-            check_arguments("retrieve", &json!({"query": "graph", "kk": null})),
+            checked_text("retrieve", &json!({"query": "graph", "kk": null})),
             Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
         assert_eq!(
-            check_arguments("retrieve", &json!({"query": "graph", "k": null})),
+            checked_text("retrieve", &json!({"query": "graph", "k": null})),
             Ok(())
         );
     }
@@ -3754,13 +3733,13 @@ mod tests {
     fn a_tool_that_declares_no_argument_refuses_any() {
         for name in ["open_questions", "claim_tags", "cycle"] {
             assert_eq!(
-                check_arguments(name, &json!({"k": 1})),
+                checked_text(name, &json!({"k": 1})),
                 Err(format!(
                     "invalid-argument: k is not an argument of {name}, which takes no arguments"
                 ))
             );
-            assert_eq!(check_arguments(name, &json!({})), Ok(()));
-            assert_eq!(check_arguments(name, &Value::Null), Ok(()));
+            assert_eq!(checked_text(name, &json!({})), Ok(()));
+            assert_eq!(checked_text(name, &Value::Null), Ok(()));
         }
         let mut state = test_state();
         let result = call(&mut state, "open_questions", &json!({"k": 1}));
@@ -3776,12 +3755,12 @@ mod tests {
             json!({"kk": 1, "zz": 1, "query": "graph"}),
         ] {
             assert_eq!(
-                check_arguments("retrieve", &args),
+                checked_text("retrieve", &args),
                 Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
             );
         }
         assert_eq!(
-            check_arguments("retrieve", &json!({"k": "20", "kk": 1})),
+            checked_text("retrieve", &json!({"k": "20", "kk": 1})),
             Err("invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where".to_string())
         );
     }
@@ -3811,7 +3790,7 @@ mod tests {
                 assert_ne!(property["items"]["type"], "object", "{name}.{key}");
             }
             assert_eq!(
-                check_arguments(name, &json!({"undeclared": 1})),
+                checked_text(name, &json!({"undeclared": 1})),
                 Err(format!(
                     "invalid-argument: undeclared is not an argument of {name}, which takes {}",
                     takes(&schema["properties"])
@@ -4242,43 +4221,12 @@ mod tests {
             ),
         ];
         for (text, code) in cases {
-            assert_eq!(refusal_code(&text), Some(code), "{text}");
+            assert!(text.starts_with(&format!("{code}: ")), "{text}");
         }
         assert_eq!(
-            internal("a report that would not serialise"),
+            internal("a report that would not serialise").to_string(),
             "internal-error: a report that would not serialise"
         );
-        assert_eq!(refusal_code(&internal("x")), Some("internal-error"));
-    }
-
-    /// Every code the contract freezes is written by some refusal in this module, so the map
-    /// lists no code a client could wait for and never see.
-    #[test]
-    fn every_frozen_refusal_code_is_one_this_server_writes() {
-        let sources = [
-            include_str!("tools.rs"),
-            include_str!("profile.rs"),
-            include_str!("sources.rs"),
-            include_str!("doubt.rs"),
-        ]
-        .concat();
-        let codes = contract()["refusals"].as_object().unwrap();
-        assert!(codes.len() >= 15, "{codes:?}");
-        for code in codes.keys() {
-            assert!(
-                sources.contains(&format!("\"{code}: "))
-                    || sources.contains(&format!("\"{code}:{{")),
-                "`{code}` is frozen in `refusals` and no refusal here begins with it"
-            );
-        }
-    }
-
-    /// A refusal written without a code fails the first debug run that reaches it.
-    #[cfg(debug_assertions)]
-    #[test]
-    #[should_panic(expected = "begins with none of the contract's `refusals` codes")]
-    fn a_refusal_without_a_code_is_caught_where_it_is_wrapped() {
-        wrap(Err("something went wrong".to_string()));
     }
 
     /// #2441: a long passage is cut to a window around the first query word, marked at each

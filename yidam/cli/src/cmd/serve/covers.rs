@@ -31,6 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
+use super::refusal::{Code, Refusal};
 use super::ServerState;
 use crate::cmd::check_diff::near::same_word;
 
@@ -71,10 +72,10 @@ type Vocabulary = BTreeMap<String, BTreeSet<&'static str>>;
 type ClassFile = (String, Result<yidam_core::ontology::OntologyClass, String>);
 
 /// The `covers` tool.
-pub(crate) fn covers(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(crate) fn covers(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let question = args["question"]
         .as_str()
-        .ok_or("invalid-argument: question is required")?;
+        .ok_or_else(|| Code::InvalidArgument.refuse("question is required"))?;
     Ok(answer(&vocabulary(state), question))
 }
 
@@ -420,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_missing_question_is_refused() {
-        let err = covers(&test_state(), &json!({})).unwrap_err();
+        let err = covers(&test_state(), &json!({})).unwrap_err().to_string();
         assert!(err.contains("question"), "{err}");
     }
 }
