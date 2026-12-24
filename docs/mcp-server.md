@@ -90,11 +90,12 @@ tools in the same install.
 /plugin install yidam@yidam
 ```
 
-What arrives: the MCP server, registered, plus twelve skills. Each fires at the point a
+What arrives: the MCP server, registered, plus thirteen skills. Each fires at the point a
 decision is made. `writing-a-corpus-commit` fires before a commit subject and
 `tagging-a-claim` before an evidence tag. `linking-a-node` fires before a link,
 `citing-a-dependency` before a `cites:`. `reading-a-corpus` fires before answering from the
-corpus rather than the model. `starting-a-session` fires at the start of a session, where
+corpus rather than the model. `answering-from-a-corpus` fires before an answer is sent
+to somebody outside the corpus. `starting-a-session` fires at the start of a session, where
 what to do next is the decision. `running-a-round` fires when the work is the loop itself. It
 takes the first act a tool can take, verifies it, records it, and repeats. `starting-a-corpus` fires where there is no corpus yet. It
 calls no tool, because there is no server to call. Four more call none, because the server has no act for them. `revising-a-class` fires when a class no longer fits its instances. `upgrading-a-corpus` fires on a re-vendor or a migration. `resolving-in-a-sangha` fires when electors disagree. `storing-an-artifact` fires when bytes are too large or too licensed for git. They run the CLI. Each of the others names

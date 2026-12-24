@@ -107,6 +107,7 @@ const sidebar = [
       { slug: 'walkthroughs/curriculum-map', label: 'Curriculum map (sketch)' },
       { slug: 'walkthroughs/assurance-case', label: 'Assurance case (sketch)' },
       { slug: 'walkthroughs/design-bible', label: 'Design bible (sketch)' },
+      { slug: 'walkthroughs/agent-facing-knowledge-base', label: 'Agent-facing knowledge base (sketch)' },
     ],
   },
   {

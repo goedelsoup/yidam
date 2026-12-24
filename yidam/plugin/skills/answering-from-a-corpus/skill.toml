@@ -1,0 +1,8 @@
+# Where this skill is for, what it calls and where it stops (RFC-0075).
+# Read by yidam/cli/tests/suite/claude_plugin.rs, and by nothing at runtime.
+state = "corpus"
+calls = ["retrieve", "get_node", "claims", "open_questions", "check_citation", "doubt"]
+
+[[stop]]
+when = "Send what the corpus holds, or hand the question to the person who keeps the corpus."
+ends = "handed-back"
