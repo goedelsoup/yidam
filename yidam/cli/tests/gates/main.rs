@@ -70,6 +70,7 @@ mod packaging;
 mod parity_implementations;
 mod path_separators;
 mod plugin_mod;
+mod plugin_release_ref;
 mod plugin_version;
 mod policy_equivalence;
 mod prelude_commit_vocabulary;

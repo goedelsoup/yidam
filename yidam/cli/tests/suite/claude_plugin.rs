@@ -197,13 +197,12 @@ fn marketplace_plugins() -> Vec<(String, PathBuf)> {
         .iter()
         .map(|e| {
             let name = e["name"].as_str().expect("an entry has a name").to_string();
-            let source = e["source"]
+            // A `git-subdir` source of this repository (#2602). `plugin_release_ref.rs` holds
+            // its other fields.
+            let source = e["source"]["path"]
                 .as_str()
-                .unwrap_or_else(|| panic!("{name}'s source is not a path in this repository"));
-            (
-                name,
-                canonical_repo_root().join(source.trim_start_matches("./")),
-            )
+                .unwrap_or_else(|| panic!("{name}'s source names no path in this repository"));
+            (name, canonical_repo_root().join(source))
         })
         .collect()
 }

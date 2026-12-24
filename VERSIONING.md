@@ -263,6 +263,11 @@ this one ends with a person dragging a downloaded file onto Claude Desktop. macO
 where Claude Desktop runs, which is why `release.yml`'s matrix carries `mcpb_platform` on those
 three entries and on no Linux one.
 
+**The Claude Code plugin is not a layer either, and it has no tag.** It carries its own version in
+`yidam/plugin/.claude-plugin/plugin.json`, because Claude Code decides an update by that number. It
+ships on the CLI's train: `release.yml` moves the `plugin-release` branch to each `cli/v*` commit,
+and `.claude-plugin/marketplace.json` installs from that branch (#2602). Nobody commits to it.
+
 The CLI's five channels are one artifact reached five ways, and only the first is built:
 `.github/workflows/release.yml` cross-compiles the default build for four targets and
 publishes them as release assets. `install.sh`, the Homebrew formula, mise's `github:` backend
@@ -396,7 +401,7 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
    followed by the person who had written it a few hours earlier.
 7. **Watch the [Release](.github/workflows/release.yml) run** on a `cli/v*` tag. It is one run,
    in this order: build every target, publish the GitHub release, then the tap, the cluster
-   image and the crate, then [Install channels](.github/workflows/install-channels.yml). A
+   image, the crate and the plugin's branch, then [Install channels](.github/workflows/install-channels.yml). A
    target that does not build blocks everything after it, the crate included, because
    `cargo publish` is the step that cannot be undone. Install channels runs each documented
    install line on a clean machine and asserts the version it gets. It first waits for the
@@ -405,7 +410,8 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 A job that fails is retried with *Re-run failed jobs* on that run, which also re-runs Install
 channels. After GitHub stops offering that, dispatch the one workflow: Tap with the tag as its
 input, [Publish crates](.github/workflows/publish-crates.yml) on the tag as its ref, or Install
-channels. Publish crates refuses a CLI tag that has no GitHub release.
+channels. Publish crates refuses a CLI tag that has no GitHub release. The plugin's branch has no
+workflow of its own: its job prints the `git push` that moves it, for a person to run.
 
 ### Two credentials the release needs
 

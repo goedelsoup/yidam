@@ -10,9 +10,10 @@
 //! So: if an installed file differs from the last `cli/v*` release, the version must be higher
 //! than it was there. One bump covers every change until the next release.
 //!
-//! The release is the comparison, though the marketplace reads the default branch. Someone who
-//! installs between releases and updates before the next one can still hold the same number
-//! over older files; asking for a bump on every merge would cost more than that is worth.
+//! The release is the comparison because the release is what a Claude Code install gets: the
+//! marketplace entry names a branch that only a release moves (#2602, `plugin_release_ref.rs`).
+//! So each move of that branch that changes the plugin carries a higher version. Codex still
+//! installs from the default branch, where two merges between releases can share a number.
 //!
 //! The other manifests are not read here. `codex_plugin.rs` and `antigravity_plugin.rs` hold
 //! them, and the path in `codex.mcp.json`, to Claude Code's.

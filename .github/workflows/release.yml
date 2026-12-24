@@ -584,6 +584,50 @@ jobs:
     # `inherit` for the reason `tap` gives.
     secrets: inherit
 
+  # ── The Claude Code plugin ──────────────────────────────────────────────────
+  #
+  # #2602. `.claude-plugin/marketplace.json` is read from the default branch, and its entry
+  # fetches `yidam/plugin` at the `plugin-release` branch. This job is the only thing that
+  # moves that branch, so an installed plugin is the one the last release shipped.
+  # `plugin_release_ref.rs` holds the two names together.
+  #
+  # `needs: publish`, so the plugin never describes a binary nobody can download. A job of its
+  # own, because `publish` cannot be re-run once the release exists and this can.
+  #
+  # The push is never forced. Re-running an old release's job would move the branch back, and
+  # git refuses that as a non-fast-forward. `fetch-depth: 0`: with a shallow clone git cannot
+  # see that the branch is an ancestor, and refuses every push.
+  #
+  # `GITHUB_TOKEN` cannot be granted `workflows`, and GitHub may refuse it a push that brings
+  # changed workflow files to a branch. Its documentation does not settle this case. A refusal
+  # is red here and in `channels`, and leaves the plugin at the previous release until a
+  # person runs the command the step prints.
+  plugin:
+    name: plugin (plugin-release)
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/cli/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Move the plugin's branch to the released commit
+        run: |
+          set -eu
+          # HEAD, not GITHUB_SHA: the release tags are annotated, and a checkout is the commit.
+          released=$(git rev-parse HEAD)
+          if ! git push origin "$released:refs/heads/plugin-release"; then
+            echo "::error::plugin-release was not moved to $GITHUB_REF_NAME, so a plugin install"
+            echo "::error::still gets the release before it. If git said non-fast-forward, the"
+            echo "::error::branch holds a commit this release does not, and nothing should move"
+            echo "::error::until that is explained. If the token was refused, push it by hand:"
+            echo "::error::  git push origin $released:refs/heads/plugin-release"
+            exit 1
+          fi
+
   # ── can anyone obtain it? ───────────────────────────────────────────────────
   #
   # #2695. install-channels.yml ran after a release only when someone dispatched it. It runs
@@ -591,11 +635,11 @@ jobs:
   # no install line reads ghcr.io.
   #
   # `!cancelled()` with the check on `publish`: a release that is out is verified even when the
-  # tap or the crate failed, since the other channels are being installed from regardless.
-  # Re-running a failed `tap` or `crates` re-runs this too.
+  # tap, the crate or the plugin failed, since the other channels are being installed from
+  # regardless. Re-running a failed `tap`, `crates` or `plugin` re-runs this too.
   channels:
     name: install channels
-    needs: [publish, tap, crates]
+    needs: [publish, tap, crates, plugin]
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/cli/v') }}
     uses: ./.github/workflows/install-channels.yml
     with:
