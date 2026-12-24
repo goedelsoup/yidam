@@ -57,9 +57,12 @@ const STATUS_16K: Duration = Duration::from_secs(190);
 
 // Beside each multiple is what was measured, on an M-series laptop with three journeys running and
 // on the `cli-full` runner with four: debug builds, December 2026. After it is what the same step
-// cost before #2685, on the runner. A bound sits between the two, so the loops that issue removed
-// (nodes × results, nodes × sources, links × declared edges, a parse for each end of an edge)
-// cannot come back without failing here. `regen`, `export` and `graph-check` were not changed.
+// cost before #2685, on the runner. A bound sits between the two.
+//
+// That issue removed one loop that each of three bounds is there for: nodes × results from `query`
+// in `LARGEST`, nodes × sources from `lint` in `SOURCES`, and links × declared edges from `lint` in
+// `LARGEST_CLASSES`. The last two are the tightest, because one loop alone is a small part of
+// what `lint` cost before. `regen`, `export` and `graph-check` were not changed.
 const NODES: Bounds = &[
     ("graph-check", 0.5), // 0.16, 0.14
     ("lint", 3.0),        // 1.4, 1.3; was 3.4
@@ -75,7 +78,7 @@ const CLASSES: Bounds = &[
     ("regen", 5.5), // 2.8, 2.6
 ];
 const SOURCES: Bounds = &[
-    ("lint", 3.0),  // 1.4, 1.3; was 4.2
+    ("lint", 2.0),  // 1.4, 1.3; was 4.2
     ("query", 0.5), // 0.16, 0.14; was 1.1
     ("show", 0.1),  // 0.01, 0.01; was 1.8
     ("regen", 5.0), // 2.3, 2.2
@@ -85,7 +88,7 @@ const LARGEST: Bounds = &[
     ("query", 0.5), // 0.17, 0.08; was 3.0
 ];
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 3.2), // 1.6, 0.8; was 3.7
+    ("lint", 2.5), // 1.6, 0.8; was 3.7
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
