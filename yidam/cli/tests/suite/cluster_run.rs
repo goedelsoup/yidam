@@ -1135,6 +1135,27 @@ fn a_forged_class_in_the_record_is_refused_and_nothing_lands() {
     );
 }
 
+/// Nothing lands on a branch that came to declare a private path after its pin was made
+/// (#2541). The landing would end by pinning it, and by then the ref has moved.
+#[test]
+fn nothing_lands_on_a_branch_that_came_to_declare_a_private_path() {
+    let c = Cluster::new();
+    let pin = c.pin();
+    let step = c.step("travel-tier", s(&pin["bundle"]));
+    let before = c.push_to_main("open: a dossier nobody else may read", |root| {
+        std::fs::create_dir(root.join("dossier")).unwrap();
+        std::fs::write(root.join("dossier/n.txt"), "embargoed\n").unwrap();
+        std::fs::write(root.join(".yidam/private-paths"), "dossier/\n").unwrap();
+    });
+    let (stdout, stderr, code) = c.land_raw(&step);
+    assert_ne!(code, 0, "it landed:\n{stdout}");
+    assert!(
+        stderr.contains("refusing to put a git bundle") && stderr.contains("`dossier`"),
+        "{stderr}"
+    );
+    assert_eq!(c.main_tip(), before, "a ref moved before the refusal");
+}
+
 // ── the compare-and-swap ──────────────────────────────────────────────────────
 
 /// `main` moved under the step between the pin and the landing. If the move touched nothing

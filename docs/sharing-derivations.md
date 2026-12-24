@@ -134,6 +134,47 @@ The list is duplicated in the workflow, and a test compares it against
 --bundle`. Two lists of one fact, each pinned only by itself, is how one of them silently stops
 matching; that is what happened here.
 
+### Two audiences are two repositories
+
+`.yidam/private-paths` names what must not leave. It does not name what may. So every command
+that publishes refuses the whole artifact when a declared path covers part of it. The refusal
+names the path, and nothing is written.
+
+| Command | Refuses when a declared path covers |
+|---|---|
+| `yidam export --format bundle` or `web`, `yidam bundle` | `.yidam/corpus`, `catalog`, `skills`, `decisions`, `roles` or `index` |
+| `yidam export --format sqlite`, `yidam index push` | `.yidam/corpus`, `catalog` or `index` |
+| `yidam export --format warehouse` or `textql` | `.yidam/corpus`, `catalog` or `warehouse` |
+| `yidam export --format rdf` | `.yidam/corpus` or `config.toml` |
+| `yidam export --format graphml` or `llms` | `.yidam/corpus` |
+| `yidam serve --mcp --http`, off loopback or with `--oauth` | `.yidam/corpus`, `catalog`, `skills`, `decisions`, `index`, `asks` or `sources`, or the corpus of a `path` dependency |
+| `yidam cluster pin`, `step`, `gather` and `land` | anything git tracks |
+
+No command leaves the private part out and publishes the rest. A node's label is also in the
+index of `.yidam/corpus/README.md`. Its text is also in the vector index, and in git history.
+
+**To serve two audiences, keep two repositories.** Put what anyone may read in one, and publish
+it. Put the rest in another, and have that one depend on the first:
+
+```sh
+# in the private repository
+yidam tonpa add org/public-corpus
+```
+
+The dependency runs one way. The private corpus cites the public one, and the public one never
+names the private one. Publish from the public repository only.
+
+Some reads are not publication, and none of them refuses. `query`, `pack`, `show` and `retrieve`
+answer the person who holds the checkout. So does `yidam serve` over stdio or on loopback.
+
+- **An export for your own use refuses too.** The command cannot tell who will read the file.
+- **A line that is not a path refuses.** `../x`, `/x`, `x/*` and `x # why` are examples. So does a
+  file that cannot be read. An absent or empty file declares nothing.
+- **A `.yiz` carries no declaration.** `yidam serve --bundle` cannot check one, so the check is
+  made when the bundle is written. A bundle `yidam cluster pin` made is a branch, and is checked.
+- **A repository can state its own rule** in `.yidam/policy/disclose/derived.rego`. All of these
+  commands ask it, as `yidam vault push` does.
+
 ### An index is opt-in, by omission
 
 `export --format bundle` includes a vector index **only when one is already built and

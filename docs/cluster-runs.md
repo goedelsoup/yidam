@@ -16,6 +16,9 @@ The catalog's own steps come first in every workflow: `catalog-fetch` and `catal
 Every object a workflow names is its corpus's own. The table shortens `yidam-<corpus>-git-read`
 to `…-git-read`.
 
+A run puts the whole branch in the vault. A corpus that declares a private path is not run here.
+`pin` refuses it, as [every command that publishes](sharing-derivations.md#two-audiences-are-two-repositories) does.
+
 | Task | Command | Reads | Writes | Git secret |
 |---|---|---|---|---|
 | `admit` | `yidam cluster admit` | the remote | a record | `…-git-read` |
