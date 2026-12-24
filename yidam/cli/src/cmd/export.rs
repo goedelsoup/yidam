@@ -78,6 +78,46 @@ impl ExportFormat {
             Self::Textql => root.join("textql"),
         })
     }
+
+    /// The directories an export in this format is built from (#2541).
+    ///
+    /// No wildcard arm, so a format added here says what it reads before it compiles. A
+    /// directory and not a file in every arm, as `vault::derived_sources` has it: `textql` reads
+    /// the class files and no node, and a private directory beside them still refuses it.
+    fn sources(&self) -> Vec<&'static str> {
+        use crate::publish::{bundle_sources, index_sources};
+        match self {
+            // The site carries the bundle.
+            Self::Bundle | Self::Web => bundle_sources(),
+            // `public_base` is written into every subject.
+            Self::Rdf => vec![".yidam/corpus", ".yidam/config.toml"],
+            Self::GraphMl | Self::Llms => vec![".yidam/corpus"],
+            // The index's rows, text included, become a table.
+            Self::Sqlite => index_sources(),
+            // A feed names the catalog entry it loads.
+            Self::Warehouse | Self::Textql => {
+                vec![".yidam/corpus", ".yidam/catalog", ".yidam/warehouse"]
+            }
+        }
+    }
+
+    /// Refuse this export if a declared private path is part of what it is built from.
+    ///
+    /// Here and not in [`export`], so that it is asked before the model is read, and so that
+    /// `yidam bundle` asks it too.
+    pub(super) fn clear(&self, root: &Path) -> Result<()> {
+        use clap::ValueEnum as _;
+        let name = self
+            .to_possible_value()
+            .map(|v| v.get_name().to_string())
+            .unwrap_or_default();
+        // The vault's word for a bundle, which a local policy may already test for.
+        let kind = match self {
+            Self::Bundle => name,
+            _ => format!("{name} export"),
+        };
+        crate::publish::clear(root, &format!("write the {kind}"), &kind, &self.sources())
+    }
 }
 
 /// Print available export formats and their current implementation status.
@@ -156,7 +196,8 @@ pub fn export(
             );
         }
         ExportFormat::Web => {
-            let files = render_web(model, options.webllm_model.as_deref())?;
+            let data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            let files = render_web(model, &data, options.webllm_model.as_deref())?;
             for (rel, bytes) in &files {
                 let path = out.join(rel);
                 if let Some(parent) = path.parent() {
@@ -171,7 +212,7 @@ pub fn export(
             };
             println!(
                 "Web agent written: {} file(s) → {} ({retrieval_note})\n\
-                 Serve the directory or open index.html and drop the bundle onto the page.",
+                 Open index.html, or serve the directory.",
                 files.len(),
                 out.display(),
             );
@@ -460,6 +501,7 @@ pub fn run_export(
     // Before the model rather than after: an export refused for having no corpus should say so
     // by name, not report the emptiness that follows from it.
     crate::paths::require_yidam_repo(&root)?;
+    format.clear(&root)?;
     let model = load_domain_model(&root)?.local_index_only();
     let default_out = format.default_output(&root);
     match out.or(default_out.as_deref()) {

@@ -50,32 +50,10 @@ header .spacer { flex: 1; }
 }
 #panel.open { display: block; }
 @media (max-width: 1023px) {
-  #panel.open { position: fixed; right: 0; top: 56px; bottom: 32px; box-shadow: -4px 0 16px rgba(13,12,11,.08); }
+  #panel.open { position: fixed; right: 0; top: 56px; width: min(400px, 100%); bottom: 32px; box-shadow: -4px 0 16px rgba(13,12,11,.08); }
 }
-
-/* ── state 1/2: load column ──────────────────────────────────────── */
-#load-state { padding-top: 10vh; text-align: center; }
-#load-state .intro {
-  font-family: var(--font-serif); font-size: 16px; color: var(--text-secondary);
-  line-height: 1.7; margin: 16px auto 32px; max-width: 420px;
-}
-#drop-target {
-  border: 2px dashed var(--border-ui-strong); border-radius: var(--radius-xl);
-  padding: 48px 24px; color: var(--text-secondary); cursor: pointer;
-  max-width: 480px; margin: 0 auto;
-}
-#drop-target.hover, #drop-target:hover { border-color: var(--border-focus); }
-#load-stages { max-width: 480px; margin: 0 auto; text-align: left; }
-.load-stage {
-  display: flex; justify-content: space-between; gap: 12px; padding: 9px 4px;
-  border-bottom: 1px solid var(--border-subtle); font-size: 13px;
-}
-.load-stage .progress { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
-.load-stage.done .progress { color: var(--status-verified-fg); }
 
 /* ── state 3: search ─────────────────────────────────────────────── */
-#search { display: none; }
-#search.active { display: block; }
 #query {
   width: 100%; height: 44px; padding: 0 16px; font: inherit; font-size: 15px;
   background: var(--surface-raised); border: 1px solid var(--border-ui);
@@ -90,6 +68,7 @@ header .spacer { flex: 1; }
   border-radius: var(--radius-xl); box-shadow: var(--shadow-xs);
   padding: 14px 18px; cursor: pointer;
 }
+a.result-card { display: block; color: inherit; text-decoration: none; }
 .result-card:hover { border-color: var(--border-ui-strong); }
 .result-card .top { display: flex; align-items: baseline; gap: 10px; }
 .result-card .label { font-family: var(--font-display); font-size: 16px; flex: 1; }
@@ -97,6 +76,23 @@ header .spacer { flex: 1; }
 .result-card .desc { color: var(--text-secondary); font-size: 13px; margin-top: 5px; line-height: 1.5; }
 .result-card .meta { display: flex; gap: 10px; margin-top: 8px; align-items: center; }
 .result-card .links { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+
+.note { font-size: 12px; color: var(--text-tertiary); line-height: 1.5; }
+#semantic { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+#semantic button { flex-shrink: 0; }
+
+/* The corpus before a search: a group per class, then the catalog. */
+#browse { margin-top: 20px; }
+.browse-group { border-top: 1px solid var(--border-subtle); padding: 10px 0; }
+.browse-group summary {
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary);
+  letter-spacing: .04em; cursor: pointer;
+}
+.browse-group ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.browse-group li { padding: 4px 0; font-family: var(--font-serif); font-size: 15px; line-height: 1.5; }
+.browse-group .marker { margin-left: 8px; font-size: 10px; }
+.browse-group a, #detail a { color: inherit; text-decoration-color: var(--border-ui-strong); text-underline-offset: 3px; }
+.browse-group a:hover, #detail a:hover { text-decoration-color: var(--action-bg); }
 
 .badge {
   display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px;
@@ -115,21 +111,32 @@ header .spacer { flex: 1; }
   color: var(--text-tertiary); cursor: pointer; border-bottom: 2px solid transparent;
 }
 #panel .tabs button.active, #views button.active { color: var(--text-primary); border-bottom-color: var(--action-bg); }
+#panel .tabs #panel-close { margin-left: auto; }
 .crumb { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
 #detail h2 { font-family: var(--font-display); font-size: 24px; font-weight: 400; margin: 10px 0 8px; line-height: 1.2; }
 #detail .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-#detail dl { font-family: var(--font-serif); font-size: 14px; line-height: 1.7; margin: 0 0 20px; }
-#detail dt { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: .08em; margin-top: 12px; }
-#detail dd { margin: 2px 0 0; white-space: pre-wrap; }
+#detail { overflow-wrap: anywhere; }
+#detail .prose { font-family: var(--font-serif); font-size: 16px; line-height: 1.7; }
+#detail .prose p, #detail .prose ul, #detail .prose blockquote { margin: 0 0 12px; }
+#detail .prose ul { padding-left: 20px; }
+#detail .prose blockquote { padding-left: 14px; border-left: 2px solid var(--border-ui); color: var(--text-secondary); }
+#detail .prose h3 { font-family: var(--font-display); font-size: 18px; font-weight: 400; margin: 20px 0 6px; }
+#detail .prose .marker { font-size: 10px; white-space: nowrap; }
+#detail code { font-family: var(--font-mono); font-size: .85em; }
+#detail pre { font-family: var(--font-mono); font-size: 11px; line-height: 1.6; white-space: pre-wrap; margin: 0 0 12px; }
+#detail dl { font-family: var(--font-serif); font-size: 14px; line-height: 1.6; margin: 0 0 16px; }
+#detail dt { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: .08em; margin-top: 10px; }
+#detail dd { margin: 2px 0 0; }
+#detail dd > ul { margin: 0; padding-left: 18px; }
+#detail dd dl { margin: 0; padding-left: 12px; border-left: 1px solid var(--border-subtle); }
+#detail dd .prose { font-size: 14px; }
 #detail .section-label {
   font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
   color: var(--text-tertiary); margin: 20px 0 8px;
 }
-#minimap { width: 100%; }
-#minimap text { font-family: var(--font-ui); font-size: 10px; fill: var(--text-secondary); cursor: pointer; }
-#minimap .edge { stroke: var(--action-bg); stroke-width: 1.1; opacity: .6; }
-#minimap .hub { fill: var(--action-bg); }
-#minimap .spoke { fill: var(--text-tertiary); }
+#detail .edges { list-style: none; margin: 0 0 16px; padding: 0; font-family: var(--font-serif); font-size: 14px; line-height: 1.5; }
+#detail .edges > li { padding: 6px 0; border-top: 1px solid var(--border-subtle); }
+#detail .edges .rel { display: block; font-family: var(--font-mono); font-size: 10px; color: var(--text-accent); }
 
 /* ── state 3, graph view: the whole corpus (#1671) ────────────────── */
 /* Standing is drawn as a shape and a fill, and named in each node's label: never colour alone. */

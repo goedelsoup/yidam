@@ -214,6 +214,7 @@ pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
     // with `No such file or directory (os error 2)` — not a refusal, just the write failing
     // for want of a parent directory, naming neither the path nor the cause.
     crate::paths::require_yidam_repo(&root)?;
+    super::export::ExportFormat::Bundle.clear(&root)?;
     let model = load_domain_model(&root)?.local_index_only();
     let bytes = render_bundle(&model)?;
 

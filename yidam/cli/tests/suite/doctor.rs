@@ -185,6 +185,7 @@ fn the_json_report_carries_the_envelope_and_every_check() {
         "routes",
         "scaffold",
         "ci",
+        "workflows",
         "catalog",
         "corpora",
         "corpus",
@@ -799,4 +800,75 @@ fn a_misspelled_config_key_fails_naming_the_line_and_the_real_key() {
             && detail.contains("questions_after"),
         "{detail}"
     );
+}
+
+// ── `workflows` (#2601) ──
+
+/// The `index.yml` a repository bootstrapped on `cli/v0.31.0` still holds, byte for byte. It
+/// calls `yidam index-build`, which `cli/v0.33.0` removed.
+const OLD_INDEX_WORKFLOW: &str = include_str!("../fixtures/workflows/index-cli-v0.31.0.yml");
+
+fn with_workflow(root: &Path, name: &str, text: &str) {
+    let dir = root.join(".github/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(name), text).unwrap();
+}
+
+#[test]
+fn an_index_workflow_from_an_older_release_is_reported_at_its_line() {
+    let tmp = fixture();
+    with_workflow(tmp.path(), "index.yml", OLD_INDEX_WORKFLOW);
+    let line = OLD_INDEX_WORKFLOW
+        .lines()
+        .position(|l| l.trim() == "yidam index-build")
+        .unwrap()
+        + 1;
+
+    let v = doctor_json(tmp.path());
+    let c = check(&v, "workflows");
+
+    assert_eq!(c["verdict"], "warn", "{c:#?}");
+    let detail = c["detail"].as_str().unwrap();
+    let want = format!(
+        "`.github/workflows/index.yml:{line}` calls `yidam index-build` — now `yidam index build`"
+    );
+    assert!(detail.ends_with(&want), "{detail}");
+}
+
+/// The scaffold as it is installed today: what a new repository reads on its first `doctor`.
+#[test]
+fn the_scaffold_s_own_workflows_call_nothing_this_binary_lacks() {
+    let tmp = fixture();
+    let scaffold = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sadhana/github/workflows");
+    for entry in std::fs::read_dir(&scaffold).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        with_workflow(tmp.path(), &name, &std::fs::read_to_string(&path).unwrap());
+    }
+
+    let v = doctor_json(tmp.path());
+    let c = check(&v, "workflows");
+
+    assert_eq!(c["verdict"], "ok", "{c:#?}");
+    let detail = c["detail"].as_str().unwrap();
+    assert!(!detail.starts_with("0 "), "{detail}");
+    assert!(!detail.contains("not judged"), "{detail}");
+}
+
+#[test]
+fn a_repository_with_no_workflows_is_not_judged_on_what_they_call() {
+    let tmp = fixture();
+    let v = doctor_json(tmp.path());
+    assert_eq!(check(&v, "workflows")["verdict"], "skipped");
+}
+
+/// Reported, and left as it was: the file is the owner's.
+#[test]
+fn a_reported_workflow_is_not_rewritten() {
+    let tmp = fixture();
+    with_workflow(tmp.path(), "index.yml", OLD_INDEX_WORKFLOW);
+    let r = run(tmp.path(), &["doctor", "--only", "workflows", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let after = std::fs::read_to_string(tmp.path().join(".github/workflows/index.yml")).unwrap();
+    assert_eq!(after, OLD_INDEX_WORKFLOW);
 }

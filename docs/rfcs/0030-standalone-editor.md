@@ -300,7 +300,7 @@ reading command since #918, whose shared declaration says why:
 > `examples/streamflow` in this one, or any checkout inside a larger workspace — could be read
 > only by copying it somewhere else and running `git init` on the copy.
 >
-> — [`args.rs:48-52`](../../yidam/cli/src/cmd/args.rs#L48-L52)
+> — [`args.rs:62-66`](../../yidam/cli/src/cmd/args.rs#L62-L66)
 
 The five commands this surface spawns did not have the flag when this design was chosen, so
 `yidam-edit --root DIR` sets the child's working directory and inherits exactly the behaviour
@@ -375,7 +375,7 @@ most expensive thing in the document. The original said so, about this design, a
 
 That bridge is now the plan. [`Overlay`](../../yidam/cli/src/corpus/overlay.rs#L15) is a
 `pub struct` in the lint module, and
-[`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L147) is the entry point the language
+[`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L157) is the entry point the language
 server calls on every change ([`lsp.rs:283`](../../yidam/cli/src/cmd/lsp.rs#L283): *"run_checks_with"*) — but it is
 reachable only through `serve --lsp`. `yidam lint` has no overlay flag, and the extension is no
 prior art here: it carries no LSP client and no dependencies at all, running `lint --format json`

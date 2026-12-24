@@ -446,6 +446,11 @@ a loopback bind, or `--drafts`, is among the conditions. The defaults reflect th
 | [`YIDAM_SERVE_TOKEN`](configuration.md#corpus-and-runtime) or `--token-file` | Unset. Set one, and every request must carry `Authorization: Bearer <token>`. |
 | `--allow-origin` | Empty. A request carrying an `Origin` header is refused unless you name it; one carrying none — `curl`, and every server-to-server client — passes. |
 
+**A corpus that declares a private path is not served to other machines.** With a path in
+`.yidam/private-paths` that covers what the server reads, any address off loopback is refused at
+startup. So is `--oauth`, on any address. A token does not lift either refusal. See
+[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
+
 The `Origin` rule is the MCP spec's defence against DNS rebinding. That is where a page on some
 other site drives a server bound to your loopback. A browser always sends the header. Naming the
 origins that may reach it is what makes the check mean something:
@@ -1144,7 +1149,8 @@ answering from keyword search for a month.* *Did anything ever act on a clock.*
  "degraded":true,"rejected":false,"ms":12}
 ```
 
-`yidam record` reads the file and answers those questions. It needs no `jq`.
+`yidam record` reads the file and answers those questions. It needs no `jq`. After you withdraw a
+node, `yidam record --node <id>` lists the calls that reached it.
 
 A refusal is recorded too, on the same shape with `outcome: "error"`. That is the path answering
 *which queries returned nothing*. Dropping it would drop the reason to keep the file.

@@ -15,8 +15,55 @@ use super::Corpus;
 pub struct NodeIssues {
     /// Repo-relative path.
     pub node: String,
-    pub issues: Vec<String>,
+    pub issues: Vec<Issue>,
 }
+
+/// One integrity finding: the sentence the report prints, and the `lint` check it is.
+///
+/// Every invariant this gate holds is one `lint` holds too, so the id is `lint`'s and so is
+/// the rationale behind it (#2540). On the wire an issue is its text, as it always was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issue {
+    pub check: &'static str,
+    pub text: String,
+}
+
+impl Issue {
+    fn new(check: &'static str, text: impl Into<String>) -> Self {
+        Self {
+            check,
+            text: text.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Issue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl serde::Serialize for Issue {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.text)
+    }
+}
+
+/// Every [`Issue::check`] this gate can report.
+pub(crate) const CHECKS: &[&str] = &[
+    MALFORMED_YAML,
+    MISSING_CLASS,
+    UNKNOWN_CLASS,
+    MISSING_LABEL,
+    ORPHAN_OUT,
+    DANGLING_EDGE,
+];
+const MALFORMED_YAML: &str = "malformed-yaml";
+const MISSING_CLASS: &str = "missing-class";
+const UNKNOWN_CLASS: &str = "unknown-class";
+const MISSING_LABEL: &str = "missing-label";
+const ORPHAN_OUT: &str = "orphan-out";
+pub(crate) const DANGLING_EDGE: &str = "dangling-edge";
 
 /// What `yidam graph-check` found.
 ///
@@ -80,7 +127,7 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
         if let Some(why) = &class.malformed {
             classes_with_issues.push(NodeIssues {
                 node: slash_path(Path::new(&class.rel)),
-                issues: vec![format!("unreadable: {why}")],
+                issues: vec![Issue::new(MALFORMED_YAML, format!("unreadable: {why}"))],
             });
         }
     }
@@ -105,36 +152,41 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
         if let Some(why) = &node.malformed {
             nodes_with_issues.push(NodeIssues {
                 node: slash_path(path.strip_prefix(root).unwrap_or(path)),
-                issues: vec![format!("unreadable: {why}")],
+                issues: vec![Issue::new(MALFORMED_YAML, format!("unreadable: {why}"))],
             });
             continue;
         }
 
         match &inst.class {
-            None => node_issues.push("missing 'class:' field".to_string()),
+            None => node_issues.push(Issue::new(MISSING_CLASS, "missing 'class:' field")),
             Some(class) if !defined_classes.is_empty() && !defined_classes.contains(class) => {
-                node_issues.push(format!(
-                    "unknown class '{class}': no matching {class}.ont.yml"
+                node_issues.push(Issue::new(
+                    UNKNOWN_CLASS,
+                    format!("unknown class '{class}': no matching {class}.ont.yml"),
                 ));
             }
             _ => {}
         }
         if inst.label.is_none() {
-            node_issues.push("missing 'label:' field".to_string());
+            node_issues.push(Issue::new(MISSING_LABEL, "missing 'label:' field"));
         }
 
         // Borrowed rather than moved: `inst` belongs to the loaded node now.
         let links = inst.links.as_deref().unwrap_or_default();
         if links.is_empty() {
-            node_issues.push("orphan node: no outgoing links".to_string());
+            node_issues.push(Issue::new(ORPHAN_OUT, "orphan node: no outgoing links"));
         } else {
             for link in links {
                 match &link.target {
-                    None => node_issues.push("link entry missing 'target:' field".to_string()),
+                    None => node_issues.push(Issue::new(
+                        DANGLING_EDGE,
+                        "link entry missing 'target:' field",
+                    )),
                     Some(target) => {
                         let resolved = crate::corpus::resolve_target(path, target);
                         if !resolved.exists() {
-                            node_issues.push(format!("broken link: {target}"));
+                            node_issues
+                                .push(Issue::new(DANGLING_EDGE, format!("broken link: {target}")));
                         }
                     }
                 }
@@ -168,7 +220,7 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
         let note = crate::projection::attribution(&by);
         for found in nodes_with_issues.iter_mut().chain(&mut classes_with_issues) {
             for issue in &mut found.issues {
-                *issue = format!("{issue} — {note}");
+                issue.text = format!("{issue} — {note}");
             }
         }
     }
@@ -317,7 +369,7 @@ pub(crate) mod tests {
                 .nodes_with_issues
                 .iter()
                 .flat_map(|n| &n.issues)
-                .any(|i| i.starts_with("broken link: sub"))
+                .any(|i| i.text.starts_with("broken link: sub"))
         };
         assert!(!broken(true));
         assert!(broken(false));
@@ -362,9 +414,13 @@ pub(crate) mod tests {
         let n = &r.nodes_with_issues[0];
         assert!(n.node.ends_with("canyon-outlet.yml"), "{}", n.node);
         assert_eq!(n.issues.len(), 1, "one finding, not four: {:?}", n.issues);
-        assert!(n.issues[0].starts_with("unreadable: "), "{}", n.issues[0]);
+        assert!(
+            n.issues[0].text.starts_with("unreadable: "),
+            "{}",
+            n.issues[0]
+        );
         // The three the file itself refutes.
-        let joined = n.issues.join(" ");
+        let joined = n.issues[0].text.clone();
         for wrong in ["missing 'class:'", "missing 'label:'", "orphan node"] {
             assert!(!joined.contains(wrong), "{wrong} still reported: {joined}");
         }
@@ -391,7 +447,9 @@ pub(crate) mod tests {
             r.classes_with_issues
         );
         assert!(r.classes_with_issues[0].node.ends_with("gage.ont.yml"));
-        assert!(r.classes_with_issues[0].issues[0].starts_with("unreadable: "));
+        assert!(r.classes_with_issues[0].issues[0]
+            .text
+            .starts_with("unreadable: "));
         assert!(
             r.nodes_with_issues.is_empty(),
             "the instances are readable and resolve: {:?}",
@@ -498,8 +556,10 @@ pub(crate) mod tests {
         let note = " — written by `site mirror`; fix it there and re-run the projection";
         let authored = repo_with(BROKEN_INSTANCE, BROKEN_SCHEMA);
         let r = check(authored.path());
-        assert!(!r.nodes_with_issues[0].issues[0].contains("written by"));
-        assert!(!r.classes_with_issues[0].issues[0].contains("written by"));
+        assert!(!r.nodes_with_issues[0].issues[0].text.contains("written by"));
+        assert!(!r.classes_with_issues[0].issues[0]
+            .text
+            .contains("written by"));
 
         let projected = repo_with(BROKEN_INSTANCE, BROKEN_SCHEMA);
         std::fs::write(
@@ -509,14 +569,14 @@ pub(crate) mod tests {
         .unwrap();
         let r = check(projected.path());
         assert_eq!(
-            r.nodes_with_issues[0].issues[0],
+            r.nodes_with_issues[0].issues[0].text,
             format!(
                 "{}{note}",
                 check(authored.path()).nodes_with_issues[0].issues[0]
             )
         );
         assert_eq!(
-            r.classes_with_issues[0].issues[0],
+            r.classes_with_issues[0].issues[0].text,
             format!(
                 "{}{note}",
                 check(authored.path()).classes_with_issues[0].issues[0]

@@ -35,6 +35,13 @@ use crate::vault::creds;
 
 pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
+    // First, and on `--dry-run` too: a rehearsal of a push that would be refused is refused.
+    crate::publish::clear(
+        &root,
+        "push the vector index to the bucket `[index.remote]` declares",
+        "index",
+        &crate::publish::index_sources(),
+    )?;
 
     let config = Config::at(&root);
     let cfg = config.strict()?;

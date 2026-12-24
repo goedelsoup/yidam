@@ -42,6 +42,20 @@ pub struct FormatArg {
     pub value: crate::report::Format,
 }
 
+/// [`FormatArg`] for the two gates whose findings a forge can show on a pull request (#2540).
+#[derive(clap::Args, Debug, Clone, Copy)]
+pub struct GateFormatArg {
+    /// Output format. `github` and `sarif` put each finding where a pull request shows it;
+    /// `json` is the machine-readable report contract (RFC-0016).
+    #[arg(
+        long = "format",
+        value_name = "FORMAT",
+        value_enum,
+        default_value_t = crate::annotate::GateFormat::Text
+    )]
+    pub value: crate::annotate::GateFormat,
+}
+
 /// `--root`, declared once for every command that names a corpus (#918).
 ///
 /// `serve` took this flag first (#421) and `export` second (#236, #428), and both wrote out

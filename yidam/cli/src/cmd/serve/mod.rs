@@ -1122,6 +1122,13 @@ pub fn serve_mcp_http(
         None => resolve_served_root(root)?,
     };
     crate::paths::require_yidam_repo(&root)?;
+    // Another machine reads what this serves, or `--oauth` says that one will (#2541). A token
+    // does not change the answer, since whoever holds it is still elsewhere.
+    if !is_loopback(bind) {
+        crate::publish::clear_server(&root, &format!("`--bind {bind}`"))?;
+    } else if auth.oauth().is_some() {
+        crate::publish::clear_server(&root, "`--oauth`")?;
+    }
     // RFC-0029 §2.2 clause 3, checked here because this is the only entry point that binds a
     // socket. A refusal and not a downgrade to `act: false`: an operator who wrote the key
     // and got a running server would read that as the answer to the question they asked.

@@ -577,10 +577,10 @@ by hand. Declaring the paths is what turns the assumption into a gate.
 carries the node's own text, composed from `.yidam/corpus/` **and** `.yidam/catalog/`. A bundle
 carries the index inside it.
 
-So a path declared private that overlaps either directory makes the index private too, and
-`yidam vault push --index` refuses on exactly that ground, naming the path — the same rule
-`sadhana/github/workflows/release.yml` applies to a bundle, extended to the channel a vault
-opens. [why](directories.evidence.md#derived-artifacts-inherit-privacy)
+So a declared path that overlaps what an artifact is built from refuses it whole, naming the
+path: a release, `yidam vault push --index`, every `yidam export`, `yidam serve` where others can
+reach it. Two audiences are two repositories joined by a dependency.
+[why](directories.evidence.md#derived-artifacts-inherit-privacy)
 
 A declared directory holding only a `README.md` or a `.gitkeep` is a statement of intent rather
 than material, and does not refuse.

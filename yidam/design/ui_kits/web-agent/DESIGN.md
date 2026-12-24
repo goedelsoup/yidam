@@ -1,7 +1,8 @@
 # Web agent — offline browser agent UI
 
 Design specification for the static, offline-capable browser agent produced by
-`yidam export --format web` (#39/#40). A single page loads a `.yiz` bundle,
+`yidam export --format web` (#39/#40). A single page carries the corpus as the
+CLI read it, takes the vector index from the `.yiz` bundle beside it when asked,
 embeds queries in-browser (transformers.js), searches the packed vector index,
 and — when WebGPU is available — drives a WebLLM model for RAG-grounded
 generation over the retrieved nodes.
@@ -41,45 +42,28 @@ navigation; search is the navigation.
   slides with `--motion-slow` (deliberateness over snappiness).
 - Below 1024px the right panel overlays instead of docking. Mobile is
   explicitly out of scope; nothing may *break* below 768px, but no layout
-  effort is spent there.
+  effort is spent there. The overlay covers a phone's whole width, so the panel's
+  "close" button is always shown.
 
-## The seven states
+## The states
 
-### 1 · Empty / load
+### 1 and 2 · Retired
 
-Centered column, generous whitespace. Logo mark, one serif sentence
-("A domain computer. Load a bundle to search its knowledge graph."), then a
-drag-and-drop target (dashed `--border-ui-strong`, `--radius-xl`, hover →
-`--border-focus`) with a ghost-button alternative ("Load bundle…" file
-picker). When the exporter co-locates `bundle.yiz`, this state is skipped:
-the page auto-fetches and goes straight to state 2. The drop target remains
-the fallback when auto-fetch fails (e.g. opened via `file://`).
-
-### 2 · Loading
-
-Same centered column; the drop target is replaced by a load sequence list.
-Each stage is one row: label (ui font), progress (mono), state glyph.
-
-```
-bundle          fetched · 2.1 MB
-decompress      done
-vector index    1,204 rows · 384 dims
-corpus          1,204 nodes parsed
-embedding model downloading · 14.2 / 22.6 MB    ← only on first visit
-```
-
-Stages complete top-to-bottom; the list stays visible until the embedder is
-ready, then the whole column cross-fades to state 3. Never a blank screen,
-never an indeterminate spinner as the only signal. Bundle parsing yields to
-the event loop between tar entries so the page stays responsive at 10K nodes.
+The page used to start empty, with a drop target for a bundle, and then list the
+stages of loading one. The corpus is now in the page (#2659), so it opens in
+state 3, from a server or from disk. The other states keep their numbers.
 
 ### 3 · Ready / search
 
 Primary state. Search bar at the top of the main column (full width, 44px,
 `--surface-raised`, focus ring `--border-focus`). Under it, result cards
 (component below). Before the first query, the card area shows the corpus at
-a glance: class chips with counts, and the open-question count as an `[open]`
-badge. Query embedding + cosine over the in-memory index is synchronous and
+a glance: class chips with counts, the open-question count as an `[open]`
+badge, and then the corpus itself — a disclosure group per class and one for the
+catalog, each entry a link with its claim markers. Up to 150 entries the groups
+start open. When the bundle carries an index, a ghost button under the search
+bar, "Search by meaning", names the model and the hosts it downloads from. Until
+it is pressed, search matches words and nothing is requested. Query embedding + cosine over the in-memory index is synchronous and
 must feel instant (<50ms typical); a 250ms debounce absorbs typing.
 
 Status bar (bottom, fixed): `domain · N nodes · index: <model_id> · webllm:
@@ -94,10 +78,18 @@ is clicked. Contents top-to-bottom:
 - node label as display-font heading; `?`-prefixed labels keep the `?`
   (open questions are first-class, not decorated away)
 - class badge + `[verified]`/`[inference]`/`[open]` markers found in the body
-- full node content in serif, 16px/1.8 (YAML source rendered as definition
-  list; unknown fields shown, not hidden)
-- **link minimap**: one-hop SVG star — this node centered, outgoing edges
-  right (gold arrows), incoming edges left. Click any neighbor to re-center.
+- the description as prose in serif, 16px/1.7, each claim marker drawn where it
+  is written, so it reads against its own sentence
+- properties as a definition list; unknown fields shown, not hidden. A file the
+  CLI cannot parse says so
+- the file as written, in a closed disclosure group
+- **links**: a row per edge — the relationship in mono, then the other end as a
+  link — under "links to" and "linked from". A citation opens its catalog
+  source, which has the same panel: description, frontmatter, body, "cited by".
+  (This replaced a one-hop SVG star, which named no relationship and clipped
+  its labels.)
+- **claims**: a closed disclosure group, a row per claim the CLI counts, its
+  standing before its words
 - "Ask about this node" ghost button — seeds the chat input with the node
   label and switches the panel to chat (only when WebLLM is available).
 
@@ -133,6 +125,12 @@ left without links goes in a dashed "isolated" band below the rest. Each node
 is focusable, named, and opens the detail panel on click, Enter or Space.
 Above 150 visible nodes, labels show only in each node's title.
 
+### Addresses
+
+`#<class>/<name>` is a node and `#catalog/<name>.md` a source. The fragment opens
+the panel, so back, bookmarks and links from elsewhere work. An address the
+corpus does not hold opens a panel that says so. "close" clears it.
+
 ## Component inventory
 
 | Component | Used in | Notes / DS mapping |
@@ -141,10 +139,8 @@ Above 150 visible nodes, labels show only in each node's title.
 | Result card | 3 | `NodeCard` lineage: label, one-line description, class badge, similarity score (mono, right), link counts |
 | Class badge | 3, 4, 5 | `Badge` component, default variant |
 | Claim marker | 4 | `ClaimMarker` — `[verified]` / `[inference]` / `[open]` |
-| Load stage row | 2 | label + mono progress + glyph |
-| Drop target | 1 | dashed border, full-column |
 | Detail panel | 4, 5, 6 | 400px right dock; tabs when chat exists |
-| Link minimap | 4 | one-hop SVG star, gold edges |
+| Link row | 4 | relationship (mono, accent) over the other end's label |
 | Chat turn | 5 | user (ui font) / assistant (serif, streamed) |
 | Source chip | 5 | node label + class; opens detail |
 | Consent card | 5 | model size disclosure before download |
@@ -155,11 +151,10 @@ Above 150 visible nodes, labels show only in each node's title.
 
 | Stage | Signal shown | Failure behavior |
 |---|---|---|
-| fetch bundle | byte count | fall back to state 1 drop target (expected under `file://`) |
-| gunzip + untar | per-entry yield, entry count | error banner with the tar offset; bundle likely corrupt |
-| arrow parse | row count · dims | "index absent" → keyword-only mode, stated in status bar |
-| corpus parse | node count | — |
-| embedder init | download MB progress (first visit), then "cached" | "embedding model unavailable" → keyword search, stated plainly |
+| fetch bundle | "reading the vector index…" beside the button that asked | "Not available" and why → keyword search (expected under `file://`) |
+| gunzip + untar | per-entry yield, entry count | the same |
+| arrow parse | row count · dims | the same; with no index in the export the button is not offered |
+| embedder init | the visitor's press first; then download MB progress beside the button | "Not available" and why → keyword search, stated plainly |
 | webllm init | consent first; then staged progress from the engine | banner per state 6 |
 
 Degraded retrieval (no index or no embedder) is labeled in both the status

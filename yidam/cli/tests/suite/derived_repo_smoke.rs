@@ -764,7 +764,10 @@ fn the_local_gate_runs_what_ci_gates_on() {
             return None;
         }
         // `--range=x` and `--range x` are the same flag.
-        Some(word.split('=').next().unwrap_or(word).to_string())
+        let name = word.split('=').next().unwrap_or(word);
+        // Not a gate: it picks who reads the findings, and moves no verdict (#2540). CI asks
+        // for annotations, which a terminal has no use for.
+        (name != "--format").then(|| name.to_string())
     }
 
     /// The `yidam …` invocation on a line, ignoring comments.
@@ -798,6 +801,11 @@ fn the_local_gate_runs_what_ci_gates_on() {
             flags: ["--commits".to_string(), "--range".to_string()].into(),
         }),
         "the invocation parse does not read flags"
+    );
+    assert_eq!(
+        invocation("        run: yidam lint --commits --format github"),
+        invocation("        run: yidam lint --commits"),
+        "a rendering flag is not part of what a gate is"
     );
     assert_eq!(invocation("        run: yidam --version"), None);
 

@@ -1095,7 +1095,8 @@ an empty set, so the questions a corpus could not answer stay digests.
 **`yidam record` reads it.** It answers the four questions above in sentences, below a table of
 calls per tool. Pass `--format json` for the same counts as a report. A line from an older
 writer is read as far as its keys go. A line that is not JSON is counted as unreadable, not
-dropped.
+dropped. [`yidam record --node <id>`](cli-reference.md#serving-the-domain-computer) lists the calls
+that reached one node, by checking guesses against these digests.
 
 **The file is gitignored, and `serve` refuses to start until it is.** `.yidam/record/` must be
 ignored, on the same rule as `.yidam/vault/`. The reason is related: this project's protocols

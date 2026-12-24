@@ -117,15 +117,27 @@ its runtime — must degrade to keyword search, not embed with different setting
 offline-capable browser agent (default output: `.yidam/web/`): `index.html`, assets, a
 `web.config.json` pinning model IDs and CDN URLs, and the `.yiz` bundle itself. The assets
 include the design system's fonts, so those CDN URLs are the page's only remote loads. Serve the
-directory (auto-loads the bundle) or open `index.html` directly and drop the bundle onto
-the page. Query embedding follows `embed.config.json` (transformers.js, matching dtype);
-retrieval is in-memory cosine over the bundled Arrow index, degrading to keyword search —
-labeled, never silent — when no index exists. When WebGPU is available, a chat panel
-offers RAG-grounded generation via WebLLM after explicit download consent; without WebGPU
-the panel states the limitation plainly. A graph view beside search draws every node
-and link in the bundle. It filters by class and by standing, and a node opens its detail
+directory, or open `index.html` directly.
+
+The exporter reads the corpus and writes what it read into `index.html`, so the page parses no
+YAML. It fetches the bundle only for its vector index. A browser refuses that fetch to a page
+opened from disk, so search by meaning needs the directory to be served.
+
+The page lists every node by class, then every catalog source. Opening one shows its text, its
+properties and its links, each named by its relationship. A citation opens the source it names.
+Each has an address: `#concept/low-flow` for a node and `#catalog/usgs-nwis.md` for a source.
+
+**The web format publishes the catalog.** `index.html` holds each `.yidam/catalog/` entry in full.
+The bundle holds none of them.
+
+Opening the page asks nothing of another host. Search matches words. Where the bundle holds a vector
+index, a button offers search by meaning and says what it downloads. Query embedding then follows
+`embed.config.json` (transformers.js, matching dtype), and retrieval is in-memory cosine over the
+Arrow index. When WebGPU is available, a chat panel offers generation via WebLLM, grounded in the
+index's rows, after explicit download consent. Without WebGPU the panel says so. A graph view beside search draws every node
+and link in the corpus. It filters by class and by standing, and a node opens its detail
 view. Standing is drawn by shape as well as colour. A node left without links is drawn in a
-band below the rest. The layout is deterministic, so one bundle draws one picture. The UI
+band below the rest. The layout is deterministic, so one corpus draws one picture. The UI
 contract lives in
 `yidam/design/ui_kits/web-agent/DESIGN.md`.
 

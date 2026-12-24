@@ -35,6 +35,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(unfulfilled_lint_expectations))]
 
+/// A gate's findings as a forge renders them: GitHub workflow commands and SARIF (#2540).
+mod annotate;
 mod archive;
 mod asks;
 mod authorship;
@@ -98,6 +100,7 @@ mod prose;
 /// reaches the API through the `cmd` re-export below, and `lint` re-exports the rest to its checks.
 mod prose_link;
 pub mod provenance;
+mod publish;
 mod reading;
 #[cfg(feature = "pdf-text")]
 #[doc(hidden)]
@@ -144,6 +147,11 @@ mod tracked;
 pub mod vault;
 mod walk;
 mod warehouse;
+/// The `yidam` commands a GitHub workflow calls (#2601). Private but for [`scan_workflows`],
+/// which the binary's gate over the scaffold asks with the binary's own command tree.
+mod workflow_calls;
+#[doc(hidden)]
+pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 
 /// The golden helper the `gates` and `suite` test binaries share, compiled into the unit tests
 /// too, so a golden held here is compared and rewritten by the same rule (#1634).

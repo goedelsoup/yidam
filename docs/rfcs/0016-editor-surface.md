@@ -71,7 +71,7 @@ links:
 ```
 
 resolved by `resolve_target` against the instance's own directory
-([`graph_check.rs:135`](../../yidam/cli/src/corpus/graph_check.rs#L135) — "let resolved = crate::corpus::resolve_target(path, target)"). To VS Code that is an
+([`graph_check.rs:186`](../../yidam/cli/src/corpus/graph_check.rs#L186) — "let resolved = crate::corpus::resolve_target(path, target)"). To VS Code that is an
 opaque scalar: no ctrl-click, no completion, no squiggle on a typo, and — the expensive one — no
 rename. The docs warn three separate times that renaming a node severs edges, and RFC-0014
 exists because the manual repair is unreliable. The editor is where renames actually happen, and
@@ -84,7 +84,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1414`](../../yidam/cli/src/cmd/lint/mod.rs#L1414): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1437`](../../yidam/cli/src/cmd/lint/mod.rs#L1437): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a
