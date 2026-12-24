@@ -164,6 +164,7 @@
     {"name":"agents-index --root","tier":"stable"},
     {"name":"backfill --since","tier":"stable"},
     {"name":"bench --budget","tier":"stable"},
+    {"name":"bench --corpus","tier":"stable"},
     {"name":"bench --format","tier":"stable"},
     {"name":"bench --keyword","tier":"stable"},
     {"name":"bench --root","tier":"stable"},
