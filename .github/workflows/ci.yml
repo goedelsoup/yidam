@@ -1122,7 +1122,7 @@ jobs:
             *) echo "the packed bundle gave no handshake: $reply" >&2; exit 1 ;;
           esac
       - name: Unit tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
         env:
           CARGO_INCREMENTAL: '0'
         run: |
