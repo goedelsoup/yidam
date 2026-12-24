@@ -228,8 +228,9 @@ fn a_declaration_that_covers_nothing_changes_nothing() {
         let f = Fixture::new(declaration);
         for format in formats() {
             let run = f.run(&export(&f, &format));
-            // A format this build was not compiled with. Its refusal is not this one.
-            if run.stderr.contains("reinstall with") {
+            // A format this build was not compiled with, or `sqlite` in one that was: it needs a
+            // built index, which this corpus has not. Neither refusal is this one.
+            if run.stderr.contains("reinstall with") || run.stderr.contains("no vector index") {
                 continue;
             }
             run.ok();

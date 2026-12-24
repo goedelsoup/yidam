@@ -1135,10 +1135,10 @@ fn a_forged_class_in_the_record_is_refused_and_nothing_lands() {
     );
 }
 
-/// A branch that came to declare a private path after its pin was made is refused before
-/// anything lands (#2541). The landing would end by pinning it, and by then the ref has moved.
+/// Nothing lands on a branch that came to declare a private path after its pin was made
+/// (#2541). The landing would end by pinning it, and by then the ref has moved.
 #[test]
-fn a_branch_that_declares_a_private_path_is_refused_before_anything_lands() {
+fn nothing_lands_on_a_branch_that_came_to_declare_a_private_path() {
     let c = Cluster::new();
     let pin = c.pin();
     let step = c.step("travel-tier", s(&pin["bundle"]));
