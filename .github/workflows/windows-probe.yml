@@ -52,7 +52,8 @@ jobs:
           fetch-depth: 0
       - name: What the checkout holds
         run: |
-          ls -la yidam/cli | head -40
+          git -C yidam/cli ls-files -s . | grep '^120000' || true
+          find yidam/cli -maxdepth 1 -type l
           git ls-files --eol yidam/cli/Cargo.toml examples/streamflow | head
       - name: Toolchain
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
@@ -146,7 +147,8 @@ jobs:
           fetch-depth: 0
       - name: What the checkout holds
         run: |
-          ls -la yidam/cli | head -40
+          git -C yidam/cli ls-files -s . | grep '^120000' || true
+          find yidam/cli -maxdepth 1 -type l
           git ls-files --eol yidam/cli/Cargo.toml examples/streamflow | head
       - name: Toolchain
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
@@ -169,6 +171,11 @@ jobs:
           mkdir -p probe-out
           time cargo build --tests --locked --keep-going --manifest-path yidam/cli/Cargo.toml \
             --no-default-features --features "$FEATURES" 2>&1 | tee probe-out/build-tests.log
+      - uses: jdx/mise-action@v5
+        if: "!cancelled()"
+        with:
+          install: false
+          cache: false
       - name: Smoke journeys
         if: "!cancelled() && steps.tests.outcome == 'success'"
         continue-on-error: true
@@ -220,7 +227,7 @@ jobs:
         if: "!cancelled()"
         run: |
           set -x
-          ls -la yidam/cli/target/release/ | tee probe-out/release-dir.txt
+          find yidam/cli/target/release -maxdepth 1 -type f -printf '%s %f\n' | tee probe-out/release-dir.txt
           yidam/cli/target/release/yidam.exe --version | tee probe-out/version.txt
           dumpbin=$(find '/c/Program Files/Microsoft Visual Studio' -name dumpbin.exe -path '*x64*' 2>/dev/null | head -1)
           MSYS2_ARG_CONV_EXCL='*' "$dumpbin" /DEPENDENTS "$(cygpath -w yidam/cli/target/release/yidam.exe)" | tee probe-out/dependents.txt
@@ -246,7 +253,7 @@ jobs:
           features=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path yidam/cli/Cargo.toml \
             | jq -r '.packages[] | select(.name == "yidam") | .features.default - ["vector-read"] | join(",")' | tr -d '\r')
           time cargo build --release --locked --manifest-path yidam/cli/Cargo.toml --bin yidam --no-default-features --features "$features"
-          ls -la yidam/cli/target/release/yidam.exe | tee probe-out/light-size.txt
+          find yidam/cli/target/release/yidam.exe -printf '%s %f\n' | tee probe-out/light-size.txt
       - uses: actions/upload-artifact@v7
         if: "!cancelled()"
         with:
