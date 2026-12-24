@@ -258,65 +258,55 @@ fn the_brief_says_when_no_budget_is_set() {
     assert!(out.contains("budget: none set"), "{out}");
 }
 
-/// An https origin on loopback that accepts every connection and never answers, and how many
-/// connections it has accepted. Held open for the life of the test binary.
-pub(crate) fn stalled_origin() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+/// How long a [`dripping_origin`] keeps one answer going before it hangs up.
+const DRIP: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The longest a hook's read of its origin may take once connected: the two-second deadline, and two more for a
+/// slow machine. Written out and not derived from `HOOK`, so that a longer deadline fails.
+pub(crate) const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// When each connection to a [`dripping_origin`] was accepted.
+pub(crate) type Accepted = std::sync::Arc<std::sync::Mutex<Vec<std::time::SystemTime>>>;
+
+/// An http origin on loopback whose answer never finishes, and when it was connected to.
+///
+/// It sends steadily, because git gives up on a silent origin by itself: `http.lowSpeedTime` is
+/// as long as the hook's deadline, so a silent one is let go in two seconds with the deadline or
+/// without it. Nothing but the deadline ends this one before [`DRIP`].
+pub(crate) fn dripping_origin() -> (String, Accepted) {
+    use std::io::Write as _;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = accepted.clone();
+    let accepted = Accepted::default();
+    let log = accepted.clone();
     std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            held.push(stream);
+        for mut stream in listener.incoming().flatten() {
+            log.lock().unwrap().push(std::time::SystemTime::now());
+            std::thread::spawn(move || {
+                let began = std::time::Instant::now();
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\n\
+                      Content-Type: application/x-git-upload-pack-advertisement\r\n\r\n",
+                );
+                while began.elapsed() < DRIP && stream.write_all(&[b'0'; 4096]).is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
         }
     });
     (format!("http://127.0.0.1:{port}/template.git"), accepted)
 }
 
-/// How long a [`Dripping`] origin keeps one answer going before it hangs up.
-const DRIP: std::time::Duration = std::time::Duration::from_secs(8);
-
-/// The longest a hook's read of its origin may take: the two-second deadline, and two more for a
-/// slow machine. Written out and not derived from `HOOK`, so that a longer deadline fails.
-const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(4);
-
-/// An http origin on loopback whose answer never finishes, named in a corpus's `.yidam.toml`.
-///
-/// It sends steadily, because git gives up on a silent origin by itself: `http.lowSpeedTime` is
-/// as long as the hook's deadline, so [`stalled_origin`] is let go in two seconds with the
-/// deadline or without it. Nothing but the deadline ends this one before [`DRIP`].
+/// A [`dripping_origin`], named in a corpus's `.yidam.toml`.
 struct Dripping {
     url: String,
-    /// When each connection was accepted.
-    accepted: std::sync::Arc<std::sync::Mutex<Vec<std::time::SystemTime>>>,
+    accepted: Accepted,
 }
 
 impl Dripping {
     fn origin_of(root: &Path) -> Self {
-        use std::io::Write as _;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let accepted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = accepted.clone();
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                log.lock().unwrap().push(std::time::SystemTime::now());
-                std::thread::spawn(move || {
-                    let began = std::time::Instant::now();
-                    let _ = stream.read(&mut [0; 4096]);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 200 OK\r\n\
-                          Content-Type: application/x-git-upload-pack-advertisement\r\n\r\n",
-                    );
-                    while began.elapsed() < DRIP && stream.write_all(&[b'0'; 4096]).is_ok() {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                });
-            }
-        });
-        let url = format!("http://127.0.0.1:{port}/template.git");
+        let (url, accepted) = dripping_origin();
         std::fs::write(
             root.join(".yidam.toml"),
             format!("[yidam]\norigin = \"{url}\"\ncommit = \"abc\"\nrelease = \"cli/v0.1.0\"\n"),
@@ -332,7 +322,7 @@ impl Dripping {
     /// the attempt, which is the first thing it does once the read is over. A machine slow
     /// enough to spend the whole deadline starting git never connects, or connects after the
     /// hook moved on, and that read was cut off too. That a hook's read does reach its origin is
-    /// `a_stalled_origin_is_abandoned_at_the_hooks_bound`'s to show.
+    /// `no_process_a_read_started_outlives_its_deadline`'s to show.
     fn was_cut_off(&self, root: &Path) {
         let accepted = self.accepted.lock().unwrap();
         assert!(accepted.len() <= 1, "asked more than once: {accepted:?}");
