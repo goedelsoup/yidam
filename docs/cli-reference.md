@@ -19,9 +19,12 @@ looking. That is the wrong way round for a tool people point at a checkout
 they only meant to inspect.
 
 **`--format json` is available on most commands** and emits the machine-readable report contract
-of [RFC-0016](rfcs/0016-editor-surface.md). `text` is the default and is byte-stable. The editor
-surface and CI both consume the JSON, so the prose is free to stay prose. Commands below that take
-no options at all are marked *(no flags)*.
+of [RFC-0016](rfcs/0016-editor-surface.md). `text` is the default. Text is for a person and may
+change in any release. `--format json` is the contract, and the editor surface and CI both consume
+it. Commands below that take no options at all are marked *(no flags)*.
+
+One line of text is excepted. The first line of `yidam --version` keeps its form,
+`yidam <version> (<commit>) [<features>]`, because tasks in `mise.yidam.toml` read it.
 
 **`--root <DIR>` names the corpus to read.** Every command that reads one takes it. So do
 the generators that refresh a README block, and the builds that write under `.yidam/`.
