@@ -32,6 +32,9 @@ mod asks;
 mod backslash_link_target;
 mod bench;
 mod bench_baseline;
+// Its stand-in for a failing build is a POSIX shell script.
+#[cfg(unix)]
+mod bench_commands;
 mod binary_pin;
 mod binary_spawns;
 mod build_features;

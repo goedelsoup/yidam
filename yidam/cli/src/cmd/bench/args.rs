@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 
-use super::bench;
+use super::{bench, write};
 
 /// `yidam bench`'s arguments.
 #[derive(clap::Args, Debug)]
@@ -26,6 +26,13 @@ pub struct BenchArgs {
     /// Reports scores and never fails on them; not comparable with a run without it
     #[arg(long)]
     keyword: bool,
+    /// With `--scaling`: write generated corpora as git repositories, each in its own
+    /// directory under DIR, and measure nothing. For timing a command at a size
+    #[arg(long, value_name = "DIR", requires = "scaling")]
+    write: Option<std::path::PathBuf>,
+    /// With `--write`: the generated corpus to write, or the set of them
+    #[arg(long, value_name = "NAME", requires = "write", default_value = "table")]
+    corpus: String,
     #[command(flatten)]
     format: crate::cmd::FormatArg,
 }
@@ -33,6 +40,9 @@ pub struct BenchArgs {
 impl BenchArgs {
     /// Run `yidam bench` as these arguments ask.
     pub fn run(self) -> Result<()> {
+        if let Some(dir) = self.write {
+            return write(&dir, &self.corpus, self.keyword, self.format.value);
+        }
         bench(
             self.root.as_deref(),
             self.budget,
@@ -74,6 +84,24 @@ mod args_tests {
         let a = parse(&["--keyword"]);
         assert!(a.keyword && !a.scaling);
         assert_eq!(parse(&["--budget", "9"]).budget, 9);
+    }
+
+    /// Writing is what `--scaling`'s generator does, and `--corpus` names what is written. Alone,
+    /// either would be read past, which is worse than being refused.
+    #[test]
+    fn write_needs_scaling_and_corpus_needs_write() {
+        let refused = |argv: &[&str]| {
+            Harness::try_parse_from(std::iter::once("bench").chain(argv.iter().copied())).is_err()
+        };
+        assert!(refused(&["--write", "d"]));
+        assert!(refused(&["--scaling", "--corpus", "4k"]));
+        let a = parse(&["--scaling", "--write", "d"]);
+        assert_eq!(a.write.as_deref(), Some(std::path::Path::new("d")));
+        assert_eq!(a.corpus, "table");
+        assert_eq!(
+            parse(&["--scaling", "--write", "d", "--corpus", "4k"]).corpus,
+            "4k"
+        );
     }
 
     /// The parser accepts both; refusing the pair is `bench`'s, so this holds that the parser
