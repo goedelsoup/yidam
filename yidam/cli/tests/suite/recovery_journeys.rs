@@ -176,8 +176,10 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
         !filed(&cache, &d_draft).exists(),
         "the damaged draft is gone from the cache",
     );
+    // Windows has no cheap answer to whether that process still runs, so there a leftover is
+    // kept until it is a day old, and `docs/installation.md` says so (#1673).
     j.expect(
-        !part.exists(),
+        part.exists() == cfg!(windows),
         "the interrupted fetch's leftover is gone, its process having exited",
     );
     let clean = j.yidam_env_in(&root, &env, &["vault", "verify"]);

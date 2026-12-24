@@ -1077,6 +1077,7 @@ jobs:
           key: windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
+        id: build
         env:
           CARGO_INCREMENTAL: '0'
         run: |
@@ -1099,7 +1100,9 @@ jobs:
           cargo test --locked --manifest-path yidam/cli/Cargo.toml \
             --no-default-features --features "$FEATURES" \
             --test suite --no-fail-fast -- journey_smoke mcpb_bundle
+      # The steps below answer separate questions, so one red does not hide the next.
       - name: Pack the release assets, and run what is inside them
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -eu
           name=yidam-dev-x86_64-pc-windows-msvc-keyword
@@ -1118,6 +1121,7 @@ jobs:
             *) echo "the packed bundle gave no handshake: $reply" >&2; exit 1 ;;
           esac
       - name: Unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           CARGO_INCREMENTAL: '0'
         run: |
