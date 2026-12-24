@@ -221,6 +221,15 @@ pub use vault::{vault_status, VaultArgs, VaultStatusArgs};
 pub use vocabulary::{VocabularyArgs, COMMIT_KINDS};
 pub use web::{bundle_status, BundleStatusArgs};
 
+/// Every check id a report can carry, as `<command>:<id>`, with the severity it is declared at.
+///
+/// `lint` declares a severity per check. `doctor` answers a verdict per run and declares none.
+pub fn declared_checks() -> Vec<(String, Option<&'static str>)> {
+    let lint = lint::declared().map(|(id, s)| (format!("lint:{id}"), Some(s.as_str())));
+    let doctor = doctor::declared().map(|id| (format!("doctor:{id}"), None));
+    lint.chain(doctor).collect()
+}
+
 // `has_open_claim` lived here and was a `text.contains("[open]")`. It is
 // `claims::has_open_claim` now — one predicate, reading structure as well as prose. See
 // `claims.rs` for what a text-only scan cost a consumer: 2 open questions found out of 26.

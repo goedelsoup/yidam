@@ -1,7 +1,7 @@
 //! The golden helper's rule, and the claim that it is the only one (#1634).
 //!
-//! `common::golden` is one file compiled into four targets (the harness's ci-report test is
-//! the fourth, #1766), so its rule is tested once, here, against an environment passed in:
+//! `common::golden` is one file compiled into five targets (the harness's ci-report test is
+//! the fourth, #1766, and the binary's unit tests the fifth, #2589), so its rule is tested once, here, against an environment passed in:
 //! setting `UPDATE_GOLDENS` or `CI` in a test would change what every other test running
 //! beside it in this process decides.
 //!

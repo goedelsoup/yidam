@@ -1623,6 +1623,11 @@ fn report(all: &[Check], opts: &Options) {
     }
 }
 
+/// Every check's id and the severity its spec declares, asked or not, in roster order.
+pub(crate) fn declared() -> impl Iterator<Item = (&'static str, Severity)> {
+    ROSTER.iter().map(|e| (e.spec.id, e.spec.severity))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

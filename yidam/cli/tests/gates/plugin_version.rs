@@ -17,6 +17,8 @@
 //! The other manifests are not read here. `codex_plugin.rs` and `antigravity_plugin.rs` hold
 //! them, and the path in `codex.mcp.json`, to Claude Code's.
 
+use std::path::Path;
+
 use serde_json::Value;
 use yidam::git::Git;
 
@@ -59,15 +61,20 @@ fn unannounced(changed: &[String], released: (u64, u64, u64), now: (u64, u64, u6
         .collect()
 }
 
+/// The last release: the nearest `cli/v*` tag this checkout can reach, or `None` in a released
+/// crate, a shallow clone, or a fork without the tags. `surface_roster` compares with it too.
+pub(crate) fn last_release(root: &Path) -> Option<String> {
+    Git::new(root)
+        .args(["describe", "--tags", "--abbrev=0", "--match", "cli/v*"])
+        .try_run()
+}
+
 /// Skipped where there is no release to compare with: a released crate, a shallow clone, or a
 /// fork without the tags. `ci (cli)` checks out with `fetch-depth: 0`, which brings them.
 #[test]
 fn a_changed_plugin_has_a_higher_version_than_the_last_release() {
     let root = canonical_repo_root();
-    let Some(tag) = Git::new(&root)
-        .args(["describe", "--tags", "--abbrev=0", "--match", "cli/v*"])
-        .try_run()
-    else {
+    let Some(tag) = last_release(&root) else {
         ci_report::skipped(
             "run `git fetch --tags --unshallow` first: the plugin is compared with the last \
              `cli/v*` release, and no such tag is reachable here",
