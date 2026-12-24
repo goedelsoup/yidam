@@ -42,9 +42,38 @@ from you, or describe something you turn on.
 - **Your README carries a `yidam gates` block.** Run `mise run regen` after you re-vendor, or
   `yidam regen --check` fails (#2542).
 - **You depend on a corpus that declares a `public_base`.** `tonpa.lock` may change once (#2568).
+- **You pin a dependency by `rev`, and it is a directory inside a larger repository.** An `export`
+  or an identity it recorded may be wrong. The note says how to correct it (#2681).
 - **Your `.github/workflows/index.yml` was installed before `cli/v0.32.0`.** It calls a command that
   is gone, and `yidam doctor` now says so. Change `yidam index-build` to `yidam index build` (#2601).
 - **You declared a path with a backslash or a drive letter.** It is now an error (#1673).
+
+### A pinned path inside a larger repository no longer takes that repository's identity or files
+
+**This affects a dependency pinned with `rev` whose `path` is a directory inside a repository
+(#2681).** A sibling that is a repository of its own sees no change.
+
+For such a dependency, `yidam tonpa` read some things from the top of the repository. They now come
+from the dependency's own directory:
+
+- **An `export` could be the wrong file.** With `pack.txt` in both places, the one at the top was
+  unpacked and locked. With `pack.txt` in the dependency alone, the export was refused.
+- **The corpus mode came from the top.** A projection was read as authored, or the reverse.
+- **The genesis was the repository's.** Every corpus in that repository was given the same one. A
+  nested corpus has no genesis, so all three identity fields are now `null`.
+
+**What to do.** If you declare an `export` for such a dependency, remove it and add it again:
+
+```sh
+yidam tonpa remove <name>
+yidam tonpa add ../repository/corpus@<rev> --name <name> --export <file>
+```
+
+Until you do, a fresh `yidam tonpa install` fails if the locked export was the wrong file. It says the
+export does not match `tonpa.lock`. `tonpa verify` checks only the copy on disk, so it still passes.
+
+Without an `export`, delete `.yidam/tonpa/<name>/` and run `yidam tonpa install`. That corrects the
+identity in the copy's `manifest.yml`.
 
 ### `vault push` and the release gate refuse for a private role, index or embedding set
 
