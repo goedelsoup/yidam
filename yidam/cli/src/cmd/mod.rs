@@ -81,6 +81,8 @@ pub(crate) mod operational;
 mod overlay;
 pub(crate) mod pack;
 pub(crate) mod phase;
+#[cfg(feature = "vector-read")]
+pub mod phase0;
 pub(crate) mod phases;
 pub(crate) mod policy;
 pub(crate) mod practice;

@@ -279,3 +279,8 @@ pub fn core_schemas_rendered() -> anyhow::Result<Vec<(&'static str, String)>> {
 #[doc(hidden)]
 pub use paths::{running_binary_note, warn_if_shadowed};
 pub use report::Format;
+
+// THROWAWAY — phase 0 of RFC-0098 (#2638). Not for merging.
+#[cfg(feature = "vector-read")]
+#[doc(hidden)]
+pub use cmd::phase0::phase0_rows;
