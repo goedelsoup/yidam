@@ -804,3 +804,7 @@ fn run() -> Result<()> {
         Command::Score(args) => args.run(),
     }
 }
+
+// Last in the file rather than beside `workflow_gate`: RFCs cite this file by line.
+#[cfg(test)]
+mod surface_roster;
