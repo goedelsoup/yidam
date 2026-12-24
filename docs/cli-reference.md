@@ -56,7 +56,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | Command | What it answers |
 |---|---|
 | `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. `--remote` also asks which key exchange each S3 vault negotiates, the one question that opens a connection. See [Troubleshooting](troubleshooting.md) |
-| `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree |
+| `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
 | `lint` | Corpus quality checks against the baseline ratchet |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)* |
@@ -76,6 +76,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `--staged` | Check the tree the next commit would hold, not the working tree |
 | `--fix` | Make the repairs that have exactly one correct edit, then lint again |
 | `--dry-run` | With `--fix`, print the edits as a diff and write nothing |
+| `--format <FORMAT>` | `text`, `json`, `github` or `sarif`. `graph-check` takes the same four. See [below](#findings-on-a-pull-request) |
 
 **`--staged` checks what a commit would hold** ([RFC-0070](rfcs/0070-a-gate-reads-the-staged-tree.md)).
 `graph-check`, `lint` and `regen --check` each take it. The index is checked out over a scratch
@@ -131,6 +132,51 @@ only lints. It takes no `--bless`, `--init-baseline`, `--fix`, `--staged` or `--
 `lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
 baseline is what makes that the question. — see
 [Configuration](configuration.md#yidamlint-baselineyml).
+
+### Findings on a pull request
+
+**`lint` and `graph-check` can put each finding on the file it is about**
+([#2540](https://github.com/goedelsoup/yidam/issues/2540)). `--format github` prints one line per
+finding, and then one GitHub Actions annotation for each. An annotation carries the path, the line
+where there is one, the check id and the check's rationale. The scaffold's `ci.yml` uses it.
+`--format sarif` prints a SARIF 2.1.0 file. No exit code depends on the format.
+
+| Finding | `github` | `sarif` |
+|---|---|---|
+| Error severity | error | `error` |
+| Warn severity | warning | `warning` |
+| Info severity | notice | `note` |
+| Already in the baseline | notice, titled as such | `note`, with a suppression |
+| Expired or stale in the baseline | error | `error` |
+
+**A finding about a commit or a branch has no file.** `--commits` reports these. In `github` the
+annotation names the commit and sits on the run's summary page. In `sarif` it is a tool
+notification and not a result, because code scanning shows no result without a location. So code
+scanning does not list it.
+
+**Only some findings carry a line.** The rest annotate the file. `graph-check` finds a line for a
+broken link alone.
+
+**GitHub keeps ten annotations of each level from one step.** Where there are more, the first
+notice says how many were kept, and so does the log. The log always lists every finding.
+
+Paths are relative to the top of the git repository, whichever directory the command ran in.
+Neither format runs beside `--fix`, `--bless`, `--init-baseline` or `--resolve`, which write files.
+Neither is covered by the report contract's `format_version`. Read `--format json` for a verdict.
+
+**SARIF needs GitHub code scanning**, which not every private repository has. To use it, add a job
+of your own outside the `YIDAM:CI` markers. Install `yidam` there as the `corpus` job does, then:
+
+```yaml
+      - run: yidam lint --format sarif > lint.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: lint.sarif
+```
+
+The job also needs `permissions: security-events: write`. A failed gate fails its step, so the
+upload needs `if: always()`.
 
 ### `derive`
 

@@ -116,7 +116,7 @@ mod vault;
 mod vocabulary;
 mod web;
 
-pub use args::{FormatArg, RootArg};
+pub use args::{FormatArg, GateFormatArg, RootArg};
 pub use backfill::BackfillArgs;
 pub use bench::args::BenchArgs;
 pub use bench::questions::{

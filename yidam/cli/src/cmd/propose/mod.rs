@@ -362,7 +362,7 @@ fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
             fix: false,
             dry_run: false,
             resolve: false,
-            format: crate::report::Format::Text,
+            format: crate::annotate::GateFormat::Text,
             history: Default::default(),
         },
     ))

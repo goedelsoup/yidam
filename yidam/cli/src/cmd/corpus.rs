@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use crate::corpus::graph_check::{graph_check_data, render_graph_check_text};
+use crate::corpus::graph_check::{graph_check_data, render_graph_check_text, GraphCheckReport};
 use crate::corpus::views::{render_corpus_index, slash_path};
 use crate::corpus::Corpus;
 use crate::regen::update_file_regen;
@@ -349,15 +349,20 @@ pub fn open_questions(root: Option<&std::path::Path>, format: crate::report::For
     update_file_regen(&root.join("README.md"), "yidam open-questions", &content)
 }
 
-pub fn graph_check(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
+pub fn graph_check(
+    root: Option<&std::path::Path>,
+    format: crate::annotate::GateFormat,
+) -> Result<()> {
+    if format.is_annotated() {
+        return crate::annotate::finish(format, || graph_check_run(root));
+    }
     let root = crate::paths::resolve_root(root)?;
     // Before anything is counted: a gate that cannot see the repository must say so rather
     // than report the nothing it found as a clean bill of health. See `require_yidam_repo`.
     crate::paths::require_yidam_repo(&root)?;
     let corpus = Corpus::open(&root);
     let data = graph_check_data(&corpus);
-    let issue_count = data.nodes_with_issues.len();
-    let unreadable_classes = data.classes_with_issues.len();
+    let failure = graph_check_failure(&data);
 
     if format.is_json() {
         crate::report::emit(&root, data)?;
@@ -365,17 +370,102 @@ pub fn graph_check(root: Option<&std::path::Path>, format: crate::report::Format
         println!("{}", render_graph_check_text(&data, corpus.dir()));
     }
 
-    // The gate, shared: the verdict cannot depend on the rendering. Both counts are named
-    // in the message rather than summed, because they are findings about different things
-    // and a single number would leave a reader guessing which.
-    match (issue_count, unreadable_classes) {
-        (0, 0) => Ok(()),
-        (n, 0) => anyhow::bail!("{n} instance(s) have issues"),
-        (0, c) => anyhow::bail!("{c} class file(s) could not be read"),
-        (n, c) => {
-            anyhow::bail!("{n} instance(s) have issues and {c} class file(s) could not be read")
+    // The gate, shared: the verdict cannot depend on the rendering.
+    match failure {
+        None => Ok(()),
+        Some(why) => anyhow::bail!(why),
+    }
+}
+
+/// Why the gate failed, or `None`. Both counts are named in the message rather than summed,
+/// because they are findings about different things and a single number would leave a reader
+/// guessing which.
+fn graph_check_failure(data: &GraphCheckReport) -> Option<String> {
+    match (data.nodes_with_issues.len(), data.classes_with_issues.len()) {
+        (0, 0) => None,
+        (n, 0) => Some(format!("{n} instance(s) have issues")),
+        (0, c) => Some(format!("{c} class file(s) could not be read")),
+        (n, c) => Some(format!(
+            "{n} instance(s) have issues and {c} class file(s) could not be read"
+        )),
+    }
+}
+
+/// [`graph_check`]'s findings, placed for a forge (#2540).
+///
+/// Every one is an error, whatever `lint` declares its check at, because every one fails this
+/// gate.
+fn graph_check_run(root: Option<&std::path::Path>) -> Result<crate::annotate::Run> {
+    use crate::annotate::{Finding, Level, Placer, Rule, Run};
+    use crate::cmd::lint::{json::span_for, model::SpanScope};
+
+    let root = crate::paths::resolve_root(root)?;
+    crate::paths::require_yidam_repo(&root)?;
+    let corpus = Corpus::open(&root);
+    let data = graph_check_data(&corpus);
+    let placer = Placer::new(&root);
+
+    let rules = crate::corpus::graph_check::CHECKS
+        .iter()
+        .filter_map(|id| crate::cmd::lint::spec(id))
+        .map(|s| Rule {
+            id: s.id,
+            title: s.title,
+            rationale: s.rationale,
+            level: Level::Error,
+        })
+        .collect();
+    let mut findings = Vec::new();
+    for n in data
+        .classes_with_issues
+        .iter()
+        .chain(&data.nodes_with_issues)
+    {
+        for issue in &n.issues {
+            let scope = match issue.check == crate::corpus::graph_check::DANGLING_EDGE {
+                true => SpanScope::Links,
+                false => SpanScope::Body,
+            };
+            findings.push(Finding {
+                rule: issue.check,
+                level: Level::Error,
+                baselined: false,
+                node: n.node.clone(),
+                path: placer.place(&n.node),
+                line: span_for(&root, &n.node, &issue.text, scope).map(|s| s.line),
+                detail: issue.text.clone(),
+            });
         }
     }
+
+    let mut notes = Vec::new();
+    if !data.classes_without_instances.is_empty() {
+        notes.push(format!(
+            "graph-check: classes with schema but no instances: {}",
+            data.classes_without_instances.join(", ")
+        ));
+    }
+    let failure = graph_check_failure(&data);
+    let passed = failure.is_none();
+    let verdict = failure.unwrap_or_else(|| match data.corpus_empty {
+        true => format!("no corpus content found in {}", corpus.dir().display()),
+        false => format!(
+            "{} instances across {} classes, all clean",
+            data.total_instances, data.classes_defined
+        ),
+    });
+    Ok(Run {
+        gate: "graph-check",
+        rules,
+        findings,
+        notes,
+        verdict: match passed {
+            true => format!("graph-check: {verdict}"),
+            // The text route's error, word for word.
+            false => verdict,
+        },
+        passed,
+    })
 }
 
 /// `yidam open-questions`'s arguments (#1629).
@@ -452,7 +542,7 @@ mod tests {
                 .nodes_with_issues
                 .iter()
                 .chain(r.classes_with_issues.iter())
-                .filter(|n| n.issues.iter().any(|i| i.starts_with("unreadable: ")))
+                .filter(|n| n.issues.iter().any(|i| i.text.starts_with("unreadable: ")))
                 .map(|n| n.node.clone())
                 .collect();
 

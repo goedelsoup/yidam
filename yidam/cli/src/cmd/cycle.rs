@@ -528,7 +528,12 @@ fn blocked(
                 gate: "graph-check",
                 check: "graph".to_string(),
                 node: Some(n.node.clone()),
-                detail: n.issues.join("; "),
+                detail: n
+                    .issues
+                    .iter()
+                    .map(|i| i.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; "),
                 remedy: "yidam graph-check".to_string(),
             });
             findings.push(Finding {

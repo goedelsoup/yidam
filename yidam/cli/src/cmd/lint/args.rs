@@ -49,7 +49,7 @@ pub struct LintArgs {
     #[arg(long, conflicts_with_all = ["bless", "init_baseline", "staged", "fix", "warn"])]
     resolve: bool,
     #[command(flatten)]
-    format: crate::cmd::FormatArg,
+    format: crate::cmd::GateFormatArg,
 }
 
 /// What `yidam lint`'s flags ask for, decided before anything is read.
@@ -93,11 +93,13 @@ impl LintArgs {
     /// Run `yidam lint` as these arguments ask.
     pub fn run(self) -> Result<()> {
         match self.plan() {
-            Plan::Staged => crate::staged::rerun(
-                self.root.as_deref(),
-                std::env::args_os().skip(1).collect(),
-                &crate::env::Env::process(),
-            ),
+            Plan::Staged => crate::annotate::reported(self.format.value, || {
+                crate::staged::rerun(
+                    self.root.as_deref(),
+                    std::env::args_os().skip(1).collect(),
+                    &crate::env::Env::process(),
+                )
+            }),
             Plan::Here => lint(self.root.as_deref(), self.options()),
         }
     }
@@ -106,7 +108,7 @@ impl LintArgs {
 #[cfg(test)]
 mod args_tests {
     use super::{LintArgs, Plan};
-    use crate::report::Format;
+    use crate::annotate::GateFormat;
     use clap::Parser;
 
     #[derive(Parser)]
@@ -130,7 +132,7 @@ mod args_tests {
         let o = args.options();
         assert!(!o.warn_only && !o.explain && !o.commits && !o.bless && !o.init_baseline);
         assert_eq!(o.range, None);
-        assert!(matches!(o.format, Format::Text));
+        assert!(matches!(o.format, GateFormat::Text));
     }
 
     #[test]
@@ -148,7 +150,7 @@ mod args_tests {
         assert_eq!(o.range.as_deref(), Some("main..HEAD"));
         assert!(matches!(
             parse(&["--format", "json"]).options().format,
-            Format::Json
+            GateFormat::Json
         ));
     }
 

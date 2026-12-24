@@ -18,7 +18,7 @@ pub struct GraphCheckArgs {
     #[arg(long)]
     staged: bool,
     #[command(flatten)]
-    format: crate::cmd::FormatArg,
+    format: crate::cmd::GateFormatArg,
 }
 
 /// What `yidam graph-check`'s flags ask for, decided before anything is read.
@@ -45,11 +45,13 @@ impl GraphCheckArgs {
     /// Run `yidam graph-check` as these arguments ask.
     pub fn run(self) -> Result<()> {
         match self.plan() {
-            Plan::Staged => crate::staged::rerun(
-                self.root.as_deref(),
-                std::env::args_os().skip(1).collect(),
-                &crate::env::Env::process(),
-            ),
+            Plan::Staged => crate::annotate::reported(self.format.value, || {
+                crate::staged::rerun(
+                    self.root.as_deref(),
+                    std::env::args_os().skip(1).collect(),
+                    &crate::env::Env::process(),
+                )
+            }),
             Plan::Here => graph_check(self.root.as_deref(), self.format.value),
         }
     }
