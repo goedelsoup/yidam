@@ -40,7 +40,7 @@ pub fn index_push(root: Option<&std::path::Path>, dry_run: bool, create: bool) -
         &root,
         "push the vector index to the bucket `[index.remote]` declares",
         "index",
-        &crate::publish::index_sources(),
+        crate::vault::derived_sources(crate::vault::Derived::Index),
     )?;
 
     let config = Config::at(&root);

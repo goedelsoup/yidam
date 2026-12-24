@@ -213,13 +213,17 @@ pub fn may_push(a: &Named, private: &[String]) -> Disposition {
 /// run) and [`crate::publish`] all read it. `cmd/bundle.rs` holds the bundle's row to what the
 /// bundler packs.
 ///
+/// An index and an embedding set each name their own directory too. It holds the same text, so
+/// declaring only that directory private is a decision about these bytes.
+///
 /// `.yidam/catalog` is in every row though no artifact carries a catalog file, because
 /// `cmd/embed.rs` composes text from catalog entries as well as corpus nodes. An entry's own
 /// prose ends up in the index, and a bundle carries the index.
 pub fn derived_sources(d: Derived) -> &'static [&'static str] {
     match d {
         // `cmd/embed.rs` walks the corpus and the catalog; `index-build` consumes the result.
-        Derived::Index | Derived::Embeddings => &[".yidam/corpus", ".yidam/catalog"],
+        Derived::Index => &[".yidam/corpus", ".yidam/catalog", ".yidam/index"],
+        Derived::Embeddings => &[".yidam/corpus", ".yidam/catalog", ".yidam/embeddings"],
         // `render_bundle` packs each of these but the catalog, which it packs as index rows.
         Derived::Bundle => &[
             ".yidam/corpus",
@@ -599,6 +603,11 @@ mod tests {
             assert!(
                 derived_sources(d).contains(&".yidam/corpus"),
                 "{d:?} encodes the corpus"
+            );
+            let own = d.path(Path::new(""));
+            assert!(
+                !d.is_dir() || derived_sources(d).iter().any(|s| Path::new(s) == own),
+                "{d:?} is packed from {own:?}"
             );
         }
     }

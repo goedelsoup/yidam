@@ -2470,6 +2470,48 @@ fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
     }
 }
 
+/// An index and an embedding set hold the corpus's text in their own directory, and a corpus may
+/// declare only that one (#2666). Each used to be sent, while `index push` refused.
+#[test]
+fn an_index_or_embedding_set_declared_private_itself_is_not_pushed() {
+    for kind in ["index", "embeddings"] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = repo(Some(&derived_config(store.path())));
+        let cache = tmp.path().join("cache");
+        index_at(tmp.path(), b"vectors");
+        write(&tmp.path().join(".yidam/embeddings/note/a.json"), b"{}");
+        let declare = |dir: &str| {
+            write(
+                &tmp.path().join(".yidam/private-paths"),
+                format!(".yidam/{dir}/\n").as_bytes(),
+            )
+        };
+        let push = ["vault", "push", &format!("--{kind}")];
+        let gate = ["policy", "gate", "disclose/derived", "--kind", kind];
+
+        declare(kind);
+        let pushed = run(tmp.path(), &cache, &push);
+        let asked = run(tmp.path(), &cache, &gate);
+        asked.failed();
+        for said in [pushed.said(), asked.said()] {
+            assert!(said.contains("refuse"), "{kind}: {said}");
+            assert!(said.contains(&format!("`.yidam/{kind}`")), "{kind}: {said}");
+        }
+        assert!(!store.path().join("sha256").exists(), "{kind} was sent");
+        assert!(!tmp.path().join(".yidam/index.lock").exists(), "{kind}");
+
+        // The other one's directory is not what this is made of.
+        declare(if kind == "index" {
+            "embeddings"
+        } else {
+            "index"
+        });
+        run(tmp.path(), &cache, &gate).ok();
+        run(tmp.path(), &cache, &push).ok();
+        assert!(store.path().join("sha256").exists(), "{kind} was not sent");
+    }
+}
+
 /// A line that names no path refuses each push and each decision, and is quoted (#2666). It used
 /// to match nothing, which read as nothing being in the way.
 #[test]

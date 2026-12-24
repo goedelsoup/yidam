@@ -10,7 +10,7 @@
 //! artifact is built from. The intersection test, what counts as a placeholder and a
 //! repository's own override in `.yidam/policy/` are therefore the same here as there. So is
 //! how the declaration is read. Each caller states its own sources, and one that writes what a
-//! vault also stores states [`derived_sources`].
+//! vault also stores states [`crate::vault::derived_sources`].
 //!
 //! # Whole, or not at all
 //!
@@ -29,16 +29,11 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use crate::vault::{derived_sources, read_private_paths, Derived};
+use crate::vault::read_private_paths;
 
 /// Where the two-repository answer is written down.
 const TWO_REPOSITORIES: &str =
     "https://github.com/goedelsoup/yidam/blob/main/docs/sharing-derivations.md#two-audiences-are-two-repositories";
-
-/// What a row of the vector index carries, and the index itself.
-pub(crate) fn index_sources() -> Vec<&'static str> {
-    [derived_sources(Derived::Index), &[".yidam/index"]].concat()
-}
 
 /// What a server answers from. Its own list and not a bundle's: no tool serves a role, and two
 /// of these are read by a tool and carried by no bundle.

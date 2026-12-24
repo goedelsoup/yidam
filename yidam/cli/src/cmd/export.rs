@@ -93,7 +93,7 @@ impl ExportFormat {
             Self::Rdf => vec![".yidam/corpus", ".yidam/config.toml"],
             Self::GraphMl | Self::Llms => vec![".yidam/corpus"],
             // The index's rows, text included, become a table.
-            Self::Sqlite => crate::publish::index_sources(),
+            Self::Sqlite => derived_sources(Derived::Index).to_vec(),
             // A feed names the catalog entry it loads.
             Self::Warehouse | Self::Textql => {
                 vec![".yidam/corpus", ".yidam/catalog", ".yidam/warehouse"]
