@@ -59,8 +59,8 @@ release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Des
 Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
-open yidam-0.35.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.35.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.36.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.36.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
@@ -75,7 +75,7 @@ Without it, `retrieve` over an index answers with an error that says so. The **W
 [keyword build](installation.md#windows), so its `retrieve` matches words only. A Linux user wants one of
 the routes below.
 
-The version is the CLI's own: `yidam-0.35.0-…` carries `yidam 0.35.0`. A bundle installed six
+The version is the CLI's own: `yidam-0.36.0-…` carries `yidam 0.36.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
 file onto the same pane.
 

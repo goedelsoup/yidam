@@ -287,7 +287,7 @@ as is one a document shows inside a code fence.
 ## `workflows` names a command this binary does not have
 
 ```
-  warn  workflows                      yidam 0.35.0 does not have what is called here: `.github/workflows/index.yml:149` calls `yidam index-build` — now `yidam index build`
+  warn  workflows                      yidam 0.36.0 does not have what is called here: `.github/workflows/index.yml:149` calls `yidam index-build` — now `yidam index build`
 ```
 
 A workflow is yours from genesis, and a re-vendor rewrites only the `YIDAM:CI` region of
