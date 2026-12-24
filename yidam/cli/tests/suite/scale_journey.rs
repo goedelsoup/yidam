@@ -1,178 +1,239 @@
-//! One journey at scale: the first-run journey's `lint`, `regen`, `query` and `export`, over a
-//! corpus of four thousand nodes (#2144, part of #2138).
+//! Journeys at scale: the commands of the first-run journey, over generated corpora of
+//! thousands of nodes, classes and sources (#2144, #2684).
 //!
 //! Every example is between 6 and 13 nodes, so every other journey runs at that size and a
 //! cost that grows with the corpus, or a hand-off that only breaks on a large one, has no test
-//! that goes over it. The corpus here is the one `yidam bench --scaling` measures: the same
-//! generator, with the same committed parameters (`src/cmd/bench/scaling.toml`), reached
-//! through the library's hidden re-export. `--scaling` keeps its corpora in memory, as a graph
-//! and a per-node size, so this test writes the graph out as a directory of nodes and
-//! ontologies. The generator is not copied: the shape of the corpus is its, and only the
-//! rendering to YAML is here.
+//! that goes over it. The corpora here are the ones `yidam bench --scaling --write` writes, by
+//! the same code and from rows of the same committed file (`src/cmd/bench/scaling.toml`).
 //!
-//! Tagged `full`, by the name. It is skipped in `ci (cli)` and run by `cli-full`.
+//! # One journey an axis
 //!
-//! The counts asserted are the ones the generator's output implies: nodes per class, edges per
-//! node, and the number of results a query over one relationship must return. The wall-clock
-//! bound is generous by design. It is for a step that has gone from seconds to minutes, not
-//! for a slowdown of tens of per cent.
+//! | Journey | Corpus | What it can see |
+//! |---|---|---|
+//! | the whole route | `journey-nodes` | a hand-off that breaks on thousands of nodes |
+//! | classes | `journey-classes` | a loop over classes × nodes |
+//! | sources | `journey-sources` | a loop over sources × nodes |
+//! | the largest | `16k` | a step quadratic in nodes, at a size of #2684's table |
+//! | the largest, classes | `16k-classes` | what `lint` pays for a class that declares many edges |
+//!
+//! They are separate tests because nextest runs them side by side and stops any one at its
+//! own limit.
+//!
+//! # The bounds
+//!
+//! Each step has one, in **CPU time as a multiple of what `status` took over the same corpus in
+//! the same journey**. `status` is close to the bare load every command starts with, so the
+//! multiple says how much a command adds to it.
+//!
+//! The one bound this replaced was 300 s of wall clock over a whole journey. It failed on a
+//! busy laptop and passed a query that had gone quadratic. With other builds running, `status`
+//! has been measured at eight times its quiet wall time and at twice its quiet CPU time. The
+//! doubling falls on every step alike, which is why the bound is a ratio and not in seconds.
+//!
+//! `status` has nothing to be a multiple of, so it has a ceiling in seconds.
+//!
+//! What was measured is beside each multiple below.
+//!
+//! Tagged `full`, by the name. They are skipped in `ci (cli)` and run by `cli-full`.
+//!
+//! The counts asserted are the ones the generator's graph implies: nodes per class, edges per
+//! node, and the number of results a query over one relationship must return.
 
 use crate::common;
 use common::journey::{Journey, Scratch};
+use common::Run;
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
-use std::path::Path;
+use std::time::Duration;
 
-fn write(root: &Path, rel: &str, text: &str) {
-    let path = root.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
+/// A step's name and the most `status`es of CPU it may take.
+type Bounds = &'static [(&'static str, f64)];
+
+/// The most CPU `status` itself may take over 4,096 nodes, and over 16,000. An M-series laptop
+/// took 6 s and 19 s, and the `cli-full` runner 15 s and 49 s, so four times the slower.
+const STATUS_4K: Duration = Duration::from_secs(60);
+const STATUS_16K: Duration = Duration::from_secs(190);
+
+// Beside each multiple is what was measured, on an M-series laptop with one journey running and
+// on the `cli-full` runner with four: debug builds, December 2026, before #2685. The bound is
+// about twice the larger. They hold the slow paths where they are, and do not say that they are
+// acceptable. #2685 is what should bring these down:
+//
+// - `query` in `LARGEST`, to 1. It is the quadratic step, and `CLASSES` shows what is left
+//   without it: a query that reaches few nodes costs 0.5. Both machines would then fail on
+//   the figures here.
+// - `query` in `NODES` and `SOURCES`, to 1, for the same reason and with less to spare.
+// - `lint` in `SOURCES`, to whatever `NODES` has. The difference is the sources × nodes loop.
+//   It is small on the runner, so read `mise run bench-commands` for that one too.
+// - `show`, in all three. It reads one node and costs a whole load and more.
+// - `lint` in `LARGEST_CLASSES`. The same classes with three edges declared by each
+//   (`16k-classes-sparse`) cost 4.1 on the laptop. 5.5 would fail on the laptop's figure and
+//   not on the runner's, so measure the runner again before choosing.
+const NODES: Bounds = &[
+    ("graph-check", 0.5), // 0.16, 0.14
+    ("lint", 7.0),        // 3.5, 3.4
+    ("query", 3.0),       // 1.5, 1.1
+    ("show", 2.5),        // 1.1, 0.8
+    ("regen", 5.0),       // 2.3, 2.0
+    ("export", 11.0),     // 5.4, 4.2
+];
+const CLASSES: Bounds = &[
+    ("lint", 7.0),  // 3.6, 3.3
+    ("query", 1.0), // 0.5, 0.4
+    ("show", 5.0),  // 2.6, 2.4
+    ("regen", 5.5), // 2.8, 2.7
+];
+const SOURCES: Bounds = &[
+    ("lint", 12.0), // 6.0, 4.2
+    ("query", 3.0), // 1.4, 1.1
+    ("show", 8.0),  // 3.8, 1.8
+    ("regen", 5.0), // 2.5, 2.1
+];
+const LARGEST: Bounds = &[
+    ("lint", 8.0),   // 4.0, 2.8
+    ("query", 13.0), // 6.7, 3.0
+];
+const LARGEST_CLASSES: Bounds = &[
+    ("lint", 13.0), // 6.8, 3.7
+];
+
+/// A journey over one generated corpus, and the graph the corpus was written from.
+struct Scale {
+    j: Journey,
+    graph: yidam::SynthCorpus,
+    wrote: yidam::WrittenScalingCorpus,
+    status: Duration,
+    bounds: Bounds,
+    /// Each bounded step's multiple, for the line a passing journey prints.
+    took: Vec<String>,
 }
 
-/// The steps of the journey must finish inside this. Measured at 32s on an M-series laptop
-/// with the 4096 nodes in the config, so this is ten times that: room for a runner a third as
-/// fast and an instrumented build, and still short of what a quadratic step would take.
-const BOUND: std::time::Duration = std::time::Duration::from_secs(300);
-
-/// The ontology of class `c`: one outgoing edge for each relationship its nodes author.
-fn ontology(corpus: &yidam::SynthCorpus, class: usize) -> String {
-    let mut edges = BTreeSet::new();
-    for node in corpus.nodes.iter().filter(|n| n.class == class) {
-        for (target, relationship) in &node.out {
-            edges.insert((*relationship, corpus.nodes[*target].class));
+impl Scale {
+    fn over(name: &str, ceiling: Duration, bounds: Bounds) -> Self {
+        let config = yidam::scaling_config().unwrap();
+        let spec = config.on_disk.select(name).unwrap()[0].clone();
+        assert!(spec.nodes >= 4000, "{} nodes is not a scale", spec.nodes);
+        let mut j = Journey::over(
+            Scratch::empty(),
+            &format!(
+                "a generated corpus of {} nodes, {} classes and {} sources",
+                spec.nodes, spec.classes, spec.sources
+            ),
+        );
+        let graph = spec.graph(&config);
+        let wrote = j.act("write the generated corpus as a repository", |root| {
+            spec.write(&config, root).unwrap()
+        });
+        // Twice, and the slower: one run that landed in a quiet moment would tighten every
+        // bound below it.
+        let first = j.ok_cpu(&["status"]).1;
+        let status = j.ok_cpu(&["status"]).1.max(first);
+        j.expect(
+            status < ceiling,
+            &format!("`status` took {status:?} of CPU, over its {ceiling:?} ceiling"),
+        );
+        Self {
+            j,
+            graph,
+            wrote,
+            status,
+            bounds,
+            took: vec![format!("status {:.1}s", status.as_secs_f64())],
         }
     }
-    let mut text = format!(
-        "class: c{class}\nlabel: Class {class}\ndescription: A generated class.\nproperties:\n  - \
-         name: claim_tag\n    type: claim\n    description: Evidence standing.\n"
-    );
-    if !edges.is_empty() {
-        text.push_str("edges:\n");
-    }
-    for (relationship, target) in edges {
-        let _ = write!(
-            text,
-            "  - relationship: r{relationship}\n    target: c{target}\n    direction: out\n    \
-             description: Generated relationship {relationship}.\n"
-        );
-    }
-    text
-}
 
-/// The node at `index`, with its class link and each edge the generator drew for it.
-fn node(corpus: &yidam::SynthCorpus, index: usize) -> String {
-    let n = &corpus.nodes[index];
-    let mut text = format!(
-        "class: c{class}\nlabel: Node {index}\ndescription: |\n  Generated node {index}. \
-         [inference]\nproperties:\n  claim_tag: inference\nlinks:\n  - target: ../c{class}.ont.yml\n    \
-         relationship: instance-of\n",
-        class = n.class
-    );
-    for (target, relationship) in &n.out {
-        let _ = write!(
-            text,
-            "  - target: ../c{}/n{target}.yml\n    relationship: r{relationship}\n",
-            corpus.nodes[*target].class
+    /// Run a bounded step, and hold it to its bound.
+    #[track_caller]
+    fn step(&mut self, args: &[&str]) -> Run {
+        let name = args[0];
+        let Some((_, most)) = self.bounds.iter().find(|(step, _)| *step == name) else {
+            panic!("`{name}` has no bound over this corpus");
+        };
+        let (r, cpu) = self.j.ok_cpu(args);
+        let times = cpu.as_secs_f64() / self.status.as_secs_f64();
+        self.took.push(format!("{name} {times:.2}x"));
+        self.j.expect(
+            times < *most,
+            &format!(
+                "`{name}` took {cpu:?} of CPU, {times:.1} times `status`, and its bound is \
+                 {most} times"
+            ),
+        );
+        r
+    }
+
+    /// The widest one-hop query returns each node the generator pointed the relationship at,
+    /// once, and no other.
+    fn query(&mut self) {
+        let query = self.wrote.query.clone();
+        let wanted: BTreeSet<String> = self
+            .graph
+            .nodes
+            .iter()
+            .flat_map(|n| n.out.iter().map(|(t, r)| (n.class, *t, *r)))
+            .map(|(from, t, r)| (from, t, r, self.graph.nodes[t].class))
+            .filter(|(from, _, r, to)| format!("c{from} -r{r}-> c{to}") == query)
+            .map(|(_, t, _, to)| format!("c{to}/n{t}.yml"))
+            .collect();
+        let limit = wanted.len().to_string();
+        let r = self.step(&["query", &query, "--limit", &limit]);
+        let found: BTreeSet<String> = r
+            .stdout
+            .lines()
+            .filter_map(|l| l.rsplit_once('(')?.1.strip_suffix(".yml)"))
+            .map(|l| format!("{l}.yml"))
+            .collect();
+        self.j.expect(
+            r.stdout.contains(&format!("{} result(s)", wanted.len())) && found == wanted,
+            &format!(
+                "`{query}` reaches the {} nodes the generator pointed it at, and no others",
+                wanted.len()
+            ),
         );
     }
-    text
+
+    /// `show` prints the node asked for, with every edge the generator drew for it.
+    fn show(&mut self) {
+        let node = self.wrote.node.clone();
+        let r = self.step(&["show", &node]);
+        let edges = &self.graph.nodes.last().unwrap().out;
+        let missing: Vec<String> = edges
+            .iter()
+            .map(|(t, _)| format!("n{t}"))
+            .filter(|t| !r.stdout.contains(t))
+            .collect();
+        self.j.expect(
+            missing.is_empty(),
+            &format!("`show {node}` names each node it links to: {missing:?} missing"),
+        );
+    }
+
+    /// Every bound was used, so a step dropped from a journey does not leave one behind that
+    /// reads as held.
+    fn finish(self) {
+        for (step, _) in self.bounds {
+            assert!(
+                self.took.iter().any(|t| t.starts_with(step)),
+                "`{step}` has a bound and never ran"
+            );
+        }
+        println!("cost over `status`, in CPU: {}", self.took.join(" · "));
+    }
 }
 
 #[test]
 fn journey_full_a_corpus_of_thousands_lints_regenerates_queries_and_exports() {
-    let config = yidam::scaling_config().unwrap();
-    let size = *config.sizes.iter().max().unwrap();
-    let corpus = yidam::generate_scaling_corpus(&config, size);
-    let classes = corpus.class_sizes.len();
-    let edges: usize = corpus.nodes.iter().map(|n| n.out.len()).sum();
-    assert!(
-        size >= 2000,
-        "a few thousand nodes, and the config says {size}"
-    );
-
-    let mut j = Journey::over(
-        Scratch::empty(),
-        &format!("a generated corpus of {size} nodes in {classes} classes"),
-    );
-    j.git(&["init", "-q", "-b", "main"]);
-    j.git(&["config", "user.name", "Scale"]);
-    j.git(&["config", "user.email", "scale@example.invalid"]);
-    let names: Vec<String> = (0..classes).map(|c| format!("c{c}")).collect();
-    let mut init = vec!["init"];
-    for name in &names {
-        init.extend(["--class", name]);
-    }
-    j.ok(&init);
-    j.act(
-        "write the generated corpus out as nodes and ontologies",
-        |root| {
-            for class in 0..classes {
-                write(
-                    root,
-                    &format!(".yidam/corpus/c{class}.ont.yml"),
-                    &ontology(&corpus, class),
-                );
-            }
-            for index in 0..size {
-                write(
-                    root,
-                    &format!(".yidam/corpus/c{}/n{index}.yml", corpus.nodes[index].class),
-                    &node(&corpus, index),
-                );
-            }
-        },
-    );
-    j.ok(&["graph-check"]);
-    j.git(&["add", "-A"]);
-    j.git(&["commit", "-q", "-m", "genesis: a generated corpus"]);
-
-    j.ok(&["lint"]);
-
-    j.ok(&["regen"]);
-    j.ok(&["regen", "--check"]);
-
-    // One relationship the generator drew, and the nodes it pointed at: the query must return
-    // each of them, once.
-    let relationship = corpus.nodes.iter().find_map(|n| n.out.first()).unwrap().1;
-    let class = corpus
-        .nodes
-        .iter()
-        .find(|n| n.out.iter().any(|(_, r)| *r == relationship))
-        .unwrap()
-        .class;
-    let targets: BTreeSet<usize> = corpus
-        .nodes
-        .iter()
-        .flat_map(|n| n.out.iter())
-        .filter(|(_, r)| *r == relationship)
-        .map(|(t, _)| *t)
-        .collect();
-    let target_class = corpus.nodes[*targets.iter().next().unwrap()].class;
-    let query = format!("c{class} -r{relationship}-> c{target_class}");
-    let r = j.ok(&["query", &query]);
-    let wanted: BTreeSet<String> = targets
-        .iter()
-        .map(|t| format!("c{}/n{t}.yml", corpus.nodes[*t].class))
-        .collect();
-    let found: BTreeSet<String> = r
-        .stdout
-        .lines()
-        .filter_map(|l| l.rsplit_once("(")?.1.strip_suffix(".yml)"))
-        .map(|l| format!("{l}.yml"))
-        .collect();
-    j.expect(
-        r.stdout.contains(&format!("{} result(s)", wanted.len())) && found == wanted,
-        &format!(
-            "`{query}` reaches the {} nodes the generator pointed `r{relationship}` at, and no \
-             others",
-            wanted.len()
-        ),
-    );
+    let mut s = Scale::over("journey-nodes", STATUS_4K, NODES);
+    s.step(&["graph-check"]);
+    s.step(&["lint"]);
+    s.query();
+    s.show();
+    s.step(&["regen"]);
+    s.step(&["regen", "--check"]);
 
     // Every generated node is in the export once, and carries the links the generator drew for
-    // it, plus the one to its class.
-    let r = j.ok(&["export", "--format", "llms"]);
+    // it, plus the ones to its class and its source.
+    let r = s.step(&["export", "--format", "llms"]);
     let mut headings = 0;
     let mut links = 0;
     let mut in_node = false;
@@ -186,21 +247,55 @@ fn journey_full_a_corpus_of_thousands_lints_regenerates_queries_and_exports() {
             }
         }
     }
-    j.expect(
-        headings == size,
-        &format!("the export carries every node once: {headings} headings for {size} nodes"),
+    let (nodes, edges) = (s.graph.nodes.len(), s.wrote.edges);
+    s.j.expect(
+        headings == nodes,
+        &format!("the export carries every node once: {headings} headings for {nodes} nodes"),
     );
-    j.expect(
-        links == edges + size,
+    s.j.expect(
+        links == edges + 2 * nodes,
         &format!(
-            "the export names each edge the generator drew and each node's class: {links} links \
-             for {edges} edges and {size} nodes"
+            "the export names each edge the generator drew, and each node's class and source: \
+             {links} links for {edges} edges and {nodes} nodes"
         ),
     );
+    s.finish();
+}
 
-    let total: std::time::Duration = j.steps().iter().map(|s| s.took).sum();
-    j.expect(
-        total < BOUND,
-        &format!("the journey's steps took {total:?}, over the {BOUND:?} bound"),
-    );
+#[test]
+fn journey_full_a_corpus_of_thousands_of_classes_costs_what_its_nodes_do() {
+    let mut s = Scale::over("journey-classes", STATUS_4K, CLASSES);
+    s.step(&["lint"]);
+    s.query();
+    s.show();
+    s.step(&["regen"]);
+    s.finish();
+}
+
+#[test]
+fn journey_full_a_corpus_of_thousands_of_sources_costs_what_its_nodes_do() {
+    let mut s = Scale::over("journey-sources", STATUS_4K, SOURCES);
+    s.step(&["lint"]);
+    s.query();
+    s.show();
+    s.step(&["regen"]);
+    s.finish();
+}
+
+/// The `16k` row of #2684's table. `query` is quadratic in nodes, and at 4,096 of them that is
+/// still hidden under the load, so its bound is held where the table's figure stands clear.
+#[test]
+fn journey_full_the_largest_corpus_lints_and_answers_a_one_hop_query() {
+    let mut s = Scale::over("16k", STATUS_16K, LARGEST);
+    s.step(&["lint"]);
+    s.query();
+    s.finish();
+}
+
+/// The `16k-classes` row, whose largest class declares over a thousand edges.
+#[test]
+fn journey_full_the_largest_corpus_of_many_classes_lints() {
+    let mut s = Scale::over("16k-classes", STATUS_16K, LARGEST_CLASSES);
+    s.step(&["lint"]);
+    s.finish();
 }

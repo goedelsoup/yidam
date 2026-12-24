@@ -32,6 +32,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 use serde_json::Value;
 
+use super::refusal::{Code, Refusal};
 use super::ServerState;
 use crate::cmd::propose::{draft, write};
 use crate::findings::{self, Finding, READER_DOUBT};
@@ -108,8 +109,8 @@ fn words(raw: Option<&str>) -> Result<String, String> {
 }
 
 /// The tool. Every refusal begins `doubt-refused`.
-pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, String> {
-    let refused = |why: String| format!("doubt-refused: {why}");
+pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> {
+    let refused = |why: String| Code::DoubtRefused.refuse(why);
     let Some(id) = args["id"].as_str().filter(|id| !id.trim().is_empty()) else {
         return Err(refused(
             "`id` is required: the node the doubt is about, as `get_node` takes it.".into(),
@@ -138,7 +139,7 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Stri
     if wrote {
         state
             .reload()
-            .map_err(|e| format!("doubt-wrote-but-reload-failed: {e}"))?;
+            .map_err(|e| Code::DoubtWroteButReloadFailed.refuse(e))?;
     }
     Ok(value)
 }

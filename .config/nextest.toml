@@ -20,6 +20,13 @@ default-filter = "not test(/journey_full_/)"
 filter = "test(/journey_(smoke|full)_/)"
 success-output = "final"
 
+# The scale journeys run a debug build over up to 16,000 nodes (#2684), and hold each step to a
+# bound of their own. The one over 16,000 took 389s in `cli-full` in December 2026, which is past the
+# six minutes above.
+[[profile.ci.overrides]]
+filter = "test(/^scale_journey::/)"
+slow-timeout = { period = "120s", terminate-after = 8 }
+
 [profile.ci.junit]
 path = "junit.xml"
 store-success-output = true
