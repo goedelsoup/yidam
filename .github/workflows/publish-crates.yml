@@ -17,6 +17,23 @@
 # `yidam-core` found" until that is true. A first release therefore publishes
 # `sdk/rust/v0.1.0` and only then `cli/v0.2.0`.
 #
+# ── the CLI's crate waits for its binaries (#2695) ───────────────────────────
+#
+# This listened on `cli/v*` itself, beside release.yml, so both started at once and the crate
+# was on crates.io before the binary build had said anything. Now release.yml calls this
+# workflow on a `cli/v*` tag, after its `publish` job, which needs every target to have built.
+# One failed target blocks the crate. `cargo install` does not use the binaries, and the
+# reason is the next section: this is the step that cannot be taken back.
+#
+# Do not put `cli/v*` back under `on.push.tags`. That would publish early, and again when
+# release.yml calls. A called workflow keeps its caller's `github` context, so
+# `GITHUB_REF_NAME` below is the tag on both paths. `sdk/rust/v*` builds no binaries and still
+# starts this directly.
+#
+# To retry a CLI publish, re-run the failed jobs of the Release run, or dispatch this workflow
+# on the tag: `gh workflow run publish-crates.yml --ref cli/v<x>`. A dispatch is held to the
+# same rule by the step that looks for the GitHub release.
+#
 # ── crates.io is forever ─────────────────────────────────────────────────────
 #
 # A published version cannot be replaced, only yanked, and a yanked version is
@@ -29,9 +46,21 @@ name: Publish crates
 on:
   push:
     tags:
-      - 'cli/v*'
       - 'sdk/rust/v*'
+  # The CLI's entrance: release.yml, on a `cli/v*` tag, once its binaries are published.
+  workflow_call:
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        # Not `required: true`, for tap.yml's reason: the Publish step's own message says
+        # what to do about a missing token, and a required secret fails before it runs.
+        required: false
   workflow_dispatch:
+
+# What each job gets unless it asks for more. release.yml grants its call `id-token: write`
+# for the `registry` job, and without this `publish` would inherit that while it compiles
+# every dependency's build script.
+permissions:
+  contents: read
 
 jobs:
   # Each job carries a `timeout-minutes` (#1740): about twice its slowest successful run up to
@@ -93,6 +122,23 @@ jobs:
             exit 1
           fi
 
+      # release.yml creates the GitHub release only after every target has built, so the
+      # release is the evidence that they did. On its call this always holds. It is here for a
+      # hand dispatch on the tag, which nothing else stops from publishing ahead of the build.
+      # `releases/tags/` does not answer for a draft.
+      - name: The binaries must be released before the crate
+        if: steps.which.outputs.crate == 'yidam'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" --jq .html_url; then
+            echo "::error::no published GitHub release was found for ${GITHUB_REF_NAME}, so its binary build"
+            echo "::error::is not known to have passed. Finish the Release run for this tag first; it"
+            echo "::error::publishes the crate itself."
+            exit 1
+          fi
+
       # Says exactly what would be uploaded, and fails the same way a real publish
       # would — including on the ordering above, which is the failure most likely
       # to be met by someone releasing for the first time.
@@ -113,9 +159,9 @@ jobs:
         if: steps.which.outputs.crate != ''
         run: cargo publish --dry-run --locked --manifest-path "${{ steps.which.outputs.manifest }}"
 
-      # An additional distribution channel, not the release itself — this is its
-      # own workflow, so a failure here leaves release.yml's binaries and the tap
-      # untouched and shows as one red check against the tag.
+      # An additional distribution channel, not the release itself — the binaries
+      # are already out when this runs and the tap does not wait for it, so a
+      # failure here leaves both untouched and shows as one red job.
       #
       # That is why a missing token FAILS rather than warning. The earlier reading
       # — warn and exit 0, so as not to fail a release that otherwise succeeded —
@@ -132,8 +178,8 @@ jobs:
           set -euo pipefail
           if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
             echo "::error::CARGO_REGISTRY_TOKEN is not configured — ${{ steps.which.outputs.crate }} was NOT published to crates.io."
-            echo "The dry run above passed, so the crate is publishable: add the secret, then re-tag to ship it."
-            echo "crates.io keeps no record of a version that was not uploaded, so the same tag can be recut."
+            echo "The dry run above passed, so the crate is publishable: add the secret, then re-run this job to ship it."
+            echo "No re-tag is needed: crates.io keeps no record of a version that was not uploaded."
             exit 1
           fi
           cargo publish --locked --manifest-path "${{ steps.which.outputs.manifest }}"

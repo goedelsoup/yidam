@@ -33,6 +33,13 @@ on:
     # scheduled failures read in the order they happen.
     - cron: '0 7 * * 1'
   workflow_dispatch:
+  # Every CLI release: release.yml calls this once the assets, the tap and the crate are done.
+  workflow_call:
+    inputs:
+      tag:
+        description: 'The cli/v* tag just released, which must be the latest CLI release'
+        required: true
+        type: string
   push:
     # `branches` as well as `paths`, and both must match — so a TAG push does not
     # start this. Pushing `cli/v0.2.1` ran it four seconds later, where it
@@ -41,10 +48,11 @@ on:
     # jobs that meant nothing.
     #
     # A release is exactly when someone wants this answered, but not four seconds
-    # in. Deliberately not a `workflow_run` on Release either: crates.io index
-    # propagation is a lag nobody controls, so that trigger buys a check whose
-    # reds are sometimes real and sometimes timing. A check people learn to shrug
-    # at is worse than no check. After a release, dispatch it.
+    # in. So release.yml calls this at the end of its own run (#2695), after the
+    # publishes it grades. This was a hand dispatch until then, because crates.io
+    # index propagation is a lag nobody controls and a check whose reds are
+    # sometimes timing is one people learn to shrug at. `released` now waits for
+    # the index to list the version before any channel is asked.
     branches: [main]
     paths:
       - '.github/workflows/install-channels.yml'
@@ -67,6 +75,7 @@ jobs:
         id: v
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASED: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           # The same list-and-filter `editor-released` does below, and for the
@@ -83,9 +92,35 @@ jobs:
             echo "::error::these channels to be checked against."
             exit 1
           fi
+          # Empty except on release.yml's call. The channels serve the latest release and
+          # nothing else, so a run for an older tag would grade the wrong one.
+          if [ -n "$RELEASED" ] && [ "$RELEASED" != "$tag" ]; then
+            echo "::error::called for $RELEASED, and the latest CLI release is $tag. The channels"
+            echo "::error::serve the latest, so dispatch this workflow to check that one."
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#cli/v}" >> "$GITHUB_OUTPUT"
           echo "latest CLI release: $tag"
+
+      # `cargo install` and `cargo binstall` read the sparse index, which trails a publish.
+      # Five minutes, then on regardless: a version that never arrives is for those two jobs
+      # to report, and failing here would skip every channel that does not read crates.io.
+      - name: Wait for the crates.io index to list it
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 20); do
+            if curl -fsS -m 10 -H 'User-Agent: yidam-release (github.com/goedelsoup/yidam)' \
+                 https://index.crates.io/yi/da/yidam > index.txt \
+               && grep -qF "\"vers\":\"$VERSION\"" index.txt; then
+              echo "the index lists yidam $VERSION"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::the crates.io index does not list yidam $VERSION after five minutes"
 
   # ── curl | sh, on a machine that has never seen this project ───────────────
   #
@@ -435,6 +470,9 @@ jobs:
   # It arms itself on the first tag with no edit here.
   editor-released:
     name: what is released (editor)
+    # Not on a CLI release: the editor layers did not move, and their channels are not what
+    # that run should go red for. The jobs that need this one are skipped with it.
+    if: ${{ !inputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -647,6 +685,8 @@ jobs:
   # same trap `releases/latest` was, one layer down.
   edit-released:
     name: what is released (edit)
+    # As `editor-released`: not on a CLI release.
+    if: ${{ !inputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
