@@ -2495,7 +2495,10 @@ fn a_tonpa_toml_that_does_not_load_does_not_turn_an_owed_entry_into_a_question()
 
     std::fs::write(&tonpa, "[dependencies.\"..\"]\npath = \"../sib\"\n").unwrap();
     let line = stopped(&root);
-    assert!(line.contains(".yidam/tonpa.toml"), "{line}");
+    assert!(
+        crate::paths::slash_str(&line).contains(".yidam/tonpa.toml"),
+        "{line}"
+    );
 
     std::fs::remove_file(&tonpa).unwrap();
     let c = find(&clocks(&root), "catalog").clone();

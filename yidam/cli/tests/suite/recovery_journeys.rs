@@ -215,6 +215,8 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| n.starts_with('.'))
+            // The killed fetch's own, which Windows keeps for a day: see above.
+            .filter(|n| !(cfg!(windows) && part.ends_with(n)))
             .collect::<Vec<_>>()
     });
     j.expect(

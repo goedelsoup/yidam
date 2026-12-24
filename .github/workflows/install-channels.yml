@@ -789,7 +789,12 @@ jobs:
 
           # The manifest inside the archive is this channel's `yidam --version`: an asset
           # that downloads and unpacks is not evidence it is the one that was cut.
-          unzip -q "$bundle" -d unpacked
+          # The Windows runner has 7-Zip and no `unzip`, and macOS the reverse.
+          if [ "${{ matrix.platform }}" = win32 ]; then
+            7z x -bd -bso0 -ounpacked "$bundle"
+          else
+            unzip -q "$bundle" -d unpacked
+          fi
           # `jq` on Windows ends a line with CRLF.
           got_version=$(jq -r '.version // ""' unpacked/manifest.json | tr -d '\r')
           echo "mcpb manifest: version=${got_version}  expected=${expected}"

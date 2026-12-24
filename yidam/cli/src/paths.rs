@@ -774,11 +774,12 @@ fn windows_url_path(slashed: &str) -> String {
     }
 }
 
-/// The path a decoded `file://` url path names. On Windows `/C:/a` is `C:/a`.
-pub fn from_url_path(path: &str) -> &str {
+/// The path a decoded `file://` url path names. On Windows `/C:/a` is `C:\a`, with the
+/// system's separator, because a message joins names onto it and prints the whole.
+pub fn from_url_path(path: &str) -> String {
     match cfg!(windows) {
-        true => windows_path_of_url(path),
-        false => path,
+        true => windows_path_of_url(path).replace('/', r"\"),
+        false => path.to_string(),
     }
 }
 

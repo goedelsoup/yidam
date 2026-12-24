@@ -1109,8 +1109,9 @@ jobs:
           .github/scripts/package-windows.sh yidam/cli/target/debug/yidam.exe "$name" 0.0.0 packed
           cd packed
           sha256sum -c "$name.zip.sha256" "$name.mcpb.sha256"
-          unzip -q "$name.zip" -d zip
-          unzip -q "$name.mcpb" -d mcpb
+          # No `unzip` on this runner.
+          7z x -bd -bso0 -ozip "$name.zip"
+          7z x -bd -bso0 -omcpb "$name.mcpb"
           "zip/$name/yidam.exe" --version
           [ "$(jq -r '.compatibility.platforms[0]' mcpb/manifest.json | tr -d '\r')" = win32 ]
           entry=$(jq -r '.server.entry_point' mcpb/manifest.json | tr -d '\r')
