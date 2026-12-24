@@ -86,6 +86,7 @@ mod root_decisions;
 mod scaffolded_config;
 mod server_json;
 mod spec_asset;
+mod surface_roster;
 mod symbol_pins;
 mod template_pin;
 mod test_binaries;

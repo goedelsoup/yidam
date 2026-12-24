@@ -324,6 +324,12 @@ than mis-parsing.
 
 There is no minor or patch: it answers one question, and the answer is yes or no.
 
+**The removed-field row binds from `cli/v1.0.0`.** Before that, a removal is recorded and not
+versioned. One field has already left: `reconciled`, in `cli/v0.32.0`, with `format_version` at
+"1" on both sides. It stays "1". The field had been empty since `cli/v0.27.0`, and a bump now
+would make every consumer refuse reports it can read. That exception is the first line of
+[the removals ledger](yidam/cli/surface/removals.toml).
+
 **Raising the minimum Rust version is a minor bump, at least.**
 
 `rust-version` is a promise to anyone building from source, and `yidam-core` is on crates.io
@@ -348,6 +354,20 @@ in the same change, so the floor is still the toolchain every gate builds with.
 | Patch | Bug fix; no new command, flag, or report field |
 | Minor | New command, new flag, new report field, new editor affordance |
 | Major | A command or flag removed; the meaning of an existing verdict changed; `format_version` bumped |
+
+### Every public name is on one roster
+
+[`roster.json`](yidam/cli/surface/roster.json) lists the names a script, an editor or a corpus
+can depend on: commands, flags, report paths with their closed values, check ids with their
+severities, config keys, and environment variables. It is generated, and `UPDATE_GOLDENS=1`
+rewrites it with the other goldens. Cargo feature names and mise task names are not on it.
+
+[`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
+that left, with the release and the reason. A golden regenerates, so on its own the roster
+cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
+with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
+`cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
+the gate reports itself skipped.
 
 ### Pinning in derived repos
 

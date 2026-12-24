@@ -295,6 +295,10 @@ pub fn core_schemas_rendered() -> anyhow::Result<Vec<(&'static str, String)>> {
         .collect()
 }
 
+/// Every check id and its declared severity. Exposed for the surface roster, which the binary's
+/// own tests write because only the binary holds the command tree (#2589).
+#[doc(hidden)]
+pub use cmd::declared_checks;
 #[doc(hidden)]
 pub use paths::{running_binary_note, warn_if_shadowed};
 pub use report::Format;
