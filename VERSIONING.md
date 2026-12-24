@@ -407,6 +407,33 @@ channels. After GitHub stops offering that, dispatch the one workflow: Tap with 
 input, [Publish crates](.github/workflows/publish-crates.yml) on the tag as its ref, or Install
 channels. Publish crates refuses a CLI tag that has no GitHub release.
 
+### Keep a corpus from the release
+
+Other fixtures are rewritten when a format moves. A directory
+`yidam/cli/tests/fixtures/corpus-from-v<release>/` is not. It holds a small corpus as that
+release's binary wrote it, and what that release's `lint` and `graph-check` said of it. The
+suite test `kept_corpus` loads each one on every build. It fails if a recorded finding is no
+longer reported, or is reported at a lower severity. A new finding passes.
+
+Add one for `cli/v1.0.0`, for each later major, and for each release that ships a migration. The
+released binary writes it, so do it in a pull request after the release is published:
+
+```sh
+release=1.0.0
+new=yidam/cli/tests/fixtures/corpus-from-v$release
+dl=$(mktemp -d)
+gh release download "cli/v$release" --repo goedelsoup/yidam --dir "$dl" \
+  --pattern "yidam-$release-aarch64-apple-darwin.tar.gz*"   # or your host's target
+mkdir "$new"
+cp yidam/cli/tests/fixtures/corpus-from-v0.36.0/recipe.sh "$new/"
+"$new/recipe.sh" "$dl/yidam-$release-aarch64-apple-darwin.tar.gz"
+```
+
+The recipe checks the archive against its `.sha256`, then writes the bundle, the findings and
+their provenance. Commit all four files. The test finds the directory by its name. If the
+release added a file format, extend the copied recipe to write one. Never regenerate an older
+directory to make the test pass: a recorded finding that stopped is what it is there to catch.
+
 ### Two credentials the release needs
 
 `CARGO_REGISTRY_TOKEN` publishes both crates. `HOMEBREW_TAP_TOKEN` is a fine-grained PAT

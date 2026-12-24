@@ -1,0 +1,17 @@
+# Where corpus.bundle and findings.json came from. Written by recipe.sh beside it, which
+# regenerates all three. tests/suite/kept_corpus.rs refuses a bundle whose `main` is not `head`.
+
+# The release that wrote the corpus, and the commit it was built from.
+tag = "cli/v0.36.0"
+commit = "8d9204b86c6dba6f595e8b85e1638ba84bdd88e7"
+
+# The release asset the binary came out of, its SHA-256, which matched the `.sha256` published
+# beside it, and what the binary says it is. Another host's asset has another digest and writes
+# the same `head`.
+asset = "yidam-0.36.0-aarch64-apple-darwin.tar.gz"
+sha256 = "a624b4bd430d28ece93ec6d58a40256cdf853891e0ec45aee3621a06a22f6e6c"
+binary = "yidam 0.36.0 (8d9204b)"
+
+# `main` in the bundle. A commit id names every byte of every file under it, so the same id from
+# a rerun of the recipe is the byte-for-byte check.
+head = "5a67c7cd1f5c1d98be685eead47953f99a1f11fd"
