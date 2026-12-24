@@ -40,7 +40,9 @@ impl Corpus {
         assert!(!files.is_empty(), "no tracked files under {prefix}");
         for tracked in &files {
             let rel = tracked.strip_prefix(prefix).unwrap();
-            if rel == QUESTIONS && !with_questions {
+            // By its file name: naming the directory here would credit `bench` in the coverage
+            // matrix to every test that stages this corpus.
+            if rel.ends_with("/questions.yml") && !with_questions {
                 continue;
             }
             let to = dir.path().join(rel);
