@@ -1,27 +1,19 @@
 //! Every shipped `.yidam/bench/questions.yml` is true of the corpus it sits in (#2638).
 //!
 //! A question set is the yardstick RFC-0098's phase 0 is read against, and it is written by
-//! hand. `parse_bench_questions` holds a file to its own shape and reads no corpus, so it
-//! cannot see the three ways a set goes wrong against one:
+//! hand. What makes one false of its corpus is `lint`'s to say, and
+//! `src/cmd/lint/questions.rs` says it: a cited node that does not exist, a `value` no cited
+//! node states, a `standing` no cited node claims at, a `multi-hop` question no links join.
+//! This gate runs those checks over each example, so an example and a derived repository are
+//! held to one rule (#2654).
 //!
-//! - a `cites` entry names a node that was renamed or never existed, so no answer can be
-//!   scored right;
-//! - a `numeric` question's `value` is in none of the nodes it cites, so exact match is
-//!   measuring the author's memory;
-//! - a `standing` question requires `open` of nodes that make no open claim, so an honest
-//!   answer is scored as a failure.
-//!
-//! A question's `also` sets are held to the same three, each alone (#2650).
-//!
-//! Each is a wrong number in a report, not an error, and each arrives silently when a corpus
-//! is edited after its set was written. This is the gate that says so at the edit.
-//!
-//! It reads tracked files and nothing else. The standing check looks for the tag's opening,
-//! `[open` or `[inference`, in the cited files. That is coarser than the claim parser and
-//! errs toward passing: it is here to catch a set that names the wrong node, not to re-lint
-//! the corpus.
+//! It adds what `lint` cannot know. An example is staged from its **tracked** files, so a node
+//! somebody forgot to commit is missing here as it will be for everybody else. The `corpus:` a
+//! set declares is the example's directory. And a warning fails here: a shipped set has no
+//! reworded node to excuse it.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use crate::common;
 
@@ -51,67 +43,114 @@ fn at_least_one_example_ships_a_question_set() {
     );
 }
 
+/// The tracked files of example `name`, in a directory of their own.
+fn staged(name: &str) -> tempfile::TempDir {
+    let root = repo_root();
+    let example = format!("examples/{name}/");
+    let tmp = tempfile::tempdir().unwrap();
+    for path in tracked_under(&root, &format!("{example}.yidam/")) {
+        let to = tmp.path().join(path.strip_prefix(&example).unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(root.join(&path), &to).unwrap_or_else(|e| panic!("copy {path}: {e}"));
+    }
+    tmp
+}
+
+/// Every finding of the question checks over the repository at `root`, whatever its severity.
+fn findings(root: &Path) -> Vec<String> {
+    yidam::question_set_checks(root)
+        .iter()
+        .flat_map(|c| {
+            c.violations
+                .iter()
+                .map(|v| format!("[{}] {}: {}", c.id, v.node, v.detail))
+        })
+        .collect()
+}
+
 #[test]
 fn every_shipped_question_set_is_true_of_its_corpus() {
-    let root = repo_root();
     let mut wrong = Vec::new();
     for (name, path) in shipped_sets() {
-        let text = std::fs::read_to_string(root.join(&path)).unwrap();
-        let set = match yidam::parse_bench_questions(&text) {
-            Ok(set) => set,
-            Err(e) => {
-                wrong.push(format!("{path}: {e}"));
-                continue;
-            }
-        };
-        if set.corpus != name {
-            wrong.push(format!(
-                "{path}: declares `corpus: {}` and sits in `{name}`",
-                set.corpus
-            ));
-        }
-        let corpus = format!("examples/{name}/.yidam/corpus/");
-        let nodes: BTreeSet<String> = tracked_under(&root, &corpus).into_iter().collect();
-        for q in &set.questions {
-            // Each set is held to the corpus alone. An alternative that passes only with a
-            // node borrowed from another set is not one.
-            for cites in q.citation_sets() {
-                let mut cited_text = String::new();
-                for cite in cites {
-                    let file = format!("{corpus}{cite}.yml");
-                    if nodes.contains(&file) {
-                        cited_text.push_str(&std::fs::read_to_string(root.join(&file)).unwrap());
-                    } else {
-                        wrong.push(format!(
-                            "{path}: `{}` cites `{cite}`, and {file} is not tracked",
-                            q.id
-                        ));
-                    }
-                }
-                // Case is ignored, as the scorer ignores it: a node may open a sentence with
-                // "Two".
-                let lowered = cited_text.to_lowercase();
-                if !q.value.is_empty()
-                    && !q.value.iter().any(|v| lowered.contains(&v.to_lowercase()))
-                {
-                    wrong.push(format!(
-                        "{path}: `{}` expects one of {:?}, and none is in {cites:?}",
-                        q.id, q.value
-                    ));
-                }
-                if let Some(standing) = &q.standing {
-                    if !cited_text.contains(&format!("[{standing}")) {
-                        wrong.push(format!(
-                            "{path}: `{}` requires `{standing}`, and no node of {cites:?} makes \
-                             a claim at it",
-                            q.id
-                        ));
-                    }
-                }
+        let tmp = staged(&name);
+        wrong.extend(
+            findings(tmp.path())
+                .iter()
+                .map(|f| format!("examples/{name}: {f}")),
+        );
+        let text = std::fs::read_to_string(repo_root().join(&path)).unwrap();
+        if let Ok(set) = yidam::parse_bench_questions(&text) {
+            if set.corpus != name {
+                wrong.push(format!(
+                    "{path}: declares `corpus: {}` and sits in `{name}`",
+                    set.corpus
+                ));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The gate above passes over a true set, so it would pass over a check that reads nothing.
+/// Each fault it is there for is made in a shipped example and has to be found.
+#[test]
+fn a_fault_made_in_a_shipped_example_is_found() {
+    let set = format!(".yidam/bench/{}", yidam::BENCH_QUESTIONS_FILE);
+    let edit = |root: &Path, rel: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        assert!(text.contains(from), "{rel} does not hold {from:?}");
+        std::fs::write(root.join(rel), text.replace(from, to)).unwrap();
+    };
+    let mut missed = Vec::new();
+    for (name, _) in shipped_sets() {
+        let text = std::fs::read_to_string(staged(&name).path().join(&set)).unwrap();
+        let questions = yidam::parse_bench_questions(&text).unwrap().questions;
+        let mut expect = |root: &Path, check: &str, id: &str, fault: &str| {
+            let found = findings(root);
+            let says =
+                |f: &String| f.starts_with(&format!("[{check}]")) && f.contains(&format!("`{id}`"));
+            if !found.iter().any(says) {
+                missed.push(format!("{name}: {fault} for `{id}`, and found {found:#?}"));
+            }
+        };
+        for q in &questions {
+            for cites in q.citation_sets() {
+                let node = |cite: &String| format!(".yidam/corpus/{cite}.yml");
+                let tmp = staged(&name);
+                std::fs::remove_file(tmp.path().join(node(&cites[0]))).unwrap();
+                expect(
+                    tmp.path(),
+                    "question-cite-unresolved",
+                    &q.id,
+                    "a node removed",
+                );
+
+                // The cited nodes with their words taken out: no value and no claim is left.
+                if q.value.is_empty() && q.standing.is_none() {
+                    continue;
+                }
+                let tmp = staged(&name);
+                for cite in cites {
+                    std::fs::write(tmp.path().join(node(cite)), "class: emptied\n").unwrap();
+                }
+                expect(
+                    tmp.path(),
+                    "question-unsupported",
+                    &q.id,
+                    "its nodes emptied",
+                );
+            }
+        }
+        let tmp = staged(&name);
+        edit(tmp.path(), &set, "questions:", "questions: [");
+        let found = findings(tmp.path());
+        if found.len() != 1 || !found[0].starts_with("[question-set-malformed]") {
+            missed.push(format!(
+                "{name}: a set that does not parse, and found {found:#?}"
+            ));
+        }
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
 
 /// With no shipped `also`, the per-set loop above would only ever run once per question.

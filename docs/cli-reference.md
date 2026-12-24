@@ -2757,6 +2757,31 @@ that code. Nothing returned for another reason is a fail. The flat arm passes wh
 route it has no verdict, because it returns the nearest nodes for any question. A negative
 goal is in none of the means. The summary counts these goals on a line of their own.
 
+### What `lint` holds a question set to
+
+`.yidam/bench/questions.yml` holds questions with the nodes a correct answer cites. No command
+scores one yet. Where the file exists, `yidam lint` holds it to the corpus. The corpus can change
+after the questions were written.
+
+| Check | Level | What it reports |
+|---|---|---|
+| `question-set-malformed` | Error | The file is not a question set. The first fault is given, with its line |
+| `question-cite-unresolved` | Error | A question cites a node the corpus does not have |
+| `question-unsupported` | Warn | The cited nodes exist, and no longer show what the question needs |
+
+`question-unsupported` has three causes. No spelling of the question's `value` is in a cited node as
+a whole word. No sentence or link in a cited node is tagged at the question's `standing`. Or the
+question is `multi-hop` and no links join its nodes. A property that declares a standing counts only
+where the node tags no sentence. Each set under `also` is held alone.
+
+**A clean run does not prove a question true.** The check sees that a node makes an open claim. It
+does not see that it is the claim the question is about.
+
+A finding names the question and never prints the `value` or the `standing` it expects. A person may
+be labelling answers without knowing what was expected.
+
+`yidam rename` does not edit this file. After a rename, `lint` names each question to correct.
+
 `fit` reads the working tree and writes nothing. It exits zero whatever it finds. Each class
 gets four readings. `undeclared` lists the relationships its instances author that its
 `edges:` does not name. `unauthored` lists the `edges:` entries no link exercises.

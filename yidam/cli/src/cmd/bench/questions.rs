@@ -51,13 +51,22 @@
 //! The field is optional and the version is still 1. No released build scores a set, so no
 //! reader exists that would pass over `also` and report a right citation as wrong.
 //!
+//! # A `multi-hop` question's nodes are joined
+//!
+//! A `multi-hop` answer is reached by following links, so the nodes of each of its sets are
+//! joined by links between them, in either direction and in any order. Two nodes that only
+//! share a neighbour want that neighbour in the set. A question that sets two unlinked nodes
+//! side by side is two lookups.
+//!
 //! # What is not checked here
 //!
-//! Whether a cited node exists, whether a `value` appears in it, and whether it makes a claim
-//! at the declared `standing` are facts about a corpus. `parse_questions` reads one file and
-//! no corpus. `tests/gates/answer_questions.rs` holds each shipped set to its example.
+//! Whether a cited node exists, whether a `value` appears in it, whether it makes a claim at
+//! the declared `standing` and whether links join it are facts about a corpus. `parse_questions` reads one file and
+//! no corpus. `yidam lint` holds a set to the corpus beside it (#2654), in
+//! `cmd/lint/questions.rs`, and `tests/gates/answer_questions.rs` runs the same code over each
+//! shipped set.
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 
 pub const QUESTIONS_FILE: &str = "questions.yml";
 
@@ -124,9 +133,112 @@ pub struct QuestionSet {
     pub questions: Vec<Question>,
 }
 
+/// Why a file is not a question set, and where in it.
+#[derive(Debug)]
+pub struct Refusal {
+    /// 1-based. `None` where the reason is about the whole file, or no line could be found.
+    pub line: Option<usize>,
+    /// Never holds a `value` or a `standing` as the file wrote it: this is printed by `lint`
+    /// to whoever runs it, and that may be the person labelling the answers blind.
+    pub reason: String,
+}
+
 /// Parse a question set, refusing the shapes that would make a measure meaningless.
 pub fn parse_questions(text: &str) -> Result<QuestionSet> {
-    let set: QuestionSet = yidam_core::yaml::from_str(text)?;
+    read_questions(text).map_err(|r| match r.line {
+        Some(line) => anyhow!("line {line}: {}", r.reason),
+        None => anyhow!(r.reason),
+    })
+}
+
+/// [`parse_questions`], with the place of a refusal kept apart from its reason.
+pub fn read_questions(text: &str) -> std::result::Result<QuestionSet, Refusal> {
+    let set: QuestionSet = yidam_core::yaml::from_str(text).map_err(|e| Refusal {
+        line: e.location().map(|at| at.line()),
+        reason: unread_reason(&e.to_string()),
+    })?;
+    let whole = |reason: String| Refusal { line: None, reason };
+    hold_file(&set).map_err(|e| whole(e.to_string()))?;
+    let mut seen = std::collections::BTreeSet::new();
+    for q in &set.questions {
+        let id = &q.id;
+        if !seen.insert(id.as_str()) {
+            return Err(Refusal {
+                line: question_lines(text, id).nth(1),
+                reason: format!(
+                    "question id `{id}` appears twice; ids identify a row in the report"
+                ),
+            });
+        }
+        hold_question(q).map_err(|e| Refusal {
+            line: question_line(text, id),
+            reason: e.to_string(),
+        })?;
+    }
+    Ok(set)
+}
+
+/// The YAML reader's message without the scalar it tripped on.
+///
+/// `value: 3` where a list belongs is answered with "invalid type: integer `3`, expected a
+/// sequence", which is the question's answer in a report. What was expected is kept.
+fn unread_reason(message: &str) -> String {
+    match (message.find("invalid "), message.rfind(", expected ")) {
+        (Some(from), Some(to)) if from < to => {
+            let after = &message[to + ", expected ".len()..];
+            format!("does not read as a question set: a field is not {after}")
+        }
+        _ => format!("does not read as a question set: {message}"),
+    }
+}
+
+/// The 1-based lines that declare the question `id`, in either YAML style.
+///
+/// Read from the text because a parsed question keeps no position. A comment is passed over,
+/// and `rate` is not found on the line of `rate-2026`.
+fn question_lines<'a>(text: &'a str, id: &'a str) -> impl Iterator<Item = usize> + 'a {
+    text.lines().enumerate().filter_map(move |(i, line)| {
+        let entry = line.trim_start();
+        let entry = entry.strip_prefix('-').map_or(entry, str::trim_start);
+        let entry = entry.strip_prefix('{').map_or(entry, str::trim_start);
+        let written = entry.strip_prefix("id:")?.trim_start();
+        let written = written.strip_prefix(['"', '\'']).unwrap_or(written);
+        let rest = written.strip_prefix(id)?;
+        let ends = rest
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | '}' | '"' | '\''));
+        ends.then_some(i + 1)
+    })
+}
+
+/// The first line that declares the question `id`, or `None` where it is written some way
+/// this does not read.
+pub fn question_line(text: &str, id: &str) -> Option<usize> {
+    question_lines(text, id).next()
+}
+
+/// Whether `text` holds any of `spellings` as a whole word, ignoring case: the rule
+/// [`Question::value`] states. A run of whitespace is one space, so a value the author wrapped
+/// over two lines is found.
+pub fn states_value(text: &str, spellings: &[String]) -> bool {
+    let fold = |s: &str| crate::claims::collapse_whitespace(s).to_lowercase();
+    let text = fold(text);
+    spellings.iter().any(|v| {
+        let v = fold(v);
+        // `(b)(6)` begins and ends on punctuation, which nothing can run on from.
+        let opens = v.starts_with(char::is_alphanumeric);
+        let closes = v.ends_with(char::is_alphanumeric);
+        text.match_indices(&v).any(|(at, _)| {
+            let before = opens && text[..at].ends_with(char::is_alphanumeric);
+            let after = closes && text[at + v.len()..].starts_with(char::is_alphanumeric);
+            !before && !after
+        })
+    })
+}
+
+/// What a set must be before any one question in it is read.
+fn hold_file(set: &QuestionSet) -> Result<()> {
     if set.version != QUESTIONS_VERSION {
         bail!(
             "question set declares version {} and this build reads {QUESTIONS_VERSION} — \
@@ -137,108 +249,107 @@ pub fn parse_questions(text: &str) -> Result<QuestionSet> {
     if set.questions.is_empty() {
         bail!("the question set declares no questions");
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for q in &set.questions {
-        let id = &q.id;
-        if !seen.insert(id.as_str()) {
-            bail!("question id `{id}` appears twice; ids identify a row in the report");
+    Ok(())
+}
+
+/// Hold one question to its kind.
+fn hold_question(q: &Question) -> Result<()> {
+    let id = &q.id;
+    if q.question.trim().is_empty() {
+        bail!("question `{id}` has no `question` text");
+    }
+    let kind = q.kind.as_str();
+    if !QUESTION_KINDS.contains(&kind) {
+        bail!(
+            "question `{id}` declares the kind `{kind}`, and every measure is reported per \
+             kind. The kinds are: {}",
+            QUESTION_KINDS.join(", ")
+        );
+    }
+    if q.also.iter().any(Vec::is_empty) {
+        bail!("question `{id}` has an empty `also` entry — an alternative names its nodes");
+    }
+    let mut sets: Vec<std::collections::BTreeSet<&str>> = Vec::new();
+    for set in std::iter::once(&q.cites).chain(&q.also) {
+        let mut cited = std::collections::BTreeSet::new();
+        for cite in set {
+            if cite.ends_with(".yml") || cite.starts_with('.') || cite.starts_with('/') {
+                bail!(
+                    "question `{id}` cites `{cite}` — a citation is a node id such as \
+                     `class/name`, not a path"
+                );
+            }
+            if !cited.insert(cite.as_str()) {
+                bail!("question `{id}` cites `{cite}` twice in one set");
+            }
         }
-        if q.question.trim().is_empty() {
-            bail!("question `{id}` has no `question` text");
-        }
-        let kind = q.kind.as_str();
-        if !QUESTION_KINDS.contains(&kind) {
+        sets.push(cited);
+    }
+    if !q.also.is_empty() {
+        if q.cites.is_empty() {
             bail!(
-                "question `{id}` declares the kind `{kind}`, and every measure is reported per \
-                 kind. The kinds are: {}",
-                QUESTION_KINDS.join(", ")
+                "question `{id}` has `also` and no `cites` — `also` names alternatives to \
+                 a set, and there is none to be an alternative to"
             );
         }
-        if q.also.iter().any(Vec::is_empty) {
-            bail!("question `{id}` has an empty `also` entry — an alternative names its nodes");
-        }
-        let mut sets: Vec<std::collections::BTreeSet<&str>> = Vec::new();
-        for set in std::iter::once(&q.cites).chain(&q.also) {
-            let mut cited = std::collections::BTreeSet::new();
-            for cite in set {
-                if cite.ends_with(".yml") || cite.starts_with('.') || cite.starts_with('/') {
+        for (i, a) in sets.iter().enumerate() {
+            for b in &sets[i + 1..] {
+                if a.is_subset(b) || b.is_subset(a) {
                     bail!(
-                        "question `{id}` cites `{cite}` — a citation is a node id such as \
-                         `class/name`, not a path"
+                        "question `{id}` has one citation set inside another — if the \
+                         smaller answers alone, the larger cites a node it does not need"
                     );
                 }
-                if !cited.insert(cite.as_str()) {
-                    bail!("question `{id}` cites `{cite}` twice in one set");
-                }
             }
-            sets.push(cited);
-        }
-        if !q.also.is_empty() {
-            if q.cites.is_empty() {
-                bail!(
-                    "question `{id}` has `also` and no `cites` — `also` names alternatives to \
-                     a set, and there is none to be an alternative to"
-                );
-            }
-            for (i, a) in sets.iter().enumerate() {
-                for b in &sets[i + 1..] {
-                    if a.is_subset(b) || b.is_subset(a) {
-                        bail!(
-                            "question `{id}` has one citation set inside another — if the \
-                             smaller answers alone, the larger cites a node it does not need"
-                        );
-                    }
-                }
-            }
-        }
-        if kind == "unanswerable" {
-            if !q.cites.is_empty() {
-                bail!(
-                    "question `{id}` is `unanswerable` and has `cites` — a question the corpus \
-                     cannot answer rests on no node. If a node answers it, it is another kind"
-                );
-            }
-        } else if q.cites.is_empty() {
-            bail!(
-                "question `{id}` has no `cites` — without the nodes a correct answer rests on, \
-                 nothing an answer cites can be scored. A question the corpus cannot answer is \
-                 `kind: unanswerable`"
-            );
-        }
-        if kind == "multi-hop" && sets.iter().any(|set| set.len() < 2) {
-            bail!("question `{id}` is `multi-hop` and cites one node — one node is a `lookup`");
-        }
-        match (kind == "numeric", q.value.is_empty()) {
-            (true, true) => bail!(
-                "question `{id}` is `numeric` and has no `value` — exact match needs the value"
-            ),
-            (false, false) => bail!(
-                "question `{id}` has a `value` and is `{kind}` — only a `numeric` question is \
-                 scored by exact match"
-            ),
-            _ => {}
-        }
-        if q.value.iter().any(|v| v.trim().is_empty()) {
-            bail!("question `{id}` has an empty `value` entry, which every answer contains");
-        }
-        match (kind == "standing", q.standing.as_deref()) {
-            (true, None) => bail!(
-                "question `{id}` is `standing` and names none — give it `standing: inference` \
-                 or `standing: open`"
-            ),
-            (true, Some(s)) if !QUESTION_STANDINGS.contains(&s) => bail!(
-                "question `{id}` requires the standing `{s}`. A `standing` question requires \
-                 one of: {}",
-                QUESTION_STANDINGS.join(", ")
-            ),
-            (false, Some(_)) => bail!(
-                "question `{id}` has a `standing` and is `{kind}` — only a `standing` question \
-                 is scored on the standing an answer shows"
-            ),
-            _ => {}
         }
     }
-    Ok(set)
+    if kind == "unanswerable" {
+        if !q.cites.is_empty() {
+            bail!(
+                "question `{id}` is `unanswerable` and has `cites` — a question the corpus \
+                 cannot answer rests on no node. If a node answers it, it is another kind"
+            );
+        }
+    } else if q.cites.is_empty() {
+        bail!(
+            "question `{id}` has no `cites` — without the nodes a correct answer rests on, \
+             nothing an answer cites can be scored. A question the corpus cannot answer is \
+             `kind: unanswerable`"
+        );
+    }
+    if kind == "multi-hop" && sets.iter().any(|set| set.len() < 2) {
+        bail!("question `{id}` is `multi-hop` and cites one node — one node is a `lookup`");
+    }
+    match (kind == "numeric", q.value.is_empty()) {
+        (true, true) => {
+            bail!("question `{id}` is `numeric` and has no `value` — exact match needs the value")
+        }
+        (false, false) => bail!(
+            "question `{id}` has a `value` and is `{kind}` — only a `numeric` question is \
+             scored by exact match"
+        ),
+        _ => {}
+    }
+    if q.value.iter().any(|v| v.trim().is_empty()) {
+        bail!("question `{id}` has an empty `value` entry, which every answer contains");
+    }
+    match (kind == "standing", q.standing.as_deref()) {
+        (true, None) => bail!(
+            "question `{id}` is `standing` and names none — give it `standing: inference` \
+             or `standing: open`"
+        ),
+        (true, Some(s)) if !QUESTION_STANDINGS.contains(&s) => bail!(
+            "question `{id}` names a standing no answer is scored on. A `standing` question names \
+             one of: {}",
+            QUESTION_STANDINGS.join(", ")
+        ),
+        (false, Some(_)) => bail!(
+            "question `{id}` has a `standing` and is `{kind}` — only a `standing` question \
+             is scored on the standing an answer shows"
+        ),
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -352,7 +463,7 @@ mod tests {
             ("kind: standing, cites: [c/n]", "names none"),
             (
                 "kind: standing, cites: [c/n], standing: verified",
-                "requires the standing",
+                "names a standing no answer is scored on",
             ),
             ("kind: unanswerable, cites: [c/n]", "rests on no node"),
             ("kind: unanswerable, value: ['3']", "has a `value`"),
@@ -363,5 +474,33 @@ mod tests {
                 "`{row}` should say `{says}`, and said: {err}"
             );
         }
+    }
+
+    /// The rule [`Question::value`] states, with its own two examples.
+    #[test]
+    fn a_value_is_found_as_a_whole_word() {
+        for (text, spelling, found) in [
+            ("It took three days.", "Three", true),
+            ("none", "one", false),
+            ("141", "41", false),
+            ("41st", "41", false),
+            ("(41)", "41", true),
+            ("runs forty\n  one days", "forty one", true),
+            ("under 552(b)(6)", "(b)(6)", true),
+            ("141, then 41", "41", true),
+        ] {
+            assert_eq!(states_value(text, &[spelling.into()]), found, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_question_is_found_on_the_line_that_declares_it() {
+        let text = "# id: a\n- id: a-b\n- id: a # first\n- {id: 'c', question: q}\n- question: q\n  id: d\n";
+        let at = |id| question_line(text, id);
+        assert_eq!(
+            (at("a"), at("a-b"), at("c"), at("d")),
+            (Some(3), Some(2), Some(4), Some(6))
+        );
+        assert_eq!(at("e"), None);
     }
 }

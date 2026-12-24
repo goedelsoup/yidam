@@ -161,6 +161,7 @@ pub use init::{InitArgs, DEFAULT_CLASSES};
 pub use intersect::IntersectArgs;
 pub use kuten::KutenArgs;
 pub use lint::args::LintArgs;
+pub use lint::questions::at_root as question_set_checks;
 pub use lint::{
     citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
     dead_line_citation, label_range, label_symbols, relocate, slid_line_citation,
