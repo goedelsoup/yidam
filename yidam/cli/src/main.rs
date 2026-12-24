@@ -13,6 +13,8 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::sync::LazyLock;
 
 mod help;
+#[cfg(test)]
+mod workflow_gate;
 
 /// What this binary is, in one line: version, build commit, and compiled features.
 ///
@@ -731,7 +733,7 @@ fn run() -> Result<()> {
         Command::PackagesIndex(args) => args.run(),
         Command::BundleStatus(args) => args.run(),
         Command::VaultStatus(args) => args.run(),
-        Command::Doctor(args) => args.run(),
+        Command::Doctor(args) => args.run(&Cli::command()),
         Command::Due(args) => args.run(),
         Command::Cycle(args) => args.run(),
         Command::Hook(args) => args.run(),

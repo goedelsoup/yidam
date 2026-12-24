@@ -53,6 +53,7 @@ mod offers;
 mod pin;
 mod scaffold;
 mod vault;
+mod workflows;
 
 use config::*;
 use corpora::*;
@@ -67,6 +68,7 @@ use offers::*;
 use pin::*;
 use scaffold::*;
 use vault::*;
+use workflows::*;
 
 /// What one check concluded.
 ///
@@ -308,6 +310,7 @@ impl Check {
     const ROUTES: &'static str = "routes";
     const SCAFFOLD: &'static str = "scaffold";
     const CI: &'static str = "ci";
+    const WORKFLOWS: &'static str = "workflows";
     const COMPUTED: &'static str = "computed";
     const STAMPS: &'static str = "run-output-stamps-input-commit";
     const BUILD: &'static str = "build";
@@ -549,6 +552,9 @@ struct Subject {
     root_from: &'static str,
     /// Whether `--remote` was given: the checks that open a connection are asked only then.
     remote: bool,
+    /// This binary's own command tree, which only the binary can build. The `workflows`
+    /// check holds what a repository's CI calls against it.
+    tree: clap::Command,
 }
 
 /// Whether a question can be answered about a directory that is not a derived repository.
@@ -720,6 +726,12 @@ const ROSTER: &[Question] = &[
         answer: |s| check_ci(&s.root),
     },
     Question {
+        id: Check::WORKFLOWS,
+        text: "Does this binary have every command the workflows call?",
+        asked: Asked::OfARepository,
+        answer: |s| check_workflows(&s.root, &s.tree),
+    },
+    Question {
         id: Check::CATALOG,
         text: "Have any source records aged out?",
         asked: Asked::OfARepository,
@@ -835,6 +847,7 @@ fn diagnose(
         config,
         env: crate::env::Env::process(),
         root_from: "the working directory",
+        tree: clap::Command::new("yidam"),
         remote: false,
     };
     ask_all(&subject, only)
@@ -1007,6 +1020,7 @@ pub fn doctor(
     only: &[String],
     remote: bool,
     format: crate::report::Format,
+    tree: &clap::Command,
 ) -> Result<()> {
     let only = selected(only)?;
     let env = crate::env::Env::process();
@@ -1029,6 +1043,7 @@ pub fn doctor(
         env,
         root_from,
         remote,
+        tree: tree.clone(),
     };
     let checks = ask_all(&subject, &only);
     // Under `--only` no selected check owns an unknown key, so only a full run judges one:
@@ -1066,14 +1081,15 @@ pub struct DoctorArgs {
 }
 
 impl DoctorArgs {
-    /// Run `yidam doctor` as these arguments ask.
-    pub fn run(self) -> Result<()> {
+    /// Run `yidam doctor` as these arguments ask. `tree` is the binary's own parser.
+    pub fn run(self, tree: &clap::Command) -> Result<()> {
         doctor(
             self.root.as_deref(),
             self.strict,
             &self.only,
             self.remote,
             self.format.value,
+            tree,
         )
     }
 }
@@ -1142,6 +1158,7 @@ mod tests {
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
+            tree: clap::Command::new("yidam"),
             remote: false,
         };
         ROSTER
@@ -1354,6 +1371,7 @@ mod tests {
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
+            tree: clap::Command::new("yidam"),
             remote: false,
         };
         let authored = check_mode(tmp.path());
