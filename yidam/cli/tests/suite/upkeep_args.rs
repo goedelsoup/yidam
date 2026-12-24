@@ -105,9 +105,42 @@ fn rename_without_dry_run_moves_the_node_and_reports_as_text() {
         serde_json::from_str::<Value>(&stdout).is_err(),
         "asked for text: {stdout}"
     );
-    assert!(stdout.contains("link(s) rewritten"), "{stdout}");
+    assert!(stdout.contains("inbound link(s)"), "{stdout}");
     assert!(!corpus.join(format!("{OLD}.yml")).exists(), "{stdout}");
     assert!(corpus.join(format!("{NEW}.yml")).is_file(), "{stdout}");
+}
+
+/// The question set cites nodes by id, so a rename changes the id there (#2670): counted with
+/// the links in the plan and the subject, and with no other byte of the set changed.
+#[test]
+fn rename_follows_the_node_into_the_question_set() {
+    let e = common::Example::materialize("streamflow");
+    let set = e.path().join(".yidam/bench/questions.yml");
+    let before = std::fs::read_to_string(&set).unwrap();
+    let cited = before.matches("- reach/tailwater\n").count();
+    assert!(cited > 0);
+    let args = ["rename", "reach/tailwater", "reach/below-the-dam"];
+
+    let (stdout, stderr, code) = e.run(&[&args[..], &["--dry-run", "--format", "json"]].concat());
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let v = json(&stdout);
+    let edits = v["edits"].as_array().unwrap();
+    let own = |e: &&Value| e["file"] == ".yidam/bench/questions.yml";
+    assert_eq!(edits.iter().filter(own).count(), cited, "{v}");
+    assert_eq!(std::fs::read_to_string(&set).unwrap(), before);
+    let moved = ".yidam/corpus/reach/below-the-dam.yml";
+    let inbound = edits.iter().filter(|e| e["file"] != moved).count();
+    let counted = format!("{inbound} inbound link(s) and question citation(s) rewritten");
+
+    let (stdout, stderr, code) = e.run(&args);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert_eq!(stdout.matches(&counted).count(), 2, "{counted} in {stdout}");
+    assert_eq!(
+        std::fs::read_to_string(&set).unwrap(),
+        before.replace("- reach/tailwater\n", "- reach/below-the-dam\n")
+    );
+    let (stdout, _, code) = e.run(&["lint"]);
+    assert_eq!(code, 0, "{stdout}");
 }
 
 // ── schema ────────────────────────────────────────────────────────────────────
