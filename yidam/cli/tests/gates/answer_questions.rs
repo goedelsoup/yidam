@@ -11,6 +11,8 @@
 //! - a `standing` question requires `open` of nodes that make no open claim, so an honest
 //!   answer is scored as a failure.
 //!
+//! A question's `also` sets are held to the same three, each alone (#2650).
+//!
 //! Each is a wrong number in a report, not an error, and each arrives silently when a corpus
 //! is edited after its set was written. This is the gate that says so at the edit.
 //!
@@ -71,38 +73,57 @@ fn every_shipped_question_set_is_true_of_its_corpus() {
         let corpus = format!("examples/{name}/.yidam/corpus/");
         let nodes: BTreeSet<String> = tracked_under(&root, &corpus).into_iter().collect();
         for q in &set.questions {
-            let mut cited_text = String::new();
-            for cite in &q.cites {
-                let file = format!("{corpus}{cite}.yml");
-                if nodes.contains(&file) {
-                    cited_text.push_str(&std::fs::read_to_string(root.join(&file)).unwrap());
-                } else {
+            // Each set is held to the corpus alone. An alternative that passes only with a
+            // node borrowed from another set is not one.
+            for cites in q.citation_sets() {
+                let mut cited_text = String::new();
+                for cite in cites {
+                    let file = format!("{corpus}{cite}.yml");
+                    if nodes.contains(&file) {
+                        cited_text.push_str(&std::fs::read_to_string(root.join(&file)).unwrap());
+                    } else {
+                        wrong.push(format!(
+                            "{path}: `{}` cites `{cite}`, and {file} is not tracked",
+                            q.id
+                        ));
+                    }
+                }
+                // Case is ignored, as the scorer ignores it: a node may open a sentence with
+                // "Two".
+                let lowered = cited_text.to_lowercase();
+                if !q.value.is_empty()
+                    && !q.value.iter().any(|v| lowered.contains(&v.to_lowercase()))
+                {
                     wrong.push(format!(
-                        "{path}: `{}` cites `{cite}`, and {file} is not tracked",
-                        q.id
+                        "{path}: `{}` expects one of {:?}, and none is in {cites:?}",
+                        q.id, q.value
                     ));
                 }
-            }
-            // Case is ignored, as the scorer ignores it: a node may open a sentence with "Two".
-            let lowered = cited_text.to_lowercase();
-            if !q.value.is_empty() && !q.value.iter().any(|v| lowered.contains(&v.to_lowercase())) {
-                wrong.push(format!(
-                    "{path}: `{}` expects one of {:?}, and none is in a node it cites",
-                    q.id, q.value
-                ));
-            }
-            if let Some(standing) = &q.standing {
-                if !cited_text.contains(&format!("[{standing}")) {
-                    wrong.push(format!(
-                        "{path}: `{}` requires `{standing}`, and no node it cites makes a \
-                         claim at it",
-                        q.id
-                    ));
+                if let Some(standing) = &q.standing {
+                    if !cited_text.contains(&format!("[{standing}")) {
+                        wrong.push(format!(
+                            "{path}: `{}` requires `{standing}`, and no node of {cites:?} makes \
+                             a claim at it",
+                            q.id
+                        ));
+                    }
                 }
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// With no shipped `also`, the per-set loop above would only ever run once per question.
+#[test]
+fn some_shipped_question_names_an_alternative_set() {
+    let root = repo_root();
+    let named = shipped_sets().into_iter().any(|(_, path)| {
+        let text = std::fs::read_to_string(root.join(&path)).unwrap();
+        yidam::parse_bench_questions(&text)
+            .is_ok_and(|set| set.questions.iter().any(|q| !q.also.is_empty()))
+    });
+    assert!(named, "no shipped question set uses `also`");
 }
 
 /// A set that held one kind would report four measures of the five as 0/0.

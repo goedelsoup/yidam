@@ -18,7 +18,7 @@
 //! | `multi-hop` | two or more `cites` | `value`, `standing` |
 //! | `numeric` | `cites` and `value` | `standing` |
 //! | `standing` | `cites` and `standing` | `value` |
-//! | `unanswerable` | nothing | `cites`, `value`, `standing` |
+//! | `unanswerable` | nothing | `cites`, `also`, `value`, `standing` |
 //!
 //! A sixth kind would be a row no measure knows how to read, so an unknown one is refused.
 //!
@@ -28,6 +28,28 @@
 //! (`incident/2026-03-checkout-saturation`), not paths. An answer that cites a node outside it
 //! is citing something the question did not need, and one that omits a node from it is
 //! incomplete. Both are countable only if the set is whole.
+//!
+//! # `also` names the other sets that are whole
+//!
+//! A corpus may state one fact in two nodes: a rate in the provision that sets it and again
+//! in the resolution that adopted it. Either node is a complete source, and with `cites`
+//! alone an answer resting on the second is scored as citing what it did not need (#2650).
+//! `also` is a list of further sets, each exhaustive as `cites` is, and a citation is right
+//! when it equals `cites` or any one of them:
+//!
+//! ```yaml
+//! cites: [provision/collection-mileage-2026]
+//! also:
+//!   - [resolution/2026-04-collection-mileage]
+//! ```
+//!
+//! Two sets are alternatives only when each is enough alone and each gives the same answer
+//! at the same standing. So one set may not contain another: the larger would hold a node
+//! the smaller shows is not needed. On a `multi-hop` question each alternative is two nodes
+//! or more, because one node that answers alone makes the question a `lookup`.
+//!
+//! The field is optional and the version is still 1. No released build scores a set, so no
+//! reader exists that would pass over `also` and report a right citation as wrong.
 //!
 //! # What is not checked here
 //!
@@ -63,6 +85,10 @@ pub struct Question {
     /// `unanswerable` question and only there.
     #[serde(default)]
     pub cites: Vec<String>,
+    /// Further citation sets, each as whole as `cites` and each enough alone. See the module
+    /// doc. Empty on most questions.
+    #[serde(default)]
+    pub also: Vec<Vec<String>>,
     /// On a `numeric` question, the spellings of the one value a correct answer states: `"3"`
     /// and `"three"`. An answer is right when it contains any of them as a whole word,
     /// ignoring case: `"one"` is not in "none", and `"41"` is not in "141".
@@ -78,6 +104,15 @@ pub struct Question {
     /// rule.
     #[serde(default)]
     pub added_after: Option<String>,
+}
+
+impl Question {
+    /// Every set of nodes a correct answer may rest on: `cites` first, then each of `also`.
+    /// Empty for an `unanswerable` question.
+    pub fn citation_sets(&self) -> impl Iterator<Item = &[String]> {
+        let first = (!self.cites.is_empty()).then_some(self.cites.as_slice());
+        first.into_iter().chain(self.also.iter().map(Vec::as_slice))
+    }
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -119,16 +154,41 @@ pub fn parse_questions(text: &str) -> Result<QuestionSet> {
                 QUESTION_KINDS.join(", ")
             );
         }
-        let mut cited = std::collections::BTreeSet::new();
-        for cite in &q.cites {
-            if cite.ends_with(".yml") || cite.starts_with('.') || cite.starts_with('/') {
+        if q.also.iter().any(Vec::is_empty) {
+            bail!("question `{id}` has an empty `also` entry — an alternative names its nodes");
+        }
+        let mut sets: Vec<std::collections::BTreeSet<&str>> = Vec::new();
+        for set in std::iter::once(&q.cites).chain(&q.also) {
+            let mut cited = std::collections::BTreeSet::new();
+            for cite in set {
+                if cite.ends_with(".yml") || cite.starts_with('.') || cite.starts_with('/') {
+                    bail!(
+                        "question `{id}` cites `{cite}` — a citation is a node id such as \
+                         `class/name`, not a path"
+                    );
+                }
+                if !cited.insert(cite.as_str()) {
+                    bail!("question `{id}` cites `{cite}` twice in one set");
+                }
+            }
+            sets.push(cited);
+        }
+        if !q.also.is_empty() {
+            if q.cites.is_empty() {
                 bail!(
-                    "question `{id}` cites `{cite}` — a citation is a node id such as \
-                     `class/name`, not a path"
+                    "question `{id}` has `also` and no `cites` — `also` names alternatives to \
+                     a set, and there is none to be an alternative to"
                 );
             }
-            if !cited.insert(cite.as_str()) {
-                bail!("question `{id}` cites `{cite}` twice");
+            for (i, a) in sets.iter().enumerate() {
+                for b in &sets[i + 1..] {
+                    if a.is_subset(b) || b.is_subset(a) {
+                        bail!(
+                            "question `{id}` has one citation set inside another — if the \
+                             smaller answers alone, the larger cites a node it does not need"
+                        );
+                    }
+                }
             }
         }
         if kind == "unanswerable" {
@@ -145,7 +205,7 @@ pub fn parse_questions(text: &str) -> Result<QuestionSet> {
                  `kind: unanswerable`"
             );
         }
-        if kind == "multi-hop" && q.cites.len() < 2 {
+        if kind == "multi-hop" && sets.iter().any(|set| set.len() < 2) {
             bail!("question `{id}` is `multi-hop` and cites one node — one node is a `lookup`");
         }
         match (kind == "numeric", q.value.is_empty()) {
@@ -211,6 +271,21 @@ mod tests {
     }
 
     #[test]
+    fn also_adds_whole_sets_after_cites() {
+        let text = set(concat!(
+            "  - {id: a, question: q, kind: multi-hop, cites: [c/n, c/m],\n",
+            "     also: [[c/n, c/o], [c/p, c/q, c/r]]}\n",
+            "  - {id: b, question: q, kind: unanswerable}\n",
+        ));
+        let parsed = parse_questions(&text).unwrap();
+        let sets: Vec<&[String]> = parsed.questions[0].citation_sets().collect();
+        assert_eq!(sets.len(), 3);
+        assert_eq!(sets[0], ["c/n", "c/m"], "`cites` comes first");
+        assert_eq!(sets[2], ["c/p", "c/q", "c/r"]);
+        assert_eq!(parsed.questions[1].citation_sets().count(), 0);
+    }
+
+    #[test]
     fn another_version_is_refused() {
         let err = parse_questions(&format!("version: 2\nquestions:\n{LOOKUP}")).unwrap_err();
         assert!(err.to_string().contains("version 2"), "{err}");
@@ -242,6 +317,30 @@ mod tests {
             ("kind: lookup", "has no `cites`"),
             ("kind: lookup, cites: [c/n.yml]", "not a path"),
             ("kind: lookup, cites: [c/n, c/n]", "twice"),
+            (
+                "kind: lookup, cites: [c/n], also: [[c/m.yml]]",
+                "not a path",
+            ),
+            ("kind: lookup, cites: [c/n], also: [[c/m, c/m]]", "twice"),
+            ("kind: lookup, cites: [c/n], also: [[]]", "empty `also`"),
+            (
+                "kind: lookup, cites: [c/n], also: [[c/n]]",
+                "inside another",
+            ),
+            (
+                "kind: lookup, cites: [c/n], also: [[c/n, c/m]]",
+                "inside another",
+            ),
+            (
+                "kind: lookup, cites: [c/n], also: [[c/m, c/o], [c/o]]",
+                "inside another",
+            ),
+            ("kind: lookup, also: [[c/m]]", "no `cites`"),
+            (
+                "kind: multi-hop, cites: [c/n, c/m], also: [[c/o]]",
+                "cites one node",
+            ),
+            ("kind: unanswerable, also: [[c/m]]", "no `cites`"),
             ("kind: lookup, cites: [c/n], value: ['3']", "has a `value`"),
             (
                 "kind: lookup, cites: [c/n], standing: open",
