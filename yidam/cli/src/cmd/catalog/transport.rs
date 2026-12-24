@@ -648,8 +648,11 @@ impl Session {
 fn client(credentialed: bool) -> Result<reqwest::Client> {
     use anyhow::Context;
     let mut options = crate::outbound::Options {
-        read_timeout: Some(IDLE),
-        ..Default::default()
+        user_agent: None,
+        // The silence allowed is what bounded the connect before it had a field of its own.
+        connect_timeout: IDLE,
+        limit: crate::outbound::Limit::Idle(IDLE),
+        redirect: None,
     };
     if credentialed {
         options.redirect = Some(reqwest::redirect::Policy::custom(|attempt| {

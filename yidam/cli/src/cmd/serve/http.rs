@@ -39,10 +39,11 @@
 //! `Origin` and holds no token, and what the two answer says nothing about the corpus — not
 //! its domain, its size or its commit — so there is nothing for either check to protect.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 use std::convert::Infallible;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -54,6 +55,7 @@ use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tokio::sync::Mutex;
 
 use super::oauth::{self, Verifier};
 use super::{Caller, ServerState};
@@ -75,8 +77,8 @@ pub(crate) const READYZ: &str = "/readyz";
 const DRAIN_LIMIT: usize = 64 * 1024;
 
 /// The most a request body may hold: 1 MiB. Small because parsed JSON can take seventy times
-/// its bytes, and because parsing holds the one thread every client shares. No tool takes an
-/// argument near it.
+/// its bytes, and because parsing holds the thread that accepts every connection. No tool takes
+/// an argument near it.
 const MAX_BODY: usize = 1024 * 1024;
 
 /// How long a caller may take to send a body, a welcome one or a refused one.
@@ -566,6 +568,17 @@ pub(crate) fn probe_answer(
     }
 }
 
+/// [`probe_answer`] while a call holds the corpus, which is then loaded and in use.
+///
+/// Not a wait for the call, which a kubelet reads as a failure, and not a 503: taking a lone
+/// replica out of service would turn a slow answer into none.
+fn busy_answer(probe: Probe) -> (StatusCode, &'static str) {
+    match probe {
+        Probe::Live => probe_answer(probe, None),
+        Probe::Ready => (StatusCode::OK, "ready\n"),
+    }
+}
+
 /// What [`READYZ`] and [`ENDPOINT`] both answer while the corpus loads. A 503 and not a
 /// [`Refusal`]: nothing about the request is wrong, and the same request will be served once
 /// the load is done.
@@ -704,11 +717,35 @@ where
     }
 }
 
+/// [`answer`], on a blocking thread, once every call before it has been answered.
+///
+/// A tool can reach the network, embed a query or run git, and any of them takes seconds. On
+/// the accept thread that stopped every connection and [`HEALTHZ`] for as long (#2696). Calls
+/// still run one at a time, in the order they arrived: the state is one corpus, and a reload
+/// replaces it. What bounds a call is what it does; each outbound client states its limits.
+///
+/// The wait for the lock is async, so a queued call holds no thread, and one whose caller has
+/// gone is dropped. A call that has started runs to its end whoever is listening.
+async fn dispatch(state: &Arc<Mutex<ServerState>>, caller: Caller, msg: Value) -> Value {
+    let id = msg.get("id").cloned().unwrap_or(Value::Null);
+    let mut state = Arc::clone(state).lock_owned().await;
+    tokio::task::spawn_blocking(move || answer(&mut state, &caller, &msg))
+        .await
+        .unwrap_or_else(|_| {
+            // The panic itself is on stderr, which is the operator's and not the caller's.
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32603, "message": "internal error: the call panicked"}
+            })
+        })
+}
+
 /// Serve one HTTP request. The only function here that touches hyper types.
 ///
 /// `state` is empty until the load finishes, and is set once.
 async fn serve_one(
-    state: &OnceCell<RefCell<ServerState>>,
+    state: &OnceCell<Arc<Mutex<ServerState>>>,
     policy: &Policy,
     req: Request<hyper::body::Incoming>,
 ) -> Response<Full<Bytes>> {
@@ -743,8 +780,11 @@ async fn serve_one(
         policy,
     ) {
         Admission::Probe(probe) => {
-            // The borrow ends inside the call, which is synchronous; see `Outcome::Answer`.
-            let (status, body) = probe_answer(probe, state.get().map(|s| s.borrow()).as_deref());
+            let (status, body) = match state.get().map(|s| s.try_lock()) {
+                None => probe_answer(probe, None),
+                Some(Ok(state)) => probe_answer(probe, Some(&state)),
+                Some(Err(_)) => busy_answer(probe),
+            };
             return text(status, body.to_string());
         }
         Admission::Metadata => {
@@ -797,14 +837,9 @@ async fn serve_one(
     };
 
     match classify(&msg) {
-        // The borrow opens and closes inside this expression, and `answer` is synchronous —
-        // so no `RefMut` is ever held across an `.await`, which is the one way a `RefCell`
-        // behind a shared `Rc` panics on a second connection. The reload RFC-0029 requires
-        // is what makes the state mutable at all; see `ServerState::reload`.
-        Outcome::Answer => json_response(
-            StatusCode::OK,
-            &answer(&mut state.borrow_mut(), &caller, &msg),
-        ),
+        // The reload RFC-0029 requires is what makes the state mutable at all; see
+        // `ServerState::reload`.
+        Outcome::Answer => json_response(StatusCode::OK, &dispatch(state, caller, msg).await),
         // 202 with no body, which the spec requires in those words for a notification or a
         // response. The stdio loop's equivalent is writing nothing at all.
         Outcome::Accepted => {
@@ -823,24 +858,17 @@ async fn serve_one(
 /// belong: both describe the loaded corpus. A load that fails ends the process, with the
 /// load's own error.
 ///
-/// # One thread, and not by accident
+/// # One thread for connections, and one call at a time
 ///
-/// [`ServerState`] is not `Sync` in every build: under `vector-read` the retrieval state holds
-/// the embedder and its space verdict in a [`std::cell::RefCell`], lazily initialised on the
-/// first query. So the connection tasks are spawned onto a [`tokio::task::LocalSet`] with
-/// [`std::rc::Rc`], which needs neither `Send` nor `Sync`, rather than `tokio::spawn` with
-/// `Arc`, which needs both.
+/// Connections interleave on this thread, on a [`tokio::task::LocalSet`]: reading a request,
+/// deciding whether it is admitted and answering a probe take no time worth sharing out. The
+/// OAuth verifier in `policy` holds its keys in a [`std::cell::RefCell`], and a `LocalSet`
+/// needs neither `Send` nor `Sync` of it.
 ///
-/// That is not a detail to discover later. `tokio::spawn` **compiles in the light default
-/// build**, where no `RefCell` is in the state, and fails only under `--features vector-read`
-/// — a build no pull request compiled until #922 added `ci (cli · feature check)`, which
-/// clippies that feature set and `--all-features` on every pull request. The
-/// alternative to a `LocalSet` is a lock on the embedder, which buys parallelism this server
-/// has no use for: the work is JSON dispatch over an in-memory corpus, and connections
-/// interleave on one thread perfectly well.
-///
-/// The load is the one thing that leaves the thread, and it can: the state is `Send` — it is
-/// `Sync` it is not — and it crosses exactly once, before any connection task can see it.
+/// Answering a call can take seconds, so [`dispatch`] does it on a blocking thread. [`ServerState`]
+/// can cross to one, and cannot be shared by two: it is `Send`, and under `vector-read` not
+/// `Sync`, because the retrieval state holds the embedder and its space verdict in a `RefCell`.
+/// A [`Mutex`] asks only for `Send`, so it is what the state is behind in every build.
 pub(crate) fn serve(
     ip: IpAddr,
     port: u16,
@@ -853,12 +881,12 @@ pub(crate) fn serve(
     let addr = SocketAddr::new(ip, port);
 
     // The crate's one runtime (#930), not a private one. The `LocalSet` runs on this thread
-    // inside its `block_on`, which is where the `Rc`s above need it to; a `retrieve` over
-    // `[index.remote]` from a connection task reaches the S3 Vectors transport, whose
-    // `block_on` knows it is inside the runtime and does not panic on it.
+    // inside its `block_on`, which is where the `Rc`s below need it to. A `retrieve` over
+    // `[index.remote]` reaches the S3 Vectors transport from a blocking thread of the same
+    // runtime, whose `block_on` knows where it is and does not panic on it.
     let local = tokio::task::LocalSet::new();
     crate::runtime::block_on_local(local.run_until(async move {
-        let state: Rc<OnceCell<RefCell<ServerState>>> = Rc::new(OnceCell::new());
+        let state: Rc<OnceCell<Arc<Mutex<ServerState>>>> = Rc::new(OnceCell::new());
         let policy = Rc::new(policy);
 
         let listener = tokio::net::TcpListener::bind(addr)
@@ -885,7 +913,7 @@ pub(crate) fn serve(
                         announce(&loaded);
                     }
                     // Set once, here, and never again: the cell is empty only until this line.
-                    let _ = state.set(RefCell::new(loaded));
+                    let _ = state.set(Arc::new(Mutex::new(loaded)));
                     // stderr, not stdout: an HTTP client has no stderr to read, but a person
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote

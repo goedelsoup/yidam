@@ -634,6 +634,8 @@ orchestrator's probe carries neither. So neither reads anything from the corpus:
 The server binds first and loads second. A large corpus takes a while to load, and `/mcp` answers
 `503` until it is done. A `POST` to either probe path is an ordinary request, checked like `/mcp`.
 
+Tool calls run one at a time, and both probes answer while one runs.
+
 ### Serving a bundle, read-only by construction
 
 A server need not run in a checkout. `--bundle` serves a `.yiz` that `yidam bundle` or a cluster

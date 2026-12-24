@@ -71,9 +71,10 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
 fn client(idle: Duration, redirect: reqwest::redirect::Policy) -> Result<reqwest::Client> {
     crate::outbound::client(crate::outbound::Options {
         user_agent: Some("yidam-tonpa/0.1"),
-        read_timeout: Some(idle),
+        // One setting for both, `YIDAM_FETCH_IDLE_SECS`: a slow network is slow to connect too.
+        connect_timeout: idle,
+        limit: crate::outbound::Limit::Idle(idle),
         redirect: Some(redirect),
-        ..Default::default()
     })
     .context("building HTTP client")
 }

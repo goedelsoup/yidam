@@ -29,11 +29,9 @@
 //! the right one, since a parked driver thread drives nothing. So a call to [`block_on`] from
 //! such a thread hands the future to a scoped thread, which blocks on the runtime from
 //! outside it while the runtime's own worker carries the I/O. The calling thread waits on the
-//! join, which is a blocking wait inside a task: the HTTP server's one thread serves nothing
-//! else for the duration of the round trip. That is the same shape the server already has for
-//! embedding a query — seconds of synchronous work on the same thread — and its module header
-//! says why one thread was chosen. A transport call adds a network round trip to that, not a
-//! new kind of stall.
+//! join, so whatever else that thread serves waits too. The HTTP server therefore answers a
+//! call on a blocking thread and not on the one that accepts connections (#2696). Being on a
+//! blocking thread still counts as being inside the runtime, so its transports take this path.
 //!
 //! Scoped rather than spawned so the future can borrow: every transport's future holds
 //! references into the request it is sending, and forcing those to `'static` would mean

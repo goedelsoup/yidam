@@ -463,3 +463,101 @@ fn a_server_that_writes_its_own_branch_refuses_a_question_about_a_draft() {
     assert!(answer.get("draft").is_none(), "{answer}");
     assert_ne!(refs(), "");
 }
+
+/// A remote that accepts a connection and never answers does not stop the server (#2696).
+///
+/// `propose` here signs for an S3 vault with a role, so its first request is to STS, which is a
+/// listener that says nothing. While the call waits on it, both probes answer. The call then
+/// fails by itself: five seconds an attempt, four attempts and the pauses between them.
+///
+/// Every wait is bounded, so losing either half fails this and does not hang it. A request's
+/// thread is left behind then, and ends when `server` is dropped and killed.
+#[test]
+fn a_stalled_upstream_stops_neither_probe_and_the_call_ends() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let token = v.conf.path().join("token");
+    std::fs::write(&token, "eyJ.projected.token").unwrap();
+
+    let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = format!("http://{}", upstream.local_addr().unwrap());
+    let (reached, was_reached) = mpsc::channel();
+    std::thread::spawn(move || {
+        // Held open: a closed connection is an answer.
+        let mut held = Vec::new();
+        for sock in upstream.incoming() {
+            held.push(sock);
+            let _ = reached.send(());
+        }
+    });
+
+    let server = http::start_with_env(
+        &dir,
+        &[
+            "--oauth",
+            &v.oauth,
+            "--drafts",
+            "--vault-url",
+            "s3://bucket",
+            "--vault-endpoint",
+            &silent,
+        ],
+        None,
+        &[
+            ("AWS_ROLE_ARN", Path::new("arn:aws:iam::1:role/r")),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", &token),
+            ("AWS_ENDPOINT_URL_STS", Path::new(&silent)),
+        ],
+    );
+    let ask = |method: &'static str, path: &'static str, body: String| {
+        let (tx, rx) = mpsc::channel();
+        let addr = server.addr.clone();
+        let auth = format!("Bearer {}", http::oauth_fixture("subject.jwt"));
+        std::thread::spawn(move || {
+            let headers = [
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("authorization", auth.as_str()),
+            ];
+            let _ = tx.send(http::request(&addr, method, path, &headers, &body));
+        });
+        rx
+    };
+
+    let propose = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "propose", "arguments": {}}});
+    let call = ask("POST", "/mcp", propose.to_string());
+    was_reached
+        .recv_timeout(Duration::from_secs(60))
+        .expect("`propose` reaches the upstream");
+
+    for (path, says) in [("/healthz", "live\n"), ("/readyz", "ready\n")] {
+        let probe = ask("GET", path, String::new())
+            .recv_timeout(Duration::from_secs(4))
+            .unwrap_or_else(|_| panic!("{path} waited for a stalled tool call"));
+        assert_eq!(http::status_of(&probe), 200, "{probe}");
+        assert_eq!(http::body_of(&probe), says);
+        assert!(
+            matches!(call.try_recv(), Err(mpsc::TryRecvError::Empty)),
+            "the call ended before {path} was asked, so nothing was stalled"
+        );
+    }
+
+    let answer = call
+        .recv_timeout(Duration::from_secs(60))
+        .expect("a call whose upstream never answers ends");
+    let answer: Value = serde_json::from_str(http::body_of(&answer)).unwrap();
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    let why = s(&answer["result"]["content"][0]["text"]);
+    assert!(why.contains("AssumeRoleWithWebIdentity"), "{why}");
+
+    // And the calls behind it are answered.
+    let ping = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
+    let listed = ask("POST", "/mcp", ping.to_string())
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the server answers the next call");
+    assert_eq!(http::status_of(&listed), 200, "{listed}");
+}

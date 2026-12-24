@@ -29,6 +29,13 @@
 //! `EntityTooLarge` nobody can act on. Multipart is a second signing surface and a state
 //! machine; RFC-0023 defers it and names the limit rather than discovering it.
 //!
+//! # Every verb gives up on silence, and none on size
+//!
+//! An artifact can be gigabytes, so no request here has a total that a working transfer could
+//! reach. What ends one is [`IDLE`] without progress (#2696). A download's is reqwest's own
+//! read timeout. An upload needs its own, in [`upload`], because reqwest's starts with the
+//! request and only an answer resets it: it would end every `PUT` that took longer to send.
+//!
 //! # Every verb retries a transport failure
 //!
 //! S3 resets long-lived connections as a matter of course, and a corpus large enough to be
@@ -41,8 +48,14 @@
 //! pool is what held the reset socket, and a retry that reused it would reuse the fault.
 
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use tokio::io::{AsyncRead, ReadBuf};
 
 use super::cas::ContentHash;
 use super::config::VaultConfig;
@@ -52,9 +65,21 @@ use super::retry::{self, Attempt, Failed, Fault};
 use super::sigv4::{self, Signable, EMPTY_PAYLOAD_SHA256};
 use super::store::Store;
 use super::web_identity::element;
+use crate::outbound::Limit;
 
 /// The largest body a single `PUT` may carry. S3's limit, not ours.
 pub const MAX_SINGLE_PUT: u64 = 5 * 1024 * 1024 * 1024;
+
+/// How long the store may go without sending a byte or taking one. S3 answers in well under a
+/// second; thirty allows for a slow S3-compatible server finishing a large object. Under
+/// `serve` a request is made up to [`retry::ATTEMPTS`] times, so a store that never answers
+/// costs a drafting `propose` about two minutes.
+const IDLE: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most one upload may take, however steadily it moves. A backstop behind [`IDLE`], which
+/// is what ends a stalled one: [`MAX_SINGLE_PUT`] fits in it at half a megabit a second.
+const UPLOAD_CEILING: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Where an `s3://` url points.
 #[derive(Debug, PartialEq, Eq)]
@@ -92,6 +117,8 @@ pub struct S3Store {
     path_style: bool,
     /// Asked per request, because a web identity's lease ends during a long push.
     creds: Provider,
+    /// [`IDLE`], injected so a test need not wait it out.
+    idle: Duration,
     /// A clock, injected so the signing path is exercisable at a fixed time.
     now: fn() -> u64,
 }
@@ -111,6 +138,7 @@ impl S3Store {
             endpoint,
             path_style,
             creds,
+            idle: IDLE,
             now: unix_now,
         })
     }
@@ -184,11 +212,84 @@ impl S3Store {
     }
 
     fn client(&self) -> Result<reqwest::Client> {
+        self.client_within(Limit::Idle(self.idle))
+    }
+
+    fn client_within(&self, limit: Limit) -> Result<reqwest::Client> {
         crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
-            ..Default::default()
+            connect_timeout: CONNECT_TIMEOUT,
+            limit,
+            redirect: None,
         })
         .context("building the HTTP client")
+    }
+
+    /// Send `size` bytes of `body` as one `PUT`, and check the answer.
+    ///
+    /// Fails once [`Self::idle`] passes with nothing taken and no answer. That is asked at each
+    /// `idle` rather than timed from the last byte, so a stall is found within twice it.
+    async fn upload(
+        &self,
+        req: &SignedRequest,
+        size: u64,
+        body: impl AsyncRead + Send + Unpin + 'static,
+    ) -> Attempt<()> {
+        let taken = Arc::new(AtomicU64::new(0));
+        let body = Counted {
+            inner: body,
+            taken: Arc::clone(&taken),
+        };
+        let mut r = self
+            .client_within(Limit::Total(UPLOAD_CEILING))?
+            .put(&req.url)
+            .header("content-length", size)
+            .body(reqwest::Body::wrap_stream(
+                tokio_util::io::ReaderStream::new(body),
+            ));
+        for (k, v) in &req.headers {
+            r = r.header(k, v);
+        }
+        let what = format!("PUT {}", req.url);
+        let sending = async { check(send(r, &what).await?, &what).await };
+        tokio::pin!(sending);
+        let mut before = 0;
+        loop {
+            tokio::select! {
+                answer = &mut sending => return answer.map(|_| ()),
+                () = tokio::time::sleep(self.idle) => {
+                    let now = taken.load(Ordering::Relaxed);
+                    if now == before {
+                        return Err(Failed::transient(anyhow::anyhow!(
+                            "{what}: timed out after {now} of {size} bytes, with nothing taken \
+                             and no answer for {:?}",
+                            self.idle
+                        )));
+                    }
+                    before = now;
+                }
+            }
+        }
+    }
+}
+
+/// A body that counts what the connection has taken of it.
+struct Counted<R> {
+    inner: R,
+    taken: Arc<AtomicU64>,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Counted<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(cx, buf);
+        let read = buf.filled().len() - before;
+        self.taken.fetch_add(read as u64, Ordering::Relaxed);
+        polled
     }
 }
 
@@ -372,24 +473,11 @@ impl Store for S3Store {
             // streamed body signable at all — see the module header. It is also what makes a
             // retry safe: the same digest is the same key holding the same bytes.
             let req = self.sign("PUT", hash, hash.as_str())?;
-            let client = self.client()?;
-            let src = src.to_path_buf();
-            crate::runtime::block_on(async move {
-                let file = tokio::fs::File::open(&src)
+            crate::runtime::block_on(async {
+                let file = tokio::fs::File::open(src)
                     .await
                     .with_context(|| format!("opening {}", src.display()))?;
-                let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
-                let mut r = client
-                    .put(&req.url)
-                    .header("content-length", size)
-                    .body(body);
-                for (k, v) in &req.headers {
-                    r = r.header(k, v);
-                }
-                let what = format!("PUT {}", req.url);
-                let resp = send(r, &what).await?;
-                check(resp, &what).await?;
-                Ok(())
+                self.upload(&req, size, file).await
             })
         })
     }
@@ -528,16 +616,8 @@ impl Drafts for S3Store {
         let payload = crate::deps::sha256_hex(bytes);
         retry::Policy::default().run(|| {
             let req = self.sign_key("PUT", &key, "", &payload)?;
-            let client = self.client()?;
-            crate::runtime::block_on(async {
-                let mut r = client.put(&req.url).body(bytes.to_vec());
-                for (k, v) in &req.headers {
-                    r = r.header(k, v);
-                }
-                let what = format!("PUT {}", req.url);
-                check(send(r, &what).await?, &what).await?;
-                Ok(())
-            })
+            let body = std::io::Cursor::new(bytes.to_vec());
+            crate::runtime::block_on(self.upload(&req, bytes.len() as u64, body))
         })
     }
 }
@@ -550,6 +630,88 @@ fn temp_beside(dest: &Path, hash: &ContentHash) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run `f` on its own thread and fail, rather than hang, when it has not returned in 30 s.
+    fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(f()));
+        rx.recv_timeout(Duration::from_secs(30))
+            .expect("a request to a silent store ends")
+    }
+
+    /// A store that accepts the connection and never answers ends each verb with a timeout
+    /// (#2696). Before, every one of these waited for ever.
+    #[test]
+    fn a_store_that_never_answers_ends_every_verb() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", silent.local_addr().unwrap());
+        type Verb = fn(&S3Store, &Path) -> Result<()>;
+        let verbs: [(&str, Verb); 5] = [
+            ("has", |s, _| s.has(&hash()).map(|_| ())),
+            ("get", |s, d| s.get(&hash(), &d.join("got"))),
+            ("put", |s, d| {
+                std::fs::write(d.join("x"), b"x")?;
+                s.put(&hash(), &d.join("x"))
+            }),
+            ("list", |s, _| s.list(Area::Incoming).map(|_| ())),
+            ("write", |s, _| Drafts::write(s, Area::Incoming, "x", b"x")),
+        ];
+        let running: Vec<_> = verbs
+            .into_iter()
+            .map(|(name, verb)| {
+                let endpoint = endpoint.clone();
+                let run = move || {
+                    let mut s = store("s3://bucket", Some(&endpoint), None);
+                    s.idle = Duration::from_millis(100);
+                    let dir = tempfile::tempdir().unwrap();
+                    verb(&s, dir.path()).unwrap_err()
+                };
+                (name, std::thread::spawn(move || bounded(run)))
+            })
+            .collect();
+        for (name, thread) in running {
+            let e = format!("{:#}", thread.join().unwrap());
+            assert!(e.contains("timed out"), "{name}: {e}");
+        }
+    }
+
+    /// An upload that keeps moving outlasts the silence allowed, on its first attempt. reqwest's
+    /// own read timeout would end it: that clock runs from the start of the request.
+    #[test]
+    fn an_upload_longer_than_the_silence_allowed_completes() {
+        use std::io::{Read, Write};
+        const SIZE: usize = 8 * 1024 * 1024;
+        let idle = Duration::from_secs(1);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        // Takes a sixteenth of the body at a time, over about two and a half times `idle`.
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut part = vec![0u8; SIZE / 16];
+            for _ in 0..16 {
+                std::thread::sleep(idle * 5 / 32);
+                sock.read_exact(&mut part).unwrap();
+            }
+            // The head came out of the first part, so its length is still to be read.
+            sock.set_read_timeout(Some(Duration::from_millis(200)))
+                .unwrap();
+            while sock.read(&mut part).is_ok_and(|n| n > 0) {}
+            sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                .unwrap();
+            // One connection is all that is answered: a second attempt finds nobody.
+        });
+        let took = bounded(move || {
+            let mut s = store("s3://bucket", Some(&endpoint), None);
+            s.idle = idle;
+            let started = std::time::Instant::now();
+            Drafts::write(&s, Area::Incoming, "x", &vec![0u8; SIZE]).unwrap();
+            started.elapsed()
+        });
+        assert!(
+            took > idle * 2,
+            "the upload was too quick to show it: {took:?}"
+        );
+    }
 
     /// A listing is signed over its query, so the keys are sorted and `/` is encoded.
     #[test]
@@ -726,6 +888,7 @@ mod tests {
                 session_token: None,
             }
             .into(),
+            idle: IDLE,
             // A fixed clock, so a signature is a function of its inputs and a golden can pin
             // the canonical request. 2015-08-30T12:36:00Z.
             now: || 1440938160,

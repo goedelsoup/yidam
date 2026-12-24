@@ -336,6 +336,13 @@ fn refused(what: &str, repo: &Repo, status: u16, body: &[u8]) -> anyhow::Error {
     )
 }
 
+/// GitHub ends an API request of its own that runs past ten seconds, so an answer that has not
+/// come in thirty is not coming. Each of the two requests gets this, and neither is repeated.
+#[cfg(feature = "github-app")]
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+#[cfg(feature = "github-app")]
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[cfg(feature = "github-app")]
 fn mint(app: &App, repo: &Repo) -> Result<Token> {
     use anyhow::Context;
@@ -350,7 +357,9 @@ fn mint(app: &App, repo: &Repo) -> Result<Token> {
     crate::runtime::block_on(async {
         let client = crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-cluster/", env!("CARGO_PKG_VERSION"))),
-            ..Default::default()
+            connect_timeout: CONNECT_TIMEOUT,
+            limit: crate::outbound::Limit::Total(TIMEOUT),
+            redirect: None,
         })
         .context("building HTTP client")?;
         let send = |req: reqwest::RequestBuilder| {

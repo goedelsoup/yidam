@@ -336,8 +336,9 @@ impl Verifier {
     pub(crate) fn start(settings: Settings) -> Result<Self> {
         let client = crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
-            timeout: Some(FETCH_TIMEOUT),
-            ..Default::default()
+            connect_timeout: FETCH_TIMEOUT,
+            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
+            redirect: None,
         })
         .context("building HTTP client")?;
         let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
@@ -590,11 +591,17 @@ pub(crate) mod tests {
 
     pub(crate) fn verifier(signer: &Signer) -> Verifier {
         let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
-        Verifier::with_keys(
-            settings(),
-            keys,
-            crate::outbound::client(Default::default()).unwrap(),
-        )
+        Verifier::with_keys(settings(), keys, unused_client()).unwrap()
+    }
+
+    /// The client of a verifier whose test never fetches.
+    fn unused_client() -> reqwest::Client {
+        crate::outbound::client(crate::outbound::Options {
+            user_agent: None,
+            connect_timeout: FETCH_TIMEOUT,
+            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
+            redirect: None,
+        })
         .unwrap()
     }
 
@@ -782,13 +789,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_key_set_with_no_usable_key_refuses_to_start() {
-        let err = Verifier::with_keys(
-            settings(),
-            HashMap::new(),
-            crate::outbound::client(Default::default()).unwrap(),
-        )
-        .unwrap_err()
-        .to_string();
+        let err = Verifier::with_keys(settings(), HashMap::new(), unused_client())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no signing key"), "{err}");
     }
 
