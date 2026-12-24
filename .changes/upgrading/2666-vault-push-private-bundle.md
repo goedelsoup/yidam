@@ -4,6 +4,9 @@
 `.yidam/index`. `yidam vault push --bundle` and the release gate did not check either one. With a
 role declared private, the push sent its text and exited 0. Both now refuse and name the path.
 
+The gate exits 1. The push sends nothing and prints `refused:`, but exits 0, as it does for any
+refused artifact. A script that needs to know must read the output, or run the gate first.
+
 **A line nobody can apply now refuses too.** Before, `../x`, `/x`, `x/*` and `x # why` matched
 nothing, so the push went ahead. A leading `./` was also missed, and now names its path. These read
 `.yidam/private-paths` strictly now, and quote the line:
@@ -17,4 +20,4 @@ its own. For a private role, keep two repositories. See
 [Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
 
 A bundle you pushed earlier stays in the vault. If its corpus declared a role or the index private,
-the store holds that text. So does one whose line was written in a form above.
+the store may hold that text. The same is true if a line was written in a form above.
