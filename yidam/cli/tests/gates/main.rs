@@ -63,6 +63,7 @@ mod lint_levels;
 mod lint_registry;
 mod local_ci;
 mod main_links;
+mod mcp_contract_bump;
 mod mcp_contract_digest;
 mod mutation_residue;
 mod outbound_client;

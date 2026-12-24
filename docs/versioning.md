@@ -201,6 +201,22 @@ It has three consumers now — the CLI declares it, and both editor clients name
 will parse. A client that meets a major it does not know says so and disables verdict features
 rather than guessing at an envelope it cannot read.
 
+### The MCP contract has a version of its own
+
+What `yidam serve --mcp` answers is versioned apart from the CLI that carries it. The version is
+the `contract` field of `yidam/sdks/parity/mcp/tools.json`, and the handshake states it. It has no
+tag: a CLI release is what delivers it.
+
+| Bump | What changed |
+|---|---|
+| Patch | Prose only. No name, argument, key, code or route moved |
+| Minor | An addition: a tool, an optional argument, a result key, a refusal code, a route |
+| Major | A call that worked now fails, or a result a client would mis-read |
+
+Below 1.0.0 a breaking change takes a minor. So a 0.x client should read the contract again when
+the minor moves. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0. After that, a
+contract major needs a CLI major. A CLI major needs no contract major.
+
 ### Text output is not a contract
 
 Text is for a person and may change in any release. A script reads `--format json`. One line is
