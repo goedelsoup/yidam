@@ -1,6 +1,6 @@
 # RFC-0099 — What 1.0 promises: fourteen decisions about tiers, versions and contracts
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Track:** I82
 - **Relates to:**
   - RFC-0001 (the report contract). D7 settles the `exit.toml` it names and D8 the text it
@@ -14,7 +14,7 @@
   - RFC-0065 (the pin's `template` and `release` fields). D5 gives `release` a second reader
     and D6 retires `template`.
 - **Versioning layers touched:**
-  - **The bump.** None. This RFC is a Draft and ships nothing.
+  - **The bump.** None. This RFC ships nothing. Each decision is built in its own pull request.
   - **When built.** Every layer in [`VERSIONING.md`](../../VERSIONING.md) gains or loses text.
     Each decision below names its own bump.
 - **Milestone:** `cli/v0.37.0`
@@ -24,11 +24,15 @@
 
 The CLI is at `cli/v0.36.0`. Before a `cli/v1.0.0` can be cut, someone has to say what that
 number promises. Fourteen issues each ask one part of that question, and each offers shapes
-and a way to decline. Nothing is decided yet.
+and a way to decline.
 
-This RFC recommends one answer to each. The owner decides by review. Each decision is a
-section that stands alone, so each can be accepted, amended or rejected without the others.
-§4 lists the places where two answers must agree.
+This RFC recommends one answer to each. Each decision is a section that stands alone. §4
+lists the places where two answers must agree.
+
+**Decided 2026-12-24.** The owner was asked each of the fourteen, with the recommendation and
+its alternatives as the options. Thirteen were accepted as recommended. D12 was not: the
+owner chose the release ref over the decline, and D12 below is written for that choice. Each
+section ends with its decision and with what is still open. Nothing is built yet.
 
 The recommendations share one position. **A 1.0 promises names and shapes: a command, a flag,
 a report field, a check id, a config key, a tool. It does not promise how strict a gate is,
@@ -51,7 +55,7 @@ together.
 | D9 | #2598 | `bundle_version` gets a reader that refuses. Both unread `VERSION` files are deleted. | Small | The reader **must ship in 1.0** |
 | D10 | #2599 | Decline. `yidam-core` stays at 0.x and outside the promise. It may not reach 1.0 without `#[non_exhaustive]`. | One paragraph | Reversible, which is the reason |
 | D11 | #2600 | Keep a corpus with content as a release wrote it. Every later build loads it and finds at least what was found. | One fixture, one test | Reversible |
-| D12 | #2602 | Decline. The marketplace stays on the default branch and the plugin stays outside the promise. The README says what a user sees and does. | One README section | Reversible |
+| D12 | #2602 | The marketplace entry points at a ref that the release moves, so the plugin a user installs is the one the last release shipped. | One manifest edit, one release step, two gates | Reversible |
 | D13 | #2603 | A transport section in the contract document, under the same digest and version. | One contract minor | Reversible until contract 1.0.0 |
 | D14 | #2604 | Resource URI templates and the five methods enter the contract. Prompt names stay outside it. | One contract minor | Names can be frozen later and never unfrozen |
 
@@ -94,7 +98,7 @@ run of the current binary is listed as not checked.
   what a contract major is. That is #2591, shown from inside the contract.
 - **A binary already names itself when it is too old.** On an unknown subcommand or argument,
   `main` prints which binary answered, because "the answer is often a binary older than the
-  command". D12 leans on this.
+command". D12 keeps this as the answer for a binary older than the last release.
 - **The template parses one line of text.** A task in `mise.yidam.toml` reads `yidam --version`
   with `sed`. D8 keeps that one line stable.
 - **`plugin_version.rs` already reads the last release.** It compares the plugin's files to
@@ -108,13 +112,14 @@ run of the current binary is listed as not checked.
 - The count of commands. The issues say about 80, and no binary was built to recount.
 - Whether anything outside this repository depends on `yidam-core`, reads a `VERSION` file,
   or parses text output.
-- Whether `marketplace.json` can point a subdirectory plugin at a moving ref. D12 does not
-  need it. Its listed alternative does.
+- Whether `marketplace.json` can point a subdirectory plugin at a moving ref. The first draft
+  left this open. It was read from the documentation on 2026-12-24, and it can. D12 quotes it.
 
 ## Proposal
 
-Each decision has the same six parts: what is recommended, why, what it touches, what gate
-holds it, which of the issue's open questions it answers, and which it leaves to the owner.
+Each decision has the same parts: what is recommended, why, what it touches, what gate
+holds it, which of the issue's open questions it answers, what the owner decided, and what
+is still open. D12 is laid out differently, because its recommendation was not the one taken.
 
 ### 1. The two that come first
 
@@ -157,12 +162,13 @@ manifest's version or older fails while the surface is still there.
 - Whether the MCP contract belongs here: no. It has its own version, and D4 gives it a rule.
 - How long a window is: one release as `deprecated`, and the removal waits for a major.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Two tiers, major to remove". The window is one release as
+`deprecated`, and the removal waits for a major. A window measured in months was declined.
 
-- Which surfaces are `experimental` at 1.0. This audit cannot follow 1.0, because a stable
-  surface cannot be demoted in a minor.
-- Whether the window should be a length of time instead. The alternative is removal in a
-  minor after a fixed number of months. It needs no major, and it weakens what "stable" says.
+**Still open.**
+
+- Which surfaces are `experimental` at 1.0. The owner was not asked. This audit cannot follow
+  1.0, because a stable surface cannot be demoted in a minor.
 
 #### D2. Comparing each surface to the last release (#2589)
 
@@ -205,10 +211,10 @@ land at least one release before 1.0.
 - Whether a removal needs a major or a deprecation: both, for a stable name, from 1.0.
 - Whether `format_version` goes to "2": no. The removal is recorded where the rule is written.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "One roster + ledger". `reconciled` is the first ledger line and
+`format_version` stays "1". Cargo feature names and mise task names stay out of the roster.
 
-- Whether cargo feature names and mise task names join the roster. This RFC leaves both out.
-  A derived repository's CI does call mise tasks by name, so the second is the closer call.
+**Still open.** Nothing.
 
 ### 2. Versioning rules
 
@@ -245,10 +251,10 @@ on changed verdicts.
 - Whether the rule differs for `lint`, `doctor` and `graph-check`: no.
 - Whether a raised severity is the same event as a new error check: yes.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Outside semver". No config key holds a new check at warning. The
+pin is the hold.
 
-- Whether a corpus should be able to hold a new check at warning through `.yidam/config.toml`.
-  The pin makes it unnecessary. A repository that follows `latest` has no such hold.
+**Still open.** Nothing.
 
 #### D4. The MCP contract's version (#2591)
 
@@ -286,9 +292,12 @@ is. It says a document changed, and this says which kind of change it was.
 - Whether tier and profile membership are versioned: yes. A tool that moves tier can turn a
   working call into a refusal.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Named layer, 1.0.0 with CLI".
+
+**Still open.**
 
 - Whether a contract major may ever ship inside a CLI minor, for a tier marked experimental.
+  The owner was not asked.
 
 #### D5. A corpus written for a later binary (#2592)
 
@@ -322,10 +331,12 @@ and asserts the one line. D11's fixture serves.
 - Whether a 1.x binary upgrades a `cli/v0.15.0` repository directly: yes. The floor may rise
   at a major and not in between.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Use the pin's release". A dedicated key was declined.
+
+**Still open.**
 
 - A corpus with no `.yidam.toml`, or one whose pin reads `unreleased`, gets today's error.
-  Whether that case earns a key of its own is open.
+  Whether that case earns a key of its own was not asked.
 - A repository that authors with a newer binary than its pin has a pin that understates. No
   gate catches that today.
 
@@ -356,10 +367,10 @@ use, and it follows the change. One assertion is added: a written pin has no `te
 - Whether a template-only release was ever needed: no, by the tag history.
 - What happens to the tags already cut: they stay and resolve.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Fold into the CLI train". A second series was declined, so a
+prelude erratum takes a CLI patch.
 
-- Whether a second series is worth keeping for a prelude erratum that needs no new binary.
-  The decline is then one sentence, saying the template has not yet moved alone.
+**Still open.** Nothing.
 
 #### D9. Three versions nothing reads (#2598)
 
@@ -384,9 +395,12 @@ tracked `VERSION` file is on a list of files with a named reader.
 
 - Whether `parity/VERSION` was meant to equal the CLI's version: it does not, and it goes.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Reader for one, delete two".
 
-- Whether anything outside this repository reads either file. Nothing here can check that.
+**Still open.**
+
+- Whether anything outside this repository reads either file. Nothing here can check that,
+  and the deletion goes ahead without the answer.
 
 #### D10. `yidam-core` and 1.0 (#2599)
 
@@ -410,10 +424,12 @@ struct in `yidam/sdks/rust/src` lacks the attribute. It passes today on its firs
 
 - Whether the TypeScript and Python SDKs face the question: no. Neither is published.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Stay at 0.x, outside".
+
+**Still open.**
 
 - Whether anything outside this repository depends on the crate. crates.io can answer, and
-  this RFC did not ask it.
+  this RFC did not ask it. The answer would not change the decision.
 
 ### 3. Contracts and compatibility
 
@@ -455,10 +471,10 @@ runs one command per row.
 - Whether the split breaks a derived repository's CI: no. It can break a script that compares
   the code to 1 exactly, and the upgrade note says so.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Split: 0 / 1 / 2". "Could not run" shares 2 with usage errors.
+The freeze was declined, and so was a code 3.
 
-- Split or freeze. This RFC recommends the split because 1.0 is the last cheap moment for it.
-- Whether "could not run" should take 3 and leave 2 to usage errors alone.
+**Still open.** Nothing.
 
 #### D8. Text output (#2597)
 
@@ -487,9 +503,10 @@ page. Documentation only.
 
 - Whether anything parses text today: one template task, and only that line.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Text is for people", with the exception for the first line of
+`yidam --version`.
 
-- Nothing. The issue states the rule it prefers.
+**Still open.** Nothing.
 
 #### D11. A corpus an older release wrote (#2600)
 
@@ -519,51 +536,121 @@ so the gate is proven before 1.0. One pull request, with no bump.
 - One per release or per format change: per format change, and one at each major's start.
 - Whether it starts at 1.0: it starts now, with the latest release.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Keep one, assert a floor".
+
+**Still open.**
 
 - Whether the `cli/v0.15.0` fixture should gain a domain as well. Its recipe would have to
-  author one with that binary.
+  author one with that binary. The owner was not asked.
 
 #### D12. The plugin and the binary (#2602)
 
-**Recommend.** Decline. The marketplace keeps reading the default branch, and the plugin
-stays outside the CLI's 1.0 promise, at its own 0.x. The plugin README gains a section on
-what a user sees when the plugin leads the binary, what to do, and which copy of a skill is
-authoritative.
+**Decided 2026-12-24: the release ref.** This RFC first recommended the decline. The owner
+chose the issue's second shape, and this section is written for it. The decline's argument is
+kept under "Alternatives considered".
 
-**Why.** The plugin can lead the binary by at most one release. When it does, the binary
-already says so. An unknown command or flag prints which binary answered and that it may be
-older. An unknown tool is refused with a frozen code.
+**The decision.** The marketplace entry stops naming a directory of the default branch. It
+names the plugin's directory at a ref, and a release moves that ref. The plugin a user
+installs is then the one the last `cli/v*` release shipped.
 
-A declared minimum version cannot be honest between releases. A plugin on the default branch
-that needs an unreleased tool would tell every user to install a binary that does not exist.
-A ref that moves at release fixes that, at the price of a release step, a ref to maintain,
-and a schema question this RFC did not settle.
+**The mechanism, as the documentation states it.** The first draft listed this as not
+checked. It was read on 2026-12-24 from the Claude Code plugin marketplace reference.
 
-The rule for the copies is short. In Claude Code the plugin's files are the skills. Elsewhere
-the binary serves its compiled copy as prompts. A corpus's own skill of the same name shadows
-both, as `prompts.rs` already says.
+- A plugin entry's `source` is a relative path or an object. One object type is `git-subdir`,
+  with the fields `url`, `path`, `ref` and `sha`: "One subdirectory of a git repository,
+  fetched with a sparse checkout".
+- `ref` is "a branch or tag. Defaults to the repository's default branch."
+- A relative path, which is what the entry holds today, has no `ref` field.
+- The version in `plugin.json` decides whether an install is current, ahead of the commit: "a
+  ref that moves without a version change leaves users on the cached copy."
 
-**Touches.** One README section. Documentation only.
+So the entry becomes:
 
-**Gate.** None. The surface is outside the promise, and a gate would hold a sentence to
-nothing. `plugin_version.rs` keeps the plugin's own version moving.
+```json
+"source": {
+  "source": "git-subdir",
+  "url": "goedelsoup/yidam",
+  "path": "yidam/plugin",
+  "ref": "plugin-release"
+}
+```
+
+`plugin-release` is a branch, not a tag. A branch can move, and it adds no fifth prefix to
+the tag list, which was the README's objection to a tag. The marketplace file itself is still
+read from the default branch, so `/plugin marketplace add goedelsoup/yidam` does not change.
+
+**The release step.** `.github/workflows/release.yml` already runs on a `cli/v*` tag and
+publishes the binaries. It gains one last step, after the assets are up: push the tagged
+commit to `refs/heads/plugin-release`. It runs last so that the plugin never names a binary
+nobody can download. It refuses a move that is not a fast-forward, as `tap.yml` refuses a tag
+that is not the latest release. `release.sh` does not change. It creates the tag, and the
+workflow the tag starts does the rest.
+
+The branch has to exist before the entry names it. So the implementing pull request has two
+parts in order: create `plugin-release` at the latest release, then merge the manifest edit.
+
+**Why this holds.** `plugin_version.rs` already fails when the plugin's files differ from the
+last `cli/v*` release and its version is not higher. That gate was written for a marketplace
+on the default branch, where it was an approximation. With a ref that moves only at a
+release, it is exact: every move of the ref carries a higher version, so every install
+updates.
+
+**Touches.** The `source` object in `.claude-plugin/marketplace.json`. One step in
+`release.yml`. The "Releasing" section of the plugin README, and the header comment of
+`plugin_version.rs`, which both say the marketplace reads the default branch. One pull
+request, with a plugin version bump and no CLI bump.
+
+**Gate.** Two, and one check after a release.
+
+- A gate test reads `marketplace.json` and asserts the `git-subdir` source, its path and its
+  ref. It asserts that `release.yml` pushes to that same ref, so the two cannot name
+  different branches.
+- `plugin_version.rs`, unchanged in what it asserts.
+- `install-channels.yml` is dispatched after each release. It gains one check: the ref and
+  the latest `cli/v*` tag are the same commit.
+
+**What an existing install sees.** A user who installed from the default branch keeps the
+marketplace they added. Nothing has to be added again.
+
+- At the next marketplace refresh and plugin update, Claude Code computes the plugin's
+  version from the ref. Where it differs from the installed one, the install is replaced with
+  the released copy.
+- A user who installed between releases holds files newer than the release. They move back to
+  the released copy, or stay where they are until the next release if the two versions read
+  the same. Either way the next release brings them level.
+- Auto-update is off by default for a marketplace like this one, so the change arrives when
+  the user runs the update. The implementing pull request says this in an upgrade note.
+
+**What it does not fix.** The ref follows the latest release, and a user's binary may be
+older than that. A plugin updated past the binary still names things the binary lacks. The
+binary already says so: an unknown command or flag prints which binary answered and that it
+may be older, and an unknown tool is refused with a frozen code. The README says this is the
+case to upgrade the binary for.
+
+**The copies of a skill.** In Claude Code the plugin's files are the skills. Elsewhere the
+binary serves its compiled copy as prompts. A corpus's own skill of the same name shadows
+both, as `prompts.rs` already says. At a release the first two are now the same text.
 
 **Answers.**
 
 - Which copy wins: the plugin's in Claude Code, the binary's elsewhere, the corpus's over
   both.
-- Whether the other harness entry points share the question: yes, and the same answer.
+- Whether the plugin can lead a release: no longer.
 
-**Left to the owner.**
+**Still open.**
 
-- Whether to point the marketplace at a release ref instead. It is the real fix if the plugin
-  is ever to be inside a promise.
+- Whether an update that lowers the version replaces the install. The documentation describes
+  the comparison as a match and does not say more. It was not tried.
+- Whether the Codex and Antigravity installs can follow the same ref. Their manifests live in
+  the same directory, and how each harness fetches them was not read.
+- Whether the plugin, now released with the binary, joins the 1.0 promise. It keeps its own
+  0.x version here, and the owner was not asked.
+- The branch's name.
 
 #### D13. The HTTP transport (#2603)
 
 **Recommend.** A `transport` section in `tools.json`, under the same digest and the same
-version. It lists the three paths, their methods, the statuses the server answers before a
+version. It lists the three paths and the OAuth metadata path, their methods, the statuses the server answers before a
 request reaches a tool, and the refusal codes those answers begin with.
 
 **Why.** A deployment's probe path is read by a manifest somebody else wrote. A status a
@@ -586,10 +673,10 @@ way the tool list is held. D4's comparison then reads the section like any other
 - Whether a probe path is part of the promise: yes.
 - Whether refusal strings are matched: the code is, the words are not.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Section in tools.json". The OAuth metadata path is in the section.
+Response headers are out.
 
-- The OAuth metadata path and the response headers. This RFC would include the path and
-  leave the headers out.
+**Still open.** Nothing.
 
 #### D14. Prompts and resources (#2604)
 
@@ -600,8 +687,10 @@ says a client lists prompts and does not depend on a name.
 **Why.** RFC-0005 already calls the `yidam://` scheme normative, and nothing versions it. The
 templates are few, and every server serves the same ones. Prompt names are different. A
 corpus serves its own skills, so the set differs per corpus and no contract can list it. The
-plugin's thirteen are the same everywhere today, and D12 keeps them on the plugin's clock.
-Freezing their names would make a renamed skill a contract major.
+plugin's thirteen are the same everywhere at one release, and D12 now moves them only at a
+release. Their names still stay out. A renamed skill would otherwise be a contract major, and
+a client that hardcodes one of the thirteen breaks on the first corpus whose own skill
+shadows it.
 
 A name can be frozen later, as an addition. It could not be unfrozen.
 
@@ -616,10 +705,11 @@ the section.
 - Whether a skill's name is contract: no. Its presence in a list is the client's to read.
 - Whether a corpus's own skills belong in the contract: no.
 
-**Left to the owner.**
+**Decided 2026-12-24.** Accepted as recommended: "Resources in, names out". It was chosen knowing that D12 had
+changed. A weaker promise for the plugin's thirteen names, such as a deprecation window, was
+declined.
 
-- Whether the plugin's thirteen names deserve a weaker promise, such as a deprecation window,
-  without a place in the digest.
+**Still open.** Nothing.
 
 ### 4. Where two answers must agree
 
@@ -631,8 +721,9 @@ the section.
   are sections of `tools.json`, so D4's table and gate cover them with no second ledger.
 - **D5 and D11.** D11 is a newer binary on an older corpus, and D5 the reverse. They share a
   fixture. D5's floor says how far back a kept corpus has to stay loadable.
-- **D12 and D14.** The plugin's skills are outside the promise in both. D14 could not freeze
-  their names while D12 lets them move between releases.
+- **D12 and D14.** D12 now moves the plugin's skills only at a release. D14 still keeps
+  prompt names out of the contract, and its reason no longer rests on the plugin's clock. It
+  rests on the corpus, whose own skills differ and shadow the plugin's.
 - **D5 and D9.** Both give an older reader one line to say when it meets something newer.
 - **D6 and D5.** With `template` gone, `release` is the one version a pin records.
 
@@ -651,7 +742,8 @@ request.
 7. **D5 and D9.** The two readers that a 1.0 binary must contain.
 8. **D6.** The template fold, before the last 0.x release, so that no `v*` tag follows it.
 9. **D11.** The kept corpus. A second one is written at the release candidate.
-10. **D12.** The README section.
+10. **D12.** The release ref. The branch is created at the latest release, then the manifest
+    edit merges. One release has to pass before the `install-channels` check has run once.
 11. **The tier audit.** Not a decision here. It is the last pull request before 1.0.
 
 ### 6. What cannot wait for 1.1
@@ -679,11 +771,11 @@ so the recommendation is to not take the crate there.
   what they negotiate on, and only D2 and D3 touch its table. #2594 is the editor's question.
 - **The bootstrap protocol.** Layer 3 is unchanged.
 - **The implementation.** This RFC edits no code and no versioning document. Each decision
-  that is accepted becomes its own issue and pull request.
+  becomes its own pull request, against the issue that asked for it.
 
 ## Migration & compatibility
 
-Accepting this RFC changes nothing a derived repository can observe. The decisions, once
+This RFC changes nothing a derived repository can observe. The decisions, once
 built, change these things:
 
 - **D7** changes an exit code from 1 to 2 where a command could not run. A step that fails on
@@ -693,7 +785,10 @@ built, change these things:
 - **D9** makes a bundle with an unknown `bundle_version` a refusal. Every bundle written so
   far says "1".
 - **D13 and D14** are contract minors. A client reads two new sections or ignores them.
-- **D1, D2, D3, D4, D5, D8, D10, D11 and D12** add gates, text or a clearer error.
+- **D12** changes where an installed plugin comes from. A user keeps the marketplace they
+  added. Their next update takes the released copy, which can be older than the one they
+  hold. D12 says what each kind of install sees.
+- **D1, D2, D3, D4, D5, D8, D10 and D11** add gates, text or a clearer error.
 
 ## Alternatives considered
 
@@ -707,17 +802,24 @@ Each decision's "Why" names the shapes it set aside. Three alternatives span the
   The looser position can be tightened in any minor.
 - **One RFC per issue.** Fourteen documents would repeat the same evidence, and the
   agreements in §4 would have no home.
+- **D12 as first recommended: decline.** Keep the marketplace on the default branch and say
+  in the README what a user sees. The argument was that the plugin leads by at most one
+  release, that the binary already names itself when it is too old, and that a release ref
+  costs a release step. The owner declined it on 2026-12-24. A declared minimum version was
+  the third shape, and it stays set aside: between releases it would name a binary that does
+  not exist.
 
 ## Open questions
 
-Each decision lists what it leaves to the owner. Four of them change other decisions, so they
-are worth settling first.
+The first draft listed four questions whose answers change other decisions. All four were
+answered on 2026-12-24, each as recommended:
 
-1. **D1's window.** If a stable surface may leave in a minor after a notice period, D2's
-   table for a stable name changes with it.
-2. **D3.** If checks land at warning first, D11's floor becomes an equality and D2's roster
-   needs a rule for promotion at a major.
-3. **D7.** If the codes freeze as they are, the table and the RFC-0001 amendment are still
-   needed, and the audit is not.
-4. **D6.** If the template keeps its series, D5 has two versions in the pin to choose from,
-   and the pin needs a sentence on which one is compared.
+1. **D1's window.** A stable surface leaves at a major. D2's table stands.
+2. **D3.** Checks do not land at warning first. D11 asserts a floor.
+3. **D7.** The codes split. The audit is needed.
+4. **D6.** The template folds. The pin records one version, and D5 compares that one.
+
+What is still open is listed at the end of each decision. None of it blocks a decision from
+being built. Two items have a deadline: D1's audit of which surfaces are `experimental` comes
+before 1.0, and D12's question about a lowered version is answered by trying it in the
+implementing pull request.
