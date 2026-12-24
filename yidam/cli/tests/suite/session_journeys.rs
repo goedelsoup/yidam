@@ -1,6 +1,7 @@
-//! Three journeys whose middle is a server that stays up: an agent's MCP session over stdio, a
-//! reader's doubt over the same transport (#2304), and a session against `serve --http` over a
-//! bundle in a vault (#2143, part of #2138).
+//! Four journeys whose middle is a server that stays up: an agent's MCP session over stdio, a
+//! reader's doubt over the same transport (#2304), a session against `serve --http` over a
+//! bundle in a vault (#2143, part of #2138), and a third party's question answered from a
+//! corpus over stdio (#2309).
 //!
 //! `mcp_serve.rs` runs 38 cases against a server it starts and stops inside one test, one
 //! corpus per case, and `serve_http.rs` answers one request per server after `/readyz`. Neither
@@ -13,6 +14,7 @@
 //! | an agent session: read, write, refused, repaired, reconnected | smoke | `sdks/parity/mcp/corpus-acting` |
 //! | a reader doubts a node: drafted, written, repeated, appended, merged | smoke | `sdks/parity/mcp/corpus-acting` |
 //! | an HTTP session over an exported bundle | smoke | `examples/streamflow` |
+//! | a third party asks: found, read, claimed with its standing and source | smoke | `examples/incidents` |
 //!
 //! The journey helper runs commands to completion. A server does not complete, so each exchange
 //! with one is written into the transcript with [`Journey::note`]: the request the test sent
@@ -1530,4 +1532,147 @@ fn journey_smoke_an_http_session_over_a_bundle_in_a_vault_applies_origin_token_a
         |s| s.rpc(&[("authorization", &bearer)], init.clone())
     );
     check!(j, r.status == 200, "and so is what it serves");
+}
+
+// ── 3. a third party's question, answered from the corpus ────────────────────────────────
+
+/// #2309: what an agent holds when somebody who does not keep the corpus asks it a question.
+/// `docs/walkthroughs/agent-facing-knowledge-base.md` names this test as the place its claims
+/// about the contract are checked, and `plugin/skills/answering-from-a-corpus` is the habit the
+/// exchanges are for.
+///
+/// The question lands on a remediation the incidents corpus holds as `[open]`: the change is
+/// recorded as merged and nobody verified it. The journey asserts what the contract returns at
+/// each step. It does not grade an answer, because the server composes none.
+///
+/// There is no `check_citation` step. Nothing on this path cites a dependency, which the
+/// journey asserts, so the call would have nothing to check.
+#[test]
+fn journey_smoke_a_third_party_question_finds_standing_and_source_on_claims() {
+    const NODE: &str = "remediation/load-shed";
+    const SOURCE: &str = ".yidam/catalog/incident-record.md";
+
+    let mut j = Journey::example("incidents");
+    let root = j.root();
+    let mut c = Mcp::connect(&root);
+    macro_rules! step {
+        ($what:expr, $f:expr) => {
+            exchange(&mut j, &mut c, $what, Mcp::take_log, $f)
+        };
+    }
+    let cap = step!("initialize", |c| c.initialize());
+    check!(
+        j,
+        cap["act"] == false,
+        "a corpus that opts into nothing only reads"
+    );
+
+    // ── find ─────────────────────────────────────────────────────────────────────────────
+    let found = step!("retrieve", |c| c.tool(
+        "retrieve",
+        json!({"query": "do you reject requests when the queue is full"})
+    ));
+    let hits = found.value["results"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    check!(
+        j,
+        !found.is_error && hits.first().is_some_and(|h| h["id"] == NODE),
+        "the question finds the load-shedding remediation first",
+    );
+    check!(
+        j,
+        hits.iter()
+            .all(|h| h.get("standing").is_none() && h.get("sources").is_none()),
+        "a retrieval result has no field for standing or sources",
+    );
+
+    // ── read ─────────────────────────────────────────────────────────────────────────────
+    let node = step!("get_node", |c| c.tool("get_node", json!({"id": NODE})));
+    check!(
+        j,
+        !node.is_error
+            && node.value.get("standing").is_none()
+            && node.value.get("sources").is_none(),
+        "a node read has no field for standing or sources either",
+    );
+    check!(
+        j,
+        node.value["description"]
+            .as_str()
+            .is_some_and(|d| d.contains("[open]")),
+        "the tag is there, inline in the prose, where nothing has parsed it",
+    );
+    check!(
+        j,
+        node.value["links"]
+            .as_array()
+            .is_some_and(|l| !l.is_empty() && l.iter().all(|l| l["relationship"] != "cites")),
+        "nothing here cites a dependency, so there is no citation to check",
+    );
+
+    // ── the claims, with what each is worth ──────────────────────────────────────────────
+    let claimed = step!("claims", |c| c.tool("claims", json!({"node": NODE})));
+    let claims = claimed.value["claims"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    check!(
+        j,
+        !claimed.is_error && !claims.is_empty(),
+        "the node's claims come back",
+    );
+    check!(
+        j,
+        claims.iter().all(|c| c["standing"] == "open"),
+        "every claim carries its standing, and here each is open",
+    );
+    check!(
+        j,
+        claims
+            .iter()
+            .all(|c| c["sources"] == json!([SOURCE]) && c["node"] == NODE),
+        "every claim names the source its node cites",
+    );
+    let source = step!("get_node on the source", |c| c
+        .tool("get_node", json!({"id": SOURCE})));
+    check!(
+        j,
+        source.is_error,
+        "the source is named and its text is not served: `get_node` reads nodes",
+    );
+
+    // ── a question the corpus does not hold still finds something ────────────────────────
+    let other = step!("retrieve, off the corpus", |c| c.tool(
+        "retrieve",
+        json!({"query": "will you refund me for the downtime"})
+    ));
+    let hits = other.value["results"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    check!(
+        j,
+        !other.is_error && !hits.is_empty() && other.value["absence"].is_null(),
+        "keyword hits come back and no absence is declared: a hit is not an answer",
+    );
+    let said = step!("claims, asking about a refund", |c| c
+        .tool("claims", json!({})));
+    check!(
+        j,
+        said.value["claims"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()
+                && a.len() as u64 == said.value["total"].as_u64().unwrap_or(0)
+                && a.iter().all(|c| !c["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .contains("refund"))),
+        "no claim in the corpus mentions a refund",
+    );
+
+    let stderr = step!("disconnect", |c| c.disconnect());
+    check!(j, !stderr.contains("panic"), "the server ends cleanly");
 }

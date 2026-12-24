@@ -1,6 +1,6 @@
 //! The plugin's skills, served beside the corpus's own (#2229).
 //!
-//! `yidam/plugin/skills/` is the single source of the eleven skills that say when to reach for
+//! `yidam/plugin/skills/` is the single source of the skills that say when to reach for
 //! each tool. Only Claude Code read them. This module compiles those same files into the
 //! binary, so a client with no plugin is offered them as prompts and resources too.
 //!
@@ -22,6 +22,10 @@
 
 /// (name, text) of every plugin skill a running server offers.
 pub(crate) const SKILLS: &[(&str, &str)] = &[
+    (
+        "answering-from-a-corpus",
+        include_str!("../../../plugin-skills/answering-from-a-corpus/SKILL.md"),
+    ),
     (
         "citing-a-dependency",
         include_str!("../../../plugin-skills/citing-a-dependency/SKILL.md"),

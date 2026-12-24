@@ -127,9 +127,9 @@ pub(crate) fn parse_releases(listing: &str) -> Vec<Release> {
 ///
 /// Bounded four ways. `GIT_TERMINAL_PROMPT=0` stops an https credential prompt; an https
 /// transfer slower than `http.lowSpeedLimit` for `http.lowSpeedTime` is abandoned; OpenSSH
-/// runs in batch mode with a connect timeout; and whatever the transport, the child is killed
-/// at the bound's deadline, which is the only one of the four that covers DNS and connect over
-/// https. So CI without credentials, or behind a proxy that holds connections open, fails in
+/// runs in batch mode with a connect timeout; and whatever the transport, git and the helpers
+/// it started are killed at the bound's deadline, which is the only one of the four that covers
+/// DNS and connect over https, and an origin that keeps sending and never finishes. So CI without credentials, or behind a proxy that holds connections open, fails in
 /// seconds rather than waiting on a terminal nobody is at.
 ///
 /// The user's ssh is kept. Batch flags are added only to a command that is OpenSSH by name —
@@ -150,6 +150,17 @@ pub(crate) fn list_releases_within(
     env: &Env,
     bound: Bound,
 ) -> Option<String> {
+    wait_bounded(start_read(root, origin, env, bound)?, bound.deadline)
+}
+
+/// The `ls-remote` itself, started and not waited for: apart from [`list_releases_within`] so a
+/// test can hold the deadline back until the origin has been reached.
+pub(super) fn start_read(
+    root: &Path,
+    origin: &str,
+    env: &Env,
+    bound: Bound,
+) -> Option<std::process::Child> {
     if origin.is_empty() || origin == "unknown" || origin.starts_with('-') {
         return None;
     }
@@ -161,17 +172,15 @@ pub(crate) fn list_releases_within(
     if let Some(ssh) = batch_ssh_command(root, env, bound.stall_secs) {
         git = git.env("GIT_SSH_COMMAND", ssh);
     }
-    let child = git
-        .args(["ls-remote", "--tags", origin, "refs/tags/cli/v*"])
+    git.args(["ls-remote", "--tags", origin, "refs/tags/cli/v*"])
         .spawn_piped()
-        .ok()?;
-    wait_bounded(child, bound.deadline)
+        .ok()
 }
 
 /// How long the one network read may take: end to end, and stalled once connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Bound {
-    /// Past this the child is killed and the row reads unmeasurable. DNS and connect included.
+    /// Past this git and its helpers are killed and the row reads unmeasurable. DNS and connect included.
     pub deadline: std::time::Duration,
     /// `http.lowSpeedTime` and ssh's `ConnectTimeout`, in seconds.
     pub stall_secs: u64,
@@ -340,7 +349,9 @@ pub(crate) fn is_openssh(command: &str) -> bool {
     matches!(name, "ssh" | "ssh.exe")
 }
 
-/// The child's stdout when it exits successfully within `deadline`; killed and `None` past it.
+/// The child's stdout when it exits successfully within `deadline`. Past it, `None`, with the
+/// child and every process it started killed: over https the one reading the network is git's
+/// helper, not git (#2646). Off unix only the child is; see [`crate::process_tree`].
 pub(crate) fn wait_bounded(
     mut child: std::process::Child,
     deadline: std::time::Duration,
@@ -361,8 +372,7 @@ pub(crate) fn wait_bounded(
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                crate::process_tree::end(&mut child);
                 return None;
             }
         }

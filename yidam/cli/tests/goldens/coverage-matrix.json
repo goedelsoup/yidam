@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 227,
+    "covered": 228,
     "of": 792,
     "rows": [
       {
@@ -266,7 +266,7 @@
       },
       {
         "name": "serve",
-        "cells": "----------x"
+        "cells": "---x------x"
       },
       {
         "name": "show",
