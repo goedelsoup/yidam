@@ -156,6 +156,11 @@ impl Folded {
         }
     }
 
+    /// The part of `text` this fold has counted.
+    pub fn folded<'a>(&self, text: &'a str) -> &'a str {
+        text.get(..self.counted(text) as usize).unwrap_or(text)
+    }
+
     /// What `text` holds past this fold's watermark for it — all of it, for a file this has
     /// never seen. A torn last line is included: the report counts it as unreadable, as it
     /// always has, and the fold does not take it.

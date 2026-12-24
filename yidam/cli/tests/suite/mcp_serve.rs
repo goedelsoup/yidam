@@ -2141,6 +2141,125 @@ fn a_recorded_session_is_reported_by_yidam_record() {
     }
 }
 
+/// A withdrawn node's reads are found again (#2303), through the digests a real server wrote.
+///
+/// The three calls the issue names, then what surrounds them: a read of another node, which is
+/// ruled out, an unfiltered `claims`, which may have returned the node and is counted, and a
+/// torn line. The node is then deleted, because that is when an operator asks.
+#[test]
+fn a_recorded_session_names_the_calls_that_reached_a_node() {
+    let repo = recording_repo();
+    let root = repo.path();
+    let commit = head(root);
+    let (id, other) = {
+        let mut client = McpClient::spawn(root);
+        client.initialize();
+        let nodes = client.tool_json("list_nodes", json!({}));
+        let id = |i: usize| nodes["nodes"][i]["id"].as_str().unwrap().to_string();
+        (id(0), id(1))
+    };
+    std::fs::remove_file(root.join(".yidam/record/calls.jsonl")).unwrap();
+    {
+        let mut client = McpClient::spawn(root);
+        client.initialize();
+        let name = id.split('/').nth(1).unwrap().replace('-', " ");
+        let found = client.tool_json("retrieve", json!({"query": name, "k": 50}));
+        assert!(found.to_string().contains(&id), "{found:#}");
+        client.tool_json("get_node", json!({"id": id}));
+        client.tool_json("claims", json!({"node": id, "standing": "verified"}));
+        client.tool_json("get_node", json!({"id": other}));
+        client.tool_json("claims", json!({"node": other}));
+        client.tool_json("claims", json!({}));
+    }
+    let mut record = std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join(".yidam/record/calls.jsonl"))
+        .unwrap();
+    record
+        .write_all(b"{\"at\":1758758400,\"tool\":\"get_n")
+        .unwrap();
+    std::fs::remove_file(root.join(format!(".yidam/corpus/{id}.yml"))).unwrap();
+
+    let yidam = |args: &[&str]| -> String {
+        let out = crate::common::yidam()
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("spawning yidam record");
+        assert!(out.status.success(), "{args:?} failed: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let doc: Value =
+        serde_json::from_str(&yidam(&["record", "--node", &id, "--format", "json"])).unwrap();
+    let n = &doc["node_calls"];
+    let tools: Vec<&str> = n["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["tool"].as_str().unwrap())
+        .collect();
+    assert_eq!(tools, ["retrieve", "get_node", "claims"], "{n:#}");
+    for call in n["calls"].as_array().unwrap() {
+        assert_eq!(call["commit"], commit, "{call:#}");
+        assert_eq!(call["outcome"], "ok", "{call:#}");
+        assert!(call["at"].as_u64().unwrap() > 0, "{call:#}");
+    }
+    assert_eq!(n["searched"], 6, "{n:#}");
+    assert_eq!(n["unreadable"], 1, "{n:#}");
+    assert_eq!(n["unmatched"]["calls"], 1, "{n:#}");
+    assert_eq!(n["unmatched"]["tools"][0]["tool"], "claims", "{n:#}");
+    assert!(n["note"].as_str().unwrap().contains("lower bound"), "{n:#}");
+    assert_eq!(n["state"], "removed", "{n:#}");
+    assert_eq!(n["last_commit"], commit, "{n:#}");
+
+    let text = yidam(&["record", "--node", &id]);
+    for expected in [
+        "3 recorded calls returned it or asked for it, of 6 in",
+        "It is not in the corpus now. Commit",
+        "1 more call may have returned it, and the record cannot say:",
+        "1 line could not be read.",
+        "This is a lower bound",
+        "If the node was renamed",
+    ] {
+        assert!(
+            text.contains(expected),
+            "`{expected}` missing from:\n{text}"
+        );
+    }
+
+    // A mistyped id is told apart from a node nobody read.
+    let typo = yidam(&["record", "--node", &format!("{id}x")]);
+    assert!(typo.contains("0 recorded calls"), "{typo}");
+    assert!(typo.contains("Check the spelling."), "{typo}");
+    let unread = yidam(&["record", "--node", &other]);
+    assert!(!unread.contains("not in the corpus now"), "{unread}");
+
+    // Every emitted path is declared; the golden fixture keeps no record to emit them from.
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut emitted = BTreeSet::new();
+    common::paths_of(&doc, "", &mut emitted);
+    for path in &emitted {
+        assert!(
+            common::declares(&schema, path),
+            "`record --node` emits `{path}`, which report.schema.json does not declare"
+        );
+    }
+    assert!(
+        emitted.contains("node_calls.calls[].results"),
+        "{emitted:?}"
+    );
+    assert!(
+        emitted.contains("node_calls.unmatched.tools[].why"),
+        "{emitted:?}"
+    );
+}
+
 /// The record reaches the history (#1018): `--fold` commits what the file holds as one
 /// operational commit, and loses no line a server is writing while it runs.
 ///

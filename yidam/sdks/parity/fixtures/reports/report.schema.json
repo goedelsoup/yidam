@@ -6730,6 +6730,179 @@
         }
       }
     },
+    "node_calls": {
+      "type": "object",
+      "description": "`record --node <id>` only (#2303). Which calls in `.yidam/record/calls.jsonl` returned one node or asked for it by id, and how many may have returned it and cannot be told. It is a lower bound. A consumer MUST NOT read an empty `calls` as a node nobody read.",
+      "required": [
+        "node",
+        "state",
+        "last_commit",
+        "path",
+        "declared",
+        "present",
+        "searched",
+        "unreadable",
+        "calls",
+        "unmatched",
+        "folded_only",
+        "note"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "The one id searched for: `class/name`, or `pkg::class/name` for a dependency's node. A renamed node's other ids are not searched."
+        },
+        "state": {
+          "enum": [
+            "present",
+            "removed",
+            "unknown",
+            "unchecked"
+          ],
+          "description": "Whether the id names a node. `present`: in the corpus or an installed dependency now. `removed`: not now, and this branch's history has it. `unknown`: neither, so likely a mistyped id. `unchecked`: not now, and history could not say, as in a shallow clone or for a dependency's node."
+        },
+        "last_commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The last commit that touched the node's file, when `state` is `removed`. Null otherwise."
+        },
+        "path": {
+          "type": "string",
+          "description": "The file searched, always `.yidam/record/calls.jsonl`."
+        },
+        "declared": {
+          "type": "boolean",
+          "description": "Whether `.yidam/config.toml` declares `[serve] record = true` now."
+        },
+        "present": {
+          "type": "boolean",
+          "description": "Whether the file exists. False means nothing was searched."
+        },
+        "searched": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Calls read from the file."
+        },
+        "unreadable": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lines that were not a JSON object naming a `tool`. They are in no other count."
+        },
+        "calls": {
+          "type": "array",
+          "description": "The calls that returned the node or asked for it, in the order the file holds them.",
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "commit",
+              "tool",
+              "outcome",
+              "results"
+            ],
+            "properties": {
+              "at": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "When the call ran, in seconds since the epoch."
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The corpus commit the call was answered from."
+              },
+              "tool": {
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "ok",
+                  "error"
+                ],
+                "description": "`error` is a call that was refused, so it returned nothing of the node."
+              },
+              "results": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "How many rows the whole answer held, where the line says. Zero is an answer that held nothing."
+              }
+            }
+          }
+        },
+        "unmatched": {
+          "type": "object",
+          "description": "Answered calls that may have returned the node, where the record cannot say. A call known to be about another node is not counted, and neither is a refused one.",
+          "required": [
+            "calls",
+            "tools"
+          ],
+          "properties": {
+            "calls": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Every tool's together."
+            },
+            "tools": {
+              "type": "array",
+              "description": "One row per tool, most calls first.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "tool",
+                  "calls",
+                  "why"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string"
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "why": {
+                    "type": "string",
+                    "description": "Why a line of this tool cannot be told, in prose."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "folded_only": {
+          "type": "object",
+          "description": "Calls counted in `.yidam/consumption.json` that this file does not hold. The committed counts name no call, so they are not searched.",
+          "required": [
+            "calls",
+            "returned"
+          ],
+          "properties": {
+            "calls": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many."
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many times `retrieve` returned the node in them."
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "description": "The sentence saying that this is a lower bound. The same in every report."
+        }
+      }
+    },
     "fold": {
       "type": "object",
       "description": "`record --fold` only (#1018). What one fold counted from `.yidam/record/calls.jsonl` into the tracked `.yidam/consumption.json`, and the `refresh:` commit that holds it. The file is never truncated: `from` and `to` are the bytes this fold counted, and a line past `to` is the next fold's.",
