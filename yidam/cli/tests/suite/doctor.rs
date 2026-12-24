@@ -695,6 +695,7 @@ fn vendor_contract_line() -> String {
 ///
 /// The shell is started in the environment [`crate::common::yidam`] gives the binary, because
 /// the `yidam` it finds on `PATH` is a link to the build and inherits the shell's (#1638).
+// Unix only, with the tests that use it: the line is a vendored task's POSIX shell.
 #[cfg(unix)]
 fn run_vendor_line(root: &Path, bin: &Path) -> String {
     let out = crate::common::cleared("/bin/sh")

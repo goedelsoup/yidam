@@ -523,6 +523,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         template(&root, &[]);
 
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut spellings = vec![
             ("the same path", root.clone()),
             (

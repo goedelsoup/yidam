@@ -162,8 +162,8 @@ fn same_file(_: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     b.is_file()
 }
 
-/// The path of a `file://` store's drafts area, for a message or a test.
-#[cfg(test)]
+/// The path of a `file://` store's drafts area, for the test of a link.
+#[cfg(all(test, unix))]
 fn area_path(root: &std::path::Path, area: Area) -> PathBuf {
     root.join(ROOT).join(area.dir())
 }

@@ -3385,9 +3385,11 @@ mod dates_clock {
 
 mod template_kept {
     use super::super::template::{
-        kept_listing, kept_path, list_releases_within, load_kept, start_read, wait_bounded, Kept,
-        HOOK, KEPT_SECS,
+        kept_listing, kept_path, list_releases_within, load_kept, Kept, HOOK, KEPT_SECS,
     };
+    // For the test that a timeout ends a process group, which Windows has none of.
+    #[cfg(unix)]
+    use super::super::template::{start_read, wait_bounded};
     use crate::cmd::hook::tests::{dripping_origin, CUT_OFF};
 
     const ORIGIN: &str = "git@example.test:o/yidam.git";
