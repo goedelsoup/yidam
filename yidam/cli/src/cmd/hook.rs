@@ -31,6 +31,11 @@
 //! Antigravity session nothing, and leaves the round record alone: the next `session-start`
 //! then reports everything that moved since the last one. Recording there would lose it.
 //!
+//! # Three more, around one tool call
+//!
+//! `vendor-guard`, `commit-subject` and `lint-edit` (#2555) answer a harness's `PreToolUse` and
+//! `PostToolUse`. They share the harness formats here and nothing of the round. See [`tools`].
+//!
 //! # Cheap when nothing moved
 //!
 //! Stop fires after every turn, and a `cycle` read cost 0.6 s to 5.6 s on the corpora
@@ -45,6 +50,9 @@ use super::cycle::round::{self, Round, SinceLast};
 use super::cycle::session;
 use super::cycle::{read_cycle_with, render_brief, BRIEF_BUDGET};
 
+mod shell;
+mod tools;
+
 /// Which hook is firing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum HookEvent {
@@ -52,6 +60,12 @@ pub enum HookEvent {
     SessionStart,
     /// The harness's Stop: record the round and tell the person what moved.
     Stop,
+    /// Before a file is written: refuse a path under `.yidam/.vendor/`.
+    VendorGuard,
+    /// Before a shell command runs: refuse a `git commit` subject outside the vocabulary.
+    CommitSubject,
+    /// After a file is edited: tell the agent what lint finds in it.
+    LintEdit,
 }
 
 /// The harness a hook speaks to: how its input is read and how an answer is worded for it.
@@ -227,15 +241,30 @@ pub(crate) fn hook(
     let input = read_input();
     let env = crate::env::Env::process();
     let harness = Harness::choose(named, &input);
-    let today = crate::dates::today_days();
-    let out = hook_root(root, &input, &env, harness)
-        .ok()
-        .and_then(|root| match event {
-            HookEvent::SessionStart => {
-                session_start(&root, harness, &input, &env, today, session::now_secs())
-            }
-            HookEvent::Stop => stop(&root, harness, &input, today),
-        });
+    let session =
+        |event: fn(&Path, Harness, &serde_json::Value, &crate::env::Env) -> Option<String>| {
+            let root = hook_root(root, &input, &env, harness).ok()?;
+            event(&root, harness, &input, &env)
+        };
+    let out = match event {
+        HookEvent::SessionStart => session(|root, harness, input, env| {
+            let today = crate::dates::today_days();
+            session_start(
+                root,
+                harness,
+                input,
+                env,
+                today,
+                super::cycle::session::now_secs(),
+            )
+        }),
+        HookEvent::Stop => session(|root, harness, input, _| {
+            stop(root, harness, input, crate::dates::today_days())
+        }),
+        HookEvent::VendorGuard => tools::vendor_guard(harness, &input),
+        HookEvent::CommitSubject => tools::commit_subject(harness, &input),
+        HookEvent::LintEdit => tools::lint_edit(harness, &input),
+    };
     if let Some(out) = out.or_else(|| harness.silence()) {
         println!("{out}");
     }
@@ -414,7 +443,10 @@ mod args_tests {
                 crate::cmd::args::ROOT_DECLARED,
                 "<EVENT> required [possible: session-start (The harness's SessionStart: put \
                  the brief into the session's context) | stop (The harness's Stop: record the \
-                 round and tell the person what moved)] — Which hook is firing",
+                 round and tell the person what moved) | vendor-guard (Before a file is written: \
+                 refuse a path under `.yidam/.vendor/`) | commit-subject (Before a shell command \
+                 runs: refuse a `git commit` subject outside the vocabulary) | lint-edit (After \
+                 a file is edited: tell the agent what lint finds in it)] — Which hook is firing",
                 "--harness <HARNESS> [possible: claude-code | antigravity] — The agent harness \
                  running the hook; read from the hook's input when not given",
             ]

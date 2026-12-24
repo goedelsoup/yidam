@@ -292,6 +292,10 @@ it serves the worktree's corpus with the `yidam` on `PATH`.
 `url` instead of `command`, and `bearer_token_env_var` for a token. That server answers for the
 corpus it was started on, whatever folder you are in.
 
+**Your corpus's own skills.** The server offers each as a prompt. To list the built ones among
+Codex's skills too, see
+[Built skills in an agent's own list](cli-reference.md#built-skills-in-an-agents-own-list).
+
 **After editing files, reconnect.** The server answers from what it
 [read at startup](#3-choose-the-right-tool). Quit Codex and start it again, or restart the app or
 the IDE extension.

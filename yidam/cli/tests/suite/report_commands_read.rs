@@ -46,6 +46,7 @@ const TARGETS: &[&str] = &[
     ".yidam/catalog/README.md",
     ".yidam/skills/README.md",
     ".yidam/decisions/README.md",
+    ".agents/skills/README.md",
     "agents/README.md",
     "crates/README.md",
     "packages/README.md",

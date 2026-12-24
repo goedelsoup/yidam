@@ -401,7 +401,7 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `--entry antigravity-hooks` adds `.agents/hooks.json`, which runs `session-start` for Antigravity.
 `--entry codex-hooks` adds `.codex/hooks.json`, which runs both events for Codex.
 `--entry codex-mcp` adds `.codex/config.toml`, which starts [the MCP server for Codex](mcp-server.md#codex).
-Nothing here is written unless asked for, and an existing file is left for you to merge by hand.
+None of these is written unless asked for, and an existing file is left for you to merge by hand.
 
 **Codex takes the Claude Code format.** It needs no `--harness` value. Codex runs a project's
 hooks only once you trust the project. It also asks you to review each hook: open `/hooks` there,
@@ -426,6 +426,95 @@ the run may spend. After a compaction, it also says what the run has spent.
 Each `cycle --record` counts one round. Its last line reads like `session: round 3 of 5 · 14 of
 30 minute(s)`. Once a cap is reached, the line says to hand back. Nothing enforces the budget.
 The skill makes it binding, and the runner's own timeout stays the hard limit.
+
+### Hooks around a tool call
+
+Three more events check one tool call each. All are off until you ask for them.
+
+| Event | Runs | What it does |
+|---|---|---|
+| `vendor-guard` | Before a file edit | Refuses a write under `.yidam/.vendor/` |
+| `commit-subject` | Before a shell command | Refuses a `git commit` that `yidam vocabulary --check` would refuse |
+| `lint-edit` | After a file edit | Reports the lint errors and warnings about that file, if it is in `.yidam/` |
+
+The first two install together. Pick the entries for the agent you use:
+
+| Agent | Both guards | The lint report | File |
+|---|---|---|---|
+| Claude Code | `claude-guard-hooks` | `claude-lint-hook` | `.claude/settings.json` |
+| Codex | `codex-guard-hooks` | `codex-lint-hook` | `.codex/hooks.json` |
+| Antigravity | `antigravity-guard-hooks` | `antigravity-lint-hook` | `.agents/hooks.json` |
+
+```bash
+yidam migrate scaffold --entry claude-guard-hooks
+```
+
+**These entries add to a file you have.** Every other hook in it stays as written. A file that
+already declares `PreToolUse` or `PostToolUse` is refused, and the refusal prints what to add. For
+Codex and Antigravity, ask for the session's hooks in the same command if you want both. That
+entry creates its file and does not add to one. To turn a hook off, delete it from the file.
+
+**A hook that cannot run lets the call through and says so.** A missing `yidam` does this, and so
+does one too old for these events. So does a call the hook cannot read. Claude Code and Codex show
+the note as a warning. Antigravity takes no note after a call, so there a missing lint report is
+silent. A hook the agent itself stops, such as at its timeout, says nothing of its own.
+
+**The guards catch mistakes, not intent.** These get past them:
+
+- **A shell command that writes into `.yidam/.vendor/`**, such as `sed -i`. The guard reads the
+  agent's file tools. Codex also shows it a patch applied from the shell.
+- **A commit message the command line does not hold.** That is one from an editor, a variable, or
+  a script the command runs. `yidam lint --commits` reads those afterward.
+- **A commit that stages in the same line, where [`[object] paths`](configuration.md#object-paths) are
+  declared.** Which files are staged decides whether the subject is held to the vocabulary.
+
+The path check follows `..`, symlinks and absolute paths before it answers.
+
+**Codex needs your trust first.** Open `/hooks` there to review them, as for the session's hooks.
+**In Antigravity the matchers name its current tools**: `write_file`, `edit_file` and `run_command`.
+A version that calls them something else runs none of these hooks.
+
+These were run as each agent's documentation describes. No live Codex or Antigravity has run them.
+
+### Built skills in an agent's own list
+
+A corpus skill is one file, `.yidam/skills/<name>.md`. Codex and Antigravity list skills from
+`.agents/skills/`, so they do not show it. `native-skills` puts an entry there for each built skill:
+
+```bash
+yidam migrate scaffold --entry native-skills
+```
+
+```bash
+yidam regen native-skills
+```
+
+The first writes `.agents/skills/README.md`, which turns this on. The second writes the entries and
+a table in that file. From then on `yidam regen` keeps both current, and `--check` reports a
+stale one. Commit all of it.
+
+**An entry holds no procedure.** It carries the skill's name and description, and a link to the file
+in `.yidam/skills/`. The MCP prompt of the same name returns that same file. A symlink would not do:
+Codex skips a linked `SKILL.md`.
+
+| To | Do |
+|---|---|
+| Add a skill | Write `.yidam/skills/<name>.md` with `name`, `description` and `status: built`, then run `yidam regen` |
+| Change one | Edit that file, then run `yidam regen`. Never edit the entry |
+| Rename or delete one | Rename or delete that file, then run `yidam regen`. The old entry goes |
+| Replace one with your own | Delete the `yidam:native-skill` line from its `SKILL.md`, then edit it. `yidam` leaves the file alone from then on, and the table says `conflict` |
+| Turn it all off | Delete `.agents/skills/README.md` and each folder whose `SKILL.md` has that line |
+
+**The table says why a skill has no entry.** A stub is not offered. Neither is one that lacks
+`status:` or `description:`. Nor is one whose `name:` differs from its filename. A skill under a
+[private path](sharing-derivations.md#two-audiences-are-two-repositories) is counted and not named.
+
+**Your own skill wins a name.** Where `.agents/skills/` already has one of that name, the table says
+`conflict` and nothing is written. Rename one of the two. The table also notes a name the yidam
+plugin uses. It cannot see skills under your home directory. Codex lists both when two share a name.
+
+In Codex, type `$` and the name, or open `/skills`. No live Codex or Antigravity has loaded one of
+these entries yet.
 
 ### A kuten declares what the work is for
 
@@ -715,6 +804,7 @@ index-status` refreshes the second.
 | `index status` | Whether the vector index is present, and how stale against the corpus and its installed dependencies |
 | `agents-index` | The domain agents in `.yidam/agents/` *(no flags)* |
 | `skills-index` | The domain skills in `.yidam/skills/`, each with its `status:` *(no flags)* |
+| `native-skills` | The built skills an agent finds in `.agents/skills/`, [once asked for](#built-skills-in-an-agents-own-list) *(no flags)* |
 | `crates-index` | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |
 | `packages-index` | The domain-computer packages in `packages/`, each with the capability that runs it *(no flags)* |
 | `bundle-status` | Freshness of `.yidam/bundle.yiz` against the corpus it was built from *(no flags)* |
@@ -723,9 +813,9 @@ index-status` refreshes the second.
 
 Four more generators are filed by what they report, not by the fact that they generate.
 They are [`vault-status`](#artifacts), [`decisions-log`](#the-corpus-and-its-history),
-[`kuten`](#the-practice) and [`practice`](#the-practice). `yidam regen` runs all sixteen, and
+[`kuten`](#the-practice) and [`practice`](#the-practice). `yidam regen` runs all seventeen, and
 [`count`](#the-corpus-and-its-history) and [`signal`](#the-corpus-and-its-history) beside them.
-Run alone, each of the eighteen only reads.
+Run alone, each of the nineteen only reads.
 
 `gates` reads the workflow and nothing else. A derived repository's README used to say in a
 sentence which checks CI runs. The sentence could not follow the workflow. The table can.

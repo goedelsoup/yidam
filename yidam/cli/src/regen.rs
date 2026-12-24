@@ -490,9 +490,22 @@ fn record(cell: &Mutex<Option<Vec<Stale>>>, path: &Path, command: &str) {
     }
 }
 
+/// `path` canonicalized, or its nearest existing ancestor canonicalized with the rest put back.
+///
+/// A native skill entry is stale before it exists and after its folder is gone, and a path that
+/// was not resolved does not sit under a root that was.
+pub(crate) fn canonical(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|a| Some((a.canonicalize().ok()?, path.strip_prefix(a).ok()?)))
+        .map_or_else(
+            || path.to_path_buf(),
+            |(base, rest)| base.components().chain(rest.components()).collect(),
+        )
+}
+
 /// Best-effort repository-relative path, for a report a person reads.
 fn repo_relative(path: &Path) -> String {
-    let absolute: PathBuf = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let absolute = canonical(path);
     crate::paths::slash(
         &crate::paths::working_root()
             .ok()
@@ -545,20 +558,62 @@ pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Resul
             path.display()
         );
     }
-    // The single write point, which is what makes `--check` a flag rather than a second
-    // implementation of the same ten generators.
-    if checking() {
-        record(&CHECK, path, command);
-        return Ok(());
-    }
-    // A report command, run as itself: it says the block is stale and leaves it (#2445).
-    if reading_now() {
-        record(&READ, path, command);
+    if only_recorded(path, command) {
         return Ok(());
     }
     std::fs::write(path, &updated).with_context(|| format!("writing {}", path.display()))?;
     if !quiet() {
         println!("  updated {}", path.display());
+    }
+    Ok(())
+}
+
+/// Whether this run only says what is stale. Records `path` as stale when so.
+///
+/// Every write goes past this, which is what makes `--check` a flag rather than a second
+/// implementation of the same generators.
+fn only_recorded(path: &Path, command: &str) -> bool {
+    if checking() {
+        record(&CHECK, path, command);
+        return true;
+    }
+    // A report command, run as itself: it says the block is stale and leaves it (#2445).
+    if reading_now() {
+        record(&READ, path, command);
+        return true;
+    }
+    false
+}
+
+/// Make `path` hold exactly `content`, or be absent for `None`, under the same modes as
+/// [`update_file_regen`]. For a file a generator owns whole (#2562); the caller has already
+/// decided that it does. A folder left empty by a removal goes with the file.
+pub fn write_generated(path: &Path, command: &str, content: Option<&str>) -> Result<()> {
+    let now = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text.replace("\r\n", "\n")),
+        Err(_) if !path.exists() => None,
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    if now.as_deref() == content || only_recorded(path, command) {
+        return Ok(());
+    }
+    let folder = path.parent().unwrap_or(path);
+    if let Some(content) = content {
+        std::fs::create_dir_all(folder)
+            .with_context(|| format!("creating {}", folder.display()))?;
+        std::fs::write(path, content).with_context(|| format!("writing {}", path.display()))?;
+    } else {
+        std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+        // Refused where the owner keeps something else in it, which is the point.
+        let _ = std::fs::remove_dir(folder);
+    }
+    if !quiet() {
+        let did = if content.is_some() {
+            "updated"
+        } else {
+            "removed"
+        };
+        println!("  {did} {}", path.display());
     }
     Ok(())
 }

@@ -96,6 +96,27 @@ pub(crate) fn build_report(root: &Path, checks: &[Check]) -> Result<json::LintRe
     Ok(json::build(root, checks, &g.baseline, &g.diff))
 }
 
+/// The errors and warnings about the file at `rel` that the baseline does not hold, one line
+/// each, for `yidam hook lint-edit`.
+pub(crate) fn findings_about(root: &Path, rel: &str) -> Result<Vec<String>> {
+    crate::paths::require_yidam_repo(root)?;
+    refuse_unloadable(root, &crate::config::Config::at(root))?;
+    let report = build_report(root, &run_checks(root, &Options::default()))?;
+    let mut out = Vec::new();
+    for check in &report.checks {
+        for v in &check.violations {
+            if file_of(&v.node) == rel && !v.in_baseline && v.severity != Severity::Info.as_str() {
+                let line = v.span.map(|s| format!(":{}", s.line)).unwrap_or_default();
+                out.push(format!(
+                    "{} [{}] {rel}{line}: {}",
+                    v.severity, check.id, v.detail
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The severity `unrecognized-verb` reports at.
 ///
 /// Exposed so that a surface rendering the same rule somewhere else — `yidam vocabulary

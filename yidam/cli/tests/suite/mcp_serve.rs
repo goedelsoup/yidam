@@ -148,7 +148,7 @@ impl McpClient {
         resp["result"].clone()
     }
 
-    fn notify(&mut self, method: &str) {
+    pub(super) fn notify(&mut self, method: &str) {
         let msg = json!({"jsonrpc": "2.0", "method": method});
         writeln!(self.stdin, "{msg}").unwrap();
         self.stdin.flush().unwrap();

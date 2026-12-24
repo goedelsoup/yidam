@@ -249,6 +249,13 @@ fn leading_component(path: &str) -> &str {
         .unwrap_or_default()
 }
 
+/// Documents under a withheld directory that the binary writes in the reader's own repository.
+/// What `clone` leaves behind is this repository's copy, and it has none.
+const WRITTEN_THERE: &[&str] = &[
+    // `yidam migrate scaffold --entry native-skills` (#2562).
+    ".agents/skills/README.md",
+];
+
 /// **Every document the binary points a reader at is a document that reader has.**
 ///
 /// The failure this catches is silent in both directions: the string compiles, the file it
@@ -285,6 +292,9 @@ fn no_user_facing_string_points_at_a_document_clone_withholds() {
                 // The first component is what `clone` matches on — it excludes top-level
                 // entries by name, so `sadhana/docs/x.md` is a different directory and is
                 // delivered.
+                if WRITTEN_THERE.contains(&p.as_str()) {
+                    continue;
+                }
                 if yidam::NOT_INHERITED.contains(&leading_component(&p)) {
                     offenders.entry(p).or_default().push(rel.clone());
                 }

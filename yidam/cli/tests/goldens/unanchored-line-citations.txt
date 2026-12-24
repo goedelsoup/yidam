@@ -16,7 +16,7 @@ docs/rfcs/0013-node-model-close.md → 0002-node-model-unification.md#L47
 docs/rfcs/0015-epistemic-log.md → ../../VERSIONING.md#L65-L66
 docs/rfcs/0015-epistemic-log.md → ../../yidam/cli/src/cmd/backfill.rs#L81-L122
 docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/lib.rs#L27
-docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/main.rs#L27-L155
+docs/rfcs/0016-editor-surface.md → ../../yidam/cli/src/main.rs#L27-L163
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/export_llms.rs#L34
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/cmd/graph.rs#L12
 docs/rfcs/0018-query-surface.md → ../../yidam/cli/src/corpus/class.rs#L14
