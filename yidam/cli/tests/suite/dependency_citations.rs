@@ -291,6 +291,56 @@ fn an_older_lock_gains_the_base_once_and_a_false_one_fails_verify() {
     }
 }
 
+/// A linked worktree is often made away from the repository's siblings (#2563), and the base is
+/// read from the sibling the copy is: filled in there, and a false one refused there.
+#[test]
+fn a_linked_worktree_reads_the_base_from_the_sibling_beside_the_main_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let up = common::stage(&repo_root().join("examples/streamflow"), "genesis: s");
+    declare_base(up.path(), Some(UPSTREAM));
+    let main = tmp.path().join("work/host");
+    for (from, to) in [
+        (up.path(), "work/up"),
+        (stage_corpus("corpus").path(), "work/host"),
+    ] {
+        git::git(tmp.path(), &["clone", "-q", from.to_str().unwrap(), to]);
+    }
+    run(
+        &main,
+        &["tonpa", "add", "../up@HEAD", "--name", "streamflow"],
+    )
+    .ok();
+    let mut held = yidam::deps::load_lock(&main.join(LOCK)).unwrap();
+    held.packages.retain(|p| p.name == "streamflow");
+    assert_eq!(held.packages[0].public_base.as_deref(), Some(UPSTREAM));
+
+    let linked = tmp.path().join("elsewhere/deep/host");
+    let path = linked.to_str().unwrap();
+    git::git(&main, &["worktree", "add", "-q", "--detach", path]);
+    std::fs::copy(
+        main.join(".yidam/tonpa.toml"),
+        linked.join(".yidam/tonpa.toml"),
+    )
+    .unwrap();
+    for wrong in [None, Some("https://elsewhere.example.org".to_string())] {
+        held.packages[0].public_base = wrong.clone();
+        std::fs::write(linked.join(LOCK), toml::to_string_pretty(&held).unwrap()).unwrap();
+        // The copy itself, which git does not bring to a worktree.
+        let copy = linked.join(".yidam/tonpa/streamflow");
+        if !copy.exists() {
+            run(&linked, &["tonpa", "install"]).ok();
+            assert_eq!(locked_base(&linked).as_deref(), Some(UPSTREAM));
+            std::fs::write(linked.join(LOCK), toml::to_string_pretty(&held).unwrap()).unwrap();
+        }
+        if wrong.is_some() {
+            let r = run(&linked, &["tonpa", "verify"]);
+            assert!(r.failed().stdout.contains("public_base"), "{}", r.stdout);
+        }
+        run(&linked, &["tonpa", "install"]).ok();
+        assert_eq!(locked_base(&linked).as_deref(), Some(UPSTREAM), "{wrong:?}");
+    }
+}
+
 /// The base moves when the pin does and not before, and goes when the owner drops it.
 #[test]
 fn a_changed_or_dropped_base_arrives_with_the_next_pin() {

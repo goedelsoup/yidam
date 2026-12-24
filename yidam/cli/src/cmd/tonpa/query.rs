@@ -722,7 +722,7 @@ fn declared_base(
     tonpa_dir: &Path,
 ) -> Option<Result<Option<String>>> {
     if let Some(rev) = locked.rev.as_deref() {
-        let sibling = root_of(tonpa_dir).join(dep.path.as_deref()?);
+        let sibling = crate::worktree::sibling(&root_of(tonpa_dir), dep.path.as_deref()?);
         super::pinned::resolve(&sibling, rev).ok()?;
         return Some(super::pinned::base_at(&sibling, rev));
     }
