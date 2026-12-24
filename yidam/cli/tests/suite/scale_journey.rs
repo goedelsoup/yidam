@@ -55,9 +55,9 @@ const STATUS_4K: Duration = Duration::from_secs(60);
 const STATUS_16K: Duration = Duration::from_secs(190);
 
 // Beside each multiple is what was measured, on an M-series laptop with one journey running and
-// on the `cli-full` runner with four: debug builds, December 2026, before #2685. A single figure
-// is the laptop's. The bound is about twice the larger. They hold the slow paths where they are,
-// and do not say that they are acceptable. #2685 is what should bring these down:
+// on the `cli-full` runner with four: debug builds, December 2026, before #2685. The bound is
+// about twice the larger. They hold the slow paths where they are, and do not say that they are
+// acceptable. #2685 is what should bring these down:
 //
 // - `query` in `LARGEST`, to 1. It is the quadratic step, and `CLASSES` shows what is left
 //   without it: a query that reaches few nodes costs 0.5. Both machines would then fail on
@@ -66,8 +66,9 @@ const STATUS_16K: Duration = Duration::from_secs(190);
 // - `lint` in `SOURCES`, to whatever `NODES` has. The difference is the sources × nodes loop.
 //   It is small on the runner, so read `mise run bench-commands` for that one too.
 // - `show`, in all three. It reads one node and costs a whole load and more.
-// - `lint` in `LARGEST_CLASSES`, to 5.5. The same classes with three edges declared by each
-//   (`16k-classes-sparse`) cost 4.1. `CLASSES` is too small to show the difference.
+// - `lint` in `LARGEST_CLASSES`. The same classes with three edges declared by each
+//   (`16k-classes-sparse`) cost 4.1 on the laptop. 5.5 would fail on the laptop's figure and
+//   not on the runner's, so measure the runner again before choosing.
 const NODES: Bounds = &[
     ("graph-check", 0.5), // 0.16, 0.14
     ("lint", 7.0),        // 3.5, 3.4
@@ -77,10 +78,10 @@ const NODES: Bounds = &[
     ("export", 11.0),     // 5.4, 4.2
 ];
 const CLASSES: Bounds = &[
-    ("lint", 7.0),  // 3.6
-    ("query", 1.0), // 0.5
-    ("show", 5.0),  // 2.6
-    ("regen", 5.5), // 2.8
+    ("lint", 7.0),  // 3.6, 3.3
+    ("query", 1.0), // 0.5, 0.4
+    ("show", 5.0),  // 2.6, 2.4
+    ("regen", 5.5), // 2.8, 2.7
 ];
 const SOURCES: Bounds = &[
     ("lint", 12.0), // 6.0, 4.2
@@ -93,7 +94,7 @@ const LARGEST: Bounds = &[
     ("query", 13.0), // 6.7, 3.0
 ];
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 13.0), // 6.8
+    ("lint", 13.0), // 6.8, 3.7
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
