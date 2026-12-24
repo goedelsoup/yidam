@@ -9,6 +9,8 @@ three classes, kept by three electors who had to settle how to record one of the
 example with a **sangha**, and with two **domain articles** that have something to refuse. Every
 transcript is output from a run against it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/rulebook/), with nothing installed.
+
 ## The work, before a corpus
 
 A tool library has fifty-eight members, a page of numbered rules and a minute book. Once or twice

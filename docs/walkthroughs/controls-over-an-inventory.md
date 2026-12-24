@@ -11,6 +11,8 @@ fleet-controls beside it. The design is
 [RFC-0079](../rfcs/0079-rules-read-another-corpus-through-a-role.md); this page is its
 reference case.
 
+With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/) and [the rules](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) as pages.
+
 ## The work, before either corpus
 
 An organization has an infrastructure ownership policy. It says that everything the

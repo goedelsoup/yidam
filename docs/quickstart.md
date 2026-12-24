@@ -108,6 +108,21 @@ so, and a class that was argued out of the ontology with the reason recorded.
 The example's own [README](../examples/streamflow/README.md) says what each piece is
 demonstrating.
 
+Each example is also published as a page you can search and draw in a browser, with
+nothing installed:
+
+- [cloud-inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/)
+- [fleet-controls](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/)
+- [genealogy](https://goedelsoup.github.io/yidam/main/corpora/genealogy/)
+- [incidents](https://goedelsoup.github.io/yidam/main/corpora/incidents/)
+- [journalism](https://goedelsoup.github.io/yidam/main/corpora/journalism/)
+- [language-documentation](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/)
+- [obligations](https://goedelsoup.github.io/yidam/main/corpora/obligations/)
+- [property](https://goedelsoup.github.io/yidam/main/corpora/property/)
+- [rulebook](https://goedelsoup.github.io/yidam/main/corpora/rulebook/)
+- [site-controls](https://goedelsoup.github.io/yidam/main/corpora/site-controls/)
+- [streamflow](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+
 ---
 
 ## 3. Watch the gate stop you — three minutes

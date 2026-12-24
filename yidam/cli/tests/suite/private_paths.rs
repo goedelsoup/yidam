@@ -308,6 +308,26 @@ fn each_format_refuses_for_what_it_reads_and_nothing_else() {
     }
 }
 
+/// The web page is published by the docs build (#2099) and names every catalog entry, so
+/// `.yidam/catalog` has to stay among what that export is held to. Said on its own: the table
+/// above has this as one cell of one row.
+#[test]
+fn a_private_catalog_entry_refuses_the_web_export() {
+    const ENTRY: &str = ".yidam/catalog/c.md";
+    let f = Fixture::declaring(ENTRY);
+    let before = f.files();
+    let run = f.run(&export(&f, "web"));
+    assert!(!run.success(), "the web export published:\n{}", run.said());
+    for part in ["refusing to", "web export", ENTRY] {
+        assert!(run.stderr.contains(part), "no {part:?}\n{}", run.said());
+    }
+    assert_eq!(
+        f.files(),
+        before,
+        "the refused export left something behind"
+    );
+}
+
 /// A server on every interface publishes, whatever it asks its callers for. It is refused
 /// before it binds.
 #[test]

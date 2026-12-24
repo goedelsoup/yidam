@@ -10,6 +10,8 @@ starts where it ends. The design is
 [RFC-0085](../rfcs/0085-a-change-is-read-at-two-revisions.md); this page is its reference
 case. Every transcript is output from a run inside cloud-inventory after the setup below.
 
+With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/) and [the rules](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) as pages.
+
 ## The question
 
 A reviewer is handed a commit to the inventory. It closes a GCP project, adds a batch host to

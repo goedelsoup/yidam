@@ -44,6 +44,12 @@ function arg(name, required = true) {
 }
 
 /**
+ * The example corpus pages (#2099). Each is an application rather than a page of the site:
+ * it fills its window, so a switcher put inside its `<body>` would be drawn over it.
+ */
+const UNDECORATED = ['corpora'];
+
+/**
  * Every file under `dir`, as paths relative to it, using `/` separators.
  *
  * `skip` names top-level directories to leave alone. The root alias is laid down *at* the
@@ -197,7 +203,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (t.isAlias) continue;
     pages.set(
       t.version.id,
-      new Set(walk(t.dest, '', versionDirs).filter((f) => f.endsWith('.html')).map(pagePath)),
+      new Set(
+        walk(t.dest, '', new Set([...versionDirs, ...UNDECORATED]))
+          .filter((f) => f.endsWith('.html'))
+          .map(pagePath),
+      ),
     );
   }
   // Each version's front door, for the case where the other version has no such page.
@@ -210,7 +220,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   let decorated = 0;
   let skipped = 0;
   for (const t of targets) {
-    for (const rel of walk(t.dest, '', t.isAlias ? versionDirs : new Set())) {
+    for (const rel of walk(t.dest, '', new Set([...(t.isAlias ? versionDirs : []), ...UNDECORATED]))) {
       if (!rel.endsWith('.html')) continue;
       const file = join(t.dest, rel);
       let html = readFileSync(file, 'utf8');

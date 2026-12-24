@@ -6,6 +6,8 @@ the folder, where the chain of ownership actually breaks.*
 The corpus is [`examples/property/`](../../examples/property/README.md) — twelve instances
 across three classes. Every transcript on this page is output from a run against it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/property/), with nothing installed.
+
 ## The work, before a corpus
 
 The deliverable of a title examination is not a list of documents. It is a chain: the grantee
