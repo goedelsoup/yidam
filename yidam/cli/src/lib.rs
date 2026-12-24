@@ -146,6 +146,11 @@ mod tracked;
 pub mod vault;
 mod walk;
 mod warehouse;
+/// The `yidam` commands a GitHub workflow calls (#2601). Private but for [`scan_workflows`],
+/// which the binary's gate over the scaffold asks with the binary's own command tree.
+mod workflow_calls;
+#[doc(hidden)]
+pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 
 /// The golden helper the `gates` and `suite` test binaries share, compiled into the unit tests
 /// too, so a golden held here is compared and rewritten by the same rule (#1634).

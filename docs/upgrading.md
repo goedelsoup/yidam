@@ -589,6 +589,9 @@ They ran as hidden aliases for one release, and now clap refuses them as unknown
 Use `yidam index build`, `index push`, `index verify` and `index status`.
 Use `yidam catalog audit`, `catalog fetch`, `catalog extract` and `catalog profile`.
 Move any CI step, mise task or script that still spells the hyphenated name.
+An `.github/workflows/index.yml` installed before `cli/v0.32.0` still runs `yidam index-build`.
+A re-vendor does not rewrite that file.
+Replace that line with `yidam index build`.
 REGEN block names and the built-in cluster step names keep their hyphens.
 The MCP contract is 0.61.0, because the `retrieve` notes now spell the new commands.
 
