@@ -694,6 +694,7 @@ fn vendor_contract_line() -> String {
 ///
 /// The shell is started in the environment [`crate::common::yidam`] gives the binary, because
 /// the `yidam` it finds on `PATH` is a link to the build and inherits the shell's (#1638).
+#[cfg(unix)]
 fn run_vendor_line(root: &Path, bin: &Path) -> String {
     let out = crate::common::cleared("/bin/sh")
         .args(["-euc", &vendor_contract_line()])
@@ -710,6 +711,7 @@ fn run_vendor_line(root: &Path, bin: &Path) -> String {
 }
 
 /// A directory holding only a `yidam` that is this build.
+#[cfg(unix)]
 fn bin_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_yidam"), dir.path().join("yidam")).unwrap();
@@ -719,6 +721,7 @@ fn bin_dir() -> tempfile::TempDir {
 /// **A re-vendor asks the question** (#1078). ohio-education-funding and matt-huffman both
 /// re-vendored past the commit that introduced `required:`, and neither was told. The line
 /// prints the warning when the ontology never answered, and prints nothing once it has.
+#[cfg(unix)]
 #[test]
 fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
     let tmp = fixture();
@@ -750,6 +753,7 @@ fn a_re_vendor_asks_whether_the_ontology_stated_its_contract() {
 /// With no `yidam` on `PATH`, or one too old to know `--only`, the line prints nothing and
 /// the re-vendor goes on. The old binary is a stand-in that refuses the flag the way clap
 /// does: usage on stderr, nothing on stdout, exit 2.
+#[cfg(unix)]
 #[test]
 fn a_re_vendor_without_a_binary_that_knows_the_question_is_quiet() {
     use std::os::unix::fs::PermissionsExt;

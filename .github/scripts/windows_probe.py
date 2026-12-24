@@ -39,6 +39,8 @@ for k in list(env):
 home = TMP / "home"
 home.mkdir()
 env["HOME"] = env["USERPROFILE"] = str(home)
+if WIN:
+    del env["HOME"]  # Windows sets USERPROFILE and not HOME; the runner's bash adds it
 local = threading.local()  # each group of sections: its log, its summary, its git config
 
 
@@ -248,7 +250,22 @@ def lf(elsewhere):
     section("things that start a shell or read a mode")
     y(ex, "run", "--help")
     y(ex, "run", "travel-tier")
+    if WIN:  # the same step with Git Bash's `sh` on PATH, as a developer may have it
+        y(ex, "run", "travel-tier", extra={"PATH": env["PATH"] + r";C:\Program Files\Git\usr\bin"})
     y(ex, "vault", "status")
+    note = ex / "note.txt"
+    note.write_bytes(b"kept bytes\n")
+    y(ex, "vault", "put", "note.txt")
+    store = TMP / "store"
+    store.mkdir()
+    conf = ex / ".yidam" / "config.toml"
+    before = conf.read_text(encoding="utf-8") if conf.exists() else ""
+    urls = ["file:vault", "file://" + str(store), "file:///" + store.as_posix().lstrip("/")]
+    for url in urls:
+        conf.write_text(before + "\n[vault.default]\nurl = '%s'\naudience = 'a probe'\n" % url, encoding="utf-8", newline="\n")
+        y(ex, "vault", "list", name="vault list, url " + url.replace(str(TMP), "<tmp>").replace(TMP.as_posix(), "<tmp>"))
+        y(ex, "vault", "push", name="vault push, same url")
+    conf.write_text(before, encoding="utf-8", newline="\n") if before else conf.unlink()
 
 
 def crlf_checkout(elsewhere):

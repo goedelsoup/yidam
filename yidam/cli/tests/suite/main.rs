@@ -25,6 +25,7 @@ mod common;
 mod absolute_root_dotdot;
 mod acyclic_ends;
 mod antigravity_plugin;
+#[cfg(unix)]
 mod apt_install;
 mod asks;
 mod backslash_link_target;
@@ -43,6 +44,7 @@ mod class_derivation;
 mod class_of_a_nested_node;
 mod claude_plugin;
 mod cli_reference;
+#[cfg(unix)]
 mod cluster_run;
 mod codex_plugin;
 mod cohort;
@@ -87,6 +89,7 @@ mod index_push;
 mod index_verify;
 mod init_corpus;
 mod install_channels;
+#[cfg(unix)]
 mod install_glibc;
 mod intersect;
 mod intersect_collate;
@@ -96,6 +99,7 @@ mod kuten_cluster;
 mod library_surface;
 mod link_qualifiers;
 mod lint_fix;
+#[cfg(unix)]
 mod lint_install_retry;
 mod lint_resolve;
 mod lint_warn_baseline;
