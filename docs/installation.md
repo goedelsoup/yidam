@@ -145,7 +145,9 @@ The install script, Homebrew, mise and binstall do not serve Windows. Nor do the
   `usr\bin` directory.
 
 For those, use [WSL](https://learn.microsoft.com/windows/wsl/) and install the Linux build in it.
-No check here runs in WSL.
+
+**Two things are untested**: installing the bundle in Claude Desktop on Windows, and running under
+WSL. CI starts the bundled binary on Windows and opens an MCP session with it.
 
 Four protections are weaker than on macOS and Linux:
 
