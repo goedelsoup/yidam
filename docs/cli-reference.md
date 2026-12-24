@@ -59,6 +59,7 @@ Read-only, and they exit nonzero on a problem — which is what makes them usabl
 | `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
 | `lint` | Corpus quality checks against the baseline ratchet |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
+| `gates run [gate]…` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)* |
 | `derive check` | Does each argument under `[derive] paths` hold to the corpus it cites? See [below](#derive) |
 
@@ -177,6 +178,64 @@ of your own outside the `YIDAM:CI` markers. Install `yidam` there as the `corpus
 
 The job also needs `permissions: security-events: write`. A failed gate fails its step, so the
 upload needs `if: always()`.
+
+### The gates from any CI
+
+**`yidam gates run` is every gate yidam gives a derived repository**
+([#2542](https://github.com/goedelsoup/yidam/issues/2542)). It runs them in this order:
+
+| Gate | Runs | Fails when |
+|---|---|---|
+| `private-paths` | `policy gate disclose/at_rest` | A path in `.yidam/private-paths` holds material and the repository is public |
+| `graph-check` | `graph-check` | An edge is broken, or a node has no class, label or outgoing link |
+| `lint` | `lint --commits` | The change adds an error the baseline does not hold |
+| `regen` | `regen --check` | A REGEN block is stale |
+
+A gate that fails does not stop the next one. The last line names each gate that failed, and the
+exit code is then 1. Name gates to run only those: `yidam gates run lint regen`.
+
+| Flag | Effect |
+|---|---|
+| `--private` | The forge says this repository is private. Without it, `private-paths` takes the repository to be public |
+| `--range <RANGE>` | The commits whose verbs `lint` checks. That check reports and never fails |
+| `--format github` | `graph-check` and `lint` print [annotations](#findings-on-a-pull-request) |
+
+The scaffold's `ci.yml` calls it once per gate. `mise run ci` calls it once, and then checks
+`crates/`.
+
+**A CI on another forge calls it itself.** Yidam ships a workflow for GitHub alone, and this command
+has not been run on another forge's CI. It reads no `GITHUB_*` variable. A job there does this:
+
+```bash
+mise trust
+mise run yidam-build
+.yidam/bin/yidam gates run --range origin/main..HEAD
+```
+
+The job has to provide:
+
+- **The whole git history.** Many forges clone a few commits by default. `regen` refuses a shallow
+  clone, so the job fails and says why.
+- **The branch a change is against**, as `origin/main` or the name you put in `--range`. A range
+  that is not there is named in the log, and no commit's verb is checked.
+- **The `yidam` this repository pins.** `mise run yidam-build` needs `mise`, `curl` and the network.
+  It downloads the pinned release, or compiles where the pin has none. The gates need neither
+  `mise` nor the network, so any other way to put that `yidam` there works too.
+- **Access to the pin's origin.** `.yidam.toml` may record a `git@` address, which a job without a
+  key cannot read. For a public origin, have git use HTTPS:
+  `git config --global url."https://github.com/".insteadOf git@github.com:`. A private origin needs
+  a credential of its own.
+- **Whether the repository is private.** Pass `--private` from the forge's own variable, never as a
+  constant. A constant stays true on the day the repository is made public.
+
+No submodule is needed. The prelude is committed as files, and the gates install no dependency.
+
+**What stays GitHub's.** These are parts of the scaffold that this command does not replace:
+
+- The annotations, and the report of how far the pin is behind.
+- `release.yml`, `index.yml` and `watch.yml`, and the `watch` job that reads the watch's ledger.
+- The `crates`, `packages` and `web` jobs. They are yours, not yidam's. On another forge, run the
+  commands those jobs list in a job of your own.
 
 ### `derive`
 
@@ -808,7 +867,7 @@ index-status` refreshes the second.
 | `crates-index` | The domain-computer crates in `crates/`, each with the capability that runs it *(no flags)* |
 | `packages-index` | The domain-computer packages in `packages/`, each with the capability that runs it *(no flags)* |
 | `bundle-status` | Freshness of `.yidam/bundle.yiz` against the corpus it was built from *(no flags)* |
-| `gates` | The gate table: every `run:` step of every job in `.github/workflows/ci.yml`, in order *(no flags)* |
+| `gates` | The gate table: every `run:` step of every job in `.github/workflows/ci.yml`, in order *(no flags)*. `gates run` [runs them](#the-gates-from-any-ci) |
 | `routes` | The reading routes in `AGENTS.md`, by occasion, from the vendored `routes.yml` *(no flags)* |
 
 Four more generators are filed by what they report, not by the fact that they generate.
@@ -817,7 +876,8 @@ They are [`vault-status`](#artifacts), [`decisions-log`](#the-corpus-and-its-his
 [`count`](#the-corpus-and-its-history) and [`signal`](#the-corpus-and-its-history) beside them.
 Run alone, each of the nineteen only reads.
 
-`gates` reads the workflow and nothing else. A derived repository's README used to say in a
+`gates` reads the workflow and nothing else. With no `ci.yml` it lists what `yidam gates run` runs,
+and says that it reads no other forge's configuration. A derived repository's README used to say in a
 sentence which checks CI runs. The sentence could not follow the workflow. The table can.
 A job that only runs once a layer exists says which path switches it on. A step that reports
 without gating says so.

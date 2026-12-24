@@ -146,30 +146,21 @@ cargo fmt --all --manifest-path crates/Cargo.toml
 """
 
 # ── ci ────────────────────────────────────────────────────────────────────
-# The local equivalent of what .github/workflows/ci.yml runs, and "equivalent"
-# is checked rather than intended: `the_local_gate_runs_what_ci_gates_on` reads
-# both files and holds them together. It ran `graph-check` alone for a while
-# and CI's corpus job ran three gates, so a repository could pass the gate its
-# own README tells it to run first and fail the build on the next push — with
-# `regen --check`, on generated content nobody had written.
+# `yidam gates run` is every gate yidam gives this repository, and CI runs the same list. A
+# test upstream holds the two together. It works from the genesis commit onward, before any
+# crate exists.
 #
-# That test compared SUBCOMMANDS, which is how the two then disagreed in a way
-# it could not see: CI ran `yidam lint --commits --range`, this ran `graph-lint`,
-# and both reduce to `lint`. It reads the flags now, and `graph-lint-gate` — from
-# mise.yidam.toml, like the rest — is what closes the gap: the commit-vocabulary
-# check over the commits this branch adds, with the range resolved from whatever
-# upstream this working copy actually has.
+# `--private` because a working copy is not a public repository. Whether the forge's copy is
+# one is a question only CI can answer, and CI asks it.
 #
-# These come from mise.yidam.toml and work from the genesis commit onward,
-# before any crate exists.
+# An override of `graph-check` in mise.overrides.toml does not change this task. To drop a
+# gate here, name the ones to keep: `yidam gates run graph-check lint`.
 
 [tasks.ci]
 description = "Full local gate: corpus graph check, then the domain computer."
 run = """
 set -eu
-mise run graph-check
-mise run graph-lint-gate
-mise run regen-check
+yidam gates run --private
 if [ ! -f crates/Cargo.toml ]; then
   echo
   echo "no crates/Cargo.toml yet — the domain computer does not exist."
