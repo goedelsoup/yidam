@@ -120,7 +120,7 @@ enum Command {
     ///
     /// Prints the `<!-- REGEN: yidam gates -->` block of the repository's README: every
     /// `run:` step of every job, in the order they run, with what switches a job on. Writes
-    /// nothing; `yidam regen gates` writes it.
+    /// nothing; `yidam regen gates` writes it. `yidam gates run` runs yidam's own gates.
     Gates(yidam::GatesArgs),
     /// The reading routes, by occasion, from the vendored `routes.yml`.
     ///

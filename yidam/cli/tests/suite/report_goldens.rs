@@ -640,6 +640,11 @@ const NO_REPORT: &[(&str, &str)] = &[
         "its `--format` names the export format (bundle, rdf, …), not the report contract",
     ),
     (
+        "gates run",
+        "its `--format` is `text` or `github`: it runs four commands, and JSON from each would be \
+         four documents. Each gate's own `--format json` is checked here",
+    ),
+    (
         "bench",
         "refuses to run without a committed goal set, and inventing one would measure whoever \
          wrote the fallback",

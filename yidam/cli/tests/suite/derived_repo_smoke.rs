@@ -698,220 +698,223 @@ fn the_scaffold_is_stale_on_arrival_and_bootstrap_says_to_fix_it() {
     );
 }
 
-/// The local gate runs every yidam gate CI gates on, with every flag CI passes it.
-///
-/// `mise run ci` is what the derived README tells a new repository to run first, and
-/// `.github/workflows/ci.yml`'s corpus job is what decides whether the push is green. They
-/// were not the same set: the local gate ran `graph-check` and CI ran `graph-check`, `lint`
-/// and `regen --check`. A repository could therefore pass its own gate and fail its first
-/// build, on a check it had no local way to run.
-///
-/// **Compared by command, not by subcommand** (#938). This read subcommands alone, on the
-/// reasoning that `lint --commits --range origin/main..HEAD` names a remote-tracking ref a
-/// working copy may not have, so requiring the flags to match would force the local gate to
-/// carry an argument that cannot work there. The reasoning was sound about the *value* and
-/// wrong about the flag: the local gate resolves its own range and passes the same flags, and
-/// meanwhile `graph-lint` (`yidam lint`, no `--commits`) and CI's `yidam lint --commits`
-/// both reduced to `lint`, so the one check a contributor cannot act on after the fact —
-/// history cannot be rewritten to fix a commit verb — was the one this test could not see
-/// was missing.
-///
-/// So: flag NAMES must match, values are each side's own business. CI's flags must be a
-/// subset of some local invocation's, which is the direction that matters — the local gate
-/// may check more than CI, never less. A flag CI passes and the local gate does not is a
-/// divergence in either direction (`--warn` in CI alone would be one too), and that is a
-/// human's call rather than something to classify here.
-///
-/// Both sides are read out of the files. A list here would be a third thing to keep in step,
-/// which is the failure this is guarding against in the first place.
-#[test]
-fn the_local_gate_runs_what_ci_gates_on() {
-    let root = repo_root();
-    let workflow = std::fs::read_to_string(root.join("sadhana/github/workflows/ci.yml")).unwrap();
-    let mise_root = std::fs::read_to_string(root.join("sadhana/root/mise.toml")).unwrap();
-    let mise_layer = std::fs::read_to_string(root.join("mise.yidam.toml")).unwrap();
+// ── #2542: the whole gate, in one command any CI can call ────────────────────
 
-    /// One `yidam <cmd> [--flag …]` invocation, reduced to what a gate is.
-    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-    struct Invocation {
-        cmd: String,
-        /// Long flag NAMES only. `--range origin/main..HEAD` contributes `--range`: the
-        /// value is where the two sides legitimately differ, and is not part of the check.
-        flags: BTreeSet<String>,
-    }
+/// The gates as the workflow spelled them before `yidam gates run`, each a step of its own.
+const FORMER_STEPS: [(&str, &[&str]); 4] = [
+    (
+        "private-paths",
+        &["policy", "gate", "disclose/at_rest", "--public"],
+    ),
+    ("graph-check", &["graph-check", "--format", "github"]),
+    (
+        "lint",
+        &[
+            "lint",
+            "--commits",
+            "--range",
+            "origin/main..HEAD",
+            "--format",
+            "github",
+        ],
+    ),
+    ("regen", &["regen", "--check"]),
+];
 
-    impl Invocation {
-        fn render(&self) -> String {
-            let mut s = format!("yidam {}", self.cmd);
-            for f in &self.flags {
-                s.push(' ');
-                s.push_str(f);
-            }
-            s
-        }
-    }
+/// The whole gate, called as a CI on any forge calls it. [`common::cleared`] hands on no
+/// `GITHUB_*` and no `CI`, so this is also the environment without them.
+fn gates_run(repo: &Derived, extra: &[&str]) -> (bool, String) {
+    let mut args = vec!["gates", "run"];
+    args.extend(extra);
+    let out = repo.yidam(&args);
+    (out.status.success(), text(&out))
+}
 
-    /// A word read as a long flag name, or `None` if it is not one.
-    ///
-    /// The trailing quote is trimmed because `mise.yidam.toml` holds a one-line
-    /// `run = "yidam regen --check"`, whose last word arrives here as `--check"`. Reading
-    /// that as its own flag is not a harmless untidiness: it is a name CI's unquoted
-    /// `--check` can never be a subset of, so the comparison reports a divergence that is
-    /// entirely this parse's own.
-    fn flag(word: &str) -> Option<String> {
-        let word = word.trim_matches(|c: char| c == '"' || c == '\'');
-        if !word.starts_with("--") {
-            return None;
-        }
-        // `--range=x` and `--range x` are the same flag.
-        let name = word.split('=').next().unwrap_or(word);
-        // Not a gate: it picks who reads the findings, and moves no verdict (#2540). CI asks
-        // for annotations, which a terminal has no use for.
-        (name != "--format").then(|| name.to_string())
-    }
-
-    /// The `yidam …` invocation on a line, ignoring comments.
-    fn invocation(line: &str) -> Option<Invocation> {
-        let line = line.split('#').next()?.trim();
-        let at = line.find("yidam ")?;
-        // `.yidam/bin/yidam` and `.yidam.toml` are paths, not invocations.
-        if line[..at].ends_with(['/', '.']) {
-            return None;
-        }
-        let mut words = line[at + "yidam ".len()..].split_whitespace();
-        let cmd = words.next()?.trim_matches(|c: char| c == '"' || c == '\'');
-        // Flags and paths are not subcommands; `--version` asks what answered, not a gate.
-        if cmd.is_empty() || cmd.starts_with('-') || cmd.contains('/') || cmd.contains('.') {
-            return None;
-        }
-        Some(Invocation {
-            cmd: cmd.to_string(),
-            flags: words.filter_map(flag).collect(),
-        })
-    }
-
-    // The extractor, self-tested against a literal before it is trusted over two files.
-    // Without this, the mutation that matters passes silently: a flag scan that always
-    // returns nothing reduces both sides to subcommands, and every assertion below still
-    // holds — which is exactly the state this test was in while #938 was open.
-    assert_eq!(
-        invocation("        run: yidam lint --commits --range origin/main..HEAD"),
-        Some(Invocation {
-            cmd: "lint".into(),
-            flags: ["--commits".to_string(), "--range".to_string()].into(),
-        }),
-        "the invocation parse does not read flags"
-    );
-    assert_eq!(
-        invocation("        run: yidam lint --commits --format github"),
-        invocation("        run: yidam lint --commits"),
-        "a rendering flag is not part of what a gate is"
-    );
-    assert_eq!(invocation("        run: yidam --version"), None);
-
-    let is_run = |l: &&str| {
-        let t = l.trim_start();
-        t.starts_with("run: ") || t.starts_with("- run: ")
+/// One fault, by the gate it is for.
+fn plant(repo: &Derived, gate: &str) {
+    let root = repo.path();
+    let write = |rel: &str, body: &str| {
+        let at = root.join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, body).unwrap();
     };
-    let ci_gates: BTreeSet<Invocation> = workflow
-        .lines()
-        .filter(is_run)
-        .filter_map(invocation)
-        .collect();
-
-    // What `mise run ci` reaches: its own body, plus the `run` of every task it delegates to.
-    //
-    // Anchored to whole lines. `mise.yidam.toml` explains its own naming in a comment that
-    // contains the literal `[graph-check]`, so a substring search finds the prose 19k
-    // characters before the task and reads a paragraph as a task body — which is how this
-    // first reported the local gate as missing a check it runs.
-    fn task_body<'a>(toml: &'a str, name: &str) -> Option<Vec<&'a str>> {
-        let head = format!("[{name}]");
-        let alt = format!("[tasks.{name}]");
-        let mut lines = toml.lines().skip_while(|l| {
-            let t = l.trim();
-            t != head && t != alt
-        });
-        lines.next()?;
-        Some(
-            lines
-                .take_while(|l| !l.trim_start().starts_with('['))
-                .collect(),
-        )
+    let append = |rel: &str, more: &str| {
+        let was = std::fs::read_to_string(root.join(rel)).unwrap();
+        write(rel, &format!("{was}{more}"));
+    };
+    match gate {
+        "private-paths" => {
+            write(".yidam/private-paths", "held/\n");
+            write("held/memo.md", "# A memo\n");
+        }
+        "graph-check" => {
+            write(
+                ".yidam/corpus/concept/weir.yml",
+                "class: concept\nlabel: Weir\nlinks:\n  - target: concept/nowhere\n    \
+                 relationship: part-of\n",
+            );
+            // The node index is stale with a new node in it, and that is another gate's fault.
+            assert!(repo.yidam(&["regen"]).status.success());
+        }
+        "lint" => append(".yidam/catalog/README.md", "\n[a page](nowhere.md)\n"),
+        "regen" => {
+            let was = std::fs::read_to_string(root.join("README.md")).unwrap();
+            let edited = was.replacen("| job | step |", "| job | stage |", 1);
+            assert_ne!(was, edited, "no gate table to make stale");
+            write("README.md", &edited);
+        }
+        other => panic!("no fault for {other}"),
     }
+}
 
-    let ci_task = task_body(&mise_root, "ci").expect("sadhana/root/mise.toml [tasks.ci]");
-    let mut local: BTreeSet<Invocation> = ci_task.iter().copied().filter_map(invocation).collect();
-    for line in &ci_task {
-        let Some(rest) = line.trim().strip_prefix("mise run ") else {
-            continue;
-        };
-        let name = rest.split_whitespace().next().unwrap_or("");
-        for src in [&mise_layer, &mise_root] {
-            if let Some(body) = task_body(src, name) {
-                local.extend(body.into_iter().filter_map(invocation));
+/// A repository out of bootstrap passes every gate, and the command says it ran all four.
+#[test]
+fn the_shared_gate_passes_on_a_sound_repository() {
+    let repo = Derived::bootstrap();
+    let (passed, said) = gates_run(&repo, &[]);
+    assert!(passed, "{said}");
+    assert!(said.contains("gates: 4 passed"), "{said}");
+
+    // From a directory that is no repository, `--root` reaches every gate.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let out = common::yidam()
+        .current_dir(elsewhere.path())
+        .args(["gates", "run", "--root", repo.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("gates: 4 passed"), "{}", text(&out));
+}
+
+/// Each fault fails the command, every gate still runs, and the verdicts are the ones the
+/// workflow's four steps gave when each was written out in it.
+#[test]
+fn the_shared_gate_answers_as_the_workflow_s_steps_did() {
+    for (fault, _) in FORMER_STEPS {
+        let repo = Derived::bootstrap();
+        let head = git_out(repo.path(), &["rev-parse", "HEAD"]);
+        git(
+            repo.path(),
+            &["update-ref", "refs/remotes/origin/main", head.trim()],
+        );
+        plant(&repo, fault);
+
+        let range = ["--range", "origin/main..HEAD", "--format", "github"];
+        let (passed, said) = gates_run(&repo, &range);
+        let mut failed = Vec::new();
+        for (gate, step) in FORMER_STEPS {
+            let out = repo.yidam(step);
+            if !out.status.success() {
+                failed.push(gate);
             }
+            // The step's own output, annotations included, is in the command's.
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(said.contains(stdout.trim_end()), "{gate}: {stdout}\n{said}");
+            // And asked for alone, as the workflow does, a gate has the step's exit code.
+            let mut alone = vec![gate];
+            alone.extend(range);
+            assert_eq!(
+                gates_run(&repo, &alone).0,
+                out.status.success(),
+                "{gate}, with a {fault} fault"
+            );
         }
+        assert!(!passed, "a {fault} fault passed:\n{said}");
+        assert!(failed.contains(&fault), "{fault}: {failed:?}\n{said}");
+        let last = format!("gates: {} of 4 failed: {}", failed.len(), failed.join(", "));
+        assert!(said.contains(&last), "expected `{last}`:\n{said}");
     }
+}
 
+/// Only the caller can say a repository is private. Until it does, declared material fails.
+#[test]
+fn declared_paths_fail_until_the_caller_says_the_repository_is_private() {
+    let repo = Derived::bootstrap();
+    plant(&repo, "private-paths");
+    let (passed, said) = gates_run(&repo, &["private-paths"]);
+    assert!(!passed, "{said}");
+    assert!(said.contains("Pass `--private` only where"), "{said}");
+    let (passed, said) = gates_run(&repo, &["private-paths", "--private"]);
+    assert!(passed, "{said}");
+}
+
+/// A range that resolves to nothing reads as a clean log, so the command says so.
+#[test]
+fn a_range_that_is_not_here_is_said_and_fails_nothing() {
+    let repo = Derived::bootstrap();
+    let (passed, said) = gates_run(&repo, &["lint", "--range", "origin/trunk..HEAD"]);
+    assert!(passed, "{said}");
     assert!(
-        ci_gates.len() >= 3,
-        "found only {} yidam gate(s) in the derived ci.yml — the parse is broken, not the \
-         workflow: {ci_gates:?}",
-        ci_gates.len()
+        said.contains("`origin/trunk..HEAD` does not resolve here"),
+        "{said}"
     );
+}
 
-    // Every `--flag` on a line the parse accepted must be in what it extracted. Discovered
-    // rather than listed, so it does not rot as ci.yml changes, and independent of the
-    // flag-reading half of `invocation` — which is the half a mutation would gut.
-    let on_accepted_lines: BTreeSet<String> = workflow
-        .lines()
-        .filter(is_run)
-        .filter(|l| invocation(l).is_some())
-        .flat_map(|l| l.split_whitespace().filter_map(flag))
+/// In a depth-1 checkout the command fails and says which depth it needs, rather than passing
+/// the gates that can answer.
+#[test]
+fn the_shared_gate_refuses_a_shallow_checkout() {
+    let repo = Derived::bootstrap();
+    let shallow = tempfile::tempdir().unwrap();
+    let from = format!("file://{}", repo.path().display());
+    let to = shallow.path().join("clone");
+    git(
+        repo.path(),
+        &["clone", "-q", "--depth", "1", &from, to.to_str().unwrap()],
+    );
+    let out = common::yidam()
+        .current_dir(&to)
+        .args(["gates", "run"])
+        .output()
+        .unwrap();
+    let said = text(&out);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("shallow clone"), "{said}");
+}
+
+/// Without a `ci.yml` the README's table is the command's list, and the repository still
+/// passes its own gate. A workflow from before the command keeps every row it had.
+#[test]
+fn the_gate_table_is_right_without_a_workflow_and_with_an_older_one() {
+    let repo = Derived::bootstrap();
+    let ci = repo.path().join(".github/workflows/ci.yml");
+    std::fs::remove_file(&ci).unwrap();
+    assert!(repo.yidam(&["regen"]).status.success());
+    let readme = std::fs::read_to_string(repo.path().join("README.md")).unwrap();
+    for gate in ["private-paths", "graph-check", "lint", "regen"] {
+        assert!(readme.contains(&format!("| {gate} | `yidam ")), "{readme}");
+    }
+    let (passed, said) = gates_run(&repo, &[]);
+    assert!(passed, "{said}");
+
+    let steps: String = FORMER_STEPS
+        .iter()
+        .map(|(gate, step)| {
+            format!(
+                "      - name: {gate}\n        run: yidam {}\n",
+                step.join(" ")
+            )
+        })
         .collect();
+    let older = format!(
+        "name: ci\non: push\njobs:\n  # <!-- YIDAM:CI -->\n  corpus:\n    \
+         runs-on: ubuntu-latest\n    steps:\n{steps}  # <!-- /YIDAM:CI -->\n"
+    );
+    std::fs::write(&ci, older).unwrap();
+    let table = text(&repo.yidam(&["gates"]));
+    assert!(table.contains("4 steps across 1 job"), "{table}");
+    // It calls nothing this binary lacks, and it still gates.
+    let doctor = text(&repo.yidam(&["doctor", "--only", "ci"]));
     assert!(
-        !on_accepted_lines.is_empty(),
-        "no yidam gate in the derived ci.yml carries a flag, so this test is comparing \
-         nothing but subcommands and cannot see the divergence it exists for"
+        doctor.contains("runs yidam graph-check, yidam lint"),
+        "{doctor}"
     );
-    let extracted: BTreeSet<String> = ci_gates.iter().flat_map(|g| g.flags.clone()).collect();
-    assert_eq!(
-        extracted, on_accepted_lines,
-        "the parse dropped flags the workflow passes"
-    );
-
-    let mut missing: Vec<String> = Vec::new();
-    for gate in &ci_gates {
-        let forms: Vec<&Invocation> = local.iter().filter(|i| i.cmd == gate.cmd).collect();
-        if forms.is_empty() {
-            missing.push(format!("`{}` — `mise run ci` never runs it", gate.render()));
-        } else if !forms.iter().any(|i| gate.flags.is_subset(&i.flags)) {
-            missing.push(format!(
-                "`{}` — `mise run ci` runs `{}`",
-                gate.render(),
-                forms
-                    .iter()
-                    .map(|i| i.render())
-                    .collect::<Vec<_>>()
-                    .join("`, `"),
-            ));
-        }
-    }
-    assert!(
-        missing.is_empty(),
-        "CI's corpus job gates on what `mise run ci` does not:\n  {}\nA repository that \
-         passes the gate its README names and fails its first push learns the difference \
-         from a red build — and for the commit vocabulary it learns it too late to fix.",
-        missing.join("\n  ")
-    );
+    let doctor = text(&repo.yidam(&["doctor", "--only", "workflows"]));
+    assert!(doctor.contains("none this binary lacks"), "{doctor}");
 }
 
 /// The local gate reports a bad commit verb, over the commits this branch adds and no more.
 ///
-/// The test above holds the two gates' *command lines* together. This one runs the thing:
-/// `the_local_gate_runs_what_ci_gates_on` would be satisfied by a task that passed
-/// `--commits --range` to a range resolving to nothing, and so would every other test here —
 /// `read_subjects` hands a range git cannot parse back as an empty list, so the check would
 /// run over no commits and report a clean log. A resolution bug is therefore invisible
 /// except by asking for a finding and getting it.
