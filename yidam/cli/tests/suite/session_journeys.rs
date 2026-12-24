@@ -1508,8 +1508,10 @@ fn journey_smoke_an_http_session_over_a_bundle_in_a_vault_applies_origin_token_a
     };
     check!(
         j,
-        s.banner.contains("auth: bearer token required") && !s.banner.contains("not loopback"),
-        "off loopback with a token says auth is required and does not warn",
+        s.banner.contains("auth: bearer token required")
+            && !s.banner.contains("authenticates nobody")
+            && s.banner.contains("sent in cleartext"),
+        "off loopback with a token says auth is required and that the token is sent in cleartext",
     );
     macro_rules! step {
         ($what:expr, $f:expr) => {
