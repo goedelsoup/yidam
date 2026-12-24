@@ -656,17 +656,18 @@ enum Command {
 /// The binary's exit code, and the only place this program calls [`std::process::exit`]
 /// for a failure (#926).
 ///
-/// A gate that ran and failed is not described here: [`yidam::report::GateFailed`] carries
-/// no message because the report already printed one, in the format the caller asked for.
-/// Writing `Error: gate failed` above a JSON envelope would put a second, unparseable answer
-/// on stderr. Everything else gets what `fn main() -> Result<()>` used to print — anyhow's
-/// `Error: {:?}`, then exit 1 — so no exit code and no message moved.
+/// A gate that ran and failed exits 1, and a command that could not run exits 2 (#2596):
+/// [`yidam::report::exit_code`] tells them apart, and the table is in `docs/cli-reference.md`.
+///
+/// A gate whose report is already printed is not described here. Writing `Error: gate failed`
+/// above a JSON envelope would put a second, unparseable answer on stderr. Everything else gets
+/// what `fn main() -> Result<()>` used to print — anyhow's `Error: {:?}`.
 fn main() {
     if let Err(e) = run() {
-        if e.downcast_ref::<yidam::report::GateFailed>().is_none() {
+        if !yidam::report::already_reported(&e) {
             eprintln!("Error: {e:?}");
         }
-        std::process::exit(1);
+        std::process::exit(yidam::report::exit_code(&e));
     }
 }
 

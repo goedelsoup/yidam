@@ -9,7 +9,7 @@ use super::*;
 ///
 /// ```text
 /// [tonpa-install] ERROR task failed
-/// mise WARN  Postinstall hook in <dir> failed: … exited with code 1
+/// mise WARN  Postinstall hook in <dir> failed: … exited with code 2
 /// $ echo $?
 /// 0
 /// ```

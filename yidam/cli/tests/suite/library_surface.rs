@@ -201,7 +201,7 @@ fn only_the_binary_exits_the_process() {
             !code.contains("process::exit"),
             "{} calls process::exit. This crate is published as a library, and a library that \
              terminates its caller's process cannot be embedded (#926). Return \
-             `crate::report::verdict(..)` — or `Err(GateFailed.into())` — and let main.rs \
+             `crate::report::verdict(..)` — or a `GateFailed` with words — and let main.rs \
              choose the exit code.",
             path.strip_prefix(crate_src()).unwrap_or(path).display()
         );
@@ -278,7 +278,7 @@ fn a_real_failure_still_names_itself_on_stderr() {
     // That distinction is the command's to make and it makes it correctly — but it makes this
     // control prove nothing, which is how it was first written and how it first failed.
     let (err, code) = in_a_bare_directory("cycle");
-    assert_eq!(code, 1, "stderr: {err}");
+    assert_eq!(code, 2, "stderr: {err}");
     assert!(
         err.contains("Error:") && err.contains("not a yidam repository"),
         "a genuine failure no longer names itself on stderr:\n{err}"

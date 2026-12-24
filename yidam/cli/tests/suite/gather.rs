@@ -184,6 +184,6 @@ fn a_gather_at_the_proposal_cap_opens_no_new_branch() {
 fn a_gather_that_does_not_exist_fails_and_says_where_it_looked() {
     let dir = repo();
     let (_, stderr, code) = yidam(dir.path(), &["gather", "nope"]);
-    assert_eq!(code, 1);
+    assert_eq!(code, 2);
     assert!(stderr.contains(".yidam/gathers/nope.toml"), "{stderr}");
 }

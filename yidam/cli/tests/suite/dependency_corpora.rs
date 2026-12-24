@@ -2997,7 +2997,7 @@ fn recount(
     (url, fetched)
 }
 
-/// `install`, `update` and `update <name>` each exit 1 with the refusal of `name` against
+/// `install`, `update` and `update <name>` each exit 2 with the refusal of `name` against
 /// `old`, `what_why` between them, and the way out on the next line; no request reaches
 /// `fetched`, `tonpa.lock` is byte for byte what it was, and nothing under `.yidam/` is
 /// written, created or deleted.
@@ -3023,7 +3023,7 @@ fn assert_lock_overlap_refused(
         let requests = fetched.map(|f| f.load(std::sync::atomic::Ordering::SeqCst));
         let r = run(consumer, args);
         assert_eq!(
-            r.code, 1,
+            r.code, 2,
             "{args:?}\nstdout: {}\nstderr: {}",
             r.stdout, r.stderr
         );
@@ -3154,7 +3154,7 @@ fn the_way_out_of_a_lock_overlap_refusal_ends_verified() {
         rename_declared(&consumer, old, name);
         let (url, _) = recount(tmp.path(), &consumer);
         let r = run(&consumer, &["tonpa", "install"]);
-        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stderr);
+        assert_eq!(r.code, 2, "{old} → {name}: {}", r.stderr);
         assert!(
             r.stderr
                 .contains(&format!("  to drop '{old}': put it back")),
@@ -3205,7 +3205,7 @@ fn the_way_out_for_two_declared_names_inside_one_only_the_lock_holds_ends_verifi
     let lock = std::fs::read(consumer.join(LOCK)).unwrap();
     let tree = name_tree(&consumer.join(".yidam"));
     let r = run(&consumer, &["tonpa", "install"]);
-    assert_eq!(r.code, 1, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(r.code, 2, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let way_out = "  to drop 'a': put it back in tonpa.toml in place of 'a/b' and 'a/c', run \
                    `yidam tonpa remove a`, then declare 'a/b' and 'a/c' again and run `yidam \
                    tonpa install`";
@@ -3289,7 +3289,7 @@ fn a_lock_an_earlier_install_wrote_with_such_a_pair_is_recovered_by_hand() {
         )
         .unwrap();
         let r = run(&consumer, &["tonpa", "list"]);
-        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stdout);
+        assert_eq!(r.code, 2, "{old} → {name}: {}", r.stdout);
 
         let written = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
         let block = format!("[[package]]\n{stale}\n");
@@ -3711,7 +3711,7 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
         for args in commands {
             let r = run(&consumer, args);
             assert_eq!(
-                r.code, 1,
+                r.code, 2,
                 "{args:?}: stdout: {}\nstderr: {}",
                 r.stdout, r.stderr
             );

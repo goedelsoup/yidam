@@ -887,7 +887,7 @@ fn a_push_narrowed_to_a_store_nothing_routes_to_says_nothing_to_push() {
 }
 
 /// **`push` over a repository that declares no vault is refused** (#1955). With no store to
-/// send to, the run exits 1 with that one sentence on stderr and prints nothing on stdout.
+/// send to, the run exits 2 with that one sentence on stderr and prints nothing on stdout.
 #[test]
 fn push_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -897,7 +897,7 @@ fn push_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -905,7 +905,7 @@ fn push_with_no_vault_declared_is_refused() {
 }
 
 /// **`pull` over a repository that declares no vault is refused** (#1955). The same sentence as
-/// `push`, from the other route: exit 1, an empty stdout, that one line on stderr.
+/// `push`, from the other route: exit 2, an empty stdout, that one line on stderr.
 #[test]
 fn pull_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -915,7 +915,7 @@ fn pull_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -923,7 +923,7 @@ fn pull_with_no_vault_declared_is_refused() {
 }
 
 /// **`push --index` over a repository that declares no vault is refused** (#1955). The derived
-/// route words the refusal itself: exit 1, an empty stdout, the same one line on stderr.
+/// route words the refusal itself: exit 2, an empty stdout, the same one line on stderr.
 #[test]
 fn push_index_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -933,7 +933,7 @@ fn push_index_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -1988,7 +1988,7 @@ fn status_over_a_corpus_that_names_nothing_says_so() {
 }
 
 /// **`status --remote` over a repository that declares no vault is refused** (#1949). With no
-/// store to ask, the flag has nothing to mean: the run exits 1 with that one sentence on stderr
+/// store to ask, the flag has nothing to mean: the run exits 2 with that one sentence on stderr
 /// and prints nothing on stdout.
 #[test]
 fn status_remote_with_no_vault_declared_is_refused() {
@@ -1999,7 +1999,7 @@ fn status_remote_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: `--remote` needs a vault, and this repository declares none.\n"
         ),

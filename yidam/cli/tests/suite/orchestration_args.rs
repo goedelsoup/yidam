@@ -184,7 +184,7 @@ fn gather_force_replaces_a_branch_that_holds_a_different_answer() {
     git(root, &["branch", &branch, &head]);
 
     let (_, stderr, code) = gather::yidam(root, &["gather", "peaks", "--format", "json"]);
-    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("already exists"), "{stderr}");
     assert_eq!(
         out(root, &["rev-parse", &branch]),

@@ -378,6 +378,6 @@ fn a_model_that_will_not_load_degrades_to_keyword_search() {
         &["model", "fetch", "--from", empty.path().to_str().unwrap()],
         &env,
     );
-    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("tokenizer.json"), "{stderr}");
 }

@@ -53,25 +53,31 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
         .with_context(|| format!("nothing was taken: `{branch}` is at {before_short}"))?;
 
     let tip = head(root)?.0;
-    let gate = Gate::read(root);
-    let brought = match &gate {
-        Ok(gate) => gate.brought(&gate_before),
-        Err(e) => vec![format!("the gate could not be read: {e:#}")],
+    let failed = |lines: &str| {
+        format!(
+            "these drafts would fail the gate:\n{lines}\n\n  Nothing was taken: `{branch}` was \
+             put back to {before_short}, and the drafts still stand on their branch."
+        )
     };
+    // Put back either way. A gate that could not be read gave no verdict on the drafts.
+    let gate = match Gate::read(root) {
+        Ok(gate) => gate,
+        Err(e) => {
+            put_back(root, &branch, &before, &tip)?;
+            bail!(failed(&format!("the gate could not be read: {e:#}")));
+        }
+    };
+    let brought = gate.brought(&gate_before);
     if !brought.is_empty() {
         put_back(root, &branch, &before, &tip)?;
-        bail!(
-            "these drafts would fail the gate:\n{}\n\n  Nothing was taken: `{branch}` was put \
-             back to {before_short}, and the drafts still stand on their branch.",
-            brought.join("\n")
-        );
+        return Err(crate::report::GateFailed::saying(failed(&brought.join("\n"))).into());
     }
     Ok(Accepted {
         branch,
         before: before_short,
         after: short_of(root, &tip),
         drafts,
-        failing: gate?.failing.into_keys().collect(),
+        failing: gate.failing.into_keys().collect(),
     })
 }
 

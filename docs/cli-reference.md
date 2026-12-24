@@ -49,9 +49,35 @@ the feature list of the binary in your hand.
 
 ---
 
+## Exit codes
+
+Every command exits with one of these. This table is the only copy of it
+([RFC-0001](rfcs/0001-report-contract.md)).
+
+| Code | Meaning |
+|---|---|
+| `0` | The command ran, and any gate passed |
+| `1` | A gate ran and the repository failed it. The report says why |
+| `2` | The command could not run: a usage error, a file that does not load, any other error |
+
+So a CI step that reads 2 has a broken install or a broken setup, not a finding. The code does not
+depend on `--format`. A panic exits 101 and is a defect in `yidam`.
+
+Some commands that are not gates also answer no, and exit 1:
+
+- `query`, `retrieve`, `count`, `estimate`, `pack` and `neighbors` print a report of what they
+  refused. The query names a class this corpus does not declare, for example.
+- `rename`, `migrate`, `dispatch`, `import notes`, `source import` and `catalog fetch` print a
+  report of what they refused.
+- `vault path` exits 1 where the cache does not hold the artifact.
+- `phase settle --merge` and `propose accept` exit 1 where their check of the repository fails.
+- A command that publishes exits 1 where `.yidam/private-paths` covers what it would send.
+
+---
+
 ## Checks and gates
 
-Read-only, and they exit nonzero on a problem — which is what makes them usable as CI steps.
+Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes them usable as CI steps.
 
 | Command | What it answers |
 |---|---|
@@ -192,7 +218,8 @@ upload needs `if: always()`.
 | `regen` | `regen --check` | A REGEN block is stale |
 
 A gate that fails does not stop the next one. The last line names each gate that failed, and the
-exit code is then 1. Name gates to run only those: `yidam gates run lint regen`.
+exit code is then 1. A gate that could not run is named on a line of its own. The exit code is then
+2, whatever the others said. Name gates to run only those: `yidam gates run lint regen`.
 
 | Flag | Effect |
 |---|---|
@@ -759,7 +786,7 @@ no traversal will lie, and the gate is green. Fold that into `doctor`'s warnings
 problem. The repository is doing exactly what it is meant to do. The reader would learn to skip
 the line. So the two reports are separate. `due` has its own verdicts: `due`, `ok`, `undeclared`,
 `declined`, `unmeasurable`. It exits zero unless you pass `--strict` to ask for a signal.
-There is one exception. A `config.toml` or `tonpa.toml` that does not load stops it with exit 1,
+There is one exception. A `config.toml` or `tonpa.toml` that does not load stops it with exit 2,
 on the line naming the file.
 
 ### Every interval is declared, and a clock nobody set never comes due
@@ -2238,8 +2265,8 @@ knowledge claim, only the time to re-fetch.
 | `vault list` | Every store this repository declares — its `audience`, what it `holds`, how many artifacts route to it |
 | `vault put <path>` * | Hash a file into the local cache; prints the content address on stdout |
 | `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
-| `vault path <sha256>` | Where the artifact sits locally, or exit nonzero — so `… \|\| fetch` works |
-| `vault verify` | Re-hash every cached artifact; exits nonzero if any is not what it claims. A [selection](#selecting-artifacts) narrows |
+| `vault path <sha256>` | Where the artifact sits locally, or exit 1 — so `… \|\| fetch` works |
+| `vault verify` | Re-hash every cached artifact; exits 1 if any is not what it claims. A [selection](#selecting-artifacts) narrows |
 | `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
@@ -2460,7 +2487,7 @@ version of a pack, so a `from` range is checked, never resolved. The update refu
 pack's version does not satisfy and copies nothing. An authored pack is read before a vendored
 pack of the same name.
 
-`source check` is the CI gate for an authored pack. It reads no network, and exits nonzero on an
+`source check` is the CI gate for an authored pack. It reads no network, and exits 1 on an
 error. `--format json` emits `passed`, `packs` and `pack_findings`; `text` is the default.
 
 A scheme may name two transforms, `describe` and `extract`, as `.glu` files under
@@ -2874,9 +2901,9 @@ evaluated in-process — there is no daemon, no sidecar, and no network.
 
 | Command | What it does |
 |---|---|
-| `policy check` | Compile every rule; report each decision and whether it is inherited or this repository's own. Exits nonzero if a rule names a builtin this build does not carry |
+| `policy check` | Compile every rule; report each decision and whether it is inherited or this repository's own. Exits 1 if a rule names a builtin this build does not carry, and 2 if a rule does not compile |
 | `policy eval --decision <name>` | Ask one decision about one situation. Reads the input as JSON from `--input <file>` or stdin; `--explain` names the rule that fired |
-| `policy gate <name>` | Ask a decision about *this repository* and exit nonzero if it refuses. The form a workflow calls |
+| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls |
 | `policy test` | Run every `test_*` rule in every `*_test.rego` |
 
 `check`, `eval` and `test` need no repository. The default policy is compiled in. Somebody
@@ -2931,7 +2958,7 @@ concluding the override says what you meant. `policy check` compares *text*. Whe
 more permissive than the one it replaced is a question about every possible input. Nothing here
 claims to have answered it. The `changed` list is the closest thing to an answer.
 
-A repository's *own* `*_test.rego` failing is a failure, and it exits nonzero.
+A repository's *own* `*_test.rego` failing is a failure, and it exits 1.
 
 An override is also reported by `yidam lint` as `policy-override` at `Info`. It therefore reaches
 the JSON report and the editor. `yidam doctor` reports it too, and is where a policy that does not

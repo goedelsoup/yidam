@@ -129,6 +129,7 @@ pub(crate) fn spec(id: &str) -> Option<&'static CheckSpec> {
 }
 
 use crate::corpus::Overlay;
+use crate::report::GateFailed;
 use crate::walk::walk_linkable_files;
 
 /// How `lint` was invoked.
@@ -1482,7 +1483,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     if !d.introduced.is_empty() || !d.resolved.is_empty() {
         eprintln!("\nrun `yidam lint --bless` to record the current state as the new baseline.");
     }
-    anyhow::bail!("{}", verdict(&d))
+    Err(GateFailed::saying(verdict(&d)).into())
 }
 
 /// The JSON path: same checks, same baseline, same verdict, same exit code.
@@ -1519,7 +1520,7 @@ fn lint_json(root: &Path, all: &[Check], opts: &Options) -> Result<()> {
     if opts.warn_only || d.is_clean() {
         return Ok(());
     }
-    anyhow::bail!("{}", verdict(&d))
+    Err(GateFailed::saying(verdict(&d)).into())
 }
 
 /// The report `lint_json` emits on its gating path, and the diff its exit code reads.

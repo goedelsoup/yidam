@@ -75,7 +75,7 @@ pub(super) fn materialize(
     // `verify` gives for the same finding (#2164).
     match outcome.damaged() {
         0 => Ok(()),
-        n => bail!("{}", super::verify::corrupt_verdict(n)),
+        n => Err(crate::report::GateFailed::saying(super::verify::corrupt_verdict(n)).into()),
     }
 }
 

@@ -192,14 +192,15 @@ impl StatusOutcome {
     fn verdict(&self) -> Result<()> {
         let mismatched = self.corrupt();
         if mismatched > 0 {
-            bail!(
+            return Err(crate::report::GateFailed::saying(format!(
                 "{mismatched} cached {} the digest the corpus records.",
                 if mismatched == 1 {
                     "artifact does not match"
                 } else {
                     "artifacts do not match"
                 }
-            );
+            ))
+            .into());
         }
         Ok(())
     }
