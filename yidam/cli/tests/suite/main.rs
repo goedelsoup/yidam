@@ -74,6 +74,7 @@ mod example_corpus;
 mod findings_corpus;
 mod first_corpus;
 mod fit;
+mod fleet_check;
 mod gather;
 mod git_hygiene;
 mod git_spawns;

@@ -415,6 +415,13 @@ description = "Run the receipt-compatibility test against the last released CLI,
 env = { YIDAM_PREVIOUS_VERSION = "0.31.0", TZ = "UTC" }
 run = "scripts/receipt-compat.sh"
 
+# The last released CLI and this tree over the real derived repositories on this machine, listed
+# in `.local/fleet.txt`. No workflow can run it: most of those repositories are private and none
+# is on a runner. It is a step before a CLI release (VERSIONING.md). The script says what fails.
+[tasks.fleet-check]
+description = "Compare the last released CLI with this tree over the derived repositories in .local/fleet.txt."
+run = "scripts/fleet-check.py"
+
 # A cluster run end to end (#1237): kind with Calico, Argo Workflows, streamflow pushed to a git
 # server in the cluster, and assertions read off that remote. Its own task and its own workflow,
 # `cluster-e2e.yml`, never part of `ci`: a release image build, kind and Argo together are more
