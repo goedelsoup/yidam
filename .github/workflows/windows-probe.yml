@@ -1,0 +1,177 @@
+# A PROBE, NOT A GATE (#1673). It answers one question, "what stops a Windows build", and is
+# to be removed or replaced by a real job once that question is decided. It is not mergeable as
+# it stands: steps carry `continue-on-error` so that one failure does not hide the next.
+#
+# `linux` is the control: the same probe over the same feature set, so a difference in what is
+# written is the platform's and not the probe's.
+name: Windows probe
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-probe.yml'
+      - '.github/scripts/windows_probe.py'
+      - 'yidam/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  light:
+    name: light (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-latest, eol: 'false', symlinks: 'true' }
+          - { name: windows-lf, os: windows-latest, eol: 'false', symlinks: 'true' }
+          # What a contributor on Windows gets from a plain `git clone` with Git's own defaults.
+          - { name: windows-stock, os: windows-latest, eol: 'true', symlinks: 'false' }
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - name: What git is set to here
+        run: |
+          git --version
+          git config --show-origin --get-all core.autocrlf || true
+          git config --show-origin --get-all core.symlinks || true
+          git config --global core.autocrlf ${{ matrix.eol }}
+          git config --global core.symlinks ${{ matrix.symlinks }}
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: What the checkout holds
+        run: |
+          ls -la yidam/cli | head -40
+          git ls-files --eol yidam/cli/Cargo.toml examples/streamflow | head
+      - name: Toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          key: windows-probe-${{ matrix.name }}
+      - name: The light feature set
+        run: |
+          set -eu
+          features=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path yidam/cli/Cargo.toml \
+            | jq -r '.packages[] | select(.name == "yidam") | .features.default - ["vector-read"] | join(",")')
+          echo "FEATURES=$features" | tr -d '\r' >> "$GITHUB_ENV"
+      - name: Build the binary
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p probe-out
+          time cargo build --locked --keep-going --manifest-path yidam/cli/Cargo.toml --bin yidam \
+            --no-default-features --features "$FEATURES" 2>&1 | tee probe-out/build.log
+      - name: Probe
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python=$(command -v python3 || command -v python)
+          bin=yidam/cli/target/debug/yidam
+          [ -e "$bin.exe" ] && bin="$bin.exe"
+          "$python" .github/scripts/windows_probe.py "$bin" probe-out
+      - name: Build the tests
+        id: tests
+        if: "!cancelled()"
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          time cargo test --no-run --locked --keep-going --manifest-path yidam/cli/Cargo.toml \
+            --no-default-features --features "$FEATURES" 2>&1 | tee probe-out/build-tests.log
+      - name: Smoke journeys
+        if: "!cancelled() && steps.tests.outcome == 'success'"
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast --manifest-path yidam/cli/Cargo.toml --test suite \
+            --no-default-features --features "$FEATURES" -- journey_smoke_ mcpb_bundle 2>&1 | tee probe-out/smoke.log
+      - name: Unit tests
+        if: "!cancelled()"
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast --manifest-path yidam/cli/Cargo.toml --lib \
+            --no-default-features --features "$FEATURES" 2>&1 | tee probe-out/unit.log
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: probe-${{ matrix.name }}
+          path: probe-out
+          include-hidden-files: true
+
+  default:
+    name: default (windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          key: windows-probe-default
+      # `--release`, because the size is one of the questions and the release profile is what
+      # ships. The light set is linked second, over the same dependencies, for its size.
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p probe-out
+          time cargo build --release --locked --manifest-path yidam/cli/Cargo.toml --bin yidam 2>&1 | tee probe-out/build.log
+      - name: What it links and loads
+        if: "!cancelled()"
+        run: |
+          set -x
+          ls -la yidam/cli/target/release/ | tee probe-out/release-dir.txt
+          yidam/cli/target/release/yidam.exe --version | tee probe-out/version.txt
+          dumpbin=$(find '/c/Program Files/Microsoft Visual Studio' -name dumpbin.exe -path '*x64*' 2>/dev/null | head -1)
+          MSYS2_ARG_CONV_EXCL='*' "$dumpbin" /DEPENDENTS "$(cygpath -w yidam/cli/target/release/yidam.exe)" | tee probe-out/dependents.txt
+      - name: Embed and retrieve
+        if: "!cancelled()"
+        continue-on-error: true
+        run: |
+          set -x
+          bin="$PWD/yidam/cli/target/release/yidam.exe"
+          out="$PWD/probe-out"
+          mkdir -p "$RUNNER_TEMP/v" && cd "$RUNNER_TEMP/v"
+          git init -q -b main .
+          git config user.name Probe
+          git config user.email probe@example.invalid
+          "$bin" init --example streamflow
+          { "$bin" embed --help | head -40; "$bin" embed; echo "embed exit $?"
+            "$bin" index-status; "$bin" retrieve "how low does the river get in summer"; echo "retrieve exit $?"
+            "$bin" doctor; echo "doctor exit $?"; } 2>&1 | tee "$out/vector.txt"
+      - name: The light set's size
+        if: "!cancelled()"
+        run: |
+          set -eu
+          features=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path yidam/cli/Cargo.toml \
+            | jq -r '.packages[] | select(.name == "yidam") | .features.default - ["vector-read"] | join(",")' | tr -d '\r')
+          time cargo build --release --locked --manifest-path yidam/cli/Cargo.toml --bin yidam --no-default-features --features "$features"
+          ls -la yidam/cli/target/release/yidam.exe | tee probe-out/light-size.txt
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: probe-default
+          path: probe-out
