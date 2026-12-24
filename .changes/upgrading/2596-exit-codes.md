@@ -22,6 +22,10 @@ Three gates also pass less often:
   exited 0 before, though the same command without `--format json` failed.
 - `yidam gates run` exits 2 where a gate could not run, and names that gate on its own line.
 
+`yidam intersect` still exits 1 where a binding names something that is gone. A deleted node or a
+renamed class is one. A binding file that does not parse now exits 2. So `intersect check` can tell a
+binding to fix from one it could not read.
+
 In the Rust crate, `yidam::report::GateFailed` is no longer a unit struct. Code that builds it as
 `GateFailed`, or matches it by value, does not compile. Test for it with
 `downcast_ref::<GateFailed>().is_some()`, which works before and after.

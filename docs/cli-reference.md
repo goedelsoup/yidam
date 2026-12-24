@@ -78,11 +78,13 @@ Some commands that are not gates also answer no, and exit 1:
 - A command that publishes exits 1 where `.yidam/private-paths` covers what it would send. A plain
   `vault push` is the exception. It skips a catalog artifact it refuses, and exits 0.
 
-Three codes depend on what the command was asked:
+Some codes depend on what the command was asked:
 
 - `doctor` exits 1 on a config that does not load. The setup is what it checks, so that is its
   finding.
 - `source check` exits 1 on a pack that does not parse, for the same reason.
+- `intersect` exits 1 where a binding names a node, class, property, relationship, role or norm that
+  is gone. The repository has to fix the binding. One that does not parse exits 2.
 - `show` and `signal` exit 2 on a name they do not know, because they print no report.
   `neighbors` prints one that says it refused, and exits 1.
 

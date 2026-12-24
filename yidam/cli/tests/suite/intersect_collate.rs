@@ -852,13 +852,23 @@ fn a_template_that_does_not_load_stops_the_run() {
         ),
     );
     let out = collate(&root, "reviewing");
-    out.failed();
+    out.refuted();
     assert!(out.stdout.is_empty(), "{}", out.stdout);
     assert!(
         out.stderr.contains("carries no role `nothing`"),
         "{}",
         out.stderr
     );
+    // One that does not parse is not read at all, by `collate`, its `--land` or `check`.
+    write(&root, ".yidam/intersections/reviewing.toml", "[template\n");
+    for args in [
+        &["collate", "reviewing"][..],
+        &["collate", "reviewing", "--land"],
+        &["check", "reviewing"],
+    ] {
+        let out = intersect(&root, args);
+        assert_eq!(out.code, 2, "{args:?}: {}", out.said());
+    }
 }
 
 // ── a rule failure, and `check` ──────────────────────────────────────────────

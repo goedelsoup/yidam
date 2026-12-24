@@ -484,7 +484,7 @@ fn check_fails_a_norm_its_own_role_refuses() {
 
 /// `run` on the host, after `mutate`, is refused with a message holding `needle`.
 #[track_caller]
-fn refused(mutate: impl Fn(&Path, &Path), needle: &str) {
+fn refused(mutate: impl Fn(&Path, &Path), needle: &str) -> Run {
     let tmp = world();
     let root = tmp.path().join("host");
     mutate(&root, &tmp.path().join("rules"));
@@ -495,6 +495,13 @@ fn refused(mutate: impl Fn(&Path, &Path), needle: &str) {
         "expected `{needle}` in:\n{}",
         out.stderr
     );
+    out
+}
+
+/// Assert the binding could not be read (2), where [`Run::refuted`] is a verdict on it (1).
+#[track_caller]
+fn unread(out: &Run) {
+    assert_eq!(out.code, 2, "{}", out.said());
 }
 
 fn bind(root: &Path, body: &str) {
@@ -503,10 +510,10 @@ fn bind(root: &Path, body: &str) {
 
 #[test]
 fn a_binding_that_does_not_exist_is_refused_by_name() {
-    refused(
+    unread(&refused(
         |root, _| std::fs::remove_file(root.join(".yidam/intersections/evidence.toml")).unwrap(),
         "no binding `evidence`",
-    );
+    ));
 }
 
 #[test]
@@ -519,7 +526,8 @@ fn a_subject_name_the_schema_does_not_declare_is_refused() {
             )
         },
         "state",
-    );
+    )
+    .refuted();
 }
 
 #[test]
@@ -532,7 +540,8 @@ fn a_property_bound_across_types_is_refused() {
             )
         },
         "pages",
-    );
+    )
+    .refuted();
 }
 
 #[test]
@@ -545,33 +554,34 @@ fn a_relationship_the_subject_does_not_write_that_way_is_refused() {
             )
         },
         "cites",
-    );
+    )
+    .refuted();
 }
 
 #[test]
 fn a_norm_selecting_star_is_refused() {
-    refused(|_, rules| norm(rules, "all", "*"), "selects `*`");
+    unread(&refused(|_, rules| norm(rules, "all", "*"), "selects `*`"));
 }
 
 #[test]
 fn a_norm_selecting_by_anchor_is_refused() {
-    refused(
+    unread(&refused(
         |_, rules| norm(rules, "near", r#"claim~"a settled claim""#),
         "semantic anchor",
-    );
+    ));
 }
 
 #[test]
 fn two_roles_claiming_one_norm_class_are_refused() {
-    refused(
+    unread(&refused(
         |_, rules| write(rules, ".yidam/roles/second/role.toml", ROLE),
         "both name `norm`",
-    );
+    ));
 }
 
 #[test]
 fn a_subject_class_under_two_role_classes_is_refused() {
-    refused(
+    unread(&refused(
         |root, _| {
             bind(
                 root,
@@ -582,12 +592,12 @@ fn a_subject_class_under_two_role_classes_is_refused() {
             )
         },
         "filing",
-    );
+    ));
 }
 
 #[test]
 fn a_layer_that_is_its_own_subject_is_refused() {
-    refused(
+    unread(&refused(
         |root, _| {
             bind(
                 root,
@@ -595,7 +605,7 @@ fn a_layer_that_is_its_own_subject_is_refused() {
             )
         },
         "rules",
-    );
+    ));
 }
 
 // ── pinned and bundled layers (RFC-0079 §11, Phase 7) ─────────────────────────
@@ -949,7 +959,7 @@ fn layer_names(report: &Value) -> Vec<String> {
         .collect()
 }
 
-fn layered_refused(extra: &str, needle: &str) {
+fn layered_refused(extra: &str, needle: &str) -> Run {
     let tmp = layered_world();
     let root = tmp.path().join("host");
     bind(&root, &layered(extra));
@@ -960,6 +970,7 @@ fn layered_refused(extra: &str, needle: &str) {
         "expected `{needle}` in:\n{}",
         out.stderr
     );
+    out
 }
 
 #[test]
@@ -1084,23 +1095,128 @@ fn a_precedence_whose_because_is_not_a_local_node_is_refused() {
     layered_refused(
         &PRECEDENCE.replace("memo/note", "ruling/nowhere"),
         "because = \"ruling/nowhere\" is not a node",
-    );
+    )
+    .refuted();
 }
 
 #[test]
 fn a_precedence_naming_no_layer_or_norm_or_one_layer_twice_is_refused() {
-    layered_refused(
+    unread(&layered_refused(
         &PRECEDENCE.replace("over = \"rules\"", "over = \"elsewhere\""),
         "names no layer",
-    );
+    ));
     layered_refused(
         &PRECEDENCE.replace("more:norm/claims", "more:norm/absent"),
         "has no norm `norm/absent`",
-    );
-    layered_refused(
+    )
+    .refuted();
+    unread(&layered_refused(
         &PRECEDENCE.replace("more:norm/claims", "rules:norm/claims"),
         "are both in layer `rules`",
+    ));
+}
+
+/// The commands that resolve a binding, which give one defect in it one exit code (#2596).
+const RESOLVE: [&[&str]; 4] = [
+    &["check"],
+    &["check", "evidence"],
+    &["run", "evidence"],
+    &["run", "evidence", "--land"],
+];
+
+/// An ordinary edit to a corpus takes away what the binding names. The binding still loads, so
+/// this is the repository's to fix: a verdict, in either format, that names what is gone.
+#[test]
+fn a_binding_that_names_something_gone_is_a_verdict_in_every_command() {
+    type Edit = fn(&Path, &Path);
+    let edits: [(&str, Edit, &str); 5] = [
+        (
+            "a deleted node",
+            |host, _| std::fs::remove_file(host.join(".yidam/corpus/memo/note.yml")).unwrap(),
+            "because = \"memo/note\" is not a node",
+        ),
+        (
+            "a renamed subject class",
+            |host, _| {
+                let was = host.join(".yidam/corpus/exhibit.ont.yml");
+                let schema = std::fs::read_to_string(&was).unwrap();
+                std::fs::remove_file(&was).unwrap();
+                write(
+                    host,
+                    ".yidam/corpus/item.ont.yml",
+                    &schema.replace("class: exhibit", "class: item"),
+                );
+            },
+            "`exhibit` is not a class the subject",
+        ),
+        (
+            "a renamed role class",
+            |_, rules| {
+                let role = ROLE.replace("source", "origin");
+                write(rules, ".yidam/roles/evidence/role.toml", &role);
+                let fixture = FIXTURE.replace("\"source\"", "\"origin\"");
+                write(rules, ".yidam/roles/evidence/fixtures/small.toml", &fixture);
+            },
+            "`source` is not a class of role `evidence`",
+        ),
+        (
+            "a renamed role",
+            |_, rules| {
+                let roles = rules.join(".yidam/roles");
+                std::fs::rename(roles.join("evidence"), roles.join("proof")).unwrap();
+            },
+            "carries no role `evidence`",
+        ),
+        (
+            "a deleted norm",
+            |host, _| {
+                let more = host.with_file_name("more");
+                std::fs::remove_file(more.join(".yidam/corpus/norm/claims.yml")).unwrap();
+            },
+            "has no norm `norm/claims`",
+        ),
+    ];
+    for (what, edit, needle) in edits {
+        let tmp = layered_world();
+        let root = tmp.path().join("host");
+        bind(&root, &layered(PRECEDENCE));
+        edit(&root, &tmp.path().join("rules"));
+        for args in RESOLVE {
+            for format in ["text", "json"] {
+                let out = intersect(&root, &[args, &["--format", format]].concat());
+                assert_eq!(out.code, 1, "{what}, {args:?}: {}", out.said());
+                assert!(
+                    out.stderr.contains(needle),
+                    "{what}, {args:?}: {}",
+                    out.said()
+                );
+                if args[0] == "check" && format == "json" {
+                    assert_eq!(out.json()["passed"], false, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A binding that cannot be read gives no verdict, and is not hidden behind one that can.
+#[test]
+fn a_binding_that_does_not_parse_could_not_be_checked() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, "[subject\n");
+    for args in RESOLVE {
+        let out = intersect(&root, args);
+        unread(&out);
+        assert!(out.stderr.contains("does not load"), "{}", out.said());
+    }
+
+    bind(
+        &root,
+        &layered(&PRECEDENCE.replace("memo/note", "memo/gone")),
     );
+    intersect(&root, &["check"]).refuted();
+    write(&root, ".yidam/intersections/later.toml", "[subject\n");
+    unread(&intersect(&root, &["check"]));
 }
 
 #[test]

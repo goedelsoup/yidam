@@ -617,6 +617,29 @@ fn a_range_and_a_binding_must_be_readable_at_both_ends() {
     );
 }
 
+/// A name gone at one end is the verdict `intersect check` gives there, naming the state.
+#[test]
+fn a_binding_that_names_something_gone_at_one_end_is_a_verdict() {
+    let (_tmp, root) = diff_world();
+    let schema = root.join(".yidam/corpus/exhibit.ont.yml");
+    let text = std::fs::read_to_string(&schema).unwrap();
+    std::fs::remove_file(&schema).unwrap();
+    std::fs::write(
+        root.join(".yidam/corpus/item.ont.yml"),
+        text.replace("class: exhibit", "class: item"),
+    )
+    .unwrap();
+    commit(&root, "revise: rename a class");
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    out.refuted();
+    assert!(out.stderr.contains("at head ("), "{}", out.stderr);
+    assert!(
+        out.stderr.contains("`exhibit` is not a class"),
+        "{}",
+        out.stderr
+    );
+}
+
 // ── links and values (RFC-0085 §5, #2341) ─────────────────────────────────────
 
 const MOTION_CITING: &str = "class: filing\nlabel: Motion\ndescription: A motion.\nproperties:\n  status: settled\nlinks:\n  - target: ../exhibit/deed.yml\n    relationship: cites\n";
