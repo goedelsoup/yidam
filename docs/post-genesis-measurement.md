@@ -342,6 +342,100 @@ upstream goes red rather than quietly measuring something nobody states. It does
 other direction. A norm written upstream tomorrow is invisible here until somebody adds a row.
 No discovery can close that: which sentences of a document are rules is a judgement.
 
+## Two invented histories beside the six (2026-12-24)
+
+[RFC-0062](rfcs/0062-kuten-reads-the-corpus-register.md) declined a second kuten profile,
+because no measured band separated one. This section asks what two examples from outside
+research can add: [the rulebook](../examples/rulebook/history.toml) and
+[the register of obligations](../examples/obligations/history.toml) (#2312).
+
+**Both rows are predictions from invented histories.** An example's verb mix is its author's
+choice and not a measurement. They record roughly where the author expects a real rulebook or
+register corpus to sit, if one is ever measured. No band can be fitted to them.
+
+### The table
+
+| Corpus | Authored commits | Phase commits | `phases.commit_share` | Off-vocabulary | Phase-type share |
+|---|---|---|---|---|---|
+| rulebook, invented | 10 | 0 | 0.00 | 0 | — (no phase commits) |
+| obligations, invented | 4 | 0 | — (too few commits) | 0 | — (no phase commits) |
+| measured, 1 of 6 | 73 | 11 | 0.15 | 0 | — (not published) |
+| measured, 2 of 6 | 82 | 13 | 0.16 | 0 | — (not published) |
+| measured, 3 of 6 | 122 | 32 | 0.26 | 2 | — (not published) |
+| measured, 4 of 6 | 157 | 24 | 0.15 | 0 | — (not published) |
+| measured, 5 of 6 | 247 | 54 | 0.22 | 0 | — (not published) |
+| measured, 6 of 6 | 1,313 | 164 | 0.12 | 3 | — (not published) |
+
+One commit moves a share by 0.10 in the rulebook history and by 0.25 in the obligations one.
+The `inquiry` band for phase share, 0.12 to 0.27, is 0.15 wide. So the obligations share is
+left empty, and the rulebook's 0.00 is one commit away from 0.09 or 0.10.
+
+The verb mix, as counts:
+
+| Corpus | Authored commits | `genesis` | `extract` | `transport` | `resolve` | `decide` | `build` | `scaffold` | Build verbs |
+|---|---|---|---|---|---|---|---|---|---|
+| rulebook | 10 | 1 | 3 | 3 | 1 | 0 | 1 | 1 | 2 of 10 |
+| obligations | 4 | 1 | 2 | 0 | 0 | 1 | 0 | 0 | 0 of 4 |
+
+No verb mix is published for any of the six, so their rows are absent. "Build verbs" is
+RFC-0062's group: `implement`, `build`, `fix` and `scaffold`. It reports that share running
+from 0.03 to 0.26 across all the corpora it read, with no gap. It does not give the figure for
+each of the six. The same is true of phase types. RFC-0062 puts about 95% of phases in
+Investigation and names four corpora, without saying which of the six they are, if any.
+
+### How each figure was obtained
+
+The six rows are copied from `measured.members` in the
+[`inquiry` profile](../yidam/prelude/kuten/inquiry/kuten.yml), fitted 2026-10-01. Those
+repositories were not read again. The shares are phase commits divided by authored commits.
+
+The two example rows come from `yidam` 0.35.0, run in an empty directory for each example:
+
+```sh
+git init -q . && yidam init --example rulebook
+```
+
+```sh
+yidam kuten check --format json
+```
+
+The `measurement` object holds `commits`, `phase_commits` and `off_vocabulary_commits`. The
+verb counts are the text before `: ` in each `git log --format=%s` subject. Merge subjects git writes itself are left out, as the
+kuten code leaves them out. Both were checked
+against a hand count of each `history.toml`.
+
+**The population is what `HEAD` reaches.** The rulebook history has 16 authored commits over
+all its branches. Three `open:` and three `adopt:` commits sit on elector branches that `main`
+never merges, so `kuten check` does not count them. The phase count is zero either way.
+
+Neither replay vendors a prelude, so `kuten check` would report the phase metric there as
+`vintage` and not as a divergence. The zeros above are what was counted, not a finding the
+command would raise.
+
+### What would count as a gap
+
+A gap is a figure that the first real corpus outside inquiry shows and all six measured
+repositories do not. It needs a corpus long enough for one commit not to decide it; the
+shortest of the six has 73. By the table, two figures would count. One is a phase share under 0.12 or over 0.27,
+where the prelude has the `phase` verb. The other is an off-vocabulary share over 0.02. A share of
+build verbs or a phase type cannot be tested this way until the six have published figures.
+
+One limit applies to the phase figure. The six were chosen from nine repositories whose
+prelude had the verb, and the other three settled no phase
+([RFC-0028](rfcs/0028-kuten-layer.md)). A second-kuten run that finds no phases in a rulebook
+corpus has found something `inquiry` does not describe, and not something new to yidam.
+
+### The ending: no band
+
+The two histories give no band, and no predicted gap. Neither settles a phase, but that is how
+they were written. They are also too short to show it. The lowest share among the six
+is 0.12. At that rate, independent commits would give no phase commit in 10 about one time in
+four. In 4 they would give none more often than not. Commits are not independent, so read those odds as rough. The rulebook's build
+verbs, 2 of 10, fall inside the 0.03 to 0.26 that RFC-0062 found no break in.
+
+The next evidence is a real corpus, and #2111's run over adopters is where a second instance
+would first appear.
+
 ## What is not established
 
 - **C contributes only a commit log.** With no CLI installed there are no `status`,
