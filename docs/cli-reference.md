@@ -1481,7 +1481,8 @@ still a `catalog-location-malformed` finding, and the report lists it.
 `pins` writes `commit:` on each `file` location that has none. It takes the last read the
 entry's body dates: "read at commit 3f2a9c1", or "read again at 3f2a9c1". The commit is
 written with all 40 digits. A commit found in one `path` dependency, and not here,
-gains `repo:` too. The prose is not changed. Run it with `--dry-run` first:
+gains `repo:` too. A hash with no digit counts only where one of those repositories has
+that commit. A word such as `defaced` is passed over. The prose is not changed. Run it with `--dry-run` first:
 
 ```sh
 yidam migrate --dry-run pins   # each pin, and each location it leaves
