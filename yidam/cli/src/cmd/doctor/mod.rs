@@ -1094,6 +1094,11 @@ impl DoctorArgs {
     }
 }
 
+/// Every check's id, in roster order. A question declares no severity: its verdict is answered.
+pub(crate) fn declared() -> impl Iterator<Item = &'static str> {
+    ROSTER.iter().map(|q| q.id)
+}
+
 #[cfg(test)]
 mod args_tests {
     use super::DoctorArgs;

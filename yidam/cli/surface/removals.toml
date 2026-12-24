@@ -1,0 +1,16 @@
+# Every public name that left, one line each (#2589).
+#
+# `roster.json` beside this file lists the names there are. A name in the last `cli/v*`
+# release's roster and not in this one fails `tests/gates/surface_roster.rs` until a line here
+# records it. Append a line. Do not edit or drop one whose release has shipped.
+#
+#   surface   a section of the roster: commands, flags, report, checks, config, environment
+#   name      as the roster writes it. One value of a report path is written `path = value`
+#   release   the release the name is gone from, which is later than the last one tagged
+#   reason    why it left, and what replaced it
+#
+# A line for a command covers its subcommands and flags, and a line for a report or config
+# path covers everything below it.
+removed = [
+    { surface = "report", name = "reconciled", release = "cli/v0.32.0", reason = "An exception: a removed field is a major bump of `format_version`, and this one left under \"1\", before removals were recorded. `catalog-reconcile` was retired and the field was always empty from cli/v0.27.0, whose upgrade note announced the removal." },
+]
