@@ -1088,9 +1088,9 @@ run = [
 # and in how much memory, at thousands of nodes, classes or sources (#2684). The release build,
 # since that is what a person runs, and one command at a time.
 #
-# `mise run bench-commands` is the five corpora of #2684's table, and most of it is one query
-# over 64,000 nodes. Arguments go to the script: `--corpus 4k` is a minute, `--corpus size` and
-# `--corpus history` are the other two sets, and `--record` rewrites the committed figures in
+# `mise run bench-commands` is the five corpora of #2684's table, and half an hour or more
+# of it is one query over 64,000 nodes. Arguments go to the script: `--corpus 4k` is a minute, `--corpus schema`,
+# `--corpus size` and `--corpus history` are other sets, and `--record` rewrites the committed figures in
 # `tests/goldens/bench/commands.json`. The script's header says how to read them.
 #
 # In no workflow. A runner's clock is not comparable between two runs, so there is nothing for

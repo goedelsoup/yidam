@@ -86,7 +86,13 @@ seed = 20260823
 # Also assumed, and not measured:
 #
 #   - one citation a node, dealt in rotation, so citations are spread evenly over sources
-#   - a class count other than twelve stretches `class_shares` (see `class_sizes`)
+#   - class sizes at any count but twelve, where a class's share is one over its rank
+#   - what a class file declares. Three edges a class is the measured figure, as above, and 36
+#     names is three for each of twelve classes. The rows with 2,000 classes are the other
+#     extreme: one relationship, between any two classes, so a class declares an edge to every
+#     class its nodes happen to reach, and the largest declares over a thousand. #2684's
+#     corpora were that shape. `16k-classes-sparse` is the same classes at three edges each,
+#     and tells what the count of classes costs from what the declarations do
 #   - prose of ordinary words in random order, so nothing about its content is realistic
 #   - after the second commit, a history that only settles existing nodes, eight at a time
 [on_disk]
@@ -99,6 +105,8 @@ set = "table"
 name = "4k"
 nodes = 4000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 200
 node_chars = 400
 commits = 2
@@ -108,6 +116,8 @@ set = "table"
 name = "16k"
 nodes = 16000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 800
 node_chars = 400
 commits = 2
@@ -117,6 +127,8 @@ set = "table"
 name = "64k"
 nodes = 64000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 3200
 node_chars = 400
 commits = 2
@@ -126,6 +138,8 @@ set = "table"
 name = "16k-classes"
 nodes = 16000
 classes = 2000
+edges_per_class = 2000
+relationships = 1
 sources = 800
 node_chars = 400
 commits = 2
@@ -135,7 +149,21 @@ set = "table"
 name = "16k-sources"
 nodes = 16000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 8000
+node_chars = 400
+commits = 2
+
+# `schema`: `16k-classes` with its declarations thinned out, as the note above says.
+[[on_disk.corpora]]
+set = "schema"
+name = "16k-classes-sparse"
+nodes = 16000
+classes = 2000
+edges_per_class = 3
+relationships = 36
+sources = 800
 node_chars = 400
 commits = 2
 
@@ -146,6 +174,8 @@ set = "size"
 name = "4k-prose"
 nodes = 4000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 200
 node_chars = 5900
 commits = 2
@@ -155,6 +185,8 @@ set = "size"
 name = "16k-prose"
 nodes = 16000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 800
 node_chars = 5900
 commits = 2
@@ -166,6 +198,8 @@ set = "history"
 name = "4k-history"
 nodes = 4000
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 200
 node_chars = 400
 commits = 500
@@ -177,6 +211,8 @@ set = "check"
 name = "tiny"
 nodes = 64
 classes = 16
+edges_per_class = 3
+relationships = 36
 sources = 8
 node_chars = 5900
 commits = 6
@@ -188,6 +224,8 @@ set = "journey"
 name = "journey-nodes"
 nodes = 4096
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 200
 node_chars = 400
 commits = 2
@@ -197,6 +235,8 @@ set = "journey"
 name = "journey-classes"
 nodes = 4096
 classes = 2000
+edges_per_class = 2000
+relationships = 1
 sources = 200
 node_chars = 400
 commits = 2
@@ -206,6 +246,8 @@ set = "journey"
 name = "journey-sources"
 nodes = 4096
 classes = 12
+edges_per_class = 3
+relationships = 36
 sources = 4096
 node_chars = 400
 commits = 2

@@ -185,24 +185,45 @@ pub fn generate(config: &ScalingConfig, size: usize) -> SynthCorpus {
     grow(
         config,
         allocate(&config.class_shares, size),
+        Schema {
+            edges_per_class: 3,
+            relationships: usize::MAX,
+        },
         config.seed ^ size as u64,
     )
 }
 
+/// How many edges a class declares, and how many relationship names they are spelled with.
+///
+/// Names are dealt in turn, so later classes reuse them once they run out.
+pub(super) struct Schema {
+    pub edges_per_class: usize,
+    pub relationships: usize,
+}
+
 /// Draw the graph over classes of these sizes.
-pub(super) fn grow(config: &ScalingConfig, class_sizes: Vec<usize>, seed: u64) -> SynthCorpus {
+pub(super) fn grow(
+    config: &ScalingConfig,
+    class_sizes: Vec<usize>,
+    schema: Schema,
+    seed: u64,
+) -> SynthCorpus {
     let size: usize = class_sizes.iter().sum();
     let mut rng = Rng::new(seed);
     let class_count = class_sizes.len();
 
-    // Each class licenses up to three relationships, each toward one class. Three because
+    // Each class licenses some relationships, each toward one class. `--scaling` has three because
     // it is what the two real ontologies on hand declare per class (streamflow's `reach`
     // declares three, `gage` and `concept` one each), and because a class licensing every
     // other class would make a typed hop no narrower than an untyped one.
+    let per = schema.edges_per_class;
     let licensed: Vec<Vec<(usize, usize)>> = (0..class_count)
         .map(|from| {
-            (0..3)
-                .map(|slot| (from * 3 + slot, rng.below(class_count)))
+            (0..per)
+                .map(|slot| {
+                    let name = (from * per + slot) % schema.relationships;
+                    (name, rng.below(class_count))
+                })
                 .collect()
         })
         .collect();

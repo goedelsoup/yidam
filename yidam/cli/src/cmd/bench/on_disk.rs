@@ -13,6 +13,7 @@
 //!
 //! # The shape beyond the graph
 //!
+//! - **Schema.** A row says how many edges a class declares and how many names they share.
 //! - **Classes.** A row's class count need not be the twelve the share vector has. See
 //!   [`class_sizes`].
 //! - **Sources.** Each node cites one catalog entry, in rotation, so every entry is cited.
@@ -29,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::scaling::{allocate, grow, Rng, ScalingConfig, SynthCorpus};
+use super::scaling::{allocate, grow, Rng, ScalingConfig, Schema, SynthCorpus};
 
 /// The `[on_disk]` table of `scaling.toml`.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -42,12 +43,16 @@ pub struct OnDisk {
 /// One corpus `--write` can produce.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct CorpusSpec {
-    /// What the row is measured for: `table`, `size`, `history`, `check` or `journey`.
+    /// What the row is measured for: `table`, `schema`, `size`, `history`, `check` or `journey`.
     /// Selects a group of rows wherever a name selects one.
     pub set: String,
     pub name: String,
     pub nodes: usize,
     pub classes: usize,
+    /// Edges each class may declare. It declares the ones its nodes went on to use.
+    pub edges_per_class: usize,
+    /// Relationship names in the whole corpus, however many classes share them.
+    pub relationships: usize,
     pub sources: usize,
     pub node_chars: usize,
     pub commits: usize,
@@ -62,7 +67,7 @@ pub struct WrittenCorpus {
     pub edges: usize,
     /// The mean node file, which `node_chars` is the floor of.
     pub mean_node_chars: usize,
-    /// A one-hop query over the relationship that reaches the most nodes.
+    /// A one-hop query over the relationship and pair of classes that reach the most nodes.
     pub query: String,
     /// How many nodes that query must return.
     pub query_results: usize,
@@ -100,29 +105,31 @@ impl OnDisk {
     }
 }
 
-/// Node counts for `classes` classes, from the committed share vector.
+/// Node counts for `classes` classes.
 ///
-/// The vector is twelve shares, so another count stretches it: class `i` takes the share at
-/// the same fraction of the way along. The skew is kept and its two measured order statistics
-/// are not, since a 1% class split into 166 is no longer a 1% class.
+/// Twelve is the committed share vector. Another count has no measured distribution to use, so
+/// a class's share is one over its rank: a few large classes and a long tail of small ones,
+/// smallest first, as the vector is.
 ///
 /// `allocate` drops a class it can give no node to, and is right to where the class count is a
 /// result. Here it is the parameter being measured, so when any is dropped every class is given
 /// one node first and the shares divide the rest.
-pub fn class_sizes(shares: &[f64], classes: usize, nodes: usize) -> Vec<usize> {
-    let stretched: Vec<f64> = (0..classes)
-        .map(|i| shares[i * shares.len() / classes])
-        .collect();
-    let sizes = allocate(&stretched, nodes);
+pub fn class_sizes(measured: &[f64], classes: usize, nodes: usize) -> Vec<usize> {
+    let shares: Vec<f64> = if classes == measured.len() {
+        measured.to_vec()
+    } else {
+        (1..=classes).rev().map(|rank| 1.0 / rank as f64).collect()
+    };
+    let sizes = allocate(&shares, nodes);
     if sizes.len() == classes {
         return sizes;
     }
     // `allocate` hands back a shorter vector when it drops a class, so the shares are dealt
     // here and nothing is dropped: cumulative rounding, which spends the remainder exactly.
-    let total: f64 = stretched.iter().sum();
+    let total: f64 = shares.iter().sum();
     let rest = (nodes - classes) as f64;
     let (mut sum, mut dealt) = (0.0, 0usize);
-    stretched
+    shares
         .iter()
         .map(|share| {
             sum += share;
@@ -148,6 +155,8 @@ impl CorpusSpec {
                 "{} sources over {} nodes at one citation each leaves a source uncited",
                 self.sources, self.nodes
             ))
+        } else if self.edges_per_class == 0 || self.relationships == 0 {
+            Some("a class with no edge to declare leaves its nodes linking to nothing".to_string())
         } else if self.commits < 2 {
             Some("a corpus takes two commits: its ontologies, then its nodes".to_string())
         } else if revised > self.nodes {
@@ -168,7 +177,11 @@ impl CorpusSpec {
     /// the sweep compared two different questions.
     pub fn graph(&self, config: &ScalingConfig) -> SynthCorpus {
         let sizes = class_sizes(&config.class_shares, self.classes, self.nodes);
-        grow(config, sizes, config.seed ^ self.classes as u64)
+        let schema = Schema {
+            edges_per_class: self.edges_per_class,
+            relationships: self.relationships,
+        };
+        grow(config, sizes, schema, config.seed ^ self.classes as u64)
     }
 
     /// Write the corpus into `dir`, which must be empty or absent, as a git repository.
@@ -400,26 +413,27 @@ struct Hop {
     targets: BTreeSet<usize>,
 }
 
-/// The relationship that reaches the most nodes. A hop pays for each edge it matches and again
-/// for each node it lands on, so the one to measure is the widest the corpus has and not
-/// whichever the first node happened to draw. The generator licenses each relationship from
-/// one class to one class, so a relationship is a whole hop.
+/// The hop that reaches the most nodes. A hop pays for each edge it matches and again for each
+/// node it lands on, so the one to measure is the widest the corpus has and not whichever the
+/// first node happened to draw. It is a relationship between two classes, since classes may
+/// share a relationship name.
 fn widest_hop(graph: &SynthCorpus) -> Option<Hop> {
-    let mut hops: BTreeMap<usize, Hop> = BTreeMap::new();
+    let mut hops: BTreeMap<(usize, usize, usize), BTreeSet<usize>> = BTreeMap::new();
     for node in &graph.nodes {
         for (target, relationship) in &node.out {
-            hops.entry(*relationship)
-                .or_insert_with(|| Hop {
-                    from: node.class,
-                    relationship: *relationship,
-                    to: graph.nodes[*target].class,
-                    targets: BTreeSet::new(),
-                })
-                .targets
+            hops.entry((*relationship, node.class, graph.nodes[*target].class))
+                .or_default()
                 .insert(*target);
         }
     }
-    hops.into_values().max_by_key(|hop| hop.targets.len())
+    let ((relationship, from, to), targets) =
+        hops.into_iter().max_by_key(|(_, targets)| targets.len())?;
+    Some(Hop {
+        from,
+        relationship,
+        to,
+        targets,
+    })
 }
 
 /// The generated repository's git side.
@@ -554,6 +568,25 @@ mod tests {
             .to_string()
     }
 
+    /// The two class rows are the same count of classes as each other and unlike in one thing:
+    /// how many declarations one relationship name gathers. That is what `lint` pays for.
+    #[test]
+    fn the_dense_schema_puts_every_declaration_under_one_name() {
+        let config = scaling::config().unwrap();
+        let declarations = |name: &str| {
+            let graph = config.on_disk.select(name).unwrap()[0].graph(&config);
+            let mut by_name: BTreeMap<usize, usize> = BTreeMap::new();
+            for (relationship, _) in declared(&graph).into_iter().flatten() {
+                *by_name.entry(relationship).or_default() += 1;
+            }
+            (by_name.len(), by_name.values().copied().max().unwrap())
+        };
+        let (names, most) = declarations("16k-classes");
+        assert!(names == 1 && most > 40_000, "{names} names, {most}");
+        let (names, most) = declarations("16k-classes-sparse");
+        assert!(names == 36 && most < 200, "{names} names, {most}");
+    }
+
     /// Every committed row, since a run that reaches the fifth of five and refuses it has
     /// spent the first four.
     #[test]
@@ -585,6 +618,8 @@ mod tests {
         assert!(refused(|s| s.classes = 0));
         assert!(refused(|s| s.sources = 65));
         assert!(refused(|s| s.sources = 0));
+        assert!(refused(|s| s.edges_per_class = 0));
+        assert!(refused(|s| s.relationships = 0));
         assert!(refused(|s| s.commits = 1));
         assert!(refused(|s| s.commits = 11));
     }

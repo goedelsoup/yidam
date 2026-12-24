@@ -14,6 +14,7 @@
 //! | classes | `journey-classes` | a loop over classes × nodes |
 //! | sources | `journey-sources` | a loop over sources × nodes |
 //! | the largest | `16k` | a step quadratic in nodes, at a size of #2684's table |
+//! | the largest, classes | `16k-classes` | what `lint` pays for a class that declares many edges |
 //!
 //! They are separate tests because nextest runs them side by side and stops any one at its
 //! own limit.
@@ -48,45 +49,51 @@ use std::time::Duration;
 /// A step's name and the most `status`es of CPU it may take.
 type Bounds = &'static [(&'static str, f64)];
 
-/// The most CPU `status` itself may take over 4,096 nodes, and over 16,000. Ten times what a
-/// debug build took on an M-series laptop, 6 s and 19 s.
+/// The most CPU `status` itself may take over 4,096 nodes, and over 16,000. An M-series laptop
+/// took 6 s and 19 s, and the `cli-full` runner 15 s and 49 s, so four times the slower.
 const STATUS_4K: Duration = Duration::from_secs(60);
 const STATUS_16K: Duration = Duration::from_secs(190);
 
-// Each multiple below is about twice the one measured, which stands beside it: a debug build on
-// an M-series laptop, one journey at a time, December 2026, before #2685. They hold the slow
-// paths where they are and do not say that they are acceptable. #2685 removes four of them, and
-// is what should bring these down:
+// Beside each multiple is what was measured, on an M-series laptop with one journey running and
+// on the `cli-full` runner with four: debug builds, December 2026, before #2685. A single figure
+// is the laptop's. The bound is about twice the larger. They hold the slow paths where they are,
+// and do not say that they are acceptable. #2685 is what should bring these down:
 //
-// - `query` in `LARGEST`. It is the quadratic step, and `CLASSES` shows what is left without
-//   it: a query that reaches five nodes costs 0.31. A bound of 2 would then fail on today's.
-// - `lint` in `SOURCES`, to the `NODES` bound. The difference is the sources × nodes loop.
-// - `lint` in `CLASSES`, held to the `NODES` bound already. At 4,096 nodes the class effect is
-//   too small to see here; `mise run bench-commands` shows it at 16,000.
+// - `query` in `LARGEST`, to 1. It is the quadratic step, and `CLASSES` shows what is left
+//   without it: a query that reaches few nodes costs 0.5. Both machines would then fail on
+//   the figures here.
+// - `query` in `NODES` and `SOURCES`, to 1, for the same reason and with less to spare.
+// - `lint` in `SOURCES`, to whatever `NODES` has. The difference is the sources × nodes loop.
+//   It is small on the runner, so read `mise run bench-commands` for that one too.
 // - `show`, in all three. It reads one node and costs a whole load and more.
+// - `lint` in `LARGEST_CLASSES`, to 5.5. The same classes with three edges declared by each
+//   (`16k-classes-sparse`) cost 4.1. `CLASSES` is too small to show the difference.
 const NODES: Bounds = &[
-    ("graph-check", 0.5), // 0.16
-    ("lint", 7.0),        // 3.5
-    ("query", 3.0),       // 1.5
-    ("show", 2.5),        // 1.1
-    ("regen", 5.0),       // 2.3
-    ("export", 11.0),     // 5.4
+    ("graph-check", 0.5), // 0.16, 0.14
+    ("lint", 7.0),        // 3.5, 3.4
+    ("query", 3.0),       // 1.5, 1.1
+    ("show", 2.5),        // 1.1, 0.8
+    ("regen", 5.0),       // 2.3, 2.0
+    ("export", 11.0),     // 5.4, 4.2
 ];
 const CLASSES: Bounds = &[
-    ("lint", 7.0),  // 3.4
-    ("query", 1.0), // 0.31
-    ("show", 4.0),  // 2.0
-    ("regen", 5.5), // 2.7
+    ("lint", 7.0),  // 3.6
+    ("query", 1.0), // 0.5
+    ("show", 5.0),  // 2.6
+    ("regen", 5.5), // 2.8
 ];
 const SOURCES: Bounds = &[
-    ("lint", 12.0), // 6.0
-    ("query", 3.0), // 1.4
-    ("show", 8.0),  // 3.8
-    ("regen", 5.0), // 2.5
+    ("lint", 12.0), // 6.0, 4.2
+    ("query", 3.0), // 1.4, 1.1
+    ("show", 8.0),  // 3.8, 1.8
+    ("regen", 5.0), // 2.5, 2.1
 ];
 const LARGEST: Bounds = &[
-    ("lint", 8.0),   // 4.0
-    ("query", 13.0), // 6.7
+    ("lint", 8.0),   // 4.0, 2.8
+    ("query", 13.0), // 6.7, 3.0
+];
+const LARGEST_CLASSES: Bounds = &[
+    ("lint", 13.0), // 6.8
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
@@ -158,18 +165,14 @@ impl Scale {
     /// once, and no other.
     fn query(&mut self) {
         let query = self.wrote.query.clone();
-        let relationship: usize = query
-            .split_once(" -r")
-            .and_then(|(_, rest)| rest.split_once("-> "))
-            .map(|(r, _)| r.parse().unwrap())
-            .unwrap();
         let wanted: BTreeSet<String> = self
             .graph
             .nodes
             .iter()
-            .flat_map(|n| n.out.iter())
-            .filter(|(_, r)| *r == relationship)
-            .map(|(t, _)| format!("c{}/n{t}.yml", self.graph.nodes[*t].class))
+            .flat_map(|n| n.out.iter().map(|(t, r)| (n.class, *t, *r)))
+            .map(|(from, t, r)| (from, t, r, self.graph.nodes[t].class))
+            .filter(|(from, _, r, to)| format!("c{from} -r{r}-> c{to}") == query)
+            .map(|(_, t, _, to)| format!("c{to}/n{t}.yml"))
             .collect();
         let limit = wanted.len().to_string();
         let r = self.step(&["query", &query, "--limit", &limit]);
@@ -182,8 +185,7 @@ impl Scale {
         self.j.expect(
             r.stdout.contains(&format!("{} result(s)", wanted.len())) && found == wanted,
             &format!(
-                "`{query}` reaches the {} nodes the generator pointed `r{relationship}` at, \
-                 and no others",
+                "`{query}` reaches the {} nodes the generator pointed it at, and no others",
                 wanted.len()
             ),
         );
@@ -286,5 +288,13 @@ fn journey_full_the_largest_corpus_lints_and_answers_a_one_hop_query() {
     let mut s = Scale::over("16k", STATUS_16K, LARGEST);
     s.step(&["lint"]);
     s.query();
+    s.finish();
+}
+
+/// The `16k-classes` row, whose largest class declares over a thousand edges.
+#[test]
+fn journey_full_the_largest_corpus_of_many_classes_lints() {
+    let mut s = Scale::over("16k-classes", STATUS_16K, LARGEST_CLASSES);
+    s.step(&["lint"]);
     s.finish();
 }

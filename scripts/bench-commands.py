@@ -5,7 +5,7 @@
 
 `yidam bench --scaling --write` writes the corpora. Their sizes are rows of
 `yidam/cli/src/cmd/bench/scaling.toml`, in sets: `table` (the default) is the five of #2684's
-table, `size` has nodes of the measured 5,900 characters, `history` puts one corpus behind 500
+table, `schema` is its 2,000 classes with few edges declared, `size` has nodes of 5,900 characters, `history` puts one corpus behind 500
 commits, and `journey` is what `scale_journey.rs` runs over. `--corpus` takes a set or one row.
 
 Each command runs once, alone, in the order printed, over a corpus nothing else touches. `query`
