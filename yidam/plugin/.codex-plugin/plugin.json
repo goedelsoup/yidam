@@ -1,7 +1,7 @@
 {
   "name": "yidam",
-  "version": "0.5.3",
-  "description": "Reach a yidam corpus from ChatGPT and Codex: up to seventeen MCP tools over the corpus, and twelve skills that say when to reach for them, and for the CLI, at the point each decision is made.",
+  "version": "0.5.4",
+  "description": "Reach a yidam corpus from ChatGPT and Codex: up to seventeen MCP tools over the corpus, and thirteen skills that say when to reach for them, and for the CLI, at the point each decision is made.",
   "author": {
     "name": "goedelsoup",
     "url": "https://github.com/goedelsoup"

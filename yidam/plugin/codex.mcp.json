@@ -4,7 +4,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "exec sh \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/yidam/yidam/0.5.3/scripts/serve.sh\" --no-project-build"
+        "exec sh \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/yidam/yidam/0.5.4/scripts/serve.sh\" --no-project-build"
       ],
       "env_vars": [
         "CODEX_HOME",

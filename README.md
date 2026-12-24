@@ -53,7 +53,7 @@ In Claude Code, two lines install the plugin:
 /plugin install yidam@yidam
 ```
 
-They add the MCP server registration and twelve skills, each one saying when to ask the server
+They add the MCP server registration and thirteen skills, each one saying when to ask the server
 rather than guess. The plugin carries no binary, so install the CLI first. Without the plugin,
 `claude mcp add yidam -- yidam serve --mcp` registers the server alone, and
 [Connecting an agent](https://goedelsoup.github.io/yidam/mcp-server/) covers every other client.

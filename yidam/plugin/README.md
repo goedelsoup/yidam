@@ -17,9 +17,9 @@ the surface RFC-0005 froze: seventeen read tools over the corpus, three more at 
 that a corpus has to ask for, a capability block that declares its holes at connect time, and
 an `absence` field on every empty answer saying which kind of nothing it is.
 
-**Twelve skills**, in [`skills/`](skills/) — one per decision the corpus constrains, two for
-the decision of what to do next, one for the project that is not a corpus yet, and four for
-work only the CLI does:
+**Thirteen skills**, in [`skills/`](skills/) — one per decision the corpus constrains, two for
+the decision of what to do next, one for answering somebody outside the corpus, one for the
+project that is not a corpus yet, and four for work only the CLI does:
 
 | Skill | Fires before | Calls |
 |---|---|---|
@@ -31,6 +31,7 @@ work only the CLI does:
 | `linking-a-node` | a link between nodes | `licensed_edges`; `neighbors` where the class contract is absent |
 | `citing-a-dependency` | a `cites:` into a dependency | `check_citation` |
 | `reading-a-corpus` | answering from the corpus | `retrieve`, `get_node`, `query`, …; `doubt` where a node does not hold |
+| `answering-from-a-corpus` | telling somebody outside the corpus what it says | `retrieve`, `get_node`, `claims`, `open_questions`, `check_citation`; `doubt` where it is wrong |
 | `upgrading-a-corpus` | a re-vendor or a migration | nothing — runs `yidam migrate` and the vendor task |
 | `revising-a-class` | a change to what a class declares | nothing — runs `yidam fit`, `yidam propose` and `yidam migrate` |
 | `resolving-in-a-sangha` | settling a disagreement between electors | nothing — git and `yidam sangha` |
