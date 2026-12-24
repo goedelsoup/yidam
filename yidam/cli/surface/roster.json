@@ -169,6 +169,7 @@
     {"name":"bench --keyword","tier":"stable"},
     {"name":"bench --root","tier":"stable"},
     {"name":"bench --scaling","tier":"stable"},
+    {"name":"bench --write","tier":"stable"},
     {"name":"bundle --root","tier":"stable"},
     {"name":"bundle-status --root","tier":"stable"},
     {"name":"catalog audit --format","tier":"stable"},
