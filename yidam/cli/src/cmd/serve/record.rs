@@ -129,6 +129,7 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 use super::reason::Reason;
+use super::refusal::Refusal;
 
 /// The file every `tools/call` appends one line to, relative to the corpus root.
 ///
@@ -223,7 +224,7 @@ impl Record {
         commit: &str,
         tool: &str,
         args: &Value,
-        outcome: &Result<Value, String>,
+        outcome: &Result<Value, Refusal>,
         reason: &Reason,
         elapsed: Duration,
     ) {
@@ -258,7 +259,7 @@ fn entry(
     commit: &str,
     tool: &str,
     args: &Value,
-    outcome: &Result<Value, String>,
+    outcome: &Result<Value, Refusal>,
     reason: &Reason,
     keep_words: bool,
     elapsed: Duration,
@@ -454,13 +455,14 @@ pub(crate) fn refuse_unless_ignored(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::serve::refusal::Code;
 
     /// A line whose answer gave no reason, from a corpus that keeps no words.
     fn entry(
         commit: &str,
         tool: &str,
         args: &Value,
-        outcome: &Result<Value, String>,
+        outcome: &Result<Value, Refusal>,
         elapsed: Duration,
     ) -> Value {
         super::entry(
@@ -536,7 +538,7 @@ mod tests {
         ensure_ignored(tmp.path(), &dir).unwrap();
     }
 
-    fn ok(body: Value) -> Result<Value, String> {
+    fn ok(body: Value) -> Result<Value, Refusal> {
         Ok(body)
     }
 
@@ -652,7 +654,7 @@ mod tests {
             ("list_nodes", ok(json!({"nodes": [{"id": "concept/a"}]}))),
             (
                 "retrieve",
-                Err("invalid-argument: query is required".to_string()),
+                Err(Code::InvalidArgument.refuse("query is required")),
             ),
         ] {
             let e = entry("c", tool, &json!({}), &outcome, Duration::ZERO);
@@ -692,7 +694,7 @@ mod tests {
             ("retrieve", ok(json!({"unmatched": 3, "results": []}))),
             (
                 "covers",
-                Err("invalid-argument: question is required".to_string()),
+                Err(Code::InvalidArgument.refuse("question is required")),
             ),
         ] {
             let e = entry("c", tool, &json!({}), &outcome, Duration::ZERO);
@@ -725,7 +727,7 @@ mod tests {
             "abc1234",
             "retrieve",
             &json!({}),
-            &Err("invalid-argument: query is required".to_string()),
+            &Err(Code::InvalidArgument.refuse("query is required")),
             Duration::ZERO,
         );
         assert_eq!(e["outcome"], "error");
@@ -762,7 +764,10 @@ mod tests {
             "words",
             "ms",
         ];
-        for outcome in [ok(json!({"nodes": []})), Err("refused".to_string())] {
+        for outcome in [
+            ok(json!({"nodes": []})),
+            Err(Code::InvalidArgument.refuse("refused")),
+        ] {
             let e = entry(
                 "abc1234",
                 "list_nodes",

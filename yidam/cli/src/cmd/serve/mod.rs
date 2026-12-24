@@ -33,6 +33,7 @@ pub(crate) mod profile;
 mod prompts;
 mod reason;
 pub(crate) mod record;
+mod refusal;
 mod resources;
 mod sources;
 pub(crate) mod tools;

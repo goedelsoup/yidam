@@ -19,6 +19,7 @@
 use serde_json::Value;
 
 use super::absence::{resolve_class, ClassArg};
+use super::refusal::Refusal;
 use super::ServerState;
 use crate::cmd::query::lang;
 
@@ -41,7 +42,7 @@ pub(super) fn of(
     state: &ServerState,
     tool: &str,
     args: &Value,
-    outcome: &Result<Value, String>,
+    outcome: &Result<Value, Refusal>,
 ) -> Reason {
     let Ok(body) = outcome else {
         return Reason::default();
