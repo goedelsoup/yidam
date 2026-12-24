@@ -246,9 +246,11 @@ landed.
    fails on a missing `yidam-core`. `release.sh` enforces that ordering, which is the reason it
    exists: the ordering was documented in a workflow comment and then not followed by the person
    who had written it hours earlier.
-7. **Dispatch [Install channels](https://github.com/goedelsoup/yidam/actions/workflows/install-channels.yml)**
-   once the release is out. Deliberately manual: crates.io index propagation is a lag nobody
-   controls, and a check whose reds are sometimes timing is one people learn to shrug at.
+7. **Watch the [Release](https://github.com/goedelsoup/yidam/actions/workflows/release.yml) run**
+   on a `cli/v*` tag. It builds every target and publishes the GitHub release. The tap, the
+   cluster image and the crate follow, and then the install channels are checked. A target that
+   does not build blocks the crate, because `cargo publish` cannot be undone. *Re-run failed jobs*
+   retries a job that failed.
 
 ### Credentials
 

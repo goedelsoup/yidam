@@ -276,6 +276,7 @@ fn the_cli_release_requires_every_workflow_the_tag_fires() {
         ".github/workflows/release.yml",
         ".github/workflows/tap.yml",
         ".github/workflows/publish-crates.yml",
+        ".github/workflows/install-channels.yml",
     ] {
         assert!(
             cli.contains(wf),

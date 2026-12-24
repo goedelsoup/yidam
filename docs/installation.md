@@ -4,7 +4,7 @@ The `yidam` binary is the whole toolchain. There is no daemon, no service, and n
 configure before the first run — a derived repository records which yidam governs it in its
 own `.yidam.toml`, and the binary reads that.
 
-Six channels serve the same artifact. Each one is exercised weekly by
+Six channels serve the same artifact. Each one is exercised weekly and after every CLI release by
 [`install-channels.yml`](https://github.com/goedelsoup/yidam/blob/main/.github/workflows/install-channels.yml),
 which runs the lines below verbatim in a container holding only the tools the line claims to
 need and asserts that `yidam --version` answers with the latest release. A channel that stops

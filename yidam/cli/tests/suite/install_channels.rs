@@ -563,6 +563,81 @@ fn the_channel_check_runs_on_a_schedule_and_when_it_changes() {
     );
 }
 
+/// `cargo publish` waits for the binary build, and every CLI release is verified (#2695).
+///
+/// Both workflows used to start from the same tag push, so the one step of a release that
+/// cannot be undone did not wait for the step most likely to show it is broken. Verification
+/// ran when someone remembered to dispatch it. Each half can come undone in a diff that looks
+/// harmless: a tag pattern put back, or an entry dropped from a `needs`.
+#[test]
+fn a_cli_release_builds_then_publishes_the_crate_then_verifies_the_channels() {
+    let yaml = |rel: &str| -> yidam_core::yaml::Value {
+        yidam_core::yaml::from_str(&read(rel)).unwrap_or_else(|e| panic!("{rel} parses: {e}"))
+    };
+    let needs = |job: &yidam_core::yaml::Value| -> Vec<String> {
+        match job["needs"].as_str() {
+            Some(one) => vec![one.to_string()],
+            None => job["needs"]
+                .as_sequence()
+                .expect("the job names what it needs")
+                .iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect(),
+        }
+    };
+
+    let crates = yaml(".github/workflows/publish-crates.yml");
+    let tags: Vec<&str> = crates["on"]["push"]["tags"]
+        .as_sequence()
+        .expect("publish-crates.yml lists the tags it starts from")
+        .iter()
+        .filter_map(|t| t.as_str())
+        .collect();
+    assert_eq!(
+        tags,
+        ["sdk/rust/v*"],
+        "publish-crates.yml starts itself on a tag release.yml calls it for, so the crate is \
+         published before the binaries are built"
+    );
+
+    let release = yaml(".github/workflows/release.yml");
+    let jobs = &release["jobs"];
+    assert_eq!(
+        jobs["crates"]["uses"].as_str(),
+        Some("./.github/workflows/publish-crates.yml")
+    );
+    assert_eq!(needs(&jobs["crates"]), ["publish"]);
+    assert!(
+        needs(&jobs["publish"]).contains(&"build".to_string()),
+        "release.yml's publish job no longer needs the build, so neither does the crate"
+    );
+    for job in ["publish", "crates"] {
+        let condition = jobs[job]["if"].as_str().unwrap_or_default();
+        assert!(
+            !condition.contains("always()")
+                && !condition.contains("cancelled()")
+                && !condition.contains("failure()"),
+            "`{job}` runs after a failed build: {condition}"
+        );
+    }
+
+    let channels = &jobs["channels"];
+    assert_eq!(
+        channels["uses"].as_str(),
+        Some("./.github/workflows/install-channels.yml")
+    );
+    assert_eq!(
+        channels["with"]["tag"].as_str(),
+        Some("${{ github.ref_name }}")
+    );
+    for feeds_a_channel in ["publish", "tap", "crates"] {
+        assert!(
+            needs(channels).contains(&feeds_a_channel.to_string()),
+            "the channels are checked without waiting for `{feeds_a_channel}`"
+        );
+    }
+}
+
 /// A publish that published nothing must not be green.
 ///
 /// `CARGO_REGISTRY_TOKEN` has never been configured. With the earlier warn-and-exit-0, the
