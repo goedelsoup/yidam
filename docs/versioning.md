@@ -201,6 +201,16 @@ It has three consumers now — the CLI declares it, and both editor clients name
 will parse. A client that meets a major it does not know says so and disables verdict features
 rather than guessing at an envelope it cannot read.
 
+### Text output is not a contract
+
+Text is for a person and may change in any release. A script reads `--format json`. One line is
+excepted: the first line of `yidam --version` keeps its form, because tasks in `mise.yidam.toml`
+read it.
+
+[RFC-0001](rfcs/0001-report-contract.md) calls report text "the byte-for-byte contract". That means
+three implementations render one version alike, and the parity goldens hold them to it. It does not
+mean that the text stays the same from one release to the next.
+
 ### Each CLI release ships the spec a producer writes against
 
 A repository that writes `.yidam/` files without building yidam needs the schemas, the commit
