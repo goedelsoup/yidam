@@ -122,17 +122,17 @@ So `.yidam/private-paths` is read again at release time, against the directories
 enter a bundle. A match fails the release *whether or not the repository is private*. Private
 material inside a published bundle is one download away from anywhere.
 
-Three of those directories the archive carries as files: `.yidam/corpus`, `.yidam/skills`,
-`.yidam/decisions`. The fourth is `.yidam/catalog`, and it is not obvious — **no catalog file
-is in a bundle at all.** A bundle carries `index/corpus.arrow`, and that index has a `text`
-column. The embedding step composes that text from the catalog as well as the corpus. So a
-private catalog entry's prose ships inside the archive while no catalog file does. It was
-missing from the guard until issue #443, for exactly that reason: the omission looked correct.
+Five of those directories the archive carries as files: `.yidam/corpus`, `.yidam/skills`,
+`.yidam/decisions`, `.yidam/roles` and `.yidam/index`. The sixth is `.yidam/catalog`, and it is
+not obvious — **no catalog file is in a bundle at all.** A bundle carries `index/corpus.arrow`,
+and that index has a `text` column. The embedding step composes that text from the catalog as
+well as the corpus. So a private catalog entry's prose ships inside the archive while no catalog
+file does.
 
-The list is duplicated in the workflow, and a test compares it against
-`vault::derived_sources(Derived::Bundle)` — the same question asked by `yidam vault push
---bundle`. Two lists of one fact, each pinned only by itself, is how one of them silently stops
-matching; that is what happened here.
+There is one list, in the binary that packs the archive. The workflow keeps no copy. It runs
+`yidam policy gate disclose/derived --kind bundle`, which reads the list that `yidam vault push
+--bundle` and `yidam export` read. A test packs a bundle and fails if the list differs from what
+came out.
 
 ### Two audiences are two repositories
 
@@ -168,8 +168,9 @@ Some reads are not publication, and none of them refuses. `query`, `pack`, `show
 answer the person who holds the checkout. So does `yidam serve` over stdio or on loopback.
 
 - **An export for your own use refuses too.** The command cannot tell who will read the file.
-- **A line that is not a path refuses.** `../x`, `/x`, `x/*` and `x # why` are examples. So does a
-  file that cannot be read. An absent or empty file declares nothing.
+- **A line that is not a path refuses**, and is quoted. `../x`, `/x`, `x/*` and `x # why` are
+  examples. So does a file that cannot be read. An absent or empty file declares nothing.
+  `yidam vault push` and `yidam policy gate` read the file the same way.
 - **A `.yiz` carries no declaration.** `yidam serve --bundle` cannot check one, so the check is
   made when the bundle is written. A bundle `yidam cluster pin` made is a branch, and is checked.
 - **A repository can state its own rule** in `.yidam/policy/disclose/derived.rego`. All of these

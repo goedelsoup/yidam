@@ -1349,7 +1349,7 @@ Domain notes.
         "{ci_after}"
     );
     assert!(
-        ci_after.contains("yidam regen --check"),
+        ci_after.contains("yidam gates run regen"),
         "a gate the old region lacked did not arrive"
     );
 

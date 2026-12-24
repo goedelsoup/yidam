@@ -16,8 +16,8 @@
   no node-model change**
 - **Parent epic:** #420 — this RFC specifies **#426**. ~~Blocked on **#423** for a transport~~
   (#423 shipped 2026-09-03). Leaves Draft on one live observation (Open questions). It does
-  **not** wait on #428 to be built: §5 accepts a loopback base.
-- **Downstream reference case:** none yet — `examples/streamflow` under D1 (#428), by
+  **not** wait on a deployment: §5 accepts a loopback base.
+- **Downstream reference case:** none yet — `examples/streamflow` under D1 (~~#428~~, closed unbuilt), by
   construction.
 
 > **Version coordination, 2026-09-04.** Migration as first written reserved contract `0.12.0 → 0.13.0` for
@@ -73,6 +73,11 @@
 >   it would refuse the profile on every new corpus. It asked conditionally, so the profile
 >   withholds the tier and says why, as an unmet identity clause does. `act = true` still
 >   refuses (§2).
+
+> **Amended 2026-12-24 (#2566): what a locator opens.** This RFC gave `url` one job, that a reader
+> can follow it, and left the page at the other end to #428's reference deployment. #428 is
+> closed: nobody hosts one, and yidam ships the server with its deployment docs. So the base is
+> each operator's own, and §5 now says what to publish there. The locator has not changed.
 
 ## Summary
 
@@ -297,7 +302,7 @@ count foreign rows exactly as §5 does for base-less dependencies.
 `k` is fixed at the canonical default of 5. A profile that quietly retrieved a different number
 would be a second retrieval policy hiding inside a rendering. Changing it is a claim about how a
 particular model searches, which no case in this repository can check; it is revisable on evidence
-from the reference deployment (#428) and not before.
+from a live connector and not before.
 
 **`fetch(id)` → `get_node({id})`.**
 
@@ -398,7 +403,31 @@ and the flag overrides the file for that run only.
 
 The base may be any absolute URL, `http://localhost:…` included, so testing against the Responses
 API needs no deployment — the refusal is about *absence*, not about publicness. This is also why
-the build does not wait on #428: #428 supplies a base worth citing, not the code that renders one.
+the build does not wait on a deployment: publishing a corpus supplies a base worth citing, not the
+code that renders one.
+
+**What answers at the locator is a published web export (#2566).** `export --format web` writes
+`node/<class>/<name>/index.html` for every node, and that file opens the corpus page at the node.
+Published at the base, the site answers every locator of the corpus it was written from. Three
+other designs were weighed:
+
+- **Put the fragment in the locator,** `<base>/#<class>/<name>`, which the page already opens. It
+  needs a setting that says which form a base takes, since a base in use today must keep its
+  addresses, and RDF subjects would have to follow the setting or disagree with it. It also rests
+  on something the vendor does not state. Its pages, read 2026-12-24, ask for a "canonical URL for
+  citation" and, for company knowledge, "absolute, user-openable URLs". They say nothing of
+  fragments, or of how citations are compared. A client that dropped the fragment would make every
+  citation in a report one link to the front page. That is inference and not an observation, and
+  the path form does not depend on it.
+- **Serve a page from the MCP server.** The reader of a citation has a browser and not the bearer
+  token, so the server would need a second, unauthenticated surface over the same corpus. That is
+  a second decision about who may read it, made by a flag.
+- **Leave it to a router.** One may still answer the same address. Nothing here stops it.
+
+A site and a server are published separately, so either can be ahead. A node the site does not
+hold is the host's 404, or the page's own "not in this corpus" where an older file remains. The
+page names the revision it was written from. It never widens who may read a node: a corpus that
+declares a private path cannot be exported (#2541), and the site holds only what the export did.
 
 **A dependency node cannot use the local base.** `retrieve` searches every installed dependency and
 hands back qualified ids; rendering `<local-base>/upstream::concept/foo` would assert that this
@@ -421,9 +450,10 @@ branch before a lock can feed it is the surface-with-no-consumer shape RFC-0032 
 same reason; the profile implements omit-and-count only, and the per-package branch lands with
 whatever puts a base in the lock.
 
-`url` is what still makes D1 concrete: until #428 exists, the only true thing `--public-base` can
-name is a loopback address or a tunnel, which is enough to build and measure against and not
-enough to publish citations from.
+~~`url` is what still makes D1 concrete: until #428 exists, the only true thing `--public-base` can
+name is a loopback address or a tunnel.~~ #428 will not exist. `--public-base` names the site an
+operator publishes. A loopback address or a tunnel is still enough to build and measure against,
+and not enough to publish citations from.
 
 ### 6 — `fetch` takes qualified ids, and that is already settled
 
@@ -479,7 +509,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
 ## What this does not do
 
 - **It does not add a transport.** #423 did, and the profile rides on it.
-- **It does not deploy anything.** #428 owns the base `url` points at.
+- **It does not deploy anything.** The operator publishes what `url` points at (§5).
 - **It does not touch the canonical nineteen.** No rename, no alias, no new tier. A server started
   without `--profile` is byte-identical to today's.
 - **It does not open a write path.** D2 holds writes closed off-platform, both platform tools are
@@ -546,7 +576,7 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
   left is whether ChatGPT parses the result against *its* expected shape and refuses an extra key
   there — in which case the fallback is that the canonical fields survive only in the notice
   result and in `fetch` text, a real loss for structured clients. **This is not knowable from
-  documentation and must be observed before this RFC leaves Draft.** It does not need #428: one
+  documentation and must be observed before this RFC leaves Draft.** It does not need a deployment: one
   `search` call through the Responses API's MCP tool, against a server behind a tunnel with
   `--public-base` set to the tunnel's URL, answers it. It is the one thing here a fixture cannot
   settle, and it does **not** block building the profile — only accepting the RFC.

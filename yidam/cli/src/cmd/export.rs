@@ -85,15 +85,15 @@ impl ExportFormat {
     /// directory and not a file in every arm, as `vault::derived_sources` has it: `textql` reads
     /// the class files and no node, and a private directory beside them still refuses it.
     fn sources(&self) -> Vec<&'static str> {
-        use crate::publish::{bundle_sources, index_sources};
+        use crate::vault::{derived_sources, Derived};
         match self {
             // The site carries the bundle.
-            Self::Bundle | Self::Web => bundle_sources(),
+            Self::Bundle | Self::Web => derived_sources(Derived::Bundle).to_vec(),
             // `public_base` is written into every subject.
             Self::Rdf => vec![".yidam/corpus", ".yidam/config.toml"],
             Self::GraphMl | Self::Llms => vec![".yidam/corpus"],
             // The index's rows, text included, become a table.
-            Self::Sqlite => index_sources(),
+            Self::Sqlite => derived_sources(Derived::Index).to_vec(),
             // A feed names the catalog entry it loads.
             Self::Warehouse | Self::Textql => {
                 vec![".yidam/corpus", ".yidam/catalog", ".yidam/warehouse"]
@@ -196,7 +196,13 @@ pub fn export(
             );
         }
         ExportFormat::Web => {
-            let data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            let mut data = super::export_web_data::page_data(&crate::corpus::Corpus::open(root));
+            // The page names the commit it was written from, and the files it was written from
+            // may have moved past it. Outside a repository there is no commit to qualify.
+            let read = [".yidam/corpus", ".yidam/catalog"].map(String::from);
+            data["uncommitted"] = super::operational::dirty(root, &read)
+                .is_ok_and(|changed| !changed.is_empty())
+                .into();
             let files = render_web(model, &data, options.webllm_model.as_deref())?;
             for (rel, bytes) in &files {
                 let path = out.join(rel);

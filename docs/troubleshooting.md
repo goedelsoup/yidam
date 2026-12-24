@@ -30,7 +30,7 @@ yidam doctor — /home/you/my-domain
                                        → mise run yidam-vendor-update, then yidam migrate routes
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
                                        → yidam migrate scaffold, then mise run yidam-vendor-update
-  ok    ci                             runs yidam graph-check, yidam lint, yidam regen --check
+  ok    ci                             runs yidam gates run (graph-check), yidam gates run (lint), yidam gates run (regen)
   ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
   fail  corpora                        not installed: hydrology

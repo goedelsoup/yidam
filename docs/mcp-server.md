@@ -721,6 +721,48 @@ notice back, with `metadata.kind` set to `notice`.
 server refuses to start. A dependency's nodes have no base of their own. `search` omits them and
 counts them in `yidam.omitted`. `fetch` still reads one by its qualified id, with a null `url`.
 
+**Publish a web export at that base, or the links open nothing.** This server answers `/mcp` and
+serves no page for a node. `yidam export --format web` writes a file at every
+`node/<class>/<name>`, and it opens the corpus page at that node. The page shows the node, the
+standing of its claims, the sources it cites and the corpus revision.
+
+To try it on an example corpus, make a repository and publish it on port 8000:
+
+```sh
+mkdir streamflow && cd streamflow && git init
+yidam init --example streamflow
+yidam export --format web --out ../streamflow-site
+python3 -m http.server 8000 --directory ../streamflow-site
+```
+
+Then serve the same corpus from a second terminal, with the site as its base:
+
+```sh
+yidam serve --mcp --http --profile openai --public-base http://localhost:8000
+```
+
+A `search` for `canyon outlet gage` now answers with this `url`, and a `fetch` of that `id`
+answers with the same one. It opens the node:
+
+```text
+http://localhost:8000/node/gage/canyon-outlet
+```
+
+| Your deployment | Set the base to |
+|---|---|
+| A web export is published | The address of that site's `index.html`, without the file name. A subdirectory is fine. |
+| Something else already answers `<base>/node/<class>/<name>` | Leave it as it is. The address has not changed. |
+| Only the MCP endpoint | The address you will publish an export at. Its links open nothing until you do. Never the MCP server's own address. |
+
+- **The host must serve `index.html` for a directory**, as GitHub Pages, nginx and Python's
+  `http.server` do. An object store read without its website endpoint does not.
+- **A node the site does not hold is the host's 404.** A node added since the last export is one.
+  Where a removed node's file is still there, the page says the node is not in the corpus.
+- **The site is as readable as you make it.** It does not check the token that this server checks. For
+  a corpus with restricted readers, publish it behind a sign-in those readers have.
+- **A corpus that declares a private path has no site.** `export` refuses it whole. A link to one of
+  its nodes shows a reader the class and name in the address, and nothing else.
+
 **Every canonical tool refuses** with an error that begins `not-in-profile`. It names the profile
 and the tool. It wins over `capability-not-supported`, because no change to the corpus makes the
 call reachable under the profile. The handshake says which vocabulary is live, as

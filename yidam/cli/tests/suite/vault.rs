@@ -2420,7 +2420,7 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
     );
 
     let said = run(tmp.path(), &cache, &["vault", "push", "--index"])
-        .ok()
+        .failed()
         .said();
     assert!(said.contains("refused"), "{said}");
     assert!(said.contains("dossier"), "names the path: {said}");
@@ -2436,6 +2436,128 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
         !tmp.path().join(".yidam/index.lock").exists(),
         "and nothing may be recorded"
     );
+}
+
+/// **A bundle carries every file of every role, and the vector index (#2666).** Declared after
+/// the bundle was built, each used to go to the store with exit 0, and the release gate asks
+/// the same list. `.yidam/catalog` reaches a bundle as index rows.
+#[test]
+fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
+    for dir in ["corpus", "catalog", "skills", "decisions", "roles", "index"] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = repo(Some(&derived_config(store.path())));
+        let cache = tmp.path().join("cache");
+        write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+        let declared = format!(".yidam/{dir}/held");
+        write(&tmp.path().join(&declared).join("x.md"), b"embargoed");
+        let gate = ["policy", "gate", "disclose/derived", "--kind", "bundle"];
+        // Nothing declared, both let it through, so the refusals below are the declaration's.
+        run(tmp.path(), &cache, &gate).ok();
+        write(
+            &tmp.path().join(".yidam/private-paths"),
+            format!("{declared}/\n").as_bytes(),
+        );
+
+        let pushed = run(tmp.path(), &cache, &["vault", "push", "--bundle"]);
+        let released = run(tmp.path(), &cache, &gate);
+        pushed.failed();
+        released.failed();
+        for said in [pushed.said(), released.said()] {
+            assert!(said.contains("refuse"), "{dir}: {said}");
+            assert!(said.contains(&format!("`{declared}`")), "{dir}: {said}");
+        }
+        assert!(!store.path().join("sha256").exists(), "{dir} was sent");
+        assert!(!tmp.path().join(".yidam/index.lock").exists(), "{dir}");
+    }
+}
+
+/// An index and an embedding set hold the corpus's text in their own directory, and a corpus may
+/// declare only that one (#2666). Each used to be sent, while `index push` refused.
+#[test]
+fn an_index_or_embedding_set_declared_private_itself_is_not_pushed() {
+    for kind in ["index", "embeddings"] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = repo(Some(&derived_config(store.path())));
+        let cache = tmp.path().join("cache");
+        index_at(tmp.path(), b"vectors");
+        write(&tmp.path().join(".yidam/embeddings/note/a.json"), b"{}");
+        let declare = |dir: &str| {
+            write(
+                &tmp.path().join(".yidam/private-paths"),
+                format!(".yidam/{dir}/\n").as_bytes(),
+            )
+        };
+        let push = ["vault", "push", &format!("--{kind}")];
+        let gate = ["policy", "gate", "disclose/derived", "--kind", kind];
+
+        declare(kind);
+        let pushed = run(tmp.path(), &cache, &push);
+        let asked = run(tmp.path(), &cache, &gate);
+        pushed.failed();
+        asked.failed();
+        for said in [pushed.said(), asked.said()] {
+            assert!(said.contains("refuse"), "{kind}: {said}");
+            assert!(said.contains(&format!("`.yidam/{kind}`")), "{kind}: {said}");
+        }
+        assert!(!store.path().join("sha256").exists(), "{kind} was sent");
+        assert!(!tmp.path().join(".yidam/index.lock").exists(), "{kind}");
+
+        // The other one's directory is not what this is made of.
+        declare(if kind == "index" {
+            "embeddings"
+        } else {
+            "index"
+        });
+        run(tmp.path(), &cache, &gate).ok();
+        run(tmp.path(), &cache, &push).ok();
+        assert!(store.path().join("sha256").exists(), "{kind} was not sent");
+    }
+}
+
+/// A line that names no path refuses each push and each decision, and is quoted (#2666). It used
+/// to match nothing, which read as nothing being in the way.
+#[test]
+fn a_declaration_line_that_cannot_be_applied_refuses_every_push_and_gate() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"an open-access paper");
+    entry(tmp.path(), "paper", &digest, "    redistributable: true\n");
+    index_at(tmp.path(), b"vectors");
+    write(&tmp.path().join(".yidam/embeddings/note/a.json"), b"{}");
+    write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+    let asked: &[&[&str]] = &[
+        &["vault", "push"],
+        &["vault", "push", "--dry-run"],
+        &["vault", "push", "--index"],
+        &["vault", "push", "--embeddings"],
+        &["vault", "push", "--bundle"],
+        &["policy", "gate", "disclose/derived", "--kind", "bundle"],
+        &["policy", "gate", "disclose/at_rest"],
+    ];
+    for line in ["../corpus", ".yidam/corpus/*", ".yidam/corpus # embargoed"] {
+        write(
+            &tmp.path().join(".yidam/private-paths"),
+            format!("dossier/\n{line}\n").as_bytes(),
+        );
+        for args in asked {
+            let r = run(tmp.path(), &cache, args);
+            assert!(!r.success(), "{args:?} over {line:?}: {}", r.said());
+            assert!(
+                r.stderr
+                    .contains(&format!("`{line}` in .yidam/private-paths")),
+                "{args:?} does not quote {line:?}: {}",
+                r.said()
+            );
+        }
+        assert!(!store.path().join("sha256").exists(), "{line:?}");
+    }
+    // The line put right, the same pushes go.
+    write(&tmp.path().join(".yidam/private-paths"), b"dossier/\n");
+    for args in asked {
+        run(tmp.path(), &cache, args).ok();
+    }
+    assert!(store.path().join("sha256").exists());
 }
 
 /// Pushing an unchanged index a second time uploads nothing and rewrites nothing. This is what
@@ -2576,6 +2698,62 @@ fn push_commit_authors_one_commit_per_artifact() {
     assert_eq!(subjects[2], "genesis: a derived repository");
     for s in &subjects[..2] {
         assert_operational(s);
+    }
+}
+
+/// One refused artifact does not hold back the other: it is sent, recorded and committed as it
+/// would be alone, and then the push exits 1 (#2666). The refused one is in no store, no lock
+/// and no commit. A dry run gives the same answer and writes nothing.
+#[test]
+fn a_push_of_two_artifacts_sends_the_allowed_one_and_fails_for_the_refused_one() {
+    let push = ["vault", "push", "--index", "--bundle"];
+    for extra in [None, Some("--commit"), Some("--dry-run")] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = committed_repo(store.path());
+        let cache = tmp.path().join("cache");
+        index_at(tmp.path(), b"the vectors");
+        write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+        // A bundle packs the roles and an index does not.
+        write(&tmp.path().join(".yidam/roles/critic/role.toml"), b"x = 1");
+        write(&tmp.path().join(".yidam/private-paths"), b".yidam/roles\n");
+        let args: Vec<&str> = push.into_iter().chain(extra).collect();
+        let r = run(tmp.path(), &cache, &args);
+        r.failed();
+        assert_eq!(r.code, 1, "{extra:?}: {}", r.said());
+        assert!(r.stdout.contains("refused: `.yidam/roles`"), "{}", r.said());
+        assert!(
+            r.stderr.contains("refused to push `bundle`,"),
+            "{extra:?}: {}",
+            r.said()
+        );
+
+        let lock = std::fs::read_to_string(tmp.path().join(".yidam/index.lock"));
+        let log = common::git::out(tmp.path(), &["log", "--format=%s"]);
+        let commits = log.lines().count();
+        if extra == Some("--dry-run") {
+            assert!(r.stdout.contains("would send index"), "{}", r.said());
+            assert!(!store.path().join("sha256").exists());
+            assert!(lock.is_err());
+            assert_eq!(commits, 1, "{log}");
+            continue;
+        }
+        let lock = lock.unwrap();
+        assert!(lock.contains("[index]"), "{lock}");
+        assert!(!lock.contains("[bundle]"), "{lock}");
+        let sent = lock
+            .split('"')
+            .find(|w| w.len() == 64)
+            .unwrap_or_else(|| panic!("no digest in {lock}"));
+        assert!(holds(store.path(), sent), "the lock names what is stored");
+        if extra == Some("--commit") {
+            assert_eq!(commits, 2, "{log}");
+            assert!(log.starts_with("index: "), "{log}");
+        } else {
+            assert_eq!(commits, 1, "{log}");
+        }
+
+        // Asked for alone, the allowed one is a push like any other.
+        run(tmp.path(), &cache, &["vault", "push", "--index"]).ok();
     }
 }
 

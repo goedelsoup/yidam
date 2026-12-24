@@ -347,7 +347,7 @@ fn the_scaffolds_gate_steps_annotate() {
         let runs: Vec<&str> = ci
             .lines()
             .map(str::trim)
-            .filter(|l| l.starts_with(&format!("run: yidam {gate}")))
+            .filter(|l| l.starts_with(&format!("run: yidam gates run {gate}")))
             .collect();
         assert_eq!(runs.len(), 1, "{gate}: {runs:?}");
         assert!(runs[0].ends_with("--format github"), "{}", runs[0]);

@@ -7,6 +7,9 @@
 //! `ci.yml` itself (#1066). This is that generator, upstream, so every derived repository gets
 //! the table and the gate that holds it current.
 //!
+//! `yidam gates run` is the other half, in [`super::gates_run`]: the gates yidam gives a
+//! repository, run rather than listed. A repository with no `ci.yml` gets that list here.
+//!
 //! **It reads the workflow and nothing else.** `yidam regen --check` gates the block, so what
 //! it holds has to be a function of the commit — and `.github/workflows/ci.yml` is tracked,
 //! which is the whole of why this can be a REGEN block at all. It does not run the gates, ask
@@ -25,6 +28,9 @@ use anyhow::{Context, Result};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use clap::ValueEnum as _;
+
+use super::gates_run::{called_in, Gate, GatesRunArgs};
 use crate::regen::update_file_regen;
 
 /// Where the workflow is read from, relative to the repository root.
@@ -52,14 +58,55 @@ pub fn gates(root: Option<&Path>) -> Result<()> {
 fn render(root: &Path) -> Result<String> {
     let path = root.join(WORKFLOW);
     if !path.exists() {
-        return Ok(format!(
-            "_No `{WORKFLOW}` — nothing gates a push to this repository._"
-        ));
+        return Ok(without_a_workflow());
     }
     let text = std::fs::read_to_string(&path).with_context(|| format!("reading {WORKFLOW}"))?;
     let workflow: yidam_core::yaml::Value =
         yidam_core::yaml::from_str(&text).with_context(|| format!("parsing {WORKFLOW}"))?;
     Ok(table(&rows(&workflow)))
+}
+
+/// The block where there is no [`WORKFLOW`] (#2542).
+///
+/// CI on another forge is not read, so this says which gates `yidam gates run` holds and not
+/// that a push is held to them.
+fn without_a_workflow() -> String {
+    let mut out = format!(
+        "No `{WORKFLOW}` here, and no other CI configuration is read, so this cannot say what \
+         gates a push. `yidam gates run` runs these, in this order:\n\n\
+         | gate | runs | passes when |\n|---|---|---|\n"
+    );
+    for gate in Gate::value_variants() {
+        let help = gate
+            .to_possible_value()
+            .and_then(|v| v.get_help().map(ToString::to_string))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "| {} | `yidam {}` | {} |",
+            gate.name(),
+            gate.command(),
+            cell(&help)
+        );
+    }
+    out.trim_end().to_string()
+}
+
+/// What a step's `yidam gates run` runs, since the call itself names gates and not commands.
+fn gates_note(run: &str) -> Option<String> {
+    let mut gates: Vec<Gate> = Vec::new();
+    for line in run.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for gate in called_in(line).concat() {
+            if !gates.contains(&gate) {
+                gates.push(gate);
+            }
+        }
+    }
+    let commands: Vec<String> = gates
+        .iter()
+        .map(|g| format!("`yidam {}`", g.command()))
+        .collect();
+    (!commands.is_empty()).then(|| format!("runs {}", commands.join(", ")))
 }
 
 /// Every `run:` step of every job, in the order the file gives them.
@@ -80,7 +127,7 @@ fn rows(workflow: &yidam_core::yaml::Value) -> Vec<Row> {
             let Some(run) = step["run"].as_str() else {
                 continue;
             };
-            let mut notes = Vec::new();
+            let mut notes: Vec<String> = gates_note(run).into_iter().collect();
             if let Some(cond) = step["if"].as_str() {
                 notes.push(format!("when `{}`", cond.trim()));
             }
@@ -225,14 +272,30 @@ fn table(rows: &[Row]) -> String {
 
 /// `yidam gates`'s arguments (#1629).
 #[derive(clap::Args, Debug)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct GatesArgs {
+    #[command(subcommand)]
+    sub: Option<GatesCommand>,
     #[command(flatten)]
     root: crate::cmd::RootArg,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum GatesCommand {
+    /// Run every gate yidam gives this repository, and fail if any one fails
+    ///
+    /// What a CI calls, on any forge, and what a person can run by hand. A gate that fails
+    /// does not stop the ones after it, and the last line names each that failed. Needs the
+    /// whole git history. Reads no forge variable and makes no network call.
+    Run(GatesRunArgs),
 }
 
 impl GatesArgs {
     /// Run `yidam gates` as these arguments ask.
     pub fn run(self) -> Result<()> {
+        if let Some(GatesCommand::Run(args)) = self.sub {
+            return args.run();
+        }
         crate::regen::reading(|| gates(self.root.as_deref()))
     }
 }
@@ -266,7 +329,7 @@ jobs:
       - name: graph-check
         run: yidam graph-check --format github
       - name: lint
-        run: yidam lint --commits --range origin/main..HEAD --format github
+        run: yidam gates run lint --range origin/main..HEAD --format github
       - name: REGEN blocks are current
         run: yidam regen --check
   crates:
@@ -323,9 +386,12 @@ jobs:
             "{runs:?}"
         );
         assert!(
-            runs.contains(&"`yidam lint --commits --range origin/main..HEAD --format github`"),
+            runs.contains(&"`yidam gates run lint --range origin/main..HEAD --format github`"),
             "{runs:?}"
         );
+        // The call names a gate, so the note says which command that is.
+        let lint = rows.iter().find(|r| r.step == "lint").unwrap();
+        assert_eq!(lint.notes, ["runs `yidam lint --commits`"]);
         assert!(runs.contains(&"`yidam regen --check`"), "{runs:?}");
     }
 
@@ -388,9 +454,9 @@ jobs:
         let text = std::fs::read_to_string(root.join("sadhana/github/workflows/ci.yml")).unwrap();
         let rows = rows(&yidam_core::yaml::from_str(&text).unwrap());
         for gate in [
-            "`yidam graph-check --format github`",
-            "`yidam lint --commits --range origin/main..HEAD --format github`",
-            "`yidam regen --check`",
+            "`yidam gates run graph-check --format github`",
+            "`yidam gates run lint --range origin/main..HEAD --format github`",
+            "`yidam gates run regen`",
         ] {
             assert!(
                 rows.iter().any(|r| r.runs == gate),
@@ -406,13 +472,31 @@ jobs:
         );
     }
 
-    /// Nothing to read is a sentence, not an error: a repository that has not installed the
-    /// workflow still runs `regen`.
+    /// No workflow to read is not an error, and not a claim that nothing gates: the CI may be
+    /// another forge's. The table is the list `yidam gates run` runs.
     #[test]
-    fn a_repository_without_the_workflow_renders_a_sentence() {
+    fn a_repository_without_the_workflow_is_told_what_the_command_runs() {
         let dir = tempfile::tempdir().unwrap();
         let text = render(dir.path()).unwrap();
         assert!(text.contains("No `.github/workflows/ci.yml`"), "{text}");
+        assert!(!text.contains("nothing gates"), "{text}");
+        let gates: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("| ")?.split(" |").next())
+            .skip(1)
+            .collect();
+        assert_eq!(gates, ["private-paths", "graph-check", "lint", "regen"]);
+        assert!(text.contains("| `yidam regen --check` |"), "{text}");
+    }
+
+    /// One step can be the whole list, on a repository that writes its own workflow.
+    #[test]
+    fn a_step_that_runs_every_gate_names_them_all() {
+        let note = gates_note("# yidam gates run lint\nyidam gates run --private").unwrap();
+        for gate in Gate::value_variants() {
+            assert!(note.contains(gate.command()), "{note}");
+        }
+        assert_eq!(gates_note("# yidam gates run"), None);
     }
 }
 

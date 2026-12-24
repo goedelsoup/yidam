@@ -238,9 +238,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$IS_PRIVATE" = "true" ]; then
-            yidam policy gate disclose/at_rest
+            yidam gates run private-paths --private
           else
-            yidam policy gate disclose/at_rest --public
+            yidam gates run private-paths
           fi
 
   corpus:
@@ -495,24 +495,32 @@ jobs:
           mise run yidam-vendor-update"
           fi
 
+      # ── The gates ───────────────────────────────────────────────────────────
+      #
+      # `yidam gates run` is every gate yidam gives this repository, and it is what a CI on
+      # any other forge calls (#2542). Here each gate has a step of its own, for two things
+      # GitHub does per step: it names the one that failed, and it keeps ten annotations of
+      # each level. `private-paths`, the fourth, is the job above. A test upstream holds
+      # these steps to the command's own list.
+      #
       # `--format github` prints every finding in this log and then annotates the file it is
       # about, so a reviewer reads it on the pull request. It changes no exit code. GitHub
       # keeps ten errors, ten warnings and ten notices from a step, and the step says when
       # there were more. `--format sarif` is the other route, for a repository with code
       # scanning, which not every private one has; see the CLI reference.
       - name: graph-check
-        run: yidam graph-check --format github
+        run: yidam gates run graph-check --format github
 
       # Gates against .yidam/lint-baseline.yml, not against zero. The question is
       # whether this change made the corpus less clean — inherited debt is enumerable
       # and listed; new debt is not. `yidam lint --bless` updates the baseline.
       #
-      # --commits adds the vocabulary check over the commits under review. It is Warn
+      # It also runs the vocabulary check over the commits under review. It is Warn
       # severity, so it reports and never gates: history cannot be rewritten to fix a
       # verb, and a check that fails on the past wedges every existing repo shut. The
       # range keeps it to this change rather than re-reporting the whole log each run.
       - name: lint
-        run: yidam lint --commits --range origin/main..HEAD --format github
+        run: yidam gates run lint --range origin/main..HEAD --format github
 
       # REGEN blocks are generated content. If a README's committed table no
       # longer matches what the CLI produces, the index is stale and every
@@ -536,13 +544,14 @@ jobs:
       # property of how a checkout was fetched rather than of the commit, so no committed
       # value could be green both here and on a machine that had run `git fetch`.
       #
-      # `--check` rather than run-and-diff. The old form regenerated into the working
-      # tree and asked git whether anything moved, which works in CI and cannot be run
-      # locally with work in flight — the diff it reads is every diff, not just its own.
+      # The gate is `yidam regen --check` rather than run-and-diff. The old form regenerated
+      # into the working tree and asked git whether anything moved, which works in CI and
+      # cannot be run locally with work in flight — the diff it reads is every diff, not
+      # just its own.
       # `regen --check` writes nothing and reports which blocks are stale, so the same
       # command answers the same question on a dirty tree.
       - name: REGEN blocks are current
-        run: yidam regen --check
+        run: yidam gates run regen
 
   # <!-- /YIDAM:CI -->
 

@@ -26,6 +26,8 @@ const DESIGN_TOKENS: &str = include_str!(concat!(env!("OUT_DIR"), "/design-token
 /// written as `assets/main.css`, so these are written under `assets/` at the same paths
 /// (#1680). Without them the page would render in the fallback faces, silently.
 const DESIGN_FONTS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/design-fonts.rs"));
+/// What is written at each node's public address, `node/<class>/<name>/`.
+const NODE_HTML: &str = include_str!("../../assets/web/node.html");
 
 /// Render the static web agent site: relative paths and their contents.
 ///
@@ -39,7 +41,13 @@ const DESIGN_FONTS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/desig
 /// assets/main.js        retrieval + UI logic (vanilla, no module: see index.html)
 /// assets/main.css       the design system, then the page's own styles
 /// assets/fonts/…        the four font families as woff2, each with its LICENSE
+/// node/<class>/<name>/  index.html, which opens the page at that node
 /// ```
+///
+/// The last is what makes a locator resolve (#2566). [`node_locator`] names a node by a path,
+/// and a static host has a file for a path or it answers 404. So a site published at a corpus's
+/// `public_base` serves every address `serve --profile openai` cites and `export --format rdf`
+/// names a subject by, and serves none for a node it does not hold.
 ///
 /// transformers.js, apache-arrow, and WebLLM are loaded from the CDN URLs
 /// pinned in the config — the exporter ships no model weights. Model IDs are
@@ -105,7 +113,43 @@ pub(crate) fn render_web(
             .iter()
             .map(|(rel, bytes)| (format!("assets/{rel}"), bytes.to_vec())),
     );
+    for node in data["nodes"].as_array().into_iter().flatten() {
+        let id = node["id"].as_str().unwrap_or_default();
+        let locator = node_locator("", id);
+        let path = locator.trim_start_matches('/');
+        let title = match node["label"].as_str() {
+            Some(label) if !label.is_empty() => label,
+            _ => id,
+        };
+        let target = json!({ "id": id, "depth": path.split('/').count() });
+        let html = NODE_HTML
+            .replacen("__NODE_JSON__", &inline_json(&target.to_string()), 1)
+            .replacen("__NODE_TITLE__", &escape_text(title), 1);
+        files.push((format!("{path}/index.html"), html.into_bytes()));
+    }
     Ok(files)
+}
+
+/// The locator of this corpus's own node `id` under `base`: `<base>/node/<class>/<name>`.
+///
+/// Built from the id and not by parsing one. `skill/x` parses as a skill, and in a corpus with a
+/// class named `skill` it is a node's id. The one renderer still writes the string.
+pub(crate) fn node_locator(base: &str, id: &str) -> String {
+    yidam_core::uri::render_locator(
+        base,
+        &yidam_core::uri::Reference {
+            corpus: None,
+            kind: yidam_core::uri::Kind::Node,
+            path: id.to_string(),
+            rev: None,
+            fragment: None,
+        },
+    )
+}
+
+/// `text` as the text of an HTML element.
+fn escape_text(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;")
 }
 
 /// `json` as it may be written inside a `<script>` element.

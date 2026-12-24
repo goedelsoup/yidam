@@ -19,8 +19,9 @@
 # The absolute URL a reader can follow to this corpus, if it has one. A node's locator is
 # `<public_base>/node/<class>/<name>`. `yidam serve --mcp --profile openai` renders every
 # citation `url` from it and will not start without one; `--public-base` names one for a
-# single run instead, such as a tunnel or `http://localhost:8787`. Top-level, so it goes
-# above the first section header.
+# single run instead, such as a tunnel or `http://localhost:8787`. Publish what
+# `yidam export --format web` writes there, and each locator opens its node. Top-level, so it
+# goes above the first section header.
 # public_base = "https://corpus.example.org"
 
 # ── the clocks ────────────────────────────────────────────────────────────────

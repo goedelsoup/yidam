@@ -270,6 +270,17 @@ fn gate_hits(text: &str, own_task: &dyn Fn(&str) -> Option<String>, depth: usize
                 add(label, staged);
             }
         }
+        // `private-paths` alone checks where files are and not the graph, so it is not one.
+        for gates in crate::cmd::gates_run::called_in(code) {
+            let corpus: Vec<&str> = gates
+                .iter()
+                .filter(|g| g.reads_the_corpus())
+                .map(|g| g.name())
+                .collect();
+            if !corpus.is_empty() {
+                add(format!("yidam gates run ({})", corpus.join(", ")), false);
+            }
+        }
         for (at, _) in code.match_indices("mise run ") {
             let token: String = code[at + "mise run ".len()..]
                 .chars()
@@ -355,7 +366,7 @@ pub(super) fn check_ci(root: &Path) -> Answer {
                     "no `.github/workflows/`, so no CI this can read checks the corpus{}",
                     hooks.note()
                 ),
-                "a workflow step running `yidam graph-check` — or, with CI elsewhere, run it there",
+                "a CI step running `yidam gates run`, on whichever forge this repository is",
             )],
         );
     };
@@ -661,8 +672,24 @@ jobs:
             .expect("the scaffold's YIDAM:CI region");
         assert_eq!(
             gates_in(region, &no_tasks, TASK_DEPTH),
-            ["yidam graph-check", "yidam lint", "yidam regen --check"]
+            [
+                "yidam gates run (graph-check)",
+                "yidam gates run (lint)",
+                "yidam gates run (regen)"
+            ]
         );
+    }
+
+    /// The whole list in one call, and the one gate that says nothing about the graph (#2542).
+    #[test]
+    fn the_shared_command_is_a_gate_unless_it_runs_only_private_paths() {
+        assert_eq!(
+            gates_in("- run: yidam gates run --private", &no_tasks, TASK_DEPTH),
+            ["yidam gates run (graph-check, lint, regen)"]
+        );
+        for text in ["- run: yidam gates run private-paths", "- run: yidam gates"] {
+            assert!(gates_in(text, &no_tasks, TASK_DEPTH).is_empty(), "{text}");
+        }
     }
 
     /// A derived repository under git whose `core.hooksPath` hook holds `body`.

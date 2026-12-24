@@ -35,6 +35,7 @@ pub(crate) mod fit;
 #[cfg(any(test, fuzzing))]
 pub mod fuzz;
 mod gates;
+mod gates_run;
 pub(crate) mod graph;
 pub(crate) mod hook;
 // `vector-read`, the same build that reads an index: building one writes `corpus.arrow` from

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::paths::{require_yidam_repo, resolve_root, resolve_root_in};
 use crate::vault::{self, Cache, ContentHash, Route, Vaults, Verdict};
-use anyhow::{bail, Result};
+use anyhow::{bail, Context as _, Result};
 
 // ── the artifacts this repository computes ───────────────────────────────────
 //
@@ -146,7 +146,7 @@ pub(super) fn push_derived(
     }
     require_declared(&vaults, only)?;
     let cache = cache()?;
-    let private = vault::read_private_paths(&root)?;
+    let private = vault::read_private_paths(&root).context("refusing to push to a vault")?;
     let mut policies = crate::policy::Policies::load(&root)?;
     let mut lock = vault::load_lock(&root)?;
 
@@ -174,9 +174,32 @@ pub(super) fn push_derived(
         ),
     };
     match outcome.stopped {
-        None => Ok(()),
+        None => none_refused(&plan),
         Some(e) => Err(e),
     }
+}
+
+/// An error naming every artifact the guard refused, once the walk has done the rest.
+///
+/// A catalog artifact that is refused leaves a push at 0: a corpus of papers holds some nobody
+/// may host. Each of these was asked for by a flag, so a script that reads 0 would take it as
+/// stored (#2666). What was allowed is sent, recorded and committed first, as it would be alone.
+fn none_refused(plan: &[DerivedItem<'_>]) -> Result<()> {
+    let refused: Vec<String> = plan
+        .iter()
+        .filter_map(|item| match item {
+            DerivedItem::Refused(d, _) => Some(format!("`{}`", d.kind())),
+            _ => None,
+        })
+        .collect();
+    if refused.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "refused to push {}, for the reasons above. A refused artifact is neither sent nor \
+         recorded in .yidam/index.lock.",
+        refused.join(" and ")
+    )
 }
 
 /// A derived artifact's staging file, removed when the guard goes out of scope.
@@ -199,7 +222,7 @@ enum DerivedItem<'a> {
     /// Routed to this vault, which `--vault` leaves out (#1731).
     Elsewhere(vault::Derived, &'a str),
     /// The guard refuses it, with every reason.
-    Refused(Vec<String>),
+    Refused(vault::Derived, Vec<String>),
     /// To be packed and sent to this vault.
     Send {
         d: vault::Derived,
@@ -234,7 +257,7 @@ fn plan_push_derived<'a>(
                 DerivedItem::Elsewhere(d, name)
             }
             Route::To(name, cfg) => match refusal(d)? {
-                Some(why) => DerivedItem::Refused(why),
+                Some(why) => DerivedItem::Refused(d, why),
                 None => DerivedItem::Send { d, name, cfg },
             },
         };
@@ -302,7 +325,7 @@ fn settled(item: &DerivedItem<'_>) -> Option<DerivedStep> {
         DerivedItem::Local(d) => Some(DerivedStep::Local(*d)),
         DerivedItem::Unroutable(d, why) => Some(DerivedStep::Unroutable(*d, why.clone())),
         DerivedItem::Elsewhere(d, name) => Some(DerivedStep::Elsewhere(*d, name.to_string())),
-        DerivedItem::Refused(why) => Some(DerivedStep::Refused(why.clone())),
+        DerivedItem::Refused(_, why) => Some(DerivedStep::Refused(why.clone())),
         DerivedItem::Send { .. } => None,
     }
 }
@@ -833,7 +856,9 @@ mod tests {
         })
         .unwrap();
         assert_eq!(asked, [vault::Derived::Index]);
-        assert!(matches!(&plan[0], DerivedItem::Refused(why) if why.len() == 2));
+        assert!(
+            matches!(&plan[0], DerivedItem::Refused(vault::Derived::Index, why) if why.len() == 2)
+        );
         assert!(matches!(
             &plan[1],
             DerivedItem::Unroutable(vault::Derived::Bundle, _)
@@ -967,7 +992,10 @@ mod tests {
                 name: "default",
                 cfg,
             },
-            DerivedItem::Refused(vec!["one".to_string(), "two".to_string()]),
+            DerivedItem::Refused(
+                vault::Derived::Index,
+                vec!["one".to_string(), "two".to_string()],
+            ),
             DerivedItem::Local(vault::Derived::Index),
             DerivedItem::Elsewhere(vault::Derived::Index, "sources"),
         ]

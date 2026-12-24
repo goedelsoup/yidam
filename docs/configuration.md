@@ -886,6 +886,9 @@ A node's locator is `<public_base>/node/<class>/<name>`, after
 [RFC-0032](rfcs/0032-reference-grammar.md) §4.2. It is the link a stranger can follow. A
 `yidam://` identifier cannot be followed, so it is never put where a link is expected.
 
+Publish a [web export](domain-computer.md#the-web-agent) at the base and each locator opens its
+node. The key only names the address. It publishes nothing.
+
 Two readers use it. `serve --mcp --profile openai` renders every `url` from it, and refuses
 to start without one. `--public-base <url>` names a base for one run instead, and overrides this
 key. A tunnel or `http://localhost:8787` is accepted. The refusal is about a missing base, not a
