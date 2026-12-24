@@ -27,5 +27,6 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`: eve
 | `.yidam/corpus/concept/label-shared-a.yml`, `label-shared-b.yml` | `label-shared` (one finding on each) |
 | `.yidam/corpus/gauge.ont.yml`, `measure.ont.yml` | `class-shape-shared` (one finding on each) |
 | `.yidam/corpus/concept/claim-property-undeclared.yml` | `claim-property-undeclared` |
+| `.yidam/bench/questions.yml` | `question-set-malformed` |
 
 The clean scaffolding is `concept.ont.yml` (which declares `max_lines: 3` and two optional properties), `concept/traversal.yml`, and `concept/retrieval.yml`, a hub that links every concept except `orphan-in.yml` so that `orphan-in` fires on that node alone. `only-instance-of` lives under `measure/` because `concept` authors only an edge to itself, which makes it a sink class whose instances are exempt. `measure.ont.yml` is a real class for `missing-property` and also one half of the `class-shape-shared` pair, so it carries that finding too. There are no other incidental findings.

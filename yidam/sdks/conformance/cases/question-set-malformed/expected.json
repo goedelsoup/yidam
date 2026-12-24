@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "question-set-malformed",
+      "node": ".yidam/bench/questions.yml:4",
+      "severity": "error"
+    }
+  ]
+}

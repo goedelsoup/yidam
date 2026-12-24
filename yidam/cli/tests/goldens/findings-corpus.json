@@ -671,6 +671,27 @@
       "severity": "warn"
     }
   ],
+  "question-cite-unresolved": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/bench/questions.yml:5",
+      "severity": "error"
+    }
+  ],
+  "question-set-malformed": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/bench/questions.yml:5",
+      "severity": "error"
+    }
+  ],
+  "question-unsupported": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/bench/questions.yml:6",
+      "severity": "warn"
+    }
+  ],
   "quotation-span-drift": [
     {
       "corpus": "citations",

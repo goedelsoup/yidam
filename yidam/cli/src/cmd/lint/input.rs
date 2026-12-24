@@ -81,7 +81,7 @@ pub(crate) struct Input<'a> {
 
     // ── whole groups ────────────────────────────────────────────────────────────
     //
-    // Twelve producers answer several checks from one walk, and the roster takes one field of
+    // Thirteen producers answer several checks from one walk, and the roster takes one field of
     // the `Checks` each returns. Cached here rather than at the call site so the walk happens
     // once however many of its checks are asked for — and so that a roster entry is still one
     // expression. A field is named for the spec its check is built from, and
@@ -100,6 +100,7 @@ pub(crate) struct Input<'a> {
     commitment_checks: OnceLock<commitments::Checks>,
     calculator_checks: OnceLock<calculators::Checks>,
     pin_checks: OnceLock<super::pins::Checks>,
+    question_checks: OnceLock<super::questions::Checks>,
     declared_tables: OnceLock<Vec<super::tables::Table>>,
     table_checks: OnceLock<super::tables::Checks>,
 }
@@ -163,6 +164,7 @@ impl<'a> Input<'a> {
             commitment_checks: OnceLock::new(),
             calculator_checks: OnceLock::new(),
             pin_checks: OnceLock::new(),
+            question_checks: OnceLock::new(),
             declared_tables: OnceLock::new(),
             table_checks: OnceLock::new(),
         }
@@ -776,6 +778,19 @@ impl<'a> Input<'a> {
     pub(crate) fn pin_checks(&self) -> &super::pins::Checks {
         self.pin_checks
             .get_or_init(|| super::pins::checks(self.root(), self.sources()))
+    }
+
+    /// The question set held to the corpus beside it, read through the overlay like the nodes.
+    pub(crate) fn question_checks(&self) -> &super::questions::Checks {
+        self.question_checks.get_or_init(|| {
+            super::questions::checks(&super::questions::Subject {
+                root: self.root,
+                overlay: self.overlay,
+                nodes: self.nodes(),
+                edges: self.edges(),
+                fields: self.claim_fields(),
+            })
+        })
     }
 
     /// Every table a `dataset` entry declares (RFC-0059), read through the overlay so the

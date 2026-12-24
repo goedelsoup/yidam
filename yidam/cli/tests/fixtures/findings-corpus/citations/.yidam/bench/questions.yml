@@ -1,0 +1,6 @@
+# The first question trips question-cite-unresolved and the second question-unsupported.
+version: 1
+corpus: citations
+questions:
+  - {id: question-cite-unresolved, question: What was renamed?, kind: lookup, cites: [concept/renamed]}
+  - {id: question-unsupported, question: How many steps?, kind: numeric, cites: [concept/cited], value: [seven]}

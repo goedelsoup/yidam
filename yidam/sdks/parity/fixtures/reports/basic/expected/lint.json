@@ -1116,6 +1116,30 @@
       "violations": []
     },
     {
+      "id": "question-set-malformed",
+      "title": "Question set that cannot be read",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "question-cite-unresolved",
+      "title": "Question citing a node that does not exist",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "question-unsupported",
+      "title": "Question whose cited nodes may no longer support its answer",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "calculator-script",
       "title": "a declared calculator reads, and invokes no macro",
       "severity": "error",

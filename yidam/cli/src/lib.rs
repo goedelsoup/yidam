@@ -248,9 +248,14 @@ pub use cmd::{
 #[doc(hidden)]
 pub use cmd::{generate_scaling_corpus, scaling_config, SynthCorpus, SynthNode};
 /// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
-/// Hidden: no command reads one yet, and the gate over the shipped sets does.
+/// `lint` holds a set to its corpus, and `question_set_checks` is those checks alone, so the
+/// gate over the shipped sets runs the code a derived repository runs (#2654). Hidden: both are
+/// for that gate.
 #[doc(hidden)]
-pub use cmd::{parse_bench_questions, BenchQuestion, BenchQuestionSet, BENCH_QUESTIONS_FILE};
+pub use cmd::{
+    parse_bench_questions, question_set_checks, BenchQuestion, BenchQuestionSet,
+    BENCH_QUESTIONS_FILE,
+};
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
 ///
