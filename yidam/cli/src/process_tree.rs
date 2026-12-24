@@ -50,7 +50,8 @@ pub(crate) fn end(child: &mut Child) {
 /// End `child`, and **only** `child`: whatever it started runs on until it finishes by itself.
 ///
 /// Windows has no parent to walk up to once a process exits, and its answer is a job object the
-/// child is started in. No release targets it yet (#1673).
+/// child is started in. The Windows release (#1673) ships with this: a timeout there can leave a
+/// `git` transport helper running until its own connection ends.
 #[cfg(not(unix))]
 pub(crate) fn end(child: &mut Child) {
     let _ = child.kill();

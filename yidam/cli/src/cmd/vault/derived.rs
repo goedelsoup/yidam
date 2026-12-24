@@ -495,11 +495,7 @@ fn send_derived(
     let saved = match changed && !commit {
         true => vault::save_lock(root, lock).map(|()| {
             let path = vault::lock_path(root);
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
+            let rel = crate::paths::rel_to(root, &path);
             log.push(DerivedStep::LockSaved(rel));
         }),
         false => Ok(()),
@@ -773,11 +769,7 @@ fn fetch_derived(
             }
             vault::unpack_from(root, d, &cache.path_of(&hash))?;
             let dest = d.path(root);
-            let path = dest
-                .strip_prefix(root)
-                .unwrap_or(&dest)
-                .display()
-                .to_string();
+            let path = crate::paths::rel_to(root, &dest);
             log.push(DerivedPullStep::Unpacked { d, hash, path });
         }
         Ok(())

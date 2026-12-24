@@ -765,6 +765,7 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
         // parse, match no output, and mask nothing.
         if path.starts_with('/')
             || path.starts_with("~/")
+            || crate::paths::foreign_path(path).is_some()
             || path
                 .split('/')
                 .any(|s| s.is_empty() || s == "." || s == "..")
@@ -772,7 +773,7 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
             bail!(
                 "capability `{name}` declares `stamps_input_commit = [\"{path}\"]`, which is \
                  not a plain repository-relative path — write it as the output's path from \
-                 the corpus root, with no `.`, `..`, empty segment or leading `/`"
+                 the corpus root, with no `.`, `..`, empty segment, backslash, drive or leading `/`"
             );
         }
         if !cap.writes.iter().any(|g| glob_covers(g, path)) {
@@ -931,6 +932,12 @@ fn check_glob(name: &str, glob: &str) -> Result<()> {
     }
     if g.starts_with('/') || g.starts_with("~/") {
         bail!("capability `{name}` declares an absolute glob `{glob}` — paths are relative to the corpus root");
+    }
+    if let Some(why) = crate::paths::foreign_path(g) {
+        bail!(
+            "capability `{name}` declares `{glob}`, which is not a path every system reads the \
+             same way: {why}"
+        );
     }
     if g.split('/').any(|s| s == "..") {
         bail!("capability `{name}` declares `{glob}`, which leaves the corpus");
@@ -1779,6 +1786,28 @@ verb   = "compute"
         let text = format!("{CALC}\n[capability.low-flow.cluster]\nmemory = \"8Gi\"\n");
         let err = format!("{:#}", Manifest::parse(&text, &corpus_only()).unwrap_err());
         assert!(err.contains("unknown field `memory`"), "{err}");
+    }
+
+    /// Split on `/` alone, each of these is one name inside the corpus. On Windows each is a
+    /// place outside it, so a step could read or write there (#1673).
+    #[test]
+    fn a_glob_in_windows_spelling_is_refused_on_every_system() {
+        for bad in [
+            r"..\..\x\**",
+            r"C:\x\**",
+            "C:x/**",
+            "./C:/x/**",
+            r"\\server\share\**",
+            r".yidam\computed\**",
+        ] {
+            assert!(check_glob("low-flow", bad).is_err(), "{bad}");
+            for key in [".yidam/corpus/**", ".yidam/computed/**"] {
+                let text = CALC.replace(&format!("\"{key}\""), &format!("'{bad}'"));
+                assert_ne!(text, CALC);
+                let e = format!("{:#}", Manifest::parse(&text, &corpus_only()).unwrap_err());
+                assert!(e.contains("not a path every system reads"), "{bad}: {e}");
+            }
+        }
     }
 
     #[test]

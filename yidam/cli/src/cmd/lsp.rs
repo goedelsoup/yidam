@@ -96,6 +96,12 @@ struct Fixable {
 /// to do: hand back a plausible path naming a different file.
 pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
+    // A network share, `file://host/share/a`: only Windows has a path for it.
+    let share = match cfg!(windows) && !rest.starts_with('/') {
+        true => format!("//{rest}"),
+        false => String::new(),
+    };
+    let rest = if share.is_empty() { rest } else { &share };
     let bytes = rest.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -110,7 +116,8 @@ pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
         out.push(bytes[i]);
         i += 1;
     }
-    Some(PathBuf::from(String::from_utf8(out).ok()?))
+    let decoded = String::from_utf8(out).ok()?;
+    Some(PathBuf::from(crate::paths::from_url_path(&decoded)))
 }
 
 /// `/a/b c.yml` → `file:///a/b%20c.yml`.
@@ -120,13 +127,15 @@ pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
 /// a fragment, `%` to be read as an escape that is not one, and `?` to open a query — each of
 /// which produces a URI naming some other file, or no file, without erroring.
 ///
+/// A Windows path takes the form an editor sends, `file:///C%3A/a`.
+///
 /// Byte-wise rather than char-wise so a multi-byte character is emitted as the sequence
 /// [`uri_to_path`] reads back. The two are inverses, and
 /// `a_path_survives_the_round_trip` is what holds them to it.
 pub(crate) fn path_to_uri(path: &Path) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::from("file://");
-    for byte in path.to_string_lossy().as_bytes() {
+    for byte in crate::paths::to_url_path(path).as_bytes() {
         match *byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
                 out.push(*byte as char);
@@ -1305,6 +1314,22 @@ mod tests {
                 "round trip lost {p:?} via {}",
                 path_to_uri(&path)
             );
+        }
+    }
+
+    /// What an editor on Windows sends, and what goes back to it (#1673).
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_uri_names_a_windows_path() {
+        for uri in ["file:///c%3A/a%20b/x.yml", "file:///C:/a%20b/x.yml"] {
+            assert_eq!(uri_to_path(uri), Some(PathBuf::from(r"C:\a b\x.yml")));
+        }
+        assert_eq!(
+            uri_to_path("file://host/share/x.yml"),
+            Some(PathBuf::from(r"\\host\share\x.yml"))
+        );
+        for path in [r"C:\a b\x.yml", r"\\?\C:\a b\x.yml"] {
+            assert_eq!(path_to_uri(Path::new(path)), "file:///C%3A/a%20b/x.yml");
         }
     }
 

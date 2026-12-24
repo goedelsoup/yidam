@@ -600,7 +600,7 @@ mod tests {
     fn read(command: &str) -> Vec<(Option<String>, Option<String>)> {
         commits(command, Path::new("/r"))
             .into_iter()
-            .map(|c| (c.dir.map(|d| d.display().to_string()), c.message))
+            .map(|c| (c.dir.map(|d| crate::paths::slash(&d)), c.message))
             .collect()
     }
 

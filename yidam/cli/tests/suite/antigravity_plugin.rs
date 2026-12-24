@@ -8,10 +8,13 @@
 //! What is *not* checked here: that Antigravity loads the folder. That needs Antigravity, and
 //! `agy plugin validate` is the tool for it.
 
+// The tests marked `unix` run the plugin's hook and launcher, which are POSIX shell.
+#[cfg(unix)]
 use std::path::Path;
 
 use serde_json::Value;
 
+#[cfg(unix)]
 use crate::common;
 use crate::common::canonical_repo_root;
 

@@ -105,9 +105,9 @@ default build. On glibc 2.35 to 2.38, use [the install script](#the-install-scri
 ## Claude Desktop, as a bundle
 
 Not a channel that installs a binary you run — it installs one Claude Desktop runs, without a
-terminal anywhere in the process. Download the `.mcpb` for your Mac from the
+terminal anywhere in the process. Download the `.mcpb` for your machine from the
 [latest release](https://github.com/goedelsoup/yidam/releases) and drag it onto the Extensions
-pane, or:
+pane. On Windows, take the one named `x86_64-pc-windows-msvc-keyword`. On a Mac you can also run:
 
 ```sh
 open yidam-0.35.0-aarch64-apple-darwin.mcpb    # Apple silicon
@@ -116,12 +116,46 @@ open yidam-0.35.0-x86_64-apple-darwin.mcpb     # Intel
 
 The bundle is a zip holding a manifest and the light `yidam` build, and the installer asks
 which repository to serve — so nothing lands on your `PATH` and no client configuration is
-written by hand. **macOS only**: Claude Desktop runs there and on Windows, and this project
-cross-compiles no Windows target.
+written by hand. There is no Linux bundle, because Claude Desktop does not run there. The
+Windows bundle is new in `cli/v0.36.0` and carries the [keyword build](#windows).
 
 It gives you the MCP server and nothing else. If you want to *run* `yidam` — `lint`, `status`,
 `propose` — you want one of the channels above as well. [Connecting an
 agent](mcp-server.md#claude-desktop-as-a-bundle) has the rest.
+
+## Windows
+
+From `cli/v0.36.0`, each release carries a Windows build for x86-64. It comes in two files:
+
+- An `.mcpb`, the [Claude Desktop bundle](#claude-desktop-as-a-bundle).
+- A `.zip` that holds `yidam.exe`. Unpack it and put its directory on your `PATH`.
+
+Both names end in `x86_64-pc-windows-msvc-keyword`. Both are on the [releases page](https://github.com/goedelsoup/yidam/releases), each with a
+`.sha256`. The binaries are not signed, so Windows may warn before it runs one.
+
+This is the **keyword build**: the default set without `vector-read`. It cannot build an index, and
+`retrieve` matches words only. [Below](#check-which-build-you-have) says what else that changes.
+You also need [Git for Windows](https://gitforwindows.org).
+
+The install script, Homebrew, mise and binstall do not serve Windows. Nor do these work there:
+
+- **The vendored mise tasks written in shell**, such as `yidam-build` and `yidam-vendor-update`.
+  mise hands a task to `cmd` on Windows. The one-line tasks, such as `graph-check` and `status`, run.
+- **A capability that runs `sh`**, until `sh` is on your `PATH`. Git for Windows ships one in its
+  `usr\bin` directory.
+- **The agent hooks**, which also run through `sh`. No hook has been tried on Windows.
+
+For those, use [WSL](https://learn.microsoft.com/windows/wsl/) and install the Linux build in it.
+
+**Two things are untested**: installing the bundle in Claude Desktop on Windows, and running under
+WSL. CI starts the bundled binary on Windows and opens an MCP session with it.
+
+Four protections are weaker than on macOS and Linux:
+
+- A signing key is written with its directory's permissions, not as readable by you alone.
+- A network command that times out can leave a `git` helper process running for a while.
+- The vault checks less closely that a draft was not swapped while it was being read.
+- An interrupted run's scratch files are kept for a day, even when no process is using them.
 
 ## Claude Code, as a plugin
 
@@ -160,7 +194,7 @@ yidam <version> (<commit>) [reports vector-read index export-graph tonpa serve-h
 Three facts, and the third is the one that matters: the version, the commit it was built from,
 and **the features compiled into it**. The version and commit are redacted; yours are whatever
 you installed. The feature list is not an example. It is the default set, which is what every
-released artifact carries except the Linux keyword build. That one lists everything but
+released artifact carries except the keyword build. That one lists everything but
 `vector-read`. A command that is absent from a build is absent because
 of that list, so it is printed on every `--version` rather than left to be discovered when a
 subcommand reports `unrecognized subcommand`.
@@ -173,7 +207,7 @@ ahead on `PATH`, and how stale the vendored prelude is.
 
 The binary is partitioned by cargo feature so the common case stays cheap to install. Released
 artifacts — the script, the tap, binstall — carry the **default** set. The one exception is the
-Linux keyword build, below.
+keyword build for Linux and [Windows](#windows), below.
 
 | Feature | Adds | Build cost |
 |---|---|---|

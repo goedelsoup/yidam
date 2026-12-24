@@ -529,6 +529,10 @@ silent. A hook the agent itself stops, such as at its timeout, says nothing of i
 
 The path check follows `..`, symlinks and absolute paths before it answers.
 
+**On Windows, every hook line needs `sh`**, which [Git for Windows](installation.md#windows) provides.
+`commit-subject` does not follow a Git Bash path such as `cd /c/work`, so it skips a commit made there.
+No hook line has been run on Windows.
+
 **Codex needs your trust first.** Open `/hooks` there to review them, as for the session's hooks.
 **In Antigravity the matchers name its current tools**: `write_file`, `edit_file` and `run_command`.
 A version that calls them something else runs none of these hooks.

@@ -337,7 +337,7 @@ pub fn started_age_secs(root: &Path, branch: Option<&str>) -> Option<u64> {
 }
 
 fn rel(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).display().to_string()
+    crate::paths::rel_to(root, p)
 }
 
 /// What arrived in one half of the report since the last round, and what left.

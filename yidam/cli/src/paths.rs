@@ -713,6 +713,163 @@ pub fn slash_str(s: &str) -> String {
     s.replace('\\', "/")
 }
 
+/// `path` relative to `root`, as the string an id, a finding and a baseline key are written in.
+///
+/// The separator is rewritten on Windows only. Elsewhere `\` is a character a file name may
+/// hold, and a path read off the disk there keeps it.
+pub fn rel_to(root: &Path, path: &Path) -> String {
+    on_disk(path.strip_prefix(root).unwrap_or(path))
+}
+
+/// A path read off this machine's disk, with its separators as `/`: [`slash`] on Windows, and
+/// the path as it is elsewhere.
+pub fn on_disk(path: &Path) -> String {
+    match cfg!(windows) {
+        true => slash(path),
+        false => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// Why a path a corpus file declares cannot be read as relative with `/` between its segments,
+/// or `None` when it can. The caller still refuses a leading `/` and a `..` segment.
+///
+/// A check that splits on `/` alone reads `..\..\x`, `C:\x`, `C:x` and `\\server\share` as one
+/// harmless name, and on Windows each of them leaves the corpus (#1673). They are refused on
+/// **every** system and not only there: a corpus written on one is read on another, and a
+/// declaration a person reviewed on a Mac must not mean another place on Windows. The cost is a
+/// file whose name holds a `\`, or a top-level one such as `a:b`. Windows can hold neither.
+pub fn foreign_path(path: &str) -> Option<&'static str> {
+    if path.contains('\\') {
+        return Some("it has a backslash; `/` is the only separator");
+    }
+    // Some callers drop a leading `./` or `/` before they join, so it does not hide a drive.
+    let first = path.split('/').find(|s| !s.is_empty() && *s != ".")?;
+    match first.as_bytes() {
+        [drive, b':', ..] if drive.is_ascii_alphabetic() => {
+            Some("it starts with a drive prefix such as `C:`")
+        }
+        _ => None,
+    }
+}
+
+/// `path` as the path of a `file://` url: it starts with `/`, and nothing is escaped yet.
+///
+/// On Windows `C:\a` is `/C:/a`, and the verbatim `\\?\` that canonicalization adds is dropped,
+/// because no other program reads it in a url. [`from_url_path`] is the way back.
+pub fn to_url_path(path: &Path) -> String {
+    match cfg!(windows) {
+        true => windows_url_path(&slash(path)),
+        false => path.to_string_lossy().into_owned(),
+    }
+}
+
+fn windows_url_path(slashed: &str) -> String {
+    let bare = match slashed.strip_prefix("//?/UNC/") {
+        Some(share) => format!("//{share}"),
+        None => slashed.strip_prefix("//?/").unwrap_or(slashed).to_string(),
+    };
+    match has_drive(&bare) {
+        true => format!("/{bare}"),
+        false => bare,
+    }
+}
+
+/// The path a decoded `file://` url path names. On Windows `/C:/a` is `C:\a`, with the
+/// system's separator, because a message joins names onto it and prints the whole.
+pub fn from_url_path(path: &str) -> String {
+    match cfg!(windows) {
+        true => windows_path_of_url(path).replace('/', r"\"),
+        false => path.to_string(),
+    }
+}
+
+fn windows_path_of_url(path: &str) -> &str {
+    path.strip_prefix('/')
+        .filter(|rest| has_drive(rest))
+        .unwrap_or(path)
+}
+
+/// Whether `s` begins with a drive, `C:`, and a separator or nothing.
+fn has_drive(s: &str) -> bool {
+    matches!(s.as_bytes(), [d, b':'] | [d, b':', b'/', ..] if d.is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+mod foreign_path_tests {
+    use super::*;
+
+    /// Each spelling is refused here, whichever system the test runs on.
+    #[test]
+    fn a_windows_path_is_refused_everywhere() {
+        for bad in [
+            r"..\..\x",
+            r"C:\x",
+            "C:x",
+            "c:/x",
+            "./C:/x",
+            r"\\server\share\x",
+            r"\x",
+            r"a/..\..\x",
+        ] {
+            assert!(foreign_path(bad).is_some(), "{bad}");
+        }
+        for good in ["a/b.yml", "./a", "web/**", "", "12:30.md", "ab:c", "a/b:c"] {
+            assert_eq!(foreign_path(good), None, "{good}");
+        }
+    }
+
+    /// Why it matters there: the join leaves the root, and no `/`-split sees it.
+    #[cfg(windows)]
+    #[test]
+    fn each_refused_absolute_spelling_leaves_the_root_on_windows() {
+        let root = Path::new(r"D:\corpus");
+        for bad in [r"C:\x", "C:x", "c:/x", r"\\server\share\x", r"\x"] {
+            assert!(!root.join(bad).starts_with(root), "{bad}");
+        }
+        assert!(Path::new(r"..\..\x")
+            .components()
+            .any(|c| c == std::path::Component::ParentDir));
+    }
+}
+
+#[cfg(test)]
+mod url_path_tests {
+    use super::*;
+
+    /// Both directions, for the Windows rules on any platform.
+    #[test]
+    fn a_windows_path_survives_the_trip_through_a_url_path() {
+        for (path, url, back) in [
+            ("C:/a/b c.yml", "/C:/a/b c.yml", "C:/a/b c.yml"),
+            ("c:/", "/c:/", "c:/"),
+            ("//?/C:/a", "/C:/a", "C:/a"),
+            ("//?/UNC/host/share/a", "//host/share/a", "//host/share/a"),
+            ("//host/share/a", "//host/share/a", "//host/share/a"),
+            ("/a/b", "/a/b", "/a/b"),
+        ] {
+            assert_eq!(windows_url_path(path), url);
+            assert_eq!(windows_path_of_url(url), back);
+        }
+    }
+
+    /// A name that only looks like a drive is a name.
+    #[test]
+    fn only_a_drive_is_read_as_one() {
+        for path in ["/ab:/c", "/1:/c", "/C:x/y", "/"] {
+            assert_eq!(windows_path_of_url(path), path);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_path_is_its_own_url_path() {
+        for path in ["/C:/a", "/a\\b", "/a b"] {
+            assert_eq!(to_url_path(Path::new(path)), path);
+            assert_eq!(from_url_path(path), path);
+        }
+    }
+}
+
 #[cfg(test)]
 mod slash_tests {
     use super::*;

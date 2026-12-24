@@ -502,10 +502,7 @@ pub(crate) fn extract_in(
 }
 
 fn rel_to(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string()
+    crate::paths::rel_to(root, path)
 }
 
 fn render(entries: &[EntryOutcome], dry_run: bool) -> String {

@@ -259,10 +259,9 @@ reason `render-manifest.sh` renders the manifest rather than a file being hand-e
 
 It is a sixth channel and a third asset, not a fifth artifact. What it changes is *who* the
 CLI reaches: every other channel ends with a binary on a `PATH` and a client config file, and
-this one ends with a person dragging a downloaded file onto Claude Desktop. macOS only —
-Claude Desktop runs there and on Windows, and this repository cross-compiles no Windows
-target, which is why `release.yml`'s matrix carries `mcpb_platform` on two entries and not
-four.
+this one ends with a person dragging a downloaded file onto Claude Desktop. macOS and Windows,
+where Claude Desktop runs, which is why `release.yml`'s matrix carries `mcpb_platform` on those
+three entries and on no Linux one.
 
 The CLI's five channels are one artifact reached five ways, and only the first is built:
 `.github/workflows/release.yml` cross-compiles the default build for four targets and
@@ -270,7 +269,8 @@ publishes them as release assets. `install.sh`, the Homebrew formula, mise's `gi
 and `cargo binstall` all download *those* assets — the tap's formula is rendered from their
 checksums by the same workflow (`render-formula.sh`), never maintained by hand. The two Linux
 targets also get a `-keyword` asset without `vector-read`, for glibc 2.35 to 2.38 (#1674). Only
-`install.sh` and `[yidam-build]` pick it, by reading the host's glibc (#1805). crates.io
+`install.sh` and `[yidam-build]` pick it, by reading the host's glibc (#1805). Windows gets that
+`-keyword` build alone, as a `.zip` and an `.mcpb` that a person downloads (#1673). crates.io
 carries the source, which is what makes `cargo install` and `cargo binstall` both work.
 
 **mise is where one release list holding four layers becomes a caller's problem.** Its

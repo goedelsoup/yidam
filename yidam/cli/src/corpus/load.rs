@@ -14,10 +14,7 @@ use crate::walk::walk_ont_files;
 use super::{Class, Node, Overlay, Source};
 
 fn rel_of(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string()
+    crate::paths::rel_to(root, path)
 }
 
 pub fn load_nodes(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Node> {

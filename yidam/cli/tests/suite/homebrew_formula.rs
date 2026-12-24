@@ -101,7 +101,8 @@ fn each_platform_gets_its_own_url_and_its_own_checksum() {
     }
 }
 
-/// The release workflow's matrix and this generator must name the same four targets.
+/// The release workflow's matrix and this generator must name the same four targets, the
+/// Windows row aside: Homebrew does not run there (#1673).
 ///
 /// They are two transcriptions of one list. A target added to the matrix and not here ships
 /// a release the tap silently cannot serve; one removed from the matrix and left here
@@ -116,6 +117,7 @@ fn the_generator_covers_exactly_the_targets_the_release_builds() {
         .expect("the build matrix")
         .iter()
         .map(|e| e["target"].as_str().expect("a target").to_string())
+        .filter(|t| !t.contains("windows"))
         .collect();
 
     let script = std::fs::read_to_string(root().join("render-formula.sh")).unwrap();

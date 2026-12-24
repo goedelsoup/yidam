@@ -211,10 +211,10 @@ pub(crate) fn declaration(source: &Source) -> Option<Result<Declaration, Vec<Str
 }
 
 /// `path` as the repository's file list writes it: no `./` segment, no doubled `/`. `None` for
-/// an absolute path or one that climbs out with `..`, which no tracked file matches.
+/// an absolute path, one in Windows spelling or one that climbs out with `..`, which no tracked file matches.
 pub(crate) fn canonical(path: &str) -> Option<String> {
     let path = path.trim();
-    if path.starts_with('/') {
+    if path.starts_with('/') || crate::paths::foreign_path(path).is_some() {
         return None;
     }
     let mut parts = Vec::new();

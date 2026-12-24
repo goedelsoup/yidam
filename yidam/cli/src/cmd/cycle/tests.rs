@@ -682,7 +682,7 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
             if p.is_dir() {
                 stack.push(p);
             } else if let Ok(bytes) = std::fs::read(&p) {
-                out.insert(p.strip_prefix(root).unwrap().display().to_string(), bytes);
+                out.insert(crate::paths::rel_to(root, &p), bytes);
             }
         }
     }
