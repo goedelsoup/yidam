@@ -325,20 +325,31 @@ mod tests {
     use super::*;
 
     #[cfg(all(unix, feature = "pdf-text"))]
-    fn ran(script: &str) -> Result<String, String> {
+    fn ran(script: &str, limit: std::time::Duration) -> Result<String, String> {
         let mut sh = std::process::Command::new("sh");
         sh.args(["-c", script]);
-        from_child(sh, b"in", std::time::Duration::from_millis(500))
+        from_child(sh, b"in", limit)
     }
 
     /// Every way the extractor's process can end, each as one entry's answer.
+    ///
+    /// Only the script that outlasts any limit is given a short one. An abort is slow to be
+    /// reported on a CI runner, about 150 ms and once over 500, and a crash that outlasts the
+    /// limit is a stop.
     #[test]
     #[cfg(all(unix, feature = "pdf-text"))]
     fn however_the_extractor_ends_it_is_an_answer() {
-        assert_eq!(ran("cat").unwrap(), "in");
-        assert_eq!(ran("echo no; exit 1").unwrap_err(), "no\n");
-        assert!(ran("kill -ABRT $$").unwrap_err().contains("crashed"));
-        assert!(ran("exec sleep 60").unwrap_err().contains("was stopped"));
+        assert_eq!(ran("cat", TIME_LIMIT).unwrap(), "in");
+        assert_eq!(ran("echo no; exit 1", TIME_LIMIT).unwrap_err(), "no\n");
+        assert_eq!(
+            ran("kill -ABRT $$", TIME_LIMIT).unwrap_err(),
+            format!("{EXTRACTOR} crashed reading it")
+        );
+        let short = std::time::Duration::from_millis(500);
+        assert_eq!(
+            ran("exec sleep 600", short).unwrap_err(),
+            format!("{EXTRACTOR} had not read it after 0.5 s and was stopped")
+        );
     }
 
     const PAGE: &str =
