@@ -575,6 +575,76 @@ plugin uses. It cannot see skills under your home directory. Codex lists both wh
 In Codex, type `$` and the name, or open `/skills`. No live Codex or Antigravity has loaded one of
 these entries yet.
 
+### Working in a Codex worktree
+
+Codex can work in your checkout (Local) or in a [worktree][codex-worktree] it makes for the task.
+A worktree starts at the branch you pick, on a **detached HEAD**. It holds what git tracks and
+nothing else. The pinned `yidam`, the unpacked dependencies and the embedding model are missing.
+
+**Set it up with one line.** Once this works in a terminal, add it as the setup script of a
+[local environment][codex-environment] in Codex's settings:
+
+```bash
+mise run worktree-setup
+```
+
+Codex runs that script when it makes a worktree for a new chat. Yidam does not write the
+environment for you, because Codex does not document its file format. The task works in a worktree
+you made with `git worktree add` too.
+
+| It provides | From |
+|---|---|
+| `.yidam/bin/yidam` | The main checkout, if its binary is at this pin. Otherwise `yidam-build` |
+| `.yidam/tonpa/` | The main checkout, checked against `tonpa.lock`. Otherwise `tonpa-install` |
+| The embedding model | The main checkout's `.fastembed_cache`. It is never downloaded here |
+| The index | Nothing is copied. A worktree [reads the main checkout's](mcp-server.md#in-a-git-worktree) |
+
+**It makes no commit, moves no branch and starts no phase.** Every file it writes is gitignored,
+except that `tonpa-install` corrects a `tonpa.lock` that is out of date. Run it again whenever you
+like: it repeats only what is missing.
+
+**It says what it could not do.** A missing binary or dependency ends with `INCOMPLETE` and exit
+1. An origin that does not answer is named. A missing index or model is reported, and exits 0. So is a git
+directory the sandbox blocks, which ends with `Ready for reading only`.
+
+**Where to do what:**
+
+| To | In Local | In a worktree |
+|---|---|---|
+| Read only | Any reading command | The same, on the detached HEAD. No phase is needed |
+| Start a phase | `yidam phase start <name> --type <type>` | Add `--from main`. Then `git switch phase/<name>` |
+| Resume a phase | `git switch phase/<name>` | The same, unless another checkout has it. Continue it there, or hand off |
+| Settle a phase | `yidam phase settle`, then `--merge` | `yidam phase settle`, then the commands it prints |
+
+**A detached HEAD is never read as the baseline.** `main` and an elector's `ma/<name>` can stand
+at one commit, so you name the one you mean. `--from` works while `main` is checked out elsewhere.
+It refuses if this checkout is not at that branch's tip, and prints the command that moves it.
+
+**Start the phase before you commit.** A commit on a detached HEAD is on no branch. Codex deletes
+a worktree when you archive its chat, or once it holds too many. It saves a snapshot first, but
+your corpus history does not hold that. Prefer `yidam phase start` to Codex's
+**Create branch here**: it records what the phase began from.
+
+**Handoff moves the chat and its branch, not the ignored files.** Commit first. Your Local checkout
+uses its own binary and index. If the pin moved, run the setup line there too.
+
+**Review before you settle.** Run `yidam lint`, `yidam regen --check` and `yidam phase settle`, and
+read the diff. The merge is written where `main` is checked out, so `settle` prints commands that
+run there.
+
+**A scheduled task should only read.** Codex runs one with nobody watching, in Local or in a new
+worktree. Choose a worktree and the read-only sandbox. These write nothing: `status`, `lint`,
+`graph-check`, `regen --check`, `phases`, `due` and `cycle`.
+
+Leave out `regen`, `run`, `propose`, `cycle --record`, and `phase start`, `run` or `settle`. Each
+writes files, commits or refs. Yidam turns none of them on for you. In a read-only sandbox the
+setup line cannot write either, so an unattended run may find no pinned `yidam`.
+
+These steps were tested on a detached worktree made with plain git. No live Codex has run them.
+
+[codex-worktree]: https://learn.chatgpt.com/docs/environments/git-worktrees
+[codex-environment]: https://learn.chatgpt.com/docs/environments/local-environment
+
 ### A kuten declares what the work is for
 
 A repository declares what it is *about* — in its ontology, its classes, its central question.
@@ -1889,7 +1959,8 @@ yidam phase settle
 **`start`** opens `phase/<name>` and commits the snapshot to `.yidam/phases/<name>.yml`. The
 snapshot is the baseline commit, the digests of `.yidam/capabilities.toml` and
 `.yidam/config.toml`, and the kuten revision. The declared `--type` is checked against the phase types the **vendored** kuten
-declares. A repository holding no kuten records the type and validates it against nothing.
+declares. `--from <branch>` names the baseline where the checkout is on none, as in
+[a detached worktree](#working-in-a-codex-worktree). A repository holding no kuten records the type and validates it against nothing.
 There is no default list, and inventing one would put a phase-type roster in this binary
 ([RFC-0028 §3](rfcs/0028-kuten-layer.md)).
 
@@ -1927,7 +1998,8 @@ Nothing is pushed.
 
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
 The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not
-be checked out in another worktree. Each refusal says *Nothing was merged.* It never merges a
+be checked out in another worktree. There, `settle` prints the commands that merge in that
+worktree. Each refusal says *Nothing was merged.* It never merges a
 `propose/*` branch. [RFC-0026 §2](rfcs/0026-orchestrator-layer.md) and PHASES.md state the
 licence.
 

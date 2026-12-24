@@ -110,8 +110,15 @@ resolve_tag='
 # So "tightening" this to the tag being looked for would delete the very line the
 # resolver decides on, and the symptom is not an error — it is a download path
 # that never fires again.
-tag=$(git ls-remote --tags "$origin" 'cli/v*' 2>/dev/null \\
-      | awk -v c="$commit" "$resolve_tag" || true)
+#
+# An origin that does not answer is said as that, and stops here. It used to read as "no
+# release tagged at this pin", and the source build it was sent to clones the same origin.
+if ! tags=$(git ls-remote --tags "$origin" 'cli/v*' 2>&1); then
+  echo "ERROR: $origin cannot be reached, so the pin can be neither downloaded nor built." >&2
+  printf '%s\\n' "$tags" | sed 's/^/       /' >&2
+  exit 1
+fi
+tag=$(printf '%s\\n' "$tags" | awk -v c="$commit" "$resolve_tag" || true)
 
 # ── 2. Which artifact would this machine want? ────────────────────────
 case "$(uname -s)" in
@@ -1410,6 +1417,158 @@ yidam tonpa install
 """
 
 # ── yidam CLI — REGEN tasks ───────────────────────────────────────────
+
+# ── a linked worktree, made ready ─────────────────────────────────────
+# A checkout an agent harness makes with `git worktree add` holds what git tracks and
+# nothing else: no pinned binary, no unpacked dependency, no embedding model. This task
+# provides those, and is what a Codex local environment's setup script runs (#2563).
+#
+# Opt-in: nothing in yidam runs it. It makes no commit, moves no branch, switches no
+# checkout and starts no phase. Which phase a worktree is for is a person's to say.
+#
+# Every step asks whether the thing is there and right, never whether this task ran before.
+# So a second run costs the checks, a run killed partway leaves nothing a later one trusts,
+# and there is no marker file to go stale. `yidam doctor` gives the verdict at the end.
+#
+# Exit 1: the binary or a dependency is missing, and the output ends with INCOMPLETE. A missing
+# index or model, or a git directory this process cannot write, is reported and exits 0: the
+# corpus reads and lints without them.
+[worktree-setup]
+description = "Make a fresh git worktree usable: the pinned binary, the dependencies, the model for a shared index. Re-runnable; writes no commit and moves no branch."
+run = """
+set -eu
+if [ ! -f .yidam.toml ]; then
+  echo "ERROR: no .yidam.toml here. Run this at the root of a yidam-derived repository." >&2
+  exit 1
+fi
+incomplete() {
+  echo >&2
+  echo "INCOMPLETE: $1" >&2
+  echo "  Fix that, then run 'mise run worktree-setup' again. It repeats only what is missing." >&2
+  exit 1
+}
+# This checkout is the corpus asked about, whatever the shell that started this exports.
+unset YIDAM_ROOT
+# Copies are made beside their place and moved in, so an interrupted one is never read as whole.
+staged=""
+trap 'if [ -n "$staged" ]; then rm -rf "$staged"; fi' EXIT
+trap 'exit 1' HUP INT TERM
+# The main worktree is the first record git lists. Empty when this checkout is it.
+main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+if [ -z "$main" ] || [ ! -d "$main" ] || [ "$(cd "$main" && pwd -P)" = "$(pwd -P)" ]; then
+  main=""
+fi
+
+# ── 1. The pinned binary ──────────────────────────────────────────────
+commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
+origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
+required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+# is_pin <binary>: it runs, was built at the pinned commit, and has the features asked for.
+# Its commit is abbreviated and the pin is whole, so one is a prefix of the other.
+is_pin() {
+  [ -x "$1" ] || return 1
+  said=$("$1" --version 2>/dev/null) || return 1
+  built=$(printf '%s\\n' "$said" | sed -n '1s/^[^(]*(\\([0-9a-f]*\\)).*/\\1/p')
+  [ -n "$built" ] || return 1
+  case "$commit" in "$built"*) ;; *) return 1 ;; esac
+  have=" $(printf '%s\\n' "$said" | sed -n '1s/.*\\[\\(.*\\)\\].*/\\1/p') "
+  for f in $required; do
+    case "$have" in *" $f "*) ;; *) return 1 ;; esac
+  done
+}
+if is_pin .yidam/bin/yidam; then
+  echo "binary        the pin is here"
+elif [ -n "$main" ] && is_pin "$main/.yidam/bin/yidam"; then
+  mkdir -p .yidam/bin
+  staged=$(mktemp -d .yidam/bin/.setup.XXXXXX)
+  cp "$main/.yidam/bin/yidam" "$staged/yidam"
+  mv "$staged/yidam" .yidam/bin/yidam
+  rm -rf "$staged"
+  echo "binary        copied from $main"
+else
+  echo "binary        not in the main worktree at this pin; running yidam-build"
+  mise run yidam-build || true
+  if ! is_pin .yidam/bin/yidam; then
+    if [ -n "$origin" ] && ! git ls-remote "$origin" HEAD >/dev/null 2>&1; then
+      incomplete "no pinned yidam: $origin cannot be reached from here (no network, or no access)."
+    fi
+    incomplete "no pinned yidam: yidam-build did not produce one. Its output above says why."
+  fi
+fi
+PATH="$PWD/.yidam/bin:$PATH"
+export PATH
+
+# ── 2. The dependencies ───────────────────────────────────────────────
+if [ -f .yidam/tonpa.toml ]; then
+  # The main worktree's unpacked copies first, so an install needs no network. Only a name not
+  # here at all: tonpa-install checks each against tonpa.lock, and fetches any that differs.
+  if [ -n "$main" ] && [ -d "$main/.yidam/tonpa" ]; then
+    mkdir -p .yidam/tonpa
+    for from in "$main"/.yidam/tonpa/*/; do
+      [ -d "$from" ] || continue
+      name=$(basename "$from")
+      [ ! -e ".yidam/tonpa/$name" ] || continue
+      staged=$(mktemp -d .yidam/tonpa/.setup.XXXXXX)
+      cp -R "${from%/}" "$staged/copy"
+      mv "$staged/copy" ".yidam/tonpa/$name"
+      rm -rf "$staged"
+    done
+  fi
+  mise run tonpa-install \\
+    || incomplete "a dependency is not installed. The FAIL line above names it and says why."
+fi
+
+# ── 3. What `doctor` makes of it ──────────────────────────────────────
+echo
+yidam doctor --only commit --only corpora --only index \\
+  || incomplete "yidam doctor reports a failure above."
+
+# ── 4. Search ─────────────────────────────────────────────────────────
+# A worktree reads the main worktree's index (RFC-0069), and embeds each question with a model
+# it keeps for itself. Copied from the main worktree; never downloaded here.
+echo
+if ! yidam index status --format json 2>/dev/null | grep -q '"index_present": *true'; then
+  echo "search        by keyword: there is no index this worktree can read"
+elif [ -n "$main" ] && [ -d "$main/.fastembed_cache" ] && [ ! -d .fastembed_cache ]; then
+  if why=$(yidam model fetch --from "$main/.fastembed_cache" 2>&1); then
+    echo "search        by meaning: the model is copied from $main"
+  else
+    echo "search        by keyword: the model did not load"
+    printf '%s\\n' "$why" | sed 's/^/                /'
+  fi
+elif [ -d .fastembed_cache ]; then
+  echo "search        by meaning: the model is here"
+else
+  echo "search        the index is readable and no model is cached under this repository. The first"
+  echo "              search downloads one unless another cache is configured, and answers by"
+  echo "              keyword if it cannot."
+fi
+
+# ── 5. Where this checkout stands ─────────────────────────────────────
+# Said and not acted on. A linked worktree's branches and commits are in the main checkout's
+# .git, which a sandbox may refuse to write. Asked by writing one file, since a sandbox's
+# refusal is not in the mode bits.
+at=$(git symbolic-ref --quiet --short HEAD || echo "")
+if [ -n "$at" ]; then
+  echo "checkout      on $at"
+else
+  echo "checkout      on a detached HEAD at $(git rev-parse --short HEAD), which is on no phase"
+fi
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
+probe="$common/yidam-write-probe-$$"
+if (: > "$probe") 2>/dev/null; then
+  rm -f "$probe"
+  echo
+  echo "Ready. To start a phase from a baseline, or continue one:"
+  echo "  yidam phase start <name> --type <type> --from <baseline>"
+  echo "  git switch phase/<name>"
+else
+  echo "git           BLOCKED: this process cannot write $common"
+  echo
+  echo "Ready for reading only. No commit or branch can be made from here until writes to"
+  echo "that directory are allowed."
+fi
+"""
 
 [status]
 description = "Repo overview: node count, open questions, catalog entries, index freshness, active phases, genesis date."

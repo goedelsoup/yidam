@@ -279,8 +279,9 @@ corpus. From a shell in the project, this prints it and exits:
 .yidam/bin/yidam serve --mcp </dev/null
 ```
 
-**A linked worktree has no pin of its own** until you run `mise run yidam-build` there. Until then
-it serves the worktree's corpus with the `yidam` on `PATH`.
+**A linked worktree has no pin of its own** until you run `mise run worktree-setup` there. Until
+then it serves the worktree's corpus with the `yidam` on `PATH`. See
+[Working in a Codex worktree](cli-reference.md#working-in-a-codex-worktree).
 
 **Fewer tools.** Set [`[serve] tools`](configuration.md#serve-tools) in the corpus, or export
 `YIDAM_SERVE_TOOLS`. Codex can also filter on its side, with `enabled_tools` in the table.

@@ -462,7 +462,7 @@ fn locate(
     let mut owners: Vec<Vec<(String, String, Vec<bool>)>> = vec![Vec::new(); missing.len()];
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve(&root.join(path), &qs) else {
+        let Some(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
             continue;
         };
         let mut answers = there.into_iter();
