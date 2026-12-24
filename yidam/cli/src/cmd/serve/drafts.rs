@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
+use super::refusal::{Code, Refusal};
 use super::{Caller, ServerState};
 use crate::cmd::cluster::{draft, VaultArgs};
 use crate::cmd::propose::{self, write, Planned};
@@ -76,7 +77,7 @@ impl Drafting {
     ///
     /// The refusal does not repeat the subject: it is the caller's own, and goes to whoever
     /// reads the transcript.
-    fn author(&self, caller: &Caller) -> Result<(String, Committer), String> {
+    fn author(&self, caller: &Caller) -> Result<(String, Committer), Refusal> {
         let Caller::Subject(subject) = caller else {
             return Err(refused(
                 "this server drafts for a caller it can name, and this call carries no \
@@ -93,19 +94,19 @@ impl Drafting {
     }
 }
 
-fn refused(why: impl std::fmt::Display) -> String {
-    format!("propose-refused: {why}")
+fn refused(why: impl std::fmt::Display) -> Refusal {
+    Code::ProposeRefused.refuse(why)
 }
 
 /// Why `name` is not served here though its tier is, or `None`.
-pub(super) fn not_served(state: &ServerState, name: &str) -> Option<String> {
+pub(super) fn not_served(state: &ServerState, name: &str) -> Option<Refusal> {
     (state.drafting.is_some() && name == LOCAL_ONLY).then(|| {
-        format!(
-            "capability-not-supported: `{name}` is served only where the server and the reader \
+        Code::CapabilityNotSupported.refuse(format!(
+            "`{name}` is served only where the server and the reader \
              are on one machine. This server drafts for remote callers (`--drafts`), and what \
              lands a draft refuses a reader's words, which it cannot check. It is absent from \
              `tools/list` for the same reason."
-        )
+        ))
     })
 }
 
@@ -114,7 +115,7 @@ pub(super) fn propose(
     state: &mut ServerState,
     caller: &Caller,
     args: &Value,
-) -> Option<Result<Value, String>> {
+) -> Option<Result<Value, Refusal>> {
     // Taken for the call, so what it holds and the rest of the state can both be borrowed.
     let mut drafting = state.drafting.take()?;
     let answer = drafted(&mut drafting, state, caller, args);
@@ -127,16 +128,15 @@ fn drafted(
     state: &ServerState,
     caller: &Caller,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let why = |e: anyhow::Error| refused(format!("{e:#}"));
     let (subject, author) = drafting.author(caller)?;
     let asked = args["draft"].as_str();
     if asked.is_some_and(|id| !draft::is_digest(id)) {
-        return Err(
-            "invalid-argument: draft must be an id a `propose` answer gave, which is 64 \
-             lowercase hex digits"
-                .to_string(),
-        );
+        return Err(Code::InvalidArgument.refuse(
+            "draft must be an id a `propose` answer gave, which is 64 \
+             lowercase hex digits",
+        ));
     }
     let store = drafting.vault.open().map_err(why)?;
 

@@ -391,6 +391,37 @@ fn version_names_the_build_and_its_features() {
     );
 }
 
+/// The first line of `--version` keeps its form in every release (#2597).
+///
+/// It is the one line of text output that is a contract: all other text is for a person and may
+/// change. `mise.yidam.toml` reads the version and commit from it in one task and the feature
+/// list in another, each with `sed`.
+#[test]
+fn version_first_line_keeps_its_form() {
+    let d = bare();
+    let r = run(d.path(), &["--version"]);
+    assert_eq!(r.code, 0, "--version failed: {}", r.stderr);
+    let line = r.stdout.lines().next().unwrap_or_default();
+
+    let parts = line
+        .strip_prefix("yidam ")
+        .and_then(|rest| rest.split_once(" ("))
+        .and_then(|(version, rest)| Some((version, rest.split_once(") [")?)))
+        .and_then(|(version, (commit, rest))| Some((version, commit, rest.strip_suffix(']')?)));
+    let Some((version, commit, features)) = parts else {
+        panic!("expected `yidam <version> (<commit>) [<features>]`, got: {line}");
+    };
+
+    assert_eq!(version, env!("CARGO_PKG_VERSION"), "{line}");
+    assert!(!commit.is_empty() && !commit.contains([' ', ')']), "{line}");
+    assert!(
+        features
+            .split(' ')
+            .all(|f| { !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') }),
+        "features are space-separated names: {line}"
+    );
+}
+
 // ── #793: a command that writes must not write into a directory that is not a corpus ────
 
 /// Every file under `dir`, excluding `.git/`, so a run's effect on the tree is decidable.

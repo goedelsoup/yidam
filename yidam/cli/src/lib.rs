@@ -246,10 +246,6 @@ pub use cmd::{
     SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS,
     COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
-/// The generator `yidam bench --scaling` builds its corpora with, so a journey can write one
-/// to disk and run the commands over it (#2144). Hidden: the generator is the benchmark's.
-#[doc(hidden)]
-pub use cmd::{generate_scaling_corpus, scaling_config, SynthCorpus, SynthNode};
 /// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
 /// `lint` holds a set to its corpus, and `question_set_checks` is those checks alone, so the
 /// gate over the shipped sets runs the code a derived repository runs (#2654). Hidden: both are
@@ -259,6 +255,11 @@ pub use cmd::{
     parse_bench_questions, question_set_checks, BenchQuestion, BenchQuestionSet,
     BENCH_QUESTIONS_FILE,
 };
+/// The generator behind `yidam bench --scaling --write`, so a journey can write a corpus and
+/// check what the commands say against the graph it was written from (#2144, #2684). Hidden:
+/// the generator is the benchmark's.
+#[doc(hidden)]
+pub use cmd::{scaling_config, ScalingCorpusSpec, SynthCorpus, SynthNode, WrittenScalingCorpus};
 
 /// The `kind` a samudaya seed file declares, or `None` where it declares none.
 ///
