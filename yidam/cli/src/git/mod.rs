@@ -173,7 +173,7 @@ pub fn history_is_whole(root: &Path) -> bool {
 /// nowhere a person would look.
 ///
 /// `false` when there is no repository at all: nothing to be the top of.
-fn is_repository_root(root: &Path) -> bool {
+pub(crate) fn is_repository_root(root: &Path) -> bool {
     let Some(top) = Git::new(root)
         .args(["rev-parse", "--show-toplevel"])
         .try_run()
