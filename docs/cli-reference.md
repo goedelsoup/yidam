@@ -2614,7 +2614,7 @@ is not whether the index may leave but whether *everything it was derived from* 
 | Artifact | Derived from |
 |---|---|
 | `index`, `embeddings` | `.yidam/corpus`, `.yidam/catalog` |
-| `bundle` | those, plus `.yidam/skills`, `.yidam/decisions` |
+| `bundle` | those, plus `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index` |
 
 A path `.yidam/private-paths` declares private that **intersects** one of those — in either
 direction — refuses the push, naming the path. This is the rule
@@ -2703,7 +2703,8 @@ independent checks, and neither implies the other:
 
 - **`.yidam/private-paths`** — about *this repository*. An artifact whose record sits under a
   declared path is never uploaded, whatever its licence says. Same rule the release workflow
-  applies to a bundle, for the reason it gives: *the artifact outlives the access.*
+  applies to a bundle, for the reason it gives: *the artifact outlives the access.* A line that
+  is not a path, such as `x/*`, refuses the whole push and is quoted.
 - **`redistributable`** — about *the source*. A catalog artifact is **not pushed unless its record
   says `redistributable: true`.** A default of "upload unless told otherwise" would make the first
   push anybody runs a redistribution nobody chose. A catalog is full of papers.

@@ -90,26 +90,60 @@ impl Disposition {
     }
 }
 
-/// The declared-private paths, one per line.
+/// The declared-private paths, one per line, read so that a line this cannot apply is an error.
 ///
 /// `#` comments and blank lines ignored, matching the format the CI and release workflows
 /// already read. Absent means nothing is declared private, which is most repositories.
 ///
-/// This is the first reader of that file in Rust — until now it existed only in two shell
-/// steps — so the format is followed rather than invented.
+/// A line the intersection test cannot match, such as `../x` or `a/*`, would read as "not in
+/// the way" (#2666). A person who wrote it meant to protect something, so every reader refuses
+/// it and quotes it. The rule is here and not in the callers, so no caller can be lenient.
 pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
     let path = root.join(".yidam").join("private-paths");
-    if !path.exists() {
-        return Ok(Vec::new());
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        // A link to nothing falls through to the read, which fails: it is a declaration nobody
+        // can read, and not an absent one.
+        Ok(_) => {}
     }
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| l.trim_end_matches('/').to_string())
-        .collect())
+        .map(|l| {
+            applicable(root, l).with_context(|| {
+                format!(
+                    "`{l}` in .yidam/private-paths is not a path this can apply. Write one \
+                     file or directory per line, relative to the repository root, with any \
+                     comment on a line of its own"
+                )
+            })
+        })
+        .collect()
+}
+
+/// `line` as the plain relative path the policy compares, or `None` where it is not one.
+fn applicable(root: &Path, line: &str) -> Option<String> {
+    if line.starts_with('/')
+        || line
+            .chars()
+            .any(|c| c == '\\' || c.is_control() || c == '\u{feff}')
+    {
+        return None;
+    }
+    let parts: Vec<&str> = line
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.is_empty() || parts.contains(&"..") {
+        return None;
+    }
+    let path = parts.join("/");
+    // A name may hold any of these, so one that is there is taken at its word.
+    let pattern = path.contains(['*', '?', '[']) || path.contains(" #");
+    (!pattern || root.join(&path).exists()).then_some(path)
 }
 
 /// Whether a repo-relative path sits under a declared-private path.
@@ -175,22 +209,25 @@ pub fn may_push(a: &Named, private: &[String]) -> Disposition {
 /// and `model::VectorRow` carries the node's `text` verbatim. So the question "may this
 /// artifact leave" is really "may everything it was derived from leave".
 ///
-/// `sadhana/github/workflows/release.yml` asks the same question of a bundle and names
-/// `.yidam/corpus`, `.yidam/skills`, `.yidam/decisions`. This adds **`.yidam/catalog`** for the
-/// two embedding-derived kinds, because `cmd/embed.rs` composes text from catalog entries as
-/// well as corpus nodes — an entry's own prose ends up in the index, and the workflow's list
-/// does not cover it.
+/// This is the only list. `vault push`, `yidam policy gate` (which `release.yml` and `index.yml`
+/// run) and [`crate::publish`] all read it. `cmd/bundle.rs` holds the bundle's row to what the
+/// bundler packs.
+///
+/// `.yidam/catalog` is in every row though no artifact carries a catalog file, because
+/// `cmd/embed.rs` composes text from catalog entries as well as corpus nodes. An entry's own
+/// prose ends up in the index, and a bundle carries the index.
 pub fn derived_sources(d: Derived) -> &'static [&'static str] {
     match d {
         // `cmd/embed.rs` walks the corpus and the catalog; `index-build` consumes the result.
         Derived::Index | Derived::Embeddings => &[".yidam/corpus", ".yidam/catalog"],
-        // `cmd/bundle.rs` packs corpus classes, skills, decisions — and `index/corpus.arrow`,
-        // which is why the first two entries are here twice over.
+        // `render_bundle` packs each of these but the catalog, which it packs as index rows.
         Derived::Bundle => &[
             ".yidam/corpus",
             ".yidam/catalog",
             ".yidam/skills",
             ".yidam/decisions",
+            ".yidam/roles",
+            ".yidam/index",
         ],
     }
 }
@@ -431,6 +468,34 @@ mod tests {
         assert_eq!(p, vec!["dossier".to_string(), "working-notes".to_string()]);
         assert!(is_private("dossier/x.md", &p));
         assert!(is_private("working-notes/y.md", &p));
+    }
+
+    /// The spelling is read as the path it names, and what is not a path is an error that
+    /// quotes the line. `publish.rs` holds the longer list of both.
+    #[test]
+    fn a_line_is_a_path_or_an_error_that_quotes_it() {
+        let tmp = TempDir::new().unwrap();
+        let file = tmp.path().join(".yidam/private-paths");
+        std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+        std::fs::write(&file, "./.yidam//corpus/./secret/\n").unwrap();
+        assert_eq!(
+            read_private_paths(tmp.path()).unwrap(),
+            [".yidam/corpus/secret"]
+        );
+        for line in ["../x", "/x", "x/*", "x # why"] {
+            std::fs::write(&file, format!("dossier/\n{line}\n")).unwrap();
+            let e = format!("{:#}", read_private_paths(tmp.path()).unwrap_err());
+            assert!(
+                e.contains(&format!("`{line}` in .yidam/private-paths")),
+                "{e}"
+            );
+        }
+        // A name that looks like a pattern and is there is that name.
+        std::fs::create_dir(tmp.path().join("x # why")).unwrap();
+        assert_eq!(
+            read_private_paths(tmp.path()).unwrap(),
+            ["dossier", "x # why"]
+        );
     }
 
     #[test]

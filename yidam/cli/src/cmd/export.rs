@@ -85,15 +85,15 @@ impl ExportFormat {
     /// directory and not a file in every arm, as `vault::derived_sources` has it: `textql` reads
     /// the class files and no node, and a private directory beside them still refuses it.
     fn sources(&self) -> Vec<&'static str> {
-        use crate::publish::{bundle_sources, index_sources};
+        use crate::vault::{derived_sources, Derived};
         match self {
             // The site carries the bundle.
-            Self::Bundle | Self::Web => bundle_sources(),
+            Self::Bundle | Self::Web => derived_sources(Derived::Bundle).to_vec(),
             // `public_base` is written into every subject.
             Self::Rdf => vec![".yidam/corpus", ".yidam/config.toml"],
             Self::GraphMl | Self::Llms => vec![".yidam/corpus"],
             // The index's rows, text included, become a table.
-            Self::Sqlite => index_sources(),
+            Self::Sqlite => crate::publish::index_sources(),
             // A feed names the catalog entry it loads.
             Self::Warehouse | Self::Textql => {
                 vec![".yidam/corpus", ".yidam/catalog", ".yidam/warehouse"]

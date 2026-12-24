@@ -2438,6 +2438,84 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
     );
 }
 
+/// **A bundle carries every file of every role, and the vector index (#2666).** Declared after
+/// the bundle was built, each used to go to the store with exit 0, and the release gate asks
+/// the same list. `.yidam/catalog` reaches a bundle as index rows.
+#[test]
+fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
+    for dir in ["corpus", "catalog", "skills", "decisions", "roles", "index"] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = repo(Some(&derived_config(store.path())));
+        let cache = tmp.path().join("cache");
+        write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+        let declared = format!(".yidam/{dir}/held");
+        write(&tmp.path().join(&declared).join("x.md"), b"embargoed");
+        let gate = ["policy", "gate", "disclose/derived", "--kind", "bundle"];
+        // Nothing declared, both let it through, so the refusals below are the declaration's.
+        run(tmp.path(), &cache, &gate).ok();
+        write(
+            &tmp.path().join(".yidam/private-paths"),
+            format!("{declared}/\n").as_bytes(),
+        );
+
+        let pushed = run(tmp.path(), &cache, &["vault", "push", "--bundle"]);
+        let released = run(tmp.path(), &cache, &gate);
+        released.failed();
+        for said in [pushed.said(), released.said()] {
+            assert!(said.contains("refuse"), "{dir}: {said}");
+            assert!(said.contains(&format!("`{declared}`")), "{dir}: {said}");
+        }
+        assert!(!store.path().join("sha256").exists(), "{dir} was sent");
+        assert!(!tmp.path().join(".yidam/index.lock").exists(), "{dir}");
+    }
+}
+
+/// A line that names no path refuses each push and each decision, and is quoted (#2666). It used
+/// to match nothing, which read as nothing being in the way.
+#[test]
+fn a_declaration_line_that_cannot_be_applied_refuses_every_push_and_gate() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let digest = cached(tmp.path(), &cache, b"an open-access paper");
+    entry(tmp.path(), "paper", &digest, "    redistributable: true\n");
+    index_at(tmp.path(), b"vectors");
+    write(&tmp.path().join(".yidam/embeddings/note/a.json"), b"{}");
+    write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+    let asked: &[&[&str]] = &[
+        &["vault", "push"],
+        &["vault", "push", "--dry-run"],
+        &["vault", "push", "--index"],
+        &["vault", "push", "--embeddings"],
+        &["vault", "push", "--bundle"],
+        &["policy", "gate", "disclose/derived", "--kind", "bundle"],
+        &["policy", "gate", "disclose/at_rest"],
+    ];
+    for line in ["../corpus", ".yidam/corpus/*", ".yidam/corpus # embargoed"] {
+        write(
+            &tmp.path().join(".yidam/private-paths"),
+            format!("dossier/\n{line}\n").as_bytes(),
+        );
+        for args in asked {
+            let r = run(tmp.path(), &cache, args);
+            assert!(!r.success(), "{args:?} over {line:?}: {}", r.said());
+            assert!(
+                r.stderr
+                    .contains(&format!("`{line}` in .yidam/private-paths")),
+                "{args:?} does not quote {line:?}: {}",
+                r.said()
+            );
+        }
+        assert!(!store.path().join("sha256").exists(), "{line:?}");
+    }
+    // The line put right, the same pushes go.
+    write(&tmp.path().join(".yidam/private-paths"), b"dossier/\n");
+    for args in asked {
+        run(tmp.path(), &cache, args).ok();
+    }
+    assert!(store.path().join("sha256").exists());
+}
+
 /// Pushing an unchanged index a second time uploads nothing and rewrites nothing. This is what
 /// the deterministic archive buys.
 #[test]

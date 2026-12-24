@@ -1,0 +1,20 @@
+### `vault push --bundle` and the release gate refuse for a private role or index
+
+**A push or a release that worked may now refuse (#2666).** A bundle packs `.yidam/roles` and
+`.yidam/index`. `yidam vault push --bundle` and the release gate did not check either one. With a
+role declared private, the push sent its text and exited 0. Both now refuse and name the path.
+
+**A line nobody can apply now refuses too.** Before, `../x`, `/x`, `x/*` and `x # why` matched
+nothing, so the push went ahead. A leading `./` was also missed, and now names its path. These read
+`.yidam/private-paths` strictly now, and quote the line:
+
+- `yidam vault push`, for catalog artifacts, `--index`, `--embeddings` and `--bundle`
+- `yidam policy gate`, which the CI privacy job, the release gate and the index workflow run
+- `yidam native-skills`, which leaves private skills out of its list
+
+**What to do.** Write one path per line, relative to the repository root. Put a comment on a line of
+its own. For a private role, keep two repositories. See
+[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
+
+A bundle you pushed earlier stays in the vault. If its corpus declared a role or the index private,
+the store holds that text. So does one whose line was written in a form above.

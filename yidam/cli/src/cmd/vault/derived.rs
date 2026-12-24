@@ -10,7 +10,7 @@ use super::{
 };
 use crate::paths::{require_yidam_repo, resolve_root, resolve_root_in};
 use crate::vault::{self, Cache, ContentHash, Route, Vaults, Verdict};
-use anyhow::{bail, Result};
+use anyhow::{bail, Context as _, Result};
 
 // ── the artifacts this repository computes ───────────────────────────────────
 //
@@ -146,7 +146,7 @@ pub(super) fn push_derived(
     }
     require_declared(&vaults, only)?;
     let cache = cache()?;
-    let private = vault::read_private_paths(&root)?;
+    let private = vault::read_private_paths(&root).context("refusing to push to a vault")?;
     let mut policies = crate::policy::Policies::load(&root)?;
     let mut lock = vault::load_lock(&root)?;
 
