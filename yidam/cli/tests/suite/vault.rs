@@ -2420,7 +2420,7 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
     );
 
     let said = run(tmp.path(), &cache, &["vault", "push", "--index"])
-        .ok()
+        .failed()
         .said();
     assert!(said.contains("refused"), "{said}");
     assert!(said.contains("dossier"), "names the path: {said}");
@@ -2460,6 +2460,7 @@ fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
 
         let pushed = run(tmp.path(), &cache, &["vault", "push", "--bundle"]);
         let released = run(tmp.path(), &cache, &gate);
+        pushed.failed();
         released.failed();
         for said in [pushed.said(), released.said()] {
             assert!(said.contains("refuse"), "{dir}: {said}");
@@ -2492,6 +2493,7 @@ fn an_index_or_embedding_set_declared_private_itself_is_not_pushed() {
         declare(kind);
         let pushed = run(tmp.path(), &cache, &push);
         let asked = run(tmp.path(), &cache, &gate);
+        pushed.failed();
         asked.failed();
         for said in [pushed.said(), asked.said()] {
             assert!(said.contains("refuse"), "{kind}: {said}");
@@ -2696,6 +2698,62 @@ fn push_commit_authors_one_commit_per_artifact() {
     assert_eq!(subjects[2], "genesis: a derived repository");
     for s in &subjects[..2] {
         assert_operational(s);
+    }
+}
+
+/// One refused artifact does not hold back the other: it is sent, recorded and committed as it
+/// would be alone, and then the push exits 1 (#2666). The refused one is in no store, no lock
+/// and no commit. A dry run gives the same answer and writes nothing.
+#[test]
+fn a_push_of_two_artifacts_sends_the_allowed_one_and_fails_for_the_refused_one() {
+    let push = ["vault", "push", "--index", "--bundle"];
+    for extra in [None, Some("--commit"), Some("--dry-run")] {
+        let store = tempfile::tempdir().unwrap();
+        let tmp = committed_repo(store.path());
+        let cache = tmp.path().join("cache");
+        index_at(tmp.path(), b"the vectors");
+        write(&tmp.path().join(".yidam/bundle.yiz"), b"a bundle");
+        // A bundle packs the roles and an index does not.
+        write(&tmp.path().join(".yidam/roles/critic/role.toml"), b"x = 1");
+        write(&tmp.path().join(".yidam/private-paths"), b".yidam/roles\n");
+        let args: Vec<&str> = push.into_iter().chain(extra).collect();
+        let r = run(tmp.path(), &cache, &args);
+        r.failed();
+        assert_eq!(r.code, 1, "{extra:?}: {}", r.said());
+        assert!(r.stdout.contains("refused: `.yidam/roles`"), "{}", r.said());
+        assert!(
+            r.stderr.contains("refused to push `bundle`,"),
+            "{extra:?}: {}",
+            r.said()
+        );
+
+        let lock = std::fs::read_to_string(tmp.path().join(".yidam/index.lock"));
+        let log = common::git::out(tmp.path(), &["log", "--format=%s"]);
+        let commits = log.lines().count();
+        if extra == Some("--dry-run") {
+            assert!(r.stdout.contains("would send index"), "{}", r.said());
+            assert!(!store.path().join("sha256").exists());
+            assert!(lock.is_err());
+            assert_eq!(commits, 1, "{log}");
+            continue;
+        }
+        let lock = lock.unwrap();
+        assert!(lock.contains("[index]"), "{lock}");
+        assert!(!lock.contains("[bundle]"), "{lock}");
+        let sent = lock
+            .split('"')
+            .find(|w| w.len() == 64)
+            .unwrap_or_else(|| panic!("no digest in {lock}"));
+        assert!(holds(store.path(), sent), "the lock names what is stored");
+        if extra == Some("--commit") {
+            assert_eq!(commits, 2, "{log}");
+            assert!(log.starts_with("index: "), "{log}");
+        } else {
+            assert_eq!(commits, 1, "{log}");
+        }
+
+        // Asked for alone, the allowed one is a push like any other.
+        run(tmp.path(), &cache, &["vault", "push", "--index"]).ok();
     }
 }
 

@@ -2624,6 +2624,10 @@ direction — refuses the push, naming the path. This is the rule
 `.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
+**A refused `--index`, `--embeddings` or `--bundle` exits 1**, and so does its `--dry-run`. Another
+artifact named in the same command is still sent, recorded and committed first. The refused one is
+not. A catalog artifact that is refused is skipped and leaves the exit at 0.
+
 Unlike a catalog artifact, a repository's own output is pushed **by default**. There is no
 `redistributable` to set, because there is no third party whose licence it could be.
 

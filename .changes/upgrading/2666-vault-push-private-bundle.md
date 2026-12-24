@@ -9,8 +9,13 @@ corpus and the catalog, and not `.yidam/index`. `vault push --embeddings` did no
 `.yidam/embeddings`. Declaring only that directory now refuses the push. `yidam index push`
 refuses for it too.
 
-The gate exits 1. The push sends nothing and prints `refused:`, but exits 0, as it does for any
-refused artifact. A script that needs to know must read the output, or run the gate first.
+**A refused `--index`, `--embeddings` or `--bundle` push now exits 1.** It exited 0 before, so a
+script or a job could go on as if the artifact were stored. `--dry-run` exits 1 too. Another artifact
+named in the same command is still sent and recorded first. A catalog artifact skipped for its licence
+or a private path still leaves the exit at 0.
+
+The inherited index workflow now fails at its push if `.yidam/index` is declared private. A corpus
+that declares nothing private sees no change.
 
 **A line nobody can apply now refuses too.** Before, `../x`, `/x`, `x/*` and `x # why` matched
 nothing, so the push went ahead. A leading `./` was also missed, and now names its path. These read

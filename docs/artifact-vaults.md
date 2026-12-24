@@ -109,6 +109,7 @@ A path `.yidam/private-paths` declares private that intersects one of those refu
 and names it. That is the same rule the release workflow applies to a bundle, for the reason it
 gives: *the artifact outlives the access.* [Every other command that
 publishes](sharing-derivations.md#two-audiences-are-two-repositories) refuses for it too.
+The push then exits 1. A refused catalog artifact is skipped instead, and the push exits 0.
 
 **A text reading goes where its PDF goes.** `catalog extract` records a reading under the PDF's
 record. The reading takes the PDF's `vault` and `redistributable`. The text of a document has the
