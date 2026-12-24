@@ -1,0 +1,4 @@
+class: concept
+label: Stage recorder
+description: The published dependency's node. A recorder reports a stage above its datum.
+links: []

@@ -1,0 +1,4 @@
+class: concept
+label: Site visit
+description: The node of the dependency with no base. A visit checks the datum against a benchmark.
+links: []

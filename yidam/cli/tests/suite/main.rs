@@ -58,6 +58,7 @@ mod cycle_acts;
 mod cycle_ledger;
 mod cycle_rounds;
 mod dataset_tables;
+mod dependency_citations;
 mod dependency_corpora;
 mod derive_check;
 mod derived_ci_binary;

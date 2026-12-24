@@ -40,7 +40,8 @@ impl ProfileName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Profile {
     pub name: ProfileName,
-    /// An absolute URL with no trailing `/`, from `--public-base` or `public_base`.
+    /// An absolute URL with no trailing `/`, from `--public-base` or `public_base`. This corpus's
+    /// own nodes and the notices sit under it; a dependency's node never does.
     pub base: String,
 }
 
@@ -95,7 +96,7 @@ pub(crate) fn declared(
     };
     Ok(Some(Profile {
         name,
-        base: normalise_base(base)?,
+        base: crate::public_base::normalise_base(base)?,
     }))
 }
 
@@ -167,23 +168,6 @@ pub(crate) fn names_sentence(names: &[String]) -> String {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         Some((last, _)) => last.clone(),
         None => String::new(),
-    }
-}
-
-/// The base as an absolute `http` or `https` URL with no trailing `/`, or why it is not one.
-pub(crate) fn normalise_base(base: &str) -> Result<String> {
-    let trimmed = base.trim().trim_end_matches('/');
-    let host = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"));
-    match host {
-        Some(rest) if !rest.is_empty() && !rest.contains(char::is_whitespace) => {
-            Ok(trimmed.to_string())
-        }
-        _ => anyhow::bail!(
-            "the public base `{base}` is not an absolute http or https URL. A `url` rendered \
-             under it has to be one a reader can follow."
-        ),
     }
 }
 
@@ -404,15 +388,17 @@ fn search(
     let mut results = Vec::new();
     let mut omitted = 0usize;
     for row in canonical["results"].as_array().into_iter().flatten() {
-        // A dependency's row cannot be rendered under this corpus's base, which would assert
-        // that this corpus publishes a node it does not own, and no lock records a base of the
-        // dependency's own (RFC-0027 §5). A row with no id cannot be fetched. Both are counted.
-        let id = row["id"].as_str().filter(|_| row["origin"].is_null());
-        match id {
-            Some(id) => results.push(json!({
+        // A dependency's row is rendered under the base that dependency declared, and one that
+        // declared none has no `url` to give (RFC-0027 §5). A row with no id cannot be fetched.
+        // Both are counted.
+        let cited = row["id"]
+            .as_str()
+            .and_then(|id| Some((id, citation(state, profile, id, &row["origin"])?)));
+        match cited {
+            Some((id, url)) => results.push(json!({
                 "id": id,
                 "title": row["label"],
-                "url": locator(profile, id),
+                "url": url,
             })),
             None => omitted += 1,
         }
@@ -445,8 +431,8 @@ fn search(
 /// The one result an empty answer carries, in place of zero results (RFC-0027 §4c).
 ///
 /// *None of four* and *none of nine hundred* are different facts about a corpus, so the absence
-/// travels with its denominator. Where every row was a dependency's, the answer was not empty,
-/// and the notice says what emptied it instead.
+/// travels with its denominator. Where every row was a dependency's with no base, the answer was
+/// not empty, and the notice says what emptied it instead.
 fn empty_notice(profile: &Profile, canonical: &Value, omitted: usize) -> Value {
     let absence = &canonical["absence"];
     let (id, title) = match absence["code"].as_str() {
@@ -463,8 +449,8 @@ fn empty_notice(profile: &Profile, canonical: &Value, omitted: usize) -> Value {
         None if omitted > 0 => (
             format!("{NOTICE}omitted"),
             format!(
-                "Every match came from an installed dependency, and a dependency declares no \
-                 public base its nodes can be cited under: {omitted} omitted."
+                "Every match came from an installed dependency that has no public base its nodes \
+                 can be cited under: {omitted} omitted."
             ),
         ),
         None => (
@@ -480,10 +466,23 @@ fn degraded_notice(profile: &Profile, reason: &str) -> &'static Value {
     &entry(profile)["notices"]["degraded"][reason]
 }
 
-/// A node's locator under the profile's base: RFC-0032 §4.2, and the address a published
-/// `export --format web` serves that node at (#2566).
-fn locator(profile: &Profile, id: &str) -> Value {
-    json!(crate::cmd::export_web::node_locator(&profile.base, id))
+/// The address a node is cited at: RFC-0032 §4.2's locator, and where a published
+/// `export --format web` of its own corpus serves it (#2566).
+///
+/// `id` is the canonical one and `origin` the canonical field beside it. This corpus's node is
+/// under the profile's base. A dependency's is under the base that dependency declared, by the id
+/// it has in its own corpus, and is `None` where it declared none (#2568). `search` and `fetch`
+/// both ask here, so one node has one address.
+fn citation(state: &ServerState, profile: &Profile, id: &str, origin: &Value) -> Option<String> {
+    let (base, own_id) = match origin {
+        Value::Null => (&profile.base, id),
+        origin => {
+            let package = origin.as_str()?;
+            let own_id = id.strip_prefix(package)?.strip_prefix("::")?;
+            (state.dep_bases.get(package)?, own_id)
+        }
+    };
+    Some(crate::cmd::export_web::node_locator(base, own_id))
 }
 
 /// `fetch(id)` → `get_node({id})`, rendered — or the notice the id names (RFC-0027 §3, §4b).
@@ -493,7 +492,7 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
         return fetch_notice(state, profile, id, notice);
     }
     // Refused in this profile's words: `get_node`'s would send the caller to `retrieve` and
-    // `list_nodes`, which this profile refuses, and to dependency ids `search` never lists.
+    // `list_nodes`, which this profile refuses, and to dependency ids `search` may not list.
     if tools::find_any_node(state, id).is_none() {
         return Err(tools::unknown_node(
             state,
@@ -510,12 +509,19 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-    // A dependency node is read by its qualified id and has no base to be rendered under, so its
-    // `url` is null rather than a locator asserting this corpus publishes it.
-    let url = match node["origin"].is_null() {
-        true => locator(profile, node["id"].as_str().unwrap_or_default()),
-        false => Value::Null,
-    };
+    // Null for a node of a dependency with no base, rather than a locator asserting that this
+    // corpus publishes it.
+    let url = citation(
+        state,
+        profile,
+        node["id"].as_str().unwrap_or_default(),
+        &node["origin"],
+    );
+    // The revision this text is, where it is a dependency's: the page at `url` is whatever the
+    // dependency publishes now, and names its own.
+    let revision = node["origin"]
+        .as_str()
+        .and_then(|package| state.dependencies.get(package)?.pin.as_deref());
     Ok(json!({
         "id": node["id"],
         "title": node["label"],
@@ -525,6 +531,7 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
             "kind": "node",
             "class": node["class"],
             "origin": node["origin"],
+            "revision": revision,
             "links": node["links"],
             "aliases": node["aliases"],
         },
@@ -576,10 +583,10 @@ fn fetch_notice(
         )
     } else if notice == "omitted" {
         (
-            "Matches omitted: dependency nodes have no public base.".to_string(),
+            "Matches omitted: dependency nodes with no public base.".to_string(),
             "This notice stood for a `search` whose every match came from an installed \
-             dependency. A dependency declares no public base its nodes can be cited under, so \
-             `search` lists none of them, and counts them under `yidam.omitted`."
+             dependency that has no public base its nodes can be cited under. `search` lists none \
+             of them, and counts them under `yidam.omitted`."
                 .to_string(),
         )
     } else {
@@ -641,20 +648,6 @@ mod tests {
     }
 
     #[test]
-    fn a_base_is_normalised_and_a_non_url_is_refused() {
-        assert_eq!(
-            normalise_base("https://c.example.org/").unwrap(),
-            "https://c.example.org"
-        );
-        assert_eq!(
-            normalise_base("http://localhost:8787").unwrap(),
-            "http://localhost:8787"
-        );
-        assert!(normalise_base("c.example.org").is_err());
-        assert!(normalise_base("https://").is_err());
-    }
-
-    #[test]
     fn the_profile_lists_exactly_its_contract_entry() {
         let listed = list(&openai());
         let names: Vec<&str> = listed["tools"]
@@ -699,16 +692,32 @@ mod tests {
     }
 
     #[test]
-    fn a_node_id_renders_its_locator() {
-        assert_eq!(
-            locator(&openai(), "concept/weir"),
-            json!("http://localhost:8787/node/concept/weir")
-        );
-        // A class may be named for a kind. Its nodes are still nodes.
-        assert_eq!(
-            locator(&openai(), "skill/weir"),
-            json!("http://localhost:8787/node/skill/weir")
-        );
+    fn a_node_is_cited_under_its_own_corpus_base_and_no_other() {
+        let mut state = crate::cmd::serve::tests::test_state();
+        state
+            .dep_bases
+            .insert("org/up".into(), "https://up.example.org/site".into());
+        let cited = |id: &str, origin: Value| citation(&state, &openai(), id, &origin);
+        for (id, origin, url) in [
+            (
+                "concept/weir",
+                None,
+                "http://localhost:8787/node/concept/weir",
+            ),
+            // A class may be named for a kind. Its nodes are still nodes.
+            ("skill/weir", None, "http://localhost:8787/node/skill/weir"),
+            (
+                "org/up::skill/a/weir",
+                Some("org/up"),
+                "https://up.example.org/site/node/skill/a/weir",
+            ),
+        ] {
+            assert_eq!(cited(id, json!(origin)).as_deref(), Some(url));
+        }
+        assert_eq!(cited("upstream::concept/weir", json!("upstream")), None);
+        // An id that is not that package's is not cited as if it were.
+        assert_eq!(cited("org/upper::concept/weir", json!("org/up")), None);
+        assert_eq!(cited("concept/weir", json!("org/up")), None);
     }
 
     #[test]

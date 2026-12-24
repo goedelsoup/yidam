@@ -108,6 +108,11 @@ pub(crate) struct ServerState {
     /// them in would make every existing traversal cross a boundary it was never argued
     /// across, silently.
     pub dep_nodes: Vec<Node>,
+    /// The base each dependency's nodes are cited under, by name: [`crate::deps::public_bases`].
+    ///
+    /// Read when `dep_nodes` is, so a citation and the text it cites are one moment's. A
+    /// dependency with none is absent, and only a profile reads it.
+    pub dep_bases: std::collections::BTreeMap<String, String>,
     /// (name without extension, content)
     pub skills: Vec<(String, String)>,
     /// (name without extension, content)
@@ -421,6 +426,7 @@ impl ServerState {
 
         let nodes = corpus_nodes(&model);
         let dep_nodes = crate::model::all_dependency_nodes(root)?;
+        let dep_bases = crate::deps::public_bases(root)?;
 
         let skills = model
             .skills
@@ -505,6 +511,7 @@ impl ServerState {
             commit: model.provenance.commit,
             nodes,
             dep_nodes,
+            dep_bases,
             dependencies,
             skills,
             decisions,
@@ -1867,6 +1874,7 @@ mod tests {
                 })
                 .collect(),
             dep_nodes,
+            dep_bases: Default::default(),
             domain: "test".into(),
             commit: "abc1234".into(),
             nodes: vec![

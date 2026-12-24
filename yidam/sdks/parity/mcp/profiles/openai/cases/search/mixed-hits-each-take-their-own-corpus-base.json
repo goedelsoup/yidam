@@ -1,0 +1,23 @@
+{
+  "tool": "search",
+  "corpus": "corpus-cited",
+  "why": "All four nodes match `datum`. The local one is cited under this server's base and `gauges`'s under its own. The other two are omitted and counted: `fieldnotes` records no base, and what `misdeclared` records is not an address a reader can follow, which is the same as none. `yidam.retrieve` still carries all four (RFC-0027 §5).",
+  "call": {
+    "query": "datum"
+  },
+  "expect": {
+    "projects": true,
+    "count": {
+      "results": 3,
+      "yidam.retrieve.results": 4
+    },
+    "equalsAt": {
+      "results.0.id": "concept/datum",
+      "results.0.url": "http://localhost:8787/node/concept/datum",
+      "results.1.id": "gauges::concept/stage-recorder",
+      "results.1.url": "https://gauges.example.org/corpus/node/concept/stage-recorder",
+      "results.2.id": "yidam:notice/degraded",
+      "yidam.omitted.dependency_without_base": 2
+    }
+  }
+}

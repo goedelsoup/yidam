@@ -410,6 +410,7 @@ pub fn materialize(
         export: export.as_ref().map(|(path, ..)| path.to_string()),
         export_sha256: export.map(|(_, _, hash, _)| hash),
         roles: role_digests,
+        public_base: super::install::usable(name, base_at(sibling, sha)),
     })
 }
 
@@ -519,6 +520,72 @@ fn identity_at(
     let (hash, date) = genesis_of(sibling, sha);
     let id = hash.as_deref().map(crate::s3vectors::request::corpus_id);
     Ok((hash, date, id))
+}
+
+/// The public base `sibling`'s corpus declares at `sha` (#2568), `None` when it declares none,
+/// and an error saying why when it declares one that is not to be used.
+///
+/// A corpus that declares a private path a site is built from has none: `export` refuses it
+/// whole, so no page is behind the address and a link would name a node its owner withheld. Held
+/// at the same commit, and stricter than `export` in one way: a local policy that allows the
+/// export is not consulted.
+pub fn base_at(sibling: &Path, sha: &str) -> Result<Option<String>> {
+    let Some(config) = file_at(sibling, sha, crate::public_base::DECLARED_IN)? else {
+        return Ok(None);
+    };
+    let Some(base) = crate::public_base::in_config(&config)? else {
+        return Ok(None);
+    };
+    let declared = file_at(sibling, sha, ".yidam/private-paths")?.unwrap_or_default();
+    let private = crate::vault::parse_private_paths(&declared, |_| false)?;
+    let mut sources = crate::vault::derived_sources(crate::vault::Derived::Bundle).to_vec();
+    sources.push(crate::public_base::DECLARED_IN);
+    let within = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+    for path in &private {
+        if sources.iter().any(|s| within(path, s) || within(s, path))
+            && holds_content_at(sibling, sha, path)?
+        {
+            bail!("it declares a public base, and {path} private, so no site is published from it");
+        }
+    }
+    Ok(Some(base))
+}
+
+/// The text of the regular file at `path` in `sha`, named from the sibling's root, or `None`
+/// where there is none. Anything else there, a symlink or a directory, is an error.
+fn file_at(sibling: &Path, sha: &str, path: &str) -> Result<Option<String>> {
+    let listed = Git::new(sibling)
+        .args(["ls-tree"])
+        .rev(sha)
+        .paths([path])
+        .run()?;
+    if listed.trim().is_empty() {
+        return Ok(None);
+    }
+    if !listed.starts_with("100") {
+        bail!("{path} is not a file at {sha}");
+    }
+    // `./`, so that git names it from this directory as `ls-tree` does, and not from the top
+    // of a repository the sibling may sit below.
+    Git::new(sibling)
+        .args(["cat-file", "blob"])
+        .rev(format!("{sha}:./{path}"))
+        .run()
+        .map(Some)
+}
+
+/// `vault::holds_content` for a path at `sha`: anything there but a placeholder.
+fn holds_content_at(sibling: &Path, sha: &str, path: &str) -> Result<bool> {
+    let listed = Git::new(sibling)
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .args(["ls-tree", "-r", "-z", "--name-only"])
+        .rev(sha)
+        .paths([path])
+        .run()?;
+    Ok(listed
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .any(|f| f == path || !crate::vault::is_placeholder(Path::new(f))))
 }
 
 /// The root commit `sha` descends from, and its date — the identity a bundle's manifest
@@ -717,6 +784,122 @@ mod tests {
             std::fs::read_to_string(tonpa.join("sib/roles/zoning/role.toml")).unwrap(),
             "edited\n",
             "the refusal comes before the copy is touched"
+        );
+    }
+
+    /// Write `files` in the sibling and commit them, `None` removing one.
+    fn commit(s: &Path, files: &[(&str, Option<&str>)]) -> String {
+        for (rel, body) in files {
+            let path = s.join(rel);
+            match body {
+                Some(body) => {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, body).unwrap();
+                }
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        }
+        git(s, &["add", "-A"]);
+        git(s, &["commit", "-q", "--no-gpg-sign", "-m", "next"]);
+        git_out(s, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    const CONFIG: &str = ".yidam/config.toml";
+    const PRIVATE: &str = ".yidam/private-paths";
+    const BASED: &str = "public_base = \"https://sib.example.org/\"\nnot_a_key_yet = 1\n";
+
+    /// #2568: the base is the one declared at the commit, and a sibling that keeps part of what
+    /// a site is built from private has none.
+    #[test]
+    fn a_base_is_read_at_the_commit_and_a_private_corpus_has_none() {
+        let (_tmp, s, _, plain) = sibling();
+        assert_eq!(base_at(&s, &plain).unwrap(), None);
+        let based = commit(&s, &[(CONFIG, Some(BASED))]);
+        let held = Some("https://sib.example.org".to_string());
+        assert_eq!(base_at(&s, &based).unwrap(), held);
+        // Neither the working tree nor a later commit is what the pin declared.
+        std::fs::write(
+            s.join(CONFIG),
+            "public_base = \"https://moved.example.org\"\n",
+        )
+        .unwrap();
+        std::fs::write(s.join(PRIVATE), ".yidam/corpus\n").unwrap();
+        assert_eq!(base_at(&s, &based).unwrap(), held);
+        std::fs::write(s.join(CONFIG), BASED).unwrap();
+
+        std::fs::create_dir_all(s.join(".yidam/corpus/secret")).unwrap();
+        for (private, usable) in [
+            ("# nothing\n", true),
+            ("dossier\n", true),
+            // Declared before there is anything to protect.
+            (".yidam/corpus/secret/\n", true),
+            (".yidam/corpus/concept/alpha.yml\n", false),
+            (".yidam/corpus/concept\n", false),
+            (".yidam\n", false),
+            (".yidam/config.toml\n", false),
+            // Lines `export` refuses because it cannot apply them.
+            (".yidam/corpus/concept/*\n", false),
+            ("../elsewhere\n", false),
+        ] {
+            let sha = commit(
+                &s,
+                &[
+                    (PRIVATE, Some(private)),
+                    (".yidam/corpus/secret/README.md", Some("Later.\n")),
+                ],
+            );
+            assert_eq!(
+                base_at(&s, &sha).ok(),
+                usable.then(|| held.clone()),
+                "{private}"
+            );
+        }
+        // The placeholder directory once it holds something.
+        let sha = commit(
+            &s,
+            &[
+                (PRIVATE, Some(".yidam/corpus/secret\n")),
+                (".yidam/corpus/secret/x.yml", Some("label: X\n")),
+            ],
+        );
+        assert!(base_at(&s, &sha).is_err());
+    }
+
+    /// A declaration nobody can read is not "nothing declared", at a commit as on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_paths_that_is_a_link_withholds_the_base() {
+        let (_tmp, s, _, _) = sibling();
+        std::fs::write(s.join(".yidam/elsewhere"), ".yidam/corpus\n").unwrap();
+        std::os::unix::fs::symlink("elsewhere", s.join(PRIVATE)).unwrap();
+        let sha = commit(&s, &[(CONFIG, Some(BASED))]);
+        assert!(base_at(&s, &sha).is_err());
+    }
+
+    /// A sibling below the top of its repository (#2338) is asked for its own base, never for
+    /// the one of the corpus above it.
+    #[test]
+    fn a_sibling_below_its_repository_does_not_take_the_base_above_it() {
+        let (_tmp, s, _, _) = sibling();
+        let nested = s.join("nested");
+        let sha = commit(
+            &s,
+            &[
+                (CONFIG, Some(BASED)),
+                ("nested/.yidam/corpus/concept/x.yml", Some("label: X\n")),
+            ],
+        );
+        assert_eq!(base_at(&nested, &sha).unwrap(), None);
+        let sha = commit(
+            &s,
+            &[(
+                "nested/.yidam/config.toml",
+                Some("public_base = \"https://nested.example.org\"\n"),
+            )],
+        );
+        assert_eq!(
+            base_at(&nested, &sha).unwrap().as_deref(),
+            Some("https://nested.example.org")
         );
     }
 

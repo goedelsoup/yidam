@@ -889,15 +889,19 @@ A node's locator is `<public_base>/node/<class>/<name>`, after
 Publish a [web export](domain-computer.md#the-web-agent) at the base and each locator opens its
 node. The key only names the address. It publishes nothing.
 
-Two readers use it. `serve --mcp --profile openai` renders every `url` from it, and refuses
+Three readers use it. `serve --mcp --profile openai` renders every `url` from it, and refuses
 to start without one. `--public-base <url>` names a base for one run instead, and overrides this
 key. A tunnel or `http://localhost:8787` is accepted. The refusal is about a missing base, not a
 private one. See [the profile](mcp-server.md#as-two-tools-for-chatgpt-deep-research).
 
+A corpus that installs this one is the second. `yidam bundle` writes the key into the bundle's
+manifest, and the installing corpus records it in `tonpa.lock`. Its ChatGPT citations of your nodes
+then open on your site. A base with a user name, a query or a fragment is not passed on, and
+`bundle` warns. See [Let others cite your nodes](sharing-derivations.md#let-others-cite-your-nodes).
+
 It belongs to the corpus and not to `[serve]`, because a server is not its only reader. The RDF
 export renders the corpus's own nodes as `<public_base>/node/<class>/<name>` under it, and as
-`urn:yidam:` names without one. A dependency's node keeps its `urn:yidam:` name either way, because
-the lock records no base for it. `--public-base` does not apply to `export`.
+`urn:yidam:` names without one. A dependency's node keeps its `urn:yidam:` name either way. `--public-base` does not apply to `export`.
 
 ### `[serve] act`
 

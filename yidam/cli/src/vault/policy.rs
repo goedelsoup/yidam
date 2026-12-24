@@ -109,11 +109,20 @@ pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
     }
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    parse_private_paths(&text, |p| root.join(p).exists())
+}
+
+/// [`read_private_paths`] over text already read, such as the declaration at a past commit.
+/// `exists` says whether a path that looks like a pattern is really there.
+pub(crate) fn parse_private_paths(
+    text: &str,
+    exists: impl Fn(&str) -> bool,
+) -> Result<Vec<String>> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|l| {
-            applicable(root, l).with_context(|| {
+            applicable(&exists, l).with_context(|| {
                 format!(
                     "`{l}` in .yidam/private-paths is not a path this can apply. Write one \
                      file or directory per line, relative to the repository root, with any \
@@ -125,7 +134,7 @@ pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
 }
 
 /// `line` as the plain relative path the policy compares, or `None` where it is not one.
-fn applicable(root: &Path, line: &str) -> Option<String> {
+fn applicable(exists: impl Fn(&str) -> bool, line: &str) -> Option<String> {
     if line.starts_with('/')
         || line
             .chars()
@@ -143,7 +152,7 @@ fn applicable(root: &Path, line: &str) -> Option<String> {
     let path = parts.join("/");
     // A name may hold any of these, so one that is there is taken at its word.
     let pattern = path.contains(['*', '?', '[']) || path.contains(" #");
-    (!pattern || root.join(&path).exists()).then_some(path)
+    (!pattern || exists(&path)).then_some(path)
 }
 
 /// Whether a repo-relative path sits under a declared-private path.
@@ -277,6 +286,12 @@ pub fn derived_may_push(root: &Path, d: Derived, private: &[String]) -> Disposit
     Disposition::Push
 }
 
+/// Whether a file inside a declared directory is only what keeps the directory in git.
+pub(crate) fn is_placeholder(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| name == ".gitkeep" || name == "README.md")
+}
+
 /// Whether a declared path holds anything but placeholders.
 ///
 /// `.gitkeep` and `README.md` are exactly what the release workflow excludes, and for the
@@ -299,12 +314,7 @@ pub(crate) fn holds_content(path: &Path) -> bool {
                 stack.push(p);
                 continue;
             }
-            let name = p
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            if name != ".gitkeep" && name != "README.md" {
+            if !is_placeholder(&p) {
                 return true;
             }
         }

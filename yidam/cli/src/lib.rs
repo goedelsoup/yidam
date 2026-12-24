@@ -100,6 +100,7 @@ mod prose;
 /// reaches the API through the `cmd` re-export below, and `lint` re-exports the rest to its checks.
 mod prose_link;
 pub mod provenance;
+mod public_base;
 mod publish;
 mod reading;
 #[cfg(feature = "pdf-text")]

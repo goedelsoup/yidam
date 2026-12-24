@@ -50,6 +50,7 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// | `genesis`            | string? | ISO date of the first commit; `null` in a projection |
 /// | `genesis_hash`       | string? | Full SHA of the first commit, or `null`       |
 /// | `corpus_id`          | string? | The name the corpus is published under (RFC-0064 §2.2) |
+/// | `public_base`        | string? | The base the corpus declares; absent when it has none (#2568) |
 /// | `generated_at`       | integer | Unix timestamp (seconds) of bundle creation   |
 /// | `domain`             | string  | Domain name extracted from the genesis commit |
 /// | `classes`            | integer | Count of `.ont.yml` schema files              |
@@ -115,12 +116,20 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
         None => "corpus_id: null\n".to_string(),
     };
 
+    // Written only where there is one, so a corpus that declares none has the manifest it had.
+    // `public_base::citable` admits nothing that needs escaping here.
+    let public_base_line = match &p.public_base {
+        Some(base) => format!("public_base: \"{base}\"\n"),
+        None => String::new(),
+    };
+
     let manifest = format!(
         "bundle_version: \"1\"\n\
          commit: \"{}\"\n\
          {genesis_line}\
          {genesis_hash_line}\
          {corpus_id_line}\
+         {public_base_line}\
          generated_at: {}\n\
          domain: \"{}\"\n\
          classes: {}\n\
@@ -215,6 +224,7 @@ pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
     // for want of a parent directory, naming neither the path nor the cause.
     crate::paths::require_yidam_repo(&root)?;
     super::export::ExportFormat::Bundle.clear(&root)?;
+    crate::public_base::warn_if_unusable(&root);
     let model = load_domain_model(&root)?.local_index_only();
     let bytes = render_bundle(&model)?;
 
@@ -420,6 +430,26 @@ mod tests {
             manifest.contains("genesis: \"2026-01-01\""),
             "the date is still its own field, not replaced:\n{manifest}"
         );
+    }
+
+    /// #2568: the base is in the manifest where the corpus declares one, and a corpus that
+    /// declares none has the manifest it always had.
+    #[test]
+    fn the_manifest_carries_a_declared_public_base_and_no_empty_one() {
+        let model = DomainModel {
+            provenance: Provenance {
+                public_base: Some("https://c.example.org".into()),
+                ..crate::model::test_provenance()
+            },
+            ..minimal_model(None)
+        };
+        assert_eq!(
+            crate::deps::parse_manifest(&manifest_of(&model))
+                .public_base
+                .as_deref(),
+            Some("https://c.example.org")
+        );
+        assert!(!manifest_of(&minimal_model(None)).contains("public_base"));
     }
 
     /// A tree with no root commit has no identity, and the manifest says so rather than

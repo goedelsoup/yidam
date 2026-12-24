@@ -1109,6 +1109,7 @@ mod tests {
             export: None,
             export_sha256: None,
             roles: crate::deps::roles_digests(&copy.join("roles")).unwrap(),
+            public_base: None,
         };
         let lock = crate::deps::LockFile {
             packages: vec![entry],

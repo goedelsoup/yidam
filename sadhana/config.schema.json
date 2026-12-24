@@ -1109,7 +1109,7 @@
     },
     "public_base": {
       "default": null,
-      "description": "The absolute URL this corpus is published under, if it is (RFC-0027 §5, RFC-0032 §4.2).\n\nA node's locator is `<public_base>/node/<class>/<name>`. Top-level rather than under\n`[serve]` because it is a fact about the corpus and not about one server: the profile\n`serve --mcp --profile openai` renders every `url` from it and refuses to start\nwithout one, and `export --format rdf` is its second reader: it renders the corpus's own\nnodes as locators under it (#2290). `serve --public-base` overrides it for one run, which\nis what a tunnel or a loopback test wants.",
+      "description": "The absolute URL this corpus is published under, if it is (RFC-0027 §5, RFC-0032 §4.2).\n\nA node's locator is `<public_base>/node/<class>/<name>`. Top-level rather than under\n`[serve]` because it is a fact about the corpus and not about one server: the profile\n`serve --mcp --profile openai` renders every `url` from it and refuses to start\nwithout one, `export --format rdf` renders the corpus's own nodes as locators under it\n(#2290), and a bundle carries it to whoever installs this corpus (#2568). `serve --public-base` overrides it for one run, which\nis what a tunnel or a loopback test wants.",
       "type": [
         "string",
         "null"

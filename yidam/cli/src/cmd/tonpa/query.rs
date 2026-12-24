@@ -219,6 +219,20 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
             }
         }
         if verify_installed(&p.name, tonpa_dir, p)? {
+            // A base the pin does not declare is somebody else's word for where the dependency's
+            // owner publishes. One missing from the lock is an older `tonpa`'s, and no lie.
+            let declared = match (&p.public_base, config.dependencies.get(&p.name)) {
+                (Some(_), Some(dep)) => declared_base(p, dep, tonpa_dir),
+                _ => None,
+            };
+            if declared.is_some_and(|d| d.unwrap_or_default() != p.public_base) {
+                println!(
+                    "  FAIL  {} — tonpa.lock holds a public_base its pin does not declare",
+                    p.name
+                );
+                failed = true;
+                continue;
+            }
             println!("  ok    {}", p.name);
             continue;
         }
@@ -300,6 +314,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                         .find(|p| &p.name == name && p.rev.as_deref() == Some(rev))
                     {
                         changed |= correct_nodes(p, corpus_nodes(name, &tonpa_dir.join(name)));
+                        changed |= correct_base(p, dep, tonpa_dir);
                     }
                     continue;
                 }
@@ -374,11 +389,11 @@ async fn install_fetched(
             if verify_installed(name, tonpa_dir, lk)? {
                 println!("  ok  {name} (already installed)");
                 let nodes = corpus_nodes(name, &tonpa_dir.join(name));
-                return Ok(lock
-                    .packages
-                    .iter_mut()
-                    .find(|p| p.name == name)
-                    .is_some_and(|p| correct_nodes(p, nodes)));
+                let Some(p) = lock.packages.iter_mut().find(|p| p.name == name) else {
+                    return Ok(false);
+                };
+                let counted = correct_nodes(p, nodes);
+                return Ok(correct_base(p, dep, tonpa_dir) | counted);
             }
             // Files present but hash wrong — re-fetch at the pinned hash
             println!("  reinstalling {name} (hash mismatch) …");
@@ -457,8 +472,8 @@ pub async fn cmd_update(
 
     let mut changed = false;
     let mut config_changed = false;
-    // A node count corrected in the lock (#1960). It saves the lock, but it is not an update:
-    // nothing was moved, so it does not print the citation survey below.
+    // A node count or a base corrected in the lock (#1960, #2568). It saves the lock, but it
+    // is not an update: nothing was moved, so it does not print the citation survey below.
     let mut counted = false;
     // A dependency that fails, pinned or fetched, is collected rather than `?`-ed, as `install`
     // collects it: one stale export or one bundle that cannot be fetched must not leave the pins
@@ -492,6 +507,7 @@ pub async fn cmd_update(
                     {
                         if verify_installed(n, tonpa_dir, p).unwrap_or(false) {
                             counted |= correct_nodes(p, corpus_nodes(n, &tonpa_dir.join(n)));
+                            counted |= correct_base(p, &dep, tonpa_dir);
                         }
                     }
                 }
@@ -620,10 +636,14 @@ async fn update_fetched(
                 Some(t) => println!("  {n} is already at {t}"),
                 None => println!("  {n} is already up to date"),
             }
-            // The entry just made is dropped, all but its count: the bundle is the locked
-            // one, and only a lock written before #1945 counted it differently.
+            // The entry just made is dropped, all but its count and its base: the bundle is the
+            // locked one, and only a lock written before #1945 counted it differently, or one
+            // written before #2568 has no base.
             let counted = match (lock.packages.iter_mut().find(|p| p.name == n), locked.nodes) {
-                (Some(p), Some(nodes)) => correct_nodes(p, nodes),
+                (Some(p), Some(nodes)) => {
+                    let counted = correct_nodes(p, nodes);
+                    set_base(p, locked.public_base) | counted
+                }
                 _ => false,
             };
             return Ok(Fetched::Current { counted });
@@ -655,6 +675,56 @@ fn correct_nodes(locked: &mut LockedPackage, nodes: u64) -> bool {
     }
     locked.nodes = Some(nodes);
     true
+}
+
+/// Set a locked entry's `public_base` to the one its pinned material declares, saying so when
+/// that changes it. `true` when it did.
+///
+/// A lock an older `tonpa` wrote has none, and `install` leaves a copy that verifies alone, so
+/// without this the base would wait for the next `update` (#2568). Left as it is where the pin
+/// cannot be read here, as when a sibling is not on this machine.
+fn correct_base(locked: &mut LockedPackage, dep: &Dependency, tonpa_dir: &Path) -> bool {
+    match declared_base(locked, dep, tonpa_dir) {
+        Some(declared) => {
+            let base = super::install::usable(&locked.name, declared);
+            set_base(locked, base)
+        }
+        None => false,
+    }
+}
+
+fn set_base(locked: &mut LockedPackage, base: Option<String>) -> bool {
+    if locked.public_base == base {
+        return false;
+    }
+    let shown = |b: &Option<String>| b.clone().unwrap_or_else(|| "(none)".to_string());
+    println!(
+        "  {}: tonpa.lock public_base {} → {}",
+        locked.name,
+        shown(&locked.public_base),
+        shown(&base)
+    );
+    locked.public_base = base;
+    true
+}
+
+/// The base the material `locked` pins declares, or `None` where that material is not here: the
+/// archive its hash covers, or the sibling at its commit. Never the unpacked `manifest.yml`,
+/// which the lock hashes nothing of.
+fn declared_base(
+    locked: &LockedPackage,
+    dep: &Dependency,
+    tonpa_dir: &Path,
+) -> Option<Result<Option<String>>> {
+    if let Some(rev) = locked.rev.as_deref() {
+        let sibling = root_of(tonpa_dir).join(dep.path.as_deref()?);
+        super::pinned::resolve(&sibling, rev).ok()?;
+        return Some(super::pinned::base_at(&sibling, rev));
+    }
+    let archive = std::fs::read(tonpa_dir.join(&locked.name).join("bundle.yiz")).ok()?;
+    let manifest = crate::deps::archived_manifest(&archive).ok()?;
+    let declared = manifest.public_base.as_deref();
+    Some(declared.map(crate::public_base::citable).transpose())
 }
 
 /// One pinned path moved to its latest commit: `None` when it is already there, else the new

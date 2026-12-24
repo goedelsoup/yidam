@@ -63,6 +63,7 @@ fn install(root: &Path, name: &str, commit: &str, files: &[(String, String)]) {
         export: None,
         export_sha256: None,
         roles: Default::default(),
+        public_base: None,
     });
     std::fs::write(&lock_path, toml::to_string(&lock).unwrap()).unwrap();
     fixture::write(

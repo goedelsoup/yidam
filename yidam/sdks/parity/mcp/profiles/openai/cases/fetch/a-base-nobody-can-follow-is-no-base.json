@@ -1,0 +1,18 @@
+{
+  "tool": "fetch",
+  "corpus": "corpus-cited",
+  "why": "The lock records `yidam://misdeclared` for this package. A `url` a reader cannot follow is worse than none, so it is null, as for a dependency that recorded nothing. The node still reads, and still says whose it is and at what revision (RFC-0027 §5).",
+  "call": {
+    "id": "misdeclared::concept/benchmark"
+  },
+  "expect": {
+    "equals": {
+      "id": "misdeclared::concept/benchmark",
+      "url": null
+    },
+    "equalsAt": {
+      "metadata.origin": "misdeclared",
+      "metadata.revision": "m000001"
+    }
+  }
+}

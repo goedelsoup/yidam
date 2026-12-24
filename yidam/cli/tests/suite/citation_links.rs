@@ -20,14 +20,21 @@ use crate::common::{self, git, repo_root};
 /// A site published below the root of its host, as the example pages are.
 const BASE: &str = "https://corpus.example.org/published/streamflow";
 
-struct Site {
-    repo: tempfile::TempDir,
+pub(super) struct Site {
+    base: &'static str,
+    pub(super) repo: tempfile::TempDir,
     scratch: tempfile::TempDir,
 }
 
 impl Site {
     fn of(repo: tempfile::TempDir) -> Self {
+        Self::at(BASE, repo)
+    }
+
+    /// The site of the corpus in `repo`, published at `base`.
+    pub(super) fn at(base: &'static str, repo: tempfile::TempDir) -> Self {
         let site = Self {
+            base,
             repo,
             scratch: tempfile::tempdir().unwrap(),
         };
@@ -44,7 +51,7 @@ impl Site {
         self.scratch.path().join("site")
     }
 
-    fn export(&self) {
+    pub(super) fn export(&self) {
         let out = self.out();
         common::run(
             self.repo.path(),
@@ -53,20 +60,19 @@ impl Site {
         .ok();
     }
 
-    fn serve(&self) -> McpClient {
+    pub(super) fn serve(&self) -> McpClient {
         let mut client = McpClient::spawn_with(
             self.repo.path(),
-            &["--profile", "openai", "--public-base", BASE],
+            &["--profile", "openai", "--public-base", self.base],
         );
         client.initialize();
         client
     }
 
-    /// The file a static host answers `url` with, or `None` where it answers 404.
-    fn file_at(&self, url: &str) -> Option<PathBuf> {
-        let path = url
-            .strip_prefix(BASE)
-            .unwrap_or_else(|| panic!("{url} is not under the base"));
+    /// The file a static host answers `url` with, or `None` where it answers 404 or where the
+    /// address is another host's.
+    pub(super) fn file_at(&self, url: &str) -> Option<PathBuf> {
+        let path = url.strip_prefix(self.base)?;
         let file = self
             .out()
             .join(path.trim_start_matches('/'))
@@ -75,7 +81,7 @@ impl Site {
     }
 
     /// Where the page at `file` sends a browser that asked for `url`.
-    fn follow(&self, file: &Path, url: &str) -> String {
+    pub(super) fn follow(&self, file: &Path, url: &str) -> String {
         let work = self.scratch.path();
         std::fs::write(work.join("follow.mjs"), FOLLOW).unwrap();
         let asked = json!({ "file": file, "url": url });
@@ -84,7 +90,7 @@ impl Site {
     }
 
     /// What the corpus page shows on arriving at `fragment`.
-    fn arrive(&self, fragment: &str) -> Value {
+    pub(super) fn arrive(&self, fragment: &str) -> Value {
         let mut shown = show(
             self.scratch.path(),
             &self.out(),
@@ -93,7 +99,7 @@ impl Site {
         shown["opening"]["panel"].take()
     }
 
-    fn head(&self) -> String {
+    pub(super) fn head(&self) -> String {
         let out = git::out(self.repo.path(), &["rev-parse", "--short", "HEAD"]);
         out.trim().to_string()
     }
@@ -236,7 +242,7 @@ fn every_node_and_only_a_node_has_an_address() {
         "{stub}"
     );
 
-    // A dependency's node is cited by nothing, because the page does not hold it.
+    // A node of a dependency with no base is cited by nothing, because this page does not hold it.
     let foreign = client.tool_json("fetch", json!({ "id": "upstream::concept/telemetry" }));
     assert_eq!(foreign["url"], Value::Null, "{foreign}");
 }

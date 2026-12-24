@@ -355,6 +355,12 @@ pub struct LockedPackage {
     /// already covers its `roles/`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: std::collections::BTreeMap<String, String>,
+    /// The base the dependency's own corpus declares at this pin (#2568), as
+    /// [`crate::public_base::citable`] holds it. Its nodes are cited under it.
+    ///
+    /// Absent when it declares none, and from a lock an older `tonpa` wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_base: Option<String>,
 }
 
 impl LockedPackage {
@@ -427,6 +433,7 @@ pub(crate) mod test_lock {
                     export: None,
                     export_sha256: None,
                     roles: Default::default(),
+                    public_base: None,
                 });
             }
         }
@@ -471,10 +478,26 @@ pub struct BundleManifest {
     pub corpus_id: Option<String>,
     /// Name of the fastembed model used to build the vector index, if present.
     pub vector_index_model: Option<String>,
+    /// The base the corpus declares for others to cite it under (#2568), as written. A reader
+    /// holds it to [`crate::public_base::citable`].
+    #[serde(default, deserialize_with = "text_of_any_value")]
+    pub public_base: Option<String>,
     /// Number of corpus instance files included in the bundle.
     /// Decoded for forward compatibility; not consumed by any command yet.
     #[allow(dead_code)]
     pub instances: Option<u64>,
+}
+
+/// A string as it is, and any other value as its JSON text.
+///
+/// So that a field somebody else's producer mistyped is refused as the base it is not, and does
+/// not cost the manifest every other field.
+fn text_of_any_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(text) => Some(text),
+        other => Some(other.to_string()),
+    })
 }
 
 /// Decode a `manifest.yml` body. A manifest that does not parse decodes as all-absent
@@ -927,6 +950,35 @@ pub fn locked_digests(root: &Path) -> anyhow::Result<std::collections::BTreeMap<
     Ok(out)
 }
 
+/// The public base each installed dependency's nodes are cited under, by name (RFC-0027 §5).
+///
+/// From the lock, for a package [`resolved`] reads from its unpacked copy. A live path is never
+/// here, though an entry of its name may remain: it has no pin for a base to go with. Nor is a
+/// package whose copy is of another commit than the lock pins, as after a pull with no
+/// `tonpa install`, nor one whose recorded base is not [`crate::public_base::citable`].
+pub fn public_bases(root: &Path) -> anyhow::Result<BTreeMap<String, String>> {
+    let read = resolved(root)?;
+    let lock = load_lock(&crate::paths::tonpa_lock_path(root))?;
+    let mut out = BTreeMap::new();
+    for dep in read.iter().filter(|d| d.kind == DependencyKind::Fetched) {
+        // The first entry of a name is the one that is read, as in `locked_copies`.
+        let Some(locked) = lock.packages.iter().find(|p| p.name == dep.name) else {
+            continue;
+        };
+        let Some(base) = locked.public_base.as_deref() else {
+            continue;
+        };
+        let copy = crate::paths::tonpa_dir(root).join(&dep.name);
+        if read_manifest(&copy).is_none_or(|m| m.commit != locked.commit) {
+            continue;
+        }
+        if let Ok(base) = crate::public_base::citable(base) {
+            out.insert(dep.name.clone(), base);
+        }
+    }
+    Ok(out)
+}
+
 /// Every package `tonpa.lock` names whose copy is on disk, under the lock's spelling, once
 /// per name (#1995).
 ///
@@ -1034,6 +1086,26 @@ pub fn shadowed(root: &Path, config: &TonpaConfig) -> Vec<ShadowedDependency> {
     out
 }
 
+/// The `manifest.yml` inside a bundle's archive, which is what the lock's hash covers. The copy
+/// unpacked beside it is a file anybody may have edited.
+#[cfg(feature = "tonpa")]
+pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
+    use std::io::Read;
+    crate::archive::check(data)?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(data)));
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if entry.path()?.to_string_lossy() == "manifest.yml" {
+            let mut buf = Vec::new();
+            entry
+                .take(crate::archive::MAX_MANIFEST)
+                .read_to_end(&mut buf)?;
+            return Ok(parse_manifest(&String::from_utf8_lossy(&buf)));
+        }
+    }
+    Ok(BundleManifest::default())
+}
+
 /// Unpack a bundle into `dest`, and decode the `manifest.yml` it carried.
 ///
 /// Returns the reason the manifest did not decode alongside it, rather than folding it away:
@@ -1119,6 +1191,47 @@ mod tests {
             Some("da4eeb36530f1111222233334444555566667777")
         );
         assert_eq!(m.commit.as_deref(), Some("abc1234"));
+    }
+
+    /// A mistyped base is a base nobody can use, and does not cost the manifest its commit.
+    #[test]
+    fn a_base_that_is_not_a_string_leaves_the_rest_of_the_manifest_read() {
+        for mistyped in ["3", "[a, b]", "{url: x}", "true"] {
+            let m = parse_manifest(&format!("commit: \"abc1234\"\npublic_base: {mistyped}\n"));
+            assert_eq!(m.commit.as_deref(), Some("abc1234"), "{mistyped}");
+            assert!(crate::public_base::citable(&m.public_base.unwrap()).is_err());
+        }
+        assert_eq!(parse_manifest("public_base: null\n").public_base, None);
+    }
+
+    /// The base goes with the copy the lock pins (#2568): not with a copy of another commit,
+    /// not with a working tree of the same name, and not where the lock's word is unusable.
+    #[test]
+    fn a_dependency_has_a_base_only_for_the_copy_the_lock_pins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("host");
+        let bases = |commit: &str, base: &str, toml: &str| {
+            let copy = crate::paths::tonpa_dir(&root).join("up");
+            std::fs::create_dir_all(copy.join("corpus")).unwrap();
+            std::fs::write(copy.join("manifest.yml"), "commit: \"aaa\"\n").unwrap();
+            std::fs::write(
+                crate::paths::tonpa_lock_path(&root),
+                format!(
+                    "[[package]]\nname = \"up\"\nurl = \"u\"\nsha256 = \"00\"\n\
+                     commit = \"{commit}\"\npublic_base = \"{base}\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(crate::paths::tonpa_config_path(&root), toml).unwrap();
+            public_bases(&root).unwrap()
+        };
+        let held = BTreeMap::from([("up".to_string(), "https://up.example.org".to_string())]);
+        assert_eq!(bases("aaa", "https://up.example.org/", ""), held);
+        assert!(bases("bbb", "https://up.example.org", "").is_empty());
+        assert!(bases("aaa", "up.example.org", "").is_empty());
+        std::fs::create_dir_all(tmp.path().join("up/.yidam/corpus")).unwrap();
+        let live = "[dependencies.up]\npath = \"../up\"\n";
+        assert!(bases("aaa", "https://up.example.org", live).is_empty());
     }
 
     /// The versioning policy in one assertion: every bundle written before `genesis_hash`

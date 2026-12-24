@@ -1,0 +1,4 @@
+class: concept
+label: Datum
+description: The local node. A datum is the zero that a stage is read against.
+links: []

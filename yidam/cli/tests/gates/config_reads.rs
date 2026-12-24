@@ -33,6 +33,12 @@ const LIBRARY_BUILDS: &[(&str, usize, &str)] = &[
         "`projection::mode`, asked by authorship, model, status, lint and doctor before any \
          of them has a reason to hold a `Config`",
     ),
+    (
+        "public_base.rs",
+        1,
+        "`public_base::of_corpus`, asked where a `DomainModel` is loaded from a path, which is \
+         where `projection::mode` is asked too",
+    ),
 ];
 
 /// Files that parse the config type from text themselves. `(file, how many, why)`.

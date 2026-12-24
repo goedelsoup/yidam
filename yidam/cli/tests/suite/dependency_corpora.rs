@@ -1704,7 +1704,7 @@ fn pinned_added() -> (tempfile::TempDir, std::path::PathBuf, String) {
 }
 
 /// Serve `body` for every GET on a loopback port, for as long as the test runs.
-fn serve_bundle(body: Vec<u8>) -> String {
+pub(super) fn serve_bundle(body: Vec<u8>) -> String {
     serve_bundle_counted(body).0
 }
 

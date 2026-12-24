@@ -117,7 +117,7 @@ authoritative for terms this project minted.
 
 ### 3 — Only a struct can say *which corpus, at which revision*
 
-[`qualified_id`](../../yidam/cli/src/model.rs#L810) renders `pkg::class/name` and is the only
+[`qualified_id`](../../yidam/cli/src/model.rs#L815) renders `pkg::class/name` and is the only
 string form carrying a corpus. [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83)
 carries `package`, `node`, `commit` and `tag` — the only identifier in the system that can name a
 foreign node at a known revision, and it is four fields rather than a string, so it cannot appear
@@ -129,8 +129,8 @@ relative path, which is a *fifth* convention, and unrelated to any of the above.
 
 | Form | Built by | Corpus? | Revision? |
 |---|---|---|---|
-| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#L846-L882) | — | — |
-| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#L810) | yes | — |
+| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#L851-L887) | — | — |
+| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#L815) | yes | — |
 | `.yidam/corpus/class/name.yml` | tolerated by [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L701) | — | — |
 | `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
 | `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
@@ -248,6 +248,10 @@ corpus and an offline clone, none of which have a host. A locator must be follow
 > never turns a foreign edge into a claim of ownership. When a lock carries a base per package,
 > a dependency subject can render under that base by the same branch; carrying one is the lock
 > format's change and is not made here.
+>
+> *Since #2568 a lock can carry one* (RFC-0027 §5), for the `openai` profile's `url`. The export
+> does not read it: a dependency subject still keeps its URN, because moving it would rename
+> subjects already published.
 
 ### 4.3 — A revision is a pin, not identity
 
@@ -303,7 +307,7 @@ question one layer down and the answers must not contradict.
 is actually reachable narrowed what "detectable" means. It is not two entries in one
 `.yidam/tonpa/`, which cannot exist — the directory name *is* the declared name. It is a path
 dependency and an unpacked bundle claiming one name, which
-[`resolved`](../../yidam/cli/src/deps.rs#L805-L843) already resolves in favour of the checkout
+[`resolved`](../../yidam/cli/src/deps.rs#L828-L866) already resolves in favour of the checkout
 and does so **silently**. Silence is right in the common case, where the two are one corpus in
 two forms: someone fetched a dependency and then pointed at a checkout of it to edit. It is
 wrong when they are different corpora, because then the reader is reading one while
@@ -319,7 +323,7 @@ Guessing would either invent a conflict on every bundle built before the field o
 
 `yidam_core::uri` parses and renders the grammar and becomes the only place an identifier is
 built or split. It retires [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L701)'s three
-tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L810),
+tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L815),
 [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173),
 [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)'s prefix chain and
 [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203)'s route builder. It lands on the

@@ -1,0 +1,4 @@
+class: concept
+label: Benchmark
+description: The node of the dependency whose recorded base nobody can follow. It fixes a datum.
+links: []

@@ -237,7 +237,7 @@ pub fn export(
                 // Read strictly: a config that fails to load would otherwise export under URNs
                 // and read as a corpus that declared no base, changing every subject.
                 let public_base = match crate::config::Config::at(root).strict()?.public_base {
-                    Some(ref base) => Some(super::serve::profile::normalise_base(base)?),
+                    Some(ref base) => Some(crate::public_base::normalise_base(base)?),
                     None => None,
                 };
                 let (turtle, jsonld) = match options.rdf_format {
@@ -508,6 +508,10 @@ pub fn run_export(
     // by name, not report the emptiness that follows from it.
     crate::paths::require_yidam_repo(&root)?;
     format.clear(&root)?;
+    // The two formats that write a bundle, which carries the base to whoever installs it.
+    if matches!(format, ExportFormat::Bundle | ExportFormat::Web) {
+        crate::public_base::warn_if_unusable(&root);
+    }
     let model = load_domain_model(&root)?.local_index_only();
     let default_out = format.default_output(&root);
     match out.or(default_out.as_deref()) {

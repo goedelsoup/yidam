@@ -1,0 +1,19 @@
+[[package]]
+name = "gauges"
+url = "https://example.invalid/gauges/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+commit = "g000001"
+public_base = "https://gauges.example.org/corpus"
+
+[[package]]
+name = "fieldnotes"
+url = "https://example.invalid/fieldnotes/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+commit = "f000001"
+
+[[package]]
+name = "misdeclared"
+url = "https://example.invalid/misdeclared/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+commit = "m000001"
+public_base = "yidam://misdeclared"

@@ -1,6 +1,6 @@
 {
   "tool": "search",
-  "why": "`corpus/` installs `upstream`, and `telemetry` matches only its nodes. A dependency's node cannot be rendered under this corpus's base, which would assert that this corpus publishes a node it does not own, and no lock records a base of the dependency's own, so `search` omits the rows and counts them in `yidam.omitted`. Never silently: the omission emptied the answer, so the one notice says what emptied it. `yidam.retrieve` still carries the omitted rows, which is what `projects` checks (RFC-0027 §5, §7 case 7).",
+  "why": "`corpus/` installs `upstream`, and `telemetry` matches only its nodes. A dependency's node cannot be rendered under this corpus's base, which would assert that this corpus publishes a node it does not own, and the lock records no base of this dependency's own, so `search` omits the rows and counts them in `yidam.omitted`. Never silently: the omission emptied the answer, so the one notice says what emptied it. `yidam.retrieve` still carries the omitted rows, which is what `projects` checks (RFC-0027 §5, §7 case 7).",
   "call": {
     "query": "telemetry"
   },
