@@ -120,6 +120,10 @@ console.log('and end to end, over a tree laid out the way the workflow lays one 
   }
   // Something with no <body> at all.
   write(join(staging, 'main', 'sitemap.xml'), '<?xml version="1.0"?><urlset/>');
+  // A corpus page (#2099), in a version and in the root alias.
+  for (const id of ['main', '__root__']) {
+    write(join(staging, id, 'corpora', 'streamflow', 'index.html'), page('a corpus'));
+  }
 
   const versionsFile = join(tmp, 'versions.json');
   writeFileSync(
@@ -184,6 +188,13 @@ console.log('and end to end, over a tree laid out the way the workflow lays one 
     .filter((f) => f.endsWith('.html'))
     .filter((f) => (read(f).match(/<div class="yidam-vb"/g) || []).length > 1);
   check('no page carries two switchers', doubled.length === 0, doubled.join(', '));
+
+  check(
+    'a corpus page is published as the exporter wrote it',
+    ['main/corpora/streamflow/index.html', 'corpora/streamflow/index.html'].every(
+      (f) => read(f) === page('a corpus'),
+    ),
+  );
 
   rmSync(tmp, { recursive: true, force: true });
 }

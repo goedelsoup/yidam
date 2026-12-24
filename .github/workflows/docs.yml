@@ -17,14 +17,18 @@
 # filtered workflow would let exactly that through. Same argument ci.yml makes for
 # its `paths-ignore`, applied to a different set of gated inputs.
 #
-# ── node only ────────────────────────────────────────────────────────────────
+# ── node, and one Rust build ─────────────────────────────────────────────────
 #
 # Every other workflow here starts with `jdx/mise-action`, which provisions the
 # whole [tools] table. To run `astro build` that means a Rust toolchain,
-# Python and uv, none of which this job touches. `actions/setup-node` instead, with
+# Python and uv, none of which the site build touches. `actions/setup-node` instead, with
 # `lts/*` tracking mise.toml's `node = "lts"` — the two must stay in step, and the
-# build command itself is `package.json`'s `build` script either way, which is what
-# `mise run docs-build` calls at a developer's terminal.
+# site build itself is `astro build` either way, which `package.json`'s `build`
+# script, and so `mise run docs-build`, runs at a developer's terminal.
+#
+# The one Rust build is `yidam` itself, for the example corpus pages (#2099): the
+# exporter is compiled into the binary, so the page a released one writes is that
+# release's. It takes its toolchain from `rust-toolchain.toml` and nothing else.
 
 name: Docs
 
@@ -173,7 +177,8 @@ jobs:
     name: build (${{ matrix.slot }})
     needs: versions
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Room for a cold `cargo build` of yidam, which every version pays when the cache misses.
+    timeout-minutes: 30
     strategy:
       # One version failing must not cancel the others: the report is more useful with four
       # builds and one error than with one error and four cancellations.
@@ -254,6 +259,37 @@ jobs:
           YIDAM_QUALITY_REPORT: ${{ steps.quality.outputs.path }}
           YIDAM_QUALITY_SERIES: ${{ steps.series.outputs.path }}
         run: npx astro build --base "${{ matrix.base }}"
+        working-directory: yidam/web/docs
+
+      # ── the example corpora (#2099) ─────────────────────────────────────────
+      #
+      # One page per corpus under `examples/`, at `corpora/<name>/`, written by this tree's
+      # `yidam export --format web`. `hashFiles` because a released tag from before the
+      # script has neither it nor links to what it writes.
+      #
+      # No `continue-on-error`: a corpus that will not export fails the build, rather than
+      # publishing a site whose links to it are dead.
+      - name: Install the Rust toolchain
+        if: hashFiles('yidam/web/docs/scripts/corpora.mjs') != ''
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+
+      # Saved by one leg on main and read by the rest: a cache per version would push the
+      # repository toward the limit where GitHub evicts CI's (#1017).
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('yidam/web/docs/scripts/corpora.mjs') != ''
+        with:
+          workspaces: yidam/cli
+          shared-key: docs-corpora
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.id == 'main' }}
+
+      - name: Build yidam
+        if: hashFiles('yidam/web/docs/scripts/corpora.mjs') != ''
+        run: cargo build --locked --manifest-path yidam/cli/Cargo.toml
+
+      # After the site build, which empties `dist/`.
+      - name: Render the example corpora
+        if: hashFiles('yidam/web/docs/scripts/corpora.mjs') != ''
+        run: node scripts/corpora.mjs --out dist/corpora
         working-directory: yidam/web/docs
 
       # Every internal link resolves, to a page and to the heading it names. The Astro build

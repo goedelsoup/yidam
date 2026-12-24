@@ -7,6 +7,8 @@ The corpus is [`examples/incidents/`](../../examples/incidents/README.md) — th
 across four classes, and the only example here that ships a **history**. Every transcript is
 output from a run against it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/incidents/), with nothing installed.
+
 ## The work, before a corpus
 
 The retrospective process produces one document per incident, with a fixed section set:

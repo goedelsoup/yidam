@@ -25,6 +25,16 @@ import { dirname, relative, resolve, sep } from 'node:path';
 export const SOURCE_ID = '__yidamDocId';
 
 /**
+ * The example corpus pages (#2099), by the one address they are written with in `docs/`.
+ *
+ * They are built by `scripts/corpora.mjs` and are no file in the repository, so a relative
+ * link would be dead on GitHub. The absolute one names `main`, which has them as soon as the
+ * page doing the linking is deployed; here it is pointed at this build's own copy, so a
+ * reader stays in the version they are reading.
+ */
+export const CORPORA_URL = 'https://goedelsoup.github.io/yidam/main/corpora/';
+
+/**
  * GitHub's line anchors (`#L27`, `#L107-L120`) address lines of a source file.
  * They mean nothing on a rendered page, so a link carrying one to a published
  * page keeps the page and drops the anchor: the reader lands on the right
@@ -90,7 +100,19 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
       walk(tree, (node) => {
         if (node.type !== 'element' || node.tagName !== 'a') return;
         const href = node.properties?.href;
-        if (typeof href !== 'string' || href === '' || EXTERNAL.test(href)) return;
+        if (typeof href !== 'string' || href === '') return;
+
+        if (href.startsWith(CORPORA_URL)) {
+          const rest = href.slice(CORPORA_URL.length);
+          const name = rest.split(/[/#?]/)[0];
+          if (name === '' || !existsSync(resolve(opts.repoRoot, 'examples', name, '.yidam'))) {
+            dead.push(href);
+            return;
+          }
+          node.properties!.href = `${prefix}/corpora/${rest}`;
+          return;
+        }
+        if (EXTERNAL.test(href)) return;
 
         const hash = href.indexOf('#');
         const path = hash === -1 ? href : href.slice(0, hash);

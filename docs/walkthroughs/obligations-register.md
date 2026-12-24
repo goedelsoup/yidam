@@ -9,6 +9,8 @@ checks this page is about: a **quotation** property, an **interval** class, an *
 cardinality**, and a **date compared by order**. Every transcript is output from a run against
 it.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/obligations/), with nothing installed.
+
 ## The work, before a corpus
 
 An organisation signs a lease, a grant agreement and a printing contract. Each carries a few

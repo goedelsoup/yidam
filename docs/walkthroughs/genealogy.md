@@ -9,6 +9,8 @@ at genesis. It is the seed set at
 [`samudaya/examples/genealogy/`](../../samudaya/examples/genealogy/) after a bootstrap, and
 every `console` block on this page is re-run against it by the test suite.
 
+[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/genealogy/), with nothing installed.
+
 ## The work, before a corpus
 
 The material is records: parish registers, census schedules, vital records, headstones, a
