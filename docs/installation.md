@@ -143,6 +143,7 @@ The install script, Homebrew, mise and binstall do not serve Windows. Nor do the
   mise hands a task to `cmd` on Windows. The one-line tasks, such as `graph-check` and `status`, run.
 - **A capability that runs `sh`**, until `sh` is on your `PATH`. Git for Windows ships one in its
   `usr\bin` directory.
+- **The agent hooks**, which also run through `sh`. No hook has been tried on Windows.
 
 For those, use [WSL](https://learn.microsoft.com/windows/wsl/) and install the Linux build in it.
 

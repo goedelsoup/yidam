@@ -423,3 +423,51 @@ mod tests {
         assert_eq!(patched(patch).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
     }
 }
+
+/// The guard without a link, on every system. The tests above need symlinks, so without this
+/// one nothing asks [`in_vendor`] a question on Windows (#1673).
+#[cfg(test)]
+mod spelling_tests {
+    use super::*;
+
+    #[test]
+    fn a_vendored_path_is_refused_in_each_systems_spelling() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(repo.join(".yidam/.vendor/prelude")).unwrap();
+        std::fs::create_dir_all(repo.join(".yidam/corpus")).unwrap();
+        let absolute = repo.join(".yidam").join(".vendor").join("x");
+        let absolute = absolute.to_str().unwrap();
+        let mut inside = vec![
+            ".yidam/.vendor/x".to_string(),
+            ".yidam/corpus/../.vendor/not/yet.md".to_string(),
+            ".yidam/.VENDOR/x".to_string(),
+            absolute.to_string(),
+        ];
+        let mut outside = vec![
+            ".yidam/corpus/a.yml".to_string(),
+            ".yidam/.vendored/x".to_string(),
+            ".yidam/.vendor/../corpus/a.yml".to_string(),
+        ];
+        if cfg!(windows) {
+            inside.extend([
+                r".yidam\.vendor\x".to_string(),
+                r".yidam\corpus\..\.vendor\x".to_string(),
+                r".YIDAM\.Vendor\x".to_string(),
+                crate::paths::slash_str(absolute),
+                absolute.to_ascii_lowercase(),
+                format!(r"\\?\{absolute}"),
+            ]);
+            outside.extend([
+                r".yidam\corpus\a.yml".to_string(),
+                r".yidam\.vendor\..\corpus\a.yml".to_string(),
+            ]);
+        }
+        for path in inside {
+            assert!(in_vendor(&repo, &path), "{path} got past");
+        }
+        for path in outside {
+            assert!(!in_vendor(&repo, &path), "{path} was refused");
+        }
+    }
+}
