@@ -27,6 +27,7 @@
 
 use serde_json::{json, Value};
 
+use super::refusal::{Code, Refusal};
 use super::ServerState;
 use crate::cmd::source;
 use crate::sources::draft::{self, Needs, Resolved};
@@ -41,21 +42,21 @@ pub(crate) fn backed(state: &ServerState) -> bool {
     !transform::enabled(&state.packs).is_empty()
 }
 
-fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, Refusal> {
     args[key]
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("invalid-argument: {key} is required"))
+        .ok_or_else(|| Code::InvalidArgument.refuse(format!("{key} is required")))
 }
 
-pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let pack = required(args, "pack")?;
     let query = required(args, "query")?;
     let limit = args["limit"].as_u64().unwrap_or(LIMIT).max(1) as usize;
     let offline = state.offline_sources;
     let searched = source::search(&state.root, &state.packs, pack, query, limit, offline)
-        .map_err(|e| format!("source-failed: {e:#}"))?;
+        .map_err(|e| Code::SourceFailed.refuse(format!("{e:#}")))?;
 
     // A summary per candidate where the build runs transforms and the scheme declares a
     // describe. Said once at the top when it cannot be, rather than as the same null on each.
@@ -77,7 +78,7 @@ pub(crate) fn search_sources(state: &ServerState, args: &Value) -> Result<Value,
             }));
         }
     })
-    .map_err(|e| format!("source-failed: {e:#}"))?;
+    .map_err(|e| Code::SourceFailed.refuse(format!("{e:#}")))?;
 
     Ok(json!({
         "pack": searched.pack,
@@ -114,14 +115,14 @@ fn summary(d: &Draft) -> Value {
     })
 }
 
-pub(crate) fn resolve_source(state: &ServerState, args: &Value) -> Result<Value, String> {
+pub(crate) fn resolve_source(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
     let identifier = required(args, "identifier")?;
     let root = &state.root;
     let resolved = source::with_asker(root, &state.packs, state.offline_sources, |asker| {
         draft::resolve(root, &state.packs, identifier, asker)
     })
-    .map_err(|e| format!("source-failed: {e:#}"))?
-    .map_err(|why| format!("source-failed: {why}"))?;
+    .map_err(|e| Code::SourceFailed.refuse(format!("{e:#}")))?
+    .map_err(|why| Code::SourceFailed.refuse(why))?;
 
     let catalog_dir = crate::paths::yidam_catalog_dir(root);
     let enabled = Enabled::from_packs(&state.packs);

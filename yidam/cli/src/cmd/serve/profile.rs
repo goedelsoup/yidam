@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::refusal::{Code, Refusal};
 use super::tools;
 use super::ServerState;
 
@@ -311,26 +312,26 @@ pub(crate) fn dispatch(
     profile: &Profile,
     name: &str,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let Some(tool) = profile_tools(profile).get(name) else {
         return match tools::contract_tools().iter().any(|(n, _)| n == name) {
-            true => Err(format!(
-                "not-in-profile: `{name}` is a canonical tool, and this server was started with \
+            true => Err(Code::NotInProfile.refuse(format!(
+                "`{name}` is a canonical tool, and this server was started with \
                  `--profile {}`, which serves only {}. Restart without `--profile` to call it.",
                 profile.name.as_str(),
                 served_names(profile)
-            )),
-            false => Err(format!("unknown-tool: {name} is not a tool of this server")),
+            ))),
+            false => Err(Code::UnknownTool.refuse(format!("{name} is not a tool of this server"))),
         };
     };
     check_arguments(name, tool, args)?;
     match tool["projects"].as_str() {
         Some("retrieve") => search(state, profile, tool, args),
         Some("get_node") => fetch(state, profile, args),
-        other => Err(format!(
-            "internal-error: `{name}` projects `{}`, which this server does not render",
+        other => Err(Code::InternalError.refuse(format!(
+            "`{name}` projects `{}`, which this server does not render",
             other.unwrap_or_default()
-        )),
+        ))),
     }
 }
 
@@ -345,18 +346,18 @@ fn served_names(profile: &Profile) -> String {
 
 /// An undeclared argument refuses, and a declared one must be a string — both profile tools
 /// take exactly one string, and the canonical check reads the canonical tool's schema.
-fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String> {
+fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), Refusal> {
     let declared = &tool["inputSchema"]["properties"];
     if let Some(given) = args.as_object() {
         for (key, value) in given {
             if declared.get(key).is_none() {
-                return Err(format!(
-                    "invalid-argument: {key} is not an argument of {name}, which takes {}",
+                return Err(Code::InvalidArgument.refuse(format!(
+                    "{key} is not an argument of {name}, which takes {}",
                     tools::takes(declared)
-                ));
+                )));
             }
             if !value.is_string() && !value.is_null() {
-                return Err(format!("invalid-argument: {key} must be a string"));
+                return Err(Code::InvalidArgument.refuse(format!("{key} must be a string")));
             }
         }
     }
@@ -367,7 +368,7 @@ fn check_arguments(name: &str, tool: &Value, args: &Value) -> Result<(), String>
     {
         let key = required.as_str().unwrap_or_default();
         if !args[key].is_string() {
-            return Err(format!("invalid-argument: {key} is required"));
+            return Err(Code::InvalidArgument.refuse(format!("{key} is required")));
         }
     }
     Ok(())
@@ -379,7 +380,7 @@ fn search(
     profile: &Profile,
     tool: &Value,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let query = args["query"].as_str().unwrap_or_default();
     let mut call = tool["call"].as_object().cloned().unwrap_or_default();
     call.insert("query".into(), json!(query));
@@ -486,7 +487,7 @@ fn citation(state: &ServerState, profile: &Profile, id: &str, origin: &Value) ->
 }
 
 /// `fetch(id)` → `get_node({id})`, rendered — or the notice the id names (RFC-0027 §3, §4b).
-fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, String> {
+fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, Refusal> {
     let id = args["id"].as_str().unwrap_or_default();
     if let Some(notice) = id.strip_prefix(NOTICE) {
         return fetch_notice(state, profile, id, notice);
@@ -545,7 +546,7 @@ fn fetch_notice(
     profile: &Profile,
     id: &str,
     notice: &str,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let (title, text) = if notice == "degraded" {
         // Re-read from the server as it is now. `remote_unavailable` and `model_unavailable`
         // describe one call rather than the deployment, so the condition the notice reported
@@ -590,10 +591,10 @@ fn fetch_notice(
                 .to_string(),
         )
     } else {
-        return Err(format!(
-            "unknown-node: `{id}` names no notice. A `{NOTICE}` id names a notice a `search` answered with: \
+        return Err(Code::UnknownNode.refuse(format!(
+            "`{id}` names no notice. A `{NOTICE}` id names a notice a `search` answered with: \
              `degraded`, `absence/<code>` or `omitted`."
-        ));
+        )));
     };
     Ok(json!({
         "id": id,
@@ -620,7 +621,11 @@ mod tests {
     #[test]
     fn fetch_refuses_an_unknown_id_in_the_profile_vocabulary() {
         let state = crate::cmd::serve::tests::test_state();
-        let refused = |id: &str| fetch(&state, &openai(), &json!({ "id": id })).unwrap_err();
+        let refused = |id: &str| {
+            fetch(&state, &openai(), &json!({ "id": id }))
+                .unwrap_err()
+                .to_string()
+        };
         assert_eq!(
             refused("nothing/here"),
             "unknown-node: `nothing/here` names no node in this corpus — write it as \
@@ -723,7 +728,9 @@ mod tests {
     #[test]
     fn an_undeclared_argument_is_refused() {
         let tool = &profile_tools(&openai())["search"];
-        let err = check_arguments("search", tool, &json!({"query": "x", "k": 3})).unwrap_err();
+        let err = check_arguments("search", tool, &json!({"query": "x", "k": 3}))
+            .unwrap_err()
+            .to_string();
         assert_eq!(
             err,
             "invalid-argument: k is not an argument of search, which takes query"

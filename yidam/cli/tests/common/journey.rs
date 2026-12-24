@@ -57,7 +57,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::{git, run, stage, yidam as binary, Example, Run};
+use super::{cleared, git, run, stage, yidam as binary, Example, Run};
 
 /// Which CI job runs a journey: `smoke` in `ci (cli)` on every pull request, `full` in
 /// `cli-full` on main and the schedule.
@@ -360,6 +360,40 @@ impl Journey {
         r
     }
 
+    /// [`ok`](Self::ok), and the CPU time the run took: its own and its children's, user and
+    /// system together.
+    ///
+    /// What a bound on a step's cost is held against, because the wall clock of a step is
+    /// mostly a reading of what else the machine was doing (#2684). The shell is here for its
+    /// `times`, the one portable way to ask that needs neither `unsafe` nor a second program.
+    #[track_caller]
+    pub fn ok_cpu(&mut self, args: &[&str]) -> (Run, Duration) {
+        let root = self.root();
+        let t = Instant::now();
+        let mut r = Run::of(
+            cleared("sh")
+                .current_dir(&root)
+                .args(["-c", r#""$@"; code=$?; times >&2; exit $code"#, "sh"])
+                .arg(binary().get_program())
+                .args(args),
+        );
+        let took = t.elapsed();
+        // `times` ends stderr with two lines, the shell's own and its children's.
+        let lines: Vec<&str> = r.stderr.lines().collect();
+        let (said, times) = lines.split_at(lines.len().saturating_sub(2));
+        let cpu = times.last().and_then(|line| children_cpu(line));
+        let said = said.join("\n");
+        let printed = std::mem::replace(&mut r.stderr, said);
+        let r = self.record(Action::Yidam(owned(args)), &root, r, took);
+        if r.code != 0 {
+            self.fail(&format!("`yidam {}` exited {}", args.join(" "), r.code));
+        }
+        match cpu {
+            Some(cpu) => (r, cpu),
+            None => self.fail(&format!("no `times` at the end of:\n{printed}")),
+        }
+    }
+
     /// Run the binary in the root; fail the journey unless it exits nonzero.
     #[track_caller]
     pub fn fails(&mut self, args: &[&str]) -> Run {
@@ -567,6 +601,18 @@ impl Drop for Started {
             let _ = self.child.wait();
         }
     }
+}
+
+/// The sum of a `times` line, `0m1.250s 0m0.340s`: minutes and seconds of user, then system.
+fn children_cpu(line: &str) -> Option<Duration> {
+    let mut total = 0.0;
+    let mut parts = 0;
+    for part in line.split_whitespace() {
+        let (minutes, seconds) = part.strip_suffix('s')?.split_once('m')?;
+        total += minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?;
+        parts += 1;
+    }
+    (parts == 2).then(|| Duration::from_secs_f64(total))
 }
 
 fn owned(args: &[&str]) -> Vec<String> {

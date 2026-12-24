@@ -1,0 +1,459 @@
+//! A public name does not leave in silence (#2589, RFC-0099 D2).
+//!
+//! Every other golden is compared with the same commit's code, so it passes when a name and its
+//! golden leave together, and `UPDATE_GOLDENS=1` is how they leave together. The report field
+//! `reconciled` left that way in `cli/v0.32.0`, under a `format_version` whose own table calls a
+//! removed field a major bump. So this gate reads history: `surface/roster.json` as the last
+//! `cli/v*` release carried it, against the one here. A name there and not here fails unless
+//! `surface/removals.toml` has a line for it.
+//!
+//! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
+//! enumerated. The sections are read from the file here, so a new one is covered without an
+//! edit. A section that is dropped is every name in it, removed.
+//!
+//! **The gate starts with the first release that carries a roster.** [`LAST_WITHOUT`] is the
+//! last release that has none. Against that release or an older one there is nothing to
+//! compare, and the test reports itself skipped. Against a later one a missing roster is a
+//! failure, because the way to get there is to move or delete the file, and a gate that took
+//! that for "not yet" would never compare anything again.
+//!
+//! What it does not hold: that a severity did not rise, which is RFC-0099 D3's clause, or that
+//! a stable name leaves only at a major, which is D1's.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use serde::Deserialize;
+use serde_json::Value;
+use yidam::git::Git;
+
+use crate::common::canonical_repo_root;
+use crate::plugin_version::last_release;
+
+const ROSTER: &str = "yidam/cli/surface/roster.json";
+const LEDGER: &str = "yidam/cli/surface/removals.toml";
+
+/// The last release cut before the roster existed. If another is cut before this file reaches
+/// `main`, that one is the last.
+const LAST_WITHOUT: &str = "cli/v0.36.0";
+
+/// The surfaces RFC-0099 D2 names. A roster may hold more.
+const SECTIONS: [&str; 6] = [
+    "commands",
+    "flags",
+    "report",
+    "checks",
+    "config",
+    "environment",
+];
+
+/// Major, minor, patch, and whether it is the release itself: a pre-release sorts before it.
+type Version = (u64, u64, u64, bool);
+
+/// `cli/v1.2.3` or `cli/v1.2.3-rc.1`, to compare.
+fn version(tag: &str) -> Option<Version> {
+    let text = tag.strip_prefix("cli/v")?;
+    let (numbers, pre) = text
+        .split_once('-')
+        .map_or((text, None), |(n, p)| (n, Some(p)));
+    let mut parts = numbers.split('.').map(|p| p.parse().ok());
+    let found = (
+        parts.next()??,
+        parts.next()??,
+        parts.next()??,
+        pre.is_none(),
+    );
+    parts.next().is_none().then_some(found)
+}
+
+/// Every name in a roster, by section. A value a path allows is a name too: `path = value`.
+type Roster = BTreeMap<String, BTreeSet<String>>;
+
+fn roster(text: &str) -> Roster {
+    let doc: BTreeMap<String, Vec<Value>> = serde_json::from_str(text)
+        .unwrap_or_else(|e| panic!("{ROSTER} is not sections of entries ({e})"));
+    let names = |entry: &Value| -> Vec<String> {
+        let name = entry["name"].as_str().expect("an entry has a name");
+        let values = entry["values"].as_array().into_iter().flatten();
+        std::iter::once(name.to_string())
+            .chain(values.map(|v| format!("{name} = {}", v.as_str().expect("a value is text"))))
+            .collect()
+    };
+    doc.iter()
+        .map(|(section, entries)| (section.clone(), entries.iter().flat_map(names).collect()))
+        .collect()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Removal {
+    surface: String,
+    name: String,
+    release: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ledger {
+    removed: Vec<Removal>,
+}
+
+fn ledger(text: &str) -> Vec<Removal> {
+    toml::from_str::<Ledger>(text)
+        .unwrap_or_else(|e| panic!("{LEDGER} does not parse: {e}"))
+        .removed
+}
+
+impl Removal {
+    /// Whether this line accounts for `name` leaving `section`: the name itself, or what it was
+    /// part of. A command takes its subcommands and flags with it, and a path all below it.
+    fn covers(&self, section: &str, name: &str) -> bool {
+        let below: &[&str] = match (self.surface.as_str(), section) {
+            ("commands", "commands" | "flags") => &[" "],
+            (own, _) if own != section => return false,
+            ("report" | "config", _) => &[".", "[]", " = "],
+            _ => &[],
+        };
+        name.strip_prefix(self.name.as_str())
+            .is_some_and(|rest| rest.is_empty() || below.iter().any(|b| rest.starts_with(b)))
+    }
+
+    fn holds(&self, roster: &Roster) -> bool {
+        roster
+            .get(&self.surface)
+            .is_some_and(|names| names.contains(&self.name))
+    }
+}
+
+/// What is wrong between the roster at `released` and the one `here`.
+///
+/// Only a line for a release after the last one speaks for a name leaving now. An older line is
+/// about an older removal, and a name that came back and left again needs a line of its own.
+/// Such a line also has to be true: its name was in the release and is gone from here. Without
+/// that, a line for a command that is still there would excuse every flag taken off it.
+fn problems(released: Version, then: &Roster, here: &Roster, ledger: &[Removal]) -> Vec<String> {
+    let pending = ledger
+        .iter()
+        .filter(|line| version(&line.release).is_some_and(|v| v > released));
+    let mut out = Vec::new();
+    let mut speaking = Vec::new();
+    for line in pending {
+        let (surface, name) = (&line.surface, &line.name);
+        if line.holds(here) {
+            out.push(format!("{surface}: `{name}` has a line and is still here"));
+        } else if !line.holds(then) {
+            out.push(format!(
+                "{surface}: `{name}` has a line and was not in the last release"
+            ));
+        } else {
+            speaking.push(line);
+        }
+    }
+    let none = BTreeSet::new();
+    for (section, names) in then {
+        let now = here.get(section).unwrap_or(&none);
+        for name in names.difference(now) {
+            if !speaking.iter().any(|line| line.covers(section, name)) {
+                out.push(format!("{section}: `{name}` is gone and has no line"));
+            }
+        }
+    }
+    out
+}
+
+/// The roster `tag` carries, or `None` where the release came before there was one.
+fn released_roster(tag: &str, text: Option<&str>) -> Result<Option<Roster>, String> {
+    if let Some(text) = text {
+        return Ok(Some(roster(text)));
+    }
+    let known = version(LAST_WITHOUT).expect("the constant is a release tag");
+    match version(tag) {
+        Some(v) if v <= known => Ok(None),
+        _ => Err(format!(
+            "{tag} has no {ROSTER}, and every release after {LAST_WITHOUT} carries one. If the \
+             file moved, read it at its old path for the releases that have it there. If {tag} \
+             was cut before the roster was merged, raise LAST_WITHOUT to it."
+        )),
+    }
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel} is unreadable: {e}"))
+}
+
+/// Skipped where there is no release to compare with, as `plugin_version` is, and where the
+/// last release is older than the roster.
+#[test]
+fn no_public_name_left_since_the_last_release_without_a_line() {
+    let root = canonical_repo_root();
+    let Some(tag) = last_release(&root) else {
+        ci_report::skipped(
+            "run `git fetch --tags --unshallow` first: the public names are compared with the \
+             last `cli/v*` release, and no such tag is reachable here",
+        );
+        return;
+    };
+    // Asked of the tree first, so that an unreadable object is an error and not an absence.
+    let carried = Git::new(&root)
+        .args(["ls-tree", "--name-only"])
+        .rev(&tag)
+        .paths([ROSTER])
+        .run()
+        .expect("the tree of a reachable tag is readable");
+    let text = (!carried.trim().is_empty()).then(|| {
+        Git::new(&root)
+            .arg("show")
+            .rev(format!("{tag}:{ROSTER}"))
+            .run()
+            .expect("a file the release lists is readable")
+    });
+    let then = match released_roster(&tag, text.as_deref()) {
+        Ok(Some(then)) => then,
+        Ok(None) => {
+            ci_report::skipped(&format!(
+                "release a version after {LAST_WITHOUT} first: {tag} was cut before {ROSTER} \
+                 existed, so there are no released names to compare with"
+            ));
+            return;
+        }
+        Err(why) => panic!("{why}"),
+    };
+    let released = version(&tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
+    let found = problems(
+        released,
+        &then,
+        &roster(&read(&root, ROSTER)),
+        &ledger(&read(&root, LEDGER)),
+    );
+    assert!(
+        found.is_empty(),
+        "public names and {LEDGER} disagree about what left since {tag}:\n  {}\n\nA script, an \
+         editor or a corpus may use any of these. Put the name back, or add a line to {LEDGER} \
+         with the release it will be gone from and the reason.",
+        found.join("\n  ")
+    );
+}
+
+#[test]
+fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
+    let text = read(&canonical_repo_root(), ROSTER);
+    let names = roster(&text);
+    for section in SECTIONS {
+        assert!(
+            names.get(section).is_some_and(|n| n.len() > 20),
+            "{ROSTER} lists almost nothing under `{section}`"
+        );
+    }
+    let doc: Value = serde_json::from_str(&text).expect("read as JSON above");
+    for (section, entries) in doc.as_object().expect("sections") {
+        for entry in entries.as_array().expect("entries") {
+            assert!(entry["tier"].is_string(), "{section}: no tier on {entry}");
+            let lint = section == "checks"
+                && entry["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with("lint:"));
+            assert_eq!(
+                entry["severity"].is_string(),
+                lint,
+                "{section}: a lint check, and nothing else, declares a severity: {entry}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_ledger_line_names_a_surface_a_release_and_a_reason() {
+    let lines = ledger(&read(&canonical_repo_root(), LEDGER));
+    let first = lines.first().expect("the ledger has lines");
+    assert_eq!(
+        (
+            first.surface.as_str(),
+            first.name.as_str(),
+            first.release.as_str()
+        ),
+        ("report", "reconciled", "cli/v0.32.0"),
+        "the ledger opens with the exception VERSIONING.md points at"
+    );
+    let mut seen = BTreeSet::new();
+    for line in &lines {
+        assert!(SECTIONS.contains(&line.surface.as_str()), "{line:?}");
+        assert!(version(&line.release).is_some(), "{line:?}");
+        assert!(!line.reason.trim().is_empty(), "{line:?}");
+        assert!(
+            seen.insert((&line.surface, &line.name, &line.release)),
+            "listed twice: {line:?}"
+        );
+    }
+}
+
+// ── the rule, over constructed rosters ────────────────────────────────────────
+
+const RELEASED: Version = (0, 37, 0, true);
+
+const THEN: &str = r#"{
+  "commands": [{"name": "catalog"}, {"name": "catalog fetch"}, {"name": "catalogue"}],
+  "flags": [{"name": "catalog fetch --root"}, {"name": "catalogue --root"}],
+  "report": [
+    {"name": "rows"}, {"name": "rows[].id"}, {"name": "rows[].idle"},
+    {"name": "state", "values": ["open", "shut"]}
+  ]
+}"#;
+
+fn line(surface: &str, name: &str, release: &str) -> Removal {
+    Removal {
+        surface: surface.into(),
+        name: name.into(),
+        release: release.into(),
+        reason: "a reason".into(),
+    }
+}
+
+/// [`THEN`] without `gone`, each a `(section, name)`.
+fn without(gone: &[(&str, &str)]) -> Roster {
+    let mut here = roster(THEN);
+    for (section, name) in gone {
+        assert!(here.get_mut(*section).unwrap().remove(*name), "{name}");
+    }
+    here
+}
+
+#[test]
+fn a_removal_fails_without_a_line_and_passes_with_one() {
+    let then = roster(THEN);
+    for (section, name) in [
+        ("commands", "catalogue"),
+        ("flags", "catalogue --root"),
+        ("report", "rows[].id"),
+        ("report", "state = shut"),
+    ] {
+        let here = without(&[(section, name)]);
+        assert_eq!(
+            problems(RELEASED, &then, &here, &[]),
+            [format!("{section}: `{name}` is gone and has no line")]
+        );
+        let recorded = [line(section, name, "cli/v0.38.0")];
+        assert!(problems(RELEASED, &then, &here, &recorded).is_empty());
+    }
+    assert!(problems(RELEASED, &then, &then, &[]).is_empty());
+}
+
+#[test]
+fn a_new_name_needs_no_line() {
+    let then = without(&[("commands", "catalogue"), ("report", "state = shut")]);
+    assert!(problems(RELEASED, &then, &roster(THEN), &[]).is_empty());
+}
+
+#[test]
+fn a_section_that_is_gone_is_every_name_in_it() {
+    let mut here = roster(THEN);
+    here.remove("flags");
+    assert_eq!(problems(RELEASED, &roster(THEN), &here, &[]).len(), 2);
+}
+
+/// A line covers what its name contained, and not a name that only starts with the same letters.
+#[test]
+fn a_line_covers_what_was_below_it_and_no_neighbour() {
+    let then = roster(THEN);
+    let command = [
+        ("commands", "catalog"),
+        ("commands", "catalog fetch"),
+        ("flags", "catalog fetch --root"),
+    ];
+    let recorded = [line("commands", "catalog", "cli/v0.38.0")];
+    assert!(problems(RELEASED, &then, &without(&command), &recorded).is_empty());
+    let more = [&command[..], &[("commands", "catalogue")]].concat();
+    assert_eq!(
+        problems(RELEASED, &then, &without(&more), &recorded),
+        ["commands: `catalogue` is gone and has no line"]
+    );
+
+    let path = [
+        ("report", "state"),
+        ("report", "state = open"),
+        ("report", "state = shut"),
+    ];
+    let recorded = [line("report", "state", "cli/v0.38.0")];
+    assert!(problems(RELEASED, &then, &without(&path), &recorded).is_empty());
+    let both = without(&[("report", "rows[].id"), ("report", "rows[].idle")]);
+    assert_eq!(
+        problems(
+            RELEASED,
+            &then,
+            &both,
+            &[line("report", "rows[].id", "cli/v0.38.0")]
+        ),
+        ["report: `rows[].idle` is gone and has no line"]
+    );
+}
+
+/// The line for an earlier removal does not excuse a later one, and a line about a name that is
+/// still here, or never was, is refused rather than ignored.
+#[test]
+fn a_line_has_to_be_about_this_removal() {
+    let then = roster(THEN);
+    let here = without(&[("commands", "catalogue")]);
+    for old in ["cli/v0.36.0", "cli/v0.37.0"] {
+        assert_eq!(
+            problems(
+                RELEASED,
+                &then,
+                &here,
+                &[line("commands", "catalogue", old)]
+            )
+            .len(),
+            1,
+            "{old}"
+        );
+    }
+    let flag = without(&[("flags", "catalog fetch --root")]);
+    let still = [line("commands", "catalog fetch", "cli/v0.38.0")];
+    assert_eq!(
+        problems(RELEASED, &then, &flag, &still),
+        [
+            "commands: `catalog fetch` has a line and is still here",
+            "flags: `catalog fetch --root` is gone and has no line",
+        ]
+    );
+    assert_eq!(
+        problems(
+            RELEASED,
+            &then,
+            &then,
+            &[line("commands", "never", "cli/v0.38.0")]
+        ),
+        ["commands: `never` has a line and was not in the last release"]
+    );
+}
+
+#[test]
+fn a_release_is_later_than_its_own_candidates() {
+    let ordered = ["cli/v0.9.0", "cli/v0.10.0", "cli/v1.0.0-rc.1", "cli/v1.0.0"].map(version);
+    assert!(ordered.is_sorted() && ordered.iter().all(Option::is_some));
+    for not in ["cli/v1.0", "cli/v1.0.0.0", "v1.0.0", "cli/vnext"] {
+        assert_eq!(version(not), None, "{not}");
+    }
+}
+
+/// The release before the roster is the one absence that passes.
+#[test]
+fn only_a_release_older_than_the_roster_may_lack_one() {
+    assert_eq!(released_roster("cli/v0.9.0", None), Ok(None));
+    assert_eq!(released_roster(LAST_WITHOUT, None), Ok(None));
+    for later in ["cli/v0.36.1", "cli/v0.37.0", "cli/v1.0.0", "cli/vnext"] {
+        let refused = released_roster(later, None).expect_err(later);
+        assert!(
+            refused.contains(later) && refused.contains(ROSTER),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        released_roster("cli/v0.37.0", Some(THEN)),
+        Ok(Some(roster(THEN)))
+    );
+    // Carried by a release this gate thought had none: compared, not skipped.
+    assert_eq!(
+        released_roster(LAST_WITHOUT, Some(THEN)),
+        Ok(Some(roster(THEN)))
+    );
+}
