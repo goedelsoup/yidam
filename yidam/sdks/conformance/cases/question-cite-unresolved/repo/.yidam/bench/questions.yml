@@ -1,0 +1,7 @@
+version: 1
+corpus: question-cite-unresolved
+questions:
+  - id: how-a-node-is-reached
+    question: How is a node reached by walking?
+    kind: lookup
+    cites: [concept/walking]
