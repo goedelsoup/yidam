@@ -50,7 +50,8 @@ use std::time::Duration;
 type Bounds = &'static [(&'static str, f64)];
 
 /// The most CPU `status` itself may take over 4,096 nodes, and over 16,000. An M-series laptop
-/// took 6 s and 19 s, and the `cli-full` runner 15 s and 49 s, so four times the slower.
+/// took 7 s and 24 s. The `cli-full` runner took 15 s and 49 s on one day and 27 s and 92 s on
+/// another, so twice the slowest.
 const STATUS_4K: Duration = Duration::from_secs(60);
 const STATUS_16K: Duration = Duration::from_secs(190);
 
@@ -60,31 +61,31 @@ const STATUS_16K: Duration = Duration::from_secs(190);
 // (nodes × results, nodes × sources, links × declared edges, a parse for each end of an edge)
 // cannot come back without failing here. `regen`, `export` and `graph-check` were not changed.
 const NODES: Bounds = &[
-    ("graph-check", 0.5), // 0.16, RUN
-    ("lint", 3.0),        // 1.4, RUN; was 3.4
-    ("query", 0.5),       // 0.17, RUN; was 1.1
-    ("show", 0.1),        // 0.01, RUN; was 0.8
-    ("regen", 5.0),       // 2.3, RUN
-    ("export", 11.0),     // 5.4, RUN
+    ("graph-check", 0.5), // 0.16, 0.14
+    ("lint", 3.0),        // 1.4, 1.3; was 3.4
+    ("query", 0.5),       // 0.17, 0.15; was 1.1
+    ("show", 0.1),        // 0.01, 0.01; was 0.8
+    ("regen", 5.0),       // 2.3, 2.1
+    ("export", 11.0),     // 5.4, 5.0
 ];
 const CLASSES: Bounds = &[
-    ("lint", 3.0),  // 1.8, RUN; was 3.3
-    ("query", 1.0), // 0.4, RUN; was 0.4, over a relationship that reaches few nodes
-    ("show", 0.1),  // 0.01, RUN; was 2.4
-    ("regen", 5.5), // 2.8, RUN
+    ("lint", 3.0),  // 1.8, 1.7; was 3.3
+    ("query", 1.0), // 0.4, 0.4; was 0.4, over a relationship that reaches few nodes
+    ("show", 0.1),  // 0.01, 0.01; was 2.4
+    ("regen", 5.5), // 2.8, 2.6
 ];
 const SOURCES: Bounds = &[
-    ("lint", 3.0),  // 1.4, RUN; was 4.2
-    ("query", 0.5), // 0.16, RUN; was 1.1
-    ("show", 0.1),  // 0.01, RUN; was 1.8
-    ("regen", 5.0), // 2.3, RUN
+    ("lint", 3.0),  // 1.4, 1.3; was 4.2
+    ("query", 0.5), // 0.16, 0.14; was 1.1
+    ("show", 0.1),  // 0.01, 0.01; was 1.8
+    ("regen", 5.0), // 2.3, 2.2
 ];
 const LARGEST: Bounds = &[
-    ("lint", 2.6),  // 1.4, RUN; was 2.8
-    ("query", 0.5), // 0.17, RUN; was 3.0
+    ("lint", 2.6),  // 1.4, 1.2; was 2.8
+    ("query", 0.5), // 0.17, 0.08; was 3.0
 ];
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 3.2), // 1.6, RUN; was 3.7
+    ("lint", 3.2), // 1.6, 0.8; was 3.7
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
