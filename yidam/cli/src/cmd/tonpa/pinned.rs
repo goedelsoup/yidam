@@ -169,6 +169,14 @@ fn read_tree_at(sibling: &Path, sha: &str, prefix: &str) -> Result<Vec<(String, 
     Ok(files.into_iter().map(|(rel, _)| rel).zip(blobs).collect())
 }
 
+/// `path` at `sha`, named from the sibling's root as [`read_tree_at`]'s `ls-tree` names it.
+///
+/// Without the `./` git names it from the top of the repository, which is another corpus where
+/// the sibling sits below one.
+fn own_path(sha: &str, path: &str) -> String {
+    format!("{sha}:./{path}")
+}
+
 /// The `cat-file --batch` response: `<oid> <type> <size>\n<size bytes>\n` per object, in the
 /// order requested. Every object must be there; a missing one is an error rather than a
 /// shorter corpus.
@@ -224,7 +232,7 @@ fn read_export_at(sibling: &Path, sha: &str, export: &str) -> Result<Vec<u8>> {
     }
     let out = Git::new(sibling)
         .args(["cat-file", "blob"])
-        .rev(format!("{sha}:{export}"))
+        .rev(own_path(sha, export))
         .output()?;
     if !out.status.success() {
         bail!(
@@ -259,7 +267,7 @@ pub fn last_write(sibling: &Path, rev: &str, export: &str) -> Result<String> {
 fn corpus_tree(sibling: &Path, commit: &str) -> Option<String> {
     Git::new(sibling)
         .args(["rev-parse", "--verify", "--quiet"])
-        .rev(format!("{commit}:{CORPUS}"))
+        .rev(own_path(commit, CORPUS))
         .try_run()
         .filter(|s| !s.is_empty())
 }
@@ -499,7 +507,7 @@ fn identity_at(
     let blob = |path: &str| {
         Git::new(sibling)
             .args(["cat-file", "blob"])
-            .rev(format!("{sha}:{path}"))
+            .rev(own_path(sha, path))
             .try_run()
     };
     let mode = match blob(".yidam/config.toml") {
@@ -565,11 +573,9 @@ fn file_at(sibling: &Path, sha: &str, path: &str) -> Result<Option<String>> {
     if !listed.starts_with("100") {
         bail!("{path} is not a file at {sha}");
     }
-    // `./`, so that git names it from this directory as `ls-tree` does, and not from the top
-    // of a repository the sibling may sit below.
     Git::new(sibling)
         .args(["cat-file", "blob"])
-        .rev(format!("{sha}:./{path}"))
+        .rev(own_path(sha, path))
         .run()
         .map(Some)
 }
@@ -590,10 +596,10 @@ fn holds_content_at(sibling: &Path, sha: &str, path: &str) -> Result<bool> {
 
 /// The root commit `sha` descends from, and its date — the identity a bundle's manifest
 /// carries. Read from the pinned commit's history rather than the sibling's HEAD, which may
-/// be on another branch entirely. `None` in a shallow clone, for the reason
-/// [`crate::git::genesis_hash`] gives.
+/// be on another branch entirely. `None` in a shallow clone, and for a sibling that is not the
+/// top of its repository, for the reasons [`crate::git::genesis_hash`] gives.
 fn genesis_of(sibling: &Path, sha: &str) -> (Option<String>, Option<String>) {
-    if crate::git::is_shallow(sibling) {
+    if !crate::git::is_repository_root(sibling) || crate::git::is_shallow(sibling) {
         return (None, None);
     }
     let hash = Git::new(sibling)
@@ -901,6 +907,66 @@ mod tests {
             base_at(&nested, &sha).unwrap().as_deref(),
             Some("https://nested.example.org")
         );
+    }
+
+    /// A corpus below the top of its repository, in one that holds another corpus at its top.
+    /// Returns (tempdir, nested corpus, sha). `config` is each one's `.yidam/config.toml`.
+    fn nested(outer: &str, inner: &str) -> (tempfile::TempDir, std::path::PathBuf, String) {
+        let (tmp, s, _, _) = sibling();
+        let sha = commit(
+            &s,
+            &[
+                (CONFIG, Some(outer)),
+                ("pack.txt", Some("outer\n")),
+                ("nested/.yidam/config.toml", Some(inner)),
+                ("nested/.yidam/corpus/concept/x.yml", Some("label: X\n")),
+                ("nested/pack.txt", Some("inner\n")),
+            ],
+        );
+        (tmp, s.join("nested"), sha)
+    }
+
+    const PROJECTED: &str = "[corpus]\nmode = \"projection\"\ngenerated_by = \"gen\"\n";
+
+    /// The corpus above is not this one. Its first commit is shared by every corpus it holds, so
+    /// a nested one has no genesis (#792), and its mode says nothing about this one's.
+    #[test]
+    fn a_nested_corpus_is_not_given_the_identity_of_the_one_above_it() {
+        let (_tmp, n, sha) = nested("", "");
+        assert_eq!(identity_at(&n, &sha).unwrap(), (None, None, None));
+        // The corpus at the top still has its own.
+        let (hash, date, id) = identity_at(n.parent().unwrap(), &sha).unwrap();
+        assert!(hash.is_some() && date.is_some() && id.is_some());
+
+        // Asked of the outer corpus, each of these answers the other way.
+        let (_tmp, n, sha) = nested(PROJECTED, "");
+        assert_eq!(identity_at(&n, &sha).unwrap(), (None, None, None));
+        let (_tmp, n, sha) = nested("", PROJECTED);
+        let err = identity_at(&n, &sha).unwrap_err().to_string();
+        assert!(err.contains("nested is a projection at"), "{err}");
+    }
+
+    /// An export is named from the corpus's own root, and is computed from its own corpus.
+    #[test]
+    fn a_nested_corpus_exports_its_own_file_and_not_the_one_above_it() {
+        let (_tmp, n, sha) = nested("", "");
+        assert_eq!(read_export_at(&n, &sha, "pack.txt").unwrap(), b"inner\n");
+        let s = n.parent().unwrap();
+        // The outer corpus moves and this one does not, so the export still holds.
+        let later = commit(
+            s,
+            &[(".yidam/corpus/concept/alpha.yml", Some("label: A2\n"))],
+        );
+        assert!(same_corpus(&n, &sha, &later, "pack.txt").is_ok());
+        // And the reverse.
+        let own = commit(
+            s,
+            &[("nested/.yidam/corpus/concept/x.yml", Some("label: X2\n"))],
+        );
+        assert!(same_corpus(&n, &later, &own, "pack.txt").is_err());
+        commit(s, &[("nested/pack.txt", None)]);
+        let gone = git_out(s, &["rev-parse", "HEAD"]).trim().to_string();
+        assert!(read_export_at(&n, &gone, "pack.txt").is_err());
     }
 
     #[test]
