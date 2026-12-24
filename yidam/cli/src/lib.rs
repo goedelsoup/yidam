@@ -35,6 +35,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(unfulfilled_lint_expectations))]
 
+/// A gate's findings as a forge renders them: GitHub workflow commands and SARIF (#2540).
+mod annotate;
 mod archive;
 mod asks;
 mod authorship;

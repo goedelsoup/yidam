@@ -95,6 +95,7 @@ mod journeys;
 mod kuten_cluster;
 mod library_surface;
 mod link_qualifiers;
+mod lint_annotations;
 mod lint_fix;
 mod lint_install_retry;
 mod lint_resolve;

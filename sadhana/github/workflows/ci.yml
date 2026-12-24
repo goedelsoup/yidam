@@ -495,8 +495,13 @@ jobs:
           mise run yidam-vendor-update"
           fi
 
+      # `--format github` prints every finding in this log and then annotates the file it is
+      # about, so a reviewer reads it on the pull request. It changes no exit code. GitHub
+      # keeps ten errors, ten warnings and ten notices from a step, and the step says when
+      # there were more. `--format sarif` is the other route, for a repository with code
+      # scanning, which not every private one has; see the CLI reference.
       - name: graph-check
-        run: yidam graph-check
+        run: yidam graph-check --format github
 
       # Gates against .yidam/lint-baseline.yml, not against zero. The question is
       # whether this change made the corpus less clean — inherited debt is enumerable
@@ -507,7 +512,7 @@ jobs:
       # verb, and a check that fails on the past wedges every existing repo shut. The
       # range keeps it to this change rather than re-reporting the whole log each run.
       - name: lint
-        run: yidam lint --commits --range origin/main..HEAD
+        run: yidam lint --commits --range origin/main..HEAD --format github
 
       # REGEN blocks are generated content. If a README's committed table no
       # longer matches what the CLI produces, the index is stale and every
