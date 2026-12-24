@@ -496,7 +496,8 @@ Give the client the same header:
   needs. `[serve] act` stays refused off loopback with a token set. `--oauth` names each caller,
   and [`--drafts`](#drafting-for-callers-on-other-machines) needs it.
 - **It does not encrypt.** The token crosses the network in the clear unless something in
-  front of the server terminates TLS. Put one there.
+  front of the server terminates TLS. Put one there. A token on any address off loopback prints a
+  warning at startup that says so.
 - **It does not reach a browser.** A browser sends a preflight `OPTIONS` before an
   `Authorization` header, and this server answers `OPTIONS` with `405`.
 - **It serves no OAuth metadata.** A client that probes `/.well-known/oauth-protected-resource`
@@ -633,6 +634,8 @@ orchestrator's probe carries neither. So neither reads anything from the corpus:
 
 The server binds first and loads second. A large corpus takes a while to load, and `/mcp` answers
 `503` until it is done. A `POST` to either probe path is an ordinary request, checked like `/mcp`.
+
+Tool calls run one at a time, and both probes answer while one runs.
 
 ### Serving a bundle, read-only by construction
 
@@ -939,6 +942,60 @@ the call `anchor-across`. So does a local index built before the dependency was 
 two corpora would put a dependency's prose under this repository's class names. The
 `omitted_by_class` receipt would then be arithmetic over a category nobody declared. Retrieve
 across, query across, then pack what you decided to keep.
+
+### What gets called
+
+This table counts calls to the seventeen read tools, and says what each adds over `query`. It was
+taken in December 2026 for [#2405](https://github.com/goedelsoup/yidam/issues/2405).
+
+**The deployment sample is small and narrow.** It is about 100 sessions of one deployment. It has
+one corpus of about 4,000 nodes and one client, Claude Code through the plugin. It ran yidam
+0.29.0, which is old. Many of its sessions only read the corpus, so authoring tools show low. The
+client was sent 14 definitions. The core, graph and ontology tiers hold 14 tools. So the three
+tools marked *not served* are read as never offered.
+
+**The repository counts are not agent behavior.** Tests call what they test. A *site* is one call
+written in `yidam/cli/tests/`, and a loop counts once. A *case* is one parity case, which
+`mcp_serve.rs` sends to a server. No transcript or walkthrough in the tree calls the server.
+
+| Tool | Sample: calls (sessions) | Test sites | Parity cases | What it adds over `query` |
+|---|---|---|---|---|
+| retrieve | 464 (102) | 18 | 20 | Ranked search fused with keywords, snippets, `where`, remote `corpora` |
+| check_subject | 133 (39) | 0 | 3 | A boundary check on the commit vocabulary |
+| licensed_edges | 119 (45) | 2 | 7 | A boundary check: what a class declares it may link to |
+| get_node | 107 (32) | 16 | 6 | One node by id, with links and aliases. `query` has no id anchor |
+| open_questions | 9 (6) | 3 | 2 | Open links, and the asks in `.yidam/asks/`, which are not in the graph |
+| list_nodes | 4 (4) | 8 | 5 | Paging by `offset`. `query` has a `limit` and no offset |
+| query | 2 (1) | 8 | 28 | The baseline |
+| neighbors | 2 (2) | 2 | 2 | Any relationship, both directions. `query` needs each hop named |
+| claim_tags | 1 (1) | 0 | 1 | Documentation only: the three tags and their spellings |
+| claims | 0 | 8 | 4 | One row per claim, with its standing, sources and decisions |
+| covers | 0 | 4 | 5 | Which words of a question the corpus has no name for |
+| paths | 0 | 1 | 5 | Finds the path between two nodes. `query` needs it written |
+| pack | 0 | 1 | 4 | A token budget: prose filled to it, and what was left out |
+| estimate | 0 | 1 | 3 | A price for each projection, with no rows returned |
+| check_citation | not served | 0 | 6 | A boundary check on a `cites:` into a dependency |
+| search_sources | not served | 5 | 3 | Asks a source pack's endpoint, outside the graph |
+| resolve_source | not served | 5 | 3 | Drafts a catalog entry, and names what a fetch would need |
+
+**No tool is proposed for removal.** `claim_tags` comes closest. It returns no corpus data and was
+called once. The plugin's `tagging-a-claim` skill sends an agent to it, and a sample that mostly
+reads seldom tags. An operator who does not want it can [serve fewer tools](#serving-fewer-tools).
+
+The site counts come from this command, run at the repository root. It also prints a few names that
+are not tools.
+
+```sh
+git ls-files 'yidam/cli/tests/*.rs' | xargs perl -0777 -ne 'print "$+\n" while /(?:\b(?:tool|call|tool_json|tool_error|tool_text|tool_refusal)\(\s*(?:[\w +]+,\s*)?"(\w+)"|"name":\s*"(\w+)",\s*"arguments"|\(\s*"(\w+)",\s*(?:serde_json::)?json!)/g' | sort | uniq -c
+```
+
+The case counts come from this one:
+
+```sh
+grep -rhoE '"tool": *"[a-z_]+"' yidam/sdks/parity/mcp/cases | sort | uniq -c
+```
+
+For a sample of your own, turn on [the call record](#what-it-records-about-what-you-asked).
 
 ### Asking a source pack, and writing nothing
 

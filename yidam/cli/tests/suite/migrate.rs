@@ -19,17 +19,22 @@ pub(crate) struct Corpus {
 }
 
 /// The question set `streamflow` carries.
-const QUESTIONS: &str = ".yidam/bench/questions.yml";
+pub(crate) const QUESTIONS: &str = ".yidam/bench/questions.yml";
 
 impl Corpus {
     /// The example without its question set.
     ///
-    /// The set is written about the corpus and cites its nodes by id. A migration that renames
-    /// a class or removes an edge makes some of it false, does not edit it, and `lint` says so
-    /// (#2654). That would be a finding in most tests here, and it is held once, by
-    /// [`a_class_rename_leaves_the_question_set_to_be_corrected`].
+    /// The set is written about the corpus. A migration that removes an edge or a value can
+    /// leave a question its nodes no longer support, and `lint` says so (#2654). That would be
+    /// a finding in several tests here. The ids are another matter: a migration that moves a
+    /// node corrects them (#2670), and the tests of that use [`Self::with_questions`].
     pub(crate) fn new() -> Self {
         Self::staged(false)
+    }
+
+    /// The example as it is shipped, question set included.
+    pub(crate) fn with_questions() -> Self {
+        Self::staged(true)
     }
 
     fn staged(with_questions: bool) -> Self {
@@ -532,27 +537,79 @@ fn a_class_rename_leaves_the_corpus_passing_its_own_gate() {
     assert!(c.gate_is_clean(), "{out}");
 }
 
-/// A question cites a node by id, and a class rename changes the id. `migrate` leaves the set
-/// alone, so what tells the author is `lint`: every question citing a `gage`, and no other.
+/// A question cites a node by id, and a class rename changes the id (#2670). Each citation
+/// follows its node, the plan lists each, and no other byte of the set changes.
 #[test]
-fn a_class_rename_leaves_the_question_set_to_be_corrected() {
-    let c = Corpus::staged(true);
+fn a_class_rename_follows_its_nodes_into_the_question_set() {
+    let c = Corpus::with_questions();
     let before = c.read(QUESTIONS);
+    let cited = before.matches("- gage/").count();
+    assert!(cited > 0);
+    let named = format!("  {QUESTIONS}:");
+
+    let (ok, plan) = c.run(&["migrate", "--dry-run", "class", "gage", "station"]);
+    assert!(ok, "{plan}");
+    assert_eq!(plan.matches(&named).count(), cited, "{plan}");
+    let edit = |l: &&str| l.starts_with("  .yidam/") && l.contains(" → ");
+    let listed = plan.lines().filter(edit).count();
+    assert!(
+        plan.contains(&format!("\n{listed} edit(s) across")),
+        "{plan}"
+    );
+    assert_eq!(c.read(QUESTIONS), before, "a dry run wrote");
+
     let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
     assert!(ok, "{out}");
-    assert_eq!(c.read(QUESTIONS), before);
-    let (gates, lint) = c.run(&["lint"]);
-    assert!(!gates, "{lint}");
-    let named = lint.matches(" cites `gage/").count();
-    assert_eq!(named, before.matches("- gage/").count(), "{lint}");
-    assert!(named > 0);
-
-    std::fs::write(
-        c.path().join(QUESTIONS),
+    assert_eq!(
+        c.read(QUESTIONS),
         before.replace("- gage/", "- station/"),
-    )
-    .unwrap();
+        "{out}"
+    );
+    let record = c.read(".yidam/migrations/class-rename-class-gage-station.yml");
+    assert!(record.contains(QUESTIONS), "{record}");
     assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+}
+
+/// A set that does not read is not a reason to refuse the migration, and is not passed over.
+#[test]
+fn a_question_set_that_does_not_read_is_left_alone_and_named() {
+    let c = Corpus::with_questions();
+    let broken = c.read(QUESTIONS).replace("version: 1\n", "version: 9\n");
+    std::fs::write(c.path().join(QUESTIONS), &broken).unwrap();
+    for args in [
+        &["migrate", "class", "gage", "station"][..],
+        &["migrate", "split", "reach", "canyon", "lower-canyon"],
+        &["rename", "reach/tailwater", "reach/below-the-dam"],
+    ] {
+        let (ok, out) = c.run(args);
+        assert!(ok, "{out}");
+        assert!(out.contains("question set cannot be read"), "{out}");
+        assert!(out.contains(&format!("  {QUESTIONS}:1  ")), "{out}");
+        assert!(out.contains("declares version 9"), "{out}");
+        assert!(!out.contains("prose reference(s)"), "{out}");
+        assert_eq!(c.read(QUESTIONS), broken);
+    }
+}
+
+/// A citation no line edit can reach stops the migration before anything is written.
+#[test]
+fn a_citation_that_cannot_be_rewritten_refuses_the_migration() {
+    let c = Corpus::with_questions();
+    let escaped =
+        c.read(QUESTIONS)
+            .replacen("- gage/canyon-outlet", "- \"gage\\/canyon-outlet\"", 1);
+    std::fs::write(c.path().join(QUESTIONS), &escaped).unwrap();
+    c.git(&["commit", "-qam", "sketch: an escaped id"]);
+    for args in [
+        &["migrate", "class", "gage", "station"][..],
+        &["migrate", "split", "gage", "station", "canyon-outlet"],
+        &["rename", "gage/canyon-outlet", "gage/outlet"],
+    ] {
+        let (ok, out) = c.run(args);
+        assert!(!ok, "{out}");
+        assert!(out.contains("in a form this cannot rewrite"), "{out}");
+        assert!(!c.dirty(), "a refusal wrote something: {out}");
+    }
 }
 
 /// Every instance points at its class file. The class file is being renamed with the

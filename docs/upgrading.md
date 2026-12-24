@@ -144,8 +144,8 @@ links the question needs. Reread the question against them.
 names, or remove it. `yidam lint --bless` records the errors you mean to keep for now. A recorded
 error is held by its line, so record it again if you add lines above it.
 
-`yidam rename` and `yidam migrate` do not edit the set. After either, `lint` may name questions to
-correct.
+In this release `yidam rename` and `yidam migrate` do not edit the set. After either, `lint` may name
+questions to correct. A later release edits it (#2670).
 
 [What `lint` holds a question set to](cli-reference.md#what-lint-holds-a-question-set-to) says what
 each check reads.

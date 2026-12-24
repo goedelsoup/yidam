@@ -774,6 +774,22 @@ pub(crate) fn exposure_warning(
     ))
 }
 
+/// What an operator is told when the static bearer token is required on a bind another machine
+/// can reach (#2697), or `None`.
+///
+/// The transport speaks plain HTTP, so only a proxy in front of it keeps the token off the wire
+/// in the clear. `--oauth` is not asked about here.
+#[cfg(feature = "serve-http")]
+pub(crate) fn cleartext_warning(bind: &str, port: u16, static_token: bool) -> Option<String> {
+    if is_loopback(bind) || !static_token {
+        return None;
+    }
+    Some(format!(
+        "warning: `--bind {bind}` is not loopback, and the bearer token is sent in cleartext \
+         unless a proxy terminates TLS in front of port {port}."
+    ))
+}
+
 /// The installed dependency set, with its node text taken from the startup walk (#357).
 ///
 /// [`crate::cmd::lint::citations::installed`] answers where each dependency's corpus is and
@@ -1202,6 +1218,7 @@ pub fn serve_mcp_http(
             ))
         }
     };
+    let cleartext = cleartext_warning(bind, port, matches!(auth, http::Auth::Static(_)));
     let announce = |state: &ServerState| {
         banner(state);
         let served = tools::list(state);
@@ -1212,6 +1229,9 @@ pub fn serve_mcp_http(
             .filter_map(|t| t["name"].as_str())
             .collect();
         if let Some(warning) = exposure_warning(bind, port, &names, authenticated) {
+            eprintln!("{warning}");
+        }
+        if let Some(warning) = &cleartext {
             eprintln!("{warning}");
         }
         if let Some(line) = &auth_line {
@@ -1983,6 +2003,22 @@ mod tests {
                 "{bind}"
             );
         }
+    }
+
+    /// A token off loopback is said to travel in cleartext (#2697). No token is the other
+    /// warning's case.
+    #[test]
+    #[cfg(feature = "serve-http")]
+    fn a_token_off_loopback_warns_that_it_travels_in_cleartext() {
+        let warning = cleartext_warning("0.0.0.0", 8080, true).expect("said nothing");
+        assert!(warning.contains("cleartext"), "{warning}");
+        assert!(warning.contains("0.0.0.0"), "{warning}");
+        assert!(
+            warning.contains("terminates TLS in front of port 8080"),
+            "{warning}"
+        );
+        assert_eq!(cleartext_warning("127.0.0.1", 8080, true), None);
+        assert_eq!(cleartext_warning("0.0.0.0", 8080, false), None);
     }
 
     /// The handshake says which corpus, not only what the server can do (#424).

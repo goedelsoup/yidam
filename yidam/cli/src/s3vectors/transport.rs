@@ -17,12 +17,14 @@
 //! anything in this file cannot be exercised in CI. What is left is short enough to be read
 //! and checked by eye, which is the only review this code gets until the live smoke test runs.
 
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::request::Request;
 use super::response::{self, Failure};
-use super::{Api, RemoteIndex};
+use super::{Api, Operation, RemoteIndex};
 use crate::vault::creds::Provider;
 use crate::vault::sigv4::{Signable, S3VECTORS_SERVICE};
 
@@ -38,12 +40,24 @@ pub struct SignedRequest {
     pub body: Vec<u8>,
 }
 
+/// How long one request may take, `PutVectors` aside. The service answers a query in under a
+/// second, and `serve` makes up to four of these for a first `retrieve`, each query and its one
+/// retry, with every other tool call waiting behind them.
+const TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long one `PutVectors` may take. A batch runs to [`super::MAX_PAYLOAD_BYTES`], 20 MiB,
+/// which this allows a link of 1.4 Mbit/s.
+const PUT_TIMEOUT: Duration = Duration::from_secs(120);
+
 pub struct Client {
     index: RemoteIndex,
     /// Asked per request: `serve` holds this client for as long as it runs, and a web
     /// identity's lease ends after an hour.
     creds: Provider,
     http: reqwest::Client,
+    /// [`TIMEOUT`], injected so a test need not wait it out.
+    timeout: Duration,
     /// A clock, injected so the signing path is exercisable at a fixed time.
     now: fn() -> u64,
 }
@@ -52,13 +66,16 @@ impl Client {
     pub fn new(index: RemoteIndex, creds: Provider) -> Result<Self> {
         let http = crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-s3vectors/", env!("CARGO_PKG_VERSION"))),
-            ..Default::default()
+            connect_timeout: CONNECT_TIMEOUT,
+            limit: crate::outbound::Limit::Total(TIMEOUT),
+            redirect: None,
         })
         .context("building the HTTP client")?;
         Ok(Self {
             index,
             creds,
             http,
+            timeout: TIMEOUT,
             now: unix_now,
         })
     }
@@ -104,6 +121,10 @@ impl Api for Client {
                 // Not signed, and it does not need to be: the server recomputes the signature
                 // from the headers the request declares it signed, and this is not among them.
                 .header("content-type", "application/json")
+                .timeout(match request.op {
+                    Operation::PutVectors => PUT_TIMEOUT,
+                    _ => self.timeout,
+                })
                 .body(signed.body);
             for (k, v) in &signed.headers {
                 sent = sent.header(k, v);
@@ -158,13 +179,17 @@ mod tests {
     use crate::s3vectors::{request, RemoteIndexConfig, KIND};
 
     fn client() -> Client {
+        client_at(None)
+    }
+
+    fn client_at(endpoint: Option<String>) -> Client {
         let index = RemoteIndex::resolve(&RemoteIndexConfig {
             kind: KIND.to_string(),
             bucket: "yidam-corpora".to_string(),
             index: "yidam-main".to_string(),
             region: "us-east-1".to_string(),
             corpora: Default::default(),
-            endpoint: None,
+            endpoint,
         })
         .unwrap();
         let mut c = Client::new(
@@ -210,6 +235,24 @@ mod tests {
             "signed for {host}, sent to {}",
             signed.url
         );
+    }
+
+    /// A service that accepts the connection and never answers is a failure `retrieve` can
+    /// degrade on, and one worth asking again (#2696).
+    #[test]
+    fn a_service_that_never_answers_is_a_failure_within_the_limit() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut c = client_at(Some(format!("http://{}", silent.local_addr().unwrap())));
+        c.timeout = Duration::from_millis(200);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let req = request::get_index(&c.index);
+            let _ = tx.send(c.call(&req).map_err(|f| f.retryable()));
+        });
+        let got = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request has a limit");
+        assert!(got.unwrap_err(), "a timeout is worth one more try");
     }
 
     /// The digest covers the bytes that are sent, and the canonical request names it.

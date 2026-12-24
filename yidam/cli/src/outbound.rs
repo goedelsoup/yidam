@@ -50,17 +50,33 @@ use rustls::RootCertStore;
 
 mod hybrid;
 
-/// What a call site decides about its client. Every field left `None` is reqwest's default.
-#[derive(Default)]
+/// What a call site decides about its client.
+///
+/// There is no `Default`, so a site states every field. reqwest's own default is no timeout at
+/// all, and four sites had it by leaving the fields out (#2696): a peer that accepted the
+/// connection and never answered held the caller for ever.
 pub struct Options {
     /// The `User-Agent` header. `None` sends none, which is reqwest's default.
     pub user_agent: Option<&'static str>,
-    /// A bound on the whole request, connect to last byte.
-    pub timeout: Option<Duration>,
-    /// A bound on each read: how long the peer may go silent.
-    pub read_timeout: Option<Duration>,
+    /// A bound on opening the connection: the name lookup, TCP and the TLS handshake.
+    pub connect_timeout: Duration,
+    /// A bound on the request after that.
+    pub limit: Limit,
     /// `None` is reqwest's default, which follows up to ten redirects.
     pub redirect: Option<reqwest::redirect::Policy>,
+}
+
+/// How long a request may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// The whole request, connect to last byte. For an answer whose size is known to be small.
+    Total(Duration),
+    /// How long the peer may go silent, before its answer or during it. For a download whose
+    /// size is not known.
+    ///
+    /// Not for a large upload. reqwest starts this clock when the request starts and only an
+    /// answer resets it, so it is a bound on the whole of the sending.
+    Idle(Duration),
 }
 
 /// An HTTP client for a connection that leaves this process.
@@ -73,14 +89,13 @@ pub fn client(options: Options) -> Result<reqwest::Client> {
 
 fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
     let mut b = reqwest::Client::builder().use_preconfigured_tls(tls(roots)?);
+    b = b.connect_timeout(options.connect_timeout);
+    b = match options.limit {
+        Limit::Total(total) => b.timeout(total),
+        Limit::Idle(idle) => b.read_timeout(idle),
+    };
     if let Some(agent) = options.user_agent {
         b = b.user_agent(agent);
-    }
-    if let Some(timeout) = options.timeout {
-        b = b.timeout(timeout);
-    }
-    if let Some(idle) = options.read_timeout {
-        b = b.read_timeout(idle);
     }
     if let Some(redirect) = options.redirect {
         b = b.redirect(redirect);
@@ -220,7 +235,40 @@ mod tests {
     fn a_client_builds_with_the_preconfigured_tls() {
         // A `ClientConfig` from a rustls other than reqwest's is not recognised by
         // `use_preconfigured_tls`, and the build fails with "unknown TLS backend".
-        build(Options::default(), RootCertStore::empty()).unwrap();
+        build(
+            within(Limit::Total(Duration::from_secs(1))),
+            RootCertStore::empty(),
+        )
+        .unwrap();
+    }
+
+    fn within(limit: Limit) -> Options {
+        Options {
+            user_agent: None,
+            connect_timeout: Duration::from_secs(5),
+            limit,
+            redirect: None,
+        }
+    }
+
+    /// Both limits end a request to a peer that accepts and says nothing (#2696). The wait
+    /// around the request is the test's own bound, so a limit that is not applied fails here
+    /// and does not hang.
+    #[test]
+    fn either_limit_ends_a_request_nobody_answers() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", silent.local_addr().unwrap());
+        let short = Duration::from_millis(200);
+        for limit in [Limit::Total(short), Limit::Idle(short)] {
+            let client = build(within(limit), RootCertStore::empty()).unwrap();
+            let sent = crate::runtime::block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), client.get(&url).send()).await
+            });
+            let err = sent
+                .unwrap_or_else(|_| panic!("{limit:?} did not end the request"))
+                .unwrap_err();
+            assert!(err.is_timeout(), "{limit:?}: {err:?}");
+        }
     }
 
     #[test]

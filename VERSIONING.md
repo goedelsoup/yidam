@@ -394,11 +394,18 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
    missing `yidam-core` until it is. `release.sh` enforces that ordering, which is the
    reason it exists — the ordering was documented in a workflow comment and then not
    followed by the person who had written it a few hours earlier.
-7. **Dispatch [Install channels](.github/workflows/install-channels.yml)** once the release
-   is out. It runs each documented install line in a clean container and asserts the version
-   it gets. Deliberately not automatic on a release: crates.io index propagation is a lag
-   nobody controls, and a check whose reds are sometimes timing is one people learn to shrug
-   at.
+7. **Watch the [Release](.github/workflows/release.yml) run** on a `cli/v*` tag. It is one run,
+   in this order: build every target, publish the GitHub release, then the tap, the cluster
+   image and the crate, then [Install channels](.github/workflows/install-channels.yml). A
+   target that does not build blocks everything after it, the crate included, because
+   `cargo publish` is the step that cannot be undone. Install channels runs each documented
+   install line on a clean machine and asserts the version it gets. It first waits for the
+   crates.io index to list the version, so a red there is a channel and not the lag.
+
+A job that fails is retried with *Re-run failed jobs* on that run, which also re-runs Install
+channels. After GitHub stops offering that, dispatch the one workflow: Tap with the tag as its
+input, [Publish crates](.github/workflows/publish-crates.yml) on the tag as its ref, or Install
+channels. Publish crates refuses a CLI tag that has no GitHub release.
 
 ### Two credentials the release needs
 

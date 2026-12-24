@@ -584,7 +584,7 @@ tonpa = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:ring", "dep:rustls", "de
 #
 # The rest of the vault — addressing, the cache, the `file://` backend — is ungated and stays
 # that way. This feature buys the network and nothing else.
-vault-s3 = ["dep:reqwest", "dep:tokio", "dep:tokio-util", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+vault-s3 = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:tokio-util", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
 # The S3 Vectors transport (RFC-0033) — `yidam index push`, and the remote arm of the MCP
 # server's `retrieve`. **In the default set, deliberately**, and for the reason `vault-s3`,
 # `export-graph`, `serve-http` and `catalog-fetch` each give rather than a new one: PR CI never
@@ -618,7 +618,7 @@ s3-vectors = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-
 # verifying a JWT against it. All three are already in the default build through other
 # features, so the default build resolves no new package; only a build that asks for
 # `serve-http` alone gains any.
-serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "dep:reqwest", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "tokio/sync", "tokio/time", "dep:reqwest", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
 # `yidam catalog fetch` against a `url` or `url_template` location. **In the default set,
 # deliberately**, and for the reason `vault-s3`, `export-graph` and `serve-http` each give
 # rather than a new one: anything outside `default` ships code no pull request has compiled.

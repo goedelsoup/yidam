@@ -103,7 +103,7 @@ verbatim. So `push --index` asks whether *everything it was derived from* may le
 |---|---|
 | `index` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/index` itself |
 | `embeddings` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/embeddings` itself |
-| `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index` |
+| `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index`, and `.yidam/bundle.yiz` itself |
 
 A path `.yidam/private-paths` declares private that intersects one of those refuses the push
 and names it. That is the same rule the release workflow applies to a bundle, for the reason it
