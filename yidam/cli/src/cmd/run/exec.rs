@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use anyhow::{bail, Context, Result};
 
@@ -142,15 +143,52 @@ impl DeclaredTables {
 ///
 /// The catalog is checked out on its own, because a step's `reads` rarely cover it and the
 /// declarations are not the step's input. They are the run's, and they are the commit's.
+///
+/// # Read once per catalog, not once per step
+///
+/// Every step of a plan is materialized at the same commit, and each asked for the same
+/// declarations: a checkout of the whole catalog, a parse of it, and its removal. On a corpus
+/// of 2,954 entries and seven steps that was 4 s of a 15 s `cycle` read, and `hook stop` makes
+/// that read inside a 30 s timeout. So the answer is kept for the process, under the catalog's
+/// tree id as the index holds it. The id names the bytes, so a later commit in the same process
+/// — `yidam run` writes one per step — is a different key exactly when its catalog differs.
 fn declarations_at(root: &Path, index: &Path, tracked: &[&str]) -> Result<Vec<Declaration>> {
     let catalog: Vec<&str> = tracked
         .iter()
         .copied()
-        .filter(|p| p.starts_with(".yidam/catalog/") && p.ends_with(".md"))
+        .filter(|p| p.starts_with(CATALOG) && p.ends_with(".md"))
         .collect();
     if catalog.is_empty() {
         return Ok(Vec::new());
     }
+    // A tree that cannot be named is read as it always was, and not remembered.
+    let tree = git(
+        root,
+        Some(index),
+        &["write-tree", "--prefix", CATALOG],
+        None,
+    )
+    .ok()
+    .filter(|id| !id.is_empty());
+    let kept = |tree: &str| DECLARATIONS.lock().ok()?.get(tree).cloned();
+    if let Some(decls) = tree.as_deref().and_then(kept) {
+        return Ok(decls);
+    }
+    let decls = read_declarations(root, index, &catalog)?;
+    if let (Some(tree), Ok(mut read)) = (tree, DECLARATIONS.lock()) {
+        read.insert(tree, decls.clone());
+    }
+    Ok(decls)
+}
+
+/// Where a commit keeps its catalog, as a `write-tree --prefix` and a path filter both want it.
+const CATALOG: &str = ".yidam/catalog/";
+
+/// What [`declarations_at`] has read in this process, by the catalog's tree id.
+static DECLARATIONS: Mutex<BTreeMap<String, Vec<Declaration>>> = Mutex::new(BTreeMap::new());
+
+/// The declarations `catalog`'s entries make, checked out of `index` and parsed.
+fn read_declarations(root: &Path, index: &Path, catalog: &[&str]) -> Result<Vec<Declaration>> {
     let dir = Scratch::new("catalog")?;
     let prefix = format!("{}/", dir.path().display());
     git(
@@ -693,6 +731,104 @@ mod typed {
             cap.unrunnable_because()
                 .map(|u| u.because)
                 .unwrap_or("the typed calculator arm is compiled out of this binary")
+        );
+    }
+}
+
+#[cfg(test)]
+mod declarations_tests {
+    use std::path::Path;
+
+    use super::{declarations_at, git, Declaration, TempIndex, CATALOG, DECLARATIONS};
+    use crate::git::fixture;
+
+    /// A `dataset` entry declaring one table whose second column is in `unit`.
+    fn entry(unit: &str) -> String {
+        format!(
+            "---\nname: gage-readings\ndescription: Daily discharge at the gages.\n\
+             type: dataset\nobtained: true\nlocation:\n  - kind: file\n    \
+             value: data/gage-readings.tsv\ncolumns:\n  - {{ name: reading, type: string }}\n  \
+             - {{ name: discharge, type: number, unit: {unit} }}\nkey: reading\n---\n\n\
+             # Gage readings\n"
+        )
+    }
+
+    /// `HEAD`'s catalog tree id, and its declarations as a step's materializing reads them.
+    fn at_head(root: &Path) -> (String, Vec<Declaration>) {
+        let index = TempIndex::new(root, "run").unwrap();
+        git(root, Some(index.path()), &["read-tree", "HEAD"], None).unwrap();
+        let listed = git(root, Some(index.path()), &["ls-files", "-z"], None).unwrap();
+        let tracked: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
+        let tree = git(
+            root,
+            Some(index.path()),
+            &["write-tree", "--prefix", CATALOG],
+            None,
+        )
+        .unwrap();
+        (tree, declarations_at(root, index.path(), &tracked).unwrap())
+    }
+
+    fn kept(tree: &str) -> Option<Vec<Declaration>> {
+        DECLARATIONS.lock().unwrap().get(tree).cloned()
+    }
+
+    #[test]
+    fn a_catalog_is_read_once_and_answers_the_same_the_second_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fixture::init(root);
+        fixture::write(root, ".yidam/catalog/gage-readings.md", &entry("cfs"));
+        fixture::commit(root, "fix: declare the gage readings in cfs, read once");
+
+        let (tree, first) = at_head(root);
+        assert_eq!(first.len(), 1, "the entry declares one table: {first:?}");
+        assert_eq!(kept(&tree).as_ref(), Some(&first));
+
+        // What the second read answers is what was kept, and not a second parse: the kept
+        // answer is replaced with a marked one, and the marked one is what comes back.
+        let mut marked = first.clone();
+        marked[0].entry = "kept".to_string();
+        DECLARATIONS
+            .lock()
+            .unwrap()
+            .insert(tree.clone(), marked.clone());
+        let (again, second) = at_head(root);
+        assert_eq!(again, tree);
+        assert_eq!(second, marked);
+    }
+
+    #[test]
+    fn a_catalog_that_changed_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fixture::init(root);
+        fixture::write(root, ".yidam/catalog/gage-readings.md", &entry("m3/s"));
+        fixture::commit(root, "fix: declare the gage readings in cubic metres");
+        let (before, first) = at_head(root);
+
+        fixture::write(root, ".yidam/catalog/gage-readings.md", &entry("acre-feet"));
+        fixture::commit(root, "fix: declare the gage readings in acre-feet");
+        let (after, second) = at_head(root);
+
+        assert_ne!(before, after, "the tree id names the catalog's bytes");
+        assert_ne!(
+            first, second,
+            "the later commit's declaration is the one read"
+        );
+        assert_eq!(kept(&after).as_ref(), Some(&second));
+    }
+
+    #[test]
+    fn a_commit_with_no_catalog_declares_nothing_and_keeps_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fixture::repo(root, "genesis");
+        let index = TempIndex::new(root, "run").unwrap();
+        git(root, Some(index.path()), &["read-tree", "HEAD"], None).unwrap();
+        assert_eq!(
+            declarations_at(root, index.path(), &[]).unwrap(),
+            Vec::new()
         );
     }
 }
