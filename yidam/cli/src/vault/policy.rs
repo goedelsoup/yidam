@@ -35,7 +35,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use super::cas::ContentHash;
 use super::derived::Derived;
@@ -95,6 +95,10 @@ impl Disposition {
 /// `#` comments and blank lines ignored, matching the format the CI and release workflows
 /// already read. Absent means nothing is declared private, which is most repositories.
 ///
+/// A line in Windows spelling is an error and not a line that matches nothing (#1673):
+/// `.yidam\corpus\secret` compares equal to no path here, on any system, so it would protect
+/// nothing while reading as though it did.
+///
 /// This is the first reader of that file in Rust — until now it existed only in two shell
 /// steps — so the format is followed rather than invented.
 pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
@@ -104,12 +108,17 @@ pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
     }
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| l.trim_end_matches('/').to_string())
-        .collect())
+        .map(|l| match crate::paths::foreign_path(l) {
+            None => Ok(l.trim_end_matches('/').to_string()),
+            Some(why) => bail!(
+                "`{l}` in .yidam/private-paths is not a path this can apply: {why}. Write one \
+                 file or directory per line, relative to the repository root"
+            ),
+        })
+        .collect()
 }
 
 /// Whether a repo-relative path sits under a declared-private path.
@@ -427,6 +436,24 @@ mod tests {
         assert_eq!(p, vec!["dossier".to_string(), "working-notes".to_string()]);
         assert!(is_private("dossier/x.md", &p));
         assert!(is_private("working-notes/y.md", &p));
+    }
+
+    #[test]
+    fn a_line_in_windows_spelling_is_an_error_and_not_a_line_that_protects_nothing() {
+        for line in [r".yidam\corpus\secret", "C:/corpus/secret", r"\\srv\share"] {
+            let tmp = TempDir::new().unwrap();
+            std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
+            std::fs::write(
+                tmp.path().join(".yidam/private-paths"),
+                format!("dossier/\n{line}\n"),
+            )
+            .unwrap();
+            let e = format!("{:#}", read_private_paths(tmp.path()).unwrap_err());
+            assert!(
+                e.contains(line) && e.contains("not a path this can apply"),
+                "{e}"
+            );
+        }
     }
 
     #[test]

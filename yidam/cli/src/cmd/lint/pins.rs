@@ -622,7 +622,11 @@ pub(crate) fn shape(loc: &CatalogLocation) -> Result<(String, String), String> {
     if path.is_empty() {
         return Err("a pinned `file` location needs a `value`".into());
     }
-    if path.starts_with('/') || path.split('/').any(|seg| seg == "..") || path.contains('\n') {
+    if path.starts_with('/')
+        || path.split('/').any(|seg| seg == "..")
+        || path.contains('\n')
+        || crate::paths::foreign_path(path).is_some()
+    {
         return Err(format!(
             "`value: {raw}` must be a path from the repository's top level, not absolute and \
              without `..`"

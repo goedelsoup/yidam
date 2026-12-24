@@ -80,7 +80,10 @@ pub(super) struct Judge {
 /// one. A missing file is a load error, as a norm with no `selects` is: the role says this
 /// norm is judged, and there is no judge.
 pub(super) fn load(files: &RoleFiles, role: &str, norm: &str, name: &str) -> anyhow::Result<Judge> {
-    let bare = !name.contains('/') && !name.contains('\\') && name != ".." && name != ".";
+    let bare = !name.contains('/')
+        && crate::paths::foreign_path(name).is_none()
+        && name != ".."
+        && name != ".";
     if !bare || !name.ends_with(".rego") || name.ends_with("_test.rego") {
         anyhow::bail!(
             "norm `{norm}` of role `{role}` is judged by `{name}`; a judge is the name of a \

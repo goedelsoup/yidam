@@ -136,7 +136,14 @@ pub fn anchor(url: &str, root: &Path) -> Result<String> {
              inside the repository takes none, `file:vault`."
         );
     }
-    let rel = PathBuf::from(percent_decode(rel)?);
+    let rel = percent_decode(rel)?;
+    if let Some(why) = crate::paths::foreign_path(&rel) {
+        bail!(
+            "vault url {url:?} does not name a directory inside the repository: {why}.\n  \
+             Write `file:vault`, or an absolute url such as `file:///C:/archive/yidam`."
+        );
+    }
+    let rel = PathBuf::from(rel);
     if rel
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
