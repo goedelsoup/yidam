@@ -448,11 +448,7 @@ fn store_listing(out: &mut String, store: &StorePlan) {
 
 /// A store temporary's path under the store's directory, which the listing has printed.
 fn store_temporary_name(store: &StorePlan, l: &vault::Leftover) -> String {
-    l.path
-        .strip_prefix(&store.root)
-        .unwrap_or(&l.path)
-        .display()
-        .to_string()
+    crate::paths::rel_to(&store.root, &l.path)
 }
 
 /// One thing a sweep did, in the order it did it.
@@ -932,11 +928,7 @@ fn still_writing(l: &vault::Leftover) -> bool {
 
 /// A temporary's path under the cache root, which the report has already printed.
 fn leftover_name(cache: &Cache, l: &vault::Leftover) -> String {
-    l.path
-        .strip_prefix(cache.root())
-        .unwrap_or(&l.path)
-        .display()
-        .to_string()
+    crate::paths::rel_to(cache.root(), &l.path)
 }
 
 #[cfg(test)]

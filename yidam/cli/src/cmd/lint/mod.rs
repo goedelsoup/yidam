@@ -71,11 +71,7 @@ pub fn collect_line_citations(root: &Path) -> Vec<LineCitation> {
     paths.extend(walk_linkable_files(&root.join("docs")));
     let mut links = Vec::new();
     for p in &paths {
-        let rel = p
-            .strip_prefix(root)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(root, p);
         if authorship.covering(&rel).is_some() {
             continue;
         }

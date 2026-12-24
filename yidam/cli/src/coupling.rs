@@ -211,12 +211,7 @@ pub(crate) fn measure(root: &Path) -> Option<Coupling> {
             if cited.contains(&normalize(path)) {
                 r.cited += 1;
             } else {
-                r.uncited.push(
-                    path.strip_prefix(root)
-                        .unwrap_or(path)
-                        .to_string_lossy()
-                        .to_string(),
-                );
+                r.uncited.push(crate::paths::rel_to(root, path));
             }
         }
         r.uncited.sort();

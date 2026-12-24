@@ -278,11 +278,7 @@ pub fn named_artifacts(root: &Path) -> Vec<Named> {
     for path in crate::walk::walk_md_files(&catalog) {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let fm = crate::parse::parse_frontmatter(&text);
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .to_string();
+        let rel = crate::paths::rel_to(root, &path);
         for a in fm.artifacts.unwrap_or_default() {
             // A record whose digest does not parse names nothing, and
             // `catalog-artifact-malformed` reports it. Skipping it here rather than failing

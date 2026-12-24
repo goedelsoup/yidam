@@ -828,9 +828,8 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
         if composed.trim().is_empty() {
             continue;
         }
-        let rel_path = path.strip_prefix(&root).unwrap_or(path);
         let record = EmbedRecord {
-            path: rel_path.to_string_lossy().to_string(),
+            path: crate::paths::rel_to(&root, path),
             class: if source_type.is_empty() {
                 "source".to_string()
             } else {

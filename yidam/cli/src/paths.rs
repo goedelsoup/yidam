@@ -713,6 +713,18 @@ pub fn slash_str(s: &str) -> String {
     s.replace('\\', "/")
 }
 
+/// `path` relative to `root`, as the string an id, a finding and a baseline key are written in.
+///
+/// The separator is rewritten on Windows only. Elsewhere `\` is a character a file name may
+/// hold, and a path read off the disk there keeps it.
+pub fn rel_to(root: &Path, path: &Path) -> String {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    match cfg!(windows) {
+        true => slash(rel),
+        false => rel.to_string_lossy().into_owned(),
+    }
+}
+
 #[cfg(test)]
 mod slash_tests {
     use super::*;

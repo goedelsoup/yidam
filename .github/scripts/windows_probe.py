@@ -263,8 +263,9 @@ def lf(elsewhere):
     urls = ["file:vault", "file://" + str(store), "file:///" + store.as_posix().lstrip("/")]
     for url in urls:
         conf.write_text(before + "\n[vault.default]\nurl = '%s'\naudience = 'a probe'\n" % url, encoding="utf-8", newline="\n")
-        y(ex, "vault", "list", name="vault list, url " + url.replace(str(TMP), "<tmp>").replace(TMP.as_posix(), "<tmp>"))
-        y(ex, "vault", "push", name="vault push, same url")
+        cache = {"YIDAM_CACHE_DIR": str(TMP / "cache")}
+        y(ex, "vault", "list", extra=cache, name="vault list, url " + url.replace(str(TMP), "<tmp>").replace(TMP.as_posix(), "<tmp>"))
+        y(ex, "vault", "push", extra=cache, name="vault push, same url")
     conf.write_text(before, encoding="utf-8", newline="\n") if before else conf.unlink()
 
 
@@ -276,7 +277,9 @@ def crlf_checkout(elsewhere):
     g(src, "init", "-q")
     y(src, "init", "--example", "streamflow")
     g(src, "status", "--porcelain")
-    g(TMP, "clone", "-q", "src", "crlf")
+    # A clone of a local path runs `git-upload-pack` through `sh`, which this PATH leaves out.
+    run(["git", "clone", "-q", "src", "crlf"], TMP,
+        extra={"PATH": env["PATH"] + r";C:\Program Files\Git\usr\bin"} if WIN else None)
     crlf = TMP / "crlf"
     g(crlf, "ls-files", "--eol")
     for a in READS:

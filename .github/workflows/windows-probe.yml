@@ -106,7 +106,7 @@ jobs:
           export PATH="$bin:$PATH" MISE_YES=1
           mise trust -a
           for t in graph-check regen-check status graph-lint-gate tonpa-install yidam-vendor-status; do
-            echo "=== mise run $t"; timeout 60 mise run "$t"; echo "exit $?"
+            echo "=== mise run $t"; code=0; timeout 60 mise run "$t" || code=$?; echo "exit $code"
           done > "$log" 2>&1
           cat "$log"
       - uses: actions/upload-artifact@v7

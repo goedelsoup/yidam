@@ -28,7 +28,8 @@ fn renderer() -> PathBuf {
 /// Run in the environment `common::yidam()` gives the binary, as everything this file starts
 /// is (#1638); the script needs only `sh` and `cat`, found on the handed-on `PATH`.
 fn render(version: &str, platform: &str) -> std::process::Output {
-    common::cleared(renderer())
+    common::cleared("sh")
+        .arg(renderer())
         .args([version, platform])
         .current_dir(repo_root())
         .output()
@@ -365,7 +366,10 @@ fn the_bundle_serves_the_corpus_its_manifest_names() {
     let entry = m["server"]["entry_point"].as_str().unwrap();
     let placed = bundle.path().join(entry);
     std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), &placed).unwrap();
+    // Claude Desktop adds `.exe` to `command` and `entry_point` on Windows, so the bundle's file
+    // carries it and the manifest does not.
+    let file = format!("{}{}", placed.display(), std::env::consts::EXE_SUFFIX);
+    std::fs::copy(env!("CARGO_BIN_EXE_yidam"), file).unwrap();
 
     let cfg = &m["server"]["mcp_config"];
     let command = substitute(

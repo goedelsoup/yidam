@@ -870,9 +870,6 @@ impl<'a> Input<'a> {
     /// assembly used to carry: a finding's path is half the baseline's identity, and two
     /// spellings of it are two ways to write an entry nothing can match.
     fn rel(&self, path: &Path) -> String {
-        path.strip_prefix(self.root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_string()
+        crate::paths::rel_to(&self.root, path)
     }
 }
