@@ -115,7 +115,7 @@ fn journey_smoke_a_damaged_cache_is_found_cleared_and_refilled() {
         edit(
             root,
             ".yidam/catalog/edgar-filings.md",
-            "sha256: b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862\n    bytes: 30",
+            "sha256: b17f29831bbd464250b3ec64d22988bdd5f81461e653f09bb9ab9f6e96981d19\n    bytes: 249",
             &format!("sha256: {d_filing}\n    bytes: {}", filing_text.len()),
         );
         write(root, ".gitignore", ".yidam/vault/\n");

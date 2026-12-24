@@ -1,0 +1,2 @@
+# `yidam vault materialize` places artifacts here, and they are never committed.
+.yidam/vault/

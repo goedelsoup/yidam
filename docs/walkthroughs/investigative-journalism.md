@@ -111,8 +111,8 @@ than unsupported: there is a known place where the answer probably is.
 
 **Terms are not a licence you can look up.** `catalog/confidential-material` records material
 provided on terms permitting reporting and not republication. They were agreed with a person
-and are recorded in prose. `redistributable: false` is the machine-actionable half; the
-paragraph beside it is the half a person has to read.
+and are recorded in prose. A `redistributable: false` record is the machine-actionable
+half; the paragraph in the entry is the half a person has to read.
 
 ## The question a folder cannot answer
 
@@ -154,26 +154,17 @@ traversal.
 ## What may leave the building
 
 The corpus declares two stores, because a newsroom's derived output and the documents its
-reporting rests on have different readerships. Configure the one this walkthrough would push
-to, and put an artifact in the local cache so there is something to push:
+reporting rests on have different readerships. The public one is an `s3://` url that names no
+real bucket. The one for source documents is `file:vault`, a directory of the repository, so a
+copy of the corpus arrives with its store. It holds the invented filing and the invented
+response letter. The memo is not in this repository at all: its catalog entry records the terms
+and no digest.
+
+A fetched artifact lands in a cache on this machine. Point the cache somewhere you can delete:
 
 <!-- transcript-setup -->
 ```sh
-# AWS's own published example key pair. `sources` is not the vault named `default`, so
-# `AWS_ACCESS_KEY_ID` would not reach it: a second store exists because its readership
-# differs, and silently inheriting whatever happens to be exported is the failure that
-# rule is there to prevent.
-export YIDAM_VAULT_SOURCES_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
-export YIDAM_VAULT_SOURCES_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
-# Scratch, so this section leaves nothing behind but a directory you can delete.
 export YIDAM_CACHE_DIR=.vault-cache
-
-# One of the three artifacts the catalog names, taken into that cache. Nothing in this corpus
-# is real and neither is this: the bytes stand in for the filing, and `vault put` records
-# their address.
-artifact=$(mktemp)
-printf 'Item 3 — Legal Proceedings.\n' > "$artifact"
-yidam vault put "$artifact"
 ```
 
 Then ask the repository what it declares:
@@ -190,59 +181,88 @@ default
             Credentials come from the environment only — `.yidam/config.toml` is committed and must never carry one.
 
 sources
-  url       s3://ostreza-newsroom-sources/yidam
-  audience  The newsroom. Documents obtained under terms permitting reporting, not hosting.
+  url       file:///tmp/journalism/vault
+  audience  Anyone with a copy of this repository. Source documents that may be redistributed.
   holds     catalog
-  routed    3 artifacts the corpus names
+  routed    2 artifacts the corpus names
   store     ready
 
   cache     .vault-cache
 ```
 
 `audience` is required and nothing can check it. It is not a security control; it is a
-statement of intent that lives in the repository and outlasts the person who made it.
+statement of intent that lives in the repository and outlasts the person who made it. Here it
+says that whoever has a copy of the repository can read what `sources` holds, which is why only
+redistributable documents are in it.
 
 `store` is the part that *is* checkable, and it is checked before anything is sent rather than
-at the moment of sending. Only `sources` was configured above, so `default` reports what it
-would need — and says, in the refusal itself, that `AWS_ACCESS_KEY_ID` reaches it and reaches
-no other store. Two stores exist here because two readerships do, and a credential that
-drifted from one to the other would move documents across exactly the line the split was
-drawn on.
+at the moment of sending. A directory needs no credential. `default` has none configured, so it
+reports what it would need.
 
-Then ask what would happen if you pushed. `--dry-run` reaches neither store, but it does
-*sign* — and it can only report on artifacts this machine actually holds. The other two are
-named by the corpus and not here, which is the state most material in a newsroom is in most of
-the time; the report has to stay legible in it:
+### Fetching what the story rests on
+
+The clone has the catalog, which names two artifacts by digest, and an empty cache:
 
 ```console
-$ yidam vault push --dry-run
-sources — The newsroom. Documents obtained under terms permitting reporting, not hosting.
-  → s3://ostreza-newsroom-sources/yidam
-  would send b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862 (.yidam/catalog/edgar-filings.md)
-      PUT https://ostreza-newsroom-sources.s3.us-east-1.amazonaws.com/yidam/sha256/b5/b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862
+$ yidam vault pull
+fetched b17f29831bbd464250b3ec64d22988bdd5f81461e653f09bb9ab9f6e96981d19 from `sources` (.yidam/catalog/edgar-filings.md)
+fetched 6f948622ce12cf73102fb2481e6aaf0f73471a06f613ad724ec212f7049a3821 from `sources` (.yidam/catalog/transport-board-records.md)
 
-      PUT
-      /yidam/sha256/b5/b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862
-
-      host:ostreza-newsroom-sources.s3.us-east-1.amazonaws.com
-      x-amz-content-sha256:b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862
-      x-amz-date:20260831T153013Z
-
-      host;x-amz-content-sha256;x-amz-date
-      b5f2d0bd4006ce7893b3c11d52291c2fa578e75bc7ce9616de189dcef3744862
-
-
-3 artifacts named by the corpus; 1 would be sent; 0 already stored; 1 not cached; 1 refused
-
-Refused:
-  sources — The newsroom. Documents obtained under terms permitting reporting, not hosting.
-    ff40055a0b9a10eef324dc61916f7825703ef2932cfb0d53995217b81c3dc2b3 — .yidam/catalog/confidential-material.md records `redistributable: false` — licensed to read, not to host
-  not cached, nothing to send: 576345cde063d82ba9a1e0c3b8e6563a0f72a8fe3052f70a2187c8b4cdf2788d (.yidam/catalog/transport-board-records.md)
+2 artifacts named by the corpus; 2 fetched; 0 already cached; 0 unavailable
 ```
 
-Three states in one command. One artifact would go. One is named by the corpus and not held
-locally. **And one refuses, by name, under the audience of the store it was headed for** — so
-the reader learns what they were about to publish to as well as what stopped.
+Both arrive, each checked against its digest before it is filed. A digest no store held would
+be reported by name, and the command would exit 1, so a script cannot mistake one document
+for two.
+
+A digest is no name to open a file by. `materialize` gives each cached artifact its catalog
+entry's name:
+
+```console
+$ yidam vault materialize
+.yidam/vault/edgar-filings/edgar-filings.txt
+.yidam/vault/transport-board-records/transport-board-records.txt
+
+2 materialized; 0 not cached (`yidam vault pull` fetches them)
+```
+
+It refuses to write unless git ignores the destination, which is why the corpus ships a
+`.gitignore` naming `.yidam/vault/`.
+
+### What a push refuses
+
+The memo may be reported and may not be republished. Record that where a command can act on
+it. The newsroom's copy is not here, so this files a stand-in, then adds its digest to the
+memo's entry in your copy of the corpus:
+
+<!-- transcript-setup -->
+```sh
+# Invented bytes, standing in for the document.
+memo=$(mktemp)
+printf 'Invented example text. A stand-in for a memo, not a real one.\n' > "$memo"
+digest=$(yidam vault put "$memo")
+
+# The record goes at the end of the entry's frontmatter.
+entry=.yidam/catalog/confidential-material.md
+awk -v d="$digest" '/^---$/ && ++n == 2 { print "artifacts:\n  - sha256: " d "\n    redistributable: false" } { print }' \
+  "$entry" > entry.tmp && mv entry.tmp "$entry"
+```
+
+```console
+$ yidam vault push
+sources — Anyone with a copy of this repository. Source documents that may be redistributed.
+  → file:///tmp/journalism/vault
+
+3 artifacts named by the corpus; 0 sent; 2 already stored; 0 not cached; 1 refused
+
+Refused:
+  sources — Anyone with a copy of this repository. Source documents that may be redistributed.
+    cb10bd28e7f5e5fc0495ba40d49f57416cedc3b4d3d1937e45314234823ff65e — .yidam/catalog/confidential-material.md records `redistributable: false` — licensed to read, not to host
+```
+
+The two redistributable documents are already in the store. **The memo is refused, by name,
+under the audience of the store it was headed for**, so the reader learns what they were about
+to publish to as well as what stopped. The bytes are in the cache and nothing sends them.
 
 Nothing about that refusal depends on anybody remembering the terms at the moment of the push.
 The terms were recorded when the document arrived, in a committed file, and the refusal is a

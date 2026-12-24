@@ -9,8 +9,8 @@ location:
     value: State Transport Board, records office
     description: Request filed and answered by post; the response letter enumerates the withholdings.
 artifacts:
-  - sha256: 576345cde063d82ba9a1e0c3b8e6563a0f72a8fe3052f70a2187c8b4cdf2788d
-    bytes: 20
+  - sha256: 6f948622ce12cf73102fb2481e6aaf0f73471a06f613ad724ec212f7049a3821
+    bytes: 376
     media_type: text/plain
     retrieved: 2026-08-28
     redistributable: true
@@ -33,6 +33,9 @@ each withholding is cited to an exemption, and that a released record is public 
 `redistributable: true`.
 
 The agency, the request and the records are **invented**.
+
+The stored artifact is an **invented excerpt** of the response letter, not the enclosed
+records, held in the corpus's own store.
 
 ## What it does not answer
 
