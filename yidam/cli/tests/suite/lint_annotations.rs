@@ -101,10 +101,13 @@ fn a_gate_that_could_not_run_is_annotated_and_escaped() {
 
 #[test]
 fn no_format_moves_an_exit_code() {
-    let clean = fixture();
-    let root = clean.path();
-    let bless = common::run(root, &["lint", "--bless"]);
-    assert_eq!(bless.code, 0, "{}", bless.said());
+    // The fixture fails `graph-check` as it ships, so passing takes another corpus.
+    let clean = common::stage(
+        &common::repo_root().join("examples/streamflow"),
+        "genesis: a clean corpus",
+    );
+    let blessed = fixture();
+    common::run(blessed.path(), &["lint", "--bless"]).ok();
     let broken = fixture();
     node(broken.path(), "broken.yml", "gone.yml");
     // Blessed, and then the entry's violation goes away: red with nothing found.
@@ -120,7 +123,7 @@ fn no_format_moves_an_exit_code() {
     .unwrap();
 
     let mut seen = std::collections::BTreeSet::new();
-    for dir in [&clean, &broken, &stale, &unreadable] {
+    for dir in [&clean, &blessed, &broken, &stale, &unreadable] {
         for args in [
             &["lint"][..],
             &["lint", "--warn"],
@@ -128,7 +131,7 @@ fn no_format_moves_an_exit_code() {
             &["graph-check"],
         ] {
             let text = common::run(dir.path(), args).code;
-            seen.insert((args[0], text));
+            seen.insert((args.join(" "), text));
             for format in ["json", "github", "sarif"] {
                 let r = common::run(dir.path(), &with(args, &["--format", format]));
                 assert_eq!(r.code, text, "{args:?} --format {format}: {}", r.said());
@@ -136,7 +139,11 @@ fn no_format_moves_an_exit_code() {
         }
     }
     // Both gates answered both ways, or the comparison held nothing.
-    assert_eq!(seen.len(), 4, "{seen:?}");
+    for gate in ["lint", "graph-check"] {
+        for code in [0, 1] {
+            assert!(seen.contains(&(gate.to_string(), code)), "{seen:?}");
+        }
+    }
 }
 
 #[test]

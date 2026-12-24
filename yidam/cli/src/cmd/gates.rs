@@ -318,7 +318,10 @@ jobs:
             .filter(|r| r.job == "corpus (graph gate)")
             .map(|r| r.runs.as_str())
             .collect();
-        assert!(runs.contains(&"`yidam graph-check --format github`"), "{runs:?}");
+        assert!(
+            runs.contains(&"`yidam graph-check --format github`"),
+            "{runs:?}"
+        );
         assert!(
             runs.contains(&"`yidam lint --commits --range origin/main..HEAD --format github`"),
             "{runs:?}"
