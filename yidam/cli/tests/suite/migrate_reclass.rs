@@ -1,7 +1,7 @@
 //! `migrate split`, `migrate merge` and `migrate retire` (RFC-0093 §6), over a copy of the
 //! example corpus, with the gate run on the result.
 
-use crate::migrate::Corpus;
+use crate::migrate::{Corpus, QUESTIONS};
 use crate::migrate_move::{edit, leaves_the_pair, runs};
 use crate::migrate_restructure::refused;
 
@@ -144,6 +144,36 @@ fn a_merge_undoes_a_split() {
     for held in [CANYON, "class: canyon", "Approximate channel length", GAGE] {
         assert!(removed.contains(held), "{held} in {record}");
     }
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+}
+
+/// A split and a merge each move nodes, so each carries the ids into the question set (#2670).
+#[test]
+fn a_split_and_a_merge_follow_their_nodes_into_the_question_set() {
+    let c = Corpus::with_questions();
+    let before = c.read(QUESTIONS);
+    let after = before.replace("- reach/lower-canyon", "- canyon/lower-canyon");
+    assert_ne!(before, after);
+    let line = |from: &str, to: &str| format!("  {from}/lower-canyon → {to}/lower-canyon\n");
+
+    let out = split(&c);
+    assert_eq!(c.read(QUESTIONS), after, "{out}");
+    let cited = before.matches("- reach/lower-canyon").count();
+    assert_eq!(
+        out.matches(&line("reach", "canyon")).count(),
+        cited,
+        "{out}"
+    );
+    // Nothing linked to the node from its own class, so it is an orphan and nothing more.
+    c.gate_reports_only(&["nothing links to this node"]);
+
+    let out = runs(&c, &["migrate", "merge", "canyon", "reach"]);
+    assert_eq!(c.read(QUESTIONS), before, "{out}");
+    assert_eq!(
+        out.matches(&line("canyon", "reach")).count(),
+        cited,
+        "{out}"
+    );
     assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 

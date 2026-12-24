@@ -94,6 +94,7 @@ mod record;
 mod regen;
 pub(crate) mod registry;
 mod rename;
+pub(crate) mod rename_questions;
 mod replay;
 mod retrieve;
 pub(crate) mod review;

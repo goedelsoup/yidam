@@ -74,6 +74,7 @@ use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::rename::{Edit, Unhandled};
+use super::rename_questions;
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -812,6 +813,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         Operation::Pins => super::migrate_pins::plan(root, &mut report),
         Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
     }
+    plan_question_set(root, op, &mut report);
     if report.blocked.is_empty() {
         // A reference lift's unit of work is a reference and not an edit: only the tags it
         // collapses are edits, so counting those would report a third of what it did.
@@ -908,6 +910,47 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         );
     }
     report
+}
+
+/// Follow every node this moves into the question set, which cites nodes by id (#2670).
+///
+/// Read off the planned moves and not asked of each operation, so an operation that starts
+/// moving nodes is covered without being named here. Today those are a class rename, a split
+/// and a merge.
+fn plan_question_set(root: &Path, op: &Operation, report: &mut MigrateReport) {
+    let node = |path: &str| {
+        crate::corpus::id::NodeId::of_rel(path)
+            .filter(|_| !path.ends_with(".ont.yml"))
+            .map(|id| id.as_str().to_string())
+    };
+    let ids: BTreeMap<String, String> = report
+        .moves
+        .iter()
+        .filter_map(|m| Some((node(&m.from)?, node(&m.to)?)))
+        .collect();
+    if ids.is_empty() || !report.blocked.is_empty() {
+        return;
+    }
+    match rename_questions::respell(root, |id| ids.get(id).cloned()) {
+        rename_questions::Outcome::Untouched => {}
+        rename_questions::Outcome::Unreadable(set) => report.unhandled.push(set),
+        rename_questions::Outcome::Edited { edits, was, now } => {
+            report.edits.extend(edits);
+            if op.restructures() {
+                report.changes.push(super::migrate_restructure::FileChange {
+                    file: rename_questions::FILE.to_string(),
+                    was: Some(was),
+                    now: Some(now),
+                });
+            }
+        }
+        rename_questions::Outcome::Refused(why) => {
+            report.blocked.extend(why);
+            report.edits.clear();
+            report.moves.clear();
+            report.moved_from.clear();
+        }
+    }
 }
 
 /// A class must exist to be migrated, and the name it is going to must be free.
@@ -2023,6 +2066,12 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
     for (file, edits) in &by_file {
         let path = root.join(file);
         let text = std::fs::read_to_string(&path)?;
+        if *file == rename_questions::FILE {
+            let (out, missed) = rename_questions::apply(&text, edits);
+            skipped.extend(missed.into_iter().map(super::rename::unplaced));
+            written.push((path, out));
+            continue;
+        }
         // Re-locate rather than trusting a recorded span: the plan and the apply are two
         // reads of the same file, and rewriting a range that has moved would corrupt it.
         let (out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
@@ -2301,13 +2350,15 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
             let _ = writeln!(out, "  {}: {}", v.node, v.detail);
         }
     }
-    if !r.unhandled.is_empty() {
+    let (set, prose) = rename_questions::apart(&r.unhandled);
+    out.push_str(&rename_questions::render_unread(set));
+    if !prose.is_empty() {
         let _ = write!(
             out,
             "\n{} prose reference(s) NOT rewritten — check these by hand:\n",
-            r.unhandled.len()
+            prose.len()
         );
-        for u in &r.unhandled {
+        for u in &prose {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
     }

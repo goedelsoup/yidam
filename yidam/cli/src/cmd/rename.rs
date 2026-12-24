@@ -52,6 +52,13 @@
 //! silently left: the difference between "renamed" and "renamed and quietly broke the README"
 //! is whether anybody was told.
 //!
+//! # The question set
+//!
+//! `.yidam/bench/questions.yml` cites nodes by id and not by path, so it is a fifth edit
+//! (#2670): each citation of the old id becomes the new one, in [`super::rename_questions`].
+//! Those edits are counted with the inbound links. A set that cannot be read is left alone and
+//! named in the report.
+//!
 //! # Catalog entries
 //!
 //! A catalog entry is renamed the same way (#1159). The edges into it are every corpus
@@ -83,6 +90,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::rename_questions;
 use crate::cmd::lint::checks::{line_links, prose_links, source_targets};
 use crate::corpus::{normalize, resolve_target};
 use crate::paths::yidam_corpus_dir;
@@ -166,6 +174,20 @@ impl RenameReport {
     fn inbound(&self) -> impl Iterator<Item = &Edit> {
         let moved = self.moved_file();
         self.edits.iter().filter(move |e| e.file != moved)
+    }
+
+    /// What [`Self::inbound`] counts, as the summary and the commit subject both say it. The
+    /// question set's edits have a number of their own, because a citation is not a link.
+    fn counted(&self) -> String {
+        let all = self.inbound().count();
+        if self.catalog {
+            return format!("{all} citation(s)");
+        }
+        let cited = |e: &&Edit| e.file == rename_questions::FILE;
+        match self.edits.iter().filter(cited).count() {
+            0 => format!("{all} inbound link(s)"),
+            n => format!("{} inbound link(s) and {n} question citation(s)", all - n),
+        }
     }
 }
 
@@ -353,7 +375,7 @@ fn flow_pairs(line: &str) -> Vec<(&str, (usize, usize, String))> {
 
 /// Whether a `:` with `rest` after it ends a plain key in a flow collection, which the one in
 /// `https://` does not.
-fn ends_plain_key(rest: &str) -> bool {
+pub(super) fn ends_plain_key(rest: &str) -> bool {
     rest.chars()
         .next()
         .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | '[' | ']' | '{' | '}'))
@@ -361,7 +383,7 @@ fn ends_plain_key(rest: &str) -> bool {
 
 /// The scalar at `at` in a flow collection: where its text starts and ends, and where the scan
 /// resumes. None at a comment, or where a quote does not close on the line.
-fn flow_scalar(line: &str, at: usize) -> Option<(usize, usize, usize)> {
+pub(super) fn flow_scalar(line: &str, at: usize) -> Option<(usize, usize, usize)> {
     let rest = &line[at..];
     let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
     if let Some(quote) = quote {
@@ -636,8 +658,17 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
         report.edits.extend(edits);
         report.blocked.extend(refused);
     }
+    let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
+    let (old_node, new_node) = (node(&from), node(&to));
+    match rename_questions::respell(root, |id| (id == old_node).then(|| new_node.clone())) {
+        rename_questions::Outcome::Untouched => {}
+        rename_questions::Outcome::Unreadable(set) => report.unhandled.push(set),
+        rename_questions::Outcome::Edited { edits, .. } => report.edits.extend(edits),
+        rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
+    }
     if !report.blocked.is_empty() {
         report.edits.clear();
+        report.unhandled.clear();
         return report;
     }
 
@@ -690,10 +721,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
         &old_text,
         relative_target(&to, &from),
     ));
-    report.commit_subject = format!(
-        "migrate: {from} → {to} ({} inbound link(s) rewritten)",
-        report.inbound().count()
-    );
+    report.commit_subject = format!("migrate: {from} → {to} ({} rewritten)", report.counted());
     report
 }
 
@@ -1038,12 +1066,16 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         } else {
             &["target"]
         };
-        let (out, missed) = apply_edits(&text, &edits, |line, e| {
-            place(line, keys, &e.from).or_else(|| match report.catalog {
-                true => link_span(line, &e.from),
-                false => None,
+        let (out, missed) = if file == rename_questions::FILE && !report.catalog {
+            rename_questions::apply(&text, &edits)
+        } else {
+            apply_edits(&text, &edits, |line, e| {
+                place(line, keys, &e.from).or_else(|| match report.catalog {
+                    true => link_span(line, &e.from),
+                    false => None,
+                })
             })
-        });
+        };
         skipped.extend(missed.into_iter().map(unplaced));
         written.push((root.join(file), out));
     }
@@ -1086,16 +1118,11 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
     // subject. One number for both is a summary that says four over a message that says three.
     let inbound: Vec<&Edit> = r.inbound().collect();
     let mut out = format!(
-        "{} {} → {}\n{} {} rewritten across {} file(s)\n",
+        "{} {} → {}\n{} rewritten across {} file(s)\n",
         if r.applied { "Renamed" } else { "Would rename" },
         r.from,
         r.to,
-        inbound.len(),
-        if r.catalog {
-            "citation(s)"
-        } else {
-            "inbound link(s)"
-        },
+        r.counted(),
         inbound
             .iter()
             .map(|e| e.file.as_str())
@@ -1127,13 +1154,15 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             moved_from_text(e)
         );
     }
-    if !r.unhandled.is_empty() {
+    let (set, prose) = rename_questions::apart(&r.unhandled);
+    out.push_str(&rename_questions::render_unread(set));
+    if !prose.is_empty() {
         let _ = write!(
             out,
             "\n{} prose reference(s) NOT rewritten — check these by hand:\n",
-            r.unhandled.len()
+            prose.len()
         );
-        for u in &r.unhandled {
+        for u in &prose {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
     }

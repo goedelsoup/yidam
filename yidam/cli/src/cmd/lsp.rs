@@ -38,6 +38,7 @@ use super::graph::{graph_data, GraphReport};
 use super::lint::model::FixEdit;
 use super::lint::{fix, run_checks_with, Options};
 use super::rename;
+use super::rename_questions;
 use crate::corpus::Overlay;
 use crate::paths::yidam_corpus_dir;
 
@@ -741,7 +742,16 @@ impl Server {
             // hold the path twice on a line, and each edit takes its own. A line the buffer no
             // longer has is a refusal, for the reason `apply_edits` gives.
             let line_text = text.lines().nth(e.line - 1).unwrap_or_default();
-            let found = rename::targets_on(line_text)
+            // The question set cites a node by id, under keys of its own (#2670).
+            let written = match e.file == rename_questions::FILE {
+                true => rename_questions::citations(&text)
+                    .into_iter()
+                    .filter(|c| c.line == e.line)
+                    .map(|c| (c.start, c.end, c.id))
+                    .collect(),
+                false => rename::targets_on(line_text),
+            };
+            let found = written
                 .into_iter()
                 .find(|(at, _, v)| *v == e.from && placed.insert((path.clone(), e.line, *at)));
             let Some((at, till, _)) = found else {
@@ -2134,6 +2144,34 @@ mod tests {
             .as_array()
             .unwrap()
             .clone()
+    }
+
+    /// The question set's citations are in the same edit, each at its own span (#2670).
+    #[test]
+    fn a_rename_edits_the_question_sets_citations() {
+        let (_t, root) = fixture();
+        let bench = root.join(".yidam/bench");
+        std::fs::create_dir_all(&bench).unwrap();
+        let row = "  - {id: é, question: What is concept/b?, kind: multi-hop, \
+                   cites: [concept/a, concept/b], also: [[concept/b, concept/c]]}";
+        let text = format!("version: 1\nquestions:\n{row}\n");
+        std::fs::write(bench.join("questions.yml"), &text).unwrap();
+        let node = on_disk(&root, "concept/b.yml");
+        let result = ask(&root, "textDocument/rename", "concept/b.yml", &node, (0, 0));
+        let set = path_to_uri(&bench.join("questions.yml"));
+        let changes = result["documentChanges"].as_array().unwrap();
+        let of_set = changes.iter().find(|c| c["textDocument"]["uri"] == set);
+        let edits = of_set.unwrap()["edits"].as_array().unwrap();
+        assert_eq!(edits.len(), 2, "{edits:?}");
+        for e in edits {
+            assert_eq!(selected(&text, &e["range"]), "concept/b");
+            assert_eq!(e["newText"], "concept/beta");
+        }
+        assert_ne!(edits[0]["range"], edits[1]["range"]);
+        assert!(edits.iter().all(|e| {
+            let at = e["range"]["start"]["character"].as_u64().unwrap() as usize;
+            at > row.chars().position(|c| c == '[').unwrap()
+        }));
     }
 
     #[test]
