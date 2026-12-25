@@ -559,7 +559,7 @@ pub struct ProposeConfig {
 /// What this corpus has decided about how its sources age.
 ///
 /// Not `.yidam.toml`. That file is the *template provenance pin* — `origin`, `commit`,
-/// `template`, `committed` — and records which yidam governs a corpus. This one records what
+/// `committed`, `release`, `cli` — and records which yidam governs a corpus. This one records what
 /// the corpus decided about itself, which is where `escalate_after` and
 /// `withdraw_uncited_after` already live.
 #[derive(Debug, Default, Deserialize)]
