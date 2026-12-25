@@ -27,7 +27,7 @@ use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
 use crate::newer::PinAt;
 
-use super::super::{binding_file, Binding, Corpora, Opened, RoleFiles};
+use super::super::{binding_file, Binding, Circle, Corpora, Opened, RoleFiles};
 
 /// The host's corpus, from the root: what the local subject seat rests on.
 pub(crate) const CORPUS: &str = ".yidam/corpus";
@@ -90,6 +90,13 @@ impl State {
         };
         let manifest = PinAt::Commit(root.to_path_buf(), revision.commit.clone());
         let binding = Binding::parse(name, text, &manifest)
+            .map_err(|e| {
+                Circle::advise(
+                    e,
+                    "A commit cannot be edited. Give a range whose two commits hold no circle, \
+                     such as one that starts at the commit that removed it.",
+                )
+            })
             .with_context(|| format!("reading the binding at {} ({short})", revision.rev))?;
         let config = match texts.remove(TONPA_TOML) {
             Some(text) => crate::deps::parse_config(&at_path(TONPA_TOML, short), &text, &manifest)?,
