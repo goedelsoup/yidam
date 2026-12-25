@@ -8,8 +8,8 @@ Such a binding used to load. Each verdict was then `preempted_by` the next, so t
 that you follow. Now `intersect check`, `run` and `diff` exit 2 and name the entries. A cluster step
 that builds the binding's record fails too.
 
-**A general rule with an exception is a circle too.** A bare layer name covers every norm in that
-layer, so the narrower entry does not override the wider one:
+**A general rule with an exception on the same norm is a circle too.** Two bare layer names pair every
+norm the layers share. So the narrower entry does not override the wider one:
 
 ```toml
 # Refused: "follow the site, except the group on retention".
