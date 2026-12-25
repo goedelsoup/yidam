@@ -39,6 +39,14 @@ export type IntersectDiffFailure = IntersectFailure & {
   state: "base" | "head";
 };
 /**
+ * `answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "gather_outcome".
+ */
+export type GatherOutcome =
+  "answered" | "empty" | "unaligned" | "refused" | "missing" | "undeclared";
+/**
  * The lint severity vocabulary, declared once. It had three literal copies — the check's declared level, a violation's effective level, and `vocabulary --subject`'s — and each site keeps its own `description` beside the `$ref` because the three mean different things about the same three words. What is shared is the vocabulary, and a fourth value added to one copy and not the others is the drift this closes.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -169,7 +177,7 @@ export interface YidamReportEnvelope {
    */
   warned?: number;
   /**
-   * `propose` only. The `propose/<head>` ref the proposals are written to. Reported whether or not the run wrote — on `--dry-run` it is where they would have gone.
+   * `propose`: the `propose/<head>` ref the proposals are written to. Reported whether or not the run wrote — on `--dry-run` it is where they would have gone. `phase start`, `phase run` and `phase settle`: the phase's own branch, `phase/<slug>`.
    */
   branch?: string;
   /**
@@ -206,26 +214,33 @@ export interface YidamReportEnvelope {
     paths: string[];
   }[];
   /**
-   * `propose` only. Findings this run could not draft a proposal for, with the reason. Reported rather than swallowed: a finding silently not proposed about is the exact failure the command exists to remove.
+   * Three commands, two shapes. An array in `propose`: findings this run could not draft a proposal for, with the reason, reported rather than swallowed, because a finding silently not proposed about is the exact failure the command exists to remove. An array in `cohort`: the paths given that are not derived repositories. An integer in `run`: how many steps were not invoked because their committed result stands.
    */
-  skipped?: {
-    check: string;
-    node: string;
-    /**
-     * Why no proposal could be drafted — a `description:` that is not a block scalar, an entry with no closing frontmatter fence, or a message that would not carry its finding.
-     */
-    reason: string;
-  }[];
+  skipped?:
+    | (
+        | {
+            check: string;
+            node: string;
+            /**
+             * Why no proposal could be drafted — a `description:` that is not a block scalar, an entry with no closing frontmatter fence, or a message that would not carry its finding.
+             */
+            reason: string;
+          }
+        | CohortSkipped
+      )[]
+    | number;
   /**
-   * `propose` only. What reached the repository. Null on `--dry-run` and on a run with nothing to propose — the two states a consumer must not read as a write.
+   * Two commands, two shapes. `propose`: what reached the repository. Null on `--dry-run` and on a run with nothing to propose — the two states a consumer must not read as a write. `pack`: how many reachable nodes `text` holds a section for, in full or by label alone.
    */
-  written?: {
-    branch: string;
-    /**
-     * Short shas, oldest first — the order `git log --reverse` prints them in.
-     */
-    commits: string[];
-  } | null;
+  written?:
+    | ({
+        branch: string;
+        /**
+         * Short shas, oldest first — the order `git log --reverse` prints them in.
+         */
+        commits: string[];
+      } | null)
+    | number;
   /**
    * `propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096).
    */
@@ -290,26 +305,29 @@ export interface YidamReportEnvelope {
     }[];
   }[];
   /**
-   * `propose` only. Drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096).
+   * Two commands, two shapes, told apart by their required fields. `propose`: drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096). `query --paths`: class paths that were found and could not be offered.
    */
-  withheld?: {
-    /**
-     * The lint check whose finding the draft would have carried, or the `fit` row a class change would have been drafted from.
-     */
-    check: string;
-    /**
-     * Repo-relative path of the node the finding is on, or of the class file.
-     */
-    node: string;
-    /**
-     * What was declined, as the record spells it: `finding: <check>`, `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`.
-     */
-    declined: string;
-    /**
-     * Repo-relative path of the decision record.
-     */
-    record: string;
-  }[];
+  withheld?: (
+    | {
+        /**
+         * The lint check whose finding the draft would have carried, or the `fit` row a class change would have been drafted from.
+         */
+        check: string;
+        /**
+         * Repo-relative path of the node the finding is on, or of the class file.
+         */
+        node: string;
+        /**
+         * What was declined, as the record spells it: `finding: <check>`, `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`.
+         */
+        declined: string;
+        /**
+         * Repo-relative path of the decision record.
+         */
+        record: string;
+      }
+    | QueryWithheld
+  )[];
   /**
    * `propose` only. What the corpus licensed via `[propose] withdraw_uncited_after`. Null means no withdrawal may ever be drafted there, which is every corpus that has not said otherwise.
    */
@@ -756,7 +774,7 @@ export interface YidamReportEnvelope {
    */
   edges?: unknown[];
   /**
-   * `diff`, `check-diff`, `log` and `log-epistemic`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to — the merge-base with the default branch — rather than a blank.
+   * `diff`, `check-diff`, `log`, `log-epistemic` and `query --between`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to — the merge-base with the default branch — rather than a blank.
    */
   range?: string;
   /**
@@ -772,49 +790,52 @@ export interface YidamReportEnvelope {
    */
   aligned?: number;
   /**
-   * `check-diff` only. Types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 — a description of a shape is not a declaration of it, and nothing could check the difference.
+   * Two commands, two shapes, told apart by their required fields. `check-diff`: types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 — a description of a shape is not a declaration of it, and nothing could check the difference. `migrate findings`: the paragraphs lifted into records, and absent when there are none.
    */
-  findings?: {
-    /**
-     * Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose.
-     */
-    check: string;
-    /**
-     * `info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate.
-     */
-    severity: "warn" | "info";
-    /**
-     * As written in the code: `AgendaItem`.
-     */
-    concept: string;
-    /**
-     * What the ontology would have to name for this to match: `agenda-item`.
-     */
-    name: string;
-    /**
-     * A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found — so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.
-     */
-    nearest?: {
-      /**
-       * The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`.
-       */
-      name: string;
-      /**
-       * The root the two names have in common: `sponsor`. Evidence, not a score.
-       */
-      shared: string;
-    };
-    file: string;
-    span: Span1;
-    /**
-     * Phrased as a question, deliberately — the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could.
-     */
-    question: string;
-    /**
-     * Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region.
-     */
-    region?: string;
-  }[];
+  findings?: (
+    | {
+        /**
+         * Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose.
+         */
+        check: string;
+        /**
+         * `info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate.
+         */
+        severity: "warn" | "info";
+        /**
+         * As written in the code: `AgendaItem`.
+         */
+        concept: string;
+        /**
+         * What the ontology would have to name for this to match: `agenda-item`.
+         */
+        name: string;
+        /**
+         * A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found — so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.
+         */
+        nearest?: {
+          /**
+           * The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`.
+           */
+          name: string;
+          /**
+           * The root the two names have in common: `sponsor`. Evidence, not a score.
+           */
+          shared: string;
+        };
+        file: string;
+        span: Span1;
+        /**
+         * Phrased as a question, deliberately — the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could.
+         */
+        question: string;
+        /**
+         * Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region.
+         */
+        region?: string;
+      }
+    | MigrateFinding
+  )[];
   /**
    * `lint --bless` only. No gate ran, so no `gate` block is emitted.
    */
@@ -1083,7 +1104,7 @@ export interface YidamReportEnvelope {
     positions?: string[];
   }[];
   /**
-   * `vocabulary` only. Repository-relative path of the GRAPH.md the **When** prose came from — the vendored copy if present, otherwise `yidam/prelude/`. Empty when neither exists, which costs the prose and nothing else.
+   * `vocabulary`: repository-relative path of the GRAPH.md the **When** prose came from — the vendored copy if present, otherwise `yidam/prelude/`. Empty when neither exists, which costs the prose and nothing else. `bench --scaling --write`: where the parameters of the generated corpora came from.
    */
   source?: string;
   /**
@@ -1102,9 +1123,9 @@ export interface YidamReportEnvelope {
    */
   drift?: string[];
   /**
-   * Two commands, two shapes, told apart by their required fields: `vocabulary --check`'s subject line has `text` and no `corpus`, and `intersect run`'s subject corpus has `corpus` and no `text`.
+   * Three commands, three shapes. `vocabulary --check`'s subject line is an object with `text` and no `corpus`, and `intersect run`'s subject corpus is one with `corpus` and no `text`. `phase settle`'s is a string: the subject of the `--no-ff` merge it drafts.
    */
-  subject?: AVocabularyCheckSubjectLine | AnIntersectSubjectCorpus;
+  subject?: AVocabularyCheckSubjectLine | AnIntersectSubjectCorpus | string;
   /**
    * `intersect run` and `intersect diff`. The binding's name: `.yidam/intersections/<name>.toml`.
    */
@@ -1119,17 +1140,17 @@ export interface YidamReportEnvelope {
    */
   base?: string;
   /**
-   * Two commands, two shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, and `intersect collate`'s carries `status`.
+   * Three commands, three shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, `intersect collate`'s carries `status`, and `dispatch`'s carries `outcome`.
    */
-  seats?: (IntersectDiffSeat | IntersectCollateSeat)[];
+  seats?: (IntersectDiffSeat | IntersectCollateSeat | DispatchSeat)[];
   /**
    * Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`.
    */
   layers?: (IntersectLayer | IntersectDiffLayer)[];
   /**
-   * Three commands, three shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, and `intersect collate`'s carries `cells`.
+   * Four commands, four shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, `intersect collate`'s carries `cells`, and `cohort`'s carries `held` and `lost`.
    */
-  norms?: (IntersectNorm | IntersectDiffNorm | IntersectCollateNorm)[];
+  norms?: (IntersectNorm | IntersectDiffNorm | IntersectCollateNorm | CohortNorm)[];
   /**
    * `intersect run`'s and `intersect collate`'s are lists, whose gaps carry `layer` and `seat`, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict.
    */
@@ -1143,22 +1164,25 @@ export interface YidamReportEnvelope {
    */
   overlaps?: IntersectOverlap[];
   /**
-   * `intersect run` only, and only where the binding named by `intersection` sets `fail_on_violated = true`. The `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in.
+   * Two commands, two shapes, told apart by their required fields. `intersect run`, and only where the binding named by `intersection` sets `fail_on_violated = true`: the `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in. `migrate`: instances the change leaves in a state `lint` will reject. Reported, never silently fixed, and always present.
    */
-  violations?: IntersectViolation[];
+  violations?: (IntersectViolation | MigrateViolation)[];
   /**
-   * `intersect run --land` and `intersect collate --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
+   * Three commands, two shapes. `intersect run --land` and `intersect collate --land`: the record the rows were committed as, and absent from a run that was not asked to land. `gather`: what was committed, or null on `--dry-run` and when no peer answered.
    */
-  landed?: {
-    /**
-     * The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`.
-     */
-    path: string;
-    /**
-     * The commit that holds the record, abbreviated. `null` when the committed record already held these rows, so nothing was committed.
-     */
-    commit: string | null;
-  };
+  landed?:
+    | {
+        /**
+         * The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`.
+         */
+        path: string;
+        /**
+         * The commit that holds the record, abbreviated. `null` when the committed record already held these rows, so nothing was committed.
+         */
+        commit: string | null;
+      }
+    | GatherLanded
+    | null;
   /**
    * `intersect check` only. Every role under `.yidam/roles/`.
    */
@@ -1431,7 +1455,7 @@ export interface YidamReportEnvelope {
     };
   };
   /**
-   * `corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` — the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`.
+   * `corpus-index`, `fit`, `graph`, `migrate`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` — the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`.
    */
   corpus_dir?: string;
   /**
@@ -1783,19 +1807,19 @@ export interface YidamReportEnvelope {
     is_node: boolean;
   }[];
   /**
-   * `rename` only. Source, relative to `corpus_dir`: `<class>/<name>.yml` for a node, `catalog/<name>.md` for a catalog entry.
+   * `rename`: the source, relative to `corpus_dir`, which is `<class>/<name>.yml` for a node and `catalog/<name>.md` for a catalog entry. `query --paths`: the source node's id, or the argument as written when it named no node. `phase start`: the branch the phase begins from.
    */
   from?: string;
   /**
-   * `rename` only. Destination, relative to `corpus_dir`; may name a different class. A catalog entry stays in the catalog.
+   * `rename`: the destination, relative to `corpus_dir`; may name a different class. A catalog entry stays in the catalog. `query --paths`: the target node's id, or the argument as written when it named no node.
    */
   to?: string;
   /**
-   * `rename` only. Whether anything was written. False for `--dry-run`, and false whenever `blocked` is non-empty. A client rendering a preview MUST check this before claiming the rename happened.
+   * `rename` and `migrate`. Whether anything was written. False for `--dry-run`, and false whenever `blocked` is non-empty. A client rendering a preview MUST check this before claiming the change happened.
    */
   applied?: boolean;
   /**
-   * `rename` only. The file move — one entry, or none when blocked.
+   * `rename`: the file move — one entry, or none when blocked. `migrate`: one for each instance a class rename or a restructuring moves, and empty for every other operation.
    */
   moves?: {
     /**
@@ -1810,7 +1834,7 @@ export interface YidamReportEnvelope {
     to: string;
   }[];
   /**
-   * `rename` only. Every `target:` rewrite, located — or, for a catalog entry, every edge `source:` rewrite in the spelling its author used (stem or path) and every markdown link under `.yidam/` that resolved to the entry. Covers inbound edges AND the moved node's own outgoing links, which need re-relativizing when it changes class — a same-directory target survives a rename inside one class and breaks the moment the node leaves it.
+   * `rename`: every `target:` rewrite, located — or, for a catalog entry, every edge `source:` rewrite in the spelling its author used (stem or path) and every markdown link under `.yidam/` that resolved to the entry. Covers inbound edges AND the moved node's own outgoing links, which need re-relativizing when it changes class — a same-directory target survives a rename inside one class and breaks the moment the node leaves it. `migrate`: every line the operation rewrites, under the file's path after it.
    */
   edits?: {
     /**
@@ -1825,19 +1849,29 @@ export interface YidamReportEnvelope {
     to: string;
   }[];
   /**
-   * `rename` only, and only for a corpus node. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent for a catalog entry and when blocked.
+   * `rename` gives one object and `migrate` an array of them, one for each instance a class rename moves. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent from `rename` for a catalog entry and when blocked, and from `migrate` where nothing moved.
    */
-  moved_from?: {
-    /**
-     * Repository-relative.
-     */
-    file: string;
-    line: number;
-    from: string;
-    to: string;
-  };
+  moved_from?:
+    | {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        line: number;
+        from: string;
+        to: string;
+      }
+    | {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        line: number;
+        from: string;
+        to: string;
+      }[];
   /**
-   * `rename` only. Markdown references to the old path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.
+   * `rename` and `migrate`. Markdown references to a renamed path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.
    */
   unhandled?: {
     file: string;
@@ -1848,11 +1882,11 @@ export interface YidamReportEnvelope {
     text: string;
   }[];
   /**
-   * `rename` only. Why this cannot proceed. Non-empty means NOTHING was touched and the process exits nonzero.
+   * `rename` and `migrate`. Why this cannot proceed. Non-empty means NOTHING was touched and the process exits nonzero.
    */
   blocked?: string[];
   /**
-   * `rename` only. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` — RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic.
+   * `rename` and `migrate`. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` — RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic.
    */
   commit_subject?: string;
   /**
@@ -2769,9 +2803,9 @@ export interface YidamReportEnvelope {
    */
   ok?: boolean;
   /**
-   * `policy eval` and `policy gate`. The decision that was asked, echoed as `family/name`, so a verdict read out of a log says which question produced it.
+   * Three commands, two shapes. `policy eval` and `policy gate`: the decision that was asked, echoed as `family/name`, so a verdict read out of a log says which question produced it. `migrate`: the decision record the change belongs to, and absent for an operation that changes no class.
    */
-  decision?: string;
+  decision?: string | MigrateDecision;
   /**
    * `policy eval` and `policy gate`. The verdict. `gate` additionally exits nonzero when this is false; `eval` never does — it answers a question rather than enforcing one, which is RFC-0024's division and the reason somebody can ask why a push was refused without reproducing the refusal.
    */
@@ -2823,15 +2857,15 @@ export interface YidamReportEnvelope {
    */
   changed_by_override?: number;
   /**
-   * `count` only. The query as it was given, echoed. A number is only readable against the question it answers, and the consumer holding it — a REGEN block, a report on disk — is rarely the caller that chose the argument.
+   * `count`, `estimate`, `pack` and `query`: the query as it was given, echoed. A number is only readable against the question it answers, and the consumer holding it — a REGEN block, a report on disk — is rarely the caller that chose the argument. `gather`: the query its file declares, in this corpus's own names. Absent from `query --paths`, which takes two nodes and no query.
    */
   query?: string;
   /**
-   * `count` only. How many nodes satisfied the query's final step — the whole traversal, not a projected page: `--limit` bounds what is shown and never what is counted. **Null, never 0, when `rejected` is present.** A query that could not run has not counted zero of anything, and a consumer that cannot tell a diagnosis from a measurement would publish the diagnosis as a figure.
+   * `count`, `query` and `estimate`. How many nodes satisfied the query's final step — the whole traversal, not a projected page: `--limit` bounds what is shown and never what is counted. **On `count`, null and never 0 when `rejected` is present.** A query that could not run has not counted zero of anything, and a consumer that cannot tell a diagnosis from a measurement would publish the diagnosis as a figure. `query` and `estimate` print 0 there, so read `rejected` first.
    */
   matched?: number | null;
   /**
-   * `count` and `neighbors`. On `count`, why the query could not typecheck against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`.
+   * On `count`, `query`, `estimate` and `pack`, why the query could not run against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. `query --between` carries here only a rejection that holds at every commit, and `query --paths` one about its two nodes. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`.
    */
   rejected?: {
     /**
@@ -3159,9 +3193,9 @@ export interface YidamReportEnvelope {
     } | null;
   };
   /**
-   * `cluster status` only. The corpus slug whose runs are reported: the `yidam.dev/corpus` label, and the `CronWorkflow` named `yidam-<corpus>`.
+   * Two commands, two shapes. `cluster status`: the corpus slug whose runs are reported, which is the `yidam.dev/corpus` label, and the `CronWorkflow` named `yidam-<corpus>`. `bench`: the shape of the corpus the goals were asked of; absent under `--scaling`, whose rows each carry their own.
    */
-  corpus?: string;
+  corpus?: string | BenchShape;
   /**
    * `cluster status` only. The corpus's recent runs, newest first, read from the records Argo keeps on each `Workflow` — never from a log. Operational status: nothing here is committed (#1236).
    */
@@ -3827,6 +3861,922 @@ export interface YidamReportEnvelope {
      */
     unchanged: boolean;
   };
+  /**
+   * Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command.
+   */
+  kind?: "query" | "series" | "paths" | "gather" | "dispatch";
+  /**
+   * `query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives.
+   */
+  scope?: "local" | "across";
+  /**
+   * `query`, `estimate` and `pack`. Why the answer is empty. Null when it is not, and null when `rejected` says the query never ran.
+   */
+  absence?: {
+    /**
+     * The step where the answer became empty; 0 is the entry.
+     */
+    step: number;
+    /**
+     * The reason's stable identifier: `class-unpopulated`, `predicate-unsatisfied`, `no-edge-from-here` and the rest. Frozen in `mcp/tools.json`, as `rejected.code` is.
+     */
+    code: string;
+    message: string;
+    /**
+     * The denominator the message is about: the instances of an entry step's classes, or the nodes that reached the step before a hop.
+     */
+    instances: number;
+    /**
+     * Installed packages that hold what this corpus does not, and could answer with `--across`. Empty when none does.
+     */
+    elsewhere: string[];
+  } | null;
+  /**
+   * `query`, `estimate` and `pack`. Notes about steps that ran anyway. Never affects the exit status.
+   */
+  diagnostics?: QueryDiagnostic[];
+  cost?: QueryCost;
+  /**
+   * `query` and `pack`. What a `~` anchor did, or null when the query has none.
+   */
+  anchor?: {
+    /**
+     * The step that anchored. Always 0: an anchor is an entry.
+     */
+    step: number;
+    /**
+     * The text after `~`.
+     */
+    text: string;
+    /**
+     * The most entries each corpus contributes.
+     */
+    k: number;
+    /**
+     * What `k` counts, so `entries` can hold more than `k` on a query that spans corpora.
+     */
+    k_per: "corpus";
+    /**
+     * Whether the anchor was resolved some other way than by the index asked for.
+     */
+    degraded: boolean;
+    /**
+     * Null exactly when `degraded` is false.
+     */
+    degraded_reason: string | null;
+    /**
+     * What to do about it. Null exactly when `degraded` is false.
+     */
+    repair: string | null;
+    /**
+     * The nodes the walk entered at: this repository's first, then each dependency's, each corpus's best first.
+     */
+    entries: {
+      /**
+       * Qualified as `<package>::<id>` when a dependency holds it.
+       */
+      node: string;
+      /**
+       * Null for this repository, and the package's name for a dependency.
+       */
+      origin: string | null;
+      score: number;
+    }[];
+  } | null;
+  /**
+   * Two commands, two shapes, told apart by their required fields: a step of `query`'s path has `class`, and a step of `run`'s plan has `step`. `query --between` and `--paths` have none.
+   */
+  steps?: (QueryStep | RunStep)[];
+  /**
+   * `query` only. The commit `--at` asked about, or null for the working tree.
+   */
+  at?: {
+    /**
+     * The revision as given: `HEAD~5`, `v0.2.0`, a sha.
+     */
+    rev: string;
+    commit: string;
+    /**
+     * The committer's date, ISO-8601.
+     */
+    date: string;
+  } | null;
+  /**
+   * `query` only. The nodes that satisfied the final step, capped by `--limit`. Empty when `rejected` is present.
+   */
+  results?: QueryRow[];
+  /**
+   * `query` only. How many entries of `results`, or under `--paths` of `paths`, came back.
+   */
+  returned?: number;
+  /**
+   * `query` only. True when the corpus declares no class, so the class names in the query were not checked.
+   */
+  unschematised?: boolean;
+  /**
+   * `query --between` only. One row for each commit in `range` that touched the corpus, oldest first.
+   */
+  series?: QuerySeriesRow[];
+  /**
+   * `query --paths` only. The bound the search ran under.
+   */
+  max_hops?: number;
+  /**
+   * `query --paths` only. Class paths that run and return the target, fewest hops first, capped by `--limit`.
+   */
+  paths?: {
+    /**
+     * The path in the query language, runnable as it is.
+     */
+    query: string;
+    hops: number;
+    /**
+     * How many chains of nodes within the bound follow this path.
+     */
+    chains: number;
+    /**
+     * Up to three of those chains, as node ids from the source to the target.
+     */
+    evidence: string[][];
+    /**
+     * How many nodes `query` returns for this path. One near the class's population says something about the ontology and little about the two nodes.
+     */
+    matched: number;
+  }[];
+  /**
+   * `query --paths` only. Class paths found within the bound, runnable or not.
+   */
+  found?: number;
+  /**
+   * `query --paths` only. Class paths past `--limit`. They were not run, so nothing says whether they would.
+   */
+  unchecked?: number;
+  /**
+   * `query --paths` only. Whether every simple chain within `max_hops` was enumerated.
+   */
+  complete?: boolean;
+  /**
+   * `query --paths` only. Hops on the shortest connection at any depth, or null when the two nodes are not connected.
+   */
+  nearest?: number | null;
+  /**
+   * `estimate` only. The `--limit` every entry of `projections` was priced at. The pack ignores it.
+   */
+  limit?: number;
+  /**
+   * `estimate` only. What `query` would cost its caller, once for each of several `--select`s, cheapest first.
+   */
+  projections?: {
+    /**
+     * The `--select` it priced.
+     */
+    select: string;
+    /**
+     * Rows that would come back: `matched`, capped at `limit`.
+     */
+    rows: number;
+    /**
+     * The exact serialized length of those rows.
+     */
+    chars: number;
+    tokens: number;
+    /**
+     * Whether it fits `budget`. Null when no budget was given.
+     */
+    fits: boolean | null;
+  }[];
+  /**
+   * `estimate` only. What `pack` would run to over the same query, with no budget.
+   */
+  pack?: {
+    /**
+     * The whole match set: a pack has no `--limit`.
+     */
+    nodes: number;
+    chars: number;
+    tokens: number;
+    /**
+     * Whether it fits `budget`. Null when no budget was given.
+     */
+    fits: boolean | null;
+  };
+  /**
+   * `estimate` only. How every `tokens` in this report was computed.
+   */
+  basis?: string;
+  /**
+   * Two shapes. An integer in `bench`, the token budget its flat arm was given, and in `estimate`, the budget each quote was priced against, null when none was given. An object in `pack`.
+   */
+  budget?: (number | null) | PackBudget;
+  /**
+   * `pack` only. Nodes the query matched, before any budget. `written` and `omitted` sum to it.
+   */
+  reachable?: number;
+  /**
+   * `pack` only. Written nodes whose description was dropped to fit.
+   */
+  elided?: number;
+  /**
+   * `pack` only. Reachable nodes with no section at all.
+   */
+  omitted?: number;
+  /**
+   * `pack` only. `omitted`, by class name. It says what kind of node was dropped, which the total does not.
+   */
+  omitted_by_class?: {
+    [k: string]: number;
+  };
+  /**
+   * `pack` only. The pack itself, to hand to a model. Its layout is not part of this contract. Empty on a rejection.
+   */
+  text?: string;
+  /**
+   * `bench` only. The goal set's own name for the corpus it was written against. Absent under `--scaling`.
+   */
+  goal_set?: string;
+  /**
+   * `bench` only. What answered every arm that resolves text. `keyword` only under `--keyword`, and never comparable with an `index` run. Absent under `--scaling`.
+   */
+  retrieval?: "index" | "keyword";
+  /**
+   * `bench` only. What the run is worth: `regression-guard` for one corpus and its goal set, `baseline` for `--scaling`. Neither is evidence for the claim measured. Absent under `--write`.
+   */
+  standing?: "regression-guard" | "baseline";
+  /**
+   * `bench` only. Why it is worth that.
+   */
+  standing_reason?: string;
+  /**
+   * `bench` only. Each goal, and what every arm did with it. Absent under `--scaling`.
+   */
+  goals?: {
+    id: string;
+    question: string;
+    /**
+     * As the goal set writes it. An open vocabulary.
+     */
+    kind: string;
+    /**
+     * The path length the goal set declares, or null where no path expresses the goal.
+     */
+    hops: number | null;
+    /**
+     * The goal set's own argument for the goal.
+     */
+    why: string;
+    /**
+     * The node ids that answer it.
+     */
+    expect: string[];
+    /**
+     * The absence code a negative goal expects, or null on a goal with an answer.
+     */
+    expect_absent: string | null;
+    counts_toward_ratio: boolean;
+    /**
+     * The goal set's own note that the goal was not registered beforehand, or null.
+     */
+    added_after: string | null;
+    flat: BenchArm;
+    full_scan: BenchArm;
+    anchored: BenchArm;
+  }[];
+  /**
+   * Two commands, two shapes. `migrate`: one line naming the change. `bench`: the means over the goals; absent under `--scaling`.
+   */
+  summary?: string | BenchSummary;
+  /**
+   * `bench --scaling` only. The parameters the synthetic corpora were generated from.
+   */
+  config?: {
+    version: number;
+    /**
+     * Where the parameters came from.
+     */
+    source: string;
+    mean_out_degree: number;
+    node_chars: number;
+    class_shares: number[];
+    sizes: number[];
+    goals_per_size: number;
+    max_hops: number;
+    seed: number;
+  };
+  /**
+   * `bench --scaling` only. Why the flat arm is not in `rows`.
+   */
+  flat_excluded_because?: string;
+  /**
+   * `bench --scaling` only. One row for each corpus size.
+   */
+  rows?: {
+    corpus: BenchShape;
+    goals: number;
+    /**
+     * Mean size of an expected answer.
+     */
+    mean_expected: number;
+    /**
+     * Mean length of a generated path.
+     */
+    mean_hops: number;
+    full_scan: BenchArm;
+    focused_scan: BenchArm;
+    anchored: BenchArm;
+  }[];
+  /**
+   * `bench --scaling --write` only. The mean number of edges a generated node declares.
+   */
+  mean_out_degree?: number;
+  /**
+   * `bench --scaling --write` only. The seed every corpus was generated from.
+   */
+  seed?: number;
+  /**
+   * `bench --scaling --write` only. The corpora written, each with the arguments to measure a command over it.
+   */
+  corpora?: {
+    /**
+     * What the corpus is for: `table`, `schema`, `size`, `history`, `check` or `journey`.
+     */
+    set: string;
+    name: string;
+    nodes: number;
+    classes: number;
+    /**
+     * Edges a class may declare. It declares those its nodes use.
+     */
+    edges_per_class: number;
+    relationships: number;
+    sources: number;
+    /**
+     * The least a node file holds.
+     */
+    node_chars: number;
+    commits: number;
+    /**
+     * The directory it was written to.
+     */
+    dir: string;
+    edges: number;
+    mean_node_chars: number;
+    /**
+     * A one-hop query to measure `query` with.
+     */
+    query: string;
+    /**
+     * How many nodes that query must return.
+     */
+    query_results: number;
+    /**
+     * A node to measure `show` with.
+     */
+    node: string;
+  }[];
+  /**
+   * `cohort` only. How many of the paths given were read as derived repositories.
+   */
+  read?: number;
+  /**
+   * `cohort` only. One row for each repository read.
+   */
+  members?: {
+    /**
+     * `A`, `B` and on, by length of history. Never a name.
+     */
+    letter: string;
+    /**
+     * The path as given. Only with `--paths`, and absent otherwise.
+     */
+    path?: string;
+    /**
+     * Authored commits: the maturity every other figure is read against.
+     */
+    authored: number;
+    nodes: number;
+    open_questions: number;
+    /**
+     * What the member's own prelude can be held to.
+     */
+    vintage: {
+      /**
+       * Whether the vendored vocabulary carries the `phase` verb.
+       */
+      has_phase_verb: boolean;
+      /**
+       * Whether the vendored vocabulary says it is closed.
+       */
+      vocabulary_is_closed: boolean;
+      /**
+       * Whether a vendored `GRAPH.md` was found.
+       */
+      graph_present: boolean;
+    };
+    /**
+     * The ends of its health series, as `replay` reads it. Null when there is none.
+     */
+    series: {
+      rows: number;
+      first_date: string;
+      first_nodes: number;
+      first_orphans: number;
+      last_date: string;
+      last_nodes: number;
+      last_orphans: number;
+    } | null;
+    /**
+     * Two counts at the last corpus commit: classes that behave as they declare, then classes that declare. A measurement and never a verdict.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    declaring_classes_met: [number, number] | null;
+    upstream: {
+      /**
+       * Commits that cite the template's tracker.
+       */
+      citing_commits: number;
+      /**
+       * Distinct issues they cite.
+       */
+      issues: number;
+    };
+    /**
+     * One for each entry of `norms`.
+     */
+    readings: {
+      norm: string;
+      verdict: "conforming" | "divergent" | "vintage" | "unmeasurable";
+      /**
+       * The count behind the verdict, in the norm's own units.
+       */
+      evidence: string;
+    }[];
+  }[];
+  /**
+   * `cohort` only. Statistics that might not move with a repository's age, fitted from these members and replayed over their histories. A measurement and never a norm.
+   */
+  accretion?: {
+    /**
+     * The members whose heads the bands were fitted from, by letter.
+     */
+    fitted_from: string[];
+    /**
+     * Members left out of the fit.
+     */
+    excluded: {
+      letter: string;
+      reason: string;
+    }[];
+    /**
+     * The youngest and the oldest head, in authored commits: the range each history is read over. Null when none was fitted.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    ages: [number, number] | null;
+    candidates: {
+      id: string;
+      reads: string;
+      /**
+       * Each fitted member's value at its head.
+       */
+      fit: {
+        letter: string;
+        value: number;
+      }[];
+      /**
+       * Members it could not be measured on at their heads.
+       */
+      unfitted: string[];
+      /**
+       * The least and the greatest of `fit`, rounded outward to two places. Null when fewer than two members were fitted.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      band: [number, number] | null;
+      /**
+       * Every member's history read back through the band.
+       */
+      replay: {
+        letter: string;
+        /**
+         * Points in the age range it could be measured at.
+         */
+        read: number;
+        outside: number;
+        /**
+         * The first point outside the band: authored commits, then the value. Null when there is none.
+         *
+         * @minItems 2
+         * @maxItems 2
+         */
+        first_exit: [number, number] | null;
+        /**
+         * Spearman's rank correlation of age and value. Null under three points, or when either is constant.
+         */
+        rho: number | null;
+      }[];
+      /**
+       * True when no member left the band. Null when there was no band.
+       */
+      survives: boolean | null;
+    }[];
+  };
+  /**
+   * `dispatch`: the question the seats were asked, by the name of its resolution. `gather`: the question its file states.
+   */
+  question?: string;
+  /**
+   * `dispatch` only. `independence:` over the seats that ran, as `lint` would derive it from their rows. Null when no seat ran.
+   */
+  independence?: {
+    value: "distinct-seats" | "shared-configuration" | "unrecorded";
+    because: string;
+  } | null;
+  /**
+   * `dispatch`, `gather`, `run` and `phase run`. Whether `--dry-run` was given, and so nothing was written.
+   */
+  dry_run?: boolean;
+  /**
+   * `gather` only. The name of the file under `.yidam/gathers/`.
+   */
+  gather?: string;
+  /**
+   * `gather` only. Every peer named or installed, and how asking it went.
+   */
+  peers?: GatherPeer[];
+  /**
+   * `gather` only. The citations gathered, from every peer that answered.
+   */
+  cites?: GatherCite[];
+  /**
+   * `gather` only. Keys that peers answered differently.
+   */
+  disagreements?: {
+    /**
+     * The key the peers answered under.
+     */
+    key: string;
+    /**
+     * Every cited answer under that key.
+     */
+    answers: GatherCite[];
+  }[];
+  /**
+   * `migrate` only. The operation, named as its subcommand is and as its migration record names it.
+   */
+  operation?:
+    | "class-rename"
+    | "property-rename"
+    | "property-retype"
+    | "value-rename"
+    | "edge-retarget"
+    | "promote"
+    | "move-property"
+    | "move-edge"
+    | "remove-property"
+    | "remove-edge"
+    | "split"
+    | "merge"
+    | "retire"
+    | "references"
+    | "findings"
+    | "routes"
+    | "scaffold"
+    | "locations"
+    | "pins"
+    | "used-by";
+  /**
+   * `migrate` only. Repository-relative paths of the files it creates: the nodes a promotion writes and the class it drafts, or a decision record. Absent when it creates none.
+   */
+  created?: string[];
+  /**
+   * `migrate` only. What it deletes and writes nowhere else, by the file it came from. Each item is the source text, comments and spelling included. Absent when it deletes nothing.
+   */
+  removed?: {
+    [k: string]: string[];
+  };
+  /**
+   * `migrate move-property --keep` only. Instances that kept their value, and why each had nowhere to send it. Absent when none did.
+   */
+  kept?: MigrateViolation[];
+  /**
+   * `migrate references` only. References lifted out of evidence tags. Absent when there are none.
+   */
+  lifted?: {
+    /**
+     * Repository-relative.
+     */
+    node: string;
+    /**
+     * The line of the tag it came out of.
+     */
+    line: number;
+    /**
+     * As written into `references:`.
+     */
+    reference: string;
+    /**
+     * Whether the reference was the tag's whole detail, so the tag was cut to its bare standing.
+     */
+    detail_cleared: boolean;
+  }[];
+  /**
+   * `migrate references` only. How many evidence-tag details name nothing addressable. A count and not a list, because most are correct as they are. Absent when it is 0.
+   */
+  prose_details?: number;
+  /**
+   * `migrate findings` only. How many paragraphs an author has reworded past recognition. Absent when it is 0.
+   */
+  prose_findings?: number;
+  /**
+   * `migrate routes` only. The reading list it replaces and the block it writes.
+   */
+  routes?: {
+    /**
+     * Always `AGENTS.md`.
+     */
+    file: string;
+    /**
+     * The first line of the list it replaces, 1-based. 0 when it replaces none.
+     */
+    line: number;
+    /**
+     * How many lines that list spans.
+     */
+    lines: number;
+    /**
+     * Each bullet replaced, its continuation lines joined to it.
+     */
+    replaced: string[];
+    /**
+     * The block, markers included: what is written, or what to paste where it was refused.
+     */
+    block: string;
+    /**
+     * The file already carries the block, so there is nothing to do.
+     */
+    already: boolean;
+  };
+  /**
+   * `migrate scaffold` only. The files it marks, and what goes inside each region.
+   */
+  scaffold?: {
+    files: {
+      /**
+       * Repository-relative.
+       */
+      file: string;
+      /**
+       * It already carries its region.
+       */
+      already: boolean;
+      /**
+       * It does not exist.
+       */
+      absent: boolean;
+      /**
+       * It holds none of the template's content, so none of it is the re-vendor's.
+       */
+      owned: boolean;
+      /**
+       * What goes inside the new region: job names, or headings.
+       */
+      wrapped: string[];
+    }[];
+  };
+  /**
+   * `migrate used-by` only. Names a deleted `used-by` list claimed and nothing cites. Absent when there are none.
+   */
+  claimed?: {
+    /**
+     * Repository-relative path of the catalog entry.
+     */
+    entry: string;
+    /**
+     * What its deleted list named that does not cite it.
+     */
+    names: string[];
+  }[];
+  /**
+   * `phase start`, `phase run` and `phase settle`. The phase's slug: the last segment of its ref, and the stem of its record.
+   */
+  phase?: string;
+  /**
+   * `phase start`, `phase run` and `phase settle`. The type declared when the phase opened. One of the kuten's where the repository holds one, and free text where it holds none.
+   */
+  type?: string;
+  /**
+   * `phase start` only. The `scaffold:` commit that carries the phase record.
+   */
+  commit?: string;
+  /**
+   * `phase start` only. The state the phase's inputs were recorded at.
+   */
+  input?: {
+    /**
+     * The baseline commit the phase branched from.
+     */
+    commit: string;
+    /**
+     * The digest of `.yidam/capabilities.toml`, or of nothing where there is none.
+     */
+    manifest_sha256: string;
+    /**
+     * The digest of `.yidam/config.toml`, or of nothing where there is none.
+     */
+    config_sha256: string;
+    /**
+     * The kuten the repository declared. Absent where it declared none.
+     */
+    kuten?: string;
+    /**
+     * That kuten's revision.
+     */
+    kuten_revision?: number;
+  };
+  /**
+   * `phase run` only. The steps it resolved, in order.
+   */
+  plan?: string[];
+  /**
+   * `phase run` only. Steps this invocation recorded, and none that an earlier one had.
+   */
+  completed?: {
+    step: string;
+    /**
+     * As `run` reports it.
+     */
+    outcome: "ran" | "skipped";
+    /**
+     * The commit the step landed. Absent where it changed nothing.
+     */
+    commit?: string;
+  }[];
+  /**
+   * `phase run` and `phase settle`. Steps of the plan the phase has not got through. In `phase run`, non-empty only under `--dry-run`: a step that fails stops the command with no report.
+   */
+  remaining?: string[];
+  /**
+   * `phase run` only. Steps an earlier invocation had recorded, which this one did not start its plan at.
+   */
+  resumed?: number;
+  /**
+   * `phase run` only. Steps the manifest declares that this plan leaves out. `[]` when there are none.
+   */
+  refused?: {
+    step: string;
+    because: string;
+  }[];
+  /**
+   * `phase run` and `phase settle`. The kuten moved under this phase. Absent where it did not.
+   */
+  revision_skew?: {
+    /**
+     * The kuten's revision when the phase opened.
+     */
+    recorded: number | null;
+    /**
+     * Its revision now.
+     */
+    held: number | null;
+  };
+  /**
+   * `phase settle` only. The branch the phase settles onto: `main`, or `master` where that is its name.
+   */
+  baseline?: string;
+  /**
+   * `phase settle` only. How many commits are on the phase's branch and not on the baseline.
+   */
+  commits?: number;
+  /**
+   * `phase settle` only. Repository-relative paths the phase changed against the baseline.
+   */
+  outputs?: string[];
+  /**
+   * `phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge.
+   */
+  ready?: boolean;
+  /**
+   * `phase settle` only. What it did about the REGEN blocks, and what it could not do.
+   */
+  regen?: {
+    /**
+     * Every block is current and has a generator, after what this step refreshed. `ready` needs it.
+     */
+    passed: boolean;
+    /**
+     * Blocks still stale. Non-empty with `dirty` empty means a refresh ran and did not clear them.
+     */
+    stale: {
+      /**
+       * Path of the file holding the block.
+       */
+      file: string;
+      /**
+       * The generator its marker names.
+       */
+      generator: string;
+    }[];
+    /**
+     * Blocks no generator writes, so no refresh can clear them.
+     */
+    unclaimed: {
+      /**
+       * Path of the file holding the block.
+       */
+      file: string;
+      /**
+       * The generator its marker names.
+       */
+      generator: string;
+    }[];
+    /**
+     * Files whose refreshed blocks are staged and not yet committed.
+     */
+    staged: string[];
+    /**
+     * Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed.
+     */
+    dirty: string[];
+  };
+  /**
+   * `phase settle` only. Whether the phase built around a gap in the template, and whether it said so. `ready` does not read it.
+   */
+  upstream?: {
+    /**
+     * The template's `owner/repo`.
+     */
+    repository: string;
+    /**
+     * Files the phase added outside every directory `directories.md` lays out.
+     */
+    unlaid: string[];
+    /**
+     * Upstream issues the phase's commits cite, by number.
+     */
+    cited: number[];
+    /**
+     * An issue body to file. Absent unless `unlaid` holds something and `cited` nothing.
+     */
+    draft?: string;
+  };
+  /**
+   * `phase settle --merge` only. What was written. Absent otherwise.
+   */
+  merged?: {
+    /**
+     * Always null. The merge carries the refreshed blocks, so no commit comes before it.
+     */
+    regen: string | null;
+    /**
+     * The merge commit, now the tip of the baseline.
+     */
+    merge: string;
+    /**
+     * The subject it carries.
+     */
+    subject: string;
+    /**
+     * Whether the checkout was moved to the baseline.
+     */
+    switched: boolean;
+    /**
+     * Whether the phase's branch was deleted.
+     */
+    deleted: boolean;
+  };
+  /**
+   * `run` only. The step that was asked for, or null where the whole manifest was.
+   */
+  requested?: string | null;
+  /**
+   * `run` only. The commit the plan was resolved against, before any step ran.
+   */
+  input_commit?: string;
+  /**
+   * `run` only. How many steps were invoked.
+   */
+  ran?: number;
+  /**
+   * `run` only. How many steps landed a commit. Fewer than `ran` where a step reproduced what was already there.
+   */
+  committed?: number;
+  /**
+   * In `migrate` and `phase start`, a string: the repository-relative path of the record written, which `migrate` leaves empty until it applies. In a `cluster` command, the object it hands to the next pod. That object is not flattened into the envelope, because it has a `format_version` of its own.
+   */
+  record?:
+    | string
+    | ClusterPin
+    | ClusterStep
+    | ClusterColumn
+    | ClusterLanding
+    | ClusterSweep
+    | ClusterAdmission
+    | ClusterSurvey
+    | ClusterAnswer;
 }
 export interface ALintCheck {
   id: CheckId;
@@ -3992,6 +4942,40 @@ export interface ADoctorCheck {
   }[];
 }
 /**
+ * `cohort` only. A path given that is not a derived repository.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cohort_skipped".
+ */
+export interface CohortSkipped {
+  /**
+   * The path as given. Only with `--paths`, and absent otherwise.
+   */
+  path?: string;
+  /**
+   * Why it is not a derived repository. A path in it is redacted without `--paths`.
+   */
+  reason: string;
+}
+/**
+ * `query --paths` only. A class path that was found and could not be offered.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_withheld".
+ */
+export interface QueryWithheld {
+  /**
+   * The path as it would be written. It does not run as it is.
+   */
+  query: string;
+  chains: number;
+  /**
+   * `rejected.code` when `query` refused the path. Null when it ran and missed the target, which is a defect in the command.
+   */
+  code: string | null;
+  reason: string;
+}
+/**
  * A best-effort source location, declared once. Output-only wherever it appears and never part of anything's identity: a line number inside a violation's identity would make the baseline churn on every edit above it. Absent is a normal outcome — anchor at line 1.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -3999,6 +4983,30 @@ export interface ADoctorCheck {
  */
 export interface Span1 {
   line: number;
+}
+/**
+ * `migrate findings` only. One `propose` paragraph lifted into a record.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "migrate_finding".
+ */
+export interface MigrateFinding {
+  /**
+   * Repository-relative path of the node or catalog entry.
+   */
+  node: string;
+  /**
+   * The line the paragraph started on.
+   */
+  line: number;
+  /**
+   * The check it carried.
+   */
+  check: string;
+  /**
+   * The id of the record written.
+   */
+  id: string;
 }
 /**
  * `vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one — but before the commit exists. Absent when `--check` was not given.
@@ -4134,6 +5142,54 @@ export interface IntersectCollateSeat {
    * `failed`: the seat could not be read, every cell of it is withheld, and a failure names it.
    */
   status: "read" | "failed";
+}
+/**
+ * `dispatch` only. One seat, and what became of the run asked of it. An optional field is absent where the run did not get that far.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "dispatch_seat".
+ */
+export interface DispatchSeat {
+  seat: string;
+  /**
+   * The seat's own branch, `ma/<seat>`.
+   */
+  branch: string;
+  /**
+   * `proposed`: its position is on a proposal branch. `unchanged`: that branch, or the seat, already holds exactly this. `dry-run`: it ran and nothing was written. `refused`: it was not run. `failed`: it ran, and exited nonzero, wrote outside its declaration, or wrote no position.
+   */
+  outcome: "proposed" | "unchanged" | "dry-run" | "refused" | "failed";
+  /**
+   * Why it was refused or failed.
+   */
+  reason?: string;
+  /**
+   * The seat's tip the run was read from, abbreviated.
+   */
+  tip?: string;
+  model?: string;
+  version?: string;
+  /**
+   * The digest of the argv and configuration files it ran under.
+   */
+  config?: string;
+  /**
+   * `open`, or `revise` where the seat already held a position on the question.
+   */
+  verb?: string;
+  /**
+   * Where the position was written, repository-relative.
+   */
+  position?: string;
+  /**
+   * The proposal branch, where one was written or already held this.
+   */
+  proposal?: string;
+  commit?: string;
+  /**
+   * What the elector wrote on stderr, where it wrote anything.
+   */
+  stderr?: string;
 }
 /**
  * The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.
@@ -4622,6 +5678,33 @@ export interface IntersectCollateCounts {
   undetermined?: number;
 }
 /**
+ * `cohort` only. How one norm stands across the members.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cohort_norm".
+ */
+export interface CohortNorm {
+  norm: string;
+  /**
+   * The prelude document that states it, relative to `yidam/prelude/`.
+   */
+  document: string;
+  /**
+   * What is measured, in one line.
+   */
+  reads: string;
+  held: number;
+  lost: number;
+  /**
+   * Members whose prelude could not have produced the rule. Never counted in `lost`.
+   */
+  vintage: number;
+  /**
+   * Members the question could not be asked of.
+   */
+  unmeasurable: number;
+}
+/**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -4839,6 +5922,44 @@ export interface IntersectViolation {
   node: string;
 }
 /**
+ * `migrate` only. One instance, and what the migration left in it.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "migrate_violation".
+ */
+export interface MigrateViolation {
+  /**
+   * Repository-relative path of the instance.
+   */
+  node: string;
+  detail: string;
+}
+/**
+ * `gather` only. What was committed, and where.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "gather_landed".
+ */
+export interface GatherLanded {
+  branch: string;
+  /**
+   * Short shas, oldest first. Empty when `unchanged`.
+   */
+  commits: string[];
+  /**
+   * Repository-relative paths of the question nodes.
+   */
+  nodes: string[];
+  /**
+   * Repository-relative paths of the receipts, one for each peer that answered or said nothing.
+   */
+  receipts: string[];
+  /**
+   * The branch or HEAD already held exactly this, so nothing was written.
+   */
+  unchanged: boolean;
+}
+/**
  * One role in the repository's rule corpus, its norms checked against the role's own fixtures.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -5026,6 +6147,782 @@ export interface CouplingReach2 {
    * Records nothing in the artifact links to, repository-relative and sorted. Where to look, NOT a list of defects: most records have no reason to be cited by code, and a consumer MUST NOT count these as findings.
    */
   uncited: string[];
+}
+/**
+ * `migrate` only. The decision record a class change belongs to.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "migrate_decision".
+ */
+export interface MigrateDecision {
+  id: string;
+  /**
+   * Repository-relative.
+   */
+  file: string;
+  /**
+   * Whether this migration writes it. False for one that already exists.
+   */
+  drafted: boolean;
+}
+/**
+ * `bench` only. What a corpus can show, whatever the arms did.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "bench_shape".
+ */
+export interface BenchShape {
+  nodes: number;
+  classes: number;
+  smallest_class: string;
+  smallest_class_size: number;
+  /**
+   * `nodes` over `smallest_class_size`: the most a class predicate alone could narrow this corpus.
+   */
+  narrowing_ceiling: number;
+  /**
+   * Whether that ceiling reaches the low end of the range the paper claims.
+   */
+  ceiling_reaches_claim: boolean;
+}
+/**
+ * A note about a query step that ran anyway.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_diagnostic".
+ */
+export interface QueryDiagnostic {
+  /**
+   * `warn`: something is probably wrong and the step ran anyway. `info`: something was decided that the caller could not otherwise see. An error is not a diagnostic; it is `rejected`.
+   */
+  level: "warn" | "info";
+  /**
+   * The step it is about, zero-based.
+   */
+  step: number;
+  /**
+   * The diagnostic's stable identifier, such as `narrowed` or `undeclared-relationship`. A plain string for the reason `rejected.code` is one: `mcp/tools.json` freezes that vocabulary.
+   */
+  code: string;
+  message: string;
+}
+/**
+ * What a query cost the binary that ran it.
+ */
+export interface QueryCost {
+  /**
+   * The length of the path asked for.
+   */
+  steps: number;
+  edges_walked: number;
+  /**
+   * Nodes the walk evaluated, and not the ones it loaded.
+   */
+  nodes_read: number;
+  /**
+   * The serialized length of the rows, so the cost of the answer and not of the walk.
+   */
+  chars: number;
+  /**
+   * `chars` over 4.
+   */
+  tokens: number;
+  /**
+   * How many nodes the corpora asked hold.
+   */
+  corpus_nodes: number;
+}
+/**
+ * `query` only. One step of the path, parsed.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_step".
+ */
+export interface QueryStep {
+  /**
+   * As written, `*` included.
+   */
+  class: string;
+  /**
+   * The text after `~`, or null.
+   */
+  anchor: string | null;
+  /**
+   * Each predicate, spelled back.
+   */
+  predicates: string[];
+  /**
+   * The classes the step may match, once `*` has been narrowed.
+   */
+  classes: string[];
+  /**
+   * The hop that leaves this step, or null on the last.
+   */
+  hop: {
+    relationship: string;
+    direction: "out" | "in";
+  } | null;
+}
+/**
+ * `run` only. One step of the plan, and what was done about it.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "run_step".
+ */
+export interface RunStep {
+  /**
+   * The capability's name in `.yidam/capabilities.toml`.
+   */
+  step: string;
+  kind: "connector" | "calculator" | "featurizer";
+  /**
+   * The verb its commits lead with.
+   */
+  verb: string;
+  /**
+   * Where its commits go, decided by its verb: the invoking branch, or `propose/<head>`.
+   */
+  route: "branch" | "proposal";
+  /**
+   * The steps it declares it waits for.
+   */
+  after: string[];
+  /**
+   * Whether its committed result stands. `unknown` only under `--dry-run`, for a step whose inputs an earlier step would write.
+   */
+  freshness: "fresh" | "stale" | "unknown";
+  /**
+   * Why it has that freshness.
+   */
+  because: string;
+  /**
+   * `planned` only under `--dry-run`.
+   */
+  outcome: "ran" | "skipped" | "planned";
+  /**
+   * The commit its inputs were read from. Null for a step `--dry-run` could not give a tree.
+   */
+  input_commit: string | null;
+  /**
+   * How many files its `reads` resolved to.
+   */
+  inputs: number;
+  /**
+   * What it produced, as repository-relative paths.
+   */
+  outputs: string[];
+  /**
+   * Repository-relative path of its receipt.
+   */
+  receipt: string;
+  /**
+   * The commit it landed, or null when it changed nothing.
+   */
+  committed: {
+    /**
+     * The ref that moved.
+     */
+    branch: string;
+    commit: string;
+    subject: string;
+  } | null;
+  /**
+   * The note written in place of a commit, where it reproduced its committed receipt (RFC-0052). Null otherwise.
+   */
+  noted: {
+    /**
+     * Always `refs/notes/yidam-runs`.
+     */
+    notes_ref: string;
+    /**
+     * The receipt the note is on, abbreviated.
+     */
+    receipt_blob: string;
+    /**
+     * The notes commit, abbreviated.
+     */
+    commit: string;
+  } | null;
+  /**
+   * Whether it ran and produced the bytes already committed.
+   */
+  unchanged_outputs: boolean;
+  /**
+   * What the step wrote on stderr, or null.
+   */
+  step_stderr: string | null;
+}
+/**
+ * One matched node, holding the fields `--select` named: `node`, `class` and `label` unless it named others. A field the node does not have is null.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_row".
+ */
+export interface QueryRow {
+  /**
+   * The node's id, corpus-relative. Qualified as `<package>::<id>` when a dependency holds it.
+   */
+  node?: string;
+  /**
+   * Null for this repository's own node, and the package's name for a dependency's. On every row, whatever was selected.
+   */
+  origin: string | null;
+  class?: string;
+  label?: string | null;
+  description?: string | null;
+  /**
+   * The node's file, whole, as of the commit the query read.
+   */
+  body?: string;
+  /**
+   * `properties.<name>`, for each property selected. Scalars are one string, a list of them joined with `, `. A value that holds a mapping, such as a `quotation`, is carried as written.
+   */
+  [k: string]:
+    | string
+    | (
+        | string
+        | number
+        | boolean
+        | unknown[]
+        | {
+            /**
+             * A key of the corpus's own.
+             */
+            [k: string]: string | number | boolean | unknown[] | {} | null;
+          }
+        | null
+      )[]
+    | {
+        /**
+         * A key of the corpus's own.
+         */
+        [k: string]: string | number | boolean | unknown[] | {} | null;
+      }
+    | null
+    | undefined;
+}
+/**
+ * `query --between` only. The answer at one commit.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_series_row".
+ */
+export interface QuerySeriesRow {
+  commit: string;
+  /**
+   * The committer's date, ISO-8601.
+   */
+  date: string;
+  /**
+   * Why the query could not run at this commit, or null when it ran. The shape of `rejected` at the top of the report.
+   */
+  rejected: {
+    step: number | null;
+    code: string;
+    message: string;
+  } | null;
+  diagnostics: QueryDiagnostic[];
+  results: QueryRow[];
+  matched: number;
+  returned: number;
+  cost: QueryCost1;
+  /**
+   * As `unschematised` at the top of a `query` report, for this commit.
+   */
+  unschematised: boolean;
+  /**
+   * Whether the matched set differs from the row before. Read from the whole set, so one node lost and another gained is a change.
+   */
+  changed: boolean;
+}
+/**
+ * What a query cost the binary that ran it.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "query_cost".
+ */
+export interface QueryCost1 {
+  /**
+   * The length of the path asked for.
+   */
+  steps: number;
+  edges_walked: number;
+  /**
+   * Nodes the walk evaluated, and not the ones it loaded.
+   */
+  nodes_read: number;
+  /**
+   * The serialized length of the rows, so the cost of the answer and not of the walk.
+   */
+  chars: number;
+  /**
+   * `chars` over 4.
+   */
+  tokens: number;
+  /**
+   * How many nodes the corpora asked hold.
+   */
+  corpus_nodes: number;
+}
+/**
+ * `pack` only. What the pack cost, and what it was allowed to.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "pack_budget".
+ */
+export interface PackBudget {
+  /**
+   * What was asked for. Null when the pack was unbounded.
+   */
+  tokens: number | null;
+  /**
+   * What the pack runs to.
+   */
+  used: number;
+  chars: number;
+  /**
+   * How both figures were computed.
+   */
+  basis: string;
+  /**
+   * True when `used` exceeds `tokens`, which happens only where the budget cannot hold the pack's own account of what it left out.
+   */
+  over_budget: boolean;
+}
+/**
+ * `bench` only. One arm's result, on one goal or as the mean of a size.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "bench_arm".
+ */
+export interface BenchArm {
+  /**
+   * The arm's name: `flat`, `full-scan`, `focused-scan` or `anchored`.
+   */
+  arm: string;
+  ran: boolean;
+  /**
+   * Why the arm did not run, or null when it did.
+   */
+  unavailable_reason: string | null;
+  /**
+   * Node ids it returned, in rank order, capped. `candidates` is never capped.
+   */
+  returned: string[];
+  /**
+   * The expected nodes among them.
+   */
+  hits: string[];
+  /**
+   * How many nodes the agent had to consider: precision's denominator.
+   */
+  candidates: number | null;
+  precision: number | null;
+  recall: number | null;
+  /**
+   * Nodes an agent would have to read to use the answer.
+   */
+  nodes_read: number | null;
+  /**
+   * Those nodes' text, at 4 characters to a token.
+   */
+  tokens: number | null;
+  /**
+   * Nodes the engine touched to find the answer. Null for an arm where that is what the agent read.
+   */
+  traversal_nodes_read: number | null;
+  /**
+   * The code the arm's engine gave for an empty answer. Absent when it gave none.
+   */
+  absence?: string;
+  /**
+   * How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run.
+   */
+  negative?: "pass" | "fail" | "not-applicable";
+  /**
+   * Why the verdict is `not-applicable`. Absent otherwise.
+   */
+  negative_reason?: string;
+}
+/**
+ * `bench` only. The means over the goals. A mean is null where its arm ran on none.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "bench_summary".
+ */
+export interface BenchSummary {
+  /**
+   * Goals both arms could express, which carry the comparison.
+   */
+  compared: number;
+  /**
+   * Goals one arm could not express.
+   */
+  reported_only: number;
+  /**
+   * Goals that were not registered beforehand. Counted, and not left out of the means.
+   */
+  added_after: number;
+  flat_mean_precision: number | null;
+  flat_mean_recall: number | null;
+  full_scan_mean_precision: number | null;
+  full_scan_mean_recall: number | null;
+  anchored_mean_precision: number | null;
+  anchored_mean_recall: number | null;
+  /**
+   * The negative goals, which are in none of the means. Null when the goal set has none.
+   */
+  negative: {
+    goals: number;
+    anchored_passed: number;
+    flat_passed: number;
+    /**
+     * Goals where the flat arm had no verdict.
+     */
+    flat_not_applicable: number;
+  } | null;
+}
+/**
+ * `gather` and `cluster survey`. One peer, and how asking it went.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "gather_peer".
+ */
+export interface GatherPeer {
+  package: string;
+  outcome: GatherOutcome;
+  /**
+   * Why, where the outcome does not say it all.
+   */
+  reason?: string;
+  /**
+   * The commit every citation into this peer carries.
+   */
+  pin?: string;
+  /**
+   * The query as the peer was asked it, in the peer's names.
+   */
+  asked?: string;
+  matched: number;
+  cited: number;
+  /**
+   * Matched nodes whose answer could not be quoted word for word, and so were not cited.
+   */
+  unquotable: string[];
+}
+/**
+ * One citation into a peer, in RFC-0019's shape. It has no tag: a peer's standing is the peer's to record.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "gather_cite".
+ */
+export interface GatherCite {
+  package: string;
+  node: string;
+  /**
+   * The commit the peer's bundle was built from.
+   */
+  commit: string;
+  /**
+   * The words quoted from the node.
+   */
+  span: string;
+}
+/**
+ * `cluster pin`, and `next` in `cluster land`. The corpus a step reads: a branch, its tip, and where the bytes are.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_pin".
+ */
+export interface ClusterPin {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  branch: string;
+  /**
+   * The branch's tip.
+   */
+  sha: string;
+  /**
+   * The vault digest of a git bundle whose `refs/heads/<branch>` is `sha`.
+   */
+  bundle: string;
+}
+/**
+ * `cluster step` and `cluster gather`. What a pod built, for the lander.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_step".
+ */
+export interface ClusterStep {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  step: string;
+  /**
+   * `ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked. `unchanged`: it ran and built the tree already there.
+   */
+  outcome: "ran" | "fresh" | "unchanged";
+  /**
+   * The commit built. Null unless `outcome` is `ran`.
+   */
+  sha: string | null;
+  class: CommitKind;
+  verb: string;
+  /**
+   * Where the receipt is in that commit's tree.
+   */
+  receipt: string;
+  /**
+   * The pinned commit it ran against, which is the commit's parent.
+   */
+  input: string;
+  /**
+   * The vault digest of a bundle that carries the commit. Null unless `outcome` is `ran`.
+   */
+  bundle: string | null;
+}
+/**
+ * `cluster step --seat` only. One seat of a collation, read on its own.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_column".
+ */
+export interface ClusterColumn {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  /**
+   * `intersect/<collation>`.
+   */
+  step: string;
+  seat: string;
+  /**
+   * The pinned commit the seat was read at.
+   */
+  input: string;
+  /**
+   * The vault digest of the seat's column.
+   */
+  column: string;
+}
+/**
+ * `cluster land` only. What moved, and the pin the next step reads.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_landing".
+ */
+export interface ClusterLanding {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  step: string;
+  /**
+   * The commit that landed: the step's, or its copy on the moved tip. Null when nothing did.
+   */
+  landed: string | null;
+  /**
+   * The ref it landed on: the branch for an operational commit, `propose/<input>` for an epistemic one. Null when nothing landed.
+   */
+  target: string | null;
+  class: CommitKind;
+  /**
+   * Whether the ref had moved, so the commit was rebuilt on its tip.
+   */
+  reparented: boolean;
+  /**
+   * How many tries the ref write took.
+   */
+  attempts: number;
+  next: ClusterPin;
+}
+/**
+ * `cluster land --drafts` only. What became of each draft a server left in the vault.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_sweep".
+ */
+export interface ClusterSweep {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  /**
+   * Drafts decided.
+   */
+  settled: {
+    /**
+     * The version of this record, which is not the envelope's `format_version`.
+     */
+    format_version: number;
+    /**
+     * The draft's id.
+     */
+    draft: string;
+    outcome: "landed" | "refused";
+    /**
+     * The branch it stands on. Null where it was refused.
+     */
+    target: string | null;
+    commit: string | null;
+    /**
+     * Why it was refused. Null where it landed.
+     */
+    reason: string | null;
+  }[];
+  /**
+   * Drafts nothing was decided about.
+   */
+  left: {
+    draft: string;
+    because: string;
+    /**
+     * Whether something failed, as opposed to the draft waiting its turn.
+     */
+    fault: boolean;
+  }[];
+  /**
+   * What stopped the whole sweep, or null.
+   */
+  fault: string | null;
+}
+/**
+ * `cluster admit` only. Whether a run may start, and what decided it.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_admission".
+ */
+export interface ClusterAdmission {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  admitted: boolean;
+  because: string;
+  /**
+   * `due` clocks past their interval, by id.
+   */
+  owed: string[];
+  /**
+   * Steps whose committed receipt does not match the input state.
+   */
+  stale: string[];
+  open_proposals: number;
+  /**
+   * `[cluster] max_open_proposals`, or null where the corpus sets none.
+   */
+  max_open_proposals: number | null;
+}
+/**
+ * `cluster survey` only. Who a gather will ask, and in what words.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_survey".
+ */
+export interface ClusterSurvey {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  gather: string;
+  /**
+   * The pinned commit the plan was read from.
+   */
+  input: string;
+  /**
+   * The vault digest of the pin's bundle.
+   */
+  bundle: string;
+  /**
+   * How many entries `asks` holds.
+   */
+  asking: number;
+  /**
+   * One for each peer to ask.
+   */
+  asks: {
+    gather: string;
+    peer: string;
+    /**
+     * The commit every citation into the peer carries.
+     */
+    pin: string;
+    /**
+     * Where the peer's bundle is, and what it must hash to. Absent for a peer with no lock entry.
+     */
+    lock?: {
+      url: string;
+      sha256: string;
+    };
+    /**
+     * The query, in the peer's own names.
+     */
+    query: string;
+    /**
+     * The class it lands on.
+     */
+    class: string;
+    /**
+     * The property its answer is read from.
+     */
+    answer: string;
+    /**
+     * The property its key is read from. Absent where the gather names none.
+     */
+    key?: string;
+    /**
+     * More queries for the same peer, where a class of the query maps to several of the peer's. Absent when there are none.
+     */
+    also?: {
+      /**
+       * The query, in the peer's own names.
+       */
+      query: string;
+      /**
+       * The class it lands on.
+       */
+      class: string;
+      /**
+       * The property its answer is read from.
+       */
+      answer: string;
+      /**
+       * The property its key is read from. Absent where the gather names none.
+       */
+      key?: string;
+    }[];
+  }[];
+  /**
+   * Peers decided without asking.
+   */
+  peers: GatherPeer[];
+}
+/**
+ * `cluster ask` only. How asking one peer went.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_answer".
+ */
+export interface ClusterAnswer {
+  /**
+   * The version of this record, which is not the envelope's `format_version`.
+   */
+  format_version: number;
+  gather: string;
+  peer: string;
+  outcome: GatherOutcome;
+  /**
+   * The vault digest of the full record, which `cluster gather` reads.
+   */
+  record: string;
+  /**
+   * Where the peer's bundle came from. Absent when the ask was refused before one was needed.
+   */
+  source?: "vault" | "fetched";
 }
 /**
  * Links counted in one direction across the boundary between a corpus and the artifact `[object] paths` declares.

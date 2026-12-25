@@ -134,6 +134,26 @@ fn the_report_names_every_peer_and_the_branch_it_landed() {
     let (text, _, code) = yidam(root, &["gather", "peaks"]);
     assert_eq!(code, 0);
     assert!(text.contains("unchanged"), "{text}");
+
+    // A peer's value its own file spells with an escape cannot be quoted from it.
+    write(
+        root,
+        ".yidam/tonpa/beta/corpus/station/spelled.yml",
+        "class: station\nlabel: spelled\nproperties:\n  usgs_id: \"01646502\"\n  \
+         flood_peak: \"9\\x3170\"\n",
+    );
+    common::lock_bundle(root, "beta", "bbb2222");
+    git(root, &["add", "-A"]);
+    let change = [
+        "commit",
+        "-q",
+        "-m",
+        "vendor: a value spelled with an escape",
+    ];
+    git_at(root, &change, FIXTURE_DATE);
+    let unquoted = json(root, &["gather", "peaks", "--dry-run", "--format", "json"]);
+    common::assert_emits("gather", [&v, &again, &unquoted], &[]);
+    common::assert_shape("gather", [&v, &again, &unquoted], &[]);
 }
 
 /// **#2225.** A gather's head counts against `[cluster] max_open_proposals`, so a gather is held

@@ -30,6 +30,7 @@ use common::Example;
 use serde_json::{json, Value};
 
 mod drafts;
+mod report;
 #[cfg(feature = "serve-http")]
 mod served;
 
@@ -39,6 +40,8 @@ struct Cluster {
     work: tempfile::TempDir,
     /// Set by [`Cluster::with_github_app`]: the lander pushes as a GitHub App (#1233).
     app: Option<MockGithub>,
+    /// Each `cluster` report this printed, by command, for `report.rs` to hold.
+    printed: std::sync::Mutex<Vec<(String, Value)>>,
 }
 
 impl Cluster {
@@ -83,7 +86,12 @@ impl Cluster {
             &["remote", "add", "origin", remote.to_str().unwrap()],
         );
         git(&e.path(), &["push", "-q", "origin", "HEAD:refs/heads/main"]);
-        Self { e, work, app: None }
+        Self {
+            e,
+            work,
+            app: None,
+            printed: std::sync::Mutex::default(),
+        }
     }
 
     /// Remove every capability whose `run` is a table (the typed arm), and the kit example,
@@ -183,6 +191,10 @@ impl Cluster {
             .env_remove("all_proxy")
             .output()
             .unwrap();
+        if let (["cluster", command, ..], Ok(doc)) = (args, serde_json::from_slice(&o.stdout)) {
+            let mut printed = self.printed.lock().unwrap();
+            printed.push((format!("cluster {command}"), doc));
+        }
         (
             String::from_utf8_lossy(&o.stdout).to_string(),
             String::from_utf8_lossy(&o.stderr).to_string(),

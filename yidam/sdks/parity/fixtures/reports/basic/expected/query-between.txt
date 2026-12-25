@@ -1,0 +1,5 @@
+2 commit(s) touching the corpus
+  bb2c5521 2026-01-01T00:00:00Z  2 result(s)
+    [info] step 1: `*` narrowed to the classes `datum=navd88` can be asked of; skipped `gauge`
+  ddeb411e 2026-01-01T00:00:00Z  2 result(s)
+    [info] step 1: `*` narrowed to the classes `datum=navd88` can be asked of; skipped `gauge`

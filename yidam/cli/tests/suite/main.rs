@@ -127,6 +127,7 @@ mod migrate;
 mod migrate_move;
 mod migrate_reclass;
 mod migrate_remove;
+mod migrate_report;
 mod migrate_restructure;
 mod native_skills;
 mod near_copies;

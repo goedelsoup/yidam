@@ -249,6 +249,30 @@ fn the_committed_negative_goal_passes_on_the_anchored_arm_and_stays_out_of_the_m
     );
 }
 
+/// The three reports `bench` prints, held to `report.schema.json` (#2747): over a goal set, over the
+/// generated corpora of `--scaling`, and the manifest of one of them under `--write`.
+#[test]
+fn every_bench_report_carries_what_the_contract_declares() {
+    let dir = staged_example();
+    let docs: Vec<serde_json::Value> = [
+        &["--keyword"][..],
+        &["--scaling"],
+        &["--scaling", "--write", "written", "--corpus", "tiny"],
+    ]
+    .iter()
+    .map(|args| {
+        let out = bench(dir.path(), &[args, &["--format", "json"][..]].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        serde_json::from_slice(&out.stdout).expect("a JSON report")
+    })
+    .collect();
+    common::assert_emits("bench", &docs, &[]);
+    // The reason a flat arm's verdict is `not-applicable`, which only an index run gives: an index
+    // always answers. No index is built here.
+    common::assert_shape("bench", &docs, &["bench_arm.negative_reason"]);
+}
+
 /// `--keyword` is the measurement the refusal above declines to take by accident (#1672).
 ///
 /// The same staged corpus, with no index and no model, now runs: every arm that resolves

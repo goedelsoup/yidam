@@ -1,0 +1,60 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "kind": "query",
+  "query": "gauge -depends-on-> concept",
+  "scope": "local",
+  "steps": [
+    {
+      "class": "gauge",
+      "anchor": null,
+      "predicates": [],
+      "classes": [
+        "gauge"
+      ],
+      "hop": {
+        "relationship": "depends-on",
+        "direction": "out"
+      }
+    },
+    {
+      "class": "concept",
+      "anchor": null,
+      "predicates": [],
+      "classes": [
+        "concept"
+      ],
+      "hop": null
+    }
+  ],
+  "rejected": null,
+  "anchor": null,
+  "absence": {
+    "step": 1,
+    "code": "no-edge-from-here",
+    "message": "`depends-on` is authored in this corpus, by `concept`, and none of the 1 node(s) that reached the previous step has one leaving it. The relationship is in use; it is not in use here.",
+    "instances": 1,
+    "elsewhere": []
+  },
+  "at": null,
+  "diagnostics": [],
+  "results": [],
+  "matched": 0,
+  "returned": 0,
+  "cost": {
+    "steps": 2,
+    "edges_walked": 0,
+    "nodes_read": 1,
+    "chars": 2,
+    "tokens": 0,
+    "corpus_nodes": 4
+  },
+  "unschematised": false
+}

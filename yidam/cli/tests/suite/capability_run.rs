@@ -410,6 +410,27 @@ fn the_json_report_carries_the_envelope_every_other_report_carries() {
     }
 }
 
+/// The whole of a run's report, held to `report.schema.json` (#2747): a run that committed, one
+/// that found everything fresh, and one that reproduced a receipt and wrote a note.
+#[test]
+fn a_run_reports_what_the_contract_declares() {
+    let e = Example::materialize_runnable("streamflow");
+    let json = |args: &[&str]| -> serde_json::Value {
+        let (out, err, code) = e.run(&[args, &["--format", "json"]].concat());
+        assert_eq!(code, 0, "{out}{err}");
+        serde_json::from_str(&out).unwrap()
+    };
+    let first = json(&["run"]);
+    settle(&e);
+    let fresh = json(&["run"]);
+    with_ageing(&e, "travel-tier", 0);
+    settle(&e);
+    let noted = json(&["run", "travel-tier"]);
+    let docs = [&first, &fresh, &noted];
+    common::assert_emits("run", docs, &[]);
+    common::assert_shape("run", docs, &[]);
+}
+
 /// A re-run against an unchanged corpus records that nothing happened by writing nothing.
 #[test]
 fn a_second_run_against_an_unchanged_corpus_writes_no_commit() {

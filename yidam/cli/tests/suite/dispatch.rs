@@ -97,7 +97,8 @@ const ARGS: &[&str] = &[
 
 #[test]
 fn a_blank_row_is_refused_then_recorded_then_proposed() {
-    let dir = repo();
+    // One that says something on stderr, which the report carries for the seat.
+    let dir = repo_with(&format!("{ELECTOR}echo 'one note' >&2\n"));
     let root = dir.path();
 
     let (stdout, stderr, code) = yidam(root, ARGS);
@@ -137,7 +138,10 @@ fn a_blank_row_is_refused_then_recorded_then_proposed() {
 
     let (stdout, stderr, code) = yidam(root, ARGS);
     assert_eq!(code, 0, "{stdout}{stderr}");
+    let refused = v;
     let v: Value = serde_json::from_str(&stdout).unwrap();
+    crate::common::assert_emits("dispatch", [&refused, &v], &[]);
+    crate::common::assert_shape("dispatch", [&refused, &v], &[]);
     for s in v["seats"].as_array().unwrap() {
         assert_eq!(s["outcome"], "proposed", "{s}");
         assert_eq!(s["verb"], "open");

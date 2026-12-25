@@ -283,6 +283,22 @@ fn keep_only(dir: &Path, verb: &str) {
     git(dir, &["cherry-pick", &sha]);
 }
 
+/// A cluster whose sweeps landed a draft, refused some, left one, and could not read the remote.
+pub(super) fn swept() -> Cluster {
+    let s = Server::new();
+    s.put(&s.honest());
+    s.put_record(b"nonsense");
+    s.sweep();
+    // One more than a sweep takes, so one is left for the next.
+    for n in 0..201 {
+        s.put_record(format!("noise {n}").as_bytes());
+    }
+    s.sweep();
+    s.put(&s.left(&s.propose_as(GRACE), "user-grace"));
+    s.sweep_of("/nowhere/at/all.git");
+    s.c
+}
+
 fn message(dir: &Path) -> String {
     out(dir, &["log", "-1", "--format=%B"])
 }

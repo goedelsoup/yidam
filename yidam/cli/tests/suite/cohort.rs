@@ -257,6 +257,70 @@ fn the_json_report_carries_the_contract_envelope() {
     assert!(v["norms"].as_array().is_some_and(|n| !n.is_empty()));
 }
 
+/// A derived repository of `commits` commits, whose corpus gains a node on every `every`th.
+///
+/// By `fast-import`: a fit reads three histories longer than its window, and that many commits
+/// one at a time would be most of this file's run.
+fn grown(commits: usize, every: usize) -> tempfile::TempDir {
+    use std::fmt::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    common::git::init(dir.path(), "cohort@example.invalid", "Cohort");
+    let mut stream = String::new();
+    for i in 0..commits {
+        let at = 1_700_000_000 + i * 60;
+        stream.push_str("commit refs/heads/main\n");
+        writeln!(
+            stream,
+            "committer Cohort <cohort@example.invalid> {at} +0000"
+        )
+        .unwrap();
+        stream.push_str("data <<EOM\nestablish: one more\nEOM\n");
+        let node = format!(".yidam/corpus/topic/n{i}.yml");
+        let file = match i {
+            0 => ".yidam/corpus/topic.ont.yml",
+            _ if i % every == 0 => &node,
+            _ => "notes.md",
+        };
+        writeln!(stream, "M 100644 inline {file}").unwrap();
+        write!(
+            stream,
+            "data <<EOF\nclass: topic\nlabel: Topic {i}\nEOF\n\n"
+        )
+        .unwrap();
+    }
+    let input = dir.path().join("stream");
+    std::fs::write(&input, stream).unwrap();
+    common::git::git_from(dir.path(), &["fast-import", "--quiet"], &input);
+    std::fs::remove_file(&input).unwrap();
+    common::git::git(dir.path(), &["reset", "-q", "--hard", "main"]);
+    // A band is fitted only over repositories whose prelude has a `phase` verb to follow.
+    let prelude = dir.path().join(".yidam/.vendor/prelude");
+    std::fs::create_dir_all(&prelude).unwrap();
+    let graph = repo_root().join("yidam/prelude/GRAPH.md");
+    std::fs::copy(graph, prelude.join("GRAPH.md")).unwrap();
+    dir
+}
+
+/// The whole report, held to `report.schema.json` (#2747): three repositories old enough to fit,
+/// one path that is no repository, with the paths named and without.
+#[test]
+fn the_report_carries_what_the_contract_declares() {
+    let members = [grown(40, 2), grown(55, 3), grown(70, 7)];
+    let e = Example::materialize("streamflow");
+    let mut args = vec!["cohort".to_string(), "/definitely/not/here".to_string()];
+    args.push(e.path().display().to_string());
+    args.extend(members.iter().map(|m| m.path().display().to_string()));
+    let report = |more: &[&str]| -> serde_json::Value {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (out, err, code) = e.run(&[&args, more, &["--format", "json"][..]].concat());
+        assert_eq!(code, 0, "{out}{err}");
+        serde_json::from_str(&out).unwrap()
+    };
+    let docs = [report(&[]), report(&["--paths"])];
+    common::assert_emits("cohort", &docs, &[]);
+    common::assert_shape("cohort", &docs, &[]);
+}
+
 /// #1303's candidates for `inquiry`'s retired `classes` slot, carried by the report.
 ///
 /// The reading itself is unit-tested in `cohort::accretion`. What this holds is that the

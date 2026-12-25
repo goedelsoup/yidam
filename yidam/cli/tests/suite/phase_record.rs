@@ -1109,17 +1109,10 @@ fn settle_refuses_a_block_no_generator_writes() {
 
 /// Every `--format json` here carries the envelope, and its fields are the documented ones.
 ///
-/// **Asserted here because nothing else can reach it.** `report_goldens.rs` requires every
-/// `--format`-bearing command to have its fields checked, and it discovers those commands by
-/// scanning `yidam <name> --help` for a `--format` line. A subcommand group does not print its
-/// children's flags, so `phase` never enters that roster and its exemption would go stale
-/// unnoticed — the going-green-while-covering-nothing shape that file is written against.
-/// **#893** is that hole, filed rather than widened here: eight subcommands sit outside the
-/// roster and four of them predate these three.
-///
-/// So this is `capability_run.rs`'s bargain, which `NO_REPORT` states for `run`: a writing
-/// command stays out of the shared fixture and asserts the envelope and its own fields in its
-/// own suite, against a corpus it built.
+/// This is `capability_run.rs`'s bargain, which `NO_REPORT` in `report_goldens.rs` states for
+/// `run`: a writing command stays out of the shared fixture and asserts the envelope and its own
+/// fields in its own suite, against a corpus it built. The next test holds the same reports to
+/// `report.schema.json`.
 #[test]
 fn every_phase_report_carries_the_envelope_and_its_documented_fields() {
     let f = corpus();
@@ -1183,6 +1176,63 @@ fn every_phase_report_carries_the_envelope_and_its_documented_fields() {
     // record's own `Option` fields keep, so a consumer never has to tell "no kuten moved"
     // from "this binary does not report it".
     assert!(settle.get("revision_skew").is_none(), "{settle}");
+}
+
+/// The whole of each phase report, held to `report.schema.json` (#2747): a phase whose kuten moved,
+/// that added files outside every laid-out directory, and that `settle` refused, then merged.
+#[test]
+fn every_phase_report_carries_what_the_contract_declares() {
+    let f = corpus();
+    let root = f.root();
+    let kuten = |revision: u32| {
+        std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+        let text = format!("kuten: inquiry\nrevision: {revision}\n");
+        std::fs::write(root.join(".yidam/decisions/kuten.yml"), text).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "vendor: a kuten"]);
+    };
+    // A step this binary does not invoke, which `phase run` leaves out of its plan and names.
+    f.declare_connector(false);
+    kuten(2);
+    let start = f.json(&["phase", "start", "outcome-axis", "--type", "Investigation"]);
+    git(&root, &["switch", "-q", "phase/outcome-axis"]);
+    kuten(3);
+    let plan = f.json(&["phase", "run", "--dry-run"]);
+    // The second step fails, so the phase has one left.
+    f.second_fails(true);
+    assert!(!f.run(&["phase", "run"]).2);
+    f.resync();
+    let open = f.json(&["phase", "settle"]);
+    f.second_fails(false);
+    let run = f.json(&["phase", "run"]);
+    f.resync();
+    commit_on_phase(&f, &["mirror/a.yml"], "scaffold: a mirror");
+    let asked = f.json(&["phase", "settle"]);
+    commit_on_phase(&f, &["mirror/b.yml"], "scaffold: until goedelsoup/yidam#7");
+
+    // A block that is stale over a checkout that is not the commit, then over one that is, then
+    // one nothing writes.
+    with_block(&f, "status");
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    std::fs::write(root.join("README.md"), format!("{readme}\nMid-edit.\n")).unwrap();
+    let dirty = f.json(&["phase", "settle"]);
+    f.resync();
+    let staged = f.json(&["phase", "settle"]);
+    f.resync();
+    with_block(&f, "statsu");
+    let unclaimed = f.json(&["phase", "settle"]);
+    with_block(&f, "status");
+    let merged = f.json(&["phase", "settle", "--merge"]);
+
+    common::assert_emits("phase start", [&start], &[]);
+    common::assert_shape("phase start", [&start], &[]);
+    let runs = [&plan, &run];
+    common::assert_emits("phase run", runs, &[]);
+    common::assert_shape("phase run", runs, &[]);
+    let settles = [&open, &asked, &dirty, &staged, &unclaimed, &merged];
+    common::assert_emits("phase settle", settles, &[]);
+    // Always null: the merge carries the refreshed blocks, so no commit goes before it.
+    common::assert_shape("phase settle", settles, &["merged.regen"]);
 }
 
 /// `--dry-run` resolves the plan and writes nothing — `cmd/run`'s rule, on this surface.

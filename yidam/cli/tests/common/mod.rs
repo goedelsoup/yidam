@@ -1544,6 +1544,212 @@ pub fn assert_emits<'a>(
     );
 }
 
+/// The branches of a schema node that apply to `value`: the node, what its `$ref` names, and each
+/// `oneOf` or `anyOf` branch the value validates against.
+fn applying<'s>(
+    schema: &'s serde_json::Value,
+    node: &'s serde_json::Value,
+    value: &serde_json::Value,
+    out: &mut Vec<&'s serde_json::Value>,
+) {
+    out.push(node);
+    if let Some(name) = node["$ref"].as_str() {
+        let target = schema.pointer(name.trim_start_matches('#'));
+        applying(schema, target.expect("a $ref that resolves"), value, out);
+    }
+    for keyword in ["oneOf", "anyOf"] {
+        for branch in node[keyword].as_array().into_iter().flatten() {
+            if accepts(schema, branch, value) {
+                applying(schema, branch, value, out);
+            }
+        }
+    }
+}
+
+fn accepts(
+    schema: &serde_json::Value,
+    node: &serde_json::Value,
+    value: &serde_json::Value,
+) -> bool {
+    let alone = serde_json::json!({ "$defs": schema["$defs"], "allOf": [node] });
+    jsonschema::validator_for(&alone)
+        .expect("a subschema of the contract compiles")
+        .is_valid(value)
+}
+
+/// Every path of `value` that no schema node applying to it declares.
+fn undeclared(
+    schema: &serde_json::Value,
+    node: &serde_json::Value,
+    value: &serde_json::Value,
+    path: &str,
+    out: &mut std::collections::BTreeSet<String>,
+) {
+    let mut nodes = Vec::new();
+    applying(schema, node, value, &mut nodes);
+    for (name, child) in value.as_object().into_iter().flatten() {
+        let here = format!("{path}.{name}");
+        let named: Vec<_> = nodes.iter().map(|n| &n["properties"][name]).collect();
+        let named: Vec<_> = named.into_iter().filter(|n| n.is_object()).collect();
+        let open = nodes.iter().map(|n| &n["additionalProperties"]);
+        let of = match named.is_empty() {
+            false => named,
+            true => open.filter(|n| n.is_object()).collect(),
+        };
+        if of.is_empty() {
+            out.insert(here);
+            continue;
+        }
+        for n in of {
+            undeclared(schema, n, child, &here, out);
+        }
+    }
+    for item in value.as_array().into_iter().flatten() {
+        for n in nodes.iter().map(|n| &n["items"]).filter(|n| n.is_object()) {
+            undeclared(schema, n, item, &format!("{path}[]"), out);
+        }
+    }
+}
+
+/// Hold `command`'s reports to the contract: each validates, and each path in it is declared
+/// (#2747).
+///
+/// A value is read against the shape it has. A field that is one name with several shapes has the
+/// paths of the shape this value is, and not those of every command that uses the name.
+#[track_caller]
+pub fn assert_declared<'a>(command: &str, docs: impl IntoIterator<Item = &'a serde_json::Value>) {
+    let schema = report_schema();
+    let validator = jsonschema::validator_for(&schema).expect("the contract compiles");
+    let mut wrong = std::collections::BTreeSet::new();
+    for doc in docs {
+        for e in validator.iter_errors(doc) {
+            wrong.insert(format!("at `{}`: {e}", e.instance_path()));
+        }
+        let mut paths = std::collections::BTreeSet::new();
+        undeclared(&schema, &schema, doc, "", &mut paths);
+        wrong.extend(
+            paths
+                .iter()
+                .map(|p| format!("`{}` is not declared", &p[1..])),
+        );
+    }
+    assert!(
+        wrong.is_empty(),
+        "`yidam {command}` emits what report.schema.json does not describe: {wrong:#?}"
+    );
+}
+
+/// [`assert_declared`], and the converse: every nested path the contract gives `command` is carried
+/// by some report here (#2747).
+///
+/// [`assert_emits`] holds the names at the top. This is the rest, for a command whose report no
+/// golden can hold: `docs` between them have to reach what the schema declares, so a declaration
+/// that names a field the type does not have is red here. `unreached` names the paths they do not
+/// reach, topmost only, and one that is reached is a stale excuse. A path inside a `$defs` entry
+/// is named from that entry, because reaching it at one place the contract uses it is reaching it.
+///
+/// Where a field is one name with several shapes, a shape none of these reports has is another
+/// command's and is not asked for, unless this command is the only one that emits the field.
+#[track_caller]
+pub fn assert_shape<'a>(
+    command: &str,
+    docs: impl IntoIterator<Item = &'a serde_json::Value>,
+    unreached: &[&str],
+) {
+    use serde_json::Value;
+
+    struct Walk<'s> {
+        schema: &'s Value,
+        missing: BTreeSet<String>,
+        reached: BTreeSet<String>,
+    }
+    impl Walk<'_> {
+        fn walk(&mut self, node: &Value, values: &[&Value], path: &str, only: bool) {
+            if let Some(name) = node["$ref"].as_str() {
+                let target = self.schema.pointer(name.trim_start_matches('#'));
+                let name = name.trim_start_matches("#/$defs/");
+                self.walk(target.expect("a $ref that resolves"), values, name, only);
+            }
+            for keyword in ["oneOf", "anyOf"] {
+                for (i, branch) in node[keyword].as_array().into_iter().flatten().enumerate() {
+                    let of: Vec<&Value> = values
+                        .iter()
+                        .filter(|v| accepts(self.schema, branch, v))
+                        .copied()
+                        .collect();
+                    if !of.is_empty() {
+                        self.walk(branch, &of, path, only);
+                    } else if only && branch["type"] != "null" {
+                        self.missing.insert(format!("{path}|{i}"));
+                    }
+                }
+            }
+            for (name, child) in node["properties"].as_object().into_iter().flatten() {
+                let here = format!("{path}.{name}");
+                self.step(child, values.iter().filter_map(|v| v.get(name)), here, only);
+            }
+            if node["items"].is_object() {
+                let items = values.iter().filter_map(|v| v.as_array()).flatten();
+                self.step(&node["items"], items, format!("{path}[]"), only);
+            }
+            if node["additionalProperties"].is_object() {
+                let held = values.iter().filter_map(|v| v.as_object());
+                let held = held.flat_map(|o| o.values());
+                let here = format!("{path}.*");
+                self.step(&node["additionalProperties"], held, here, only);
+            }
+        }
+
+        /// Descend where some report holds a value, and otherwise say that none does.
+        fn step<'v>(
+            &mut self,
+            node: &Value,
+            values: impl Iterator<Item = &'v Value>,
+            path: String,
+            only: bool,
+        ) {
+            let values: Vec<&Value> = values.filter(|v| !v.is_null()).collect();
+            if values.is_empty() {
+                self.missing.insert(path);
+            } else {
+                self.reached.insert(path.clone());
+                self.walk(node, &values, &path, only);
+            }
+        }
+    }
+
+    let schema = report_schema();
+    let docs: Vec<&Value> = docs.into_iter().collect();
+    assert_declared(command, docs.iter().copied());
+
+    let mut walk = Walk {
+        schema: &schema,
+        missing: BTreeSet::new(),
+        reached: BTreeSet::new(),
+    };
+    for (name, node) in schema["properties"].as_object().expect("properties") {
+        let commands = node["x-commands"].as_array();
+        let commands = commands.map_or(&[][..], Vec::as_slice);
+        let values: Vec<&Value> = docs
+            .iter()
+            .filter_map(|d| d.get(name))
+            .filter(|v| !v.is_null())
+            .collect();
+        // A field no report here holds is `assert_emits`' to refuse or excuse.
+        if commands.iter().any(|c| c == command) && !values.is_empty() {
+            walk.walk(node, &values, name, commands.len() == 1);
+        }
+    }
+    let expected: BTreeSet<String> = unreached.iter().map(|p| p.to_string()).collect();
+    let missing: BTreeSet<String> = walk.missing.difference(&walk.reached).cloned().collect();
+    assert_eq!(
+        missing, expected,
+        "report.schema.json gives `{command}` the paths on the left and no report here carries \
+         them; the ones on the right are excused. Reach the path, or take it out of the schema \
+         if the report has no such field. An excuse for a path that is reached is stale."
+    );
+}
+
 /// Does a report schema declare `path`? Walks `properties` and `items` the way [`paths_of`] builds
 /// them, so the two notations are the same notation.
 ///

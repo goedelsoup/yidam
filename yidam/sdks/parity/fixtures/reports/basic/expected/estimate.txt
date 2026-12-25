@@ -1,0 +1,9 @@
+3 node(s) match — priced against a budget of 400 token(s)
+
+  select                          chars    ~tokens
+  node,class,label                  263         65  fits
+  node,class,label,description     1197        299  fits
+  node,class,label,body            2491        622  over budget
+  a context pack                   1250        312  fits
+
+  chars are exact; ~tokens is chars/4 — use chars with a real tokenizer

@@ -2276,6 +2276,20 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "norms[].cells".to_string(),
         "gaps[].seat".to_string(),
         "failures[].seat".to_string(),
+        // `cohort`'s norm, `migrate`'s violation and `gather`'s landing, which their own suites
+        // hold to this schema (#2747).
+        "norms[].document".to_string(),
+        "norms[].reads".to_string(),
+        "norms[].held".to_string(),
+        "norms[].lost".to_string(),
+        "norms[].vintage".to_string(),
+        "norms[].unmeasurable".to_string(),
+        "violations[].detail".to_string(),
+        "landed.branch".to_string(),
+        "landed.commits".to_string(),
+        "landed.nodes".to_string(),
+        "landed.receipts".to_string(),
+        "landed.unchanged".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {

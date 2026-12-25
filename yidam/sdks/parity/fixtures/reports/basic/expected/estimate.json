@@ -1,0 +1,57 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "query": "concept",
+  "scope": "local",
+  "rejected": null,
+  "absence": null,
+  "diagnostics": [],
+  "cost": {
+    "steps": 1,
+    "edges_walked": 0,
+    "nodes_read": 3,
+    "chars": 101,
+    "tokens": 25,
+    "corpus_nodes": 4
+  },
+  "matched": 3,
+  "limit": 50,
+  "budget": 400,
+  "projections": [
+    {
+      "select": "node,class,label",
+      "rows": 3,
+      "chars": 263,
+      "tokens": 65,
+      "fits": true
+    },
+    {
+      "select": "node,class,label,description",
+      "rows": 3,
+      "chars": 1197,
+      "tokens": 299,
+      "fits": true
+    },
+    {
+      "select": "node,class,label,body",
+      "rows": 3,
+      "chars": 2491,
+      "tokens": 622,
+      "fits": false
+    }
+  ],
+  "pack": {
+    "nodes": 3,
+    "chars": 1250,
+    "tokens": 312,
+    "fits": true
+  },
+  "basis": "chars/4"
+}
