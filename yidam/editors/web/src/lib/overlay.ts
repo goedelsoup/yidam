@@ -24,6 +24,10 @@
  * event goes out when the reply comes back: whatever the map holds for the buffer at that
  * moment is the server's answer to this text, empty included.
  *
+ * A barrier can also be refused by a child that is still up: a check panicked on the change, so
+ * nobody judged the text. That is an `unjudged` event to every page holding the buffer. It is
+ * never a verdict, because the map still holds the answer to an earlier text.
+ *
  * # Degrading loudly
  *
  * A child that dies takes every verdict with it. The bridge says so — a `status` event with
@@ -87,7 +91,17 @@ export interface Verdict {
   seq: number
 }
 
-export type OverlayEvent = { event: 'status'; data: Status } | { event: 'verdict'; data: Verdict }
+/** The server is up and could not judge a buffer's latest text. `verdicts.ts` is the page's half. */
+export interface Unjudged {
+  doc: string
+  /** Why, with what the server left on stderr: the same text the change's 503 carries. */
+  error: string
+}
+
+export type OverlayEvent =
+  | { event: 'status'; data: Status }
+  | { event: 'verdict'; data: Verdict }
+  | { event: 'unjudged'; data: Unjudged }
 
 /** One server-sent event, wire form. JSON carries no raw newline, so one `data:` line is enough. */
 export function sseEvent(event: OverlayEvent): string {
@@ -213,9 +227,11 @@ export class OverlayBridge {
     try {
       await this.sync(ready, doc)
     } catch (e) {
-      // The child went while this change was in flight. The exit handler has already told
-      // every subscriber; this answers the one request that was waiting on it.
-      return { ok: false, status: 503, error: e instanceof LspExited ? e.message : String(e) }
+      // The child went while this change was in flight, and the exit handler has already told
+      // every subscriber; this answers the one request that was waiting on it. Or it is up and
+      // could not judge the text, which nobody has said yet.
+      const error = e instanceof LspExited ? e.message : this.unjudged(ready, doc, e)
+      return { ok: false, status: 503, error }
     }
     return { ok: true, seq: this.publish(doc) }
   }
@@ -354,14 +370,23 @@ export class OverlayBridge {
 
     // A restart: the buffers survived the child, so it is told about all of them and every
     // page's verdicts are about its own text again before anyone types.
+    // One it cannot judge is that buffer's news and not the start's: the child is up, and the
+    // others are still owed their verdicts.
     const held = [...this.docs.keys()]
-    try {
-      for (const doc of held) await this.sync(client, doc)
-    } catch (e) {
-      return e instanceof LspExited ? e.message : String(e)
+    const refused = new Map<string, unknown>()
+    for (const doc of held) {
+      try {
+        await this.sync(client, doc)
+      } catch (e) {
+        if (e instanceof LspExited) return e.message
+        refused.set(doc, e)
+      }
     }
     this.broadcast()
-    for (const doc of held) this.publish(doc)
+    for (const doc of held) {
+      if (refused.has(doc)) this.unjudged(client, doc, refused.get(doc))
+      else this.publish(doc)
+    }
     return client
   }
 
@@ -406,6 +431,17 @@ export class OverlayBridge {
       this.subscribers.get(holder)?.send({ event: 'verdict', data: verdict })
     }
     return seq
+  }
+
+  /** Tell everyone holding the doc that its text has no verdict. Returns why, as it was said. */
+  private unjudged(client: LspClient, doc: string, e: unknown): string {
+    const said = client.stderr.trim()
+    const reason = e instanceof Error ? e.message : String(e)
+    const error = said === '' ? reason : `${reason}\n${said}`
+    for (const holder of this.docs.get(doc)?.holders ?? []) {
+      this.subscribers.get(holder)?.send({ event: 'unjudged', data: { doc, error } })
+    }
+    return error
   }
 
   private onNotification(method: string, params: unknown): void {

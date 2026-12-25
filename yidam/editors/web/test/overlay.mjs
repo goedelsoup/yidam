@@ -26,7 +26,7 @@ const CORPUS_DIR = '.yidam/corpus'
  * A scripted `yidam serve --lsp`. `judge(uri, text)` is the test's stand-in for the checks.
  * Returns the spawn function and a window onto every process it started.
  */
-function scriptedServer({ judge = () => [], capabilities = { experimental: { yidam: { unsavedInstances: true } } } } = {}) {
+function scriptedServer({ judge = () => [], unjudged = () => false, capabilities = { experimental: { yidam: { unsavedInstances: true } } } } = {}) {
   const children = []
   const spawn = (_command, args, options) => {
     const child = new EventEmitter()
@@ -37,8 +37,6 @@ function scriptedServer({ judge = () => [], capabilities = { experimental: { yid
     child.alive = true
     /** Records but does not answer — a wedged server, for the in-flight tests. */
     child.mute = false
-    /** Fails the barrier and stays up — a server whose check panicked on the change. */
-    child.unjudged = false
     child.args = args
     child.cwd = options.cwd
     child.received = []
@@ -54,6 +52,7 @@ function scriptedServer({ judge = () => [], capabilities = { experimental: { yid
     child.stdin.on('data', (chunk) => {
       for (const m of framer.feed(chunk)) {
         child.received.push(m)
+        child.latest = m.params?.textDocument?.text ?? m.params?.contentChanges?.[0].text ?? child.latest
         if (!child.alive || child.mute) continue
         switch (m.method) {
           case 'initialize':
@@ -75,7 +74,9 @@ function scriptedServer({ judge = () => [], capabilities = { experimental: { yid
             child.die(0, null)
             break
           default:
-            if (m.id !== undefined && child.unjudged) {
+            // `unjudged(text)` is a check that panics on the last text it was sent: the barrier
+            // is refused, and the child stays up.
+            if (m.id !== undefined && unjudged(child.latest)) {
               const error = { code: -32603, message: 'the last change was not judged' }
               child.stdout.write(frame({ jsonrpc: '2.0', id: m.id, error }))
             } else if (m.id !== undefined) {
@@ -263,22 +264,72 @@ test('a buffer that was always clean still gets a verdict — the barrier, not t
   p.close()
 })
 
-test('a change the server could not judge is a 503 and no verdict, and the next one is judged', async () => {
-  const server = scriptedServer()
+/** What a page is told about its buffers, in order. */
+const said = (p) => p.events.filter((e) => e.event !== 'status').map((e) => [e.event, e.data.doc])
+
+test('a text the server could not judge is a 503 and an unjudged event, never a verdict', async () => {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad' })
   const bridge = bridgeWith(server)
   const p = page(bridge)
+  const other = page(bridge)
   await p.next((e) => e.event === 'status' && e.data.state === 'ready')
-  server.last().unjudged = true
-  const refused = await bridge.change(p.client, 'gage/a.yml', 'x')
+  // Judged clean first, on both pages that hold it: that verdict is what must not stand.
+  await bridge.change(other.client, 'gage/a.yml', 'x')
+  await bridge.change(p.client, 'gage/a.yml', 'x')
+  server.last().stderr.write('thread panicked at lint/mod.rs\n')
+  await settle()
+  const before = p.events.length
+  const refused = await bridge.change(p.client, 'gage/a.yml', 'bad')
   assert.equal(refused.ok, false)
   assert.equal(refused.status, 503)
   assert.match(refused.error, /not judged/)
-  assert.equal(p.events.filter((e) => e.event === 'verdict').length, 0, 'a clean node nobody judged')
+  assert.match(refused.error, /panicked at lint/, 'the reader has no other way to that stderr')
+  const event = { event: 'unjudged', data: { doc: 'gage/a.yml', error: refused.error } }
+  assert.deepEqual(p.events.slice(before), [event])
+  assert.deepEqual(other.events.at(-1), event)
 
-  server.last().unjudged = false
   assert.equal((await bridge.change(p.client, 'gage/a.yml', 'y')).ok, true)
-  assert.equal(p.events.filter((e) => e.event === 'verdict').length, 1)
+  assert.equal(p.events.at(-1).event, 'verdict')
   assert.equal(server.children.length, 1, 'the child was kept')
+  p.close()
+  other.close()
+})
+
+test('a first text the server cannot judge does not leave the page starting', async () => {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad' })
+  const bridge = bridgeWith(server)
+  const p = page(bridge)
+  // Sent before the handshake is answered, so the start replays it.
+  const refused = await bridge.change(p.client, 'gage/a.yml', 'bad')
+  assert.equal(refused.status, 503)
+  const status = p.events.filter((e) => e.event === 'status').at(-1)
+  assert.equal(status.data.state, 'ready')
+  assert.equal(status.data.unsavedInstances, true)
+  assert.ok(said(p).length > 0 && said(p).every(([event]) => event === 'unjudged'), JSON.stringify(said(p)))
+  p.close()
+})
+
+test('a restart judges the other buffers when one cannot be judged', async () => {
+  let panics = false
+  const server = scriptedServer({ unjudged: (text) => panics && text === 'bad' })
+  const bridge = bridgeWith(server)
+  const p = page(bridge)
+  await p.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(p.client, 'gage/a.yml', 'bad')
+  await bridge.change(p.client, 'gage/b.yml', 'x')
+  server.last().die(1, null)
+  await p.next((e) => e.event === 'status' && e.data.state === 'exited')
+
+  panics = true
+  const before = said(p).length
+  assert.equal((await bridge.change(p.client, 'gage/c.yml', 'y')).ok, true)
+  assert.equal(p.events.filter((e) => e.event === 'status').at(-1).data.state, 'ready')
+  assert.deepEqual(said(p).slice(before), [
+    ['unjudged', 'gage/a.yml'],
+    ['verdict', 'gage/b.yml'],
+    ['verdict', 'gage/c.yml'],
+    ['verdict', 'gage/c.yml'],
+  ])
   p.close()
 })
 

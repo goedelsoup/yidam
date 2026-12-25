@@ -41,7 +41,6 @@ docs/rfcs/0030-standalone-editor.md → ../../yidam/cli/src/cmd/propose/write.rs
 docs/rfcs/0030-standalone-editor.md → ../../yidam/cli/src/cmd/serve/http.rs#L9
 docs/rfcs/0030-standalone-editor.md → ../../yidam/editors/web/astro.config.mjs#L39
 docs/rfcs/0030-standalone-editor.md → ../../yidam/editors/web/src/lib/act.ts#L136
-docs/rfcs/0030-standalone-editor.md → ../../yidam/editors/web/src/lib/overlay.ts#L396
 docs/rfcs/0031-node-prose-model.md → ../../yidam/cli/src/cmd/embed.rs#L111
 docs/rfcs/0031-node-prose-model.md → ../../yidam/cli/src/cmd/schema.rs#L100
 docs/rfcs/0031-node-prose-model.md → ../../yidam/cli/src/cmd/schema.rs#L136-L138
