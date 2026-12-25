@@ -9,7 +9,8 @@
 //! - [`mark`] puts the mark in front of a command's or a flag's description, before `main.rs`
 //!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
 //! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
-//! - [`warn`] and [`warn_config`] print one line on stderr when a deprecated name is used.
+//! - [`warn`] and [`warn_config`] print one line on stderr when a deprecated name is used. Each
+//!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat it.
 //! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
 //! - `tests/gates/surface_tiers.rs` holds `docs/cli-reference.md` to it, holds every entry to a
 //!   name that exists, and fails once a deprecated name outlives its release.
@@ -427,18 +428,26 @@ pub fn warn_config(text: &str) {
     }
 }
 
+/// What this process has already said, by kind and name: `catalog` is a command and a config key.
+type Said = BTreeSet<(&'static str, &'static str)>;
+
 fn say(surfaces: &[&'static Surface]) {
-    static SAID: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    static SAID: Mutex<Said> = Mutex::new(Said::new());
     let mut said = SAID
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    for surface in surfaces {
-        if let Some(line) = surface.notice() {
-            if said.insert(surface.name) {
-                eprintln!("{line}");
-            }
-        }
+    for line in unsaid(&mut said, surfaces) {
+        eprintln!("{line}");
     }
+}
+
+/// The lines for the surfaces not yet in `said`, which then holds them.
+fn unsaid(said: &mut Said, surfaces: &[&Surface]) -> Vec<String> {
+    surfaces
+        .iter()
+        .filter(|s| said.insert((s.kind.section(), s.name)))
+        .filter_map(|s| s.notice())
+        .collect()
 }
 
 #[cfg(test)]
@@ -681,6 +690,20 @@ mod tests {
             let found: Vec<&str> = found.iter().map(|s| s.name).collect();
             assert_eq!(found, want, "{text}");
         }
+    }
+
+    #[test]
+    fn a_name_is_said_once_as_each_thing_it_is() {
+        let command = entry(Kind::Command, "catalog", Tier::Stable, true);
+        let key = entry(Kind::Config, "catalog", Tier::Stable, true);
+        let mut said = Said::new();
+        assert_eq!(unsaid(&mut said, &[&command, &command]).len(), 1);
+        let second = unsaid(&mut said, &[&command, &key]);
+        assert!(
+            matches!(&second[..], [one] if one.contains("the config key `catalog`")),
+            "{second:?}"
+        );
+        assert!(unsaid(&mut said, &[&command, &key]).is_empty());
     }
 
     #[test]
