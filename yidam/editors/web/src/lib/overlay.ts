@@ -372,20 +372,19 @@ export class OverlayBridge {
     // page's verdicts are about its own text again before anyone types.
     // One it cannot judge is that buffer's news and not the start's: the child is up, and the
     // others are still owed their verdicts.
+    //
+    // Each is told as its own answer comes back. A page can send an edit while this runs, so
+    // news kept to the end would arrive after the answer to a later text, and overwrite it.
     const held = [...this.docs.keys()]
-    const refused = new Map<string, unknown>()
+    this.broadcast()
     for (const doc of held) {
       try {
         await this.sync(client, doc)
+        this.publish(doc)
       } catch (e) {
         if (e instanceof LspExited) return e.message
-        refused.set(doc, e)
+        this.unjudged(client, doc, e)
       }
-    }
-    this.broadcast()
-    for (const doc of held) {
-      if (refused.has(doc)) this.unjudged(client, doc, refused.get(doc))
-      else this.publish(doc)
     }
     return client
   }
@@ -437,7 +436,8 @@ export class OverlayBridge {
   private unjudged(client: LspClient, doc: string, e: unknown): string {
     const said = client.stderr.trim()
     const reason = e instanceof Error ? e.message : String(e)
-    const error = said === '' ? reason : `${reason}\n${said}`
+    // The tail and not this failure's own lines: stderr is another pipe, with no ids on it.
+    const error = said === '' ? reason : `${reason}\nThe end of that stderr, earlier failures included:\n${said}`
     for (const holder of this.docs.get(doc)?.holders ?? []) {
       this.subscribers.get(holder)?.send({ event: 'unjudged', data: { doc, error } })
     }

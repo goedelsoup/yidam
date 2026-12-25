@@ -320,7 +320,8 @@ ul.questions {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* A verdict that was true of a child that has since exited. Quieter than the diagnostics it
+/* A verdict that was true of a child that has since exited, or of a text before one nobody could
+ * judge. Quieter than the diagnostics it
  * annotates and louder than `.rationale`: it is a fact about the page, not about the node. */
 .verdict-stale {
   margin: 0.25rem 0;

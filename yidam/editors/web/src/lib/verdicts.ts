@@ -14,18 +14,27 @@ export interface Shown {
   stale: boolean
   /** Why the latest text has no verdict, where the server is up and could not judge it. */
   unjudged: string | null
+  /** Why this page's last send of the buffer was refused, until a verdict on the buffer arrives. */
+  send: string | null
 }
+
+const NOTHING: Shown = { diagnostics: null, stale: false, unjudged: null, send: null }
 
 export type Verdicts = Record<string, Shown>
 
+/** Settles everything said before it, whoever's change or restart it answers. */
 export function judged(verdicts: Verdicts, { doc, diagnostics }: Verdict): Verdicts {
-  return { ...verdicts, [doc]: { diagnostics, stale: false, unjudged: null } }
+  return { ...verdicts, [doc]: { ...NOTHING, diagnostics } }
 }
 
 /** The earlier verdict is kept and marked, as it is when the child exits: it is still news. */
 export function notJudged(verdicts: Verdicts, { doc, error }: Unjudged): Verdicts {
-  const diagnostics = verdicts[doc]?.diagnostics ?? null
-  return { ...verdicts, [doc]: { diagnostics, stale: true, unjudged: error } }
+  return { ...verdicts, [doc]: { ...NOTHING, ...verdicts[doc], stale: true, unjudged: error } }
+}
+
+/** This page's change to the buffer was not taken. */
+export function refused(verdicts: Verdicts, doc: string, error: string): Verdicts {
+  return { ...verdicts, [doc]: { ...NOTHING, ...verdicts[doc], send: error } }
 }
 
 /** The child that judged all of these has gone. */

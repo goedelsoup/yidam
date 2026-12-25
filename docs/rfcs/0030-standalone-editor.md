@@ -480,7 +480,7 @@ being built:
   [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1754)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
-  ([`overlay.ts:421`](../../yidam/editors/web/src/lib/overlay.ts#L421): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
+  ([`overlay.ts:420`](../../yidam/editors/web/src/lib/overlay.ts#L420): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
   and nothing in the server knows the bridge exists. *Amended 2026-12-25 (#2781):* an unknown
   request is now refused with `-32601`, and `$/yidam/barrier` is a method the server names and
   answers with `null`, or with an error where judging the change panicked.
