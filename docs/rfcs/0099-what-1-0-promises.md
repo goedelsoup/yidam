@@ -200,9 +200,10 @@ tier from D1.
 
 > **Amended 2026-12-25 (#2764, #2767): which files' keys are config keys.** "Config keys" means the
 > keys of `.yidam/config.toml`, and of a binding or a collation under `.yidam/intersections/`.
-> The roster has a section for each: `config`, `binding` and `collation`. The keys of any other
-> file a person writes are not on the roster and have no tier. Whether further kinds of file join
-> is tracked in [#2765](https://github.com/goedelsoup/yidam/issues/2765).
+> The roster has a section for each: `config`, `binding` and `collation`. A file's keys have a tier
+> only where the file has a section on the roster. The [CLI reference](../cli-reference.md) says
+> which files have none. Further kinds of file are the subject of
+> [#2765](https://github.com/goedelsoup/yidam/issues/2765).
 
 **Why.** The contract ledger works because it reads history. Every other golden regenerates,
 so it passes when a field and its golden leave together. One roster with sections is one file
@@ -224,10 +225,10 @@ D1 decides which rule a removal meets:
 > later. "From 1.0" under **Answers** below, and D1's table of what a stable name may do, read the
 > same way.
 >
-> **Decided 2026-12-25: a report field removed in `cli/v1.0.0` needs no bump.** The paragraph
-> below says `VERSIONING.md` binds the `format_version` removed-field row "from `cli/v1.0.0`". It
-> binds the releases after it (#2756), and the owner has confirmed that. So `cli/v1.0.0` may drop a
-> report field with a ledger line and no `format_version` bump.
+> **Decided 2026-12-25.** Asked whether dropping a report field in `cli/v1.0.0` should still need a
+> `format_version` bump, the owner answered: "No bump needed". The paragraph below says
+> `VERSIONING.md` binds the removed-field row "from `cli/v1.0.0`". It binds the releases after it
+> (#2756), so `cli/v1.0.0` may drop a report field with a ledger line.
 
 **`reconciled` is recorded as an exception, and `format_version` stays "1".** It is the first
 line of the ledger. A bump to "2" now would make every consumer degrade loudly over a field
