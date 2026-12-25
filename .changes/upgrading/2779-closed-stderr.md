@@ -10,7 +10,11 @@ pipe it started the server on brings that about.
 | A warning about the corpus, reloaded after a write | JSON-RPC error `-32603`, though the write was made | The tool's result |
 | The banner, at startup | The server exited 101 | The server starts |
 
-The lines that could not be written are lost. `yidam serve --mcp` over stdio still exits when its
-stderr is closed before it starts (#2796).
+The lines that could not be written are lost.
+
+**Two starts still fail with stderr closed (#2796).** `yidam serve --http` exits 101 where another
+binary shadows the one the repository pins, because that warning comes before the server binds.
+`yidam serve --mcp` over stdio exits 101 in every repository. An error at startup also exits 101
+there, and not 2.
 
 **What to do.** Nothing.

@@ -1148,10 +1148,6 @@ fn resolve_served_root(root: Option<&Path>) -> Result<std::path::PathBuf> {
 ///
 /// `root` is the corpus directory, or `None` to resolve it from wherever the client started
 /// this process — see [`crate::paths::resolve_root`].
-#[expect(
-    clippy::print_stderr,
-    reason = "stdio's own line, and its answer to a closed stderr, are #2796"
-)]
 pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()> {
     let root = resolve_served_root(root)?;
     // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
@@ -1162,7 +1158,10 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
     adopt_profile(&mut state, profile);
     state.tools = tools;
     banner(&state);
-    eprintln!("serving MCP over stdio — corpus {}", root.display());
+    #[expect(clippy::print_stderr, reason = "stdio's own line is #2796")]
+    {
+        eprintln!("serving MCP over stdio — corpus {}", root.display());
+    }
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();

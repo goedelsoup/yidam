@@ -1502,33 +1502,44 @@ fn a_server_out_of_descriptors_serves_on_once_they_are_free() {
 
 // ── A stderr nobody is reading (#2779) ─────────────────────────────────────────────────────
 
-/// A server whose stderr has no reader from before it starts, so every line it writes fails.
+/// A server whose stderr is closed as soon as it has said which port it took.
 ///
-/// It cannot say which port it took, so it is told one: bound here and released. Returns once
-/// `/readyz` answers 200, which is after the banner, the address line and the corpus's own
-/// warnings have all failed to be written.
+/// It says that when it binds, before the corpus is loaded, so everything after it is written to
+/// nobody: the corpus's own warnings, the banner and the address line. Under load it may write
+/// some of those before the pipe closes, which asks less of it and never fails a good server.
+/// Told a port instead, it could lose it to another process.
+///
+/// Returns once `/readyz` answers 200, which is after the last of them.
 fn unheard(repo: &Path, extra: &[&str]) -> Server {
     use std::time::{Duration, Instant};
 
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = free.local_addr().unwrap().to_string();
-    let port = free.local_addr().unwrap().port().to_string();
-    drop(free);
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let child = common::yidam()
+    let mut child = common::yidam()
         .env_remove(TOKEN_VAR)
         .current_dir(repo)
-        .args(["serve", "--mcp", "--http", "--port", &port])
+        .args(["serve", "--mcp", "--http", "--port", "0"])
         .args(extra)
         .stdout(Stdio::null())
-        .stderr(writer)
+        .stderr(Stdio::piped())
         .spawn()
         .expect("the binary starts");
+    let mut stderr = BufReader::new(child.stderr.take().expect("stderr is piped"));
+    let mut banner = String::new();
+    let addr = loop {
+        let from = banner.len();
+        if stderr.read_line(&mut banner).unwrap_or(0) == 0 {
+            let _ = child.kill();
+            panic!("the server never said what it bound:\n{banner}");
+        }
+        let bound = banner[from..].split_once("yidam: bound ");
+        if let Some((addr, _)) = bound.and_then(|(_, rest)| rest.split_once(',')) {
+            break addr.to_string();
+        }
+    };
+    drop(stderr);
     let mut server = Server {
         child,
         addr,
-        banner: String::new(),
+        banner,
         said: Arc::default(),
         stderr: None,
     };
@@ -1537,10 +1548,7 @@ fn unheard(repo: &Path, extra: &[&str]) -> Server {
         if let Some(status) = server.child.try_wait().unwrap() {
             panic!("a server nobody is reading ended: {status}");
         }
-        // Connected to first, because `request` takes a refused connection for a failure.
-        if TcpStream::connect(&server.addr).is_ok()
-            && status_of(&request(&server.addr, "GET", "/readyz", &[], "")) == 200
-        {
+        if status_of(&request(&server.addr, "GET", "/readyz", &[], "")) == 200 {
             return server;
         }
         assert!(Instant::now() < deadline, "the server was never ready");
