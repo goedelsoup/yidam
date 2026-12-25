@@ -335,7 +335,7 @@ fn overlay_from(
         ".yidam.toml → {}/.yidam.toml (pinned to {} · {})",
         target.display(),
         &provenance.commit[..provenance.commit.len().min(8)],
-        provenance.template
+        provenance.release
     );
 
     println!();

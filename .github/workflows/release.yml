@@ -53,7 +53,7 @@ on:
   push:
     tags:
       # The CLI layer's tag pattern, per VERSIONING.md's artifact table. NOT `v*`
-      # — that is the template layer, which releases nothing from this workflow.
+      # — that is the template's own series, which ended and whose 28 tags remain.
       - 'cli/v*'
   # Buildable without tagging, to check the matrix still cross-compiles before
   # cutting a release. Uploads nothing.

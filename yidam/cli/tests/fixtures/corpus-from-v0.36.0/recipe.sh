@@ -38,7 +38,12 @@ version=$(basename "$here" | sed -n 's/^corpus-from-v//p')
 tag="cli/v$version"
 commit=$(git -C "$root" rev-parse "$tag^{commit}")
 committed=$(git -C "$root" log -1 --format=%as "$commit")
-template=$(git -C "$root" describe --tags --exact-match --match 'v[0-9]*' "$commit" 2>/dev/null || echo untagged)
+# The template had its own `v*` tags, and a pin a `template` field, up to cli/v0.36.0. A later
+# release's pin has no such line, so ask the task that release shipped whether it writes one.
+template=
+if git -C "$root" show "$commit:mise.yidam.toml" | grep '^template  = ' > /dev/null; then
+  template=$(git -C "$root" describe --tags --exact-match --match 'v[0-9]*' "$commit")
+fi
 
 # ── the released binary, checked before it runs ───────────────────────────────────────────
 asset=$(basename "$archive")
@@ -91,8 +96,8 @@ at 09:00:00
 "$bin" init --example streamflow > /dev/null
 
 # The pin, in the form this release's `yidam-vendor-update` writes it, and a config file: the
-# two that a reader checks strictly.
-cat > .yidam.toml <<END
+# two that a reader checks strictly. An empty `template` is a line this release does not write.
+sed '/^template  = ""$/d' > .yidam.toml <<END
 [yidam]
 origin    = "git@github.com:goedelsoup/yidam.git"
 commit    = "$commit"

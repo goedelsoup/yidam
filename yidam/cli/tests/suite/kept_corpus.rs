@@ -307,6 +307,22 @@ fn journey_smoke_a_kept_corpus_holds_something_to_keep() {
         );
         j.git(&["grep", "-q", "-e", "opened_at:", "--", ".yidam/corpus"]);
 
+        // The pin is the one that release writes. cli/v0.36.0 was the last to share its commit
+        // with a template tag and to write the field (#2593), so a later corpus that has one
+        // was kept by a recipe that wrote the wrong form.
+        let pin: toml::Value =
+            toml::from_str(&j.git(&["show", "HEAD:.yidam.toml"]).stdout).expect("the pin is TOML");
+        let release = corpus.provenance("tag");
+        let template = pin["yidam"].get("template").and_then(|t| t.as_str());
+        j.expect(
+            template == (release == "cli/v0.36.0").then_some("v0.26.0"),
+            &format!("{release}'s pin has the `template` it wrote, or none: {template:?}"),
+        );
+        j.expect(
+            pin["yidam"]["release"].as_str() == Some(release),
+            "the pin names the release that wrote it",
+        );
+
         let has = |f: &dyn Fn(&Value) -> bool| corpus.recorded.iter().any(f);
         for severity in ["error", "warn"] {
             j.expect(

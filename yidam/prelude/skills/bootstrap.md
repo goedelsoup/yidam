@@ -942,7 +942,7 @@ rm -f BOOTSTRAP.md VERSIONING.md
 ```
 
 `BOOTSTRAP.md` is the entry prompt for a repo that has not been bootstrapped — this one now
-has. `VERSIONING.md` documents how yidam releases its own three layers. Keep `LICENSE` and
+has. `VERSIONING.md` documents how yidam releases its own layers. Keep `LICENSE` and
 `mise.yidam.toml`: the first is generic and the second is the inherited task layer that
 `mise.toml` includes. `.gitignore` and `.gitattributes` are already this repository's own —
 step 3 overwrote both from `sadhana/root/`.
@@ -968,7 +968,6 @@ against the wrong baseline.
 [yidam]
 origin    = "git@github.com:goedelsoup/yidam.git"
 commit    = "<40-char sha, or unknown>"
-template  = "untagged"
 committed = "<YYYY-MM-DD — the date of that commit>"
 release   = "unreleased"
 ```

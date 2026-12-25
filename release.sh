@@ -11,10 +11,11 @@
 #     fails on a missing `yidam-core`. That was written at the top of
 #     publish-crates.yml, by the person who then tagged them in the other order
 #     seven hours later.
-#   - Tag patterns differ per layer: `v*` template, `sdk/rust/v*` SDK,
-#     `cli/v*` CLI, `bootstrap/v*` protocol, `editor/v*` extension,
-#     `edit/v*` the web editor. The last two are four characters apart and
-#     are disjoint patterns; `edit` is not an abbreviation of `editor` here.
+#   - Tag patterns differ per layer: `sdk/rust/v*` SDK, `cli/v*` CLI,
+#     `bootstrap/v*` protocol, `editor/v*` extension, `edit/v*` the web
+#     editor. The template has none: it ships in the CLI's release.
+#     `editor/v*` and `edit/v*` are disjoint patterns, four characters apart;
+#     `edit` is not an abbreviation of `editor` here.
 #   - A workflow fires only if it EXISTS at the ref being pushed. Adding the
 #     workflow after the tag produces a tag that triggers nothing, silently.
 #
@@ -48,9 +49,9 @@ usage() {
 usage: ./release.sh <layer> <version> [--dry-run] [--yes]
 
 layers:
-  template    tag v<version>              — no workflow; derived repos pin it
   sdk/rust    tag sdk/rust/v<version>     — publishes yidam-core to crates.io
-  cli         tag cli/v<version>          — binaries, tap, and yidam to crates.io
+  cli         tag cli/v<version>          — binaries, tap, and yidam to crates.io;
+                                            a prelude change takes this one too
   bootstrap   tag bootstrap/v<version>    — protocol version; no workflow
   editor      tag editor/v<version>       — the VS Code extension
   edit        tag edit/v<version>         — @goedelsoup/yidam-edit on npm
@@ -75,13 +76,13 @@ refuse() {
 
 # ── what does this layer tag, and what serves that tag? ──────────────────────
 #
-# MANIFEST is the file whose declared version must equal the requested one;
-# empty means the layer declares its version nowhere (the template layer is a
-# tag and nothing else). WORKFLOWS is what must exist at HEAD for the tag to do
-# anything at all.
+# MANIFEST is the file whose declared version must equal the requested one.
+# WORKFLOWS is what must exist at HEAD for the tag to do anything at all.
 case "$LAYER" in
   template)
-    TAG="v$VERSION";               MANIFEST="";                                        WORKFLOWS="" ;;
+    # The `v*` series ended at v0.26.0 (#2593). Its tags stay, and none follows them.
+    refuse template-series-ended "the template has no tag of its own; a prelude change is a cli release. See VERSIONING.md, Layer 1"
+    exit 1 ;;
   sdk/rust)
     TAG="sdk/rust/v$VERSION";      MANIFEST="yidam/sdks/rust/Cargo.toml";       WORKFLOWS=".github/workflows/publish-crates.yml" ;;
   cli)
@@ -111,18 +112,16 @@ esac
 
 # ── the declared version must be the requested one ───────────────────────────
 declared=""
-if [ -n "$MANIFEST" ]; then
-  if [ ! -f "$MANIFEST" ]; then
-    refuse missing-manifest "$MANIFEST does not exist"
-  else
-    case "$MANIFEST" in
-      *.toml) declared=$(sed -n 's/^version = "\(.*\)"/\1/p' "$MANIFEST" | head -1) ;;
-      *.json) declared=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$MANIFEST" | head -1) ;;
-      *.rs)   declared=$(sed -n 's/.*PROTOCOL_VERSION: &str = "\([^"]*\)".*/\1/p' "$MANIFEST" | head -1) ;;
-    esac
-    if [ "$declared" != "$VERSION" ]; then
-      refuse version-mismatch "$MANIFEST declares '$declared', you asked for '$VERSION'"
-    fi
+if [ ! -f "$MANIFEST" ]; then
+  refuse missing-manifest "$MANIFEST does not exist"
+else
+  case "$MANIFEST" in
+    *.toml) declared=$(sed -n 's/^version = "\(.*\)"/\1/p' "$MANIFEST" | head -1) ;;
+    *.json) declared=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$MANIFEST" | head -1) ;;
+    *.rs)   declared=$(sed -n 's/.*PROTOCOL_VERSION: &str = "\([^"]*\)".*/\1/p' "$MANIFEST" | head -1) ;;
+  esac
+  if [ "$declared" != "$VERSION" ]; then
+    refuse version-mismatch "$MANIFEST declares '$declared', you asked for '$VERSION'"
   fi
 fi
 
@@ -200,9 +199,9 @@ fi
 # `refs/tags/$TAG` and not `$TAG`. `git ls-remote`'s pattern matches a path SUFFIX, not a
 # ref: asked for `v0.1.0` it returns `editor/v0.1.0` and `sdk/rust/v0.1.0`, so the first
 # template release was refused as already existing against two tags belonging to other
-# layers. Four layers share one tag namespace and every place that resolves a tag in this
+# layers. The layers share one tag namespace and every place that resolves a tag in this
 # repository has now asked a question meaning "this layer" in a form that answers for any of
-# them — `releases/latest` in three callers, the nearest-tag `git describe` in the template
+# them — `releases/latest` in three callers, the nearest-tag `git describe` in the provenance
 # pin, and this. The full ref path is the only spelling that means one tag.
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   refuse tag-exists "$TAG already exists locally"
@@ -384,7 +383,7 @@ fi
 # ── say what will happen, then ask ───────────────────────────────────────────
 printf '\n  tag      %s\n' "$TAG"
 printf '  commit   %s  %s\n' "$(git rev-parse --short HEAD)" "$(git log -1 --format=%s | cut -c1-60)"
-if [ -n "$MANIFEST" ]; then printf '  version  %s (from %s)\n' "$declared" "$MANIFEST"; fi
+printf '  version  %s (from %s)\n' "$declared" "$MANIFEST"
 if [ -n "$WORKFLOWS" ]; then
   printf '  fires    %s\n' "$(echo "$WORKFLOWS" | tr ' ' '\n' | sed 's|.github/workflows/||' | paste -sd', ' -)"
 else

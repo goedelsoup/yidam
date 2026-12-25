@@ -320,8 +320,8 @@ fn the_docs_workflow_fires_on_the_tags_its_version_list_is_built_from() {
     );
     assert!(
         !globs.iter().any(|g| g == "v*" || g == "*"),
-        "docs.yml fires on {globs:?}. Four layers release into one tag namespace and only \
-         `{prefix}*` changes this list, so a broader glob is a deploy per template, editor \
+        "docs.yml fires on {globs:?}. Several layers release into one tag namespace and only \
+         `{prefix}*` changes this list, so a broader glob is a deploy per bootstrap, editor \
          and SDK tag that rewrites the site with identical content."
     );
 }

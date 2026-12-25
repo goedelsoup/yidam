@@ -43,8 +43,8 @@ on:
     # the stale window was invisible and its length arbitrary — and it always covered the
     # period right after a release, when a reader following the announcement arrives.
     #
-    # `cli/v*` and not `v*`: four layers release into one tag namespace and only this one is
-    # in the list, so a build per template or editor tag would redeploy identical content.
+    # `cli/v*` and not `v*`: several layers release into one tag namespace and only this one is
+    # in the list, so a build per SDK or editor tag would redeploy identical content.
     #
     # The `paths-ignore` below does not suppress these. GitHub does not evaluate path filters
     # for pushes of tags — a tag push has no changed-file set to filter on — which is the

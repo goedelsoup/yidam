@@ -52,7 +52,7 @@ pub(super) fn check_provenance(root: &Path) -> Answer {
         Some(commit) if commit != "unknown" => Answer::ok(format!(
             "pinned {} ({})",
             &commit[..commit.len().min(12)],
-            pin.template.as_deref().unwrap_or("untagged")
+            pin.release.as_deref().unwrap_or("no release recorded")
         )),
         _ if has_task_layer(root) => Answer::fail(
             format!("{MANIFEST} records no resolvable commit"),
@@ -275,11 +275,11 @@ pub(super) fn check_prelude(root: &Path, today: i64) -> Answer {
 /// The fields of `.yidam.toml` this command reads.
 ///
 /// Parsed with `toml` rather than the `sed` the mise tasks use, because this is the one
-/// consumer that can afford a real parser and the tasks are not.
+/// consumer that can afford a real parser and the tasks are not. A key it does not name is
+/// ignored: a pin written before `cli/v0.37.0` has `template`, and may keep it for a while.
 #[derive(Debug, Default)]
 pub(super) struct ManifestPin {
     commit: Option<String>,
-    template: Option<String>,
     committed: Option<String>,
     /// The release this pin names (RFC-0065 §1). `None` on a pin written before it.
     pub(super) release: Option<String>,
@@ -299,7 +299,6 @@ impl ManifestPin {
         };
         Self {
             commit: field("commit"),
-            template: field("template"),
             committed: field("committed"),
             release: field("release"),
         }
@@ -336,7 +335,7 @@ mod tests {
         let tmp = derived_repo();
         std::fs::write(
             tmp.path().join(MANIFEST),
-            "[yidam]\ncommit = \"unknown\"\ntemplate = \"untagged\"\n",
+            "[yidam]\ncommit = \"unknown\"\nrelease = \"unreleased\"\n",
         )
         .unwrap();
         assert_eq!(check_provenance(tmp.path()).verdict, Verdict::Fail);
@@ -401,13 +400,34 @@ mod tests {
         std::fs::write(
             tmp.path().join(MANIFEST),
             "[yidam]\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\
-             template = \"cli/v0.2.0\"\n",
+             release = \"cli/v0.2.0\"\n",
         )
         .unwrap();
         let c = check_provenance(tmp.path());
         assert_eq!(c.verdict, Verdict::Ok);
-        assert!(c.detail.contains("0123456789ab"), "{}", c.detail);
-        assert!(c.detail.contains("cli/v0.2.0"), "{}", c.detail);
+        assert_eq!(c.detail, "pinned 0123456789ab (cli/v0.2.0)");
+    }
+
+    /// A pin keeps `template` until a task that does not write it rewrites the file (#2593), so
+    /// both ages of one load:
+    /// with `release` beside it, and from before RFC-0065 gave the pin a `release`.
+    #[test]
+    fn a_pin_that_still_has_a_template_field_loads() {
+        let tmp = derived_repo();
+        let old = "[yidam]\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\
+                   template = \"v0.26.0\"\ncommitted = \"2026-12-20\"\n";
+        for (text, detail) in [
+            (
+                format!("{old}release = \"cli/v0.36.0\"\n"),
+                "pinned 0123456789ab (cli/v0.36.0)",
+            ),
+            (old.to_string(), "pinned 0123456789ab (no release recorded)"),
+        ] {
+            std::fs::write(tmp.path().join(MANIFEST), text).unwrap();
+            let c = check_provenance(tmp.path());
+            assert_eq!(c.verdict, Verdict::Ok, "{}", c.detail);
+            assert_eq!(c.detail, detail);
+        }
     }
 
     // ── binary ───────────────────────────────────────────────────────────────
@@ -454,7 +474,7 @@ mod tests {
         let tmp = derived_repo();
         let manifest = match commit {
             Some(c) => format!("[yidam]\ncommit = \"{c}\"\n"),
-            None => "[yidam]\ntemplate = \"cli/v0.2.0\"\n".to_string(),
+            None => "[yidam]\nrelease = \"cli/v0.2.0\"\n".to_string(),
         };
         std::fs::write(tmp.path().join(MANIFEST), manifest).unwrap();
         if with_binary {

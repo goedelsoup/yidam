@@ -1,23 +1,22 @@
 # Versioning and releases
 
-yidam has **four independent versioning layers**. They share a monorepo but release on separate
-trains with separate semantics, because they have genuinely different lifetimes: what a derived
-repository *inherits* and what a person *runs* do not move together, and forcing one version on
-both would make every CLI patch imply that every corpus is out of date.
+yidam has **four versioning layers**. They share a monorepo, and three of them release on separate
+trains with separate semantics. The template is the exception: what a derived repository
+*inherits* ships in the CLI's release and takes its version.
 
 | Layer | What it covers | Tag |
 |---|---|---|
-| 1 — Template | Everything a derived repo inherits at bootstrap: directory layout, prelude documents, REGEN marker format, scaffolding, `BOOTSTRAP.md` | `v{x.y.z}` |
+| 1 — Template | Everything a derived repo inherits at bootstrap: directory layout, prelude documents, REGEN marker format, scaffolding, `BOOTSTRAP.md` | none; it ships in `cli/v{x.y.z}` |
 | 2 — SDKs | The prelude model implemented in Rust, TypeScript, Python | `sdk/rust/v{x.y.z}` |
 | 3 — Bootstrap protocol | The bootstrap sequence and the harness that scores it | `bootstrap/v{x.y.z}` |
 | 4 — Tooling | The `yidam` CLI and the editor client | `cli/v{x.y.z}`, `editor/v{x.y.z}` |
 
-**One namespace, four layers.** Because all four release from one repository, they routinely tag
-the same commit — and a question phrased as "what is the latest release?" answers for whichever
+**One namespace, several tag series.** Because all of them release from one repository, they
+routinely tag the same commit — and a question phrased as "what is the latest release?" answers for whichever
 layer happened to tag last. That has broken real things: at one commit carrying `cli/v0.4.0`,
 `sdk/rust/v0.3.0` and `editor/v0.1.0` at once, a bare `git describe` answered `editor/v0.1.0`,
 so every repository cloned there recorded a VS Code extension's version as the version of its
-template layer. Any code asking "which tag?" must name the layer it means.
+template. Any code asking "which tag?" must name the layer it means.
 
 **There is a second versioning document, and the split is deliberate.** This page is what a
 reader consults: what the four layers are, how a derived repository pins and adopts one, and
@@ -35,14 +34,11 @@ these two may go out of step on prose, never on a fact.
 
 ## Layer 1 — Template
 
-Tagged `v{major}.{minor}.{patch}` on the monorepo root — bare, with no prefix, which is what
-distinguishes this layer from the three that prefix theirs.
+The template has no version of its own. It ships in the `cli/v*` release, and a change to it takes
+the bump named in [the CLI's table](#what-each-bump-of-the-cli-means).
 
-| Bump | What changed |
-|---|---|
-| Patch | Typo or documentation fix in the prelude |
-| Minor | New prelude document, new skill, new optional REGEN section |
-| Major | Directory layout change, REGEN marker format change, constitutional revision |
+It had its own tags until `v0.26.0`, a bare `v*` series of 28. Each is on a commit that also
+carries a `cli/v*` tag. They stay, so a `YIDAM_REF` that names one still works. No more are cut.
 
 ### How a derived repo pins it
 
@@ -52,20 +48,23 @@ Every derived repository carries a `.yidam.toml` at its root, written by `clone`
 [yidam]
 origin    = "git@github.com:goedelsoup/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
-template  = "v0.1.0+4"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"
 cli       = "0.16.0 (ce5e738)"
 ```
 
 `commit` is the field that makes the pin resolvable — it is what the re-vendor procedure and CI
-check out. `template` is the nearest template-layer tag at or behind that commit. It reads
-`<tag>+<n>` when `n` commits follow the tag, and `"untagged"` when no ancestor has one. `release` is the
-nearest `cli/vX.Y.Z` release the same way: the version the pin installs, and what `yidam due`'s
-`template` clock counts newer releases against. `committed` is
+check out. `release` is the nearest `cli/vX.Y.Z` release at or behind that commit. It reads
+`<tag>+<n>` when `n` commits follow the tag, and `"unreleased"` when no ancestor has one. It is
+the version the pin installs, and what `yidam due`'s `template` clock counts newer releases
+against. `committed` is
 that commit's author date, which is how `yidam doctor` reports the prelude's age. `cli` is the
 `yidam` binary in use when the file was written: its version and build commit. That is often not
 the release the pin installs.
+
+A pin written before `cli/v0.37.0` also has a `template` field, which named the nearest `v*` tag.
+Nothing reads it. A re-vendor runs the task the repository already holds, so the first one after
+the upgrade still writes the field and the next does not. Read `release` instead.
 
 There is one optional table beside it, and it is the repository's rather than yidam's:
 
@@ -97,7 +96,7 @@ in the file.
 ```sh
 mise run yidam-vendor-update                     # re-vendor at the newest cli/v* release
 YIDAM_REF=HEAD mise run yidam-vendor-update      # unreleased main (yidam-build compiles it)
-YIDAM_REF=v0.2.0 mise run yidam-vendor-update    # target a tag or branch
+YIDAM_REF=cli/v0.36.0 mise run yidam-vendor-update   # target a tag or branch
 mise run yidam-vendor-status                     # is there a newer release?
 ```
 
@@ -122,8 +121,8 @@ has no markers yet gets them from `yidam migrate scaffold`. `yidam doctor` repor
 in `.github/workflows/` that the running binary does not have, with its file and line.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A derived repository is never frozen
-at its birth prelude: a typo or vocabulary fix made upstream is a patch bump, and it reaches the
-repository on the next template bump it adopts.
+at its birth prelude: a typo or vocabulary fix made upstream is a CLI patch, and it reaches the
+repository with the next release it adopts.
 
 ## Layer 2 — SDKs
 
@@ -149,7 +148,7 @@ while `yidam` did not exist on crates.io.
 
 Tagged `bootstrap/v{x.y.z}`. It covers the bootstrap sequence itself and the harness that scores
 a run against the [rubric](quality-rubric.md) — a change here changes what a *good* bootstrap
-means, which is why it is not folded into the template layer.
+means, which is why it is not folded into the CLI's release as the template is.
 
 ## Layer 4 — Tooling
 
@@ -189,6 +188,14 @@ the release list — the channel check resolves it from the `edit/v*` tag instea
 `editor/v*` are four characters apart and disjoint as patterns, so neither tag starts the
 other's workflow; a test holds that, because a workflow firing on the wrong tag publishes
 nothing and looks exactly like one that has not finished.
+
+### What each bump of the CLI means
+
+| Bump | In the CLI | In the template it carries |
+|---|---|---|
+| Patch | A bug fix | A typo or documentation fix in the prelude |
+| Minor | A new command, flag or report field | A new prelude document, skill or optional REGEN section |
+| Major | A command or flag removed, or a verdict's meaning changed | A directory layout change, a REGEN marker format change, or a constitutional revision |
 
 ### The contract between the CLI and the editor clients is `format_version`
 

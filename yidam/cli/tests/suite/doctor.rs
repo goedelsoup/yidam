@@ -275,7 +275,7 @@ fn strict_is_what_turns_a_warning_into_a_nonzero_exit() {
     std::fs::write(
         tmp.path().join(".yidam.toml"),
         "[yidam]\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\
-         template = \"untagged\"\ncommitted = \"2020-01-01\"\n",
+         committed = \"2020-01-01\"\nrelease = \"unreleased\"\n",
     )
     .unwrap();
 

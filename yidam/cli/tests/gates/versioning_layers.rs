@@ -186,8 +186,8 @@ fn every_file_a_versioning_document_names_exists() {
 #[test]
 fn both_versioning_documents_name_the_same_tag_prefixes() {
     let prefixes = |text: &str| -> std::collections::BTreeSet<String> {
-        // Every backticked `<prefix>v{…}` token. The template layer's prefix is empty, which
-        // is why the match is on `v{` rather than on a separator.
+        // Every backticked `<prefix>v{…}` token. Matched on `v{` rather than on a separator, so
+        // the template's ended bare `v{…}` would show up here as an empty prefix.
         text.split('`')
             .skip(1)
             .step_by(2)
@@ -201,9 +201,14 @@ fn both_versioning_documents_name_the_same_tag_prefixes() {
         let set = prefixes(&text);
         assert!(
             set.len() >= 5,
-            "{doc} yielded {} tag prefix(es) ({set:?}); five layers have carried one since \
-             #609, so this is parsing the wrong thing and the comparison below is vacuous",
+            "{doc} yielded {} tag prefix(es) ({set:?}); five have been released since #609, so \
+             this is parsing the wrong thing and the comparison below is vacuous",
             set.len()
+        );
+        assert!(
+            !set.contains(""),
+            "{doc} documents a bare `v{{…}}` tag as one that is cut. That was the template's \
+             series, and it ended (#2593)."
         );
         found.push((doc, set));
     }
@@ -532,8 +537,8 @@ fn the_layers_are_numbered_and_counted_consistently() {
         );
     }
     assert!(
-        text.contains("four independent versioning layers"),
-        "the opening sentence still counts three"
+        text.contains("four versioning layers"),
+        "the opening sentence no longer counts the four layers the headings number"
     );
 }
 
@@ -546,9 +551,8 @@ fn the_layers_are_numbered_and_counted_consistently() {
 /// nothing checks rots at the first move.
 ///
 /// It asserts the *pattern*, not merely that a release workflow exists. The CLI layer tags
-/// `cli/v{...}` and the template layer tags `v{...}`; a workflow listening on `v*` would
-/// publish a CLI binary every time the template released, and both spellings look correct
-/// in a diff.
+/// `cli/v{...}`; the bare `v*` was the template's, whose 28 tags are still in the namespace,
+/// and both spellings look correct in a diff.
 #[test]
 fn the_cli_release_workflow_triggers_on_the_documented_tag_pattern() {
     let workflow = repo_root().join(".github/workflows/release.yml");
@@ -565,10 +569,8 @@ fn the_cli_release_workflow_triggers_on_the_documented_tag_pattern() {
          documents for the yidam CLI"
     );
 
-    // The template layer's bare `v*` would match `cli/v0.1.0` too under some globbing, but
-    // more importantly it would fire this workflow on a template release. Neither layer may
-    // publish the other's artifact — VERSIONING.md: "Never bump a layer as a side effect of
-    // another layer's release."
+    // A bare `v*` would match `cli/v0.1.0` too under some globbing, and it would fire this
+    // workflow on a re-pushed tag of the template's ended series.
     for line in text.lines() {
         let t = line
             .trim()
@@ -576,8 +578,8 @@ fn the_cli_release_workflow_triggers_on_the_documented_tag_pattern() {
             .trim_matches(['\'', '"']);
         assert_ne!(
             t, "v*",
-            "release.yml listens on the template layer's bare `v*`; it must publish the CLI \
-             layer's `cli/v*` only"
+            "release.yml listens on a bare `v*`, the template's ended series; it must publish \
+             the CLI layer's `cli/v*` only"
         );
     }
 }
@@ -585,8 +587,7 @@ fn the_cli_release_workflow_triggers_on_the_documented_tag_pattern() {
 /// No publishing workflow answers to another layer's tag.
 ///
 /// Same reasoning as the CLI check above, generalised, and the case for it got sharper with
-/// every layer added. Five patterns in this repository end in `v*` and four of them are
-/// prefixed; `release.sh` is the only place that knows which belongs to which layer, and it
+/// every layer added. Five patterns in this repository end in `v*`; `release.sh` is the only place that knows which belongs to which layer, and it
 /// knows it as a string. A workflow listening on the wrong one publishes the wrong artifact
 /// on someone else's release, and every spelling involved looks correct in a diff.
 ///

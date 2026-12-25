@@ -131,7 +131,7 @@ genesis and runs once. Re-vendor the prelude, which is what brings this director
 declare the profile:
 
 ```sh
-YIDAM_REF=<template tag> mise run yidam-vendor-update
+YIDAM_REF=<release tag> mise run yidam-vendor-update
 yidam kuten adopt inquiry
 ```
 

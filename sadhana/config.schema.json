@@ -15,7 +15,7 @@
     },
     "CatalogConfig": {
       "additionalProperties": false,
-      "description": "What this corpus has decided about how its sources age.\n\nNot `.yidam.toml`. That file is the *template provenance pin* — `origin`, `commit`,\n`template`, `committed` — and records which yidam governs a corpus. This one records what\nthe corpus decided about itself, which is where `escalate_after` and\n`withdraw_uncited_after` already live.",
+      "description": "What this corpus has decided about how its sources age.\n\nNot `.yidam.toml`. That file is the *template provenance pin* — `origin`, `commit`,\n`committed`, `release`, `cli` — and records which yidam governs a corpus. This one records what\nthe corpus decided about itself, which is where `escalate_after` and\n`withdraw_uncited_after` already live.",
       "properties": {
         "ttl_days": {
           "description": "Days a catalog entry may stand before it is worth looking at again, when the entry\ndoes not declare its own.\n\nA default rather than the mechanism: the per-entry `ttl_days:` is the primary form,\nbecause a gauge record and a statute do not age at the same rate. This exists for the\ncommon case of a corpus whose sources mostly do age alike, so that adopting a TTL is\none line rather than one line per entry.\n\nAbsent means **no entry expires unless it says so itself**, which is every corpus\nuntil someone turns it on. The reasoning is [`LintConfig::escalate_after`]'s and is\nnot repeated.\n\n```toml\n[catalog]\nttl_days = 180\n```",
