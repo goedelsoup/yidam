@@ -44,6 +44,8 @@ pub(crate) struct File {
     parse: fn(Value) -> Result<(), String>,
     pub(crate) unlisted: BTreeMap<&'static str, Vec<&'static str>>,
     pub(crate) readers: Vec<Reader>,
+    /// The top-level names that a second type, which reads part of the file, takes.
+    pub(crate) second: Vec<&'static str>,
 }
 
 impl File {
@@ -72,6 +74,7 @@ impl File {
             parse,
             unlisted: BTreeMap::new(),
             readers: Vec::new(),
+            second: Vec::new(),
         }
     }
 
@@ -107,6 +110,12 @@ impl File {
     /// A function that parses a file of this kind, and so says when it sets a deprecated key.
     pub(crate) fn reader(mut self, name: &'static str, read: fn(&str)) -> Self {
         self.readers.push((name, read));
+        self
+    }
+
+    /// The names of another type that reads the same file, which the schema is not derived from.
+    pub(crate) fn second_type(mut self, names: Vec<&'static str>) -> Self {
+        self.second.extend(names);
         self
     }
 

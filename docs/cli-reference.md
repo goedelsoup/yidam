@@ -112,11 +112,17 @@ A config key is a key of one of these files:
 - a source pack's `pack.toml`
 - `corpus.toml` and `universal.yml` under `.yidam/corpus/`
 - `questions.yml` and `goals.yml` under `.yidam/bench/`
-- `.yidam/decisions/kuten.yml`
+- the `kuten` and `revision` keys of `.yidam/decisions/kuten.yml`
 - the file that `serve --oauth` names
 
-Five other kinds of file have no tier: class files (`.ont.yml`), nodes, frontmatter, a kuten's
-profile and `.yidam.toml`. No rule below covers their keys.
+These other kinds of file have no tier, and no rule below covers their keys:
+
+- class files (`.ont.yml`) and nodes
+- the frontmatter of any Markdown file
+- decision records, `.yidam/decisions/*.yml`, apart from the two keys above
+- `.yidam/lint-baseline.yml`
+- the files a calculator writes under `.yidam/computed/`
+- a kuten's profile and `.yidam.toml`
 
 | Tier | What a release may do to it |
 |---|---|

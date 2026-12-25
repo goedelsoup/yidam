@@ -75,6 +75,13 @@ fn the_parser_the_schema_and_the_roster_name_the_same_keys() {
             "{}: an `unlisted` entry for a table whose parser lists its names",
             file.section()
         );
+        for name in &file.second {
+            assert!(
+                probe.found.contains(*name),
+                "{}: a second type reads `{name}`, which the schema lacks",
+                file.section()
+            );
+        }
         // The roster is written by the binary's tests, which run after these.
         if crate::golden::updating() {
             continue;

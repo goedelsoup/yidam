@@ -508,10 +508,16 @@ fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
             "{ROSTER} lists almost nothing under `{section}`"
         );
     }
-    // The smallest of these files has one key.
+    // Only `config` has a floor. Every other file's section is compared with its parser, key by
+    // key, by a test in `src/cmd/file_keys.rs`, and the smallest of them holds one key.
     for section in Kind::FILES.map(Kind::section) {
+        let floor = if section == Kind::Config.section() {
+            20
+        } else {
+            0
+        };
         assert!(
-            names.get(section).is_some_and(|n| !n.is_empty()),
+            names.get(section).is_some_and(|n| n.len() > floor),
             "{ROSTER} lists nothing under `{section}`"
         );
     }

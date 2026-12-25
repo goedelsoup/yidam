@@ -374,9 +374,9 @@ emits it, so a report from an experimental command is experimental whole.
 
 A config key is a key of any file with a section on the roster below: a repository's `config.toml`,
 a binding, `tonpa.toml`, `role.toml` and the rest (#2764, #2765).
-[The CLI reference](docs/cli-reference.md#stability) lists those files, and the five kinds that a
-person writes and that have no section. The keys of those five have no tier, and nothing refuses a
-rename of one.
+[The CLI reference](docs/cli-reference.md#stability) lists those files, and the kinds that have no
+section, such as a class file or a decision record. The keys of those have no tier, and nothing
+refuses a rename of one.
 
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in

@@ -275,6 +275,7 @@ impl<'de> Deserialize<'de> for Run {
                 Ok(Self::Argv(argv))
             }
             toml::Value::Table(declared) => {
+                let every = named(declared.keys());
                 let (mut t, unread): (toml::Table, toml::Table) = declared
                     .into_iter()
                     .partition(|(key, _)| TYPED_ARM.contains(&key.as_str()));
@@ -290,10 +291,9 @@ impl<'de> Deserialize<'de> for Run {
                     None => {
                         return Err(D::Error::custom(format!(
                             "a table-shaped `run` declares a typed arm, and `gluon` is the only \
-                             arm there is — this one declares {}.\n  \
+                             arm there is — this one declares {every}.\n  \
                              argv:  run = [\"sh\", \".yidam/capabilities/x.sh\"]\n  \
-                             typed: run = {{ gluon = \".yidam/capabilities/x.glu\" }}",
-                            named(t.keys().chain(unread.keys()))
+                             typed: run = {{ gluon = \".yidam/capabilities/x.glu\" }}"
                         )))
                     }
                 };
@@ -1827,6 +1827,17 @@ verb   = "compute"
         );
         assert_eq!(literal_prefix("web/*.json"), "web");
         assert_eq!(literal_prefix("**/x"), "");
+    }
+
+    /// The keys come in the order every other refusal gives them, whatever the arm reads first.
+    #[test]
+    fn a_typed_run_with_no_script_lists_every_key_it_declares() {
+        let text = "[capability.x]\nrun = { calls = 1, budget = 2 }\n";
+        let err = format!("{:#}", toml::from_str::<Manifest>(text).unwrap_err());
+        assert!(
+            err.contains("this one declares `budget`, `calls`."),
+            "{err}"
+        );
     }
 }
 

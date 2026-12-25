@@ -599,6 +599,7 @@ properties:
 pub(crate) mod keys {
     use super::{Declared, DeclaredEdgeClaims, Universal};
     use crate::file_keys::{names_of, File};
+    use crate::prose::{universal_prose, UniversalProse};
     use crate::tiers::Kind as Key;
 
     const FULL: &str = r#"
@@ -621,5 +622,7 @@ refusals:
             .unlisted("properties[]", &names_of::<Declared>())
             .unlisted("edge_claims", &names_of::<DeclaredEdgeClaims>())
             .reader("Universal::parse", |text| drop(Universal::parse(text)))
+            .second_type(names_of::<UniversalProse>())
+            .reader("universal_prose", |text| drop(universal_prose(text)))
     }
 }
