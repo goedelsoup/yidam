@@ -376,6 +376,25 @@ Two removals of a report field get past it:
 - A path does not say which command reports it. `index_present` could leave `status` unnoticed
   while `index-status` still has it.
 
+### How strict a gate is sits outside semver
+
+A gate may refuse in one release what it passed in the last (#2590, RFC-0099 D3). A derived
+repository pins a release and its CI runs that binary, so the pin holds its check set. It meets a
+new check when its owner moves the pin, with the upgrade note in hand.
+
+| Change | When | What is owed |
+|---|---|---|
+| A new check | A minor may add one at any severity, error included. A patch may not add one at error | An upgrade note that names it, where it is new at error |
+| A changed severity | A minor may raise one, which is the same event as a new error check. A patch may not | An upgrade note that names it, where it rose |
+| A new value in a set | A minor may add one to any set of values a report publishes. A consumer treats a value it does not know as unknown | Nothing. A value that leaves is a removed name, and needs a line in the ledger |
+
+The rule is the same for `lint`, `doctor` and `graph-check`. No config key holds a new check at
+warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows, by comparing the
+roster's severities with the last release's. Like the rest of that gate, it is skipped until a
+release after `cli/v0.36.0` has been cut. A `doctor` check declares no severity, so any new one
+needs a note. `graph-check` gives its issues no id, so its row is held by review and by
+`mise run fleet-check`.
+
 ### Pinning in derived repos
 
 Nothing new in `.yidam.toml`. The CLI is already pinned by the `commit` field that records

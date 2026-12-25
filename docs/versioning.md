@@ -227,6 +227,25 @@ read it.
 three implementations render one version alike, and the parity goldens hold them to it. It does not
 mean that the text stays the same from one release to the next.
 
+### A gate may get stricter in a minor release
+
+A corpus that passed `lint` under one release can fail under the next with no file changed. How
+strict a gate is sits outside semver. Your pin holds your check set, because your CI runs the release
+it names. You meet a new check when you move the pin.
+
+| Change | In a minor release | In a patch release |
+|---|---|---|
+| A new check | At any severity, error included | Not at error |
+| A changed severity | It may rise | It does not rise |
+| A new value in a set | Any set a report publishes may grow | Not expected |
+
+A raised severity counts as a new error check. Each one, and each new error check, is named in an
+[upgrade note](upgrading.md). The rule is the same for `lint`, `doctor` and `graph-check`. No config
+key holds a new check at warning.
+
+A script or an editor that reads `--format json` treats a value it does not know as unknown. It does
+not refuse the report.
+
 ### Each CLI release ships the spec a producer writes against
 
 A repository that writes `.yidam/` files without building yidam needs the schemas, the commit

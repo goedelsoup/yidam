@@ -11,14 +11,17 @@
 //! enumerated. The sections are read from the file here, so a new one is covered without an
 //! edit. A section that is dropped is every name in it, removed.
 //!
+//! **A check that can newly fail a corpus is named in an upgrade note** (#2590, RFC-0099 D3). A
+//! minor may add a check at error severity, or raise a severity, and a patch may do neither.
+//! [`stricter`] says which those are, from the same two rosters. Two limits. `graph-check`
+//! reports its issues as text with no id, so a new one of those is not seen here. And a check
+//! that keeps its id and severity while finding more is `mise run fleet-check`'s to see.
+//!
 //! **The gate starts with the first release that carries a roster.** [`LAST_WITHOUT`] is the
 //! last release that has none. Against that release or an older one there is nothing to
 //! compare, and the test reports itself skipped. Against a later one a missing roster is a
 //! failure, because the way to get there is to move or delete the file, and a gate that took
 //! that for "not yet" would never compare anything again.
-//!
-//! What it does not hold: that a severity did not rise, which is RFC-0099 D3's clause, or that
-//! a stable name leaves only at a major, which is D1's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -32,6 +35,8 @@ use crate::plugin_version::last_release;
 
 const ROSTER: &str = "yidam/cli/surface/roster.json";
 const LEDGER: &str = "yidam/cli/surface/removals.toml";
+/// Where an upgrade note waits for its release.
+const STAGED: &str = ".changes/upgrading";
 
 /// The last release cut before the roster existed. If another is cut before this file reaches
 /// `main`, that one is the last.
@@ -178,48 +183,160 @@ fn released_roster(tag: &str, text: Option<&str>) -> Result<Option<Roster>, Stri
     }
 }
 
+/// The severity each check is declared at, and `None` for one that declares none.
+type Severities = BTreeMap<String, Option<String>>;
+
+fn severities(text: &str) -> Severities {
+    let doc: Value = serde_json::from_str(text).unwrap_or_else(|e| panic!("{ROSTER}: {e}"));
+    let checks = doc["checks"].as_array().into_iter().flatten();
+    checks
+        .map(|entry| {
+            let name = entry["name"].as_str().expect("an entry has a name");
+            (name.into(), entry["severity"].as_str().map(String::from))
+        })
+        .collect()
+}
+
+/// The checks that can fail a corpus the last release passed, and why each can.
+///
+/// A `doctor` check declares no severity, because its verdict is answered per run, and any of
+/// them may answer `fail`. So a new one counts. `cycle` and `propose` declare none either, and
+/// neither gates.
+fn stricter(then: &Severities, here: &Severities) -> Vec<(String, String)> {
+    let rank = |severity: &str| {
+        ["info", "warn", "error"]
+            .iter()
+            .position(|s| *s == severity)
+            .unwrap_or_else(|| panic!("`{severity}` is not a severity this gate knows"))
+    };
+    let why = |name: &str, severity: &Option<String>| match (then.get(name), severity) {
+        (None, None) if name.starts_with("doctor:") => Some("is new, and may fail".to_string()),
+        (None | Some(None), Some(now)) if now == "error" => Some("is new at error".to_string()),
+        (Some(Some(was)), Some(now)) if rank(now) > rank(was) => {
+            Some(format!("rose from {was} to {now}"))
+        }
+        _ => None,
+    };
+    here.iter()
+        .filter_map(|(name, severity)| Some((name.clone(), why(name, severity)?)))
+        .collect()
+}
+
+/// Whether `notes` names the check `<command>:<id>`, in backticks, with its command or without.
+/// A family, `<id><name>`, is named by any of its members.
+fn is_named(check: &str, notes: &str) -> bool {
+    let id = check.split_once(':').map_or(check, |(_, id)| id);
+    [check, id].iter().any(|n| match n.strip_suffix("<name>") {
+        Some(family) => notes.contains(&format!("`{family}")),
+        None => notes.contains(&format!("`{n}`")),
+    })
+}
+
+/// What got stricter and may not have, or not without a word.
+///
+/// The manifest keeps the last release's version until the next is prepared, so only a manifest
+/// that has moved says the next release is a patch.
+fn unannounced(
+    (released, now): (Version, Version),
+    then: &Severities,
+    here: &Severities,
+    notes: &str,
+) -> Vec<String> {
+    let patch = now > released && released.3 && (now.0, now.1) == (released.0, released.1);
+    stricter(then, here)
+        .into_iter()
+        .filter_map(|(name, why)| {
+            let wrong = if patch {
+                "in a patch release"
+            } else if is_named(&name, notes) {
+                return None;
+            } else {
+                "and no upgrade note names it"
+            };
+            Some(format!("`{name}` {why}, {wrong}"))
+        })
+        .collect()
+}
+
+/// The sections of `docs/upgrading.md` filed under a release later than `released`: what a
+/// release being cut has already moved out of the staging directory.
+fn filed_since(page: &str, released: Version) -> String {
+    let mut out = String::new();
+    let mut later = false;
+    for line in page.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            later = version(heading.trim()).is_some_and(|v| v > released);
+        }
+        if later {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Every upgrade note the next release will carry, staged or already filed.
+fn notes_since(root: &Path, released: Version) -> String {
+    let mut out = filed_since(&read(root, "docs/upgrading.md"), released);
+    for file in tracked_under(root, STAGED) {
+        if file.ends_with(".md") && !file.ends_with("/README.md") {
+            out.push_str(&read(root, &file));
+        }
+    }
+    out
+}
+
 fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel} is unreadable: {e}"))
 }
 
+/// The last release and the roster it carried, as text.
+///
 /// Skipped where there is no release to compare with, and where the last release is older than
 /// the roster. Under CI the first is a failure: every job that runs this fetches the whole
 /// history, and one that stopped would pass here for good.
-#[test]
-fn no_public_name_left_since_the_last_release_without_a_line() {
-    let root = canonical_repo_root();
-    let Some(tag) = last_release(&root) else {
+fn last_carried(root: &Path) -> Option<(String, String)> {
+    let Some(tag) = last_release(root) else {
         ci_report::skipped_unless_ci(
             "run `git fetch --tags --unshallow` first: the public names are compared with the \
              last `cli/v*` release, and no such tag is reachable here",
         );
-        return;
+        return None;
     };
     // Asked of the tree first, so that an unreadable object is an error and not an absence.
-    let carried = Git::new(&root)
+    let carried = Git::new(root)
         .args(["ls-tree", "--name-only"])
         .rev(&tag)
         .paths([ROSTER])
         .run()
         .expect("the tree of a reachable tag is readable");
     let text = (!carried.trim().is_empty()).then(|| {
-        Git::new(&root)
+        Git::new(root)
             .arg("show")
             .rev(format!("{tag}:{ROSTER}"))
             .run()
             .expect("a file the release lists is readable")
     });
-    let then = match released_roster(&tag, text.as_deref()) {
-        Ok(Some(then)) => then,
+    match released_roster(&tag, text.as_deref()) {
+        Ok(Some(_)) => text.map(|text| (tag, text)),
         Ok(None) => {
             ci_report::skipped(&format!(
                 "release a version after {LAST_WITHOUT} first: {tag} was cut before {ROSTER} \
                  existed, so there are no released names to compare with"
             ));
-            return;
+            None
         }
         Err(why) => panic!("{why}"),
+    }
+}
+
+#[test]
+fn no_public_name_left_since_the_last_release_without_a_line() {
+    let root = canonical_repo_root();
+    let Some((tag, text)) = last_carried(&root) else {
+        return;
     };
+    let then = roster(&text);
     let released = version(&tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
     let found = problems(
         released,
@@ -232,6 +349,29 @@ fn no_public_name_left_since_the_last_release_without_a_line() {
         "public names and {LEDGER} disagree about what left since {tag}:\n  {}\n\nA script, an \
          editor or a corpus may use any of these. Put the name back, or add a line to {LEDGER} \
          with the release it will be gone from and the reason.",
+        found.join("\n  ")
+    );
+}
+
+/// RFC-0099 D3, reported as skipped where the comparison above is and for the same reasons.
+#[test]
+fn no_check_got_stricter_since_the_last_release_without_a_note() {
+    let root = canonical_repo_root();
+    let Some((tag, text)) = last_carried(&root) else {
+        return;
+    };
+    let released = version(&tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
+    let now = version(concat!("cli/v", env!("CARGO_PKG_VERSION"))).expect("a manifest version");
+    let found = unannounced(
+        (released, now),
+        &severities(&text),
+        &severities(&read(&root, ROSTER)),
+        &notes_since(&root, released),
+    );
+    assert!(
+        found.is_empty(),
+        "a corpus that passed under {tag} may fail on these:\n  {}\n\nThat is allowed in a minor \
+         release, and not in a patch. Name each one in backticks in a note under {STAGED}/.",
         found.join("\n  ")
     );
 }
@@ -502,5 +642,120 @@ fn only_a_release_older_than_the_roster_may_lack_one() {
     assert_eq!(
         released_roster(LAST_WITHOUT, Some(THEN)),
         Ok(Some(roster(THEN)))
+    );
+}
+
+// ── the severity clause, over constructed rosters and notes ───────────────────
+
+/// `checks` as [`severities`] reads them: `(name, severity)`, with "" for none declared.
+fn declared(checks: &[(&str, &str)]) -> Severities {
+    let entries: Vec<Value> = checks
+        .iter()
+        .map(|(name, severity)| match *severity {
+            "" => serde_json::json!({ "name": name }),
+            severity => serde_json::json!({ "name": name, "severity": severity }),
+        })
+        .collect();
+    severities(&serde_json::json!({ "checks": entries }).to_string())
+}
+
+#[test]
+fn a_new_error_or_a_raised_severity_has_to_be_named_in_a_note() {
+    let minor = (RELEASED, (0, 38, 0, true));
+    let then = declared(&[
+        ("lint:a", "warn"),
+        ("lint:b", "error"),
+        ("lint:c", "info"),
+        ("doctor:d", ""),
+    ]);
+    for (name, severity, why) in [
+        ("lint:new", "error", "is new at error"),
+        ("derive:new", "error", "is new at error"),
+        ("lint:a", "error", "rose from warn to error"),
+        ("lint:c", "warn", "rose from info to warn"),
+        ("doctor:new", "", "is new, and may fail"),
+        ("doctor:d", "error", "is new at error"),
+    ] {
+        let mut here = then.clone();
+        here.extend(declared(&[(name, severity)]));
+        assert_eq!(
+            unannounced(minor, &then, &here, "A note about `lint:newer`."),
+            [format!("`{name}` {why}, and no upgrade note names it")]
+        );
+        let id = name.split_once(':').unwrap().1;
+        for note in [format!("Now `{name}` fails."), format!("Now `{id}` fails.")] {
+            assert!(unannounced(minor, &then, &here, &note).is_empty(), "{note}");
+        }
+        // The word alone is not the check.
+        assert_eq!(
+            unannounced(minor, &then, &here, &format!("Now {id}.")).len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn a_check_that_can_fail_nothing_new_needs_no_note() {
+    let minor = (RELEASED, (0, 38, 0, true));
+    let then = declared(&[
+        ("lint:a", "warn"),
+        ("lint:b", "error"),
+        ("lint:gone", "error"),
+    ]);
+    let here = declared(&[
+        ("lint:a", "info"),
+        ("lint:b", "warn"),
+        ("lint:new", "warn"),
+        ("cycle:new", ""),
+        ("propose:new", ""),
+    ]);
+    assert!(unannounced(minor, &then, &here, "").is_empty());
+}
+
+#[test]
+fn a_patch_release_makes_no_check_stricter_whatever_the_notes_say() {
+    let (then, here) = (
+        declared(&[("lint:a", "warn")]),
+        declared(&[("lint:a", "error")]),
+    );
+    let at = |now| unannounced((RELEASED, now), &then, &here, "`a`");
+    assert_eq!(
+        at((0, 37, 1, true)),
+        ["`lint:a` rose from warn to error, in a patch release"]
+    );
+    // Not yet prepared, a minor, and a major.
+    for now in [RELEASED, (0, 38, 0, true), (1, 0, 0, true)] {
+        assert!(at(now).is_empty(), "{now:?}");
+    }
+}
+
+#[test]
+fn a_family_of_checks_is_named_by_a_member() {
+    assert!(is_named(
+        "lint:policy:<name>",
+        "Now `policy:no-drafts` fails."
+    ));
+    assert!(!is_named("lint:policy:<name>", "Now `policies` fail."));
+}
+
+/// A note filed for a release that shipped is about that release.
+#[test]
+fn only_a_note_for_a_release_not_yet_cut_counts() {
+    let page = "Intro `a`.\n\n## cli/v0.38.0\n\n### New\n\n`b`\n\n## cli/v0.37.0\n\n`c`\n";
+    let found = filed_since(page, RELEASED);
+    assert!(found.contains("`b`"), "{found}");
+    assert!(!found.contains("`a`") && !found.contains("`c`"), "{found}");
+}
+
+/// The real roster, so that the clause is not reading a column that moved.
+#[test]
+fn the_severity_column_is_read_from_the_roster_there_is() {
+    let here = severities(&read(&canonical_repo_root(), ROSTER));
+    let errors = here.values().flatten().filter(|s| *s == "error").count();
+    assert!(errors > 20, "only {errors} checks read as error");
+    let found = stricter(&Severities::new(), &here);
+    assert!(
+        found.len() > errors,
+        "every error check and every doctor check is new"
     );
 }
