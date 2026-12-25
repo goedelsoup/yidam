@@ -48,6 +48,8 @@
 
 use std::fmt::Write as _;
 
+use yidam::tiers::{self, Kind, Surface, Tier, SURFACES};
+
 /// One command's placement.
 pub struct Entry {
     /// The subcommand name, exactly as clap knows it.
@@ -384,6 +386,15 @@ const WRITES: &str = "*";
 /// subcommand invisible in `--help` is worse than an ugly one, and the test is what keeps
 /// that path unreachable.
 pub fn render(available: &[(String, String)]) -> String {
+    render_tiers(available, SURFACES)
+}
+
+/// The heading over the commands no release promises to keep.
+const EXPERIMENTAL: &str = "Experimental — may change or leave in any minor release";
+
+/// [`render`], against a given tier table: every stable command under its [`GROUPS`] heading,
+/// then the experimental ones together, so that nobody meets one among the commands that stay.
+fn render_tiers(available: &[(String, String)], table: &[Surface]) -> String {
     let width = available
         .iter()
         .map(|(name, _)| name.len())
@@ -396,18 +407,24 @@ pub fn render(available: &[(String, String)]) -> String {
             .map(|(_, about)| about.as_str())
     };
 
+    let experimental =
+        |e: &Entry| tiers::standing(table, Kind::Command, &[e.name]).tier == Tier::Experimental;
+
     let mut out = String::new();
     let mut placed: Vec<&str> = Vec::new();
-    for group in GROUPS {
-        let rows: Vec<&Entry> = group
-            .commands
-            .iter()
-            .filter(|e| about(e.name).is_some())
-            .collect();
+    let stable = GROUPS.iter().map(|g| {
+        let rows = g.commands.iter().filter(|e| !experimental(e)).collect();
+        (g.title, rows)
+    });
+    let rest = GROUPS.iter().flat_map(|g| g.commands);
+    let rest = (EXPERIMENTAL, rest.filter(|e| experimental(e)).collect());
+    let sections: Vec<(&str, Vec<&Entry>)> = stable.chain([rest]).collect();
+    for (title, mut rows) in sections {
+        rows.retain(|e| about(e.name).is_some());
         if rows.is_empty() {
             continue;
         }
-        let _ = writeln!(out, "{}:", group.title);
+        let _ = writeln!(out, "{title}:");
         for entry in rows {
             placed.push(entry.name);
             out.push_str(&row(entry.name, entry.writes, about(entry.name), width));
@@ -824,6 +841,41 @@ mod tests {
                 "`{name}` reads differently on `--help` than on `--help-all`"
             );
         }
+    }
+
+    /// An experimental command leaves its group for the one that says what it is, and a
+    /// deprecated one that is stable stays where a reader looks for it.
+    #[test]
+    fn the_long_listing_groups_the_experimental_commands_together() {
+        let table = [
+            ("bench", Tier::Experimental),
+            ("fit", Tier::Experimental),
+            ("doctor", Tier::Stable),
+        ]
+        .map(|(name, tier)| Surface {
+            kind: Kind::Command,
+            name,
+            tier,
+            deprecated: None,
+        });
+        let available = compiled();
+        let text = render_tiers(&available, &table);
+        let (stable, rest) = text
+            .split_once(&format!("{EXPERIMENTAL}:\n"))
+            .unwrap_or_else(|| panic!("no such group:\n{text}"));
+        let rows: Vec<&str> = rest
+            .lines()
+            .take_while(|l| !l.is_empty())
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert_eq!(rows, ["bench", "fit"]);
+        assert!(!stable.contains("  bench "), "listed twice:\n{text}");
+        assert!(
+            !stable.contains("Measuring the corpus"),
+            "an empty group:\n{text}"
+        );
+        assert!(stable.contains("  doctor "), "{text}");
+        assert!(!render_tiers(&available, &[]).contains(EXPERIMENTAL));
     }
 
     /// The fallback exists so a missed command is ugly rather than invisible. The coverage

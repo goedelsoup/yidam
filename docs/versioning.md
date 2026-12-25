@@ -201,6 +201,22 @@ It has three consumers now — the CLI declares it, and both editor clients name
 will parse. A client that meets a major it does not know says so and disables verdict features
 rather than guessing at an envelope it cannot read.
 
+### A stable name leaves at a major release
+
+A command, a flag, a config key or an environment variable is `stable` or `experimental`. The CLI's
+semver binds the `stable` ones only. [The CLI reference](cli-reference.md#stability) lists every
+name that is experimental or deprecated. A name it does not list is `stable`.
+
+| Tier | May change in a minor | May leave |
+|---|---|---|
+| `stable` | By addition only | At a major, after one release that shipped it as deprecated |
+| `experimental` | In any way, with an upgrade note | In any minor, with an upgrade note |
+
+A report from an experimental command is experimental as a whole. A report field has no tier of its
+own. These rules bind from `cli/v1.0.0`. Before it, a removal is recorded in
+[the removals ledger](https://github.com/goedelsoup/yidam/blob/main/yidam/cli/surface/removals.toml)
+and may come in a minor.
+
 ### Text output is not a contract
 
 Text is for a person and may change in any release. A script reads `--format json`. One line is
