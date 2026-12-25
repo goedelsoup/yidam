@@ -149,7 +149,7 @@ pub fn clone(target: &Path) -> Result<()> {
     println!(
         "Pinned to yidam {} ({})",
         &provenance.commit[..provenance.commit.len().min(8)],
-        provenance.template
+        provenance.release
     );
 
     if !crate::git::Git::new(target)

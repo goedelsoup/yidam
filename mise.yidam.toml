@@ -517,11 +517,10 @@ if [ ! -f .yidam.toml ]; then
 fi
 origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
 commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-template=$(sed -n 's/^ *template *= *"\\(.*\\)"/\\1/p' .yidam.toml)
 committed=$(sed -n 's/^ *committed *= *"\\(.*\\)"/\\1/p' .yidam.toml)
 release=$(sed -n 's/^ *release *= *"\\(.*\\)"/\\1/p' .yidam.toml)
 echo "origin    $origin"
-echo "pinned    $commit ($template, release ${release:-unrecorded}, committed $committed)"
+echo "pinned    $commit (release ${release:-unrecorded}, committed $committed)"
 # What a re-vendor would adopt, asked the way yidam-vendor-update asks it: the newest
 # `cli/v*` release unless YIDAM_REF names something else (#1308). Measured against the
 # origin's HEAD, this reported "origin has moved" on almost every run — main is rarely
@@ -744,14 +743,13 @@ if [ -z "${YIDAM_REF:-}" ] && [ -n "$previous" ] && [ "$previous" != "$commit" ]
 fi
 # NO-ROLLBACK END
 # The nearest tag at or before the pin, as `<tag>` or `<tag>+<n>` when n commits past it
-# (RFC-0065). Always restricted by glob: four layers tag the same commits, and an unrestricted
+# (RFC-0065). Always restricted by glob: several layers tag the same commits, and an unrestricted
 # lookup answers with whichever layer git prefers.
 nearest_tag() {
   d=$(git -C "$tmp/yidam" describe --tags --long --match "$@" HEAD 2>/dev/null) || return 1
   t=${d%-*-*}; n=${d%-*}; n=${n##*-}
   if [ "$n" = 0 ]; then echo "$t"; else echo "$t+$n"; fi
 }
-template=$(nearest_tag 'v[0-9]*') || template=untagged
 # The release this pin installs: the nearest `cli/vX.Y.Z`, never a pre-release. Three
 # numbers in the glob, so a malformed nearer tag cannot hide the release behind it.
 release=$(nearest_tag 'cli/v[0-9]*.[0-9]*.[0-9]*' --exclude 'cli/v*-*' --exclude 'cli/v*.*.*.*') || release=unreleased
@@ -1075,9 +1073,8 @@ cat > .yidam.toml <<EOF
 # repository. Updated by \\`mise run yidam-vendor-update\\`.
 #
 # \\`commit\\` is the resolvable pin: it is what the re-vendor procedure and CI
-# check out. \\`template\\` is the nearest template tag at or before it, \\`+n\\` when
-# n commits past, or "untagged". \\`committed\\` is that commit's date.
-# \\`release\\` is the cli/v* release the pin installs, \\`+n\\` when past it.
+# check out. \\`committed\\` is that commit's date. \\`release\\` is the cli/v*
+# release the pin installs, \\`+n\\` when n commits past it, or "unreleased".
 # \\`cli\\` is the binary that wrote this file, not the one the pin installs:
 # version (build commit).
 #
@@ -1086,7 +1083,6 @@ cat > .yidam.toml <<EOF
 [yidam]
 origin    = "$origin"
 commit    = "$commit"
-template  = "$template"
 committed = "$committed"
 release   = "$release"
 cli       = "$cli"
@@ -1104,7 +1100,7 @@ features = ["$quoted"]
 EOF
 fi
 echo
-echo "re-vendored to $commit ($template)"
+echo "re-vendored to $commit ($release)"
 
 # ── the [tools] entry, derived from the same pin ──────────────────────
 #

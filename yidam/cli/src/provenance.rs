@@ -1,7 +1,7 @@
 //! Recording which yidam a derived repository came from.
 //!
 //! [VERSIONING.md](../../../VERSIONING.md) specifies that "every derived repo carries a
-//! `.yidam.toml` at its root" pinning the template and bootstrap-protocol versions. Nothing
+//! `.yidam.toml` at its root" pinning the yidam it came from. Nothing
 //! wrote it, so no derived repo had one, and a repo with no recorded origin cannot be
 //! upgraded — there is no baseline to compute a forward change against.
 //!
@@ -10,22 +10,16 @@
 //! *without* its `.git`, so by the time the bootstrap agent runs there is nothing left to
 //! read the origin from.
 //!
-//! `commit` is the field that makes the pin resolvable. `template` and `bootstrap` are
-//! semantic versions from tags, and yidam is not yet tagged — a pin that records only an
-//! untagged version number points at nothing.
+//! `commit` is the field that makes the pin resolvable, and `release` is the one version it
+//! records. A pin written before `cli/v0.37.0` also has `template`, the nearest tag of a `v*`
+//! series that ended at `v0.26.0` (#2593). Nothing here writes it or reads it, and a pin that
+//! still has one loads as before.
 
 use anyhow::{Context, Result};
 use std::path::Path;
 
 /// Where a derived repository's provenance is recorded, relative to its root.
 pub const MANIFEST: &str = ".yidam.toml";
-
-/// The tag pattern that names the **template** layer, per VERSIONING.md: bare `v<semver>`.
-///
-/// Every other layer prefixes its tag — `cli/v*`, `sdk/rust/v*`, `bootstrap/v*`, `editor/v*` —
-/// so this glob is what distinguishes the one layer `.yidam.toml`'s `template` field is about
-/// from the four it is not.
-pub const TEMPLATE_TAG_GLOB: &str = "v[0-9]*";
 
 /// The tag pattern that names a **release**: `cli/v<semver>`, the tag the release workflow
 /// publishes binaries for and the re-vendor task pins (#1308).
@@ -99,7 +93,6 @@ fn nearest(tag: &str, n: u64) -> String {
 pub struct Provenance {
     pub origin: String,
     pub commit: String,
-    pub template: String,
     /// Author date of the pinned commit — not the date this repo ran the vendor step.
     /// It answers "how old is the prelude I am running", which staleness actually turns on.
     pub committed: String,
@@ -111,7 +104,7 @@ pub struct Provenance {
     pub release: String,
     /// The `yidam` binary that wrote this manifest, as `<version> (<build commit>)`.
     ///
-    /// The other five fields describe the template tree, and the tree is not what copies
+    /// The other four fields describe the template tree, and the tree is not what copies
     /// itself. A derived repository once carried a `.claude/worktrees/` copy of the template
     /// that the pinned commit had already learned to leave behind; an older binary earlier on
     /// PATH had done the copy, and nothing recorded that it had (#1076).
@@ -147,20 +140,12 @@ impl Provenance {
                 .unwrap_or_else(|| "unknown".to_string()),
             commit: git_output(root, &["rev-parse", "HEAD"])
                 .unwrap_or_else(|| "unknown".to_string()),
-            // The nearest template tag at or before the pin, rendered `<tag>+<n>` when
-            // `n` commits past it (RFC-0065 §2). An exact match turned every pin between
-            // template tags into "untagged", and since #1308 most pins are.
-            //
-            // `--match` because four layers release from one repository and routinely tag
-            // the same commit. Without it this asks "any tag here?" and answers with
-            // whichever git prefers: at `a7aaa5f`, which carries `cli/v0.4.0`,
-            // `sdk/rust/v0.3.0` and `editor/v0.1.0`, it answers `editor/v0.1.0` — so every
-            // repository cloned there recorded a VS Code extension's version as the version
-            // of its template layer. The field names one layer and must ask about that one.
-            template: describe_nearest(root, TEMPLATE_TAG_GLOB, &[])
-                .map_or_else(|| "untagged".to_string(), |(tag, n)| nearest(&tag, n)),
             committed: git_output(root, &["log", "-1", "--format=%as", "HEAD"])
                 .unwrap_or_else(|| "unknown".to_string()),
+            // `--match` because several layers release from one repository and routinely tag
+            // the same commit. Without it this asks "any tag here?" and answers with
+            // whichever git prefers: at `a7aaa5f`, which carries `cli/v0.4.0`,
+            // `sdk/rust/v0.3.0` and `editor/v0.1.0`, it answers `editor/v0.1.0`.
             release: describe_nearest(root, RELEASE_TAG_GLOB, RELEASE_TAG_EXCLUDE)
                 .filter(|(tag, _)| release_version(tag).is_some())
                 .map_or_else(|| UNRELEASED.to_string(), |(tag, n)| nearest(&tag, n)),
@@ -176,9 +161,8 @@ impl Provenance {
              # repository. Updated by `mise run yidam-vendor-update`.\n\
              #\n\
              # `commit` is the resolvable pin: it is what the re-vendor procedure and CI\n\
-             # check out. `template` is the nearest template tag at or before it, `+n` when\n\
-             # n commits past, or \"untagged\". `committed` is that commit's date.\n\
-             # `release` is the cli/v* release the pin installs, `+n` when past it.\n\
+             # check out. `committed` is that commit's date. `release` is the cli/v*\n\
+             # release the pin installs, `+n` when n commits past it, or \"unreleased\".\n\
              # `cli` is the binary that wrote this file, not the one the pin installs:\n\
              # version (build commit).\n\
              #\n\
@@ -187,11 +171,10 @@ impl Provenance {
              [yidam]\n\
              origin    = \"{}\"\n\
              commit    = \"{}\"\n\
-             template  = \"{}\"\n\
              committed = \"{}\"\n\
              release   = \"{}\"\n\
              cli       = \"{}\"\n",
-            self.origin, self.commit, self.template, self.committed, self.release, self.cli
+            self.origin, self.commit, self.committed, self.release, self.cli
         )
     }
 
@@ -216,40 +199,14 @@ mod tests {
     }
 
     #[test]
-    fn reads_commit_and_marks_untagged_release() {
+    fn reads_the_commit_and_its_date() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
         repo_with_commit(root);
 
         let p = Provenance::read(root);
         assert_eq!(p.commit.len(), 40, "commit should be a full sha: {p:?}");
-        assert_eq!(p.template, "untagged");
         assert_ne!(p.committed, "unknown");
-    }
-
-    #[test]
-    fn reads_exact_tag_as_template_version() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        repo_with_commit(root);
-        git(root, &["tag", "v0.1.0"]);
-
-        assert_eq!(Provenance::read(root).template, "v0.1.0");
-    }
-
-    #[test]
-    fn a_tag_on_an_ancestor_does_not_count_as_this_release() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        repo_with_commit(root);
-        git(root, &["tag", "v0.1.0"]);
-        std::fs::write(root.join("b"), "b").unwrap();
-        git(root, &["add", "."]);
-        git(root, &["commit", "-q", "-m", "later"]);
-
-        // The nearest tag and the distance from it. Git's own "v0.1.0-1-g<sha>" would
-        // repeat `commit` and read as a pre-release; "untagged" would hide both.
-        assert_eq!(Provenance::read(root).template, "v0.1.0+1");
     }
 
     #[test]
@@ -275,7 +232,6 @@ mod tests {
         }
         let p = Provenance::read(root);
         assert_eq!(p.release, "cli/v0.23.0+1");
-        assert_eq!(p.template, "v0.1.0+1");
     }
 
     #[test]
@@ -302,7 +258,6 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let p = Provenance::read(tmp.path());
         assert_eq!(p.commit, "unknown");
-        assert_eq!(p.template, "untagged");
         assert_eq!(p.release, UNRELEASED);
     }
 
@@ -326,6 +281,10 @@ mod tests {
             "commit must round-trip — it is the field the re-vendor resolves"
         );
         assert_eq!(parsed["yidam"]["release"].as_str().unwrap(), p.release);
+        assert!(
+            parsed["yidam"].get("template").is_none(),
+            "the `v*` series ended at v0.26.0, so a new pin names no template version: {text}"
+        );
         assert_eq!(
             parsed["yidam"]["cli"].as_str().unwrap(),
             format!(

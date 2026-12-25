@@ -718,7 +718,7 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 # looks like success and takes minutes.
 #
 # `{ version }` is the crate version and the tag is `cli/v<version>` — the CLI layer's
-# pattern from VERSIONING.md, not the template layer's bare `v<version>`.
+# pattern from VERSIONING.md, not the bare `v<version>` the template had.
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/cli/v{ version }/yidam-{ version }-{ target }{ archive-suffix }"
 pkg-fmt = "tgz"

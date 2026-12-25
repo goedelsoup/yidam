@@ -24,7 +24,6 @@ The template provenance pin, at the repository root. Generated; you do not norma
 [yidam]
 origin    = "git@github.com:goedelsoup/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
-template  = "v0.1.0+4"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"
 cli       = "0.16.0 (ce5e738)"
@@ -34,9 +33,8 @@ cli       = "0.16.0 (ce5e738)"
 |---|---|
 | `origin` | Where the template came from |
 | `commit` | **The resolvable pin** — what the re-vendor procedure and CI check out |
-| `template` | The nearest template-layer tag at or behind that commit, as `<tag>+<n>` when `n` commits follow it, or `"untagged"` |
 | `committed` | That commit's author date — i.e. how old the vendored prelude is |
-| `release` | The nearest `cli/vX.Y.Z` release at or behind that commit, which the pin installs, as `<tag>+<n>` the same way, or `"unreleased"`. [`due`'s `template` clock](cli-reference.md#template-how-far-behind-the-origin) counts from it |
+| `release` | The nearest `cli/vX.Y.Z` release at or behind that commit, which the pin installs, as `<tag>+<n>` when `n` commits follow it, or `"unreleased"`. [`due`'s `template` clock](cli-reference.md#template-how-far-behind-the-origin) counts from it |
 | `cli` | The `yidam` binary in use when the file was written: version and build commit. Often not the one the pin installs |
 
 ### `[build]` — yours, and preserved
@@ -70,10 +68,11 @@ A release that carries what you asked for is still adopted — the declaration c
 until it would cost you a capability. A single-line array; the writer emits that form and the
 readers are `sed`, not a TOML parser.
 
-`commit` is the field that makes the pin mean anything; the other three are for reading.
-`template` names the **template** layer specifically — bare `v<semver>` tags — . Every other
-layer prefixes its tag (`cli/v*`, `sdk/rust/v*`, `bootstrap/v*`, `editor/v*`). A field that
-answered with whichever tag happened to sit on the commit would answer for the wrong layer.
+`commit` is the field that makes the pin mean anything; the others are for reading.
+
+A pin written before `cli/v0.37.0` also has a `template` field. It named the nearest tag
+of a `v*` series that [ended at `v0.26.0`](versioning.md#layer-1--template). Nothing reads it, and
+the second re-vendor after the upgrade drops it. A script that read it should read `release`.
 
 `committed` is the *pinned commit's* date, not the date this repository ran the vendor step.
 That is what makes `yidam doctor`'s prelude-age check meaningful.

@@ -15,6 +15,9 @@
 //!    blocks today's generators write differently. `docs/upgrading.md` tells a user to run
 //!    `yidam regen` once for exactly that.
 //! 5. Each migration run a second time changes nothing.
+//! 6. The re-vendor task from this checkout, now installed, runs once more and drops the pin's
+//!    `template` field (#2593). The v0.15.0 task wrote that field again in step 2, as every task
+//!    before `cli/v0.37.0` does, and nothing in between minded it.
 //!
 //! ## What is stood in for, and how
 //!
@@ -123,6 +126,34 @@ fn migrate(j: &mut Journey, op: &str, files: &[&str]) -> Run {
     r
 }
 
+/// The repository's own `mise run yidam-vendor-update`, whichever release wrote it.
+fn re_vendor(j: &mut Journey, whose: &str, yidam_ref: Option<&str>) {
+    let root = j.root();
+    let t = Instant::now();
+    let mut cmd = common::cleared("mise");
+    cmd.current_dir(&root)
+        .env("MISE_TRUSTED_CONFIG_PATHS", &root)
+        .env("MISE_YES", "1")
+        .args(["run", "yidam-vendor-update"]);
+    if let Some(r) = yidam_ref {
+        cmd.env("YIDAM_REF", r);
+    }
+    let out = cmd
+        .output()
+        .expect("running mise — the fixture's task layer is a mise file, so mise must be on PATH");
+    let code = out.status.code().unwrap_or(-1);
+    j.note(
+        &format!("mise run yidam-vendor-update ({whose}) — exit {code}"),
+        &format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        t.elapsed(),
+    );
+    j.expect(code == 0, &format!("{whose} exits 0"));
+}
+
 #[test]
 fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
     let template = repo_root();
@@ -207,26 +238,16 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
     j.expect(untouched, "the refused migration leaves the tree untouched");
 
     // 2. The repository's own re-vendor task, as v0.15.0 wrote it.
-    let t = Instant::now();
-    let out = common::cleared("mise")
-        .current_dir(&root)
-        .env("MISE_TRUSTED_CONFIG_PATHS", &root)
-        .env("MISE_YES", "1")
-        .args(["run", "yidam-vendor-update"])
-        .output()
-        .expect("running mise — the fixture's task layer is a mise file, so mise must be on PATH");
-    let code = out.status.code().unwrap_or(-1);
-    j.note(
-        &format!("mise run yidam-vendor-update (the v0.15.0 task) — exit {code}"),
-        &format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        ),
-        t.elapsed(),
+    j.expect(
+        read(&root, ".yidam.toml").contains("template  = \"v0.8.0\""),
+        "the fixture's pin has the `template` field",
     );
-    j.expect(code == 0, "the v0.15.0 re-vendor task exits 0");
+    re_vendor(&mut j, "the v0.15.0 task", None);
     let pin = read(&root, ".yidam.toml");
+    j.expect(
+        pin.contains("\ntemplate "),
+        "the v0.15.0 task still writes `template`, so what follows runs on a pin that has it",
+    );
     j.expect(
         pin.contains(&format!("commit    = \"{template_head}\"")),
         "the re-vendor pins this checkout's HEAD",
@@ -322,4 +343,29 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
         let still = changed(&mut j).is_empty() && head(&mut j) == settled;
         j.expect(still, &format!("a second `migrate {op}` changes nothing"));
     }
+
+    // 6. Today's task over a pin an older one wrote. `HEAD`, because the default is the newest
+    // release, which the pin is already past.
+    let r = j.ok(&["doctor", "--format", "json"]);
+    let doctor: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor's report");
+    let provenance = doctor["checks"]
+        .as_array()
+        .and_then(|checks| checks.iter().find(|c| c["id"] == "provenance"))
+        .expect("doctor asks about provenance");
+    j.expect(
+        provenance["verdict"] == "ok",
+        &format!("doctor reads a pin that has `template`: {provenance}"),
+    );
+    re_vendor(&mut j, "the task from this checkout", Some("HEAD"));
+    let pin: toml::Value = toml::from_str(&read(&root, ".yidam.toml")).expect("the pin is TOML");
+    let keys: Vec<&String> = pin["yidam"].as_table().expect("a table").keys().collect();
+    j.expect(
+        keys.iter().all(|k| *k != "template") && keys.iter().any(|k| *k == "release"),
+        &format!("the pin has `release` and no `template`: {keys:?}"),
+    );
+    j.expect(
+        pin["yidam"]["commit"].as_str() == Some(&template_head),
+        "and it still pins this checkout's HEAD",
+    );
+    j.ok(&["lint"]);
 }

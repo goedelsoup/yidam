@@ -50,7 +50,7 @@ on:
   push:
     tags:
       # The editor layer's pattern, per VERSIONING.md's Layer 4 table. NOT `v*` (the
-      # template layer) and NOT `cli/v*` — a CLI patch must not imply an extension release.
+      # template's ended series) and NOT `cli/v*` — a CLI patch must not imply an extension release.
       - 'editor/v*'
   # Buildable without tagging, to check that the extension still packages and still passes
   # its gate against a freshly built CLI. Publishes nothing.

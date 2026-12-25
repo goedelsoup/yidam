@@ -807,7 +807,10 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 /// **Raised to 22,597 when an edge could declare a link qualifier (#2496, RFC-0097).** The delta
 /// is the same **46 words in `GRAPH.md`** the node and class routes moved by. 22,551 + 46 is this
 /// figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_597;
+///
+/// **Lowered to 22,580 when the pin lost its `template` field (#2593).** 13 words left
+/// `directories.md` and 4 left `bootstrap.md`. 22,597 - 17 is this figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_580;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
@@ -1002,11 +1005,15 @@ const ENTRY: &[&str] = &[".claude/CLAUDE.md", "BOOTSTRAP.md"];
 /// `one-message-after-the-sketch` and `check-before-genesis` sections. The floor moves by 727,
 /// because 63 had been standing as slack: main measured 11,596 against 11,533 before this edit.
 /// Closed rather than carried forward.
+///
+/// **`bootstrap.md` lowered to 12,256 for #2593.** Four words were retired, not moved: the
+/// `template` line of the hand-written pin, whose field is gone, and a count of the release
+/// layers that had been wrong since the fourth.
 const PAIR_FLOOR: &[(&str, usize)] = &[
     ("yidam/prelude/guidelines/agent-conduct.md", 5_686),
     ("yidam/prelude/GRAPH.md", 11_001),
     ("yidam/prelude/guidelines/directories.md", 13_113),
-    ("yidam/prelude/skills/bootstrap.md", 12_260),
+    ("yidam/prelude/skills/bootstrap.md", 12_256),
 ];
 
 /// The `##` sections of the seven step-1 files that no read reaches, as `file#slug` under

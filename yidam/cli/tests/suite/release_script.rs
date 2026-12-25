@@ -130,7 +130,6 @@ fn every_layer_versioning_md_names_is_one_the_script_can_release() {
         // flag on `editor`: the two editor clients carry separate versions, and a shared
         // entrance is a shared cadence by accident.
         ("`edit/v{major}.{minor}.{patch}`", "edit)"),
-        ("`v{major}.{minor}.{patch}`", "template)"),
     ];
     let versioning = read("VERSIONING.md");
     for (pattern, branch) in LAYERS {
@@ -145,6 +144,20 @@ fn every_layer_versioning_md_names_is_one_the_script_can_release() {
              that layer would be tagged by hand"
         );
     }
+}
+
+/// The template's own `v*` series ended (#2593), and the script says where its change goes.
+///
+/// Its own refusal rather than `unknown-layer`: the layer is still in VERSIONING.md, and the
+/// command was the documented one for 28 releases.
+#[test]
+fn the_template_layer_is_refused_and_pointed_at_the_cli() {
+    let (out, ok) = release(&["template", "0.27.0"]);
+    assert!(!ok, "release.sh would cut a template tag:\n{out}");
+    assert!(
+        out.contains("template-series-ended") && out.contains("is a cli release"),
+        "the refusal must say the series ended and which layer to release, got:\n{out}"
+    );
 }
 
 /// The CLI's release must ask crates.io whether `yidam-core` is there yet.
@@ -321,7 +334,7 @@ fn the_documented_release_process_uses_the_script() {
 
 /// The tag-exists guard asks about one layer, not about any layer whose tag ends the same way.
 ///
-/// `git ls-remote --tags <origin> <pattern>` matches a path **suffix**, not a ref. Four
+/// `git ls-remote --tags <origin> <pattern>` matches a path **suffix**, not a ref. Several
 /// layers share one tag namespace here, so asking for `v0.1.0` returns `editor/v0.1.0` and
 /// `sdk/rust/v0.1.0` — and the first template release was refused as already existing,
 /// against two tags belonging to other layers. The refusal is the safe direction and it is
@@ -349,7 +362,7 @@ fn the_tag_exists_check_does_not_match_another_layers_tag() {
     git(&work, &["config", "user.name", "T"]);
     git(&work, &["config", "tag.gpgsign", "false"]);
     git(&work, &["commit", "-q", "--allow-empty", "-m", "x"]);
-    // Two other layers at 0.1.0. The template layer has no tag at all.
+    // Two layers at 0.1.0, and no bare tag at all.
     git(&work, &["tag", "editor/v0.1.0"]);
     git(&work, &["tag", "sdk/rust/v0.1.0"]);
     git(

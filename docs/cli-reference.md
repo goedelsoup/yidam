@@ -716,7 +716,7 @@ The bootstrap writes the decision record at genesis. A repository older than the
 none. Re-vendor the prelude first, then adopt:
 
 ```sh
-YIDAM_REF=v0.4.0 mise run yidam-vendor-update
+YIDAM_REF=cli/v0.10.0 mise run yidam-vendor-update
 yidam kuten adopt inquiry
 ```
 

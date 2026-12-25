@@ -73,7 +73,7 @@ impl Derived {
             target.join(".yidam.toml"),
             format!(
                 "[yidam]\norigin = \"git@github.com:goedelsoup/yidam.git\"\n\
-                 commit = \"{}\"\ntemplate = \"untagged\"\ncommitted = \"2026-01-01\"\n",
+                 commit = \"{}\"\ncommitted = \"2026-01-01\"\nrelease = \"unreleased\"\n",
                 commit.trim()
             ),
         )

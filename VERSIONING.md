@@ -1,7 +1,8 @@
 # Versioning
 
-Yidam has four independent versioning layers. They share a monorepo but are released
-on separate trains with separate semantics. Understand the layers before bumping anything.
+Yidam has four versioning layers. They share a monorepo, and three of them are released on
+separate trains with separate semantics. The template rides the CLI's train and has no version
+of its own. Understand the layers before bumping anything.
 
 **This is the maintainer's reference, and there is a reader's page beside it.**
 [`docs/versioning.md`](docs/versioning.md) is published on the documentation site and answers
@@ -23,32 +24,42 @@ The template layer covers everything a derived repo inherits at bootstrap time:
 directory layout, prelude documents, REGEN marker format, `mise.toml` shape, the
 `samudaya/` and `sangha/` scaffolding, and the `BOOTSTRAP.md` entry prompt.
 
-**Tags:** `v{major}.{minor}.{patch}` on the monorepo root (e.g. `v0.1.0`).
+**Tags:** none of its own. The template ships in the `cli/v*` release, and a change to it takes
+the bump its row names in [the CLI's table](#layer-4--tooling). A prelude erratum is a CLI patch.
+
+**The `v*` series ended at `v0.26.0`.** The template had its own tags, 28 of them from `v0.1.0`.
+Every one is on a commit a `cli/v*` tag names too: `v0.26.0` is `cli/v0.36.0`. So two numbers
+described one event each time, and no change ever needed the template's alone (#2593). The 28
+stay, because `YIDAM_REF=v0.2.0` in somebody's script or notes still checks one out. Cut no
+more: `release.sh` refuses the layer, and `yidam/cli/tests/gates/template_pin.rs` fails on a
+tag past the last.
 
 **Pinning in derived repos.** Every derived repo carries a `.yidam.toml` at its root, written
-by `clone`/`overlay` and rewritten by `mise run yidam-vendor-update`. These six fields, and
+by `clone`/`overlay` and rewritten by `mise run yidam-vendor-update`. These five fields, and
 no others — `src/provenance.rs::render` is what emits them:
 
 ```toml
 [yidam]
 origin    = "git@github.com:goedelsoup/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
-template  = "v0.1.0+4"  # this layer's nearest tag, and the commits past it, or "untagged"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"       # the cli/v* release the pin installs, or "unreleased"
 cli       = "0.16.0 (ce5e738)"  # the yidam binary in use when this was written
 ```
 
 `commit` is the resolvable pin — it is what the re-vendor procedure and CI check out.
-`template` carries the nearest tag at or behind `commit`, `v` prefix included, and is matched
-against `v[0-9]*` so that a commit carrying several layers' tags cannot answer for this one.
-When `n` commits follow the tag it reads `<tag>+<n>`; it reads `untagged` only when no
-ancestor carries one (RFC-0065). `release` is the same lookup over `cli/v*`, pre-releases
-excluded: the binary release the pin installs, and what `yidam due`'s `template` clock counts
-newer releases against.
+`release` is the nearest `cli/v*` tag at or behind `commit`, pre-releases excluded: the release
+the pin installs, and what `yidam due`'s `template` clock counts newer releases against. When
+`n` commits follow the tag it reads `<tag>+<n>`, and it reads `unreleased` only when no
+ancestor carries one (RFC-0065). It is the one version a pin records.
 `committed` is the *pinned commit's* author date, not the date the repo last re-vendored.
 `cli` is the binary that wrote the file, not the template and often not the release: `clone` records itself, and the re-vendor records the
 `yidam` it resolves. A tree copied wrongly at a correct `commit` is attributed by this field.
+
+**There is no `template` field any more.** It named the nearest `v*` tag, and nothing compared
+it. A pin written before `cli/v0.37.0` has one, and every reader ignores it. A re-vendor runs
+the task the repository already holds, so the first one after an upgrade still writes the field
+and the next does not. Read `release` instead.
 
 **There is no `bootstrap` field.** This document described one for several releases; nothing
 wrote it and nothing read it. The protocol version a repo's snapshots are valid for is
@@ -58,21 +69,13 @@ recorded by the harness, not by this file — see Layer 3.
 `mise run yidam-vendor-update` re-vendors `.yidam/.vendor/prelude/` at the newest `cli/v*`
 release — a pin `yidam-build` can download rather than compile (#1308) — and re-pins the
 file, leaving domain-owned content (`corpus/`, `agents/`, `crates/`) untouched;
-`YIDAM_REF=v0.2.0` targets a specific tag or branch, and `YIDAM_REF=HEAD` unreleased main.
-
-**Semver meaning for this layer:**
-
-| Bump | What changed |
-|---|---|
-| Patch | Typo or documentation fix in prelude |
-| Minor | New prelude document, new skill, new optional REGEN section |
-| Major | Directory layout change, REGEN marker format change, constitutional revision |
+`YIDAM_REF=cli/v0.36.0` targets a specific tag or branch, and `YIDAM_REF=HEAD` unreleased main.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A typo or vocabulary fix to the
-prelude is a **patch** bump (above). Derived repos adopt it by re-vendoring the prelude at the new
-tag — `YIDAM_REF=v0.2.0 mise run yidam-vendor-update` applies the forward change to the inherited
-prelude while leaving domain content untouched. A derived repo is never frozen at its birth prelude:
-a correction made upstream reaches it on the next template bump it adopts.
+prelude is a CLI **patch**. Derived repos adopt it by re-vendoring at the new release:
+`mise run yidam-vendor-update` applies the forward change to the inherited prelude while leaving
+domain content untouched. A derived repo is never frozen at its birth prelude: a correction made
+upstream reaches it with the next release it adopts.
 
 ---
 
@@ -344,13 +347,17 @@ reason is one dependency: `serde-saphyr`, the safe-Rust YAML parser #991 moves t
 The cost is that a consumer on 1.88 resolves `yidam-core` 0.18 and nothing newer. The pin moved
 in the same change, so the floor is still the toolchain every gate builds with.
 
-**Semver meaning for the CLI and the extension:**
+**Semver meaning for the CLI and the extension.** The template's rows are the CLI's, which is
+the release that carries it:
 
 | Bump | What changed |
 |---|---|
 | Patch | Bug fix; no new command, flag, or report field |
+| Patch | Template: a typo or documentation fix in the prelude |
 | Minor | New command, new flag, new report field, new editor affordance |
+| Minor | Template: a new prelude document, a new skill, a new optional REGEN section |
 | Major | A command or flag removed; the meaning of an existing verdict changed; `format_version` bumped |
+| Major | Template: a directory layout change, a REGEN marker format change, a constitutional revision |
 
 ### Every public name is on one roster
 
@@ -406,8 +413,8 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 
 ## Release process
 
-1. **Decide which layers are affected** by the changeset. Four now, not three — the
-   tooling layer is the one an RFC header means when it writes "tooling (`yidam` CLI)".
+1. **Decide which layers are affected** by the changeset. The tooling layer is the one an RFC
+   header means when it writes "tooling (`yidam` CLI)". A template change is a `cli` release.
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
    or the `PROTOCOL_VERSION` const).
 3. **Run `mise run ci`** — all tests must pass.

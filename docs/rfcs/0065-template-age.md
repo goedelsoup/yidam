@@ -2,6 +2,8 @@
 
 - **Status:** Implemented
 - **Track:** I48
+- **Amended 2026-12-25 (#2593):** the pin no longer has a `template` field, and the template no
+  longer has tags of its own. §1 and §3 stand. See the note under §2.
 - **Relates to:**
   - #1511 (nothing reports template age), parent epic #1513
   - #1076 (`.yidam.toml`'s `cli` field, which this keeps and stops overloading)
@@ -143,6 +145,16 @@ resolves at write time. That binary is now named for what it is, and not mistake
 target. The target is `release`.
 
 ### 2. `template` is the nearest template tag
+
+> **Amended 2026-12-25 (#2593): the field is gone, by the owner's decision D6 in RFC-0099.** This
+> section gave `template` a value on every pin, and still nothing compared it with anything. Each
+> of the 28 `v*` tags it could name is on a commit that a `cli/v*` tag names too, so it repeated
+> `release` in a second numbering. The template now rides the CLI's release, the `v*` series ended
+> at `v0.26.0`, and neither `yidam clone` nor `yidam-vendor-update` writes the field.
+>
+> `release` (§1) is the one version a pin records. `doctor`'s provenance line prints it, which
+> answers the first question under *Unresolved*. The `template` clock (§3) keeps its name and its
+> behaviour: it never read this field. A pin that still has the field loads as before.
 
 `template` drops `--exact-match`. It asks `git describe --tags --match 'v[0-9]*'` and
 renders the answer as `<tag>` when exact and `<tag>+<n>` when `n` commits past. Only a tree

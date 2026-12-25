@@ -35,8 +35,8 @@ export const ROOT = '/yidam';
  * `cli/v<major>.<minor>.<patch>` only, newest first.
  *
  * Everything else in the tag namespace is another layer — `sdk/rust/v*`, `editor/v*`,
- * `bootstrap/*` — plus the three unprefixed `v0.1.0`-era template tags that predate the
- * namespacing. A prefix match on `v` would take all of them.
+ * `bootstrap/*` — plus the 28 unprefixed `v0.*` tags of the template's own series, which
+ * ended. A prefix match on `v` would take all of them.
  */
 export function cliTags(tags) {
   const parsed = [];
