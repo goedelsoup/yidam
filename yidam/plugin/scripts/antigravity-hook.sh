@@ -14,6 +14,8 @@
 set -u
 
 nothing() {
+    # Read the event to its end: where no binary did, the harness's write would fail.
+    cat >/dev/null 2>&1
     printf '{}\n'
     exit 0
 }

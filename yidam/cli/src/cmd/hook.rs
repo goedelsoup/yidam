@@ -229,20 +229,25 @@ fn corpus_holding(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Whether the repository's own hook will hand this conversation its brief (#2782): its
-/// `.agents/hooks.json` names `yidam hook session-start`, at or above one of
-/// [`Harness::places`] and no higher than that directory's git repository.
+/// `.agents/hooks.json` runs `yidam hook session-start`, at or above a directory the event names
+/// and no higher than that directory's git repository.
 ///
-/// Every place is asked, not only the one the corpus is found from: the repository's hook is
-/// handed this same input, so wherever it is wired it reaches the same corpus. The file is read
-/// as text, so an entry switched off with `"enabled": false` still counts.
+/// Every such place is asked, not only the one the corpus is found from: the repository's hook is
+/// handed this same input, so wherever it is wired it reaches the same corpus. The working
+/// directory, which for a plugin is its own folder, is asked only when the event names none. An
+/// entry switched off with `"enabled": false` still counts.
 fn repository_runs_it(input: &serde_json::Value, env: &crate::env::Env, harness: Harness) -> bool {
-    harness.places(input, env).into_iter().any(|place| {
+    let mut places = harness.places(input, env);
+    if places.iter().any(Option::is_some) {
+        places.retain(Option::is_some);
+    }
+    places.into_iter().any(|place| {
         let Ok(dir) = std::path::absolute(place.unwrap_or_else(|| ".".into())) else {
             return false;
         };
         for d in dir.ancestors() {
-            if std::fs::read(d.join(".agents/hooks.json"))
-                .is_ok_and(|b| String::from_utf8_lossy(&b).contains("yidam hook session-start"))
+            if std::fs::read_to_string(d.join(super::migrate_scaffold::ANTIGRAVITY_HOOKS))
+                .is_ok_and(|text| super::migrate_scaffold::antigravity_has_hook(&text))
             {
                 return true;
             }
