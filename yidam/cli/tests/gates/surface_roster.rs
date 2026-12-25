@@ -719,7 +719,7 @@ fn a_patch_release_makes_no_check_stricter_whatever_the_notes_say() {
         declared(&[("lint:a", "warn")]),
         declared(&[("lint:a", "error")]),
     );
-    let at = |now| unannounced((RELEASED, now), &then, &here, "`a`");
+    let at = |now| unannounced((RELEASED, now), &then, &here, "`lint:a`");
     assert_eq!(
         at((0, 37, 1, true)),
         ["`lint:a` rose from warn to error, in a patch release"]
