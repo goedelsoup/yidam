@@ -42,6 +42,7 @@ use crate::corpus::{Class, Corpus, EdgePolicy};
 const UNDECLARED: &str = "fit/undeclared";
 const PROSE_SET: &str = "fit/prose_sets";
 const POLICY: &str = "fit/edge_policy";
+pub(super) const ROWS: [&str; 3] = [UNDECLARED, PROSE_SET, POLICY];
 
 /// One declaration a class could gain.
 enum Declaration<'a> {

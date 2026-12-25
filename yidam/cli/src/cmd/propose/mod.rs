@@ -742,5 +742,11 @@ fn render(r: &ProposeReport, dry_run: bool) -> String {
     format!("{head}\n{out}{tail}")
 }
 
+/// Every `check` a proposal can carry that is not a `lint` id.
+pub(crate) fn own_checks() -> Vec<String> {
+    let rows = ontology::ROWS.iter().map(|r| r.to_string());
+    rows.chain(usage::checks()).collect()
+}
+
 #[cfg(test)]
 mod tests;

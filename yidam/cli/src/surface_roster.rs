@@ -11,12 +11,20 @@
 //!   script may use either. The `help` command, and `--help` on a subcommand, are clap's own.
 //!   A positional argument has no name a caller writes, so it has no entry.
 //! - `report`: every path `report.schema.json` declares, with the values an `enum` or `const`
-//!   allows there. `tests/suite/report_goldens.rs` holds that schema to what the binary emits.
-//! - `checks`: `lint`'s and `doctor`'s own rosters, through [`yidam::declared_checks`].
-//! - `config`: every path `sadhana/config.schema.json` declares, which a unit test of the
-//!   library derives from the config types. Where a config type and this file both change, that
+//!   allows there. `tests/suite/report_goldens.rs` holds that schema to what the binary emits,
+//!   with two limits. The schema is kept by hand, so a field in one of that test's `UNREACHED`
+//!   families can stop being emitted while the schema, and so the roster, still lists it. And a
+//!   path is not keyed by command, so a field can leave one report unnoticed while another has
+//!   the same path: `index_present` is in both `status` and `index-status`.
+//! - `checks`: every id a `check` field can carry, through [`yidam::declared_checks`].
+//! - `config`: every path `sadhana/config.schema.json` declares, with the values an `enum` or
+//!   `const` allows there. A unit test of the library derives it from the config types. Where a config type and this file both change, that
 //!   test has to write the schema first; `cargo test` runs the library's tests first.
-//! - `environment`: `yidam::env::REGISTRY`, and the credential families built from it.
+//! - `environment`: `yidam::env::REGISTRY`, the credential families built from it, and every
+//!   `YIDAM_` variable a shell script we ship reads: `install.sh`, the plugin's launchers, and
+//!   the tasks a corpus inherits in `mise.yidam.toml`. Not here: `GITHUB_TOKEN` and `GH_TOKEN`,
+//!   which `install.sh` also reads, what a dependency reads, and the knobs of the repository's
+//!   own build and tests. `docs/configuration.md` lists those as well.
 //!
 //! Cargo feature names and mise task names are left out on purpose. Every entry is `stable`:
 //! the tier table that will say otherwise is #2536.
@@ -44,7 +52,7 @@ struct Entry {
     /// The severity a check is declared at. `doctor`'s declare none.
     #[serde(skip_serializing_if = "Option::is_none")]
     severity: Option<&'static str>,
-    /// The closed set of values a report path may carry.
+    /// The closed set of values a report path or a config key may carry.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     values: BTreeSet<String>,
     tier: &'static str,
@@ -173,6 +181,69 @@ fn schema_paths(schema: &Path) -> BTreeMap<String, BTreeSet<String>> {
     out
 }
 
+/// [`schema_paths`], one entry each.
+fn schema_entries(schema: &str) -> Vec<Entry> {
+    schema_paths(&crate_dir().join(schema))
+        .into_iter()
+        .map(|(name, values)| Entry {
+            values,
+            ..Entry::new(name)
+        })
+        .collect()
+}
+
+/// The `YIDAM_` variables a shell text expands. A comment line that names one is not a read.
+fn shell_reads(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for after in line.split('$').skip(1) {
+            let name: String = after
+                .strip_prefix('{')
+                .unwrap_or(after)
+                .chars()
+                .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+                .collect();
+            if name.starts_with("YIDAM_") {
+                out.insert(name);
+            }
+        }
+    }
+    out
+}
+
+/// The variables read by the shell we ship outside the binary. Each source has to have some,
+/// so one that moves fails here and does not take its names off the roster.
+fn shipped_reads() -> BTreeSet<String> {
+    let root = crate_dir().join("../..");
+    let scripts = root.join("yidam/plugin/scripts");
+    let mut launchers: Vec<PathBuf> = std::fs::read_dir(&scripts)
+        .unwrap_or_else(|e| panic!("{} is unreadable ({e})", scripts.display()))
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "sh"))
+        .collect();
+    launchers.sort();
+    let sources = [
+        vec![root.join("install.sh")],
+        launchers,
+        vec![root.join("mise.yidam.toml")],
+    ];
+    sources
+        .iter()
+        .flat_map(|files| {
+            let found: BTreeSet<String> = files
+                .iter()
+                .flat_map(|f| {
+                    let text = std::fs::read_to_string(f)
+                        .unwrap_or_else(|e| panic!("{} is unreadable ({e})", f.display()));
+                    shell_reads(&text)
+                })
+                .collect();
+            assert!(!found.is_empty(), "{files:?} read no `YIDAM_` variable");
+            found
+        })
+        .collect()
+}
+
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -184,14 +255,7 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     let (mut commands, mut flags) = (BTreeSet::new(), BTreeSet::new());
     walk_commands(&tree, "", &mut commands, &mut flags);
 
-    let report =
-        schema_paths(&crate_dir().join("../sdks/parity/fixtures/reports/report.schema.json"))
-            .into_iter()
-            .map(|(name, values)| Entry {
-                values,
-                ..Entry::new(name)
-            })
-            .collect();
+    let report = schema_entries("../sdks/parity/fixtures/reports/report.schema.json");
 
     let mut checks: Vec<Entry> = yidam::declared_checks()
         .into_iter()
@@ -202,26 +266,26 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         .collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let config = schema_paths(&crate_dir().join("../../sadhana/config.schema.json"));
+    let config = schema_entries("../../sadhana/config.schema.json");
 
     use yidam::env::{CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX};
-    let environment =
-        REGISTRY
-            .iter()
-            .map(|v| v.name.to_string())
-            .chain(CREDENTIAL_SUFFIXES.iter().flat_map(|s| {
-                [
-                    format!("{VAULT_PREFIX}<NAME>_{s}"),
-                    format!("{INDEX_PREFIX}{s}"),
-                ]
-            }));
+    let environment = REGISTRY
+        .iter()
+        .map(|v| v.name.to_string())
+        .chain(CREDENTIAL_SUFFIXES.iter().flat_map(|s| {
+            [
+                format!("{VAULT_PREFIX}<NAME>_{s}"),
+                format!("{INDEX_PREFIX}{s}"),
+            ]
+        }))
+        .chain(shipped_reads());
 
     vec![
         ("commands", entries(commands)),
         ("flags", entries(flags)),
         ("report", report),
         ("checks", checks),
-        ("config", entries(config.into_keys())),
+        ("config", config),
         ("environment", entries(environment)),
     ]
 }
@@ -298,6 +362,15 @@ fn a_schema_walk_reaches_below_every_keyword() {
         .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
         .collect();
     assert_eq!(found, want);
+}
+
+#[test]
+fn a_shell_read_is_an_expansion_outside_a_comment() {
+    let text = "# set $YIDAM_NOT\nx=\"${YIDAM_A:-$YIDAM_B2}\"; YIDAM_SET=1 run $HOME $YIDAM_C\n";
+    assert_eq!(
+        Vec::from_iter(shell_reads(text)),
+        ["YIDAM_A", "YIDAM_B2", "YIDAM_C"]
+    );
 }
 
 /// An alias and a hidden name are names a script can use, and a nested command carries its path.

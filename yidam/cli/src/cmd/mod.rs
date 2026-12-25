@@ -223,11 +223,33 @@ pub use web::{bundle_status, BundleStatusArgs};
 
 /// Every check id a report can carry, as `<command>:<id>`, with the severity it is declared at.
 ///
-/// `lint` declares a severity per check. `doctor` answers a verdict per run and declares none.
+/// `lint`, `derive check` and `check-diff` declare a severity per check, and `check-diff` lowers
+/// its one to `info` in a declared region. `doctor` answers a verdict per run and declares none.
+/// `cycle` and `propose` carry `lint`'s ids too; what is listed under them is what they add.
 pub fn declared_checks() -> Vec<(String, Option<&'static str>)> {
-    let lint = lint::declared().map(|(id, s)| (format!("lint:{id}"), Some(s.as_str())));
-    let doctor = doctor::declared().map(|id| (format!("doctor:{id}"), None));
-    lint.chain(doctor).collect()
+    let lint = lint::declared().map(|(id, s)| ("lint", id.to_string(), Some(s)));
+    let derive = crate::derive::CHECKS
+        .iter()
+        .map(|(id, s)| ("derive", id.to_string(), Some(*s)));
+    let diff = std::iter::once((
+        "check-diff",
+        check_diff::CHECK.to_string(),
+        Some(crate::severity::Severity::Warn),
+    ));
+    let doctor = doctor::declared().map(|id| ("doctor", id.to_string(), None));
+    let cycle = cycle::OWN_CHECKS
+        .iter()
+        .map(|id| ("cycle", id.to_string(), None));
+    let propose = propose::own_checks()
+        .into_iter()
+        .map(|id| ("propose", id, None));
+    lint.chain(derive)
+        .chain(diff)
+        .chain(doctor)
+        .chain(cycle)
+        .chain(propose)
+        .map(|(command, id, s)| (format!("{command}:{id}"), s.map(|s| s.as_str())))
+        .collect()
 }
 
 // `has_open_claim` lived here and was a `text.contains("[open]")`. It is
