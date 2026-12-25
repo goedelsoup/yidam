@@ -11,7 +11,7 @@
 //!
 //! | since the last release | below 1.0.0 | from 1.0.0 |
 //! |---|---|---|
-//! | something gone, or newly required of a caller | a higher minor | a higher major |
+//! | something gone, or newly required of a caller, or newly refused on a path | a higher minor | a higher major |
 //! | something added | any version | a higher minor |
 //!
 //! ## What is read
@@ -20,6 +20,9 @@
 //!   of its `outputSchema` at every depth.
 //! - `profiles`: each profile, and its tools the same way.
 //! - `refusals`: each code.
+//! - `transport`: as any other section, and each path's refusals. A code that is new on a path
+//!   already there is a request that worked and may now fail, not only a new name. One that is
+//!   new under `otherwise` is an addition, since every request there was refused already.
 //! - any other section: all of it but its prose, by [`everything`]. A section added to
 //!   `tools.json` is therefore read without a change here, and errs toward refusing.
 //!
@@ -73,6 +76,8 @@ struct Surface {
     offered: BTreeSet<Name>,
     /// What a caller must send. One new is a break, where what asks for it is not itself new.
     demanded: BTreeSet<Name>,
+    /// What a path can refuse. One new is a break, where the path is not itself new.
+    refused: BTreeSet<Name>,
 }
 
 fn under(at: &[String], part: String) -> Name {
@@ -219,6 +224,14 @@ fn surface(doc: &Value) -> Surface {
             _ => {
                 let at = vec![key.clone()];
                 everything(section, &at, &mut out);
+                let paths = under(&at, "paths".to_string());
+                for (path, entry) in section["paths"].as_object().into_iter().flatten() {
+                    let path = under(&paths, path.clone());
+                    for code in entry["refusals"].as_array().into_iter().flatten() {
+                        let code = code.as_str().expect("a path lists refusals by code");
+                        out.refused.insert(under(&path, format!("`{code}`")));
+                    }
+                }
                 out.offered.insert(at);
             }
         }
@@ -253,6 +266,12 @@ fn change(released: &Value, now: &Value) -> Change {
         if was.offered.contains(&name[..name.len() - 1]) {
             out.breaks
                 .push(format!("newly required: {}", name.join(", ")));
+        }
+    }
+    for name in is.refused.difference(&was.refused) {
+        if was.offered.contains(&name[..name.len() - 1]) {
+            out.breaks
+                .push(format!("newly refused: {}", name.join(", ")));
         }
     }
     for name in only_in(&is.offered, &was.offered) {
@@ -376,7 +395,8 @@ fn sample() -> Value {
         // The shape a section nobody has taught this file may take.
         "transport": {
             "description": "prose",
-            "paths": { "/healthz": { "methods": ["GET"], "statuses": { "200": { "why": "prose" } } } },
+            "paths": { "/healthz": { "methods": ["GET"], "statuses": { "200": { "why": "prose" } }, "refusals": ["loading"] } },
+            "otherwise": { "refusals": ["unknown-endpoint"] },
             "templates": [{ "name": "node", "uri": "yidam://corpus/{class}/{name}" }]
         }
     })
@@ -430,6 +450,11 @@ const BREAKS: &[Edit] = &[
     ("gone: profile vendor, tool fetch", |d| {
         remove(&mut d["profiles"]["vendor"]["tools"], "fetch")
     }),
+    // The probes go behind the token, and every probe that carried none now fails.
+    (
+        "newly refused: transport, paths, /healthz, `unauthorized`",
+        |d| d["transport"]["paths"]["/healthz"]["refusals"] = json!(["loading", "unauthorized"]),
+    ),
     ("gone: transport", |d| remove(d, "transport")),
     ("gone: transport, paths, /healthz", |d| {
         remove(&mut d["transport"]["paths"], "/healthz")
@@ -471,7 +496,11 @@ const ADDS: &[Edit] = &[
         d["resources"] = json!({ "methods": ["resources/list"] })
     }),
     ("new: transport, paths, /readyz", |d| {
-        d["transport"]["paths"]["/readyz"] = json!({ "methods": ["GET"] })
+        d["transport"]["paths"]["/readyz"] =
+            json!({ "methods": ["GET"], "refusals": ["loading", "unauthorized"] })
+    }),
+    ("new: transport, otherwise, refusals, `unauthorized`", |d| {
+        d["transport"]["otherwise"]["refusals"] = json!(["unknown-endpoint", "unauthorized"])
     }),
     ("new: transport, templates, node, mime", |d| {
         d["transport"]["templates"][0]["mime"] = json!("text/yaml")
@@ -578,6 +607,10 @@ fn the_shipped_contract_is_read_rather_than_missed() {
     );
     has(&read.offered, &["profile openai", "tool search"]);
     has(&read.offered, &["refusal code invalid-argument"]);
+    has(
+        &read.refused,
+        &["transport", "paths", "/mcp", "`unauthorized`"],
+    );
     has(
         &read.offered,
         &["transport", "paths", "/readyz", "methods", "`GET`"],

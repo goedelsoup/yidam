@@ -1681,13 +1681,47 @@ mod tests {
         successes.chain(refused).collect()
     }
 
-    /// Every request this server can tell apart, sent through [`serve_one`]. What each path
-    /// answers is what the contract's `transport` section lists for it, no more and no less.
+    /// One request the sweep sends, in the words the contract's codes are written in.
+    struct Asked<'a> {
+        method: &'a str,
+        path: &'a str,
+        origin_allowed: bool,
+        authorized: bool,
+        version_well_formed: bool,
+        loaded: bool,
+        body: Sent,
+    }
+
+    impl Asked<'_> {
+        /// Whether what the contract says `code` is for is true of this request.
+        fn fits(&self, code: &str) -> bool {
+            match code {
+                "origin-not-allowed" => !self.origin_allowed,
+                "unauthorized" => !self.authorized,
+                "malformed-protocol-version" => !self.version_well_formed,
+                "unknown-endpoint" => self.path != ENDPOINT,
+                "no-sse-stream" => self.method == "GET",
+                "no-session-to-delete" => self.method == "DELETE",
+                "method-not-allowed" => true,
+                "loading" => !self.loaded,
+                "body-too-large" => matches!(self.body, Sent::TooLong),
+                "body-timeout" => matches!(self.body, Sent::Silent),
+                "body-unreadable" => matches!(self.body, Sent::Broken),
+                // No corpus here fails the read behind `/readyz`; see the end of the sweep.
+                "unready" => false,
+                other => panic!("the contract declares `{other}`, and this sweep never asks it"),
+            }
+        }
+    }
+
+    /// Every request this server can tell apart, sent through [`serve_one`]. Each is answered
+    /// with the first code its entry lists that fits it, or with a success where none does, and
+    /// every answer the contract's `transport` section declares is given to some request.
     ///
     /// Which entry a request belongs to is read from the contract and not from [`Route`], so a
-    /// path or a method the code accepts and the contract does not answers under `otherwise`.
+    /// path or a method the code accepts and the contract does not is held to `otherwise`.
     #[test]
-    fn each_path_answers_what_the_contract_declares() {
+    fn each_request_is_answered_as_the_contract_declares() {
         let contract = &super::super::tools::contract()["transport"];
         let signer = Signer::new("k1");
         let verified = current(&signer, &[]);
@@ -1708,20 +1742,34 @@ mod tests {
                 Some("https://chat.example"),
             ),
         ];
+        // Each with the status it earns where nothing refuses it.
         let bodies = [
-            Sent::Bytes(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
-            Sent::Bytes(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
-            Sent::Bytes(b"not JSON"),
-            Sent::TooLong,
-            Sent::Silent,
-            Sent::Broken,
+            (
+                Sent::Bytes(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
+                200,
+            ),
+            (Sent::Bytes(br#"{"jsonrpc":"2.0","id":1,"result":{}}"#), 200),
+            (Sent::Bytes(b"not JSON"), 200),
+            (
+                Sent::Bytes(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
+                202,
+            ),
+            (
+                Sent::Bytes(br#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#),
+                202,
+            ),
+            (Sent::Bytes(b"{}"), 202),
+            (Sent::Bytes(b"42"), 202),
+            (Sent::TooLong, 0),
+            (Sent::Silent, 0),
+            (Sent::Broken, 0),
         ];
         let listed = contract["paths"].as_object().unwrap();
         let paths = listed.keys().map(String::as_str);
         let paths: Vec<&str> = paths.chain(["/", "/somewhere-else"]).collect();
 
         let mut seen: std::collections::BTreeMap<String, Answers> = Default::default();
-        for (n, (policy, credential, origin)) in policies.iter().enumerate() {
+        for (policy, credential, allowed) in &policies {
             let oauth = matches!(policy.auth, Auth::Provider(_));
             for path in &paths {
                 for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
@@ -1729,17 +1777,18 @@ mod tests {
                         let methods = entry["methods"].as_array().unwrap();
                         methods.contains(&json!(method)) && (oauth || *path != oauth::METADATA_PATH)
                     });
-                    let entry = accepted.map_or("otherwise", |_| path).to_string();
+                    let name = accepted.map_or("otherwise", |_| path);
+                    let entry = accepted.unwrap_or(&contract["otherwise"]);
                     let reads_a_body = accepted.is_some() && method == "POST";
                     let bodies = if reads_a_body {
                         &bodies[..]
                     } else {
                         &bodies[..1]
                     };
-                    for origin in [None, *origin, Some("http://evil.test")] {
+                    for origin in [None, *allowed, Some("http://evil.test")] {
                         for authorization in [None, credential.as_deref(), Some("Bearer wrong")] {
                             for version in [None, Some("2025-06-18"), Some("latest")] {
-                                for (loaded, body) in states
+                                for (loaded, (body, earns)) in states
                                     .iter()
                                     .flat_map(|s| bodies.iter().map(move |body| (s, *body)))
                                 {
@@ -1748,6 +1797,28 @@ mod tests {
                                     if is_busy && reads_a_body {
                                         continue; // it waits its turn, and this lock is kept
                                     }
+                                    let asked = Asked {
+                                        method,
+                                        path,
+                                        origin_allowed: origin != Some("http://evil.test"),
+                                        authorized: credential.is_none()
+                                            || authorization == credential.as_deref(),
+                                        version_well_formed: version != Some("latest"),
+                                        loaded: loaded.is_some(),
+                                        body,
+                                    };
+                                    let codes = entry["refusals"].as_array().unwrap().iter();
+                                    let refused = codes
+                                        .map(|code| code.as_str().unwrap())
+                                        .find(|code| asked.fits(code));
+                                    let expected = match refused {
+                                        Some(code) => {
+                                            let status = &contract["refusals"][code]["status"];
+                                            (status.as_u64().unwrap(), Some(code.to_string()))
+                                        }
+                                        None => (earns, None),
+                                    };
+
                                     let mut request = Request::builder().method(method).uri(*path);
                                     for (name, value) in [
                                         ("origin", origin),
@@ -1762,7 +1833,12 @@ mod tests {
                                     if let Some(state) = loaded {
                                         let _ = cell.set(Arc::clone(state));
                                     }
-                                    let answered = crate::runtime::block_on_local(async {
+                                    let what = format!(
+                                        "{method} {path}, origin {origin:?}, {authorization:?}, \
+                                         version {version:?}, loaded {}",
+                                        loaded.is_some()
+                                    );
+                                    let (status, text) = crate::runtime::block_on_local(async {
                                         let limit = Duration::from_millis(5);
                                         let request = request.body(body).unwrap();
                                         let answer = serve_one(&cell, policy, limit, request);
@@ -1771,28 +1847,24 @@ mod tests {
                                         let response =
                                             tokio::time::timeout(Duration::from_secs(5), answer)
                                                 .await
-                                                .unwrap_or_else(|_| {
-                                                    panic!("{method} {path} was admitted")
-                                                });
+                                                .unwrap_or_else(|_| panic!("admitted: {what}"));
                                         let status = response.status();
                                         let body = response.into_body().collect().await.unwrap();
                                         (status, body.to_bytes())
                                     });
-                                    let status = answered.0;
                                     let code = (!status.is_success()).then(|| {
-                                        let text = std::str::from_utf8(&answered.1).unwrap();
+                                        let text = std::str::from_utf8(&text).unwrap();
                                         text.split_once(": ").expect("a code").0.to_string()
                                     });
-                                    seen.entry(entry.clone())
-                                        .or_default()
-                                        .insert((status.as_u16().into(), code));
+                                    let answered = (status.as_u16().into(), code);
+                                    assert_eq!(answered, expected, "{what}");
+                                    seen.entry(name.to_string()).or_default().insert(answered);
                                 }
                             }
                         }
                     }
                 }
             }
-            assert!(!seen.is_empty(), "policy {n} was asked nothing");
         }
         // No corpus here fails the read behind `/readyz`, so its answer to that is asked for.
         let unready = readiness(false).unwrap_err();
@@ -1807,6 +1879,20 @@ mod tests {
             .collect();
         theirs.insert("otherwise".to_string(), declared(&contract["otherwise"]));
         assert_eq!(seen, theirs);
+    }
+
+    /// No request can show a path nobody declared, so the source is read for one: this file
+    /// spells no path, and takes each from [`Route`].
+    #[test]
+    fn this_file_spells_no_path_of_its_own() {
+        let source = include_str!("http.rs").replace("\r\n", "\n");
+        let served = source.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        assert!(served.len() < source.len(), "the tests were not cut off");
+        let spelled: Vec<&str> = served
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//") && line.contains("\"/"))
+            .collect();
+        assert!(spelled.is_empty(), "{spelled:?}");
     }
 
     // ── the seam ──────────────────────────────────────────────────────────────

@@ -3304,17 +3304,17 @@
     "internal-error": "A failure the server did not expect to reach. Report it."
   },
   "transport": {
-    "description": "What a server of these tools over HTTP answers before a request reaches a tool (contract 0.65.0). A server that speaks only stdio owes none of it. The section lists each path, the methods it accepts, the statuses it answers and the codes it refuses with. A server answers nothing else, so a path, a method, a status or a code that moves here moves the version.\n\nA CODE IS WHAT A CLIENT MATCHES, AND THE WORDS AFTER IT ARE FOR A PERSON. Every refusal's body is plain text: the code, a colon, a space, and words that may be reworded without notice. That is the rule contract 0.56.0 set for a tool error. A refusal by a tool is a different thing. It is a 200 here, and its code is in the top-level `refusals`.\n\n`paths` is keyed by path. An entry covers the methods it lists, and `otherwise` covers every other method and every other path. `answers` holds the statuses that refuse nothing, and `refusals` the codes a listed method can meet. `transport.refusals` gives each code its status.\n\nResponse headers are not declared. Neither is what an HTTP library answers to bytes it cannot read as a request, which carries no code. A HEAD is answered with the status alone, as HTTP has it.",
+    "description": "What a server of these tools over HTTP answers before a request reaches a tool (contract 0.65.0). A server that speaks only stdio owes none of it. The section lists each path, the methods it accepts, the statuses it answers and the codes it refuses with. A server answers nothing else, so a path, a method, a status or a code that moves here moves the version.\n\nA CODE IS WHAT A CLIENT MATCHES, AND THE WORDS AFTER IT ARE FOR A PERSON. Every refusal's body is plain text: the code, a colon, a space, and words that may be reworded without notice. That is the rule contract 0.56.0 set for a tool error. A refusal by a tool is a different thing. It is a 200 here, and its code is in the top-level `refusals`.\n\n`paths` is keyed by path. An entry covers the methods it lists, and `otherwise` covers every other method and every other path. `answers` holds the statuses that refuse nothing, and `refusals` the codes a listed method can meet, in the order they are checked: a request two of them fit is answered with the first. `transport.refusals` gives each code its status.\n\nResponse headers are not declared. Neither is what an HTTP library answers to bytes it cannot read as a request, which carries no code. A HEAD is answered with the status alone, as HTTP has it.",
     "paths": {
       "/mcp": {
         "description": "The endpoint: one JSON-RPC message as the body.",
         "methods": ["POST"],
         "answers": {
           "200": {
-            "description": "One JSON-RPC response, as JSON. A body that is not JSON is answered here too, with the JSON-RPC error -32700."
+            "description": "One JSON-RPC response, as JSON, to a message with an `id`. A body that is not JSON is answered here too, with the JSON-RPC error -32700."
           },
           "202": {
-            "description": "The message was a notification or a response, and the body is empty."
+            "description": "The message has no `id`, or a null one, so nothing is owed an answer, and the body is empty. A notification is the case this is for. The server looks no further than that, so JSON of any other shape with no `id` is answered this way too: a batch array is, and none of its calls is run."
           }
         },
         "refusals": ["origin-not-allowed", "unauthorized", "malformed-protocol-version", "loading", "body-too-large", "body-timeout", "body-unreadable"]
