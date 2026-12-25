@@ -7,6 +7,13 @@
 //! `cli/v*` release carried it, against the one here. A name there and not here fails unless
 //! `surface/removals.toml` has a line for it.
 //!
+//! **From `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
+//! needs only its line. A `stable` one also needs a higher major than the last release, and to
+//! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
+//! path, a check id, or one value of a closed set) cannot have been deprecated, and needs the
+//! line and the major. A stable name does not become experimental below a major either, since
+//! that would be a removal in two steps.
+//!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
 //! enumerated. The sections are read from the file here, so a new one is covered without an
 //! edit. A section that is dropped is every name in it, removed.
@@ -16,15 +23,6 @@
 //! compare, and the test reports itself skipped. Against a later one a missing roster is a
 //! failure, because the way to get there is to move or delete the file, and a gate that took
 //! that for "not yet" would never compare anything again.
-//!
-//! **From `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
-//! needs only its line. A `stable` one also needs a higher major than the last release, and to
-//! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
-//! path, a check id, or one value of a closed set) cannot have been deprecated, and needs the
-//! line and the major. A stable name does not become experimental below a major either, since
-//! that would be a removal in two steps.
-//!
-//! What it does not hold: that a severity did not rise, which is RFC-0099 D3's clause.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
