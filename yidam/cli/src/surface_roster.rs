@@ -34,8 +34,11 @@
 //!
 //! Cargo feature names and mise task names are left out on purpose. An entry's `tier`, and the
 //! release it leaves in where it is `deprecated`, come from [`yidam::tiers::SURFACES`]. That
-//! table marks commands, flags, config keys and variables, so a report path and a check id are
-//! always `stable` here, a path that only an experimental command reports included.
+//! table marks commands, flags, config keys and variables. A report path takes its tier from the
+//! commands that emit it: a field keyed by command has that command's tier, and a path below a
+//! field is `experimental` only where every command that emits the field is. It has no
+//! `deprecated` of its own, since it goes when its command does. The envelope and a check id are
+//! always `stable`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -229,8 +232,24 @@ const COMMANDS: &str = "x-commands";
 /// Every path of the report contract, a top-level field once for each command that emits it.
 ///
 /// `commands` is the tree's own, so a name that is misspelled in the schema, or belongs to a
-/// command that has gone, fails here.
-fn report_entries(schema: &Value, commands: &Names) -> Vec<Entry> {
+/// command that has gone, fails here. `table` says which of them are experimental.
+fn report_entries(schema: &Value, commands: &Names, table: &[Surface]) -> Vec<Entry> {
+    let emitters = |field: &str| -> Vec<&str> {
+        let listed = schema["properties"][field][COMMANDS].as_array();
+        listed
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    };
+    let tier = |command: &str| {
+        let known_as = commands.get(command).unwrap_or_else(|| {
+            panic!(
+                "the report contract says `{command}` emits a field, and there is no such command"
+            )
+        });
+        tiers::standing(table, Kind::Command, known_as).tier
+    };
     let mut paths = BTreeMap::new();
     walk_schema(schema, schema, "", &mut paths);
     let envelope: BTreeSet<&str> = schema["required"]
@@ -239,40 +258,37 @@ fn report_entries(schema: &Value, commands: &Names) -> Vec<Entry> {
         .flatten()
         .filter_map(Value::as_str)
         .collect();
-    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut out = BTreeMap::new();
     for (path, values) in paths {
-        let Some(field) = schema["properties"].get(&path) else {
-            out.insert(path, values);
-            continue;
-        };
-        let emitters: Vec<&str> = field
-            .get(COMMANDS)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
+        let field = path.split(['.', '[']).next().unwrap_or_default();
+        let emitters = emitters(field);
         assert_eq!(
             emitters.is_empty(),
-            envelope.contains(path.as_str()),
-            "`{path}` needs `{COMMANDS}`, the commands that emit it, unless it is one of the \
+            envelope.contains(field),
+            "`{field}` needs `{COMMANDS}`, the commands that emit it, unless it is one of the \
              envelope's own fields: {emitters:?}"
         );
-        if emitters.is_empty() {
-            out.insert(path, values);
+        if path == field && !emitters.is_empty() {
+            for command in emitters {
+                let entry = (tier(command), values.clone());
+                out.insert(format!("{command}: {path}"), entry);
+            }
             continue;
         }
-        for command in emitters {
-            assert!(
-                commands.contains_key(command),
-                "`{path}` says `{command}` emits it, and there is no such command"
-            );
-            out.insert(format!("{command}: {path}"), values.clone());
-        }
+        // A path below a field does not say whose it is, so one stable command holds it for all.
+        let stable =
+            emitters.is_empty() || emitters.iter().any(|command| tier(command) == Tier::Stable);
+        let shared = if stable {
+            Tier::Stable
+        } else {
+            Tier::Experimental
+        };
+        out.insert(path, (shared, values));
     }
     out.into_iter()
-        .map(|(name, values)| Entry {
+        .map(|(name, (tier, values))| Entry {
             values,
+            tier: tier.as_str(),
             ..Entry::new(name)
         })
         .collect()
@@ -344,7 +360,7 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     let contract = crate_dir().join("../sdks/parity/fixtures/reports/report.schema.json");
     let contract = std::fs::read_to_string(contract).expect("the report contract is readable");
     let contract = serde_json::from_str(&contract).expect("the report contract is JSON");
-    let report = report_entries(&contract, &commands);
+    let report = report_entries(&contract, &commands, SURFACES);
 
     let mut checks: Vec<Entry> = yidam::declared_checks()
         .into_iter()
@@ -476,7 +492,7 @@ fn a_top_level_report_field_is_keyed_by_each_command_that_emits_it() {
         },
     });
     let commands = Names::from(["a", "b c"].map(|c| (c.to_string(), Vec::new())));
-    let found: Vec<(String, usize)> = report_entries(&schema, &commands)
+    let found: Vec<(String, usize)> = report_entries(&schema, &commands, &[])
         .into_iter()
         .map(|e| (e.name, e.values.len()))
         .collect();
@@ -488,6 +504,75 @@ fn a_top_level_report_field_is_keyed_by_each_command_that_emits_it() {
         ("rows[].mode", 0),
     ];
     assert_eq!(found, want.map(|(name, n)| (name.to_string(), n)));
+}
+
+/// A field stands where its command does, reached through the command's parent too. What two
+/// commands share is experimental only when both are, and the envelope never is.
+#[test]
+fn a_report_path_takes_the_tier_of_the_commands_that_emit_it() {
+    let below = serde_json::json!({ "properties": { "id": { "enum": ["x"] } } });
+    let schema = serde_json::json!({
+        "required": ["root"],
+        "properties": {
+            "root": { "properties": { "path": {} } },
+            "own": { "x-commands": ["lab run"], "items": below },
+            "rows": { "x-commands": ["graph", "lab run"], "items": below },
+            "by": { "x-commands": ["graph"], "additionalProperties": below },
+        },
+    });
+    let known = |c: &str| (c.to_string(), vec![c.to_string()]);
+    let commands = Names::from(["graph", "lab", "lab run"].map(known));
+    let experimental = |names: &[&'static str]| -> Vec<String> {
+        let entry = |name: &&'static str| Surface {
+            kind: Kind::Command,
+            name,
+            tier: Tier::Experimental,
+            deprecated: None,
+        };
+        let table: Vec<Surface> = names.iter().map(entry).collect();
+        report_entries(&schema, &commands, &table)
+            .into_iter()
+            .filter(|e| e.tier == Tier::Experimental.as_str())
+            .map(|e| e.name)
+            .collect()
+    };
+    assert_eq!(experimental(&[]), [""; 0]);
+    assert_eq!(
+        experimental(&["lab"]),
+        ["lab run: own", "lab run: rows", "own[].id"]
+    );
+    assert_eq!(
+        experimental(&["graph"]),
+        ["by.*.id", "graph: by", "graph: rows"]
+    );
+    assert_eq!(
+        experimental(&["graph", "lab run"]),
+        [
+            "by.*.id",
+            "graph: by",
+            "graph: rows",
+            "lab run: own",
+            "lab run: rows",
+            "own[].id",
+            "rows[].id",
+        ]
+    );
+    // A stable command that is going away takes nothing from its report's standing.
+    let going = [Surface {
+        kind: Kind::Command,
+        name: "lab",
+        tier: Tier::Stable,
+        deprecated: Some(tiers::Deprecation {
+            leaves: "cli/v2.0.0",
+            replacement: "graph",
+        }),
+    }];
+    let found = report_entries(&schema, &commands, &going);
+    assert!(found.iter().any(|e| e.name == "lab run: own"));
+    for entry in found {
+        assert_eq!(entry.tier, Tier::Stable.as_str(), "{}", entry.name);
+        assert_eq!(entry.deprecated, None, "{}", entry.name);
+    }
 }
 
 #[test]
