@@ -26,6 +26,12 @@
 //! - `config`: every path `sadhana/config.schema.json` declares, with the values an `enum` or
 //!   `const` allows there. A unit test of the library derives it from the config types. Where a config type and this file both change, that
 //!   test has to write the schema first; `cargo test` runs the library's tests first.
+//! - `binding`, `collation`: every path `surface/binding.schema.json` and
+//!   `surface/collation.schema.json` declare, enumerated as `config` is and written first in the
+//!   same way. They are the two shapes of `.yidam/intersections/<name>.toml` (#2764).
+//!   `src/cmd/intersect/keys.rs` derives both, and holds them and this roster to what the parser
+//!   says it accepts. No other file a person writes is here: `config` is `.yidam/config.toml`
+//!   alone.
 //! - `environment`: `yidam::env::REGISTRY`, the credential families built from it, and every
 //!   `YIDAM_` variable a shell script we ship reads: `install.sh`, the plugin's launchers, and
 //!   the tasks a corpus inherits in `mise.yidam.toml`. Not here: `GITHUB_TOKEN` and `GH_TOKEN`,
@@ -34,7 +40,7 @@
 //!
 //! Cargo feature names and mise task names are left out on purpose. An entry's `tier`, and the
 //! release it leaves in where it is `deprecated`, come from [`yidam::tiers::SURFACES`]. That
-//! table marks commands, flags, config keys and variables. A report path takes its tier from the
+//! table marks commands, flags, keys and variables. A report path takes its tier from the
 //! commands that emit it: a field keyed by command has that command's tier, and a path below a
 //! field is `experimental` only where every command that emits the field is. It has no
 //! `deprecated` of its own, since it goes when its command does. The envelope and a check id are
@@ -62,7 +68,7 @@ struct Entry {
     /// The severity a check is declared at. `doctor`'s declare none.
     #[serde(skip_serializing_if = "Option::is_none")]
     severity: Option<&'static str>,
-    /// The closed set of values a report path or a config key may carry.
+    /// The closed set of values a report path or a key may carry.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     values: BTreeSet<String>,
     tier: &'static str,
@@ -215,13 +221,17 @@ fn schema_paths(schema: &Path) -> BTreeMap<String, BTreeSet<String>> {
     out
 }
 
-/// [`schema_paths`], one entry each.
-fn schema_entries(schema: &str) -> Vec<Entry> {
+/// [`schema_paths`], one entry each, standing where the tier table puts a key of `kind`.
+fn schema_entries(schema: &str, kind: Kind) -> Vec<Entry> {
     schema_paths(&crate_dir().join(schema))
         .into_iter()
-        .map(|(name, values)| Entry {
-            values,
-            ..Entry::new(name)
+        .map(|(name, values)| {
+            let known_as = [name.clone()];
+            let entry = Entry {
+                values,
+                ..Entry::new(name)
+            };
+            entry.standing(SURFACES, kind, &known_as)
         })
         .collect()
 }
@@ -371,13 +381,9 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         .collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let config = schema_entries("../../sadhana/config.schema.json")
-        .into_iter()
-        .map(|entry| {
-            let name = [entry.name.clone()];
-            entry.standing(SURFACES, Kind::Config, &name)
-        })
-        .collect();
+    let config = schema_entries("../../sadhana/config.schema.json", Kind::Config);
+    let binding = schema_entries("surface/binding.schema.json", Kind::Binding);
+    let collation = schema_entries("surface/collation.schema.json", Kind::Collation);
 
     use yidam::env::{CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX};
     let environment = REGISTRY
@@ -399,6 +405,8 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         ("report", report),
         ("checks", checks),
         ("config", config),
+        ("binding", binding),
+        ("collation", collation),
         (
             "environment",
             entries(SURFACES, Kind::Environment, environment),
@@ -441,7 +449,7 @@ fn the_roster_is_what_this_binary_has() {
     );
 }
 
-/// The walk over a schema shaped like the two it reads: composition, a `$ref`, an array and a
+/// The walk over a schema shaped like the ones it reads: composition, a `$ref`, an array and a
 /// map, each of which a walk could stop at without anything going red.
 #[test]
 fn a_schema_walk_reaches_below_every_keyword() {

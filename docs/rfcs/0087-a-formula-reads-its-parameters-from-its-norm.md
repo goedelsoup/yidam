@@ -59,8 +59,8 @@ subject wrote, is a value crosswalk, and that stays where #2116 has it.
 ### A norm cannot hand its script anything
 
 A norm is read for its rule forms and the rest of its node is dropped.
-[`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L192-L208) names the properties that are rule
-forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L636-L657)
+[`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L194-L210) names the properties that are rule
+forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L642-L663)
 keeps the node's id, its file, its hash, the parsed `selects`, and the two files the other
 forms name. No other property of the node is kept.
 
@@ -80,8 +80,8 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2965-L2969) reads each norm's verdicts
-and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1614-L1624)
+only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2973-L2977) reads each norm's verdicts
+and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1621-L1631)
 has a node, a name and a value, and no field the annotation could go in.
 
 So a group that allows three assets per owner and a site that allows one give one account
@@ -126,7 +126,7 @@ description = "The most assets one owner may answer for. A count."
 
 Each key under `[norms.parameters]` is a parameter's name, and it is also the name of the
 property that holds it on a norm. An entry has the shape a role class's property already
-has, [`RolePropDecl`](../../yidam/cli/src/cmd/intersect.rs#L227-L231): a `type`, and a
+has, [`RolePropDecl`](../../yidam/cli/src/cmd/intersect.rs#L229-L233): a `type`, and a
 `description` that may be left out.
 
 Two things are load errors, and each message names the parameter:
@@ -433,7 +433,7 @@ and its report is byte for byte the same.
 Two things are worth knowing.
 
 A role that declares `[norms.parameters]` is refused by a CLI from before Phase 2. The role
-file admits no unknown key ([`RoleFile`](../../yidam/cli/src/cmd/intersect.rs#L179-L180)), so
+file admits no unknown key ([`RoleFile`](../../yidam/cli/src/cmd/intersect.rs#L181-L182)), so
 the older binary stops at the table and says so. A rule corpus that adds a parameter is
 therefore asking its hosts for the newer CLI, and Phase 2's upgrade note says that.
 
