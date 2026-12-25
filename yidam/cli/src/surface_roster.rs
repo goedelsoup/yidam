@@ -38,10 +38,10 @@
 //!   own build and tests. `docs/configuration.md` lists those as well.
 //!
 //! Cargo feature names and mise task names are left out on purpose. An entry's `tier`, and the
-//! release it leaves in where it is `deprecated`, come from [`yidam::tiers::SURFACES`]. That
-//! table marks commands, flags, keys and variables. A report path has the tier of the
-//! command its entry names, so `lab: rows[].id` may be `experimental` beside a `stable`
-//! `graph: rows[].id`. It has no
+//! release it leaves in where it is `deprecated` or becomes experimental in (`experimental_in`),
+//! come from [`yidam::tiers::SURFACES`]. That table marks commands, flags, keys and variables. A
+//! report path has the tier of the command its entry names, so `lab: rows[].id` may be
+//! `experimental` beside a `stable` `graph: rows[].id`. It has no
 //! `deprecated` of its own, since it goes when its command does. The envelope and a check id are
 //! always `stable`.
 
@@ -74,6 +74,9 @@ struct Entry {
     /// The release a deprecated name leaves in.
     #[serde(skip_serializing_if = "Option::is_none")]
     deprecated: Option<String>,
+    /// The release a stable name becomes experimental in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    experimental_in: Option<String>,
 }
 
 impl Entry {
@@ -84,6 +87,7 @@ impl Entry {
             values: BTreeSet::new(),
             tier: Tier::Stable.as_str(),
             deprecated: None,
+            experimental_in: None,
         }
     }
 
@@ -93,6 +97,7 @@ impl Entry {
         Self {
             tier: found.tier.as_str(),
             deprecated: found.deprecated.map(|d| d.leaves.to_string()),
+            experimental_in: found.tier.experimental_in(),
             ..self
         }
     }
@@ -724,6 +729,17 @@ fn a_report_path_takes_the_tier_of_the_command_that_emits_it() {
     assert_eq!(experimental(&["graph"]), graph);
     let both = [&graph[..], &lab[..]].concat();
     assert_eq!(experimental(&["graph", "lab run"]), both);
+    // Neither does one that becomes experimental later, until it does.
+    let later = [Surface {
+        kind: Kind::Command,
+        name: "graph",
+        tier: Tier::StableUntil(2),
+        deprecated: None,
+    }];
+    for entry in report_entries(&schema, &commands, &later) {
+        assert_eq!(entry.tier, Tier::Stable.as_str(), "{}", entry.name);
+        assert_eq!(entry.experimental_in, None, "{}", entry.name);
+    }
     // A stable command that is going away takes nothing from its report's standing.
     let going = [Surface {
         kind: Kind::Command,
@@ -900,4 +916,16 @@ fn a_tier_and_a_deprecation_are_read_from_the_table() {
             "outer --deeper stable cli/v2.0.0",
         ]
     );
+    // The release a name becomes experimental in is a column of its own, and a line without one
+    // is written as it was before there was such a column.
+    let at = |tier| {
+        let table = [entry(Kind::Command, "outer", tier, None)];
+        let names = Names::from([("outer".to_string(), vec!["outer".to_string()])]);
+        serde_json::to_string(&entries(&table, Kind::Command, names)).unwrap()
+    };
+    assert_eq!(
+        at(Tier::StableUntil(2)),
+        r#"[{"name":"outer","tier":"stable","experimental_in":"cli/v2.0.0"}]"#
+    );
+    assert_eq!(at(Tier::Stable), r#"[{"name":"outer","tier":"stable"}]"#);
 }

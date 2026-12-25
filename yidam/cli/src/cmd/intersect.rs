@@ -293,7 +293,8 @@ struct BindingFile {
     precedence: Vec<PrecedenceDecl>,
 }
 
-/// Which side the host follows where two layers both judge one node (RFC-0079 §10).
+/// Which side the host follows where two layers both judge one node (RFC-0079 §10). A side that
+/// names only its layer stands for the norm of the same name as the other side's (#2769).
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1859,6 +1860,8 @@ struct Basis {
     binding: FileRow,
     /// Each layer's files, by the layer's name.
     layers: BTreeMap<String, LayerBasis>,
+    /// What the binding says that does nothing, for stderr. No report field holds it.
+    warnings: Vec<String>,
 }
 
 /// The files one layer read.
@@ -2189,7 +2192,11 @@ fn translate_norm(query: &lang::Query, reads: &[String], maps: &Maps) -> Transla
 fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let binding = Binding::read(root, name)?;
     let corpora = Corpora::open(root, &binding)?;
-    evaluate(&binding, &corpora)
+    let (report, basis) = evaluate(&binding, &corpora)?;
+    for warning in &basis.warnings {
+        eprintln!("{warning}");
+    }
+    Ok((report, basis))
 }
 
 /// A binding file, read and held to what can be checked of it alone: a layer at least, each
@@ -2376,6 +2383,9 @@ fn evaluate(binding: &Binding, corpora: &Corpora) -> Result<(RunReport, Basis)> 
         outcomes.push(evaluate_layer(&file, decl.clone(), subject, rules)?);
     }
     let precedence = resolve_precedence(&file, &binding.precedence, &outcomes, host)?;
+    let entries = binding.precedence.iter();
+    let warnings = entries.filter_map(|d| pairs_nothing(&file, d, &outcomes));
+    let warnings = warnings.collect();
 
     let mut layers = Vec::new();
     let mut norms = Vec::new();
@@ -2387,6 +2397,7 @@ fn evaluate(binding: &Binding, corpora: &Corpora) -> Result<(RunReport, Basis)> 
             sha256: crate::deps::sha256_hex(text.as_bytes()),
         },
         layers: BTreeMap::new(),
+        warnings,
     };
     for outcome in outcomes {
         basis.layers.insert(outcome.row.name.clone(), outcome.basis);
@@ -2808,14 +2819,44 @@ impl Side {
     fn covers(&self, layer: &str, norm: &str) -> bool {
         self.layer == layer && self.norm.as_deref().is_none_or(|n| n == norm)
     }
+}
 
-    /// Whether some norm could be on both sides: one layer, and not two different norms of it.
-    fn meets(&self, other: &Self) -> bool {
-        self.layer == other.layer
-            && match (&self.norm, &other.norm) {
-                (Some(a), Some(b)) => a == b,
-                _ => true,
-            }
+/// A norm's name: its id without the class. The class is the rule corpus's own word for a rule,
+/// so `control/retention` in one layer and `rule/retention` in another are the same norm. All
+/// that follows the class is the name, directories included: `control/s/x` is `s/x`.
+fn norm_name(id: &str) -> &str {
+    id.split_once('/').map_or(id, |(_, name)| name)
+}
+
+/// `id` with its class left blank: `/s/x` for `control/s/x`. It stands for a norm of that name in
+/// a layer whose class is not known, and [`norm_name`] reads the same name from it.
+fn classless(id: &str) -> &str {
+    id.find('/').and_then(|at| id.get(at..)).unwrap_or(id)
+}
+
+/// The two sides of a `[[precedence]]` entry, as the binding writes them.
+#[derive(Debug)]
+struct Sides {
+    over: Side,
+    by: Side,
+}
+
+impl Sides {
+    fn parse(decl: &PrecedenceDecl) -> Self {
+        Self {
+            over: Side::parse(&decl.over),
+            by: Side::parse(&decl.by),
+        }
+    }
+
+    /// Whether this entry puts the norm `by` before the norm `over`, each a `(layer, id)`. A side
+    /// that names only its layer stands for the norm of the same name as the other side's
+    /// (#2769), so only an entry that names a norm on each side pairs two of different names.
+    fn pairs(&self, over: (&str, &str), by: (&str, &str)) -> bool {
+        self.over.covers(over.0, over.1)
+            && self.by.covers(by.0, by.1)
+            && ((self.over.norm.is_some() && self.by.norm.is_some())
+                || norm_name(over.1) == norm_name(by.1))
     }
 }
 
@@ -2825,19 +2866,23 @@ impl Side {
 /// The binding alone shows it, so this is a load error whatever the layers judge today. An entry
 /// naming no layer, or one layer twice, is left to [`resolve_precedence`], which says so.
 fn refuse_circle(file: &str, decls: &[PrecedenceDecl], layers: &BTreeSet<String>) -> Result<()> {
-    let entries: Vec<(Side, Side, &PrecedenceDecl)> = decls
+    let entries: Vec<(Sides, &PrecedenceDecl)> = decls
         .iter()
-        .map(|d| (Side::parse(&d.over), Side::parse(&d.by), d))
-        .filter(|(over, by, _)| {
-            over.layer != by.layer && layers.contains(&over.layer) && layers.contains(&by.layer)
+        .map(|d| (Sides::parse(d), d))
+        .filter(|(s, _)| {
+            s.over.layer != s.by.layer
+                && layers.contains(&s.over.layer)
+                && layers.contains(&s.by.layer)
         })
         .collect();
-    let Some(circle) = (0..entries.len()).find_map(|start| circle_from(&entries, start)) else {
+    let steps = steps(&entries);
+    let Some(circle) = (0..entries.len()).find_map(|start| circle_from(&steps, start)) else {
         return Ok(());
     };
     let entries: String = circle
         .iter()
-        .map(|d| format!("\n  over = \"{}\", by = \"{}\"", d.over, d.by))
+        .filter_map(|i| entries.get(*i))
+        .map(|(_, d)| format!("\n  over = \"{}\", by = \"{}\"", d.over, d.by))
         .collect();
     Err(Circle(format!(
         "{file}: these [[precedence]] entries form a circle, so a node they all reach would have \
@@ -2869,51 +2914,100 @@ impl Circle {
     }
 }
 
-/// The shortest circle through the entry at `start`, from it and in the order each leads to the
-/// next: an entry leads to those whose `over` side its `by` side meets.
-fn circle_from<'a>(
-    entries: &[(Side, Side, &'a PrecedenceDecl)],
-    start: usize,
-) -> Option<Vec<&'a PrecedenceDecl>> {
-    let (first, _, _) = entries.get(start)?;
-    let mut seen = BTreeSet::from([start]);
-    let mut paths = VecDeque::from([vec![start]]);
-    while let Some(path) = paths.pop_front() {
-        let (_, by, _) = entries.get(*path.last()?)?;
-        if by.meets(first) {
-            return Some(
-                path.iter()
-                    .filter_map(|i| entries.get(*i).map(|(_, _, decl)| *decl))
-                    .collect(),
-            );
+/// A norm as the binding alone shows it: a layer, and an id, which may be [`classless`].
+type Place<'a> = (&'a str, &'a str);
+
+/// Where one entry leads from one norm: the entry, the `over` norm and the `by` norm.
+type Step<'a> = (usize, Place<'a>, Place<'a>);
+
+/// Every step the entries take between the norms they could meet at. A layer's norms are not
+/// read here, so a layer named bare is taken to have a norm of each name any entry gives, and
+/// one more that none does.
+fn steps<'a>(entries: &'a [(Sides, &PrecedenceDecl)]) -> Vec<Step<'a>> {
+    let sides = || entries.iter().flat_map(|(s, _)| [&s.over, &s.by]);
+    let mut norms: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for side in sides() {
+        let ids = norms.entry(side.layer.as_str()).or_default();
+        ids.extend(side.norm.as_deref());
+    }
+    let stand_ins: BTreeSet<&str> = sides()
+        .filter_map(|s| s.norm.as_deref().map(classless))
+        .chain([""])
+        .collect();
+    for ids in norms.values_mut() {
+        let named: BTreeSet<&str> = ids.iter().map(|id| norm_name(id)).collect();
+        ids.extend(stand_ins.iter().filter(|id| !named.contains(norm_name(id))));
+    }
+    let of = |side: &'a Side| -> Vec<Place<'a>> {
+        match &side.norm {
+            Some(id) => vec![(side.layer.as_str(), id.as_str())],
+            None => norms
+                .get(side.layer.as_str())
+                .into_iter()
+                .flatten()
+                .map(|id| (side.layer.as_str(), *id))
+                .collect(),
         }
-        for (i, (over, _, _)) in entries.iter().enumerate() {
-            if by.meets(over) && seen.insert(i) {
-                paths.push_back([path.as_slice(), &[i]].concat());
+    };
+    let mut steps = Vec::new();
+    for (i, (entry, _)) in entries.iter().enumerate() {
+        let bys = of(&entry.by);
+        for over in of(&entry.over) {
+            for by in bys.iter().filter(|by| entry.pairs(over, **by)) {
+                steps.push((i, over, *by));
             }
         }
     }
-    None
+    steps
+}
+
+/// The shortest circle that starts with the entry `start`: the entries in it, in the order each
+/// leads to the next, and each once. [`Sides::pairs`] says where an entry leads, as it says
+/// which rows one marks, so what is refused is what the report could not follow.
+fn circle_from(steps: &[Step<'_>], start: usize) -> Option<Vec<usize>> {
+    let mut shortest: Option<Vec<usize>> = None;
+    for (_, first, next) in steps.iter().filter(|(i, _, _)| *i == start) {
+        let mut seen = BTreeSet::from([*next]);
+        let mut paths = VecDeque::from([(*next, vec![start])]);
+        while let Some((at, path)) = paths.pop_front() {
+            if at == *first {
+                if shortest.as_ref().is_none_or(|s| path.len() < s.len()) {
+                    shortest = Some(path);
+                }
+                break;
+            }
+            for (i, _, by) in steps.iter().filter(|(_, over, _)| *over == at) {
+                if seen.insert(*by) {
+                    let mut path = path.clone();
+                    if !path.contains(i) {
+                        path.push(*i);
+                    }
+                    paths.push_back((*by, path));
+                }
+            }
+        }
+    }
+    shortest
 }
 
 /// A `[[precedence]]` entry, checked against the layers and the host's corpus.
 struct Precedence {
-    over: Side,
-    by: Side,
+    sides: Sides,
     because: String,
 }
 
 impl Precedence {
     /// Whether this entry stands between these two norms, either way round.
     fn between(&self, a: &NormRef, b: &NormRef) -> bool {
-        (self.over.covers(&a.layer, &a.norm) && self.by.covers(&b.layer, &b.norm))
-            || (self.over.covers(&b.layer, &b.norm) && self.by.covers(&a.layer, &a.norm))
+        let (a, b) = ((&*a.layer, &*a.norm), (&*b.layer, &*b.norm));
+        self.sides.pairs(a, b) || self.sides.pairs(b, a)
     }
 }
 
 /// Each entry's sides must name a layer of this binding, or a norm in one, and two different
 /// layers; its `because` must be a node in the host's own corpus. A norm or a node that is not
 /// there is [`names_missing`]; the rest are load errors, because the binding alone shows them.
+/// An entry whose sides share no norm is kept and preempts nothing: [`pairs_nothing`] says so.
 fn resolve_precedence(
     file: &str,
     decls: &[PrecedenceDecl],
@@ -2925,9 +3019,11 @@ fn resolve_precedence(
         .unwrap_or_default();
     let mut resolved = Vec::new();
     for decl in decls {
-        let mut sides = Vec::new();
-        for (key, text) in [("over", &decl.over), ("by", &decl.by)] {
-            let side = Side::parse(text);
+        let sides = Sides::parse(decl);
+        for (key, text, side) in [
+            ("over", &decl.over, &sides.over),
+            ("by", &decl.by, &sides.by),
+        ] {
             let Some(layer) = outcomes.iter().find(|o| o.row.name == side.layer) else {
                 bail!(
                     "{file}: [[precedence]] {key} = \"{text}\" names no layer of this binding \
@@ -2948,18 +3044,14 @@ fn resolve_precedence(
                     )));
                 }
             }
-            sides.push(side);
         }
-        let (Some(by), Some(over)) = (sides.pop(), sides.pop()) else {
-            continue;
-        };
-        if over.layer == by.layer {
+        if sides.over.layer == sides.by.layer {
             bail!(
                 "{file}: [[precedence]] over = \"{}\" and by = \"{}\" are both in layer `{}`; \
                  precedence is between layers, and each layer is evaluated alone",
                 decl.over,
                 decl.by,
-                over.layer
+                sides.over.layer
             );
         }
         if !host_nodes.contains(&decl.because) {
@@ -2971,15 +3063,35 @@ fn resolve_precedence(
             )));
         }
         resolved.push(Precedence {
-            over,
-            by,
+            sides,
             because: decl.because.clone(),
         });
     }
     Ok(resolved)
 }
 
-/// Where both sides of an entry judge one node, the `over` side's verdict there gains
+/// The warning for an entry that preempts nothing because no norm of one layer has the name of
+/// a norm on its other side. Not a refusal: a binding that loads today still does, and either
+/// corpus can add the norm later.
+fn pairs_nothing(file: &str, decl: &PrecedenceDecl, outcomes: &[LayerOutcome]) -> Option<String> {
+    let sides = Sides::parse(decl);
+    let norms = |layer: &str| {
+        let found = outcomes.iter().find(|o| o.row.name == layer);
+        found.map(|o| o.basis.norms.keys()).into_iter().flatten()
+    };
+    let (over, by) = (sides.over.layer.as_str(), sides.by.layer.as_str());
+    let paired = norms(over).any(|o| norms(by).any(|b| sides.pairs((over, o), (by, b))));
+    (!paired).then(|| {
+        format!(
+            "warning: {file}: [[precedence]] over = \"{}\" and by = \"{}\" preempts nothing: a \
+             layer's name alone stands for the norm of the same name in the other layer, and \
+             there is none. Name a norm on each side, as `<layer>:<norm>`.",
+            decl.over, decl.by
+        )
+    })
+}
+
+/// Where two norms an entry pairs judge one node, the `over` side's verdict there gains
 /// `preempted_by`; where both measure one node, each of its quantities there does (RFC-0087
 /// §5). A verdict is preempted only by a verdict and a quantity only by a quantity, and a
 /// quantity is matched by its node, not its name. No row is removed and nothing changes value.
@@ -3025,11 +3137,12 @@ fn marks(
         if ours.is_empty() {
             continue;
         }
-        for entry in precedence
-            .iter()
-            .filter(|e| e.over.covers(&over.layer, &over.norm))
-        {
-            for by in norms.iter().filter(|b| entry.by.covers(&b.layer, &b.norm)) {
+        for entry in precedence {
+            let pairs = |by: &&NormRow| {
+                let sides = &entry.sides;
+                sides.pairs((&over.layer, &over.norm), (&by.layer, &by.norm))
+            };
+            for by in norms.iter().filter(pairs) {
                 for node in ours.intersection(&rows(by)) {
                     found.push((
                         i,
@@ -3327,7 +3440,7 @@ fn print_run(report: &RunReport) {
     }
     if !report.overlaps.is_empty() {
         println!();
-        println!("  overlaps (no precedence between these layers; listed, not judged):");
+        println!("  overlaps (each norm meets one of another layer with no precedence between them; listed, not judged):");
         for overlap in &report.overlaps {
             let norms: Vec<String> = overlap
                 .norms
@@ -3519,6 +3632,125 @@ mod args_tests {
         assert!(side.covers(".", "rule/shared-custody"));
         assert!(!side.covers(".", "rule/other"));
         assert!(Side::parse("site").covers("site", "rule/any"));
+    }
+
+    /// A refused binding is one whose entries send some norm back to itself, read as the report
+    /// reads them: a bare side is the norm of the other side's name.
+    #[test]
+    fn a_circle_is_read_as_the_report_pairs_norms() {
+        let refused = |entries: &[(&str, &str)]| {
+            let decls: Vec<super::PrecedenceDecl> = entries
+                .iter()
+                .map(|(over, by)| super::PrecedenceDecl {
+                    over: over.to_string(),
+                    by: by.to_string(),
+                    because: "ruling/x".to_string(),
+                })
+                .collect();
+            let layers = ["a", "b", "c"].map(String::from).into();
+            super::refuse_circle("f", &decls, &layers).is_err()
+        };
+        for circle in [
+            &[("a", "b"), ("b", "a")][..],
+            &[("a", "b"), ("b", "c"), ("c", "a")],
+            &[("a", "b"), ("b:rule/x", "a:control/x")],
+            &[("a", "b"), ("b:rule/x", "a")],
+            &[("a", "b"), ("b", "a:control/x")],
+            &[("a", "b:rule/x"), ("b", "a:control/x")],
+            &[("a:control/x", "b:rule/y"), ("b:rule/y", "a:control/x")],
+            &[
+                ("a", "b"),
+                ("b:rule/x", "c:law/y"),
+                ("c:law/y", "a:control/x"),
+            ],
+            &[
+                ("a", "b"),
+                ("b:rule/x", "a:control/y"),
+                ("b:rule/y", "a:control/x"),
+            ],
+            // A norm in a subdirectory: its name is all that follows the class.
+            &[("a", "b"), ("b:rule/s/x", "a")],
+            &[("a", "b"), ("b", "a:control/s/x")],
+            &[("a", "b:rule/s/x"), ("b:rule/s/x", "a")],
+        ] {
+            assert!(refused(circle), "{circle:?}");
+        }
+        for ends in [
+            &[("a", "b"), ("b", "c"), ("a", "c")][..],
+            &[("a", "b"), ("b:rule/x", "a:control/y")],
+            &[("a", "b:rule/x"), ("b:rule/y", "a")],
+            &[("a", "b:rule/s/x"), ("b:rule/x", "a")],
+            &[("a", "b"), ("b:rule/x", "c:law/y"), ("c", "a")],
+            &[("a:control/x", "b:rule/x"), ("b:rule/y", "a:control/y")],
+            // An entry between norms of two classes in one layer names one that is not there,
+            // which `resolve_precedence` says better.
+            &[("a:control/x", "b:rule/x"), ("b:law/x", "a:control/x")],
+        ] {
+            assert!(!refused(ends), "{ends:?}");
+        }
+    }
+
+    /// Every binding of up to three entries over two layers, held to the norms the layers have:
+    /// it is refused exactly where [`super::Sides::pairs`], which marks the rows, leads some norm
+    /// back to itself. `z` is a norm no entry names.
+    #[test]
+    fn the_circle_check_agrees_with_the_pairs_the_report_marks() {
+        let names = ["x", "s/x", "s/y", "z"];
+        let norms: Vec<(&str, String)> = [("a", "control"), ("b", "rule")]
+            .iter()
+            .flat_map(|(layer, class)| names.map(|n| (*layer, format!("{class}/{n}"))))
+            .collect();
+        let sides = |layer: &str| -> Vec<String> {
+            let of = norms
+                .iter()
+                .filter(|(l, id)| *l == layer && !id.ends_with("/z"));
+            let mut sides = vec![layer.to_string()];
+            sides.extend(of.map(|(l, id)| format!("{l}:{id}")));
+            sides
+        };
+        let mut all = Vec::new();
+        for a in &sides("a") {
+            for b in &sides("b") {
+                all.push((a.clone(), b.clone()));
+                all.push((b.clone(), a.clone()));
+            }
+        }
+        let loops = |entries: &[super::Sides]| {
+            // A norm that leads nowhere is in no circle. Drop those until none is left to drop.
+            let mut left: Vec<&(&str, String)> = norms.iter().collect();
+            loop {
+                let leads = |o: &(&str, String)| {
+                    left.iter()
+                        .any(|b| entries.iter().any(|e| e.pairs((o.0, &o.1), (b.0, &b.1))))
+                };
+                let kept: Vec<_> = left.iter().copied().filter(|o| leads(o)).collect();
+                if kept.len() == left.len() {
+                    return !kept.is_empty();
+                }
+                left = kept;
+            }
+        };
+        let layers = ["a", "b"].map(String::from).into();
+        let (mut circles, mut ends) = (0, 0);
+        for i in 0..all.len() {
+            for j in i..all.len() {
+                for k in j..all.len() {
+                    let decls: Vec<super::PrecedenceDecl> = [i, j, k]
+                        .iter()
+                        .map(|n| super::PrecedenceDecl {
+                            over: all[*n].0.clone(),
+                            by: all[*n].1.clone(),
+                            because: "ruling/x".to_string(),
+                        })
+                        .collect();
+                    let entries: Vec<_> = decls.iter().map(super::Sides::parse).collect();
+                    let refused = super::refuse_circle("f", &decls, &layers).is_err();
+                    assert_eq!(refused, loops(&entries), "{decls:?}");
+                    *(if refused { &mut circles } else { &mut ends }) += 1;
+                }
+            }
+        }
+        assert!(circles > 100 && ends > 100, "{circles} {ends}");
     }
 
     #[test]

@@ -1098,17 +1098,13 @@ fn precedence_adds_preempted_by_and_removes_no_row() {
     for v in by["verdicts"].as_array().unwrap() {
         assert!(v.get("preempted_by").is_none(), "{ruled:#}");
     }
-    // The entry stands between `rules` and `more:norm/claims` only: that pair is no longer an
-    // overlap, and a `more` norm it does not name still overlaps.
+    // `claims` alone selects the brief, and the entry stands between that pair. The appeal is
+    // also `disputed` in each layer, which no entry pairs with `claims`.
+    assert!(overlap_set(&plain).contains_key("filing/brief"));
     let overlaps = overlap_set(&ruled);
-    let appeal = &overlaps["filing/appeal"];
+    assert!(!overlaps.contains_key("filing/brief"), "{ruled:#}");
     assert!(
-        !appeal.contains(&"more:norm/claims".to_string()),
-        "{ruled:#}"
-    );
-    assert!(
-        appeal.contains(&"more:norm/settled".to_string())
-            || appeal.contains(&"more:norm/disputed".to_string()),
+        overlaps["filing/appeal"].contains(&"more:norm/disputed".to_string()),
         "{ruled:#}"
     );
     let text = intersect(&root, &["run", "evidence"]);
@@ -1120,17 +1116,20 @@ fn precedence_adds_preempted_by_and_removes_no_row() {
         text.stdout
     );
 
-    // A whole layer over a whole layer covers every pair between them.
+    // A whole layer over a whole layer pairs each norm with the one of its name, and no other.
     bind(
         &root,
         &layered("[[precedence]]\nover = \"rules\"\nby = \"more\"\nbecause = \"memo/note\"\n"),
     );
     let whole = run_json(&root);
     assert_eq!(verdict_set(&plain), verdict_set(&whole));
-    assert_eq!(whole["overlaps"], serde_json::json!([]), "{whole:#}");
-    assert!(layer_row(&whole, "rules", "norm/claims")["verdicts"][0]
-        .get("preempted_by")
-        .is_some());
+    let unranked: Vec<String> = overlap_set(&whole).into_keys().collect();
+    assert_eq!(
+        unranked,
+        s(&["filing/appeal", "filing/motion"]),
+        "{whole:#}"
+    );
+    assert_eq!(layer_row(&whole, "rules", "norm/claims"), over);
 }
 
 #[test]
@@ -1248,6 +1247,42 @@ fn a_chain_of_precedence_is_followed_to_its_last_layer() {
         violations(&report),
         appeal_under(&["more", "last"]),
         "{report:#}"
+    );
+}
+
+/// A general rule with an exception on another question is no circle: the wider entry pairs
+/// `claims` with `claims`, and the narrower one takes `more`'s `claims` to `settled`, which
+/// leads to `more`'s `settled` and stops (#2769).
+#[test]
+fn entries_that_meet_on_no_one_norm_are_not_a_circle() {
+    let tmp = three_layers(&[
+        ("rules", "more"),
+        ("more:norm/claims", "rules:norm/settled"),
+    ]);
+    let (report, _) = run_exits(&tmp.path().join("host"), 1);
+    assert_eq!(violations(&report), appeal_under(&["more", "last"]));
+}
+
+/// A layer's bare name beside a named norm is that norm, so it is in a circle on that name.
+#[test]
+fn a_mixed_entry_forms_a_circle_on_the_norm_it_names() {
+    circle_refused(&[("rules", "more"), ("more:norm/claims", "rules")], 0);
+    circle_refused(
+        &[("rules", "more:norm/claims"), ("more:norm/claims", "rules")],
+        0,
+    );
+}
+
+/// A circle that needs the bare entry twice, once for each norm, names it once.
+#[test]
+fn a_circle_through_two_norms_names_each_entry_once() {
+    circle_refused(
+        &[
+            ("rules", "more"),
+            ("more:norm/claims", "rules:norm/settled"),
+            ("more:norm/settled", "rules:norm/claims"),
+        ],
+        0,
     );
 }
 
@@ -2782,6 +2817,246 @@ fn a_violation_preempted_by_an_undetermined_verdict_does_not_count() {
     assert_eq!(violations(&report), Some(Vec::new()), "{report:#}");
     let by = layer_row(&report, "more", "norm/claims");
     assert_eq!(by["verdicts"][0]["verdict"], "undetermined", "{by:#}");
+}
+
+// ── a bare layer name pairs norms by name (#2769) ────────────────────────────
+
+/// A module that finds every selected node `word`, one of `satisfied` and `violated`.
+fn always(word: &str) -> String {
+    let other = ["satisfied", "violated"].into_iter().find(|w| *w != word);
+    let other = other.unwrap();
+    format!(
+        "package norm\n\nimport rego.v1\n\n{other} := set()\n\n\
+         {word} contains id if some id in input.selected\n"
+    )
+}
+
+/// The issue's reproduction, over the shipped examples: `single-owner` finds every asset
+/// violated, and an unrelated norm of a second corpus finds each satisfied. A bare entry
+/// between the two layers used to drop all of them and exit 0.
+#[test]
+fn an_unrelated_norm_does_not_preempt_a_violation() {
+    let ex = inventory();
+    let root = &ex.path();
+    let fleet = root.join("../fleet-controls");
+    let other = root.join("../other-controls");
+    crate::common::copy_tree(&fleet, &other);
+    let module = ".yidam/roles/fleet/single-owner.rego";
+    write(&fleet, module, &always("violated"));
+    write(&other, module, &always("satisfied"));
+    let control = other.join(".yidam/corpus/control");
+    std::fs::rename(control.join("single-owner.yml"), control.join("tagged.yml")).unwrap();
+    let deps = std::fs::read_to_string(root.join(".yidam/tonpa.toml")).unwrap();
+    let deps = format!("{deps}\n[dependencies.other-controls]\npath = \"../other-controls\"\n");
+    write(root, ".yidam/tonpa.toml", &deps);
+
+    let controls =
+        std::fs::read_to_string(root.join(".yidam/intersections/controls.toml")).unwrap();
+    let layer = &controls[controls.find("[[layers]]").unwrap()..];
+    let second = layer.replace("\"fleet-controls\"", "\"other-controls\"");
+    let run = |over: &str, by: &str| {
+        let entry = entry(over, by).replace("memo/note", "ruling/site-limit-prevails");
+        bind(root, &enforced(&format!("{controls}\n{second}\n{entry}")));
+        run_exits(root, 1)
+    };
+
+    let (bare, text) = run("fleet-controls", "other-controls");
+    let owned = |n: &str| {
+        (
+            "fleet-controls".into(),
+            "control/single-owner".into(),
+            n.into(),
+        )
+    };
+    let found = violations(&bare).unwrap();
+    assert!(
+        found.contains(&owned("compute-instance/api-host")),
+        "{text}"
+    );
+    assert_eq!(found.len(), 4, "{text}");
+    assert!(
+        !text.contains("preempted by other-controls:control/tagged"),
+        "{text}"
+    );
+    // Naming two norms that agree on nothing but the nodes changes no violation either.
+    let ceiling = "control/holding-ceiling";
+    let (scoped, _) = run(
+        &format!("fleet-controls:{ceiling}"),
+        &format!("other-controls:{ceiling}"),
+    );
+    assert_eq!(violations(&scoped), Some(found));
+}
+
+/// [`layered_world`] with `more` calling its norms `rule`, not `norm`: a rule corpus's class is
+/// its own word. Every norm keeps its name.
+fn reclassed_world() -> tempfile::TempDir {
+    let tmp = layered_world();
+    let more = tmp.path().join("more/.yidam");
+    std::fs::rename(more.join("corpus/norm"), more.join("corpus/rule")).unwrap();
+    std::fs::rename(
+        more.join("corpus/norm.ont.yml"),
+        more.join("corpus/rule.ont.yml"),
+    )
+    .unwrap();
+    let mut files = vec![
+        more.join("corpus/rule.ont.yml"),
+        more.join("roles/evidence/role.toml"),
+    ];
+    let norms = std::fs::read_dir(more.join("corpus/rule")).unwrap();
+    files.extend(norms.map(|e| e.unwrap().path()));
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text
+            .replace("class: norm", "class: rule")
+            .replace("class = \"norm\"", "class = \"rule\"");
+        std::fs::write(&file, text).unwrap();
+    }
+    tmp
+}
+
+/// The same norm is the one of the same name, whatever class each corpus files it under.
+#[test]
+fn a_bare_entry_pairs_norms_by_name_across_classes() {
+    let tmp = reclassed_world();
+    let root = tmp.path().join("host");
+    bind(&root, &enforced(&layered(&entry("rules", "more"))));
+    let (report, text) = run_exits(&root, 1);
+    let more = ("more".into(), "rule/claims".into(), "filing/appeal".into());
+    assert_eq!(violations(&report), Some(vec![more]), "{report:#}");
+    assert!(
+        text.contains("violated  preempted by more:rule/claims"),
+        "{text}"
+    );
+
+    // And so a circle on one name is refused across classes too, as RFC-0079 shows it.
+    let exception = [
+        entry("rules", "more"),
+        entry("more:rule/claims", "rules:norm/claims"),
+    ];
+    bind(&root, &layered(&exception.concat()));
+    let out = intersect(&root, &["run", "evidence"]);
+    unread(&out);
+    assert!(out.stderr.contains("form a circle"), "{}", out.said());
+}
+
+/// A norm in a subdirectory of its class, `norm/s/claims`, is paired by all that follows the
+/// class, and a circle through it is refused as a flat one is. Loaded, each side would preempt
+/// the other, and an opted-in run would pass over both violations.
+#[test]
+fn a_nested_norm_is_paired_and_its_circle_refused() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    for layer in ["rules", "more"] {
+        let norms = tmp.path().join(layer).join(".yidam/corpus/norm");
+        std::fs::create_dir_all(norms.join("s")).unwrap();
+        std::fs::rename(norms.join("claims.yml"), norms.join("s/claims.yml")).unwrap();
+    }
+    for by in ["more", "more:norm/s/claims"] {
+        bind(&root, &enforced(&layered(&entry("rules", by))));
+        let (report, _) = run_exits(&root, 1);
+        let more = (
+            "more".into(),
+            "norm/s/claims".into(),
+            "filing/appeal".into(),
+        );
+        assert_eq!(violations(&report), Some(vec![more]), "{report:#}");
+    }
+    for entries in [
+        [("rules", "more"), ("more:norm/s/claims", "rules")],
+        [("rules", "more"), ("more", "rules:norm/s/claims")],
+        [
+            ("rules", "more:norm/s/claims"),
+            ("more:norm/s/claims", "rules"),
+        ],
+    ] {
+        let circle = entries.map(|(over, by)| entry(over, by)).concat();
+        bind(&root, &enforced(&layered(&circle)));
+        let out = intersect(&root, &["run", "evidence"]);
+        unread(&out);
+        assert!(out.stderr.contains("form a circle"), "{}", out.said());
+    }
+}
+
+/// `disputed` is judged beside `claims` in each layer, and all four find the appeal violated.
+/// Each entry is given with the verdicts it leaves to count.
+#[test]
+fn an_entry_reaches_the_norms_it_pairs_and_no_other() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    for layer in ["rules", "more"] {
+        let selects = r#"claim[certainty = "disputed"]"#;
+        let dir = tmp.path().join(layer);
+        judged(&dir, "disputed", selects, "certainty.rego", CERTAINTY);
+    }
+    let all = [
+        "rules:claims",
+        "rules:disputed",
+        "more:claims",
+        "more:disputed",
+    ];
+    for (over, by, preempted) in [
+        ("rules", "more", &all[..2]),
+        // Mixed: the bare side is the norm the other side names.
+        ("rules", "more:norm/claims", &["rules:claims"][..]),
+        ("rules:norm/claims", "more", &["rules:claims"]),
+        ("more", "rules:norm/disputed", &["more:disputed"]),
+        // Scoped on both sides: exactly those two, of one name or not.
+        ("rules:norm/claims", "more:norm/claims", &["rules:claims"]),
+        ("rules:norm/claims", "more:norm/disputed", &["rules:claims"]),
+    ] {
+        bind(&root, &enforced(&layered(&entry(over, by))));
+        let (report, _) = run_exits(&root, 1);
+        let counted = violations(&report).unwrap();
+        let mut counted: Vec<String> = counted
+            .iter()
+            .map(|(layer, norm, _)| format!("{layer}:{}", norm.replace("norm/", "")))
+            .collect();
+        let mut left: Vec<&str> = all.into_iter().filter(|n| !preempted.contains(n)).collect();
+        counted.sort();
+        left.sort();
+        assert_eq!(counted, left, "{over} over {by}: {report:#}");
+        // Each mark names one norm, the paired one.
+        let claims = &layer_row(&report, "rules", "norm/claims")["verdicts"][0];
+        if let Some(marks) = claims["preempted_by"].as_array() {
+            assert_eq!(marks.len(), 1, "{over} over {by}: {report:#}");
+        }
+    }
+}
+
+/// Two layers with no norm name in common: a bare entry between them preempts nothing. The
+/// binding still loads, and stderr says the entry does nothing.
+#[test]
+fn an_entry_that_pairs_no_norm_warns_and_preempts_nothing() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    let norms = tmp.path().join("more/.yidam/corpus/norm");
+    for name in ["claims", "disputed", "settled", "sourced", "witnessed"] {
+        let to = norms.join(format!("site-{name}.yml"));
+        std::fs::rename(norms.join(format!("{name}.yml")), to).unwrap();
+    }
+    bind(&root, &enforced(&layered("")));
+    let (plain, _) = run_exits(&root, 1);
+    let warned = |args: &[&str]| {
+        let out = intersect(&root, &[args, &["--format", "json"]].concat());
+        assert_eq!(out.code, 1, "{}", out.said());
+        (out.json(), out.stderr.matches("preempts nothing").count())
+    };
+    for (over, by) in [
+        ("rules", "more"),
+        ("rules", "more:norm/site-claims"),
+        ("rules:norm/claims", "more"),
+    ] {
+        bind(&root, &enforced(&layered(&entry(over, by))));
+        assert_eq!(warned(&["run", "evidence"]), (plain.clone(), 1));
+        assert_eq!(warned(&["check", "evidence"]).1, 1);
+    }
+
+    // Named on each side, the same two norms are paired, and nothing is left to warn of.
+    let scoped = entry("rules:norm/claims", "more:norm/site-claims");
+    bind(&root, &enforced(&layered(&scoped)));
+    let (report, warnings) = warned(&["run", "evidence"]);
+    assert_eq!(warnings, 0);
+    assert_eq!(violations(&report).unwrap().len(), 1, "{report:#}");
 }
 
 #[test]
@@ -4601,8 +4876,9 @@ mod preempted_quantities {
     }
 
     /// Both layers measure the motion and the brief. The host follows `more:norm/claims` over
-    /// `rules`, so each `rules` quantity on a node that norm measures carries it, under another
-    /// name than `more`'s. `more`'s rows carry nothing, and no row goes or changes value.
+    /// `rules`, so each quantity of `rules`' own `claims` carries it, under another name than
+    /// `more`'s. `settled` is another norm and carries nothing (#2769), and neither do `more`'s
+    /// rows. No row goes or changes value.
     #[test]
     fn precedence_marks_the_over_sides_quantities_and_changes_no_value() {
         let tmp = measured_layers();
@@ -4623,7 +4899,7 @@ mod preempted_quantities {
         );
         assert_eq!(
             marked(&ruled, "rules", "norm/settled"),
-            vec![("filing/motion".to_string(), by("more", "norm/claims"))],
+            vec![("filing/motion".to_string(), None)],
             "{ruled:#}"
         );
         for norm in ["norm/claims", "norm/settled"] {
@@ -4663,13 +4939,9 @@ mod preempted_quantities {
             ],
             "{over_one:#}"
         );
-        let both = serde_json::json!([
-            { "layer": "more", "norm": "norm/claims", "because": "memo/note" },
-            { "layer": "more", "norm": "norm/settled", "because": "memo/note" },
-        ]);
         assert_eq!(
             marked(&over_one, "rules", "norm/settled"),
-            vec![("filing/motion".to_string(), Some(both))],
+            vec![("filing/motion".to_string(), by("more", "norm/settled"))],
             "{over_one:#}"
         );
 
@@ -4748,8 +5020,8 @@ mod preempted_quantities {
         let root = tmp.path().join("host");
         let entries = format!(
             "{}\n{}",
-            entry("rules", "more:norm/settled"),
-            entry("rules", "more:norm/claims")
+            entry("rules:norm/claims", "more:norm/settled"),
+            entry("rules:norm/claims", "more:norm/claims")
         );
         bind(&root, &layered(&entries));
         let first = run_json(&root);
@@ -5543,12 +5815,12 @@ mod two_ceilings {
         }
     }
 
-    /// RFC-0087's Falsifier, second paragraph, on the reference case: an entry over the whole
-    /// group layer marks `holdings`' count too, which answers a different question than the
-    /// site's limit, and leaves no overlap. Naming the norm, as the example does, is what
-    /// narrows it.
+    /// RFC-0087's Falsifier, second paragraph, on the reference case. An entry over the group's
+    /// layer alone used to mark `holdings`' count, which answers a different question than the
+    /// site's limit (#2769). The two ceilings share no name, so it now pairs neither, and every
+    /// norm of the two layers on an account is an overlap.
     #[test]
-    fn an_entry_over_the_whole_layer_also_marks_the_count() {
+    fn an_entry_over_the_layer_alone_marks_neither_measure() {
         let example = inventory();
         let root = example.path();
         let binding = root.join(".yidam/intersections/ceilings.toml");
@@ -5564,10 +5836,19 @@ mod two_ceilings {
         let report = ceilings_json(&root);
         for norm in ["control/holding-ceiling", "control/holdings"] {
             for q in quantities(&report, norm).as_array().unwrap() {
-                assert_eq!(q["preempted_by"], site_mark(), "{norm}: {report:#}");
+                assert!(q.get("preempted_by").is_none(), "{norm}: {report:#}");
             }
         }
-        assert_eq!(report["overlaps"], serde_json::json!([]), "{report:#}");
+        let norms = [
+            "fleet-controls:control/holding-ceiling",
+            "fleet-controls:control/holdings",
+            "site-controls:rule/custody-limit",
+        ];
+        assert_eq!(
+            overlap_set(&report)["account/platform-prod"],
+            s(&norms),
+            "{report:#}"
+        );
     }
 
     /// Each rule corpus's measure over its own fixtures, computed from the parameter it holds.

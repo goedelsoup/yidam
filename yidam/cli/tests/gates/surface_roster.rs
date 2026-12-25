@@ -5,16 +5,23 @@
 //! `reconciled` left that way in `cli/v0.32.0`, under a `format_version` whose own table calls a
 //! removed field a major bump. So this gate reads history: `surface/roster.json` as the last
 //! `cli/v*` release carried it, against the one here. A name there and not here fails unless
-//! `surface/removals.toml` has a line for it.
+//! `surface/removals.toml` has a line for it, and an upgrade note lists what the line names. No
+//! name of either tier leaves in a patch, and `0.x.z` is one where `z` is not 0 (#2772).
+//!
+//! **The last release is the last final one** (#2750, #2752). A candidate promises nothing, so
+//! nothing here is compared with one. A notice only a candidate carried is no notice, a change
+//! made between a candidate and its release is a change since the release before both, and a
+//! name that came and went between two candidates was never public.
 //!
 //! **After `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
 //! needs only its line. A `stable` one also needs a higher major than the last release, and to
 //! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
 //! path, a check id, or one value of a closed set) cannot have been deprecated, and a stable one
-//! needs the line and the major. A report path has the tier of the command it is
-//! written with.
-//! A stable name does not become experimental below a major either, since that would be a
-//! removal in two steps.
+//! needs the line and the major. A report path has the tier of the command it is written with.
+//! A name of either tier that was deprecated stays until the release its notice gave (#2751), and
+//! the notice may move to a later release and not to an earlier one. A stable name becomes
+//! experimental only at a major, after a notice of its own, since that is a removal in two steps
+//! (#2753). An upgrade note lists it as it does a removal.
 //!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
 //! enumerated. The sections are read from the file here, so a new one is covered without an
@@ -41,8 +48,7 @@ use serde_json::Value;
 use yidam::git::Git;
 use yidam::tiers::Kind;
 
-use crate::common::{canonical_repo_root, tracked_under};
-use crate::plugin_version::last_release;
+use crate::common::{self, canonical_repo_root, tracked_under};
 
 const ROSTER: &str = "yidam/cli/surface/roster.json";
 const LEDGER: &str = "yidam/cli/surface/removals.toml";
@@ -62,7 +68,10 @@ fn is_keys(section: &str) -> bool {
     Kind::FILES.iter().any(|kind| kind.section() == section)
 }
 
-/// Major, minor, patch, and whether it is the release itself: a pre-release sorts before it.
+/// Major, minor, patch, and whether it is the final release: a candidate sorts before it.
+///
+/// Two candidates of one release compare equal. No rule here tells them apart, since only a
+/// final release is compared with, and a candidate answers for the release it is one of.
 pub(crate) type Version = (u64, u64, u64, bool);
 
 /// `cli/v1.2.3` or `cli/v1.2.3-rc.1`, to compare.
@@ -71,6 +80,9 @@ pub(crate) fn version(tag: &str) -> Option<Version> {
     let (numbers, pre) = text
         .split_once('-')
         .map_or((text, None), |(n, p)| (n, Some(p)));
+    if pre.is_some_and(|p| p.split('.').any(str::is_empty)) {
+        return None;
+    }
     let mut parts = numbers.split('.').map(|p| p.parse().ok());
     let found = (
         parts.next()??,
@@ -81,11 +93,30 @@ pub(crate) fn version(tag: &str) -> Option<Version> {
     parts.next().is_none().then_some(found)
 }
 
+/// The release a version is, or is a candidate for.
+fn core((major, minor, patch, _): Version) -> (u64, u64, u64) {
+    (major, minor, patch)
+}
+
+/// The tag of the release a version is, or is a candidate for.
+fn tag(version: Version) -> String {
+    let (major, minor, patch) = core(version);
+    format!("cli/v{major}.{minor}.{patch}")
+}
+
+/// Whether `next` is a patch of `released`, a final release, or a candidate for one.
+fn is_patch(released: Version, next: Version) -> bool {
+    next > released && (next.0, next.1) == (released.0, released.1)
+}
+
 /// What a roster says of a name besides that it is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Mark {
     stable: bool,
-    deprecated: bool,
+    /// The release its notice says it leaves in, where it is deprecated.
+    leaves: Option<Version>,
+    /// The release its notice says it becomes experimental in, where it is stable until one.
+    experimental_in: Option<Version>,
 }
 
 /// Every name in a roster, by section. A value a path allows is a name too: `path = value`.
@@ -97,9 +128,15 @@ fn roster(text: &str) -> Roster {
     let names = |entry: &Value| -> Vec<(String, Mark)> {
         let name = entry["name"].as_str().expect("an entry has a name");
         let values = entry["values"].as_array().into_iter().flatten();
+        let release = |column: &str| {
+            entry[column].as_str().map(|tag| {
+                version(tag).unwrap_or_else(|| panic!("{name}: {column} is `{tag}`, not a release"))
+            })
+        };
         let mark = Mark {
             stable: entry["tier"] != "experimental",
-            deprecated: entry["deprecated"].is_string(),
+            leaves: release("deprecated"),
+            experimental_in: release("experimental_in"),
         };
         std::iter::once(name.to_string())
             .chain(values.map(|v| format!("{name} = {}", v.as_str().expect("a value is text"))))
@@ -151,6 +188,21 @@ impl Removal {
             .is_some_and(|rest| rest.is_empty() || below.iter().any(|b| rest.starts_with(b)))
     }
 
+    /// The name as a note lists it, backticks included.
+    ///
+    /// A command or a flag is written as it is typed. A variable and a check id say themselves
+    /// what they are. A key does not say which file it is in, and two files may share one, so it
+    /// has the roster's section in front, and a report field has its kind.
+    fn as_listed(&self) -> String {
+        let name = &self.name;
+        match self.surface.as_str() {
+            "commands" | "flags" => format!("`yidam {name}`"),
+            "environment" | "checks" => format!("`{name}`"),
+            "report" => format!("report field `{name}`"),
+            file => format!("{file} key `{name}`"),
+        }
+    }
+
     fn holds(&self, roster: &Roster) -> bool {
         roster
             .get(&self.surface)
@@ -164,30 +216,102 @@ fn markable(section: &str, name: &str) -> bool {
         && !name.contains(" = ")
 }
 
-/// Whether `now` is a release a promise made at `released` lets a stable name leave in.
+/// Why a promise made of a name at `released`, a final release, still holds at `next`, or `None`
+/// where it has ended. `markable` is whether the name could have been deprecated.
 ///
-/// Before 1.0 nothing is promised. From there it is one that opens a major, which the final
-/// release still is after its own candidate.
-fn may_break(released: Version, now: Version) -> bool {
-    let (major, minor, patch, whole) = released;
-    released < (1, 0, 0, true) || now.0 > major || (!whole && (minor, patch) == (0, 0))
+/// Up to and including 1.0 nothing is promised. After it a stable name is kept until a major that
+/// a notice came before, and a deprecated one of either tier until the release its notice gave.
+/// A candidate for that release is already without it, or nobody could try the release.
+fn held(released: Version, next: Version, markable: bool, mark: Mark) -> Option<String> {
+    if released < (1, 0, 0, true) {
+        return None;
+    }
+    if mark.stable && next.0 <= released.0 {
+        return Some("is stable, and leaves only at a major release".into());
+    }
+    match mark.leaves {
+        None if mark.stable && markable => {
+            Some("is stable, and the last release did not ship it deprecated".into())
+        }
+        Some(leaves) if core(next) < core(leaves) => Some(format!(
+            "was shipped with a notice that it leaves in {}, and stays until then",
+            tag(leaves)
+        )),
+        _ => None,
+    }
 }
 
-/// Why a stable name may not leave at `now`, or `None` where it may.
-fn held(released: Version, now: Version, section: &str, name: &str, mark: Mark) -> Option<String> {
-    if !mark.stable || released < (1, 0, 0, true) {
-        None
-    } else if !may_break(released, now) {
-        Some(format!(
-            "{section}: `{name}` is stable, and leaves only at a major release"
-        ))
-    } else if markable(section, name) && !mark.deprecated {
-        Some(format!(
-            "{section}: `{name}` is stable, and the last release did not ship it deprecated"
-        ))
-    } else {
-        None
+/// Why a stable name may not become experimental at `now`, and what to do, or `None` where it may.
+///
+/// It may leave in any minor from then on, so this asks what [`held`] asks of a removal, with a
+/// notice of its own: `Tier::StableUntil`, and not a deprecation.
+fn undemotable(released: Version, now: Version, markable: bool, mark: Mark) -> Option<String> {
+    if released < (1, 0, 0, true) {
+        return None;
     }
+    let wait = mark.experimental_in.map(|due| {
+        format!(
+            "Keep it so until the manifest says {}, and mark it experimental there",
+            tag(due)
+        )
+    });
+    let first = || {
+        let advice = if markable {
+            "Mark it `Tier::StableUntil` a later major in `tiers.rs`, and experimental in that \
+             major once a final release has shipped the notice"
+        } else {
+            "It has the tier of its command, or of the name it is a value of, so that is what to \
+             mark at a major"
+        };
+        advice.to_string()
+    };
+    if now.0 <= released.0 {
+        let advice = wait.unwrap_or_else(first);
+        return Some(format!(
+            "is stable, and becomes experimental only at a major release. {advice}"
+        ));
+    }
+    match mark.experimental_in {
+        None if markable => Some(format!(
+            "is stable, and the last release did not say that it becomes experimental. {}",
+            first()
+        )),
+        Some(due) if core(now) < core(due) => Some(format!(
+            "was shipped with a notice that it is stable until {}. {}",
+            tag(due),
+            wait.unwrap_or_default()
+        )),
+        _ => None,
+    }
+}
+
+/// The notices of a name that is still here which now give an earlier release than the one the
+/// last release shipped. A later one, or none, takes nothing from a user who was told.
+fn hastened(released: Version, then: Mark, here: Mark) -> Vec<String> {
+    if released < (1, 0, 0, true) {
+        return Vec::new();
+    }
+    [
+        ("leaves", then.leaves, here.leaves),
+        (
+            "becomes experimental",
+            then.experimental_in,
+            here.experimental_in,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(what, was, is)| {
+        let (was, is) = (was?, is?);
+        (core(is) < core(was)).then(|| {
+            format!(
+                "was shipped with a notice that it {what} in {}, and the notice may not move \
+                 earlier, to {}",
+                tag(was),
+                tag(is)
+            )
+        })
+    })
+    .collect()
 }
 
 /// What is wrong between the roster at `released` and the one `here`, in a tree whose manifest
@@ -197,18 +321,17 @@ fn held(released: Version, now: Version, section: &str, name: &str, mark: Mark) 
 /// about an older removal, and a name that came back and left again needs a line of its own.
 /// Such a line also has to be true: its name was in the release and is gone from here. Without
 /// that, a line for a command that is still there would excuse every flag taken off it.
+///
+/// A demotion has no line to say which release it is for, so the manifest has to say it.
 fn problems(
     (released, now): (Version, Version),
     then: &Roster,
     here: &Roster,
     ledger: &[Removal],
 ) -> Vec<String> {
-    let pending = ledger
-        .iter()
-        .filter(|line| version(&line.release).is_some_and(|v| v > released));
     let mut out = Vec::new();
     let mut speaking = Vec::new();
-    for line in pending {
+    for line in pending(released, ledger) {
         let (surface, name) = (&line.surface, &line.name);
         if line.holds(here) {
             out.push(format!("{surface}: `{name}` has a line and is still here"));
@@ -224,12 +347,17 @@ fn problems(
     for (section, names) in then {
         let still = here.get(section).unwrap_or(&none);
         for (name, mark) in names {
+            let markable = markable(section, name);
             if let Some(left) = still.get(name) {
-                if mark.stable && !left.stable && !may_break(released, now) {
-                    out.push(format!(
-                        "{section}: `{name}` was stable, and is experimental only from a major"
-                    ));
+                let mut wrong = Vec::new();
+                if mark.stable && !left.stable {
+                    wrong.extend(undemotable(released, now, markable, *mark));
                 }
+                if markable {
+                    wrong.extend(hastened(released, *mark, *left));
+                }
+                let wrong = wrong.iter();
+                out.extend(wrong.map(|why| format!("{section}: `{name}` {why}")));
                 continue;
             }
             let line = speaking.iter().find(|line| line.covers(section, name));
@@ -240,10 +368,142 @@ fn problems(
             // Until then the line is what says where the name leaves.
             let planned = line.and_then(|line| version(&line.release));
             let next = planned.filter(|_| now <= released).unwrap_or(now);
-            out.extend(held(released, next, section, name, *mark));
+            let why = held(released, next, markable, *mark).or_else(|| {
+                let patch = "leaves in a patch, and a name leaves only in a minor or a major";
+                is_patch(released, next).then(|| patch.into())
+            });
+            out.extend(why.map(|why| format!("{section}: `{name}` {why}")));
         }
     }
     out
+}
+
+/// The lines about a release later than `released`.
+fn pending(released: Version, ledger: &[Removal]) -> impl Iterator<Item = &Removal> {
+    ledger
+        .iter()
+        .filter(move |line| version(&line.release).is_some_and(|v| v > released))
+}
+
+/// What a note's list of removed names starts with.
+const REMOVED: &str = "Removed:";
+/// What its list of names that were stable until now starts with.
+const DEMOTED: &str = "Now experimental:";
+
+/// The removals since `released` that no note lists (#2754).
+///
+/// Asked of the ledger and not of the rosters, so a note owes what its line does: one that lists
+/// a command answers for its flags and its report. A name that is gone with no line at all is
+/// [`problems`]'s to refuse.
+fn unnoted(released: Version, ledger: &[Removal], notes: &str) -> Vec<String> {
+    let listed = listed_in(notes, REMOVED);
+    pending(released, ledger)
+        .filter(|line| !listed.contains(&line.as_listed()))
+        .map(|line| {
+            format!(
+                "{}: no upgrade note has a paragraph that starts `{REMOVED}` and lists {}",
+                line.surface,
+                line.as_listed()
+            )
+        })
+        .collect()
+}
+
+/// The names that became experimental and that no note lists. One that lists a command answers for
+/// its subcommands and flags, and a key for the keys below it, as a line in the ledger does.
+fn undeclared(then: &Roster, here: &Roster, notes: &str) -> Vec<String> {
+    let listed = listed_in(notes, DEMOTED);
+    let mut demoted = Vec::new();
+    for (section, names) in then {
+        for (name, was) in names.iter().filter(|(name, _)| markable(section, name)) {
+            let is = here.get(section).and_then(|names| names.get(name));
+            if was.stable && is.is_some_and(|is| !is.stable) {
+                // A line in all but the release: it is what says which names are below which.
+                demoted.push(Removal {
+                    surface: section.clone(),
+                    name: name.clone(),
+                    release: String::new(),
+                    reason: String::new(),
+                });
+            }
+        }
+    }
+    let within = |part: &Removal| {
+        demoted.iter().any(|whole| {
+            let itself = (&whole.surface, &whole.name) == (&part.surface, &part.name);
+            !itself && whole.covers(&part.surface, &part.name)
+        })
+    };
+    demoted
+        .iter()
+        .filter(|name| !within(name) && !listed.contains(&name.as_listed()))
+        .map(|name| {
+            format!(
+                "{}: no upgrade note has a paragraph that starts `{DEMOTED}` and lists {}",
+                name.surface,
+                name.as_listed()
+            )
+        })
+        .collect()
+}
+
+/// The names in the lists of `notes` that start with `start`, one of the two above, each as
+/// [`Removal::as_listed`] writes it.
+///
+/// Only there does a name say what became of it. Notes name commands for every other reason: one
+/// about speed says `yidam query`, and one about `intersect` says "`intersect check`, `run` and
+/// `diff`". The rest of the paragraph is read as prose, so what to use instead is not listed.
+fn listed_in(notes: &str, start: &str) -> BTreeSet<String> {
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut inside = false;
+    for text in notes.lines().map(str::trim) {
+        if text.is_empty() {
+            inside = false;
+        } else if text.starts_with(start) {
+            inside = true;
+            paragraphs.push(String::new());
+        }
+        if let Some(paragraph) = paragraphs.last_mut().filter(|_| inside) {
+            // A code span of several words may be wrapped.
+            paragraph.push_str(text);
+            paragraph.push(' ');
+        }
+    }
+    paragraphs
+        .iter()
+        .flat_map(|p| leading_list(&p[start.len()..]))
+        .collect()
+}
+
+/// The code spans `text` opens with, each with the kind in front of it. A comma or an "and"
+/// goes between two, and the first other word ends the list.
+fn leading_list(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut parts = text.split('`');
+    while let (Some(before), Some(name)) = (parts.next(), parts.next()) {
+        let mut before = before.trim();
+        if !out.is_empty() {
+            let after_comma = before.strip_prefix(',').map(str::trim_start);
+            let after_and = after_comma.unwrap_or(before).strip_prefix("and");
+            let Some(rest) = after_and.or(after_comma) else {
+                break;
+            };
+            before = rest.trim_start();
+        }
+        let kind = before
+            .strip_suffix(" key")
+            .is_some_and(|k| !k.contains(' '));
+        match before {
+            "" => out.push(format!("`{name}`")),
+            _ if kind || before == "report field" => out.push(format!("{before} `{name}`")),
+            _ => break,
+        }
+    }
+    out
+}
+
+fn is_quoted(name: &str, notes: &str) -> bool {
+    notes.contains(&format!("`{name}`"))
 }
 
 /// The version this tree will ship as, by the crate's manifest.
@@ -314,7 +574,7 @@ fn stricter(then: &Severities, here: &Severities) -> Vec<(String, String)> {
 fn is_named(check: &str, notes: &str) -> bool {
     let quoted = |n: &str| match n.strip_suffix("<name>") {
         Some(family) => notes.contains(&format!("`{family}")),
-        None => notes.contains(&format!("`{n}`")),
+        None => is_quoted(n, notes),
     };
     let bare = check
         .split_once(':')
@@ -325,14 +585,15 @@ fn is_named(check: &str, notes: &str) -> bool {
 /// What got stricter and may not have, or not without a word.
 ///
 /// The manifest keeps the last release's version until the next is prepared, so only a manifest
-/// that has moved says the next release is a patch.
+/// that has moved says the next release is a patch. `released` is final, so what a candidate for
+/// a patch made stricter is still asked about when the patch itself is cut.
 fn unannounced(
     (released, now): (Version, Version),
     then: &Severities,
     here: &Severities,
     notes: &str,
 ) -> Vec<String> {
-    let patch = now > released && released.3 && (now.0, now.1) == (released.0, released.1);
+    let patch = is_patch(released, now);
     stricter(then, here)
         .into_iter()
         .filter_map(|(name, why)| {
@@ -371,6 +632,7 @@ fn notes_since(root: &Path, released: Version) -> String {
     for file in tracked_under(root, STAGED) {
         if file.ends_with(".md") && !file.ends_with("/README.md") {
             out.push_str(&read(root, &file));
+            out.push('\n');
         }
     }
     out
@@ -380,16 +642,24 @@ fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel} is unreadable: {e}"))
 }
 
-/// The last release and the roster it carried, as text.
+/// The nearest final `cli/v*` release this checkout can reach. A tag with a hyphen is a candidate.
+fn last_final(root: &Path) -> Option<String> {
+    Git::new(root)
+        .args(["describe", "--tags", "--abbrev=0"])
+        .args(["--match", "cli/v*", "--exclude", "cli/v*-*"])
+        .try_run()
+}
+
+/// The last final release and the roster it carried, as text.
 ///
 /// Skipped where there is no release to compare with, and where the last release is older than
 /// the roster. Under CI the first is a failure: every job that runs this fetches the whole
 /// history, and one that stopped would pass here for good.
 fn last_carried(root: &Path) -> Option<(String, String)> {
-    let Some(tag) = last_release(root) else {
+    let Some(tag) = last_final(root) else {
         ci_report::skipped_unless_ci(
             "run `git fetch --tags --unshallow` first: the public names are compared with the \
-             last `cli/v*` release, and no such tag is reachable here",
+             last final `cli/v*` release, and no such tag is reachable here",
         );
         return None;
     };
@@ -439,7 +709,27 @@ fn no_public_name_left_since_the_last_release_without_a_line() {
         "public names and {LEDGER} disagree about what left since {tag}:\n  {}\n\nA script, an \
          editor or a corpus may use any of these. Put the name back, or add a line to {LEDGER} \
          with the release it will be gone from and the reason. A stable name that has to go is \
-         marked deprecated in `yidam/cli/src/tiers.rs` for one release first.",
+         marked deprecated in `yidam/cli/src/tiers.rs` for one final release first.",
+        found.join("\n  ")
+    );
+}
+
+/// Skipped where the comparison above is and for the same reasons.
+#[test]
+fn no_public_name_left_or_was_demoted_since_the_last_release_without_a_note() {
+    let root = canonical_repo_root();
+    let Some((tag, text)) = last_carried(&root) else {
+        return;
+    };
+    let released = version(&tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
+    let notes = notes_since(&root, released);
+    let mut found = unnoted(released, &ledger(&read(&root, LEDGER)), &notes);
+    let here = roster(&read(&root, ROSTER));
+    found.extend(undeclared(&roster(&text), &here, &notes));
+    assert!(
+        found.is_empty(),
+        "these left or became experimental since {tag}, and nobody who upgrades is told:\n  \
+         {}\n\nList each one in a note under {STAGED}/, in backticks and as it is written here.",
         found.join("\n  ")
     );
 }
@@ -948,7 +1238,15 @@ fn a_line_has_to_be_about_this_removal() {
 fn a_release_is_later_than_its_own_candidates() {
     let ordered = ["cli/v0.9.0", "cli/v0.10.0", "cli/v1.0.0-rc.1", "cli/v1.0.0"].map(version);
     assert!(ordered.is_sorted() && ordered.iter().all(Option::is_some));
-    for not in ["cli/v1.0", "cli/v1.0.0.0", "v1.0.0", "cli/vnext"] {
+    assert_eq!(version("cli/v1.0.0-rc.1"), version("cli/v1.0.0-rc.2"));
+    for not in [
+        "cli/v1.0",
+        "cli/v1.0.0.0",
+        "cli/v1.0.0-",
+        "cli/v1.0.0-rc.",
+        "v1.0.0",
+        "cli/vnext",
+    ] {
         assert_eq!(version(not), None, "{not}");
     }
 }
@@ -991,7 +1289,6 @@ fn after_1_0_the_tier_decides_when_a_name_may_leave() {
         for now in ["cli/v0.38.0", "cli/v1.0.0"] {
             assert!(left(section, name, "cli/v0.37.0", now).is_empty(), "{name}");
         }
-        assert!(left(section, name, "cli/v1.0.0-rc.1", "cli/v1.0.0").is_empty());
     }
     // In a minor after it, only what was experimental may go.
     for (section, name) in every {
@@ -1010,7 +1307,7 @@ fn after_1_0_the_tier_decides_when_a_name_may_leave() {
             &[]
         };
         assert_eq!(left(section, name, "cli/v1.4.0", "cli/v2.0.0"), want);
-        assert_eq!(left(section, name, "cli/v2.0.0-rc.1", "cli/v2.0.0"), want);
+        assert_eq!(left(section, name, "cli/v1.4.0", "cli/v2.0.0-rc.1"), want);
     }
     // Between releases the manifest still says the last one, so the line answers for it. Once
     // the manifest moves, it does.
@@ -1098,7 +1395,14 @@ fn a_key_of_any_file_leaves_as_a_config_key_does() {
             let recorded = [line(section, name, "cli/v1.5.0")];
             let at = |stable: bool, recorded: &[Removal]| {
                 let mut then = here.clone();
-                then.get_mut(section).unwrap().get_mut(name).unwrap().stable = stable;
+                let mark = Mark {
+                    stable,
+                    leaves: None,
+                    experimental_in: None,
+                };
+                then.get_mut(section)
+                    .unwrap()
+                    .insert(name.to_string(), mark);
                 problems(minor, &then, &gone, recorded)
             };
             assert_eq!(
@@ -1146,26 +1450,413 @@ fn a_key_of_any_file_leaves_as_a_config_key_does() {
     assert!(refused.iter().all(undeprecated), "{refused:?}");
     let mut shipped = here;
     let binding = shipped.get_mut("binding").unwrap();
-    binding.values_mut().for_each(|mark| mark.deprecated = true);
+    binding
+        .values_mut()
+        .for_each(|mark| mark.leaves = version("cli/v2.0.0"));
     assert_eq!(problems(major, &shipped, &gone, &recorded), [""; 0]);
 }
 
+/// A user was told a release, so the name is there until that one, whatever its tier (#2751).
 #[test]
-fn a_stable_name_is_not_demoted_below_a_major() {
+fn a_deprecated_name_stays_until_the_release_its_notice_gave() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let left = |tier: &str, leaves: &str, released: &str, now: &str| {
+        let then = roster(&format!(
+            r#"{{"config": [{{"name": "mode", "tier": "{tier}", "deprecated": "{leaves}",
+                "values": ["a"]}}]}}"#
+        ));
+        let recorded = [line("config", "mode", now)];
+        problems((v(released), v(now)), &then, &Roster::new(), &recorded)
+    };
+    for (tier, leaves, released, now, may) in [
+        ("stable", "cli/v3.0.0", "cli/v1.4.0", "cli/v2.0.0", false),
+        ("stable", "cli/v3.0.0", "cli/v2.9.0", "cli/v3.0.0", true),
+        ("stable", "cli/v3.0.0", "cli/v3.0.0", "cli/v4.0.0", true),
+        (
+            "stable",
+            "cli/v3.0.0",
+            "cli/v1.4.0",
+            "cli/v3.0.0-rc.1",
+            true,
+        ),
+        (
+            "stable",
+            "cli/v3.0.0",
+            "cli/v1.4.0",
+            "cli/v2.0.0-rc.1",
+            false,
+        ),
+        // One before it, it, and its candidate, where a minor may be named.
+        (
+            "experimental",
+            "cli/v1.6.0",
+            "cli/v1.4.0",
+            "cli/v1.5.0",
+            false,
+        ),
+        (
+            "experimental",
+            "cli/v1.6.0",
+            "cli/v1.5.0",
+            "cli/v1.6.0",
+            true,
+        ),
+        (
+            "experimental",
+            "cli/v1.6.0",
+            "cli/v1.5.0",
+            "cli/v1.6.0-rc.1",
+            true,
+        ),
+        (
+            "experimental",
+            "cli/v1.6.1",
+            "cli/v1.5.0",
+            "cli/v1.6.0",
+            false,
+        ),
+        (
+            "experimental",
+            "cli/v2.0.0",
+            "cli/v1.4.0",
+            "cli/v1.5.0",
+            false,
+        ),
+        // Nothing is promised up to 1.0 and including it.
+        ("stable", "cli/v3.0.0", "cli/v0.37.0", "cli/v1.0.0", true),
+        ("stable", "cli/v3.0.0", "cli/v1.0.0", "cli/v2.0.0", false),
+    ] {
+        let want: Vec<String> = ["mode", "mode = a"]
+            .iter()
+            .filter(|_| !may)
+            .map(|name| {
+                format!(
+                    "config: `{name}` was shipped with a notice that it leaves in {leaves}, and \
+                     stays until then"
+                )
+            })
+            .collect();
+        assert_eq!(
+            left(tier, leaves, released, now),
+            want,
+            "{tier}, to leave in {leaves}: {released} to {now}"
+        );
+    }
+    // Before the manifest moves, the line says which release it is for.
+    let then =
+        roster(r#"{"config": [{"name": "mode", "tier": "stable", "deprecated": "cli/v3.0.0"}]}"#);
+    let at = |planned: &str| {
+        let recorded = [line("config", "mode", planned)];
+        let last = v("cli/v1.4.0");
+        problems((last, last), &then, &Roster::new(), &recorded).len()
+    };
+    assert_eq!((at("cli/v2.0.0"), at("cli/v3.0.0")), (1, 0));
+}
+
+/// An experimental name may leave in any minor, so a demotion takes what a removal does (#2753).
+#[test]
+fn a_stable_name_is_demoted_only_at_a_major_and_after_its_own_notice() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let demoted = |section: &str, notice: &str, released: &str, now: &str| {
+        let at = |tier: &str, notice: &str| {
+            roster(&format!(
+                r#"{{"{section}": [{{"name": "kept", "tier": "{tier}"{notice}}}]}}"#
+            ))
+        };
+        let (then, here) = (at("stable", notice), at("experimental", ""));
+        assert!(problems((v(released), v(now)), &here, &then, &[]).is_empty());
+        problems((v(released), v(now)), &then, &here, &[])
+    };
+    let two = r#", "experimental_in": "cli/v2.0.0""#;
+    let three = r#", "experimental_in": "cli/v3.0.0""#;
+    let leaving = r#", "deprecated": "cli/v2.0.0""#;
+    let first = "Mark it `Tier::StableUntil`";
+    let wait = "until the manifest says cli/v2.0.0";
+    let later = "until the manifest says cli/v3.0.0";
+    for (section, notice, released, now, refused) in [
+        // Up to and including 1.0 nothing is promised.
+        ("commands", "", "cli/v0.37.0", "cli/v0.38.0", None),
+        ("commands", "", "cli/v0.37.0", "cli/v1.0.0", None),
+        // A minor, noticed or not, and a manifest nobody has moved.
+        ("commands", "", "cli/v1.0.0", "cli/v1.1.0", Some(first)),
+        ("commands", two, "cli/v1.4.0", "cli/v1.5.0", Some(wait)),
+        ("commands", two, "cli/v1.4.0", "cli/v1.4.0", Some(wait)),
+        // A major: with no notice, with one, before the release it gave, and after it.
+        ("commands", "", "cli/v1.4.0", "cli/v2.0.0", Some(first)),
+        ("commands", two, "cli/v1.4.0", "cli/v2.0.0", None),
+        ("commands", two, "cli/v1.4.0", "cli/v2.0.0-rc.1", None),
+        ("commands", three, "cli/v1.4.0", "cli/v2.0.0", Some(later)),
+        ("commands", two, "cli/v2.1.0", "cli/v3.0.0", None),
+        // Told that it leaves is not told that it stays with no promise.
+        ("commands", leaving, "cli/v1.4.0", "cli/v2.0.0", Some(first)),
+        // A report path cannot be marked, and goes with its command.
+        ("report", "", "cli/v1.4.0", "cli/v2.0.0", None),
+        (
+            "report",
+            "",
+            "cli/v1.4.0",
+            "cli/v1.5.0",
+            Some("tier of its command"),
+        ),
+    ] {
+        let found = demoted(section, notice, released, now);
+        let as_wanted = match refused {
+            None => found.is_empty(),
+            Some(advice) => matches!(&found[..], [one] if one.contains(advice)),
+        };
+        assert!(
+            as_wanted,
+            "{section}{notice}, {released} to {now}: {found:?}"
+        );
+    }
+}
+
+/// The marker is not a deprecation, so a name that only has it may not leave (#2753).
+#[test]
+fn a_name_that_becomes_experimental_may_not_leave_instead() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let then = roster(
+        r#"{"commands": [{"name": "lab", "tier": "stable", "experimental_in": "cli/v2.0.0"}]}"#,
+    );
+    let now = (v("cli/v1.4.0"), v("cli/v2.0.0"));
+    let recorded = [line("commands", "lab", "cli/v2.0.0")];
+    assert_eq!(
+        problems(now, &then, &Roster::new(), &recorded),
+        ["commands: `lab` is stable, and the last release did not ship it deprecated"]
+    );
+}
+
+/// A user was told a release, so the next one may give more time and not less.
+#[test]
+fn a_notice_moves_later_and_never_earlier() {
+    let v = |tag: &str| version(tag).expect(tag);
+    for (column, what) in [
+        ("deprecated", "leaves"),
+        ("experimental_in", "becomes experimental"),
+    ] {
+        let at = |notice: Option<&str>| {
+            let notice = notice.map_or_else(String::new, |tag| format!(r#", "{column}": "{tag}""#));
+            roster(&format!(
+                r#"{{"config": [{{"name": "mode", "tier": "stable", "values": ["a"]{notice}}}]}}"#
+            ))
+        };
+        let moved = |from: Option<&str>, to: Option<&str>, released: &str| {
+            problems((v(released), v("cli/v1.5.0")), &at(from), &at(to), &[])
+        };
+        let three = Some("cli/v3.0.0");
+        assert_eq!(
+            moved(three, Some("cli/v2.0.0"), "cli/v1.4.0"),
+            [format!(
+                "config: `mode` was shipped with a notice that it {what} in cli/v3.0.0, and the \
+                 notice may not move earlier, to cli/v2.0.0"
+            )]
+        );
+        // The same, later, withdrawn and new.
+        for (from, to) in [
+            (three, three),
+            (three, Some("cli/v4.0.0")),
+            (three, None),
+            (None, Some("cli/v2.0.0")),
+        ] {
+            assert_eq!(moved(from, to, "cli/v1.4.0"), [""; 0], "{from:?} to {to:?}");
+        }
+        // Nothing is promised up to 1.0.
+        assert_eq!(moved(three, Some("cli/v2.0.0"), "cli/v0.37.0"), [""; 0]);
+        assert_eq!(moved(three, Some("cli/v2.0.0"), "cli/v1.0.0").len(), 1);
+    }
+}
+
+/// A patch takes nothing away, of either tier and before 1.0 too (#2772).
+#[test]
+fn no_name_leaves_in_a_patch() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let then = roster(
+        r#"{"commands": [
+            {"name": "kept", "tier": "stable"}, {"name": "trial", "tier": "experimental"}
+        ], "report": [{"name": "trial: rows", "tier": "experimental"}]}"#,
+    );
+    let left = |section: &str, name: &str, released: &str, planned: &str, now: &str| {
+        let mut here = then.clone();
+        here.get_mut(section).unwrap().remove(name).expect(name);
+        let recorded = [line(section, name, planned)];
+        problems((v(released), v(now)), &then, &here, &recorded)
+    };
+    let refused = |section: &str, name: &str| {
+        [format!(
+            "{section}: `{name}` leaves in a patch, and a name leaves only in a minor or a major"
+        )]
+    };
+    for (section, name) in [("commands", "trial"), ("report", "trial: rows")] {
+        for (released, now, may) in [
+            ("cli/v1.4.0", "cli/v1.4.1", false),
+            ("cli/v1.4.0", "cli/v1.4.1-rc.1", false),
+            ("cli/v1.4.2", "cli/v1.4.3", false),
+            ("cli/v1.4.0", "cli/v1.5.0-rc.1", true),
+            ("cli/v1.4.0", "cli/v1.5.0", true),
+            ("cli/v1.4.2", "cli/v1.5.0", true),
+            ("cli/v1.4.0", "cli/v2.0.0", true),
+            ("cli/v0.37.0", "cli/v0.37.1", false),
+            ("cli/v0.37.0", "cli/v0.38.0-rc.1", true),
+            ("cli/v0.37.0", "cli/v0.38.0", true),
+            ("cli/v0.37.0", "cli/v1.0.0", true),
+        ] {
+            let found = left(section, name, released, now, now);
+            if may {
+                assert_eq!(found, [""; 0], "{released} to {now}");
+            } else {
+                assert_eq!(found, refused(section, name), "{released} to {now}");
+            }
+        }
+        // Before the manifest moves, the line says which release it is for.
+        let planned = |tag: &str| left(section, name, "cli/v1.4.0", tag, "cli/v1.4.0");
+        assert_eq!(planned("cli/v1.4.1"), refused(section, name));
+        assert_eq!(planned("cli/v1.5.0"), [""; 0]);
+    }
+    // A stable name too, where 1.0 has not yet given it a rule of its own.
+    let kept = |released: &str, now: &str| left("commands", "kept", released, now, now);
+    assert_eq!(
+        kept("cli/v0.37.0", "cli/v0.37.1"),
+        refused("commands", "kept")
+    );
+    assert_eq!(kept("cli/v0.37.0", "cli/v0.38.0"), [""; 0]);
+    assert_eq!(
+        kept("cli/v1.4.0", "cli/v1.4.1"),
+        ["commands: `kept` is stable, and leaves only at a major release"]
+    );
+}
+
+/// A demotion has no line in the ledger, so the rosters say what the note has to list.
+#[test]
+fn a_demotion_has_to_be_listed_in_a_note() {
     let at = |tier: &str| {
         roster(&format!(
-            r#"{{"commands": [{{"name": "kept", "tier": "{tier}"}}]}}"#
+            r#"{{
+              "commands": [
+                {{"name": "lab", "tier": "{tier}"}}, {{"name": "lab mix", "tier": "{tier}"}},
+                {{"name": "laboratory", "tier": "stable"}}, {{"name": "old", "tier": "experimental"}}
+              ],
+              "flags": [{{"name": "lab mix --deep", "tier": "{tier}"}}],
+              "report": [
+                {{"name": "lab: rows", "tier": "{tier}"}}, {{"name": "lab: rows[].id", "tier": "{tier}"}}
+              ],
+              "config": [
+                {{"name": "serve", "tier": "{tier}", "values": ["a"]}},
+                {{"name": "serve.act", "tier": "{tier}"}}
+              ]
+            }}"#
         ))
     };
-    let v = |tag: &str| version(tag).expect(tag);
-    let moved = |from: &str, to: &str, released: &str, now: &str| {
-        problems((v(released), v(now)), &at(from), &at(to), &[]).len()
+    let (then, here) = (at("stable"), at("experimental"));
+    let owed = |section: &str, listed: &str| {
+        format!(
+            "{section}: no upgrade note has a paragraph that starts `Now experimental:` and lists \
+             {listed}"
+        )
     };
-    let (stable, trial) = ("stable", "experimental");
-    assert_eq!(moved(stable, trial, "cli/v1.0.0", "cli/v1.1.0"), 1);
-    assert_eq!(moved(stable, trial, "cli/v1.0.0", "cli/v2.0.0"), 0);
-    assert_eq!(moved(stable, trial, "cli/v0.37.0", "cli/v0.38.0"), 0);
-    assert_eq!(moved(trial, stable, "cli/v1.0.0", "cli/v1.1.0"), 0);
+    let both = [
+        owed("commands", "`yidam lab`"),
+        owed("config", "config key `serve`"),
+    ];
+    for silent in [
+        "",
+        "`yidam lab` and `serve` are faster.",
+        "Removed: `yidam lab`, config key `serve`.",
+        "Now experimental: `lab`, `serve`, collation key `serve`.",
+        "Now experimental: `lab`, `yidam serve`.",
+        "Now experimental: yidam lab, config key serve.",
+        "Now experimental:\nRemoved: `yidam lab`, config key `serve`.",
+    ] {
+        assert_eq!(undeclared(&then, &here, silent), both, "{silent}");
+    }
+    let noted = "### Two names\n\nWhy.\n\nNow experimental: `yidam lab`, config key\n`serve`.\n";
+    assert_eq!(undeclared(&then, &here, noted), [""; 0]);
+    assert_eq!(
+        undeclared(&then, &here, "Now experimental: config key `serve`."),
+        both[..1]
+    );
+    // Neither staying as it was, nor a promotion, nor a removal.
+    assert_eq!(undeclared(&then, &then, ""), [""; 0]);
+    assert_eq!(undeclared(&here, &then, ""), [""; 0]);
+    assert_eq!(undeclared(&then, &Roster::new(), ""), [""; 0]);
+    // A flag on its own is listed on its own.
+    let mut flag = then.clone();
+    let mark = here["flags"]["lab mix --deep"];
+    flag.get_mut("flags")
+        .unwrap()
+        .insert("lab mix --deep".into(), mark);
+    assert_eq!(
+        undeclared(&then, &flag, noted),
+        [owed("flags", "`yidam lab mix --deep`")]
+    );
+    // And a removal is not answered by the other list.
+    let gone = [line("config", "serve", "cli/v0.38.0")];
+    assert_eq!(unnoted(RELEASED, &gone, noted).len(), 1);
+}
+
+/// A repository whose every release carries a roster, so that which one is read shows (#2752).
+#[test]
+fn a_candidate_is_never_the_release_compared_with() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    common::git::init(root, "gate@example.invalid", "gate");
+    std::fs::create_dir_all(root.join(ROSTER).parent().unwrap()).unwrap();
+    let cut = |tag: &str, notice: &str| {
+        let text = format!(r#"{{"commands": [{{"name": "old", "tier": "stable"{notice}}}]}}"#);
+        std::fs::write(root.join(ROSTER), &text).unwrap();
+        common::git::git(root, &["add", "-A"]);
+        common::git::git(root, &["commit", "-q", "--allow-empty", "-m", tag]);
+        common::git::git(root, &["tag", tag]);
+        text
+    };
+    let v = |tag: &str| version(tag).expect(tag);
+    let notice = r#", "deprecated": "cli/v2.0.0""#;
+    let removed_at_two = || {
+        let (tag, text) = last_carried(root).expect("a final release with a roster");
+        let recorded = [line("commands", "old", "cli/v2.0.0")];
+        let now = (v(&tag), v("cli/v2.0.0"));
+        problems(now, &roster(&text), &Roster::new(), &recorded)
+    };
+
+    let plain = cut("cli/v1.4.0", "");
+    assert_eq!(
+        last_carried(root),
+        Some(("cli/v1.4.0".into(), plain.clone()))
+    );
+    for candidate in ["cli/v2.0.0-rc.1", "cli/v2.0.0-rc.2"] {
+        cut(candidate, notice);
+        assert_eq!(
+            last_carried(root),
+            Some(("cli/v1.4.0".into(), plain.clone()))
+        );
+        assert_eq!(
+            removed_at_two(),
+            ["commands: `old` is stable, and the last release did not ship it deprecated"]
+        );
+    }
+    // The candidate's 2.0.0 binds nothing, so what follows may give an earlier release.
+    let earlier =
+        r#"{"commands": [{"name": "old", "tier": "stable", "deprecated": "cli/v1.9.0"}]}"#;
+    let (tag, text) = last_carried(root).unwrap();
+    let now = (v(&tag), v("cli/v2.0.0"));
+    assert_eq!(
+        problems(now, &roster(&text), &roster(earlier), &[]),
+        [""; 0]
+    );
+    let shipped = cut("cli/v1.5.0", notice);
+    let (tag, text) = last_carried(root).unwrap();
+    let now = (v(&tag), v("cli/v2.0.0"));
+    assert_eq!(
+        problems(now, &roster(&text), &roster(earlier), &[]).len(),
+        1
+    );
+    assert_eq!(last_carried(root), Some(("cli/v1.5.0".into(), shipped)));
+    assert!(removed_at_two().is_empty());
+
+    // A name a candidate already went without: its line still speaks at the release.
+    std::fs::write(root.join(ROSTER), "{}").unwrap();
+    common::git::git(root, &["commit", "-qam", "gone"]);
+    common::git::git(root, &["tag", "cli/v2.0.0-rc.3"]);
+    assert!(removed_at_two().is_empty());
 }
 
 /// The release before the roster is the one absence that passes.
@@ -1268,6 +1959,138 @@ fn a_patch_release_makes_no_check_stricter_whatever_the_notes_say() {
     }
 }
 
+/// The last final release answers for a patch and for a minor alike, so a candidate between it
+/// and the release changes nothing (#2750).
+#[test]
+fn a_candidate_does_not_open_a_patch_to_a_stricter_check() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let then = declared(&[("lint:a", "warn")]);
+    for here in [
+        declared(&[("lint:a", "error")]),
+        declared(&[("lint:a", "warn"), ("lint:new", "error")]),
+    ] {
+        let at = |now: &str, notes: &str| unannounced((RELEASED, v(now)), &then, &here, notes);
+        let noted = "`lint:a` and `lint:new`";
+        for patch in ["cli/v0.37.1-rc.1", "cli/v0.37.1", "cli/v0.37.2"] {
+            let found = at(patch, noted);
+            assert!(
+                matches!(&found[..], [one] if one.ends_with("in a patch release")),
+                "{patch}: {found:?}"
+            );
+        }
+        for open in ["cli/v0.38.0-rc.1", "cli/v0.38.0", "cli/v1.0.0-rc.1"] {
+            assert!(at(open, noted).is_empty(), "{open}");
+            assert_eq!(at(open, "").len(), 1, "{open}");
+        }
+    }
+}
+
+/// A line in the ledger is for maintainers, and the note is what a user reads (#2754).
+#[test]
+fn a_removal_has_to_be_named_in_a_note() {
+    let next = "cli/v0.38.0";
+    let asked = |surface: &str, name: &str, notes: &str| {
+        unnoted(RELEASED, &[line(surface, name, next)], notes).is_empty()
+    };
+    for (surface, name, listed) in [
+        ("commands", "lab", "`yidam lab`"),
+        ("flags", "lab mix --deep", "`yidam lab mix --deep`"),
+        ("config", "vaults.*.url", "config key `vaults.*.url`"),
+        ("config", "mode = b", "config key `mode = b`"),
+        ("environment", "YIDAM_V_<NAME>_ARN", "`YIDAM_V_<NAME>_ARN`"),
+        ("report", "lab: rows", "report field `lab: rows`"),
+        ("report", "lab: rows[].id", "report field `lab: rows[].id`"),
+        ("checks", "doctor:path", "`doctor:path`"),
+        ("checks", "lint:edge-cycle", "`lint:edge-cycle`"),
+    ] {
+        let note = format!("### Gone\n\nWhy.\n\nRemoved: `other`, {listed}.\n");
+        assert!(asked(surface, name, &note), "{name}");
+        let in_passing = note.replace("Removed:", "Faster:");
+        for silent in ["", &in_passing, &note.replace('`', "")] {
+            assert_eq!(
+                unnoted(RELEASED, &[line(surface, name, next)], silent),
+                [format!(
+                    "{surface}: no upgrade note has a paragraph that starts `Removed:` and lists \
+                     {listed}"
+                )]
+            );
+        }
+    }
+    // A command as somebody types it, so not the key or the word that is spelled the same.
+    assert!(!asked("commands", "lab", "Removed: `lab`."));
+    assert!(!asked("config", "lab", "Removed: `yidam lab`."));
+    // Two files with a key of one name, and a command with a field of it: each is said apart.
+    let gone = [
+        line("dispatch", "run", next),
+        line("role", "run", next),
+        line("report", "dispatch: run", next),
+    ];
+    for (note, owed) in [
+        ("Removed: `run`.", 3),
+        ("Removed: dispatch key `run`.", 2),
+        ("Removed: `dispatch: run`, `dispatch.run`.", 3),
+        ("Removed: report field `dispatch: run`.", 2),
+        ("Removed: dispatch key `run`, role key\n`run`.", 1),
+    ] {
+        assert_eq!(unnoted(RELEASED, &gone, note).len(), owed, "{note}");
+    }
+    let one = unnoted(RELEASED, &gone[..2], "Removed: dispatch key `run`.");
+    assert!(matches!(&one[..], [r] if r.starts_with("role:") && r.ends_with("role key `run`")));
+    // What to use instead is prose, and so is all that follows it.
+    for (after, listed) in [
+        (", `yidam new`.", true),
+        (" and `yidam new`.", true),
+        (",\nand `yidam new`.", true),
+        (". Use `yidam new`.", false),
+        (". Use `yidam other`, `yidam new`.", false),
+        (",\n\n`yidam new`", false),
+        (",\n### `yidam new`", false),
+        (",\nNow experimental: `yidam new`.", false),
+        (".\nRemoved: `yidam new`.", true),
+        ("; use `yidam new` instead.", false),
+        (" (now `yidam new`).", false),
+        (" `yidam new`.", false),
+        (", use `yidam new`.", false),
+        (", use `yidam other`, `yidam new`.", false),
+        (", use config key `x`, `yidam new`.", false),
+    ] {
+        let note = format!("Removed: config key `mode`, `yidam old`{after}");
+        assert!(asked("commands", "old", &note), "{note}");
+        assert!(asked("config", "mode", &note), "{note}");
+        assert_eq!(asked("commands", "new", &note), listed, "{note}");
+    }
+    assert!(!asked("commands", "new", "Removed: use `yidam new`."));
+    // Wrapped, in a longer list, and part of another name.
+    let wrapped = "Text.\n\nRemoved: `yidam lab`, `yidam lab\nmix --deep`.\n\nconfig key `mode`";
+    assert!(asked("commands", "lab", wrapped));
+    assert!(asked("flags", "lab mix --deep", wrapped));
+    assert!(!asked("commands", "lab mix", wrapped));
+    // The paragraph ends at a blank line, and at the next note's heading.
+    assert!(!asked("config", "mode", wrapped));
+    assert!(!asked(
+        "config",
+        "mode",
+        "Removed: `x`\n### About config key `mode`\nconfig key `mode`"
+    ));
+    assert!(!asked(
+        "config",
+        "mode",
+        "The word Removed: config key `mode`."
+    ));
+    // Two notes staged for `cli/v0.37.0`, about other things.
+    let faster = "A one-hop `yidam query` over 64,000 generated nodes takes 3 seconds.";
+    let circle = "Now `intersect check`, `run` and `diff` exit 2 and name the entries.";
+    for (name, note) in [("query", faster), ("run", circle), ("diff", circle)] {
+        assert!(!asked("commands", name, note), "{name}");
+        assert!(!asked("config", name, note), "{name}");
+    }
+    // A line for a release that shipped had its note then.
+    for (shipped, owed) in [("cli/v0.36.0", 0), ("cli/v0.37.0", 0), ("cli/v0.37.1", 1)] {
+        let recorded = [line("commands", "lab", shipped)];
+        assert_eq!(unnoted(RELEASED, &recorded, "").len(), owed, "{shipped}");
+    }
+}
+
 /// A note about the `cluster` command, or a `path` dependency, says nothing of a check.
 #[test]
 fn a_word_that_is_also_a_check_id_does_not_name_the_check() {
@@ -1298,9 +2121,10 @@ fn a_word_that_is_also_a_check_id_does_not_name_the_check() {
 /// A note filed for a release that shipped is about that release.
 #[test]
 fn only_a_note_for_a_release_not_yet_cut_counts() {
-    let page = "Intro `a`.\n\n## cli/v0.38.0\n\n### New\n\n`b`\n\n## cli/v0.37.0\n\n`c`\n";
+    let page = "Intro `a`.\n\n## cli/v0.38.0\n\n### New\n\n`b`\n\n## cli/v0.38.0-rc.1\n\n`d`\n\n\
+                ## cli/v0.37.0\n\n`c`\n\n## cli/v0.37.0-rc.1\n\n`c`\n";
     let found = filed_since(page, RELEASED);
-    assert!(found.contains("`b`"), "{found}");
+    assert!(found.contains("`b`") && found.contains("`d`"), "{found}");
     assert!(!found.contains("`a`") && !found.contains("`c`"), "{found}");
 }
 
