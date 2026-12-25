@@ -57,6 +57,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use super::accept::Accepting;
 use super::oauth::{self, Verifier};
 use super::transport::{Refusal, Route, Success, ENDPOINT, HEALTHZ, READYZ};
 use super::{Caller, ServerState};
@@ -811,7 +812,8 @@ where
 /// [`HEALTHZ`] answers from the moment the port is held. `announce` runs once the load
 /// finishes, before the address line, which is where the banner and the exposure warning
 /// belong: both describe the loaded corpus. A load that fails ends the process, with the
-/// load's own error.
+/// load's own error. So does a listener that is gone, and no other failure to accept: see
+/// [`super::accept`].
 ///
 /// # One thread for connections, and one call at a time
 ///
@@ -860,6 +862,11 @@ pub(crate) fn serve(
         let slots = Rc::new(());
         let mut loading = tokio::task::spawn_blocking(load);
         let mut announce = Some(announce);
+        let mut accepting = Accepting::default();
+        // The result is dropped for the reason given at the connection error below.
+        let say = |line: String| {
+            let _ = writeln!(std::io::stderr(), "yidam: {line}");
+        };
         loop {
             tokio::select! {
                 loaded = &mut loading, if state.get().is_none() => {
@@ -881,8 +888,10 @@ pub(crate) fn serve(
                         );
                     }
                 }
-                accepted = listener.accept() => {
-                    let (stream, _peer) = accepted?;
+                accepted = accepting.next(|| listener.accept(), say) => {
+                    let (stream, _peer) = accepted.with_context(|| {
+                        format!("the listener on {bound} is gone, so no client can connect")
+                    })?;
                     // Counted by the clones the connection tasks hold.
                     if Rc::strong_count(&slots) > MAX_CONNECTIONS {
                         continue;
