@@ -426,7 +426,9 @@ Three things about reports are still not held:
   cannot reach it, can stop being emitted while the schema still has it.
 - The reports of nineteen commands, `query` and `pack` among them, are not declared in the
   schema and have no entry ([#2747](https://github.com/goedelsoup/yidam/issues/2747)). So
-  `count: rejected` on the roster does not mean that `pack` has no `rejected`.
+  `count: rejected` on the roster does not mean that `pack` has no `rejected`. The tier rule above
+  has the same gap: "every command that emits the field" is every one `x-commands` lists. So a path
+  below the top level can read `experimental` while a stable command of those nineteen emits it.
 
 ### How strict a gate is sits outside semver
 

@@ -557,6 +557,22 @@ fn a_report_path_takes_the_tier_of_the_commands_that_emit_it() {
             "rows[].id",
         ]
     );
+    // A stable command that is going away takes nothing from its report's standing.
+    let going = [Surface {
+        kind: Kind::Command,
+        name: "lab",
+        tier: Tier::Stable,
+        deprecated: Some(tiers::Deprecation {
+            leaves: "cli/v2.0.0",
+            replacement: "graph",
+        }),
+    }];
+    let found = report_entries(&schema, &commands, &going);
+    assert!(found.iter().any(|e| e.name == "lab run: own"));
+    for entry in found {
+        assert_eq!(entry.tier, Tier::Stable.as_str(), "{}", entry.name);
+        assert_eq!(entry.deprecated, None, "{}", entry.name);
+    }
 }
 
 #[test]

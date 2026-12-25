@@ -11,8 +11,9 @@
 //! needs only its line. A `stable` one also needs a higher major than the last release, and to
 //! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
 //! path, a check id, or one value of a closed set) cannot have been deprecated, and a stable one
-//! needs the line and the major. A report path has the tier the roster takes from its commands. A stable name does not become experimental below a major either, since
-//! that would be a removal in two steps.
+//! needs the line and the major. A report path has the tier the roster takes from its commands.
+//! A stable name does not become experimental below a major either, since that would be a
+//! removal in two steps.
 //!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
 //! enumerated. The sections are read from the file here, so a new one is covered without an
