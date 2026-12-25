@@ -7,7 +7,7 @@
 //! `cli/v*` release carried it, against the one here. A name there and not here fails unless
 //! `surface/removals.toml` has a line for it.
 //!
-//! **From `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
+//! **After `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
 //! needs only its line. A `stable` one also needs a higher major than the last release, and to
 //! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
 //! path, a check id, or one value of a closed set) cannot have been deprecated, and needs the
@@ -556,7 +556,7 @@ fn a_release_is_later_than_its_own_candidates() {
 
 /// D2's table in RFC-0099, a row to a tier and a column to a release. Every name has its line.
 #[test]
-fn from_1_0_the_tier_decides_when_a_name_may_leave() {
+fn after_1_0_the_tier_decides_when_a_name_may_leave() {
     let then = roster(
         r#"{
           "commands": [

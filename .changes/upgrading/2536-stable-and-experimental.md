@@ -3,7 +3,7 @@
 **Nothing is marked in this release, so nothing changes yet (#2536).** Each command, flag, config key
 and environment variable is `stable` unless the CLI reference lists it as `experimental`.
 
-From `cli/v1.0.0`, a stable name leaves only at a major release. One release before that ships it as
+After `cli/v1.0.0`, a stable name leaves only at a major release. One release before that ships it as
 deprecated. An experimental name may change or leave in any minor release.
 
 Using a deprecated name prints one line on stderr. It names the replacement, and the release the name
