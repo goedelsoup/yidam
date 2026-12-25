@@ -197,13 +197,12 @@ fn marketplace_plugins() -> Vec<(String, PathBuf)> {
         .iter()
         .map(|e| {
             let name = e["name"].as_str().expect("an entry has a name").to_string();
-            let source = e["source"]
+            // A `git-subdir` source of this repository (#2602). `plugin_release_ref.rs` holds
+            // its other fields.
+            let source = e["source"]["path"]
                 .as_str()
-                .unwrap_or_else(|| panic!("{name}'s source is not a path in this repository"));
-            (
-                name,
-                canonical_repo_root().join(source.trim_start_matches("./")),
-            )
+                .unwrap_or_else(|| panic!("{name}'s source names no path in this repository"));
+            (name, canonical_repo_root().join(source))
         })
         .collect()
 }
@@ -1177,9 +1176,9 @@ fn every_skill_the_plugin_ships_is_named_where_the_plugin_is_documented() {
 /// #2230: it used to decide which corpus to serve and refuse a directory with no `.yidam/`, so
 /// only the Claude Code plugin got either. Those decisions are the server's now
 /// ([`the_server_decides_which_corpus_it_serves`]). What is left is what has to happen before a
-/// binary exists, and one translation: `YIDAM_SERVE_TOOLS` becomes `--tools`. The marketplace
-/// installs this script from `main`, and the newest released binary does not read the variable,
-/// so a launcher that only passed it on served that binary every tool, silently. These cases
+/// binary exists, and one translation: `YIDAM_SERVE_TOOLS` becomes `--tools`. A binary
+/// older than cli/v0.34.0 does not read the variable, and this script can be newer than the binary
+/// it finds, so a launcher that only passed it on served that binary every tool, silently. These cases
 /// hold the launcher to the binary's lookup order, the install line, that translation, and that
 /// nothing else is done to the working directory, the arguments or the environment.
 ///

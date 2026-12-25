@@ -104,6 +104,12 @@ the tool, and points at the prelude for the reasoning. None restates a rule: a s
 a closed vocabulary is a second thing to hold in step. About 1,200 tokens are always on; the
 rest is paid only when a skill fires.
 
+**The plugin comes from the latest CLI release.** Claude Code reads the marketplace from this
+repository's default branch, and the marketplace points at the last release. A binary older than
+that release can lack something a skill names, and then the repair is to upgrade `yidam`.
+[Which copy of a skill to follow](../yidam/plugin/README.md#which-copy-of-a-skill-is-authoritative)
+covers the rest.
+
 The same folder installs into [Antigravity](#antigravity) and [Codex](#codex).
 [The plugin's README](../yidam/plugin/README.md) says what differs there.
 

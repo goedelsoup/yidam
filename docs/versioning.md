@@ -341,7 +341,7 @@ landed.
    who had written it hours earlier.
 7. **Watch the [Release](https://github.com/goedelsoup/yidam/actions/workflows/release.yml) run**
    on a `cli/v*` tag. It builds every target and publishes the GitHub release. The tap, the
-   cluster image and the crate follow, and then the install channels are checked. A target that
+   cluster image, the crate and the Claude Code plugin's branch follow, and then the install channels are checked. A target that
    does not build blocks the crate, because `cargo publish` cannot be undone. *Re-run failed jobs*
    retries a job that failed.
 

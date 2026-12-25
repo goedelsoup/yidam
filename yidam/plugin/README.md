@@ -106,6 +106,45 @@ from inside a template checkout. `claude_plugin.rs` holds both halves: every ski
 description has to say which of the two states it fires in. The server's refusal names `yidam
 init`, not a command that needs a checkout.
 
+## Which copy of a skill is authoritative
+
+The same skill can reach an agent from three places.
+
+| Where | The copy to follow |
+|---|---|
+| Claude Code, Antigravity or Codex with this plugin | The plugin's files, in [`skills/`](skills/) |
+| Any other client of `yidam serve --mcp` | The binary's copy, compiled from these files and served as prompts and resources |
+| A corpus with its own skill of the same name | The corpus's, over both |
+
+The server applies the last row itself: it serves the corpus's skill and not its own. Claude Code
+does not. It names this plugin's skills `yidam:<skill>`, so both load, and the corpus's is the one
+to follow.
+
+### When the plugin and the binary disagree
+
+In Claude Code the plugin comes from the latest CLI release, so the two agree when both are up to
+date. Each is updated on its own, so either can fall behind.
+
+- **The binary is older.** A skill names a tool, command or flag the binary does not have. The
+  binary refuses it, and for a command or flag it prints its own version. Upgrade `yidam` from the
+  channel you installed it from ([docs/installation.md](../../docs/installation.md)).
+- **The plugin is older.** Its skills say nothing of what the binary added. Update it:
+
+```bash
+claude plugin marketplace update yidam
+```
+
+```bash
+claude plugin update yidam@yidam
+```
+
+Then restart Claude Code. It does not update this plugin by itself unless you turn on auto-update
+for the marketplace.
+
+The Codex and Antigravity installs come from the default branch, so there the plugin can be ahead
+of every released binary. The binary's refusal is the same. If you already have the latest
+release, wait for the next one.
+
 ## What it does not carry
 
 **A binary.** Install `yidam` from any channel in
@@ -122,8 +161,8 @@ which is the project's, not the shared corpus's. The rest of the environment pas
 unchanged, `FASTEMBED_CACHE_DIR` and the `HF_*` variables included.
 
 **Only the tools a project calls.** A non-empty `YIDAM_SERVE_TOOLS` reaches `serve --mcp` as
-`--tools`: the launcher passes it, because the newest released binary does not read the variable
-itself, and a newer binary reads it too and lets the flag win. So a project that only consults a shared corpus can be served
+`--tools`: the launcher passes it, because a binary older than cli/v0.34.0 does not read the
+variable itself, and a newer one reads it too and lets the flag win. So a project that only consults a shared corpus can be served
 `retrieve,get_node,open_questions` and not the authoring tools (#2442). Every tool definition is
 sent with every request, so the ones a session never calls are paid for on each one.
 
@@ -304,9 +343,22 @@ codex plugin remove yidam@yidam
 ## Releasing
 
 The marketplace is [`.claude-plugin/marketplace.json`](../../.claude-plugin/marketplace.json)
-at the repository root, so `/plugin marketplace add goedelsoup/yidam` reads the default branch
-and no tag is involved. That is deliberate: four layers already publish onto one release list
-(see [VERSIONING.md](../../VERSIONING.md)), and a fifth tag prefix on it buys nothing here.
+at the repository root, and `/plugin marketplace add goedelsoup/yidam` reads it from the default
+branch. Its entry does not install from there. It names this folder at the `plugin-release`
+branch, which holds the commit of the latest `cli/v*` release. The last part of
+[`release.yml`](../../.github/workflows/release.yml) moves the branch, once the release's
+binaries are published, and it never moves it backwards. So a change here reaches Claude Code at
+the next CLI release, not when it merges.
+
+A branch and not a tag, because it moves, and because four layers already publish onto one tag
+list (see [VERSIONING.md](../../VERSIONING.md)). Nobody commits to it.
+[`plugin_release_ref.rs`](../cli/tests/gates/plugin_release_ref.rs) holds the entry and the
+workflow to one branch name, and
+[`install-channels.yml`](../../.github/workflows/install-channels.yml) checks after each release
+that the branch and the release are the same commit.
+
+Codex and Antigravity do not use that branch yet: both install from the default branch.
+
 `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) is what a person sees
 in `/plugin list`; bump it when the skills, the launcher or the hooks module change, and in
 [`.antigravity-plugin/plugin.json`](.antigravity-plugin/plugin.json) and

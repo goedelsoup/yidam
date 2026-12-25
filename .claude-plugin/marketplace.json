@@ -9,7 +9,12 @@
   "plugins": [
     {
       "name": "yidam",
-      "source": "./yidam/plugin",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/goedelsoup/yidam.git",
+        "path": "yidam/plugin",
+        "ref": "plugin-release"
+      },
       "description": "Reach a yidam corpus from Claude Code: up to seventeen MCP tools over the corpus, and thirteen skills that say when to reach for them, and for the CLI, at the point each decision is made. It also adds a branch review to Claude Code, as a pane and as a tool Claude can call, and a row above the prompt for the practice loop.",
       "category": "knowledge",
       "author": {

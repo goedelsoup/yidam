@@ -630,7 +630,7 @@ fn a_cli_release_builds_then_publishes_the_crate_then_verifies_the_channels() {
         channels["with"]["tag"].as_str(),
         Some("${{ github.ref_name }}")
     );
-    for feeds_a_channel in ["publish", "tap", "crates"] {
+    for feeds_a_channel in ["publish", "tap", "crates", "plugin"] {
         assert!(
             needs(channels).contains(&feeds_a_channel.to_string()),
             "the channels are checked without waiting for `{feeds_a_channel}`"

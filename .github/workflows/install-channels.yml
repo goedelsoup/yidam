@@ -322,6 +322,48 @@ jobs:
             *) echo "::error::binstall fetched '$out'; expected version ${{ needs.released.outputs.version }}"; exit 1 ;;
           esac
 
+  # ── the Claude Code plugin's ref (#2602) ───────────────────────────────────
+  #
+  # `/plugin install` needs Claude Code, so this does what the install does with git: read
+  # the entry from the default branch, then resolve the ref it names. That has to be the
+  # commit of the latest CLI release, or the plugin describes a different binary from the
+  # one every channel above serves.
+  #
+  # The ref is read from the manifest and not repeated here. `release.yml` holds the only
+  # other copy, and `plugin_release_ref.rs` compares the two.
+  plugin-ref:
+    name: the plugin's ref is the release
+    needs: released
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: The commit a plugin install fetches
+        run: |
+          set -euo pipefail
+          tag="${{ needs.released.outputs.tag }}"
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/HEAD/.claude-plugin/marketplace.json" > marketplace.json
+          ref=$(jq -r '.plugins[] | select(.name == "yidam") | .source.ref? // ""' marketplace.json)
+          [ -n "$ref" ] || {
+            echo "::error::the marketplace entry names no ref, so the plugin installs from the default branch"
+            exit 1
+          }
+          origin="https://github.com/${{ github.repository }}.git"
+          got=$(git ls-remote "$origin" "refs/heads/$ref" | cut -f1)
+          # `^{}` is the commit under an annotated tag. A lightweight tag has no such line.
+          git ls-remote "$origin" "refs/tags/$tag" "refs/tags/$tag^{}" > tag.txt
+          want=$(awk '{ sha = $1 } /\^\{\}$/ { print sha; found = 1; exit } END { if (!found) print sha }' tag.txt)
+          echo "$ref: '$got'  $tag: '$want'"
+          [ -n "$want" ] || { echo "::error::$tag resolves to no commit"; exit 1; }
+          [ -n "$got" ] || {
+            echo "::error::there is no $ref branch, so '/plugin install yidam@yidam' fails"
+            exit 1
+          }
+          [ "$got" = "$want" ] || {
+            echo "::error::$ref is $got and $tag is $want. release.yml's plugin job moves it;"
+            echo "::error::re-run that job, or run: git push origin $want:refs/heads/$ref"
+            exit 1
+          }
+
   # The registry itself. Distinct from binstall: this passes only if the crate is
   # published AND its dependency graph resolves from crates.io alone, which is
   # the ordering constraint publish-crates.yml describes — `yidam` cannot build

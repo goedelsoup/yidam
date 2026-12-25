@@ -161,7 +161,8 @@ Four protections are weaker than on macOS and Linux:
 
 The Claude Code plugin registers the MCP server and adds the skills. It carries no binary, so
 it needs `yidam` installed from one of the channels above. The two install lines are in
-[Connecting an agent](mcp-server.md#claude-code-as-a-plugin).
+[Connecting an agent](mcp-server.md#claude-code-as-a-plugin). The plugin comes from the latest CLI
+release, so keep the binary current with it.
 
 ## From source
 

@@ -14,10 +14,10 @@
 #     refusal when neither holds a `.yidam/`, naming the variable where it was the cause.
 #
 # `YIDAM_SERVE_TOOLS` is still turned into `--tools` here (#2442). The server reads the variable
-# too since #2230, but the marketplace installs this script from `main` while the newest
-# released binary does not read it: a person who set it to narrow the tools would be served
-# every one, with no message. The flag is the one both binaries understand, and where the new
-# one reads both it takes the flag, so passing it is the same answer on either.
+# too since #2230, which shipped in cli/v0.34.0, but this script can be newer than the binary
+# it finds: a person with an older one who set it to narrow the tools would be served every
+# one, with no message. The flag is the one both binaries understand, and where the new one
+# reads both it takes the flag, so passing it is the same answer on either.
 #
 # What stays is what needs a path the binary cannot give itself: `YIDAM_BIN`, and the local
 # build in `.local/bin/` of the project the session opened. That build belongs to the
