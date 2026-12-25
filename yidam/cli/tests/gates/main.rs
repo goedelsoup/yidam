@@ -87,6 +87,7 @@ mod scaffolded_config;
 mod server_json;
 mod spec_asset;
 mod surface_roster;
+mod surface_tiers;
 mod symbol_pins;
 mod template_pin;
 mod test_binaries;
