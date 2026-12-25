@@ -406,6 +406,38 @@ Three things about reports are still not held:
   schema and have no entry ([#2747](https://github.com/goedelsoup/yidam/issues/2747)). So
   `count: rejected` on the roster does not mean that `pack` has no `rejected`.
 
+### How strict a gate is sits outside semver
+
+A gate may refuse in one release what it passed in the last (#2590, RFC-0099 D3). A derived
+repository pins a release and its CI runs that binary, so the pin holds its check set. It meets a
+new check when its owner moves the pin, with the upgrade note in hand.
+
+| Change | When | What is owed |
+|---|---|---|
+| A new check | A minor may add one at any severity, error included. A patch may not add one at error | An upgrade note that names it, where it is new at error |
+| A changed severity | A minor may raise one, which is the same event as a new error check. A patch may not | An upgrade note that names it, where it rose |
+| A new value in a set | A minor may add one to any set of values a report publishes. A consumer treats a value it does not know as unknown | Nothing. A value that leaves is a removed name, and needs a line in the ledger |
+
+The rule is the same for `lint`, `doctor` and `graph-check`. No config key holds a new check at
+warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows as far as a roster can
+show them, by comparing its severities with the last release's. Like the rest of that gate, it is
+skipped until a release after `cli/v0.36.0` has been cut.
+
+A note names a check in backticks, as the roster writes it: `lint:edge-cycle`. The bare id is
+enough where it has a hyphen, as `edge-cycle` does. A `doctor` check always needs its prefix, as in
+`doctor:index`, because most of those ids are words a note uses for something else.
+
+The gate is not exactly the rule:
+
+- **It refuses more for `doctor`.** Those checks declare no severity, so the gate takes any new one
+  as one that can fail. It needs a note in a minor and is refused in a patch, even if it only warns.
+- **It sees only the declared severity.** A `lint` check declared at `warn` can raise one finding to
+  `error`, as `missing-property` does for a property its class requires. A change there moves
+  nothing on the roster.
+- **It does not see `graph-check`,** whose issues have no id.
+
+Review and `mise run fleet-check` hold the last two.
+
 ### Pinning in derived repos
 
 Nothing new in `.yidam.toml`. The CLI is already pinned by the `commit` field that records

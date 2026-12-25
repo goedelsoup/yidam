@@ -54,7 +54,7 @@ export type Severity = "error" | "warn" | "info";
 export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
 
 /**
- * The machine-readable report contract (RFC-0016 Phase 0). Every `yidam <command> --format json` emits this envelope with the command's own fields flattened alongside. Consumers MUST ignore unknown fields: adding one is not a breaking change, and `format_version` is bumped only when a consumer that understood the previous version would mis-read this one.
+ * The machine-readable report contract (RFC-0016 Phase 0). Every `yidam <command> --format json` emits this envelope with the command's own fields flattened alongside. Consumers MUST ignore unknown fields: adding one is not a breaking change, and `format_version` is bumped only when a consumer that understood the previous version would mis-read this one. Every `enum` here may gain a value in a minor release: a consumer treats a value it does not know as unknown.
  */
 export interface YidamReportEnvelope {
   /**
