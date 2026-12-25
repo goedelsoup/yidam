@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 // ── tonpa.toml ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, Serialize, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TonpaConfig {
     pub package: Option<PackageMeta>,
@@ -38,12 +39,14 @@ pub struct TonpaConfig {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PackageMeta {
     pub name: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Dependency {
     pub url: Option<String>,
@@ -223,6 +226,7 @@ fn refuse_names<'a>(file: &Path, names: impl IntoIterator<Item = &'a str>) -> an
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct IndexConfig {
     /// Whether vector retrieval spans the installed dependencies (#2333). On by default.
@@ -293,6 +297,7 @@ pub(crate) fn parse_config(path: &Path, text: &str, pin: &PinAt) -> anyhow::Resu
             crate::newer::cause(&e, pin),
         )
     })?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Tonpa, text);
     refuse_names(path, config.dependencies.keys().map(String::as_str))?;
     Ok(config)
 }
@@ -2365,5 +2370,39 @@ mod tests {
             assert!(unpacked_matches_archive(&archive, &dest).is_err());
             assert!(!dest.exists());
         }
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+[package]
+name = "ohio"
+
+[dependencies.up]
+url = "https://e.org/up.yiz"
+github = "org/up"
+tag = "v1"
+path = "../up"
+rev = "0123abc"
+export = "exports/a.json"
+
+[index]
+merge_imported_index = true
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<TonpaConfig>(Key::Tonpa, ".yidam/tonpa.toml", FULL).reader(
+            "parse_config",
+            |text| {
+                let read = parse_config(Path::new("tonpa.toml"), text, &PinAt::Nowhere);
+                drop(read.expect("it parses"));
+            },
+        )
     }
 }

@@ -28,6 +28,7 @@ pub(crate) struct FeedSource {
 }
 
 #[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FeedFile {
     feed: String,
@@ -47,6 +48,7 @@ struct FeedFile {
 }
 
 #[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ClassMap {
     from: String,
@@ -62,6 +64,7 @@ struct ClassMap {
 }
 
 #[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct EdgeMap {
     #[serde(default)]
@@ -75,6 +78,7 @@ struct EdgeMap {
 
 /// Whether a load deletes what landing no longer holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Mode {
     /// Landing is the whole truth for this origin: rows absent from it are deleted.
@@ -188,6 +192,7 @@ fn resolve_one(
     let rel = &source.rel;
     let file: FeedFile = yidam_core::yaml::from_str(&source.text)
         .map_err(|e| vec![format!("{rel}: the feed does not parse ({e})")])?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Feed, &source.text);
     let mut refusals = Vec::new();
 
     let well_named = file
@@ -698,5 +703,52 @@ classes:
         assert!(parameters_in("${a").is_err());
         assert!(parameters_in("${a-b}").is_err());
         assert!(parameters_in("no parameters").unwrap().is_empty());
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+feed: cai
+dialect: bigquery
+description: An export.
+mode: snapshot
+landing: p.d
+parameters:
+  project: The project.
+classes:
+  instance:
+    from: t
+    where: a = 1
+    id: name
+    source: inventory
+    columns:
+      provider: "'gcp'"
+    edges:
+      attached-to:
+        unnest: links
+        as: link
+        dst_id: link.id
+"#;
+
+    pub(crate) fn file() -> File {
+        File::yaml::<FeedFile>(Key::Feed, ".yidam/warehouse/feeds/<feed>.yml", FULL).reader(
+            "resolve",
+            |text| {
+                let source = FeedSource {
+                    rel: "cai.yml".into(),
+                    stem: "cai".into(),
+                    text: text.into(),
+                };
+                let contract = Contract { tables: Vec::new() };
+                // The contract is empty, so the feed is refused after it parses.
+                drop(resolve(&[source], &contract, &BTreeSet::new()));
+            },
+        )
     }
 }

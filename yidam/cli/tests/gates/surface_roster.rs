@@ -38,6 +38,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 use yidam::git::Git;
+use yidam::tiers::Kind;
 
 use crate::common::{canonical_repo_root, tracked_under};
 use crate::plugin_version::last_release;
@@ -51,22 +52,14 @@ const STAGED: &str = ".changes/upgrading";
 /// `main`, that one is the last.
 const LAST_WITHOUT: &str = "cli/v0.36.0";
 
-/// The surfaces RFC-0099 D2 names, and the keys of the files under `.yidam/intersections/`
-/// (#2764). A roster may hold more.
-const SECTIONS: [&str; 8] = [
-    "commands",
-    "flags",
-    "report",
-    "checks",
-    "config",
-    "binding",
-    "collation",
-    "environment",
-];
+/// The surfaces RFC-0099 D2 names besides the keys of a file. A roster may hold more.
+const SECTIONS: [&str; 5] = ["commands", "flags", "report", "checks", "environment"];
 
-/// The sections that list the keys of a file, as paths. The tier table marks these, and a line
-/// for one covers what is below it.
-const KEYS: [&str; 3] = ["config", "binding", "collation"];
+/// Whether `section` lists the keys of a file, as paths (#2764, #2765). The tier table marks
+/// these, and a line for one covers what is below it.
+fn is_keys(section: &str) -> bool {
+    Kind::FILES.iter().any(|kind| kind.section() == section)
+}
 
 /// Major, minor, patch, and whether it is the release itself: a pre-release sorts before it.
 pub(crate) type Version = (u64, u64, u64, bool);
@@ -147,7 +140,7 @@ impl Removal {
             ("commands", "commands" | "flags") => &[" "],
             ("commands", "report") => return self.emitted(name).is_some(),
             (own, _) if own != section => return false,
-            (own, _) if own == "report" || KEYS.contains(&own) => &[".", "[]", " = "],
+            (own, _) if own == "report" || is_keys(own) => &[".", "[]", " = "],
             _ => &[],
         };
         name.strip_prefix(self.name.as_str())
@@ -195,7 +188,7 @@ impl Removal {
 
 /// Whether the tier table can mark this name, and so whether it can have been deprecated.
 fn markable(section: &str, name: &str) -> bool {
-    (KEYS.contains(&section) || ["commands", "flags", "environment"].contains(&section))
+    (is_keys(section) || ["commands", "flags", "environment"].contains(&section))
         && !name.contains(" = ")
 }
 
@@ -510,14 +503,16 @@ fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
     let text = read(&canonical_repo_root(), ROSTER);
     let names = roster(&text);
     for section in SECTIONS {
-        // A binding and a collation are small files, with 18 names and 13.
-        let floor = match section {
-            "binding" | "collation" => 10,
-            _ => 20,
-        };
         assert!(
-            names.get(section).is_some_and(|n| n.len() > floor),
+            names.get(section).is_some_and(|n| n.len() > 20),
             "{ROSTER} lists almost nothing under `{section}`"
+        );
+    }
+    // The smallest of these files has one key.
+    for section in Kind::FILES.map(Kind::section) {
+        assert!(
+            names.get(section).is_some_and(|n| !n.is_empty()),
+            "{ROSTER} lists nothing under `{section}`"
         );
     }
     let doc: Value = serde_json::from_str(&text).expect("read as JSON above");
@@ -598,7 +593,8 @@ fn every_ledger_line_names_a_surface_a_release_and_a_reason() {
     );
     let mut seen = BTreeSet::new();
     for line in &lines {
-        assert!(SECTIONS.contains(&line.surface.as_str()), "{line:?}");
+        let surface = line.surface.as_str();
+        assert!(SECTIONS.contains(&surface) || is_keys(surface), "{line:?}");
         assert!(version(&line.release).is_some(), "{line:?}");
         assert!(!line.reason.trim().is_empty(), "{line:?}");
         assert!(
@@ -1023,19 +1019,17 @@ fn after_1_0_the_tier_decides_when_a_name_may_leave() {
     );
 }
 
-/// Each key of a binding and of a collation, taken off the roster there is (#2764). It needs a
-/// line before 1.0, waits for a major after it, and may go in a minor where it is experimental.
+/// A key of each kind of file, taken off a roster that has it (#2764, #2765). It needs a line
+/// before 1.0, waits for a major after it, and may go in a minor where it is experimental.
 #[test]
-fn a_binding_key_leaves_as_a_config_key_does() {
+fn a_key_of_any_file_leaves_as_a_config_key_does() {
     let v = |tag: &str| version(tag).expect(tag);
     let minor = (v("cli/v1.4.0"), v("cli/v1.5.0"));
-    let here = roster(&read(&canonical_repo_root(), ROSTER));
-    for (section, known) in [
-        ("binding", "layers[].relationships.*.direction = reversed"),
-        ("collation", "seats[].corpus"),
-    ] {
-        assert!(here[section].contains_key(known), "{section}: {known}");
-        for name in here[section].keys() {
+    for section in Kind::FILES.map(Kind::section) {
+        let here = roster(&format!(
+            r#"{{"{section}": [{{"name": "kept"}}, {{"name": "rows[].*.way", "values": ["up"]}}]}}"#
+        ));
+        for name in ["kept", "rows[].*.way = up"] {
             let mut gone = here.clone();
             gone.get_mut(section).unwrap().remove(name);
             let unrecorded = [format!("{section}: `{name}` is gone and has no line")];
@@ -1058,9 +1052,18 @@ fn a_binding_key_leaves_as_a_config_key_does() {
             assert_eq!(at(false, &recorded), [""; 0]);
             assert_eq!(at(false, &[]), unrecorded);
         }
+        // At a major, a stable key also has to have shipped deprecated.
+        let gone = Roster::from([(section.to_string(), BTreeMap::new())]);
+        let lines = ["kept", "rows[].*.way"].map(|name| line(section, name, "cli/v2.0.0"));
+        let refused = problems((v("cli/v1.4.0"), v("cli/v2.0.0")), &here, &gone, &lines);
+        let undeprecated = |r: &&String| r.contains("did not ship it deprecated");
+        assert_eq!(
+            refused.iter().filter(undeprecated).count(),
+            2,
+            "{refused:?}"
+        );
     }
     // A table's line takes the keys below it, and not the same path in the other file.
-    // From here on over a roster of its own, since any real key may be deprecated one day.
     let here = roster(
         r#"{
           "binding": [

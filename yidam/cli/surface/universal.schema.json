@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Declared": {
+      "properties": {
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pattern": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DeclaredEdgeClaims": {
+      "properties": {
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "structural": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "DeclaredRefusals": {
+      "additionalProperties": false,
+      "description": "Closed, unlike its neighbours: the block holds one switch, and a misspelt `proposes: true`\nread as \"absent means no\" would leave the check silently off in a corpus that asked for it.\nAn unknown key fails the parse, and `malformed-yaml` names the file.",
+      "properties": {
+        "propose": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "edge_claims": {
+      "$ref": "#/definitions/DeclaredEdgeClaims"
+    },
+    "properties": {
+      "items": {
+        "$ref": "#/definitions/Declared"
+      },
+      "type": "array"
+    },
+    "prose": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "refusals": {
+      "$ref": "#/definitions/DeclaredRefusals"
+    }
+  },
+  "title": ".yidam/corpus/universal.yml",
+  "type": "object"
+}

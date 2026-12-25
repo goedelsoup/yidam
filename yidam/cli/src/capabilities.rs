@@ -74,6 +74,7 @@ pub const MANIFEST: &str = ".yidam/capabilities.toml";
 /// the document bridges that on its own, so `guidelines/directories.md` names the value beside the
 /// definition — the same sentence a corpus author is reading when they need it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Connector,
@@ -245,6 +246,10 @@ fn unbuilt() -> Run {
     Run::Unbuilt
 }
 
+/// Every key a table-shaped `run` may hold. Any other is set aside before one is read, so a key
+/// the arm comes to read has to be here first, and the public roster is held to this list.
+const TYPED_ARM: [&str; 2] = ["gluon", "calls"];
+
 impl<'de> Deserialize<'de> for Run {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         use serde::de::Error as _;
@@ -269,7 +274,10 @@ impl<'de> Deserialize<'de> for Run {
                 }
                 Ok(Self::Argv(argv))
             }
-            toml::Value::Table(mut t) => {
+            toml::Value::Table(declared) => {
+                let (mut t, unread): (toml::Table, toml::Table) = declared
+                    .into_iter()
+                    .partition(|(key, _)| TYPED_ARM.contains(&key.as_str()));
                 let gluon = match t.remove("gluon") {
                     Some(toml::Value::String(s)) => s,
                     Some(other) => {
@@ -285,7 +293,7 @@ impl<'de> Deserialize<'de> for Run {
                              arm there is — this one declares {}.\n  \
                              argv:  run = [\"sh\", \".yidam/capabilities/x.sh\"]\n  \
                              typed: run = {{ gluon = \".yidam/capabilities/x.glu\" }}",
-                            named(&t)
+                            named(t.keys().chain(unread.keys()))
                         )))
                     }
                 };
@@ -306,11 +314,11 @@ impl<'de> Deserialize<'de> for Run {
                 // The same rule `deny_unknown_fields` gives the rest of the declaration, and for
                 // the same reason: a `call = 1000` this binary shrugged at would run the step
                 // under a budget the corpus did not declare and report success.
-                if !t.is_empty() {
+                if !unread.is_empty() {
                     return Err(D::Error::custom(format!(
                         "`run = {{ gluon = … }}` also declares {}, which the typed arm does not \
                          read. It takes `gluon` and an optional `calls`",
-                        named(&t)
+                        named(unread.keys())
                     )));
                 }
                 Ok(Self::Gluon { gluon, calls })
@@ -325,16 +333,13 @@ impl<'de> Deserialize<'de> for Run {
     }
 }
 
-/// The keys of a table, quoted, for an error message about the ones that should not be there.
-fn named(t: &toml::Table) -> String {
-    match t.is_empty() {
-        true => "nothing".to_string(),
-        false => t
-            .keys()
-            .map(|k| format!("`{k}`"))
-            .collect::<Vec<_>>()
-            .join(", "),
+/// Keys, quoted, for an error message about the ones that should not be there.
+fn named<'k>(keys: impl Iterator<Item = &'k String>) -> String {
+    let quoted: Vec<String> = keys.map(|k| format!("`{k}`")).collect();
+    if quoted.is_empty() {
+        return "nothing".to_string();
     }
+    quoted.join(", ")
 }
 
 impl Run {
@@ -451,12 +456,14 @@ pub struct Unrunnable {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
     pub kind: Kind,
     /// How the step is invoked — argv, or the typed arm. See [`Run`]. Absent is
     /// [`Run::Unbuilt`]: declared, and refused by every surface that would invoke it.
     #[serde(default = "unbuilt")]
+    #[cfg_attr(test, schemars(with = "keys::RunShape"))]
     pub run: Run,
     /// Globs, relative to the corpus root. Exactly what the step is given, and nothing else
     /// from the repository reaches it.
@@ -557,6 +564,7 @@ impl Capability {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     #[serde(default)]
@@ -579,6 +587,7 @@ impl Manifest {
     /// The same, against a given object register, so the rules can be tested without a repo.
     pub fn parse(text: &str, registers: &Registers) -> Result<Self> {
         let m: Self = toml::from_str(text).context("parsing .yidam/capabilities.toml")?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Capabilities, text);
         for (name, cap) in &m.capability {
             validate(name, cap, registers)?;
         }
@@ -1818,5 +1827,59 @@ verb   = "compute"
         );
         assert_eq!(literal_prefix("web/*.json"), "web");
         assert_eq!(literal_prefix("**/x"), "");
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+[capability.low-flow]
+kind = "calculator"
+run = { gluon = ".yidam/capabilities/low-flow.glu", calls = 1000 }
+reads = [".yidam/corpus/**"]
+writes = [".yidam/corpus/**"]
+verb = "compute"
+after = ["fetch"]
+ageing_days = 30
+pass_env = ["TOKEN"]
+stamps_input_commit = ["exports/a.json"]
+
+[capability.low-flow.cluster]
+cpu_request = "250m"
+memory_request = "1Gi"
+cpu_limit = "1"
+memory_limit = "2Gi"
+deadline_seconds = 600
+"#;
+
+    /// What [`Run`] deserializes by hand, for the schema.
+    #[derive(schemars::JsonSchema)]
+    #[serde(untagged)]
+    #[allow(dead_code)]
+    pub(crate) enum RunShape {
+        Argv(Vec<String>),
+        Typed(TypedRun),
+    }
+
+    #[derive(schemars::JsonSchema)]
+    #[allow(dead_code)]
+    pub(crate) struct TypedRun {
+        /// The script, repository-relative.
+        gluon: String,
+        /// The call budget, or the binary's default where it is absent.
+        calls: Option<usize>,
+    }
+
+    pub(crate) fn file() -> File {
+        File::toml::<Manifest>(Key::Capabilities, ".yidam/capabilities.toml", FULL)
+            .unlisted("capability.*.run", &TYPED_ARM)
+            .reader("Manifest::parse", |text| {
+                drop(Manifest::parse(text, &Registers::corpus_only()))
+            })
     }
 }

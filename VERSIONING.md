@@ -372,10 +372,11 @@ it leaves in and the name that replaces it. An experimental name may change or l
 with an upgrade note. A report field is not marked by itself: it has the tier of the command that
 emits it, so a report from an experimental command is experimental whole.
 
-A config key is a key of a repository's `config.toml`, or of a binding or a collation under
-`.yidam/intersections/` (#2764). Those are the files whose keys are on the roster below. The keys of
-every other file a person writes, such as `tonpa.toml` and `role.toml`, have no tier yet, and nothing
-refuses a rename of one ([#2765](https://github.com/goedelsoup/yidam/issues/2765)).
+A config key is a key of any file with a section on the roster below: a repository's `config.toml`,
+a binding, `tonpa.toml`, `role.toml` and the rest (#2764, #2765).
+[The CLI reference](docs/cli-reference.md#stability) lists those files, and the five kinds that a
+person writes and that have no section. The keys of those five have no tier, and nothing refuses a
+rename of one.
 
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
@@ -400,16 +401,24 @@ reads, and the `YIDAM_` ones that `install.sh`, the plugin's launchers and `mise
 read. It is generated, and `UPDATE_GOLDENS=1` rewrites it with the other goldens. Cargo feature
 names and mise task names are not on it.
 
-The keys of three files are on it, each in a section of its own: `config` for a
-repository's `config.toml`, and `binding` and `collation` for the two shapes of a file under
-`.yidam/intersections/`. Each section
-is read from a schema that the types parsing the file derive. For a binding and a collation,
-`yidam/cli/src/cmd/intersect/keys.rs` also gives the parser a key it does not know in every table,
-and compares the names in its refusal with the schema and the roster.
+The keys of eighteen kinds of file are on it, each in a section of its own, such as `config`,
+`binding` and `tonpa`. `Kind::FILES` in [`tiers.rs`](yidam/cli/src/tiers.rs) is the list. Each
+section is read from a schema that the types parsing the file derive. For every one but `config`,
+`yidam/cli/src/cmd/file_keys.rs` also gives the parser a key it does not know in every table, and
+compares the names in its refusal with the schema and the roster. A table that ignores such a key,
+or refuses it without naming the ones it takes, is compared with the names its type reads.
 
-To add a key to a binding or a collation, add it to the full document in that file too, then
-regenerate. To rename one and ship both spellings, keep the old key as a field of its own and refuse
-a file that sets both. A `serde` alias fails that test, because a schema derive does not list it.
+A closed set of values is listed where the parser itself refuses any other. A set checked after the
+parse, such as a question's `kind`, is not on the roster. Neither is a name the author picks.
+
+A new type that refuses unknown keys fails a test in that file until the file it parses has a
+section, or `NOT_PROMISED` there says why not. A file whose parser ignores unknown keys is not
+caught, so give it a section by hand.
+
+To add a key to one of these files, add it to the full document in the `keys` module beside its
+types, then regenerate. To rename one and ship both spellings, keep the old key as a field of its own
+and refuse a file that sets both. A `serde` alias fails that test, because a schema derive does not
+list it.
 
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster

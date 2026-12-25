@@ -160,6 +160,9 @@ mod worktree;
 #[doc(hidden)]
 pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 
+/// How a file a person writes is held to its parser, key by key (#2764, #2765).
+#[cfg(test)]
+mod file_keys;
 /// The golden helper the `gates` and `suite` test binaries share, compiled into the unit tests
 /// too, so a golden held here is compared and rewritten by the same rule (#1634).
 #[cfg(test)]

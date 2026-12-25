@@ -101,9 +101,22 @@ Some codes depend on what the command was asked:
 Every command, flag, config key and environment variable is `stable` or `experimental`. One that
 no table here lists is `stable`.
 
-A config key is a key of `.yidam/config.toml`, or of a binding or collation under
-`.yidam/intersections/`. The keys of other files, such as `tonpa.toml` and `role.toml`, have no tier
-yet. No rule below covers them.
+A config key is a key of one of these files:
+
+- `.yidam/config.toml`, `tonpa.toml`, `capabilities.toml` and `authorship.yml`
+- a binding or a collation, `.yidam/intersections/<name>.toml`
+- a role's `role.toml`, and its fixtures
+- a gather, `.yidam/gathers/<name>.toml`
+- a dispatch declaration, `.yidam/sangha/dispatch/<name>.toml`
+- a warehouse feed, `.yidam/warehouse/feeds/<feed>.yml`
+- a source pack's `pack.toml`
+- `corpus.toml` and `universal.yml` under `.yidam/corpus/`
+- `questions.yml` and `goals.yml` under `.yidam/bench/`
+- `.yidam/decisions/kuten.yml`
+- the file that `serve --oauth` names
+
+Five other kinds of file have no tier: class files (`.ont.yml`), nodes, frontmatter, a kuten's
+profile and `.yidam.toml`. No rule below covers their keys.
 
 | Tier | What a release may do to it |
 |---|---|

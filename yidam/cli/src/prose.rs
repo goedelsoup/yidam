@@ -127,6 +127,7 @@ fn universal_prose(text: &str) -> Vec<String> {
         prose: Vec<String>,
     }
     let f: Fields = yidam_core::yaml::from_str(text).unwrap_or_default();
+    crate::tiers::warn_keys(crate::tiers::Kind::Universal, text);
     f.prose.iter().filter_map(|k| clean(k)).collect()
 }
 

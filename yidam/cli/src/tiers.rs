@@ -40,13 +40,79 @@ pub enum Kind {
     Binding,
     /// A key of a collation, the same file with a `[template]`.
     Collation,
+    /// A key of `.yidam/tonpa.toml`.
+    Tonpa,
+    /// A key of a `role.toml`.
+    Role,
+    /// A key of a role's fixture.
+    Fixture,
+    /// A key of `.yidam/capabilities.toml`.
+    Capabilities,
+    /// A key of `.yidam/gathers/<name>.toml`.
+    Gather,
+    /// A key of `.yidam/sangha/dispatch/<name>.toml`.
+    Dispatch,
+    /// A key of `.yidam/authorship.yml`.
+    Authorship,
+    /// A key of `.yidam/warehouse/feeds/<feed>.yml`.
+    Feed,
+    /// A key of a source pack's `pack.toml`.
+    Pack,
+    /// A key of `.yidam/corpus/corpus.toml`.
+    Corpus,
+    /// A key of the file `serve --oauth` names.
+    Oauth,
+    /// A key of `.yidam/corpus/universal.yml`.
+    Universal,
+    /// A key of `.yidam/bench/questions.yml`.
+    Questions,
+    /// A key of `.yidam/bench/goals.yml`.
+    Goals,
+    /// A key of `.yidam/decisions/kuten.yml`.
+    Kuten,
     Environment,
 }
 
 impl Kind {
+    /// Every kind that is a key of a file, in the roster's order. Its schema is
+    /// `surface/<section>.schema.json`, and `config`'s is `sadhana/config.schema.json`.
+    pub const FILES: [Self; 18] = [
+        Self::Config,
+        Self::Binding,
+        Self::Collation,
+        Self::Tonpa,
+        Self::Role,
+        Self::Fixture,
+        Self::Capabilities,
+        Self::Gather,
+        Self::Dispatch,
+        Self::Authorship,
+        Self::Feed,
+        Self::Pack,
+        Self::Corpus,
+        Self::Oauth,
+        Self::Universal,
+        Self::Questions,
+        Self::Goals,
+        Self::Kuten,
+    ];
+
     /// Whether this is a key of a file, written as a path: a table covers the keys below it.
     fn is_key(self) -> bool {
-        matches!(self, Self::Config | Self::Binding | Self::Collation)
+        Self::FILES.contains(&self)
+    }
+
+    /// Whether the file is YAML. Every other is TOML.
+    fn is_yaml(self) -> bool {
+        matches!(
+            self,
+            Self::Authorship
+                | Self::Feed
+                | Self::Universal
+                | Self::Questions
+                | Self::Goals
+                | Self::Kuten
+        )
     }
 
     /// The roster section that lists this kind.
@@ -57,6 +123,21 @@ impl Kind {
             Self::Config => "config",
             Self::Binding => "binding",
             Self::Collation => "collation",
+            Self::Tonpa => "tonpa",
+            Self::Role => "role",
+            Self::Fixture => "fixture",
+            Self::Capabilities => "capabilities",
+            Self::Gather => "gather",
+            Self::Dispatch => "dispatch",
+            Self::Authorship => "authorship",
+            Self::Feed => "feed",
+            Self::Pack => "pack",
+            Self::Corpus => "corpus",
+            Self::Oauth => "oauth",
+            Self::Universal => "universal",
+            Self::Questions => "questions",
+            Self::Goals => "goals",
+            Self::Kuten => "kuten",
             Self::Environment => "environment",
         }
     }
@@ -69,6 +150,21 @@ impl Kind {
             Self::Config => "config key",
             Self::Binding => "binding key",
             Self::Collation => "collation key",
+            Self::Tonpa => "tonpa.toml key",
+            Self::Role => "role key",
+            Self::Fixture => "fixture key",
+            Self::Capabilities => "capabilities key",
+            Self::Gather => "gather key",
+            Self::Dispatch => "dispatch key",
+            Self::Authorship => "authorship key",
+            Self::Feed => "feed key",
+            Self::Pack => "pack.toml key",
+            Self::Corpus => "corpus.toml key",
+            Self::Oauth => "OAuth file key",
+            Self::Universal => "universal.yml key",
+            Self::Questions => "questions.yml key",
+            Self::Goals => "goals.yml key",
+            Self::Kuten => "kuten.yml key",
             Self::Environment => "environment variable",
         }
     }
@@ -363,7 +459,7 @@ fn used<'t>(
         .filter(|s| match s.kind {
             Kind::Command | Kind::Flag => typed.iter().any(|(kind, name)| s.covers(*kind, name)),
             Kind::Environment => set.iter().any(|n| is_variable(s.name, n)),
-            Kind::Config | Kind::Binding | Kind::Collation => false,
+            _ => false,
         })
         .collect()
 }
@@ -391,6 +487,29 @@ fn configured<'t>(table: &'t [Surface], kind: Kind, file: &toml::Value) -> Vec<&
             has(file, &steps)
         })
         .collect()
+}
+
+/// `text` as a table to look for keys in, or `None` where it is not one.
+fn read(kind: Kind, text: &str) -> Option<toml::Value> {
+    if kind.is_yaml() {
+        shape(yidam_core::yaml::from_str(text).ok()?)
+    } else {
+        toml::from_str(text).ok()
+    }
+}
+
+/// The keys of a YAML value. What a key holds is not kept, and one that holds nothing is not set.
+fn shape(value: yidam_core::yaml::Value) -> Option<toml::Value> {
+    use yidam_core::yaml::Value;
+    Some(match value {
+        Value::Null => return None,
+        Value::Mapping(map) => {
+            let named = |(key, value): (Value, Value)| Some((key.as_str()?.into(), shape(value)?));
+            toml::Value::Table(map.into_iter().filter_map(named).collect())
+        }
+        Value::Sequence(items) => toml::Value::Array(items.into_iter().filter_map(shape).collect()),
+        _ => toml::Value::Boolean(true),
+    })
 }
 
 /// Whether a value stands at a roster path: `a.b`, with `*` for any key and `a[]` for any
@@ -442,7 +561,7 @@ pub fn warn_keys(kind: Kind, text: &str) {
         return;
     }
     if SURFACES.iter().any(|s| s.kind == kind) {
-        if let Ok(file) = toml::from_str(text) {
+        if let Some(file) = read(kind, text) {
             say(&configured(SURFACES, kind, &file));
         }
     }
@@ -452,7 +571,7 @@ pub fn warn_keys(kind: Kind, text: &str) {
 /// marked. The lines are kept where stderr would have had them.
 #[cfg(test)]
 pub(crate) mod heard {
-    use super::{configured, unsaid, Kind, Said, Surface};
+    use super::{configured, read, unsaid, Kind, Said, Surface};
     use std::cell::RefCell;
 
     struct Ear {
@@ -476,9 +595,10 @@ pub(crate) mod heard {
     pub(super) fn by_a_test(kind: Kind, text: &str) -> bool {
         EAR.with_borrow_mut(|ear| {
             let Some(ear) = ear else { return false };
-            let file = toml::from_str(text).expect("a file that already parsed");
-            let found = configured(ear.table, kind, &file);
-            ear.lines.extend(unsaid(&mut ear.said, &found));
+            if let Some(file) = read(kind, text) {
+                let found = configured(ear.table, kind, &file);
+                ear.lines.extend(unsaid(&mut ear.said, &found));
+            }
             true
         })
     }
