@@ -60,7 +60,7 @@ yidam/sdks/
 
 ## Modules
 
-Each SDK exports the same ten modules.
+All three SDKs share these ten modules. The Rust crate has three more, named below the table.
 
 | Module | What it holds |
 |---|---|
@@ -79,9 +79,10 @@ The TypeScript `exports` map lists these ten as `@yidam/core/<module>`, and `.` 
 all of them. The Rust crate declares them as `pub mod` in `src/lib.rs`, and the Python
 package imports them in `yidam_core/__init__.py`.
 
-The Rust crate also declares `frontmatter` (where a header's fences are) and `markdown` (the code
-mask), because the CLI reads through them and must not hold a second copy. The other two SDKs keep
-private copies, graded through `mask_findings` and `update_node_regen`.
+The Rust crate also declares `frontmatter` (where a header's fences are), `markdown` (the code
+mask) and `yaml` (the YAML reader), because the CLI reads through them and must not hold a second
+copy. The other two SDKs keep private copies of the first two, graded through `mask_findings` and
+`update_node_regen`, and read YAML through a library.
 
 ---
 
