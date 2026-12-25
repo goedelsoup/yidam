@@ -389,11 +389,24 @@ new check when its owner moves the pin, with the upgrade note in hand.
 | A new value in a set | A minor may add one to any set of values a report publishes. A consumer treats a value it does not know as unknown | Nothing. A value that leaves is a removed name, and needs a line in the ledger |
 
 The rule is the same for `lint`, `doctor` and `graph-check`. No config key holds a new check at
-warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows, by comparing the
-roster's severities with the last release's. Like the rest of that gate, it is skipped until a
-release after `cli/v0.36.0` has been cut. A `doctor` check declares no severity, so any new one
-needs a note. `graph-check` gives its issues no id, so its row is held by review and by
-`mise run fleet-check`.
+warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows as far as a roster can
+show them, by comparing its severities with the last release's. Like the rest of that gate, it is
+skipped until a release after `cli/v0.36.0` has been cut.
+
+A note names a check in backticks, as the roster writes it: `lint:edge-cycle`. The bare id is
+enough where it has a hyphen, as `edge-cycle` does. A `doctor` check always needs its prefix, as in
+`doctor:index`, because most of those ids are words a note uses for something else.
+
+The gate is not exactly the rule:
+
+- **It refuses more for `doctor`.** Those checks declare no severity, so the gate takes any new one
+  as one that can fail. It needs a note in a minor and is refused in a patch, even if it only warns.
+- **It sees only the declared severity.** A `lint` check declared at `warn` can raise one finding to
+  `error`, as `missing-property` does for a property its class requires. A change there moves
+  nothing on the roster.
+- **It does not see `graph-check`,** whose issues have no id.
+
+Review and `mise run fleet-check` hold the last two.
 
 ### Pinning in derived repos
 

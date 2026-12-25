@@ -15,7 +15,8 @@
 //! minor may add a check at error severity, or raise a severity, and a patch may do neither.
 //! [`stricter`] says which those are, from the same two rosters. Two limits. `graph-check`
 //! reports its issues as text with no id, so a new one of those is not seen here. And a check
-//! that keeps its id and severity while finding more is `mise run fleet-check`'s to see.
+//! that keeps its id and declared severity while finding more, or while raising one finding
+//! above it, is `mise run fleet-check`'s to see.
 //!
 //! **The gate starts with the first release that carries a roster.** [`LAST_WITHOUT`] is the
 //! last release that has none. Against that release or an older one there is nothing to
@@ -222,14 +223,20 @@ fn stricter(then: &Severities, here: &Severities) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether `notes` names the check `<command>:<id>`, in backticks, with its command or without.
-/// A family, `<id><name>`, is named by any of its members.
+/// Whether `notes` names the check `<command>:<id>`, in backticks: with its command, or by the
+/// bare id where that can only be a check. A family, `<id><name>`, is named by any member.
+///
+/// Most `doctor` ids are words such as `path` and `index`, which notes put in backticks about
+/// other things. So a `doctor` check, or an id with no hyphen, is named only in full.
 fn is_named(check: &str, notes: &str) -> bool {
-    let id = check.split_once(':').map_or(check, |(_, id)| id);
-    [check, id].iter().any(|n| match n.strip_suffix("<name>") {
+    let quoted = |n: &str| match n.strip_suffix("<name>") {
         Some(family) => notes.contains(&format!("`{family}")),
         None => notes.contains(&format!("`{n}`")),
-    })
+    };
+    let bare = check
+        .split_once(':')
+        .filter(|(command, id)| *command != "doctor" && id.contains('-'));
+    quoted(check) || bare.is_some_and(|(_, id)| quoted(id))
 }
 
 /// What got stricter and may not have, or not without a word.
@@ -371,7 +378,8 @@ fn no_check_got_stricter_since_the_last_release_without_a_note() {
     assert!(
         found.is_empty(),
         "a corpus that passed under {tag} may fail on these:\n  {}\n\nThat is allowed in a minor \
-         release, and not in a patch. Name each one in backticks in a note under {STAGED}/.",
+         release, and not in a patch. Name each one in a note under {STAGED}/, in backticks and \
+         as it is written here.",
         found.join("\n  ")
     );
 }
@@ -682,15 +690,8 @@ fn a_new_error_or_a_raised_severity_has_to_be_named_in_a_note() {
             unannounced(minor, &then, &here, "A note about `lint:newer`."),
             [format!("`{name}` {why}, and no upgrade note names it")]
         );
-        let id = name.split_once(':').unwrap().1;
-        for note in [format!("Now `{name}` fails."), format!("Now `{id}` fails.")] {
-            assert!(unannounced(minor, &then, &here, &note).is_empty(), "{note}");
-        }
-        // The word alone is not the check.
-        assert_eq!(
-            unannounced(minor, &then, &here, &format!("Now {id}.")).len(),
-            1
-        );
+        let note = format!("Now `{name}` fails.");
+        assert!(unannounced(minor, &then, &here, &note).is_empty(), "{note}");
     }
 }
 
@@ -729,13 +730,31 @@ fn a_patch_release_makes_no_check_stricter_whatever_the_notes_say() {
     }
 }
 
+/// A note about the `cluster` command, or a `path` dependency, says nothing of a check.
 #[test]
-fn a_family_of_checks_is_named_by_a_member() {
-    assert!(is_named(
-        "lint:policy:<name>",
-        "Now `policy:no-drafts` fails."
-    ));
-    assert!(!is_named("lint:policy:<name>", "Now `policies` fail."));
+fn a_word_that_is_also_a_check_id_does_not_name_the_check() {
+    let minor = (RELEASED, (0, 38, 0, true));
+    let here = declared(&[("doctor:cluster", "")]);
+    let about_the_command = "`cluster` takes a `path` now, and `yidam doctor` is as it was.";
+    assert_eq!(
+        unannounced(minor, &Severities::new(), &here, about_the_command),
+        ["`doctor:cluster` is new, and may fail, and no upgrade note names it"]
+    );
+    assert!(unannounced(minor, &Severities::new(), &here, "New: `doctor:cluster`.").is_empty());
+
+    for (check, note, named) in [
+        ("lint:edge-cycle", "`edge-cycle`", true),
+        ("lint:edge-cycle", "`lint:edge-cycle`", true),
+        ("lint:edge-cycle", "edge-cycle", false),
+        ("lint:edge-cycle", "`edge-cycles`", false),
+        ("lint:cycle", "`cycle`", false),
+        ("doctor:two-words", "`two-words`", false),
+        ("doctor:two-words", "`doctor:two-words`", true),
+        ("lint:my-policy:<name>", "`my-policy:no-drafts`", true),
+        ("lint:my-policy:<name>", "`my-policies`", false),
+    ] {
+        assert_eq!(is_named(check, note), named, "{check} in {note}");
+    }
 }
 
 /// A note filed for a release that shipped is about that release.
