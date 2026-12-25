@@ -54,7 +54,7 @@ pub(crate) mod collate;
 pub(crate) mod diff;
 mod judge;
 #[cfg(test)]
-mod keys;
+pub(crate) mod keys;
 pub(crate) mod land;
 pub(crate) mod maps;
 mod measure;
@@ -177,6 +177,7 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
 
 /// `role.toml`, as written.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RoleFile {
     #[serde(default)]
@@ -190,6 +191,7 @@ struct RoleFile {
 
 /// The local class whose nodes are the norms, and the property carrying each rule form.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct NormsDecl {
     class: String,
@@ -216,6 +218,7 @@ const PARAMETER_TYPE: &str = "number";
 const SELECTED: &str = "selected";
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RoleClassDecl {
     #[serde(default)]
@@ -225,6 +228,7 @@ struct RoleClassDecl {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RolePropDecl {
     r#type: String,
@@ -233,6 +237,7 @@ struct RolePropDecl {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RoleRelDecl {
     from: String,
@@ -243,6 +248,7 @@ struct RoleRelDecl {
 
 /// A fixture: a small subject written in the role's own vocabulary.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FixtureFile {
     #[serde(default)]
@@ -250,17 +256,20 @@ struct FixtureFile {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FixtureNode {
     id: String,
     class: String,
     #[serde(default)]
+    #[cfg_attr(test, schemars(with = "BTreeMap<String, serde_json::Value>"))]
     properties: BTreeMap<String, toml::Value>,
     #[serde(default)]
     links: Vec<FixtureLink>,
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FixtureLink {
     relationship: String,
@@ -840,11 +849,10 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
         .map_err(anyhow::Error::new)
         .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
         .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
-    let file: RoleFile = read_toml(
-        &format!("{toml_rel} in `{}`", corpus.name),
-        &String::from_utf8_lossy(&bytes),
-        &corpus.manifest,
-    )?;
+    let text = String::from_utf8_lossy(&bytes);
+    let what = format!("{toml_rel} in `{}`", corpus.name);
+    let file: RoleFile = read_toml(&what, &text, &corpus.manifest)?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Role, &text);
 
     for (parameter, decl) in &file.norms.parameters {
         if parameter == SELECTED {
@@ -1092,8 +1100,9 @@ fn load_fixtures(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Fix
             .map_err(anyhow::Error::new)
             .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
             .with_context(|| format!("reading {rel}"))?;
-        let parsed: FixtureFile =
-            read_toml(&rel, &String::from_utf8_lossy(&bytes), &corpus.manifest)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let parsed: FixtureFile = read_toml(&rel, &text, &corpus.manifest)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Fixture, &text);
         let nodes = fixture_nodes(&rel, file, &parsed)?;
         out.push(Fixture {
             name: stem,

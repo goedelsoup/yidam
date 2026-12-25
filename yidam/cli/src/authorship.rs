@@ -114,6 +114,7 @@ impl Region {
 /// rejected: `why:` under `generated:` is a declaration that does not say what it must say,
 /// and accepting it silently would make the requirement decorative.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Manifest {
     #[serde(default)]
@@ -125,6 +126,7 @@ struct Manifest {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct GeneratedEntry {
     path: String,
@@ -133,6 +135,7 @@ struct GeneratedEntry {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ImportedEntry {
     path: String,
@@ -141,6 +144,7 @@ struct ImportedEntry {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ExcludedEntry {
     path: String,
@@ -247,6 +251,7 @@ impl Authorship {
             .with_context(|| format!("reading {}", path.display()))?;
         let manifest: Manifest = yidam_core::yaml::from_str(&text)
             .with_context(|| format!("parsing {}", path.display()))?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Authorship, &text);
 
         let mut out = Self::default();
         for e in manifest.generated {
@@ -622,5 +627,38 @@ mod tests {
             builtin: false,
         };
         assert!(i.explain().contains("acme/gis"));
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+generated:
+  - path: docs/reference
+    by: mise run docs
+imported:
+  - path: docs/upstream
+    from: acme/gis
+excluded:
+  - path: scratch
+    why: nobody reads it
+"#;
+
+    pub(crate) fn file() -> File {
+        File::yaml::<Manifest>(Key::Authorship, ".yidam/authorship.yml", FULL).reader(
+            "Authorship::load",
+            |text| {
+                let tmp = tempfile::tempdir().unwrap();
+                let path = tmp.path().join(MANIFEST);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+                drop(Authorship::load(tmp.path()).expect("it parses"));
+            },
+        )
     }
 }

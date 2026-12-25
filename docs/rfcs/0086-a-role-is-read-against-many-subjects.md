@@ -268,7 +268,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:2282`](../../yidam/cli/src/cmd/intersect.rs#L2282)).
+  ([`intersect.rs:2291`](../../yidam/cli/src/cmd/intersect.rs#L2291)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -280,7 +280,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2207), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2216), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -507,9 +507,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1611)), with `seat` where that row has
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1620)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1714)) with `seat` where that one has `layer`.
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1723)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two
@@ -559,7 +559,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L950)), because a gather lands
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L962)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

@@ -105,6 +105,7 @@ pub(crate) const CLAIMED_NARROWING_FLOOR: f64 = 10.0;
 /// goal set is authored by hand and a benchmark that refuses to run over a file with a
 /// typo'd comment key is a benchmark nobody runs.
 #[derive(Debug, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Goal {
     pub id: String,
     #[serde(default)]
@@ -173,6 +174,7 @@ impl Goal {
 }
 
 #[derive(Debug, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GoalSet {
     #[serde(default)]
     pub version: u32,
@@ -194,6 +196,7 @@ pub struct GoalSet {
 /// never pass.
 pub fn parse_goals(text: &str) -> Result<GoalSet> {
     let set: GoalSet = yidam_core::yaml::from_str(text)?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Goals, text);
     if set.version != GOALS_VERSION {
         bail!(
             "goal set declares version {} and this build reads {GOALS_VERSION} — refusing \
@@ -2013,5 +2016,63 @@ goals:
         assert_eq!(json["flat"]["negative"], "not-applicable");
         assert!(json["full_scan"].get("negative").is_none());
         assert!(json["full_scan"]["precision"].is_null());
+    }
+}
+
+/// The keys of the two files here, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::questions::{parse_questions, Question, QuestionSet};
+    use super::*;
+    use crate::file_keys::{names_of, File};
+    use crate::tiers::Kind;
+
+    const QUESTIONS: &str = r#"
+version: 1
+corpus: ohio
+questions:
+  - id: q1
+    question: How many?
+    kind: numeric
+    cites: [gage/a]
+    also:
+      - [gage/b]
+    value: ["3"]
+    standing: open
+    why: It is asked.
+    added_after: "1"
+"#;
+
+    const GOALS: &str = r#"
+version: 1
+corpus: ohio
+goals:
+  - id: g1
+    question: Which?
+    kind: traversal
+    hops: 1
+    anchored: gage
+    anchored_omitted_because: x
+    flat: gage
+    flat_omitted_because: x
+    expect: [gage/a]
+    expect_absent: x
+    why: It is asked.
+    added_after: "1"
+"#;
+
+    /// Each sets every key, which no one question or goal may, so both are refused after the
+    /// parse and after the warning.
+    pub(crate) fn files() -> [File; 2] {
+        [
+            File::yaml::<QuestionSet>(Kind::Questions, ".yidam/bench/questions.yml", QUESTIONS)
+                .unlisted("", &names_of::<QuestionSet>())
+                .unlisted("questions[]", &names_of::<Question>())
+                .reader("parse_questions", |text| drop(parse_questions(text))),
+            File::yaml::<GoalSet>(Kind::Goals, ".yidam/bench/goals.yml", GOALS)
+                .unlisted("", &names_of::<GoalSet>())
+                .unlisted("goals[]", &names_of::<Goal>())
+                .reader("parse_goals", |text| drop(parse_goals(text))),
+        ]
     }
 }

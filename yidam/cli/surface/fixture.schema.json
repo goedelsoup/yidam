@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FixtureLink": {
+      "additionalProperties": false,
+      "properties": {
+        "relationship": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "relationship",
+        "to"
+      ],
+      "type": "object"
+    },
+    "FixtureNode": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/definitions/FixtureLink"
+          },
+          "type": "array"
+        },
+        "properties": {
+          "additionalProperties": true,
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "class"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "nodes": {
+      "items": {
+        "$ref": "#/definitions/FixtureNode"
+      },
+      "type": "array"
+    }
+  },
+  "title": ".yidam/roles/<role>/fixtures/<name>.toml",
+  "type": "object"
+}

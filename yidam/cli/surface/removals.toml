@@ -4,8 +4,8 @@
 # release's roster and not in this one fails `tests/gates/surface_roster.rs` until a line here
 # records it. Append a line. Do not edit or drop one whose release has shipped.
 #
-#   surface   a section of the roster: commands, flags, report, checks, config,
-#             binding, collation, environment
+#   surface   a section of the roster: commands, flags, report, checks, environment, or the
+#             one for a kind of file, such as config, binding or tonpa
 #   name      as the roster writes it: `status: index_present` for a field at the top of a
 #             report, and the bare path below that. One value of a path is `path = value`
 #   release   the release the name is gone from, which is later than the last one tagged

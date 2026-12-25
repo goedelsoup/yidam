@@ -166,6 +166,7 @@ mod args_tests {
 
 /// `.yidam/sangha/dispatch/<name>.toml`, as the seat's branch holds it.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Declaration {
     /// The model the elector runs. Must equal the row's `Model`.
@@ -186,6 +187,14 @@ pub struct Declaration {
     /// endpoint is a different occupant.
     #[serde(default)]
     pub pass_env: Vec<String>,
+}
+
+impl Declaration {
+    fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let decl = toml::from_str(text)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Dispatch, text);
+        Ok(decl)
+    }
 }
 
 pub fn declaration_path(name: &str) -> String {
@@ -560,7 +569,7 @@ fn prepare(
             "no `{path}` at `{branch}`'s tip — the seat has not declared what runs it"
         ))));
     };
-    let decl: Declaration = match toml::from_str(&decl_text) {
+    let decl = match Declaration::parse(&decl_text) {
         Ok(d) => d,
         Err(e) => {
             return Err(Box::new(
@@ -1031,4 +1040,28 @@ pub fn render(r: &DispatchReport) -> String {
         );
     }
     out
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+model = "m"
+version = "1"
+run = ["sh", "elector.sh"]
+reads = [".yidam/corpus/**"]
+config = ["prompt.md"]
+pass_env = ["TOKEN"]
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<Declaration>(Key::Dispatch, ".yidam/sangha/dispatch/<name>.toml", FULL)
+            .reader("Declaration::parse", |text| {
+                drop(Declaration::parse(text).expect("it parses"))
+            })
+    }
 }
