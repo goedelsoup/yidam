@@ -140,6 +140,7 @@ mod args_tests {
 
 /// `.yidam/gathers/<name>.toml`, as a person wrote it.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Spec {
     /// The question in words. The landed node's label is this, prefixed `? `.
@@ -168,6 +169,14 @@ pub struct Spec {
     pub digest: String,
 }
 
+impl Spec {
+    fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let spec = toml::from_str(text)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Gather, text);
+        Ok(spec)
+    }
+}
+
 /// Which of a peer's classes, properties and relationships mean the same as this corpus's.
 /// Local name on the left, the peer's on the right; a name missing here is a name this gather
 /// cannot ask about.
@@ -175,6 +184,7 @@ pub struct Spec {
 /// The flat spelling (#476) and the spelling of a binding's layer (RFC-0086 §9) are both read,
 /// and a peer may be written in either.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Correspondence {
     /// A local class, and the one peer class or the several it is asked of.
@@ -193,6 +203,7 @@ pub struct Correspondence {
 
 /// One peer class, or a list of them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged, expecting = "a class name, or a list of class names")]
 pub enum Classes {
     One(String),
@@ -210,6 +221,7 @@ impl Classes {
 
 /// A `properties` entry: a property's one name in the peer, or a table per pair of classes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(
     untagged,
     expecting = "a property name, or a table of peer classes to tables of property names"
@@ -322,8 +334,8 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
     let path = gathers_dir(root).join(format!("{name}.toml"));
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("no gather named `{name}` — expected {}", path.display()))?;
-    let mut spec: Spec =
-        toml::from_str(&text).with_context(|| format!("{} does not parse", path.display()))?;
+    let mut spec =
+        Spec::parse(&text).with_context(|| format!("{} does not parse", path.display()))?;
     spec.digest = receipt::sha256(text.as_bytes());
     for (peer, corr) in &spec.peers {
         if let Some(why) = corr.problem() {
@@ -1755,4 +1767,32 @@ pub fn render(r: &GatherReport) -> String {
         (None, _, _) => {}
     }
     out
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+question = "Which papers?"
+query = "paper"
+answer = "venue"
+key = "doi"
+lands_as = "question"
+
+[peers.up]
+classes = { paper = ["submission"] }
+properties = { venue = "journal" }
+relationships = { by = { relationship = "written-by", direction = "same" } }
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<Spec>(Key::Gather, ".yidam/gathers/<name>.toml", FULL)
+            .reader("Spec::parse", |text| {
+                drop(Spec::parse(text).expect("it parses"))
+            })
+    }
 }

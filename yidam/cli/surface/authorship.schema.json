@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ExcludedEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "why"
+      ],
+      "type": "object"
+    },
+    "GeneratedEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "description": "The command that writes it.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "by"
+      ],
+      "type": "object"
+    },
+    "ImportedEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "What this is a copy of.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "from"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "excluded": {
+      "items": {
+        "$ref": "#/definitions/ExcludedEntry"
+      },
+      "type": "array"
+    },
+    "generated": {
+      "items": {
+        "$ref": "#/definitions/GeneratedEntry"
+      },
+      "type": "array"
+    },
+    "imported": {
+      "items": {
+        "$ref": "#/definitions/ImportedEntry"
+      },
+      "type": "array"
+    }
+  },
+  "title": ".yidam/authorship.yml",
+  "type": "object"
+}

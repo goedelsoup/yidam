@@ -118,15 +118,18 @@ pub(crate) fn declared(class: &crate::corpus::Class) -> Declaration {
     }
 }
 
+/// The one key of a `universal.yml` read here. `universal::keys` holds it to the public roster.
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct UniversalProse {
+    #[serde(default)]
+    prose: Vec<String>,
+}
+
 /// The `prose:` list a `universal.yml` declares — the only prose declaration that is not a
 /// class's.
-fn universal_prose(text: &str) -> Vec<String> {
-    #[derive(Default, serde::Deserialize)]
-    struct Fields {
-        #[serde(default)]
-        prose: Vec<String>,
-    }
-    let f: Fields = yidam_core::yaml::from_str(text).unwrap_or_default();
+pub(crate) fn universal_prose(text: &str) -> Vec<String> {
+    let f: UniversalProse = yidam_core::yaml::from_str(text).unwrap_or_default();
+    crate::tiers::warn_keys(crate::tiers::Kind::Universal, text);
     f.prose.iter().filter_map(|k| clean(k)).collect()
 }
 

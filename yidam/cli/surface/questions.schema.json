@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Question": {
+      "description": "One question, as the repository committed it. Unknown keys are not refused, for the reason\n[`super::Goal`] gives: a set is authored by hand.",
+      "properties": {
+        "added_after": {
+          "default": null,
+          "description": "The change that made this question answerable, when it was not pre-registered. Absent\nmeans it was committed before any arm was run, which is [`super::Goal::added_after`]'s\nrule.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "also": {
+          "default": [],
+          "description": "Further citation sets, each as whole as `cites` and each enough alone. See the module\ndoc. Empty on most questions.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cites": {
+          "default": [],
+          "description": "**Exhaustive**: every node a correct answer rests on, as node ids. Empty on an\n`unanswerable` question and only there.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "standing": {
+          "default": null,
+          "description": "On a `standing` question, the standing a correct answer shows beside what it says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "default": [],
+          "description": "On a `numeric` question, the spellings of the one value a correct answer states: `\"3\"`\nand `\"three\"`. An answer is right when it contains any of them as a whole word,\nignoring case: `\"one\"` is not in \"none\", and `\"41\"` is not in \"141\".",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "why": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "question",
+        "kind"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "corpus": {
+      "default": "",
+      "type": "string"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/definitions/Question"
+      },
+      "type": "array"
+    },
+    "version": {
+      "default": 0,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "questions"
+  ],
+  "title": ".yidam/bench/questions.yml",
+  "type": "object"
+}

@@ -504,6 +504,7 @@ impl Profile {
 
 /// What `.yidam/decisions/kuten.yml` records: the selection, and the revision vendored with it.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Declaration {
     #[serde(rename = "kuten")]
     pub name: String,
@@ -512,7 +513,9 @@ pub struct Declaration {
 
 impl Declaration {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        Ok(yidam_core::yaml::from_str(text)?)
+        let declared = yidam_core::yaml::from_str(text)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Kuten, text);
+        Ok(declared)
     }
 }
 
@@ -2196,5 +2199,26 @@ mod tests {
         let r = Registers::of_repo(dir.path());
         assert!(r.declares_object());
         assert_eq!(r.register_of("web/a.tsx"), Register::Object);
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+kuten: inquiry
+revision: 3
+"#;
+
+    pub(crate) fn file() -> File {
+        File::yaml::<Declaration>(Key::Kuten, ".yidam/decisions/kuten.yml", FULL)
+            .unlisted("", &crate::file_keys::names_of::<Declaration>())
+            .reader("Declaration::parse", |text| {
+                drop(Declaration::parse(text).expect("it parses"))
+            })
     }
 }

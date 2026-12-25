@@ -1,0 +1,133 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "NormsDecl": {
+      "additionalProperties": false,
+      "description": "The local class whose nodes are the norms, and the property carrying each rule form.",
+      "properties": {
+        "class": {
+          "type": "string"
+        },
+        "judges": {
+          "default": null,
+          "description": "The property naming each norm's `judges` module, a `.rego` file beside `role.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "measures": {
+          "default": null,
+          "description": "The property naming each norm's `measures` script, a `.glu` file beside `role.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameters": {
+          "additionalProperties": {
+            "$ref": "#/definitions/RolePropDecl"
+          },
+          "description": "The parameters a norm may hold, by name: each the name of a property on the norm's\nnode, whose value its `measures` script reads beside `selected` (RFC-0087 §1).",
+          "type": "object"
+        },
+        "reads": {
+          "default": null,
+          "description": "The property listing the role properties each norm's rule reads of a node it selects.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selects": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "class",
+        "selects"
+      ],
+      "type": "object"
+    },
+    "RoleClassDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "properties": {
+          "additionalProperties": {
+            "$ref": "#/definitions/RolePropDecl"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "RolePropDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "RoleRelDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "classes": {
+      "additionalProperties": {
+        "$ref": "#/definitions/RoleClassDecl"
+      },
+      "type": "object"
+    },
+    "description": {
+      "default": "",
+      "type": "string"
+    },
+    "norms": {
+      "$ref": "#/definitions/NormsDecl"
+    },
+    "relationships": {
+      "additionalProperties": {
+        "$ref": "#/definitions/RoleRelDecl"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "norms"
+  ],
+  "title": ".yidam/roles/<role>/role.toml",
+  "type": "object"
+}

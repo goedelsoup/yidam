@@ -1,0 +1,130 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Classes": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One peer class, or a list of them."
+    },
+    "Correspondence": {
+      "additionalProperties": false,
+      "description": "Which of a peer's classes, properties and relationships mean the same as this corpus's.\nLocal name on the left, the peer's on the right; a name missing here is a name this gather\ncannot ask about.\n\nThe flat spelling (#476) and the spelling of a binding's layer (RFC-0086 §9) are both read,\nand a peer may be written in either.",
+      "properties": {
+        "classes": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Classes"
+          },
+          "description": "A local class, and the one peer class or the several it is asked of.",
+          "type": "object"
+        },
+        "properties": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Property"
+          },
+          "description": "Flat — a local property and the peer's name for it, for every pair of classes — or\nnested per pair, local class then peer class, where one property has two names in one\npeer. Not both in one peer.",
+          "type": "object"
+        },
+        "relationships": {
+          "additionalProperties": {
+            "$ref": "#/definitions/RelBinding"
+          },
+          "description": "A local relationship, the peer's name for it, and which way the peer writes it. With\none bound, the query may hop over it and count it.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Direction": {
+      "enum": [
+        "same",
+        "reversed"
+      ],
+      "type": "string"
+    },
+    "Property": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      ],
+      "description": "A `properties` entry: a property's one name in the peer, or a table per pair of classes."
+    },
+    "RelBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/definitions/Direction"
+        },
+        "relationship": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "relationship",
+        "direction"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "answer": {
+      "description": "The local property whose value is the answer, on the query's last class. Its peer\ncounterpart's value is the span.",
+      "type": "string"
+    },
+    "key": {
+      "default": null,
+      "description": "The local property two answers must share to be about the same thing. Without it, no\ndisagreement can be detected, and none is claimed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lands_as": {
+      "description": "The local class the question node is written as. Must be declared here.",
+      "type": "string"
+    },
+    "peers": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Correspondence"
+      },
+      "description": "One correspondence per peer, keyed by the dependency name `tonpa.toml` uses.",
+      "type": "object"
+    },
+    "query": {
+      "description": "A path of RFC-0018, in this corpus's classes. It may hop and count over a relationship a\npeer's maps bind (RFC-0086 §9); a peer whose maps do not is unaligned. No anchor: it\nranks by a model the peer did not embed with.",
+      "type": "string"
+    },
+    "question": {
+      "description": "The question in words. The landed node's label is this, prefixed `? `.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "question",
+    "query",
+    "answer",
+    "lands_as"
+  ],
+  "title": ".yidam/gathers/<name>.toml",
+  "type": "object"
+}

@@ -120,6 +120,7 @@ pub fn parse_mode(text: &str) -> Result<CorpusMode> {
 /// What `.yidam/corpus/corpus.toml` holds. Only `id`, and nothing else is accepted, so a
 /// producer that misspells it is told rather than named after nothing.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CorpusToml {
     id: Option<String>,
@@ -164,6 +165,7 @@ pub fn parse_declared_id(text: &str, generated_by: &str) -> Result<String> {
     let remedy = remedy(generated_by);
     let parsed: CorpusToml =
         toml::from_str(text).with_context(|| format!("parsing {CORPUS_TOML}. {remedy}"))?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Corpus, text);
     let Some(id) = parsed.id else {
         bail!("{CORPUS_TOML} has no `id`.\n  {remedy}.");
     };
@@ -354,5 +356,24 @@ mod tests {
 
         let authored = tempfile::tempdir().unwrap();
         refuse_if_projection(authored.path(), "propose").unwrap();
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+id = "3f9c2a71b0de"
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<CorpusToml>(Key::Corpus, ".yidam/corpus/corpus.toml", FULL)
+            .reader("parse_declared_id", |text| {
+                drop(parse_declared_id(text, "x").expect("it parses"))
+            })
     }
 }
