@@ -510,8 +510,13 @@ fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
     let text = read(&canonical_repo_root(), ROSTER);
     let names = roster(&text);
     for section in SECTIONS {
+        // A binding and a collation are small files, with 18 names and 13.
+        let floor = match section {
+            "binding" | "collation" => 10,
+            _ => 20,
+        };
         assert!(
-            names.get(section).is_some_and(|n| n.len() > 10),
+            names.get(section).is_some_and(|n| n.len() > floor),
             "{ROSTER} lists almost nothing under `{section}`"
         );
     }
@@ -1055,10 +1060,18 @@ fn a_binding_key_leaves_as_a_config_key_does() {
         }
     }
     // A table's line takes the keys below it, and not the same path in the other file.
+    // From here on over a roster of its own, since any real key may be deprecated one day.
+    let here = roster(
+        r#"{
+          "binding": [
+            {"name": "precedence"}, {"name": "precedence[].over"}, {"name": "subject"}
+          ],
+          "collation": [{"name": "seats"}]
+        }"#,
+    );
     let mut gone = here.clone();
-    gone.get_mut("binding")
-        .unwrap()
-        .retain(|name, _| !name.starts_with("precedence"));
+    let binding = gone.get_mut("binding").unwrap();
+    binding.retain(|name, _| !name.starts_with("precedence"));
     let table = [line("binding", "precedence", "cli/v0.38.0")];
     assert_eq!(problems(EARLY, &here, &gone, &table), [""; 0]);
     let elsewhere = [line("collation", "precedence", "cli/v0.38.0")];
@@ -1067,13 +1080,13 @@ fn a_binding_key_leaves_as_a_config_key_does() {
     let recorded = [line("binding", "precedence", "cli/v2.0.0")];
     let major = (v("cli/v1.4.0"), v("cli/v2.0.0"));
     let refused = problems(major, &here, &gone, &recorded);
-    assert!(
-        !refused.is_empty()
-            && refused
-                .iter()
-                .all(|r| r.contains("did not ship it deprecated")),
-        "{refused:?}"
-    );
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    let undeprecated = |r: &String| r.contains("did not ship it deprecated");
+    assert!(refused.iter().all(undeprecated), "{refused:?}");
+    let mut shipped = here;
+    let binding = shipped.get_mut("binding").unwrap();
+    binding.values_mut().for_each(|mark| mark.deprecated = true);
+    assert_eq!(problems(major, &shipped, &gone, &recorded), [""; 0]);
 }
 
 #[test]

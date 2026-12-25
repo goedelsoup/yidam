@@ -406,6 +406,10 @@ is read from a schema that the types parsing the file derive. For a binding and 
 `yidam/cli/src/cmd/intersect/keys.rs` also gives the parser a key it does not know in every table,
 and compares the names in its refusal with the schema and the roster.
 
+To add a key to a binding or a collation, add it to the full document in that file too, then
+regenerate. To rename one and ship both spellings, keep the old key as a field of its own and refuse
+a file that sets both. A `serde` alias fails that test, because a schema derive does not list it.
+
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it

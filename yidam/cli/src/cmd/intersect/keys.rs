@@ -15,8 +15,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use super::collate::CollationFile;
-use super::BindingFile;
+use super::collate::{Collation, CollationFile};
+use super::{Binding, BindingFile, Seats};
+use crate::tiers::{heard, Deprecation, Kind, Surface, Tier};
 
 /// A key, and a value, that no type here has.
 const UNKNOWN: &str = "no-such-name";
@@ -159,6 +160,10 @@ impl Probe<'_> {
             });
             let known = expected(&self.refusal(unknown));
             let declared: BTreeSet<String> = properties.keys().cloned().collect();
+            // A `serde` alias fails here, because the parser names it and the derive does not.
+            // To rename a key and ship both spellings, give the old one a field of its own, and
+            // refuse a file that sets both. Then the schema and the roster list each, and the
+            // tier table can mark the old one deprecated.
             assert_eq!(known, declared, "the parser and the schema at `{path}`");
             for (key, child) in properties {
                 let name = match path {
@@ -245,4 +250,49 @@ fn the_parser_the_schema_and_the_roster_name_the_same_keys() {
             file.section
         );
     }
+}
+
+const fn deprecated(kind: Kind, name: &'static str) -> Surface {
+    Surface {
+        kind,
+        name,
+        tier: Tier::Stable,
+        deprecated: Some(Deprecation {
+            leaves: "cli/v2.0.0",
+            replacement: "new",
+        }),
+    }
+}
+
+/// Every function that reads one of these files says when it sets a deprecated key: the command
+/// that evaluates it, and [`Seats::of`], which is all the cluster code reads.
+#[test]
+fn every_reader_of_a_file_warns_of_a_deprecated_key() {
+    static TABLE: [Surface; 2] = [
+        deprecated(Kind::Binding, "precedence[].because"),
+        deprecated(Kind::Collation, "seats[].name"),
+    ];
+    let line = |label: &str, name: &str| {
+        format!("warning: the {label} `{name}` is deprecated and leaves in cli/v2.0.0; use `new`")
+    };
+    let binding = [line("binding key", "precedence[].because")];
+    let collation = [line("collation key", "seats[].name")];
+
+    let parse = || drop(Binding::parse("b", BINDING.into()).expect("it parses"));
+    let seats = || drop(Seats::of("b.toml", BINDING).expect("it parses"));
+    assert_eq!(heard::during(&TABLE, parse), binding, "Binding::parse");
+    assert_eq!(heard::during(&TABLE, seats), binding, "Seats::of");
+
+    let parse = || drop(Collation::parse("c", COLLATION).expect("it parses"));
+    let seats = || drop(Seats::of("c.toml", COLLATION).expect("it parses"));
+    assert_eq!(heard::during(&TABLE, parse), collation, "Collation::parse");
+    assert_eq!(heard::during(&TABLE, seats), collation, "Seats::of");
+
+    // Two reads of the key, as `intersect diff` makes, are one line.
+    let twice = || {
+        parse();
+        seats();
+    };
+    assert_eq!(heard::during(&TABLE, twice).len(), 1);
+    assert_eq!(heard::during(&[], parse), [""; 0]);
 }

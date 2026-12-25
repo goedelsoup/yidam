@@ -98,7 +98,7 @@ impl SeatDecl {
 /// A collation file, read and held to what can be checked of it alone (RFC-0086 §3): a seat
 /// at least, each named once, none reading the template's own corpus, and each with a class
 /// bound.
-struct Collation {
+pub(super) struct Collation {
     name: String,
     file: String,
     /// The bytes as read, which a landed record hashes.
@@ -111,6 +111,7 @@ struct Collation {
 pub(super) fn seats_of(file: &str, text: &str) -> Result<Seats> {
     let decl: CollationFile =
         toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Collation, text);
     Ok(Seats {
         subjects: decl.seats.iter().map(|s| s.corpus.clone()).collect(),
         layers: vec![(decl.template.corpus.clone(), decl.template.role.clone())],
@@ -138,7 +139,7 @@ impl Collation {
         Self::parse(name, &text)
     }
 
-    fn parse(name: &str, text: &str) -> Result<Self> {
+    pub(super) fn parse(name: &str, text: &str) -> Result<Self> {
         let file = binding_file(name);
         if shape(&file, text)? == Some(Shape::Binding) {
             bail!(

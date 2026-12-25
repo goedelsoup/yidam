@@ -1263,6 +1263,7 @@ impl Seats {
         }
         let binding: BindingFile =
             toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Binding, text);
         Ok(Self {
             subjects: vec![binding.subject.corpus],
             layers: binding

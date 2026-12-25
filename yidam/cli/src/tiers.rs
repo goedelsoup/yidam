@@ -434,12 +434,53 @@ pub fn warn(tree: &Command, matches: &ArgMatches, env: &Env) {
 /// One line on stderr for each deprecated key a file of `kind` sets.
 ///
 /// `text` is one that already parsed. A key is named once however many times a process reads
-/// the file, or reads it in how many repositories.
+/// the file, in how many repositories, or at how many commits: `intersect diff` reads a binding
+/// at two, and warns where either sets the key.
 pub fn warn_keys(kind: Kind, text: &str) {
+    #[cfg(test)]
+    if heard::by_a_test(kind, text) {
+        return;
+    }
     if SURFACES.iter().any(|s| s.kind == kind) {
         if let Ok(file) = toml::from_str(text) {
             say(&configured(SURFACES, kind, &file));
         }
+    }
+}
+
+/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] is empty until a name is
+/// marked. The lines are kept where stderr would have had them.
+#[cfg(test)]
+pub(crate) mod heard {
+    use super::{configured, unsaid, Kind, Said, Surface};
+    use std::cell::RefCell;
+
+    struct Ear {
+        table: &'static [Surface],
+        said: Said,
+        lines: Vec<String>,
+    }
+
+    thread_local! {
+        static EAR: RefCell<Option<Ear>> = const { RefCell::new(None) };
+    }
+
+    /// What `run` warns of on this thread, were `table` the one in force.
+    pub(crate) fn during(table: &'static [Surface], run: impl FnOnce()) -> Vec<String> {
+        let (said, lines) = (Said::new(), Vec::new());
+        EAR.set(Some(Ear { table, said, lines }));
+        run();
+        EAR.take().map(|ear| ear.lines).unwrap_or_default()
+    }
+
+    pub(super) fn by_a_test(kind: Kind, text: &str) -> bool {
+        EAR.with_borrow_mut(|ear| {
+            let Some(ear) = ear else { return false };
+            let file = toml::from_str(text).expect("a file that already parsed");
+            let found = configured(ear.table, kind, &file);
+            ear.lines.extend(unsaid(&mut ear.said, &found));
+            true
+        })
     }
 }
 
