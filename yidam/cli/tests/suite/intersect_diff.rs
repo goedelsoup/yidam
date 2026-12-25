@@ -1319,6 +1319,49 @@ fn a_load_error_at_one_state_names_it() {
     );
 }
 
+/// A binding whose `[[precedence]]` entries form a circle is refused as `run` refuses it, at the
+/// commit that holds it (#2761).
+#[test]
+fn a_precedence_circle_at_one_state_names_it() {
+    let (_tmp, root) = diff_world();
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    let circle = r#"
+[[layers]]
+name = "twin"
+corpus = "rules"
+role = "evidence"
+
+[[precedence]]
+over = "rules"
+by = "twin"
+because = "memo/note"
+
+[[precedence]]
+over = "twin"
+by = "rules"
+because = "memo/note"
+"#;
+    std::fs::write(&binding, format!("{text}{circle}")).unwrap();
+    commit(&root, "add: a twin layer and a circle");
+    std::fs::write(&binding, &text).unwrap();
+    commit(&root, "fix: the circle is gone");
+
+    for (range, state) in [("HEAD~2..HEAD~1", "HEAD~1"), ("HEAD~1..HEAD", "HEAD~1")] {
+        let out = diff(&root, range, &[]);
+        assert_eq!(out.code, 2, "{}", out.stderr);
+        assert!(
+            out.stderr.contains("form a circle")
+                && out
+                    .stderr
+                    .contains(&format!("reading the binding at {state} (")),
+            "{}",
+            out.stderr
+        );
+    }
+    assert_eq!(diff(&root, "HEAD~2..HEAD", &[]).code, 0);
+}
+
 /// Under the typed calculator arm each value that differs is a `{node, name, before, after}`
 /// row, and a node that left has `after` null, reason `absent`.
 #[cfg(feature = "calculators-gluon")]

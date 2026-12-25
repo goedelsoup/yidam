@@ -35,7 +35,7 @@
 //! Nodes that norms of two layers select with no precedence between them are listed under
 //! `overlaps`, and not judged.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -2168,7 +2168,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
 }
 
 /// A binding file, read and held to what can be checked of it alone: a layer at least, each
-/// layer named once, and no layer that is its own subject.
+/// layer named once, no layer that is its own subject, and no `[[precedence]]` circle.
 pub(crate) struct Binding {
     /// What `intersect` is given: `.yidam/intersections/<name>.toml` without the extension.
     pub(crate) name: String,
@@ -2234,6 +2234,7 @@ impl Binding {
                 );
             }
         }
+        refuse_circle(&file, &decl.precedence, &names)?;
         Ok(Self {
             name: name.to_string(),
             file,
@@ -2776,6 +2777,69 @@ impl Side {
     fn covers(&self, layer: &str, norm: &str) -> bool {
         self.layer == layer && self.norm.as_deref().is_none_or(|n| n == norm)
     }
+
+    /// Whether some norm could be on both sides: one layer, and not two different norms of it.
+    fn meets(&self, other: &Self) -> bool {
+        self.layer == other.layer
+            && match (&self.norm, &other.norm) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            }
+    }
+}
+
+/// Refuse `[[precedence]]` entries that lead back to where they began (#2761). Each verdict in
+/// such a circle is preempted by the next, so the binding names no side the host follows.
+///
+/// The binding alone shows it, so this is a load error whatever the layers judge today. An entry
+/// naming no layer, or one layer twice, is left to [`resolve_precedence`], which says so.
+fn refuse_circle(file: &str, decls: &[PrecedenceDecl], layers: &BTreeSet<String>) -> Result<()> {
+    let entries: Vec<(Side, Side, &PrecedenceDecl)> = decls
+        .iter()
+        .map(|d| (Side::parse(&d.over), Side::parse(&d.by), d))
+        .filter(|(over, by, _)| {
+            over.layer != by.layer && layers.contains(&over.layer) && layers.contains(&by.layer)
+        })
+        .collect();
+    let Some(circle) = (0..entries.len()).find_map(|start| circle_from(&entries, start)) else {
+        return Ok(());
+    };
+    bail!(
+        "{file}: these [[precedence]] entries form a circle, so a node they all reach would have \
+         no verdict this repository follows; remove one, or name norms that do not meet:\n{}",
+        circle
+            .iter()
+            .map(|d| format!("  over = \"{}\", by = \"{}\"", d.over, d.by))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
+}
+
+/// The shortest circle through the entry at `start`, from it and in the order each leads to the
+/// next: an entry leads to those whose `over` side its `by` side meets.
+fn circle_from<'a>(
+    entries: &[(Side, Side, &'a PrecedenceDecl)],
+    start: usize,
+) -> Option<Vec<&'a PrecedenceDecl>> {
+    let (first, _, _) = entries.get(start)?;
+    let mut seen = BTreeSet::from([start]);
+    let mut paths = VecDeque::from([vec![start]]);
+    while let Some(path) = paths.pop_front() {
+        let (_, by, _) = entries.get(*path.last()?)?;
+        if by.meets(first) {
+            return Some(
+                path.iter()
+                    .filter_map(|i| entries.get(*i).map(|(_, _, decl)| *decl))
+                    .collect(),
+            );
+        }
+        for (i, (over, _, _)) in entries.iter().enumerate() {
+            if by.meets(over) && seen.insert(i) {
+                paths.push_back([path.as_slice(), &[i]].concat());
+            }
+        }
+    }
+    None
 }
 
 /// A `[[precedence]]` entry, checked against the layers and the host's corpus.

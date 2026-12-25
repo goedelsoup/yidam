@@ -801,7 +801,7 @@ because = "ruling/site-custody-prevails"
 ```
 
 `over` and `by` each name a layer, or one norm in a layer as `<layer>:<norm>`. They must name
-two different layers. `because` names a node in the host's own corpus, and a missing node is a
+two different layers, and entries may not form a circle ([amended](#amendment--precedence-may-not-form-a-circle-2026-12-25)). `because` names a node in the host's own corpus, and a missing node is a
 load error ([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): a verdict). The host's reason is then a local
 node, tagged at the host's standard and open to the host's review, like anything else the
 host asserts.
@@ -1401,8 +1401,8 @@ runs the command once for each, and a report names its binding in `intersection`
 
 **A preempted verdict does not count.** The host has declared that it follows the other side
 there. That holds whatever the other side says, `undetermined` included: a node the followed
-layer cannot decide is not a violation. The side it follows does count. Nothing refuses two entries that each preempt the other,
-and a binding holding such a pair counts neither side's verdict.
+layer cannot decide is not a violation. The side it follows does count. A binding whose entries preempt each other
+in a circle followed neither side, and [is now refused](#amendment--precedence-may-not-form-a-circle-2026-12-25).
 
 **`--land` lands first.** A record says what the rules returned, and `violated` is something they
 returned. So the record is committed, and then the command exits 1. The commit is local, and
@@ -1412,3 +1412,42 @@ the record is not `intersect run`, and the key does not fail it.
 `check`, `diff` and `collate` do not read the key. `check` asks whether a binding is sound, and a
 sound one may find violations. A collation is not a binding, and one that sets the key is refused
 as it is for any key it does not have.
+
+## Amendment — precedence may not form a circle (2026-12-25)
+
+§10 lets the host say which layer it follows, and did not say what happens where the entries
+lead back to where they began (#2761):
+
+```toml
+[[precedence]]
+over = "group-controls"
+by = "site-controls"
+because = "ruling/site-custody-prevails"
+
+[[precedence]]
+over = "site-controls"
+by = "group-controls"
+because = "ruling/group-policy-prevails"
+```
+
+Each verdict on a node both layers judge was `preempted_by` the other. The report then named no
+verdict the host follows, and a binding with `fail_on_violated = true` passed over every violation
+there.
+
+**Such a binding is refused, and exits 2.** It is wrong on its own, like a binding that puts one
+subject class under two role classes. The message names each entry in the circle. The same holds for
+a longer circle, such as `a` over `b`, `b` over `c` and `c` over `a`. `check`, `run`, `--land` and
+`diff` all read a binding this way, and `diff` names the commit whose binding holds the circle. A
+collation has one template and no `[[precedence]]`, so it is refused for the key itself.
+
+**A circle is read from the names, not from the rows.** One entry leads to the next where the
+first's `by` and the second's `over` could be the same norm. A layer's bare name covers every norm
+in it. So the binding is refused even where no node is judged by every layer in the circle, because
+a new node could be. Two entries that name different norms of a layer do not meet there.
+
+**A narrower entry is not an exception to a wider one.** Both entries mark their rows. A host that
+follows the site in general and the group on one norm has to name the norms on each side, so that no
+norm is in both entries' way.
+
+Entries that end somewhere are followed to the end. Every node a chain reaches keeps at least one
+verdict that nothing preempts.

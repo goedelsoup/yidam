@@ -1116,6 +1116,97 @@ fn a_precedence_naming_no_layer_or_norm_or_one_layer_twice_is_refused() {
     ));
 }
 
+/// [`layered_world`] with `last`, a third copy of `rules`, bound after the other two: three
+/// layers that each find `filing/appeal` violated under `norm/claims`.
+fn three_layers(entries: &[(&str, &str)]) -> tempfile::TempDir {
+    let tmp = layered_world();
+    let last = tmp.path().join("last");
+    crate::common::copy_tree(&tmp.path().join("rules"), &last);
+    let root = tmp.path().join("host");
+    let deps = std::fs::read_to_string(root.join(".yidam/tonpa.toml")).unwrap();
+    let deps = format!("{deps}\n[dependencies.last]\npath = \"../last\"\n");
+    write(&root, ".yidam/tonpa.toml", &deps);
+    let entries: String = entries.iter().map(|(over, by)| entry(over, by)).collect();
+    let extra = format!("{}\n{entries}", layer_section("last", None));
+    bind(&root, &enforced(&layered(&extra)));
+    tmp
+}
+
+/// Every command that reads a binding holding `entries` refuses it, naming each entry but the
+/// first `outside`, which lead to the circle and are not in it.
+#[track_caller]
+fn circle_refused(entries: &[(&str, &str)], outside: usize) {
+    let tmp = three_layers(entries);
+    let root = tmp.path().join("host");
+    for args in RESOLVE {
+        for format in ["text", "json"] {
+            let out = intersect(&root, &[args, &["--format", format]].concat());
+            unread(&out);
+            assert_eq!(out.stdout, "", "{args:?}");
+            assert!(out.stderr.contains("form a circle"), "{}", out.said());
+            for (i, (over, by)) in entries.iter().enumerate() {
+                let line = format!("over = \"{over}\", by = \"{by}\"");
+                assert_eq!(out.stderr.contains(&line), i >= outside, "{}", out.said());
+            }
+        }
+    }
+}
+
+/// Each verdict in a circle is preempted by the next, so the host follows none of them and an
+/// opted-in run would pass over every violation (#2761). The binding is wrong on its own, so no
+/// command that reads it gives a verdict.
+#[test]
+fn two_entries_that_preempt_each_other_are_refused() {
+    circle_refused(&[("rules", "more"), ("more", "rules")], 0);
+}
+
+#[test]
+fn a_precedence_circle_of_three_layers_is_refused() {
+    circle_refused(&[("rules", "more"), ("more", "last"), ("last", "rules")], 0);
+}
+
+/// A narrowed side still meets its whole layer, so it is no exception to the wider entry.
+#[test]
+fn a_narrower_entry_against_a_wider_one_is_a_circle() {
+    circle_refused(
+        &[("rules", "more"), ("more:norm/claims", "rules:norm/claims")],
+        0,
+    );
+}
+
+/// Only the entries in the circle are named, not one that leads into it.
+#[test]
+fn an_entry_that_leads_into_a_circle_is_not_named() {
+    circle_refused(
+        &[("last", "rules"), ("rules", "more"), ("more", "rules")],
+        1,
+    );
+}
+
+/// Entries that lead somewhere are followed to the end: only the last layer's violation counts.
+/// Two entries that name different norms of one layer do not meet there, and form no circle.
+#[test]
+fn a_chain_of_precedence_is_followed_to_its_last_layer() {
+    let chain = three_layers(&[("rules", "more"), ("more", "last"), ("rules", "last")]);
+    let root = chain.path().join("host");
+    // `check` reads it too, and fails on the gaps the maps leave rather than on the chain.
+    let check = intersect(&root, &["check", "evidence", "--format", "json"]);
+    assert_eq!(check.refuted().json()["passed"], false);
+    let (report, _) = run_exits(&root, 1);
+    assert_eq!(violations(&report), appeal_under(&["last"]), "{report:#}");
+
+    let apart = three_layers(&[
+        ("rules:norm/claims", "more:norm/claims"),
+        ("more:norm/settled", "rules:norm/claims"),
+    ]);
+    let (report, _) = run_exits(&apart.path().join("host"), 1);
+    assert_eq!(
+        violations(&report),
+        appeal_under(&["more", "last"]),
+        "{report:#}"
+    );
+}
+
 /// The commands that resolve a binding, which give one defect in it one exit code (#2596).
 const RESOLVE: [&[&str]; 4] = [
     &["check"],

@@ -775,6 +775,29 @@ fn a_collation_that_sets_a_bindings_key_is_refused() {
     );
 }
 
+/// A collation has one template and so no precedence to give (RFC-0086 §4): an entry is refused
+/// with the code a binding's circle has, whether or not it is part of one (#2761).
+#[test]
+fn a_collation_that_sets_precedence_is_refused() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let entry = "\n[[precedence]]\nover = \"a\"\nby = \"b\"\nbecause = \"memo/note\"\n";
+    write(
+        &root,
+        ".yidam/intersections/strict.toml",
+        &format!("{TEMPLATE}{HARBOR_SEAT}{entry}"),
+    );
+    for command in ["collate", "check"] {
+        let out = intersect(&root, &[command, "strict"]);
+        assert_eq!(out.code, 2, "{}", out.said());
+        assert!(
+            out.stderr.contains("unknown field `precedence`"),
+            "{}",
+            out.said()
+        );
+    }
+}
+
 #[test]
 fn a_file_with_a_subject_and_a_template_is_refused_by_both() {
     let tmp = world();
