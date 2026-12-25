@@ -345,6 +345,29 @@
         }
       }
     },
+    "intersect_violation": {
+      "type": "object",
+      "required": [
+        "layer",
+        "norm",
+        "node"
+      ],
+      "description": "One `violated` verdict that fails the run, because its binding sets `fail_on_violated` (RFC-0079, the fifth amendment).",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's name."
+        },
+        "norm": {
+          "type": "string",
+          "description": "The norm's node id in the layer's corpus."
+        },
+        "node": {
+          "type": "string",
+          "description": "The node it judged, in the subject's own names."
+        }
+      }
+    },
     "intersect_overlap": {
       "type": "object",
       "required": [
@@ -3761,6 +3784,14 @@
         "$ref": "#/$defs/intersect_overlap"
       },
       "description": "`intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command."
+    },
+    "violations": {
+      "x-commands": ["intersect run"],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intersect_violation"
+      },
+      "description": "`intersect run` only, and only where the binding named by `intersection` sets `fail_on_violated = true`. The `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in."
     },
     "landed": {
       "x-commands": ["intersect collate", "intersect run"],

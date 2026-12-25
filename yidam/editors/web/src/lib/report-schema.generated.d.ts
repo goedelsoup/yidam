@@ -1143,6 +1143,10 @@ export interface YidamReportEnvelope {
    */
   overlaps?: IntersectOverlap[];
   /**
+   * `intersect run` only, and only where the binding named by `intersection` sets `fail_on_violated = true`. The `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in.
+   */
+  violations?: IntersectViolation[];
+  /**
    * `intersect run --land` and `intersect collate --land` only. The record the rows were committed as. Absent from a run that was not asked to land.
    */
   landed?: {
@@ -4813,6 +4817,26 @@ export interface IntersectNormRef {
    * The norm's node id in the layer's corpus.
    */
   norm: string;
+}
+/**
+ * One `violated` verdict that fails the run, because its binding sets `fail_on_violated` (RFC-0079, the fifth amendment).
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_violation".
+ */
+export interface IntersectViolation {
+  /**
+   * The layer's name.
+   */
+  layer: string;
+  /**
+   * The norm's node id in the layer's corpus.
+   */
+  norm: string;
+  /**
+   * The node it judged, in the subject's own names.
+   */
+  node: string;
 }
 /**
  * One role in the repository's rule corpus, its norms checked against the role's own fixtures.

@@ -45,6 +45,8 @@
     stderr for each binding it does not make a step. Nothing else changes.
   - **A name that is gone is a verdict (the fourth amendment).** The CLI exits 1 where a binding
     names something its corpora do not hold, and 2 where the binding does not load.
+  - **A binding may fail on a `violated` verdict (the fifth amendment).** A binding gains
+    `fail_on_violated`, and the `intersect run` report gains `violations`.
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
 - **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
@@ -769,7 +771,7 @@ reader of a report can tell from it alone whether the same inputs can be had aga
 finding. `intersect run` exits non-zero on a load error or a rule failure, because the report
 is then incomplete
 ([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): 1 or 2). A `violated` verdict does not change the exit status in the first version
-(open question 1).
+(open question 1, [settled](#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25)).
 
 The text format prints the same content as tables, one per norm, then the gaps.
 
@@ -1011,6 +1013,8 @@ non-zero on a `violated` verdict, and an MCP tool.
 1. **Should `intersect run` be able to fail on `violated`?** Not in the first version. The
    position is a config key that is absent by default, so a host opts in. A default of
    failing would make a dependency's rule a gate on the host's CI the day it is installed.
+   Settled in [the fifth amendment](#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25):
+   `fail_on_violated`, per binding, exits 1.
 2. **Can a relationship bind to two hops?** Not in the first version, and it is reported as
    a gap. It needs a rule for what the reduct's single link stands for when two paths reach
    one node.
@@ -1360,3 +1364,43 @@ others have no rows to report, so they print the message alone in both formats.
 
 The message is not a row in the report. `failures` holds a norm that could not be evaluated, and
 requires the `norm` and its `query`, which a binding that did not resolve has not reached.
+
+## Amendment — a binding may fail on a `violated` verdict (2026-12-25)
+
+Open question 1 asked for a key a host opts in with. This is it (#2624):
+
+```toml
+fail_on_violated = true
+
+[subject]
+corpus = "."
+```
+
+It is a key of the binding, above its tables, because the host authors the binding and the rule
+corpus does not. Absent or `false`, no exit status and no report changes. `true`, `intersect run`
+prints the whole report and exits 1 where a verdict is `violated`.
+
+**The code is 1.** RFC-0099 decision D7 gives 1 to a gate that ran and that the repository
+failed, and the key is what makes this run a gate. A rule that failed exits 1 too, so the report
+tells the two apart: `failures` holds a norm that could not be evaluated, and `violations` holds
+each verdict the run failed on, by `layer`, `norm` and `node`. `violations` is empty where the
+binding opted in and nothing was violated, and absent where it did not opt in.
+
+**What could not run wins.** `run` reads one binding, so the mix is between its layers. Where a
+rule of one layer failed and another layer's verdict is `violated`, the report holds both and the
+code is 1. Where a layer or the subject cannot be read, there is no whole report to give a
+verdict on, and the code is 2 whatever the other layers would have said. A CI step that runs
+several bindings runs the command once for each, and a report names its binding in
+`intersection`.
+
+**A preempted verdict does not count.** The host has declared that it follows the other side
+there. The side it follows does count. Nothing refuses two entries that each preempt the other,
+and a binding holding such a pair counts neither side's verdict.
+
+**`--land` lands first.** A record says what the rules returned, and `violated` is something they
+returned. So the record is committed, and then the command exits 1. A cluster step that builds
+the record is not `intersect run`, and the key does not fail it.
+
+`check`, `diff` and `collate` do not read the key. `check` asks whether a binding is sound, and a
+sound one may find violations. A collation is not a binding, and one that sets the key is refused
+as it is for any key it does not have.

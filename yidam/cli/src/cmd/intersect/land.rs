@@ -448,7 +448,9 @@ pub(super) fn run(root: &Path, name: &str, format: Format) -> Result<()> {
         path: prepared.path,
         commit: commit.map(|c| c.sha),
     });
-    crate::report::finish(root, format, report, |r| print_landed(r, mapped))
+    // After the commit: a record says what the rules returned, and `violated` is an answer.
+    let passed = report.passed();
+    crate::report::gate(root, format, report, passed, |r| print_landed(r, mapped))
 }
 
 // ── a collation ───────────────────────────────────────────────────────────────
