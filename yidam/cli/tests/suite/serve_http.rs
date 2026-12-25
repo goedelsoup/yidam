@@ -1507,7 +1507,8 @@ fn a_server_out_of_descriptors_serves_on_once_they_are_free() {
 /// It says that when it binds, before the corpus is loaded, so everything after it is written to
 /// nobody: the corpus's own warnings, the banner and the address line. Under load it may write
 /// some of those before the pipe closes, which asks less of it and never fails a good server.
-/// Told a port instead, it could lose it to another process.
+/// Told a port instead, it could lose it to another process. The line that names the port is the
+/// one line no test writes to a closed stderr; `log_line!`'s own test and the lint hold it.
 ///
 /// Returns once `/readyz` answers 200, which is after the last of them.
 fn unheard(repo: &Path, extra: &[&str]) -> Server {
@@ -1522,20 +1523,33 @@ fn unheard(repo: &Path, extra: &[&str]) -> Server {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the binary starts");
+    // Read on a thread, so a server that stays up and never says it fails the test rather than
+    // hanging it. The thread closes the pipe before it answers.
     let mut stderr = BufReader::new(child.stderr.take().expect("stderr is piped"));
-    let mut banner = String::new();
-    let addr = loop {
-        let from = banner.len();
-        if stderr.read_line(&mut banner).unwrap_or(0) == 0 {
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut banner = String::new();
+        let addr = loop {
+            let from = banner.len();
+            if stderr.read_line(&mut banner).unwrap_or(0) == 0 {
+                break None;
+            }
+            let bound = banner[from..].split_once("yidam: bound ");
+            if let Some((addr, _)) = bound.and_then(|(_, rest)| rest.split_once(',')) {
+                break Some(addr.to_string());
+            }
+        };
+        drop(stderr);
+        let _ = tell.send((addr, banner));
+    });
+    let (addr, banner) = match told.recv_timeout(Duration::from_secs(60)) {
+        Ok((Some(addr), banner)) => (addr, banner),
+        never => {
             let _ = child.kill();
-            panic!("the server never said what it bound:\n{banner}");
-        }
-        let bound = banner[from..].split_once("yidam: bound ");
-        if let Some((addr, _)) = bound.and_then(|(_, rest)| rest.split_once(',')) {
-            break addr.to_string();
+            let _ = child.wait();
+            panic!("the server never said what it bound: {never:?}");
         }
     };
-    drop(stderr);
     let mut server = Server {
         child,
         addr,

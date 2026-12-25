@@ -14,7 +14,7 @@ The lines that could not be written are lost.
 
 **Two starts still fail with stderr closed (#2796).** `yidam serve --http` exits 101 where another
 binary shadows the one the repository pins, because that warning comes before the server binds.
-`yidam serve --mcp` over stdio exits 101 in every repository. An error at startup also exits 101
-there, and not 2.
+`yidam serve --mcp` over stdio exits 101 in every repository. An error at startup exits 101 in both,
+and not 2.
 
 **What to do.** Nothing.
