@@ -321,8 +321,8 @@ than mis-parsing.
 
 There is no minor or patch: it answers one question, and the answer is yes or no.
 
-**The removed-field row binds from `cli/v1.0.0`.** Before that, a removal is recorded and not
-versioned. One field has already left: `reconciled`, in `cli/v0.32.0`, with `format_version` at
+**The removed-field row binds the releases after `cli/v1.0.0`.** Up to and including that one, a
+removal is recorded and not versioned. One field has already left: `reconciled`, in `cli/v0.32.0`, with `format_version` at
 "1" on both sides. It stays "1". The field had been empty since `cli/v0.27.0`, and a bump now
 would make every consumer refuse reports it can read. That exception is the first line of
 [the removals ledger](yidam/cli/surface/removals.toml).

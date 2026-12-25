@@ -10,7 +10,8 @@
 //!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
 //! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
 //! - [`warn`] and [`warn_config`] print one line on stderr when a deprecated name is used. Each
-//!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat it.
+//!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat the line
+//!   for a variable or a config key.
 //! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
 //! - `tests/gates/surface_tiers.rs` holds `docs/cli-reference.md` to it, holds every entry to a
 //!   name that exists, and fails once a deprecated name outlives its release.

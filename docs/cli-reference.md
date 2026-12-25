@@ -106,8 +106,9 @@ A command's tier covers its subcommands, its flags and its report. The rules bin
 
 `--help` marks each listed command and flag. `--help-all` puts the experimental commands in a group
 of their own. Using a deprecated name prints one line on stderr. It gives the release the name
-leaves in, and the name to use instead. A command that runs `yidam` again prints it once for each
-run. `gates run` does that for each gate, and `--staged` does it once.
+leaves in, and the name to use instead. The line for an environment variable or a config key can
+repeat where a command runs `yidam` again. `gates run` does that for each gate, and `--staged` does
+it once.
 
 This section has a second table when a name is experimental or deprecated. Without one, no name is
 either.
