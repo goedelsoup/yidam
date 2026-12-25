@@ -1,6 +1,6 @@
 {
   "name": "@yidam/core",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Yidam corpus types and parity surface — TypeScript reference implementation",
   "type": "module",
   "exports": {
@@ -10,7 +10,6 @@
     "./embed": "./src/embed.ts",
     "./findings": "./src/findings.ts",
     "./git": "./src/git.ts",
-    "./graph": "./src/graph.ts",
     "./markers": "./src/markers.ts",
     "./ontology": "./src/ontology.ts",
     "./prose": "./src/prose.ts",

@@ -60,7 +60,7 @@ yidam/sdks/
 
 ## Modules
 
-Each SDK exports the same eleven modules.
+All three SDKs share these ten modules. The Rust crate has three more, named below the table.
 
 | Module | What it holds |
 |---|---|
@@ -69,20 +69,20 @@ Each SDK exports the same eleven modules.
 | `embed` | `EmbedFields`; the text a node is embedded as, and its split into passages |
 | `findings` | `CONTAINER`; `mask_findings`, a node's text with its finding records blanked, every index kept (#2378) |
 | `git` | `CommitKind`, `CommitEvent`; commit classification and the verb vocabulary |
-| `graph` | `GraphEdge`; reachability and citation over a list of edges |
 | `markers` | `Marker`, `MalformedBlock`, `Fault`, `RegenSpan`, `Scan`; marker parsing, `update_regen`, and `update_node_regen` for a node file |
 | `ontology` | `OntologyClass`, `OntologyProperty`, `OntologyEdge`, `OntologyMetric`, `ClassParseError`; `parse_class`, `source_classes`, `compile_class_schema`, `is_acyclic_group` |
 | `prose` | `ALWAYS`; what a node says, given the keys its class declared |
 | `step` | `StepContract`, `MissingName`, the six contract names; `read_step_contract` over a caller's lookup |
 | `uri` | `Kind`, `Reference`; the reference grammar of RFC-0032 |
 
-The TypeScript `exports` map lists these eleven as `@yidam/core/<module>`, and `.` re-exports
+The TypeScript `exports` map lists these ten as `@yidam/core/<module>`, and `.` re-exports
 all of them. The Rust crate declares them as `pub mod` in `src/lib.rs`, and the Python
 package imports them in `yidam_core/__init__.py`.
 
-The Rust crate also declares `frontmatter` (where a header's fences are) and `markdown` (the code
-mask), because the CLI reads through them and must not hold a second copy. The other two SDKs keep
-private copies, graded through `mask_findings` and `update_node_regen`.
+The Rust crate also declares `frontmatter` (where a header's fences are), `markdown` (the code
+mask) and `yaml` (the YAML reader), because the CLI reads through them and must not hold a second
+copy. The other two SDKs keep private copies of the first two, graded through `mask_findings` and
+`update_node_regen`, and read YAML through a library.
 
 ---
 
@@ -259,11 +259,9 @@ Fault = OpenArrowMissing | CloseTagMissing | ClosedOnAnothersTag
 `RegenSpan` carries offsets into the text: bytes in Rust, UTF-16 code units in TypeScript,
 code points in Python. No fixture asserts an offset. See RFC-0043.
 
-### Graph and reference types
+### Reference types
 
 ```
-GraphEdge { from, to }           — a directed edge between two node paths
-
 Reference
   corpus   : string?
   kind     : Kind                — node | crate | catalog | skill | decision | issue
@@ -293,8 +291,6 @@ and that directory disagree. Signatures are in Rust form.
 | `update_regen` | `(text: &str, command: &str, new_content: &str) -> String`. Replace the body of every REGEN block whose command is exactly `command`. It is defined over `scan_markers`' extents, so the writer and the reader cannot disagree about where a block is. All other text is unchanged. It is idempotent. Empty content clears the body. |
 | `mask_findings` | `(text: &str) -> Cow<str>`. The text with its top-level `yidam:` block — the finding records `propose` and `doubt` write — blanked to spaces, line endings kept, in a node or in a catalog entry's frontmatter. A whole-text reader of a node reads this, because a record's `detail` is not something the node says (#2378). Each index unit of the block becomes one space, so an index into the result is one into the text: a byte in Rust, a code point in Python, a UTF-16 unit in TypeScript. |
 | `update_node_regen` | `(text: &str, command: &str, new_content: &str) -> String`. `update_regen` for a node file. Only inline blocks whose close tag is on their line are written, read through `mask_findings` and the code mask, so a block a record quotes, one shown in a code span and a line-shaped one are left as text. A value holding a newline writes nothing. |
-| `find_reachable` | `(edges: &[GraphEdge], node_path: &str) -> Vec<String>`. All nodes reachable from `node_path` along directed edges, breadth first. The start node is not included. Sorted by code point. |
-| `find_citations` | `(edges: &[GraphEdge], node_path: &str) -> Vec<String>`. All nodes with a directed edge pointing to `node_path`, sorted by code point and deduplicated. |
 | `compile_class_schema` | `(class: &OntologyClass) -> Value`. Compile a parsed class definition into the JSON Schema its instances validate against. An empty `required` is omitted. |
 | `parse_reference` | `(input: &str) -> Option<Reference>`. Parse the reference grammar, its relative forms and its legacy spellings. Total: `None` only for input that names no thing at all. |
 | `render_reference` | `(r: &Reference) -> String`. Render a `Reference` back to a string. The only place an identifier is built. |
@@ -318,6 +314,12 @@ parity functions, and `compose_embed_text` is what the fixtures grade.
 
 Some invariants are worth proving rather than testing. `mise run verify` checks them. It
 needs Dafny and `lake` (through elan) on the path.
+
+**The specs' `CorpusNode` is historical.** `graph.dfy` and `Core.lean` define it as a path, a title,
+a list of claims and a list of links. That is the Markdown node model, which the SDKs no longer have
+(RFC-0002). A node in the code is the YAML `CorpusInstance`. The theorems over `CorpusNode` hold of
+the old model, and say nothing about `CorpusInstance`. The marker, commit and resolution models do
+not use it.
 
 ### Dafny (`spec/graph.dfy`, `spec/sangha.dfy`)
 
@@ -402,11 +404,6 @@ pub const OPERATIONAL_VERBS: &[&str]
 pub const EPISTEMIC_VERBS: &[&str]
 pub fn classify_commit(hash: &str, message: &str) -> CommitEvent
 pub fn is_recognized_verb(verb: &str) -> bool
-
-// yidam_core::graph
-pub struct GraphEdge { pub from, pub to }
-pub fn find_reachable(edges: &[GraphEdge], node_path: &str) -> Vec<String>
-pub fn find_citations(edges: &[GraphEdge], node_path: &str) -> Vec<String>
 
 // yidam_core::markers
 pub enum Marker { Template { instruction }, Regen { command, content } }
@@ -499,7 +496,7 @@ There is no git, index or markdown dependency.
 consumer. npm was considered and reversed. See `VERSIONING.md`, Layer 2.
 
 The package ships TypeScript source. `package.json` maps each module to its `.ts` file under
-`exports`, and `.` to `src/index.ts`, which re-exports all eight.
+`exports`, and `.` to `src/index.ts`, which re-exports all ten.
 
 ### API surface
 
@@ -523,11 +520,6 @@ export const OPERATIONAL_VERBS: Set<string>
 export const EPISTEMIC_VERBS: Set<string>
 export function classifyCommit(hash: string, message: string): CommitEvent
 export function isRecognizedVerb(verb: string): boolean
-
-// @yidam/core/graph
-export interface GraphEdge { from, to }
-export function findReachable(edges: GraphEdge[], nodePath: string): string[]
-export function findCitations(edges: GraphEdge[], nodePath: string): string[]
 
 // @yidam/core/markers
 export type Marker = TemplateMarker | RegenMarker
@@ -624,10 +616,6 @@ def instance_to_json(inst: CorpusInstance) -> dict: ...
 def classify_commit(hash: str, message: str) -> CommitEvent: ...
 def is_recognized_verb(verb: str) -> bool: ...
 # Also CommitKind, CommitEvent, OPERATIONAL_VERBS and EPISTEMIC_VERBS.
-
-# yidam_core.graph
-def find_reachable(edges: list[GraphEdge], node_path: str) -> list[str]: ...
-def find_citations(edges: list[GraphEdge], node_path: str) -> list[str]: ...
 
 # yidam_core.markers
 def scan_markers(text: str) -> Scan: ...
