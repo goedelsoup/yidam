@@ -112,17 +112,15 @@ breaking change takes a minor, and a CLI 1.0 promises nothing about its API. It 
 a new field on a public struct breaks every literal that builds one. `versioning_layers.rs`
 refuses a manifest past major 0 while any public struct under `yidam/sdks/rust/src` lacks it.
 
-**Parity surface version.** The parity functions are versioned jointly in
-`yidam/sdks/parity/VERSION`. The authoritative list is the `functions` loop in the
+**The parity surface.** The authoritative list is the `functions` loop in the
 `parity-check` task in `mise.toml`, which fails if any of them has no fixture — this
 document deliberately does **not** restate it. It used to, and said "the nine" while the
 loop walked ten: a document naming an authoritative source and then copying it is the drift
 the loop exists to prevent, one file over. A change to any parity function's contract requires:
 
-1. Bump `yidam/sdks/parity/VERSION`
-2. Update all three SDK implementations in the same PR
-3. Update parity fixtures in `yidam/sdks/parity/fixtures/`
-4. All three SDK packages release with a matching major bump (if breaking)
+1. Update all three SDK implementations in the same PR
+2. Update parity fixtures in `yidam/sdks/parity/fixtures/`
+3. All three SDK packages release with a matching major bump (if breaking)
 
 SDK packages may diverge from each other on non-parity additions. They must never
 diverge on the parity surface — the parity test suite enforces this.
@@ -290,8 +288,7 @@ the version lives, it goes stale on the first release nobody remembers to follow
 staleness is invisible from here — it shows up as a stranger installing an old binary.
 
 **Three artifacts, one layer — the same shape as Layer 2.** The SDKs are three packages held
-together by one jointly-versioned contract (`yidam/sdks/parity/VERSION`), of which
-one is released. This layer is the same arrangement with three artifacts and
+together by one joint contract, the parity surface, of which one is released. This layer is the same arrangement with three artifacts and
 a different contract: `format_version`.
 
 That is what makes separate tags safe. A Marketplace release needs a public, semver-shaped
@@ -402,7 +399,7 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 1. **Decide which layers are affected** by the changeset. Four now, not three — the
    tooling layer is the one an RFC header means when it writes "tooling (`yidam` CLI)".
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
-   `PROTOCOL_VERSION` const, or `yidam/sdks/parity/VERSION`).
+   or the `PROTOCOL_VERSION` const).
 3. **Run `mise run ci`** — all tests must pass.
    For a `cli` release, also run `mise run fleet-check`. It compares the last released binary
    with this tree over the derived repositories listed in `.local/fleet.txt`, on the machine that

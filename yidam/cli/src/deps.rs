@@ -500,6 +500,56 @@ fn text_of_any_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<St
     })
 }
 
+/// The `bundle_version` this build reads, and the one `yidam bundle` writes.
+pub(crate) const BUNDLE_VERSION: &str = "1";
+
+/// Why a manifest's `bundle_version` is one this build does not read, if it is.
+///
+/// Decoded apart from [`BundleManifest`], because a later format may change the type of any
+/// other field, and the refusal has to survive that. A manifest that states no version is not
+/// refused: every bundle `yidam bundle` has written states one.
+fn unknown_version(yaml: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Stated {
+        #[serde(default, deserialize_with = "text_of_any_value")]
+        bundle_version: Option<String>,
+    }
+    let found = yidam_core::yaml::from_str::<Stated>(yaml)
+        .ok()?
+        .bundle_version?;
+    (found != BUNDLE_VERSION).then(|| {
+        format!(
+            "its manifest.yml says bundle_version {found:?}, and this yidam reads only \
+             {BUNDLE_VERSION:?}"
+        )
+    })
+}
+
+/// Refuse an archive whose manifest states a version this build does not read. Every entry
+/// that would unpack as the manifest is asked, since the last one written is the one left.
+fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
+    use std::io::Read;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(data)));
+    for entry in archive.entries()? {
+        let entry = entry?;
+        let is_manifest = entry
+            .path()?
+            .components()
+            .filter(|c| *c != std::path::Component::CurDir)
+            .eq(Path::new("manifest.yml").components());
+        if is_manifest {
+            let mut buf = Vec::new();
+            entry
+                .take(crate::archive::MAX_MANIFEST)
+                .read_to_end(&mut buf)?;
+            if let Some(why) = unknown_version(&String::from_utf8_lossy(&buf)) {
+                anyhow::bail!("the bundle is refused: {why}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Decode a `manifest.yml` body. A manifest that does not parse decodes as all-absent
 /// rather than failing: a bundle whose manifest is unreadable is still a directory of
 /// corpus files, and every caller has an answer for a field it did not get.
@@ -527,6 +577,10 @@ pub fn parse_manifest(yaml: &str) -> BundleManifest {
 ///   stops asking.
 /// - `lint`'s external-citation checks read `commit` as the pin, and absent means unpinned.
 pub fn parse_manifest_reporting(yaml: &str) -> (BundleManifest, Option<String>) {
+    // A copy already unpacked under an unknown version is read as declaring nothing.
+    if let Some(why) = unknown_version(yaml) {
+        return (BundleManifest::default(), Some(why));
+    }
     match yidam_core::yaml::from_str(yaml) {
         Ok(m) => (m, None),
         Err(e) => (BundleManifest::default(), Some(e.to_string())),
@@ -1092,6 +1146,7 @@ pub fn shadowed(root: &Path, config: &TonpaConfig) -> Vec<ShadowedDependency> {
 pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
     use std::io::Read;
     crate::archive::check(data)?;
+    refuse_unknown_version(data)?;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(data)));
     for entry in archive.entries()? {
         let entry = entry?;
@@ -1122,6 +1177,7 @@ pub fn extract_bundle(
     use std::io::Read;
     // Before anything is written: a refused bundle leaves nothing behind.
     crate::archive::check(data)?;
+    refuse_unknown_version(data)?;
     std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
 
     // Cache the raw archive for future verify / reinstall without re-fetch
@@ -1177,6 +1233,46 @@ pub fn extract_bundle(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// D9 of RFC-0099 (#2598). The second version also changes a field's type, which is what a
+    /// breaking change to the format looks like.
+    #[test]
+    fn a_bundle_of_another_version_is_refused_by_the_value_it_states() {
+        use crate::archive::hostile::{file, gz};
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = |name: &str, manifest: &str| {
+            gz(&[
+                file(name, manifest.as_bytes()),
+                file("corpus/a.yml", b"label: a\n"),
+            ])
+        };
+
+        for stated in [
+            "bundle_version: \"2\"\ncommit: \"abc1234\"\n",
+            "bundle_version: 2\ncommit: [abc1234]\n",
+        ] {
+            for name in ["manifest.yml", "./manifest.yml"] {
+                let dest = tmp.path().join("refused");
+                let err = extract_bundle(&bundle(name, stated), &dest)
+                    .expect_err("an unknown bundle_version was unpacked")
+                    .to_string();
+                assert!(err.contains("bundle_version \"2\""), "{err}");
+                assert!(!dest.exists(), "a refused bundle left files behind");
+            }
+            // The copy already on disk, and the one in the archive beside it.
+            let (read, why) = parse_manifest_reporting(stated);
+            assert_eq!(read.commit, None);
+            assert!(why.unwrap().contains("bundle_version \"2\""));
+            #[cfg(feature = "tonpa")]
+            assert!(archived_manifest(&bundle("manifest.yml", stated)).is_err());
+        }
+
+        // What every bundle written so far says.
+        let written = "bundle_version: \"1\"\ncommit: \"abc1234\"\n";
+        let (read, why) =
+            extract_bundle(&bundle("manifest.yml", written), &tmp.path().join("loaded")).unwrap();
+        assert_eq!((read.commit.as_deref(), why), (Some("abc1234"), None));
+    }
 
     // ── one manifest shape ────────────────────────────────────────────────────
 

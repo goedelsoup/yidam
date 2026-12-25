@@ -68,6 +68,9 @@ against. That absence is load-bearing and the section on citation returns to it.
 field, renaming a field, changing a field's type, or removing a file from the archive
 layout. Adding a field or a new archive entry is not breaking.
 
+`yidam` refuses a bundle with any other `bundle_version`. The message names the value it read.
+`tonpa` does not install such a bundle, and `serve --bundle` does not serve it.
+
 `genesis_hash` is the first field added under that rule, and it shows where the rule stops.
 Old readers are safe: they ignore what they do not recognise. New readers are not, because
 they meet bundles written before the field existed. So the burden is theirs — every reader

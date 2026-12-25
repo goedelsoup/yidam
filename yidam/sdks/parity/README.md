@@ -26,9 +26,8 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `read_aliases` | Read a node's other names — its `aliases:` and the properties its class names in `alias_properties:` — each kept as written (RFC-0076) |
 | `read_step_contract` | Read the step contract `yidam run` hands a step through a caller's lookup, refusing a missing name in the prelude kit's words |
 
-The parity surface is versioned in [`VERSION`](VERSION). Any change to a function's
-contract — input shape, output shape, or classification logic — requires bumping this
-version and updating ALL THREE SDK implementations in the same PR.
+Any change to a function's contract — input shape, output shape, or classification logic —
+requires updating ALL THREE SDK implementations in the same PR.
 
 **The table is the count.** This document used to say "the nine" in five places while the
 table held ten, and `VERSIONING.md` used to say "the six". A number written beside a list is
@@ -187,8 +186,8 @@ and `extra`, and the difference between an absent key and a present empty one.
 **`serde_yaml` above is a name, not a crate.** The Rust SDK reads YAML through its own
 `yaml` module. The crate under it was `serde_yaml_ng` until #991 and is `serde-saphyr` now, a
 YAML 1.2 parser in safe Rust. The options in `yidam/sdks/rust/src/yaml/backend.rs` keep the
-answers above: `010` and `no` stay strings. The switch was a new scanner and so a new contract,
-and `VERSION` moved with it. Every fixture reads as it did. What moved is out of contract: a
+answers above: `010` and `no` stay strings. The switch was a new scanner and so a new contract.
+Every fixture reads as it did. What moved is out of contract: a
 custom tag is dropped, and an integer past 64 bits is a float.
 
 **Sorted means code-point order.** Rust sorts a `String` by UTF-8 bytes and Python by code
@@ -332,7 +331,6 @@ does. Seven fixtures pin the read:
 When adding a new parity function:
 1. Add the function to all three SDK implementations
 2. Add at least one fixture to `fixtures/<function>/` in the same PR
-3. Bump `VERSION` if the contract is new or changed
 
 `compile_class_schema`'s fixtures compare **parsed JSON**, not text. Key order and
 whitespace are not part of the contract — three languages will not agree on either, and a
