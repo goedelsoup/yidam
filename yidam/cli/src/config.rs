@@ -1399,7 +1399,7 @@ impl Config {
                 .map(Box::new),
             error,
         })?;
-        crate::tiers::warn_config(&text);
+        crate::tiers::warn_keys(crate::tiers::Kind::Config, &text);
         Ok(config)
     }
 }

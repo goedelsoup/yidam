@@ -2343,6 +2343,37 @@
     {"name":"vault.*.region","tier":"stable"},
     {"name":"vault.*.url","tier":"stable"}
   ],
+  "binding": [
+    {"name":"fail_on_violated","tier":"stable"},
+    {"name":"layers","tier":"stable"},
+    {"name":"layers[].classes","tier":"stable"},
+    {"name":"layers[].corpus","tier":"stable"},
+    {"name":"layers[].name","tier":"stable"},
+    {"name":"layers[].properties","tier":"stable"},
+    {"name":"layers[].relationships","tier":"stable"},
+    {"name":"layers[].relationships.*.direction","values":["reversed","same"],"tier":"stable"},
+    {"name":"layers[].relationships.*.relationship","tier":"stable"},
+    {"name":"layers[].role","tier":"stable"},
+    {"name":"precedence","tier":"stable"},
+    {"name":"precedence[].because","tier":"stable"},
+    {"name":"precedence[].by","tier":"stable"},
+    {"name":"precedence[].over","tier":"stable"},
+    {"name":"subject","tier":"stable"},
+    {"name":"subject.corpus","tier":"stable"}
+  ],
+  "collation": [
+    {"name":"seats","tier":"stable"},
+    {"name":"seats[].classes","tier":"stable"},
+    {"name":"seats[].corpus","tier":"stable"},
+    {"name":"seats[].name","tier":"stable"},
+    {"name":"seats[].properties","tier":"stable"},
+    {"name":"seats[].relationships","tier":"stable"},
+    {"name":"seats[].relationships.*.direction","values":["reversed","same"],"tier":"stable"},
+    {"name":"seats[].relationships.*.relationship","tier":"stable"},
+    {"name":"template","tier":"stable"},
+    {"name":"template.corpus","tier":"stable"},
+    {"name":"template.role","tier":"stable"}
+  ],
   "environment": [
     {"name":"AWS_ACCESS_KEY_ID","tier":"stable"},
     {"name":"AWS_DEFAULT_REGION","tier":"stable"},

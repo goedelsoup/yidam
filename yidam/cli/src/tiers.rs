@@ -1,23 +1,23 @@
 //! Which public names are not promised, and which are going away (#2536, RFC-0099 D1).
 //!
-//! [`SURFACES`] is the one place a command, a flag, a config key or an environment variable is
+//! [`SURFACES`] is the one place a command, a flag, a key of a file or an environment variable is
 //! marked `experimental` or deprecated. A name it does not list is `stable`. A table and not
-//! clap metadata, because a config key and a variable have no clap entry to carry a tier.
+//! clap metadata, because a key and a variable have no clap entry to carry a tier.
 //!
 //! What reads it:
 //!
 //! - [`mark`] puts the mark in front of a command's or a flag's description, before `main.rs`
 //!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
 //! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
-//! - [`warn`] and [`warn_config`] print one line on stderr when a deprecated name is used. Each
+//! - [`warn`] and [`warn_keys`] print one line on stderr when a deprecated name is used. Each
 //!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat the line
-//!   for a variable or a config key.
+//!   for a variable or a key.
 //! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
 //! - `tests/gates/surface_tiers.rs` holds `docs/cli-reference.md` to it, holds every entry to a
 //!   name that exists, and fails once a deprecated name outlives its release.
 //!
-//! A command's entry covers its subcommands and flags, and a config key's covers the keys below
-//! it. A report has no entry: one from an experimental command is experimental whole, and the
+//! A command's entry covers its subcommands and flags, and a key's covers the keys below it
+//! in the same file. A report has no entry: one from an experimental command is experimental whole, and the
 //! roster gives each of its fields that tier. A path below a field that several commands emit is
 //! one name there, and is experimental only where all of them are.
 
@@ -36,16 +36,27 @@ pub enum Kind {
     Flag,
     /// A key of `.yidam/config.toml`.
     Config,
+    /// A key of a binding, `.yidam/intersections/<name>.toml` with a `[subject]`.
+    Binding,
+    /// A key of a collation, the same file with a `[template]`.
+    Collation,
     Environment,
 }
 
 impl Kind {
+    /// Whether this is a key of a file, written as a path: a table covers the keys below it.
+    fn is_key(self) -> bool {
+        matches!(self, Self::Config | Self::Binding | Self::Collation)
+    }
+
     /// The roster section that lists this kind.
     pub fn section(self) -> &'static str {
         match self {
             Self::Command => "commands",
             Self::Flag => "flags",
             Self::Config => "config",
+            Self::Binding => "binding",
+            Self::Collation => "collation",
             Self::Environment => "environment",
         }
     }
@@ -56,6 +67,8 @@ impl Kind {
             Self::Command => "command",
             Self::Flag => "flag",
             Self::Config => "config key",
+            Self::Binding => "binding key",
+            Self::Collation => "collation key",
             Self::Environment => "environment variable",
         }
     }
@@ -119,7 +132,7 @@ impl Surface {
         let below: &[&str] = match (self.kind, kind) {
             (Kind::Command, Kind::Command | Kind::Flag) => &[" "],
             (own, asked) if own != asked => return false,
-            (Kind::Config, _) => &[".", "[]"],
+            (own, _) if own.is_key() => &[".", "[]"],
             _ => &[],
         };
         name.strip_prefix(self.name)
@@ -350,7 +363,7 @@ fn used<'t>(
         .filter(|s| match s.kind {
             Kind::Command | Kind::Flag => typed.iter().any(|(kind, name)| s.covers(*kind, name)),
             Kind::Environment => set.iter().any(|n| is_variable(s.name, n)),
-            Kind::Config => false,
+            Kind::Config | Kind::Binding | Kind::Collation => false,
         })
         .collect()
 }
@@ -368,14 +381,14 @@ fn is_variable(listed: &str, name: &str) -> bool {
     }
 }
 
-/// The deprecated entries of `table` whose key `config` sets.
-fn configured<'t>(table: &'t [Surface], config: &toml::Value) -> Vec<&'t Surface> {
+/// The deprecated entries of `table` whose key `file`, one of `kind`, sets.
+fn configured<'t>(table: &'t [Surface], kind: Kind, file: &toml::Value) -> Vec<&'t Surface> {
     table
         .iter()
-        .filter(|s| s.kind == Kind::Config && s.deprecated.is_some())
+        .filter(|s| s.kind == kind && s.deprecated.is_some())
         .filter(|s| {
             let steps: Vec<&str> = s.name.split('.').collect();
-            has(config, &steps)
+            has(file, &steps)
         })
         .collect()
 }
@@ -418,15 +431,56 @@ pub fn warn(tree: &Command, matches: &ArgMatches, env: &Env) {
     say(&used(SURFACES, tree, matches, &argv, env));
 }
 
-/// One line on stderr for each deprecated key a `.yidam/config.toml` sets.
+/// One line on stderr for each deprecated key a file of `kind` sets.
 ///
 /// `text` is one that already parsed. A key is named once however many times a process reads
-/// the file, or reads it in how many repositories.
-pub fn warn_config(text: &str) {
-    if SURFACES.iter().any(|s| s.kind == Kind::Config) {
-        if let Ok(config) = toml::from_str(text) {
-            say(&configured(SURFACES, &config));
+/// the file, in how many repositories, or at how many commits: `intersect diff` reads a binding
+/// at two, and warns where either sets the key.
+pub fn warn_keys(kind: Kind, text: &str) {
+    #[cfg(test)]
+    if heard::by_a_test(kind, text) {
+        return;
+    }
+    if SURFACES.iter().any(|s| s.kind == kind) {
+        if let Ok(file) = toml::from_str(text) {
+            say(&configured(SURFACES, kind, &file));
         }
+    }
+}
+
+/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] is empty until a name is
+/// marked. The lines are kept where stderr would have had them.
+#[cfg(test)]
+pub(crate) mod heard {
+    use super::{configured, unsaid, Kind, Said, Surface};
+    use std::cell::RefCell;
+
+    struct Ear {
+        table: &'static [Surface],
+        said: Said,
+        lines: Vec<String>,
+    }
+
+    thread_local! {
+        static EAR: RefCell<Option<Ear>> = const { RefCell::new(None) };
+    }
+
+    /// What `run` warns of on this thread, were `table` the one in force.
+    pub(crate) fn during(table: &'static [Surface], run: impl FnOnce()) -> Vec<String> {
+        let (said, lines) = (Said::new(), Vec::new());
+        EAR.set(Some(Ear { table, said, lines }));
+        run();
+        EAR.take().map(|ear| ear.lines).unwrap_or_default()
+    }
+
+    pub(super) fn by_a_test(kind: Kind, text: &str) -> bool {
+        EAR.with_borrow_mut(|ear| {
+            let Some(ear) = ear else { return false };
+            let file = toml::from_str(text).expect("a file that already parsed");
+            let found = configured(ear.table, kind, &file);
+            ear.lines.extend(unsaid(&mut ear.said, &found));
+            true
+        })
     }
 }
 
@@ -484,6 +538,8 @@ mod tests {
         entry(Kind::Config, "vaults.*.url", Tier::Stable, true),
         entry(Kind::Config, "due.dates[].key", Tier::Stable, true),
         entry(Kind::Config, "serve", Tier::Stable, true),
+        entry(Kind::Binding, "layers[].name", Tier::Stable, true),
+        entry(Kind::Collation, "seats", Tier::Stable, true),
         entry(Kind::Environment, "YIDAM_OLD", Tier::Stable, true),
         entry(Kind::Environment, "YIDAM_V_<NAME>_ARN", Tier::Stable, true),
     ];
@@ -542,6 +598,8 @@ mod tests {
             (Kind::Flag, "keep now --gone-too"),
             (Kind::Config, "server"),
             (Kind::Config, "lab"),
+            (Kind::Binding, "serve"),
+            (Kind::Config, "seats"),
         ] {
             let found = at(kind, name);
             assert_eq!(
@@ -561,6 +619,7 @@ mod tests {
         for (kind, name) in [
             (Kind::Flag, "old --deep"),
             (Kind::Config, "serve.act"),
+            (Kind::Collation, "seats[].corpus"),
             (Kind::Environment, "YIDAM_V_<NAME>_ARN"),
         ] {
             let found = at(kind, name);
@@ -688,9 +747,27 @@ mod tests {
             ("[serve]\nact = true", &["serve"]),
             ("", &[]),
         ] {
-            let found = configured(TABLE, &toml::from_str(text).unwrap());
+            let found = configured(TABLE, Kind::Config, &toml::from_str(text).unwrap());
             let found: Vec<&str> = found.iter().map(|s| s.name).collect();
             assert_eq!(found, want, "{text}");
+        }
+    }
+
+    /// A key is used by the file it is a key of. Another kind's file may spell the same path.
+    #[test]
+    fn a_key_is_used_only_by_a_file_of_its_own_kind() {
+        let file = "[[layers]]\nname = 'x'\n[[seats]]\ncorpus = 'y'".parse::<toml::Table>();
+        let file = toml::Value::Table(file.unwrap());
+        for (kind, want) in [
+            (Kind::Binding, &["layers[].name"][..]),
+            (Kind::Collation, &["seats"]),
+            (Kind::Config, &[]),
+        ] {
+            let found: Vec<&str> = configured(TABLE, kind, &file)
+                .iter()
+                .map(|s| s.name)
+                .collect();
+            assert_eq!(found, want, "{kind:?}");
         }
     }
 

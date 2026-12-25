@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Direction": {
+      "enum": [
+        "same",
+        "reversed"
+      ],
+      "type": "string"
+    },
+    "LayerDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "classes": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "Role class → the subject classes under it.",
+          "type": "object"
+        },
+        "corpus": {
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "description": "What the report and `[[precedence]]` call the layer. Defaults to `corpus`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "properties": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "default": {},
+          "description": "Role class → subject class → role property → subject property.",
+          "type": "object"
+        },
+        "relationships": {
+          "additionalProperties": {
+            "$ref": "#/definitions/RelBinding"
+          },
+          "description": "Role relationship → the subject relationship, and which way it is written.",
+          "type": "object"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "corpus",
+        "role"
+      ],
+      "type": "object"
+    },
+    "PrecedenceDecl": {
+      "additionalProperties": false,
+      "description": "Which side the host follows where two layers both judge one node (RFC-0079 §10). A side that\nnames only its layer stands for the norm of the same name as the other side's (#2769).",
+      "properties": {
+        "because": {
+          "description": "A node in the host's own corpus that says why.",
+          "type": "string"
+        },
+        "by": {
+          "description": "A layer's name, or `<layer>:<norm>`.",
+          "type": "string"
+        },
+        "over": {
+          "description": "A layer's name, or `<layer>:<norm>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "over",
+        "by",
+        "because"
+      ],
+      "type": "object"
+    },
+    "RelBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/definitions/Direction"
+        },
+        "relationship": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "relationship",
+        "direction"
+      ],
+      "type": "object"
+    },
+    "SubjectDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "corpus": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "corpus"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "fail_on_violated": {
+      "default": false,
+      "description": "Whether a `violated` verdict fails `intersect run` on this binding (#2624). The host\nopts in: a default of true would make a dependency's rule a gate on the host's CI the\nday it is installed.",
+      "type": "boolean"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/definitions/LayerDecl"
+      },
+      "type": "array"
+    },
+    "precedence": {
+      "items": {
+        "$ref": "#/definitions/PrecedenceDecl"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "$ref": "#/definitions/SubjectDecl"
+    }
+  },
+  "required": [
+    "subject"
+  ],
+  "title": ".yidam/intersections/<name>.toml, a binding",
+  "type": "object"
+}

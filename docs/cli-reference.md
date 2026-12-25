@@ -101,6 +101,10 @@ Some codes depend on what the command was asked:
 Every command, flag, config key and environment variable is `stable` or `experimental`. One that
 no table here lists is `stable`.
 
+A config key is a key of `.yidam/config.toml`, or of a binding or collation under
+`.yidam/intersections/`. The keys of other files, such as `tonpa.toml` and `role.toml`, have no tier
+yet. No rule below covers them.
+
 | Tier | What a release may do to it |
 |---|---|
 | `stable` | A minor release only adds to it. It leaves at a major release, and one release before that ships it as deprecated |
@@ -114,7 +118,8 @@ A command's tier covers its subcommands, its flags and its report. The rules bin
 of their own. Using a deprecated name prints one line on stderr. It gives the release the name
 leaves in, and the name to use instead. The line for an environment variable or a config key can
 repeat where a command runs `yidam` again. `gates run` does that for each gate, and `--staged` does
-it once.
+it once. `intersect diff` reads a binding at two commits, and prints the line where either sets the
+key.
 
 This section has a second table when a name is experimental or deprecated. Without one, no name is
 either.
