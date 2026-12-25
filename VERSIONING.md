@@ -441,11 +441,13 @@ that left, with the release and the reason. A golden regenerates, so on its own 
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
 with the roster the last final `cli/v*` release carried: a name that is gone and has no line fails.
 So does a line for the next release that no upgrade note lists. The note lists it in a paragraph that
-starts `Removed:`, in backticks. A command or a flag has `yidam` in front, and every other name is as
-the ledger writes it:
+starts `Removed:`, in backticks and as the ledger writes it. A command or a flag has `yidam` in
+front. A key has its file's section of the roster in front, and a report path has `report field`,
+since a key does not say which file it is in:
 
 ```text
-Removed: `yidam catalog fetch`, `yidam lint --range`, `vaults.*.url`, `status: index_present`.
+Removed: `yidam catalog fetch`, `yidam lint --range`, `YIDAM_ROOT`, config key `vaults.*.url`,
+binding key `subject`, report field `status: index_present`.
 ```
 
 A name anywhere else in a note does not count, since notes name commands for other reasons. A name

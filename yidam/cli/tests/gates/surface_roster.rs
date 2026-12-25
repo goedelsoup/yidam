@@ -224,11 +224,18 @@ impl Removal {
         section == "report" && any(then, &removed) && !any(here, &emits)
     }
 
-    /// The name as a note lists it. A command or a flag is written as it is typed.
+    /// The name as a note lists it, backticks included.
+    ///
+    /// A command or a flag is written as it is typed. A variable and a check id say themselves
+    /// what they are. A key does not say which file it is in, and two files may share one, so it
+    /// has the roster's section in front, and a report field has its kind.
     fn as_listed(&self) -> String {
+        let name = &self.name;
         match self.surface.as_str() {
-            "commands" | "flags" => format!("yidam {}", self.name),
-            _ => self.name.clone(),
+            "commands" | "flags" => format!("`yidam {name}`"),
+            "environment" | "checks" => format!("`{name}`"),
+            "report" => format!("report field `{name}`"),
+            file => format!("{file} key `{name}`"),
         }
     }
 
@@ -429,10 +436,10 @@ const DEMOTED: &str = "Now experimental:";
 fn unnoted(released: Version, ledger: &[Removal], notes: &str) -> Vec<String> {
     let listed = listed_in(notes, REMOVED);
     pending(released, ledger)
-        .filter(|line| !is_quoted(&line.as_listed(), &listed))
+        .filter(|line| !listed.contains(&line.as_listed()))
         .map(|line| {
             format!(
-                "{}: no upgrade note has a paragraph that starts `{REMOVED}` and lists `{}`",
+                "{}: no upgrade note has a paragraph that starts `{REMOVED}` and lists {}",
                 line.surface,
                 line.as_listed()
             )
@@ -467,10 +474,10 @@ fn undeclared(then: &Roster, here: &Roster, notes: &str) -> Vec<String> {
     };
     demoted
         .iter()
-        .filter(|name| !within(name) && !is_quoted(&name.as_listed(), &listed))
+        .filter(|name| !within(name) && !listed.contains(&name.as_listed()))
         .map(|name| {
             format!(
-                "{}: no upgrade note has a paragraph that starts `{DEMOTED}` and lists `{}`",
+                "{}: no upgrade note has a paragraph that starts `{DEMOTED}` and lists {}",
                 name.surface,
                 name.as_listed()
             )
@@ -1651,24 +1658,28 @@ fn a_demotion_has_to_be_listed_in_a_note() {
     let owed = |section: &str, listed: &str| {
         format!(
             "{section}: no upgrade note has a paragraph that starts `Now experimental:` and lists \
-             `{listed}`"
+             {listed}"
         )
     };
-    let both = [owed("commands", "yidam lab"), owed("config", "serve")];
+    let both = [
+        owed("commands", "`yidam lab`"),
+        owed("config", "config key `serve`"),
+    ];
     for silent in [
         "",
         "`yidam lab` and `serve` are faster.",
-        "Removed: `yidam lab`, `serve`.",
+        "Removed: `yidam lab`, config key `serve`.",
+        "Now experimental: `lab`, `serve`, collation key `serve`.",
         "Now experimental: `lab`, `yidam serve`.",
-        "Now experimental: yidam lab, serve.",
-        "Now experimental:\nRemoved: `yidam lab`, `serve`.",
+        "Now experimental: yidam lab, config key serve.",
+        "Now experimental:\nRemoved: `yidam lab`, config key `serve`.",
     ] {
         assert_eq!(undeclared(&then, &here, silent), both, "{silent}");
     }
-    let noted = "### Two names\n\nWhy.\n\nNow experimental: `yidam lab`,\n`serve`.\n";
+    let noted = "### Two names\n\nWhy.\n\nNow experimental: `yidam lab`, config key\n`serve`.\n";
     assert_eq!(undeclared(&then, &here, noted), [""; 0]);
     assert_eq!(
-        undeclared(&then, &here, "Now experimental: `serve`."),
+        undeclared(&then, &here, "Now experimental: config key `serve`."),
         both[..1]
     );
     // Neither staying as it was, nor a promotion, nor a removal.
@@ -1683,7 +1694,7 @@ fn a_demotion_has_to_be_listed_in_a_note() {
         .insert("lab mix --deep".into(), mark);
     assert_eq!(
         undeclared(&then, &flag, noted),
-        [owed("flags", "yidam lab mix --deep")]
+        [owed("flags", "`yidam lab mix --deep`")]
     );
     // And a removal is not answered by the other list.
     let gone = [line("config", "serve", "cli/v0.38.0")];
@@ -1889,19 +1900,18 @@ fn a_removal_has_to_be_named_in_a_note() {
     let asked = |surface: &str, name: &str, notes: &str| {
         unnoted(RELEASED, &[line(surface, name, next)], notes).is_empty()
     };
-    for (surface, name) in [
-        ("commands", "lab"),
-        ("flags", "lab mix --deep"),
-        ("config", "vaults.*.url"),
-        ("config", "mode = b"),
-        ("environment", "YIDAM_V_<NAME>_ARN"),
-        ("report", "lab: rows"),
-        ("checks", "doctor:path"),
-        ("checks", "lint:edge-cycle"),
+    for (surface, name, listed) in [
+        ("commands", "lab", "`yidam lab`"),
+        ("flags", "lab mix --deep", "`yidam lab mix --deep`"),
+        ("config", "vaults.*.url", "config key `vaults.*.url`"),
+        ("config", "mode = b", "config key `mode = b`"),
+        ("environment", "YIDAM_V_<NAME>_ARN", "`YIDAM_V_<NAME>_ARN`"),
+        ("report", "lab: rows", "report field `lab: rows`"),
+        ("report", "rows[].id", "report field `rows[].id`"),
+        ("checks", "doctor:path", "`doctor:path`"),
+        ("checks", "lint:edge-cycle", "`lint:edge-cycle`"),
     ] {
-        let typed = ["commands", "flags"].contains(&surface);
-        let listed = format!("{}{name}", if typed { "yidam " } else { "" });
-        let note = format!("### Gone\n\nWhy.\n\nRemoved: `other`, `{listed}`.\n");
+        let note = format!("### Gone\n\nWhy.\n\nRemoved: `other`, {listed}.\n");
         assert!(asked(surface, name, &note), "{name}");
         let in_passing = note.replace("Removed:", "Faster:");
         for silent in ["", &in_passing, &note.replace('`', "")] {
@@ -1909,7 +1919,7 @@ fn a_removal_has_to_be_named_in_a_note() {
                 unnoted(RELEASED, &[line(surface, name, next)], silent),
                 [format!(
                     "{surface}: no upgrade note has a paragraph that starts `Removed:` and lists \
-                     `{listed}`"
+                     {listed}"
                 )]
             );
         }
@@ -1917,8 +1927,25 @@ fn a_removal_has_to_be_named_in_a_note() {
     // A command as somebody types it, so not the key or the word that is spelled the same.
     assert!(!asked("commands", "lab", "Removed: `lab`."));
     assert!(!asked("config", "lab", "Removed: `yidam lab`."));
+    // Two files with a key of one name, and a command with a field of it: each is said apart.
+    let gone = [
+        line("dispatch", "run", next),
+        line("role", "run", next),
+        line("report", "dispatch: run", next),
+    ];
+    for (note, owed) in [
+        ("Removed: `run`.", 3),
+        ("Removed: dispatch key `run`.", 2),
+        ("Removed: `dispatch: run`, `dispatch.run`.", 3),
+        ("Removed: report field `dispatch: run`.", 2),
+        ("Removed: dispatch key `run`, role key\n`run`.", 1),
+    ] {
+        assert_eq!(unnoted(RELEASED, &gone, note).len(), owed, "{note}");
+    }
+    let one = unnoted(RELEASED, &gone[..2], "Removed: dispatch key `run`.");
+    assert!(matches!(&one[..], [r] if r.starts_with("role:") && r.ends_with("role key `run`")));
     // Wrapped, in a longer list, and part of another name.
-    let wrapped = "Text.\n\nRemoved: `yidam lab`, `yidam lab\nmix --deep`.\n\n`mode`";
+    let wrapped = "Text.\n\nRemoved: `yidam lab`, `yidam lab\nmix --deep`.\n\nconfig key `mode`";
     assert!(asked("commands", "lab", wrapped));
     assert!(asked("flags", "lab mix --deep", wrapped));
     assert!(!asked("commands", "lab mix", wrapped));
@@ -1927,9 +1954,13 @@ fn a_removal_has_to_be_named_in_a_note() {
     assert!(!asked(
         "config",
         "mode",
-        "Removed: `x`\n### About `mode`\n`mode`"
+        "Removed: `x`\n### About config key `mode`\nconfig key `mode`"
     ));
-    assert!(!asked("config", "mode", "The word Removed: `mode`."));
+    assert!(!asked(
+        "config",
+        "mode",
+        "The word Removed: config key `mode`."
+    ));
     // Two notes staged for `cli/v0.37.0`, about other things.
     let faster = "A one-hop `yidam query` over 64,000 generated nodes takes 3 seconds.";
     let circle = "Now `intersect check`, `run` and `diff` exit 2 and name the entries.";

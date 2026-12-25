@@ -6,8 +6,11 @@ Each file here is one upgrade note waiting for its release. See
 - Name the file `<issue>-<slug>.md`, such as `1172-pdf-quotation.md`.
 - Start it with the note's `### ` heading. Use no `#` or `##` heading inside it.
 - Keep every sentence within 20 words. `docs/upgrading.md` is a Tier 1 page.
-- List each public name that leaves in a paragraph that starts `Removed:`, in backticks. Put `yidam`
-  before a command or a flag. Write any other name as `yidam/cli/surface/removals.toml` does.
+- List each public name that leaves in a paragraph that starts `Removed:`. Put it in backticks, as
+  `yidam/cli/surface/removals.toml` writes it.
+  - Put `yidam` before a command or a flag: `yidam catalog fetch`.
+  - Say which file a key is in, by its section in that ledger: config key `vaults.*.url`.
+  - Say that a report path is one: report field `status: index_present`.
 - List each stable name that became experimental in the same way, after `Now experimental:`.
 - Write a relative link as it will read from `docs/upgrading.md`, such as `(cli-reference.md)`.
 

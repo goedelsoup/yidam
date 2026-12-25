@@ -4,7 +4,8 @@
 # release's roster and not in this one fails `tests/gates/surface_roster.rs` until a line here
 # records it. Append a line. Do not edit or drop one whose release has shipped. The same gate wants
 # an upgrade note under `.changes/upgrading/` that lists the name in a paragraph starting `Removed:`.
-# There a command or a flag has `yidam` in front: Removed: `yidam catalog fetch`.
+# There a command or a flag has `yidam` in front, a key of a file its surface, and a report path
+# `report field`: Removed: `yidam catalog fetch`, config key `serve`, report field `log: rows`.
 #
 #   surface   a section of the roster: commands, flags, report, checks, config,
 #             binding, collation, environment
