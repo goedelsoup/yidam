@@ -112,17 +112,15 @@ breaking change takes a minor, and a CLI 1.0 promises nothing about its API. It 
 a new field on a public struct breaks every literal that builds one. `versioning_layers.rs`
 refuses a manifest past major 0 while any public struct under `yidam/sdks/rust/src` lacks it.
 
-**Parity surface version.** The parity functions are versioned jointly in
-`yidam/sdks/parity/VERSION`. The authoritative list is the `functions` loop in the
+**The parity surface.** The authoritative list is the `functions` loop in the
 `parity-check` task in `mise.toml`, which fails if any of them has no fixture — this
 document deliberately does **not** restate it. It used to, and said "the nine" while the
 loop walked ten: a document naming an authoritative source and then copying it is the drift
 the loop exists to prevent, one file over. A change to any parity function's contract requires:
 
-1. Bump `yidam/sdks/parity/VERSION`
-2. Update all three SDK implementations in the same PR
-3. Update parity fixtures in `yidam/sdks/parity/fixtures/`
-4. All three SDK packages release with a matching major bump (if breaking)
+1. Update all three SDK implementations in the same PR
+2. Update parity fixtures in `yidam/sdks/parity/fixtures/`
+3. All three SDK packages release with a matching major bump (if breaking)
 
 SDK packages may diverge from each other on non-parity additions. They must never
 diverge on the parity surface — the parity test suite enforces this.
@@ -290,8 +288,7 @@ the version lives, it goes stale on the first release nobody remembers to follow
 staleness is invisible from here — it shows up as a stranger installing an old binary.
 
 **Three artifacts, one layer — the same shape as Layer 2.** The SDKs are three packages held
-together by one jointly-versioned contract (`yidam/sdks/parity/VERSION`), of which
-one is released. This layer is the same arrangement with three artifacts and
+together by one joint contract, the parity surface, of which one is released. This layer is the same arrangement with three artifacts and
 a different contract: `format_version`.
 
 That is what makes separate tags safe. A Marketplace release needs a public, semver-shaped
@@ -358,9 +355,11 @@ in the same change, so the floor is still the toolchain every gate builds with.
 ### Every public name is on one roster
 
 [`roster.json`](yidam/cli/surface/roster.json) lists the names a script, an editor or a corpus
-can depend on: commands, flags, report paths with their closed values, check ids with their
-severities, config keys, and environment variables. It is generated, and `UPDATE_GOLDENS=1`
-rewrites it with the other goldens. Cargo feature names and mise task names are not on it.
+can depend on: commands, flags, report paths and config keys with their closed values, check
+ids with their severities, and environment variables. The variables are the ones the binary
+reads, and the `YIDAM_` ones that `install.sh`, the plugin's launchers and `mise.yidam.toml`
+read. It is generated, and `UPDATE_GOLDENS=1` rewrites it with the other goldens. Cargo feature
+names and mise task names are not on it.
 
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster
@@ -368,6 +367,14 @@ cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by
 with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
 the gate reports itself skipped.
+
+Two removals of a report field get past it:
+
+- The report paths come from `report.schema.json`, which is kept by hand. A test holds the
+  schema to what the commands emit, except for the families it lists as `UNREACHED`. A field in
+  one of those can stop being emitted while the schema still has it.
+- A path does not say which command reports it. `index_present` could leave `status` unnoticed
+  while `index-status` still has it.
 
 ### Pinning in derived repos
 
@@ -402,7 +409,7 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 1. **Decide which layers are affected** by the changeset. Four now, not three — the
    tooling layer is the one an RFC header means when it writes "tooling (`yidam` CLI)".
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
-   `PROTOCOL_VERSION` const, or `yidam/sdks/parity/VERSION`).
+   or the `PROTOCOL_VERSION` const).
 3. **Run `mise run ci`** — all tests must pass.
    For a `cli` release, also run `mise run fleet-check`. It compares the last released binary
    with this tree over the derived repositories listed in `.local/fleet.txt`, on the machine that

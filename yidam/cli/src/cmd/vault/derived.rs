@@ -195,11 +195,12 @@ fn none_refused(plan: &[DerivedItem<'_>]) -> Result<()> {
     if refused.is_empty() {
         return Ok(());
     }
-    bail!(
+    Err(crate::report::GateFailed::saying(format!(
         "refused to push {}, for the reasons above. A refused artifact is neither sent nor \
          recorded in .yidam/index.lock.",
         refused.join(" and ")
-    )
+    ))
+    .into())
 }
 
 /// A derived artifact's staging file, removed when the guard goes out of scope.

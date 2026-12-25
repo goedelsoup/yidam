@@ -48,18 +48,18 @@ impl Fixture {
     }
 
     fn run(&self, args: &[&str]) -> (String, String, bool) {
-        let out = yidam()
-            .current_dir(self.root())
-            .args(args)
-            .env("PROBE", self.probe())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .output()
-            .unwrap_or_else(|e| panic!("yidam {args:?}: {e}"));
-        (
-            String::from_utf8_lossy(&out.stdout).to_string(),
-            String::from_utf8_lossy(&out.stderr).to_string(),
-            out.status.success(),
+        let r = self.outcome(args);
+        (r.stdout, r.stderr, r.code == 0)
+    }
+
+    fn outcome(&self, args: &[&str]) -> common::Run {
+        common::Run::of(
+            yidam()
+                .current_dir(self.root())
+                .args(args)
+                .env("PROBE", self.probe())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null"),
         )
     }
 
@@ -1393,8 +1393,8 @@ fn settle_merge_refuses_a_phase_that_is_not_ready() {
     assert!(!ok);
     f.resync();
     let before = refs(&f);
-    let (_, stderr, ok) = f.run(&["phase", "settle", "--merge"]);
-    assert!(!ok);
+    let r = f.outcome(&["phase", "settle", "--merge"]);
+    let stderr = &r.refuted().stderr;
     assert!(stderr.contains("Not ready"), "{stderr}");
     assert!(stderr.contains("Nothing was merged"), "{stderr}");
     assert_eq!(refs(&f), before);

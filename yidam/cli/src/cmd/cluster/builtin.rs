@@ -157,10 +157,11 @@ impl Builtin {
                 if refused.is_empty() {
                     Ok(())
                 } else {
-                    anyhow::bail!(
+                    Err(crate::report::GateFailed::saying(format!(
                         "a publisher refused a location of {}; the rest was recorded",
                         refused.join(", ")
-                    )
+                    ))
+                    .into())
                 }
             }),
             Op::Extract => catalog::extract_in(

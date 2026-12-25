@@ -180,10 +180,21 @@ fn passing_the_limit_is_reported_in_the_log_and_in_an_annotation() {
 
 #[test]
 fn an_error_is_annotated_and_keeps_the_exit_code() {
-    let e = reported(GateFormat::Github, || anyhow::bail!("no")).unwrap_err();
-    assert!(e.downcast_ref::<crate::report::GateFailed>().is_some());
-    let e = reported(GateFormat::Sarif, || anyhow::bail!("no")).unwrap_err();
-    assert_eq!(e.to_string(), "no");
+    let no = || anyhow::bail!("no");
+    let failed = || Err(crate::report::GateFailed::saying("no").into());
+    let code = |e: &anyhow::Error| (crate::report::exit_code(e), e.to_string());
+
+    let e = reported(GateFormat::Github, no).unwrap_err();
+    assert!(crate::report::already_reported(&e));
+    assert_eq!(code(&e).0, 2);
+    let e = reported(GateFormat::Github, failed).unwrap_err();
+    assert!(crate::report::already_reported(&e));
+    assert_eq!(code(&e).0, 1);
+
+    let e = reported(GateFormat::Sarif, no).unwrap_err();
+    assert_eq!(code(&e), (2, "no".to_string()));
+    let e = reported(GateFormat::Sarif, failed).unwrap_err();
+    assert_eq!(code(&e), (1, "no".to_string()));
 }
 
 #[test]

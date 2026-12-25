@@ -308,7 +308,7 @@ fn a_record_already_catalogued_by_its_doi_is_refused() {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "catalog: an earlier entry"]);
     let (code, r) = import(root, &fixture("refused.bib"), &[]);
-    assert_ne!(code, 0, "{r}");
+    assert_eq!(code, 1, "{r}");
     assert!(keys(&r, "entries").is_empty(), "{r}");
     let kept = &r["import"]["refused"][0];
     assert_eq!(kept["key"], "kept");
@@ -346,7 +346,7 @@ fn a_rerun_changes_nothing_and_after_the_merge_every_record_is_refused() {
 
     git(root, &["merge", "-q", "--ff-only", &b]);
     let (code, merged) = import(root, &fixture("references.bib"), &[]);
-    assert_ne!(code, 0, "{merged}");
+    assert_eq!(code, 1, "{merged}");
     assert!(keys(&merged, "entries").is_empty(), "{merged}");
     for f in merged["import"]["refused"].as_array().unwrap() {
         assert!(

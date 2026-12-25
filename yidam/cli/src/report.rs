@@ -183,11 +183,15 @@ pub fn emit<T: Serialize>(root: &std::path::Path, report: T) -> anyhow::Result<(
 /// verdict now travels as an error and the binary owns the exit, so the library's contract
 /// is the one every other Rust library has: it returns.
 ///
-/// It carries no message, and that is the point. The report is the description of what
+/// It usually carries no message, and that is the point. The report is the description of what
 /// failed — it has already been printed, in the format the caller asked for — so `main.rs`
 /// exits 1 without writing anything further. An `anyhow::Error` that printed
 /// `Error: gate failed` above a JSON report would be the binary answering a second time,
 /// on the wrong stream, in a format no consumer parses.
+///
+/// A gate that ends on a sentence of its own carries it instead ([`GateFailed::saying`]), and
+/// `main.rs` prints that on stderr as it prints any error. The exit is 1 either way: what sets
+/// a verdict apart from a command that could not run is this type, not whether it speaks.
 ///
 /// A caller embedding this library distinguishes it from a real failure by downcasting:
 ///
@@ -200,17 +204,60 @@ pub fn emit<T: Serialize>(root: &std::path::Path, report: T) -> anyhow::Result<(
 /// }
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GateFailed;
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GateFailed {
+    said: Option<String>,
+}
+
+impl GateFailed {
+    /// A failed gate whose last word is `why`, which no report has printed.
+    pub(crate) fn saying(why: impl Into<String>) -> Self {
+        Self {
+            said: Some(why.into()),
+        }
+    }
+}
 
 impl std::fmt::Display for GateFailed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Reached only by a caller that chose to print it; `main.rs` does not.
-        f.write_str("gate failed")
+        // Without a sentence, reached only by a caller that chose to print it; `main.rs`
+        // does not.
+        f.write_str(self.said.as_deref().unwrap_or("gate failed"))
     }
 }
 
 impl std::error::Error for GateFailed {}
+
+/// The command could not run, and its reason is already on the stream: an annotation, or the
+/// output of the child process that did the work. Nothing more is printed, and the exit is 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CouldNotRun;
+
+impl std::fmt::Display for CouldNotRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the command could not run")
+    }
+}
+
+impl std::error::Error for CouldNotRun {}
+
+/// The process exit code for a command that returned this error (#2596).
+///
+/// 1 for a gate that ran and failed, 2 for everything else. The table a user reads is in
+/// `docs/cli-reference.md`, and `tests/suite/exit_codes.rs` holds the binary to it.
+pub fn exit_code(e: &anyhow::Error) -> i32 {
+    match e.downcast_ref::<GateFailed>() {
+        Some(_) => 1,
+        None => 2,
+    }
+}
+
+/// Whether what went wrong has already been printed, so printing the error would say it twice.
+pub fn already_reported(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<CouldNotRun>().is_some()
+        || e.downcast_ref::<GateFailed>()
+            .is_some_and(|g| g.said.is_none())
+}
 
 /// `Ok(())` when a gate passed, [`GateFailed`] when it did not.
 ///
@@ -228,7 +275,7 @@ pub(crate) fn verdict(passed: bool) -> anyhow::Result<()> {
     if passed {
         Ok(())
     } else {
-        Err(GateFailed.into())
+        Err(GateFailed::default().into())
     }
 }
 
@@ -415,6 +462,28 @@ mod tests {
             .context("while pulling the vault")
             .unwrap_err();
         assert!(wrapped.downcast_ref::<GateFailed>().is_some());
+        assert!(already_reported(&wrapped));
+        assert_eq!(exit_code(&wrapped), 1);
+    }
+
+    #[test]
+    fn a_verdict_is_one_and_anything_else_is_two() {
+        use anyhow::Context;
+        // A gate with words of its own is printed, and is still a verdict under a context.
+        let spoke = Err::<(), _>(anyhow::Error::from(GateFailed::saying("2 finding(s)")))
+            .context("running lint")
+            .unwrap_err();
+        assert_eq!(exit_code(&spoke), 1);
+        assert!(!already_reported(&spoke));
+        assert_eq!(format!("{spoke:#}"), "running lint: 2 finding(s)");
+
+        let silent = anyhow::Error::from(CouldNotRun);
+        assert_eq!(exit_code(&silent), 2);
+        assert!(already_reported(&silent));
+
+        let plain = anyhow::anyhow!("no such file");
+        assert_eq!(exit_code(&plain), 2);
+        assert!(!already_reported(&plain));
     }
 
     #[test]

@@ -362,13 +362,15 @@ pub fn block(root: Option<&Path>) -> Result<()> {
             b.argument.trim()
         );
     }
-    bail!(
+    // A verdict on the repository, as `count::block`'s is.
+    Err(crate::report::GateFailed::saying(format!(
         "{} signal block(s) do not resolve:\n{}\n\n\
          Those blocks keep whatever they hold — a figure that could not be read has not been \
          computed. Correct the block, or the computed file it names.",
         refused.len(),
         detail.trim_end()
-    );
+    ))
+    .into())
 }
 
 /// `yidam signal`'s arguments (#1629).

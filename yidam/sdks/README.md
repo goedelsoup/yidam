@@ -49,7 +49,6 @@ yidam/sdks/
   parity/                 ← cross-language fixtures
     fixtures/             ← one directory per function, one TOML file per case
     mcp/                  ← the MCP tool contract (see parity/mcp/README.md)
-    VERSION               ← the parity surface version
     README.md             ← the parity contract and how to add cases
   conformance/            ← what a producer that never builds yidam writes against
   rust/                   ← Rust SDK (crate: yidam-core)
@@ -791,7 +790,7 @@ table matches the same list.
 **The Rust SDK is the reference.** If a TypeScript or Python implementation diverges from a
 fixture, the fix is in that SDK, not in the fixture and not in the Rust implementation,
 unless the Rust implementation is demonstrably wrong. A change to the parity surface updates
-all three SDKs in the same change and bumps `parity/VERSION`.
+all three SDKs in the same change.
 
 **Parity fixtures are immutable once merged.** Changing a fixture's expected output is a
 breaking change to the cross-SDK contract. Additions are always safe; mutations are

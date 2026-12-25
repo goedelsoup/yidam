@@ -118,7 +118,7 @@ fn path_exits_nonzero_for_an_artifact_the_cache_does_not_hold() {
     let tmp = repo(None);
     let cache = tmp.path().join("cache");
     let absent = "0".repeat(64);
-    run(tmp.path(), &cache, &["vault", "path", &absent]).failed();
+    run(tmp.path(), &cache, &["vault", "path", &absent]).refuted();
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn get_fetches_from_the_vault_when_the_cache_misses_and_caches_it() {
     let cache = tmp.path().join("cache");
 
     // Not in the cache to begin with.
-    run(tmp.path(), &cache, &["vault", "path", &digest]).failed();
+    run(tmp.path(), &cache, &["vault", "path", &digest]).refuted();
 
     let got = run(tmp.path(), &cache, &["vault", "get", &digest]);
     let at = PathBuf::from(got.ok().stdout.trim());
@@ -887,7 +887,7 @@ fn a_push_narrowed_to_a_store_nothing_routes_to_says_nothing_to_push() {
 }
 
 /// **`push` over a repository that declares no vault is refused** (#1955). With no store to
-/// send to, the run exits 1 with that one sentence on stderr and prints nothing on stdout.
+/// send to, the run exits 2 with that one sentence on stderr and prints nothing on stdout.
 #[test]
 fn push_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -897,7 +897,7 @@ fn push_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -905,7 +905,7 @@ fn push_with_no_vault_declared_is_refused() {
 }
 
 /// **`pull` over a repository that declares no vault is refused** (#1955). The same sentence as
-/// `push`, from the other route: exit 1, an empty stdout, that one line on stderr.
+/// `push`, from the other route: exit 2, an empty stdout, that one line on stderr.
 #[test]
 fn pull_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -915,7 +915,7 @@ fn pull_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -923,7 +923,7 @@ fn pull_with_no_vault_declared_is_refused() {
 }
 
 /// **`push --index` over a repository that declares no vault is refused** (#1955). The derived
-/// route words the refusal itself: exit 1, an empty stdout, the same one line on stderr.
+/// route words the refusal itself: exit 2, an empty stdout, the same one line on stderr.
 #[test]
 fn push_index_with_no_vault_declared_is_refused() {
     let tmp = repo(None);
@@ -933,7 +933,7 @@ fn push_index_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: this repository declares no vault — `yidam vault list` shows the shape.\n"
         ),
@@ -1090,7 +1090,7 @@ fn pull_verify_replaces_a_damaged_copy_a_plain_pull_keeps() {
         "{}",
         plain.said()
     );
-    run(tmp.path(), &cache, &["vault", "verify"]).failed();
+    run(tmp.path(), &cache, &["vault", "verify"]).refuted();
 
     let r = run(tmp.path(), &cache, &["vault", "pull", "--verify"]);
     r.ok();
@@ -1583,7 +1583,7 @@ fn status_exits_nonzero_when_a_kept_local_artifact_is_not_what_the_corpus_record
     std::fs::write(&at, b"rotted").unwrap();
 
     let said = run(tmp.path(), &cache, &["vault", "status"])
-        .failed()
+        .refuted()
         .said();
     assert!(row(&said, &digest).starts_with("CORRUPT "), "{said}");
     assert!(
@@ -1988,7 +1988,7 @@ fn status_over_a_corpus_that_names_nothing_says_so() {
 }
 
 /// **`status --remote` over a repository that declares no vault is refused** (#1949). With no
-/// store to ask, the flag has nothing to mean: the run exits 1 with that one sentence on stderr
+/// store to ask, the flag has nothing to mean: the run exits 2 with that one sentence on stderr
 /// and prints nothing on stdout.
 #[test]
 fn status_remote_with_no_vault_declared_is_refused() {
@@ -1999,7 +1999,7 @@ fn status_remote_with_no_vault_declared_is_refused() {
     assert_eq!(
         (r.code, r.stdout.as_str(), r.stderr.as_str()),
         (
-            1,
+            2,
             "",
             "Error: `--remote` needs a vault, and this repository declares none.\n"
         ),
@@ -4062,7 +4062,7 @@ fn materialize_refuses_a_damaged_artifact_and_removes_its_earlier_file() {
     std::fs::write(&copy, b"not the paper").unwrap();
 
     let r = run(tmp.path(), &cache, &["vault", "materialize"]);
-    r.failed();
+    r.refuted();
     assert_eq!(r.stdout, ".yidam/vault/data/data.csv\n");
     assert!(
         r.stderr.contains(&format!(
