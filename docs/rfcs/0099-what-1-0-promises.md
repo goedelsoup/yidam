@@ -224,11 +224,10 @@ D1 decides which rule a removal meets:
 > later. "From 1.0" under **Answers** below, and D1's table of what a stable name may do, read the
 > same way.
 >
-> **Open, and not decided.** The paragraph below says `VERSIONING.md` binds the `format_version`
-> removed-field row "from `cli/v1.0.0`". It now says the releases after it (#2756), so
-> `cli/v1.0.0` may drop a report field with a ledger line and no bump. The owner's decision was
-> about stable names and did not mention report fields. Whether removing one in `cli/v1.0.0`
-> should still need a `format_version` bump is the owner's to answer. No gate checks the bump.
+> **Decided 2026-12-25: a report field removed in `cli/v1.0.0` needs no bump.** The paragraph
+> below says `VERSIONING.md` binds the `format_version` removed-field row "from `cli/v1.0.0`". It
+> binds the releases after it (#2756), and the owner has confirmed that. So `cli/v1.0.0` may drop a
+> report field with a ledger line and no `format_version` bump.
 
 **`reconciled` is recorded as an exception, and `format_version` stays "1".** It is the first
 line of the ledger. A bump to "2" now would make every consumer degrade loudly over a field
