@@ -16,8 +16,12 @@ The faults are the ones the file shows alone:
 - A `[[precedence]]` entry names no layer, or one layer twice.
 - The `[[precedence]]` entries form a circle.
 
-**What to do.** Run `yidam intersect check`, and fix each file it names. A script that redirects the
-output should check the exit code, because the shell leaves an empty file behind.
+The command reads your working tree, and the pods clone the remote. So a draft you have not committed
+stops the manifest too, though no pod would read it.
+
+**What to do.** Run `yidam intersect check`, and fix the file it names. It stops at the first such
+file, so repeat it until none is refused. A script that redirects the output should check the exit
+code, because the shell leaves an empty file behind.
 
 `intersect check`, `run` and `diff` now find two of these faults earlier: contradicting maps and a
 bad `[[precedence]]` side. A binding that also names something gone used to exit 1. It now exits 2.
