@@ -17,8 +17,9 @@
 //!   name that exists, and fails once a deprecated name outlives its release.
 //!
 //! A command's entry covers its subcommands and flags, and a config key's covers the keys below
-//! it. A report has no entry: one from an experimental command is experimental whole. The roster
-//! cannot say so, because a report path there does not name its command.
+//! it. A report has no entry: one from an experimental command is experimental whole, and the
+//! roster gives each of its fields that tier. A path below a field that several commands emit is
+//! one name there, and is experimental only where all of them are.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;

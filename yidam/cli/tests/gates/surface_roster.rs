@@ -10,8 +10,8 @@
 //! **After `cli/v1.0.0` the tier picks the rule** (RFC-0099 D1). An `experimental` name still
 //! needs only its line. A `stable` one also needs a higher major than the last release, and to
 //! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
-//! path, a check id, or one value of a closed set) cannot have been deprecated, and needs the
-//! line and the major. A stable name does not become experimental below a major either, since
+//! path, a check id, or one value of a closed set) cannot have been deprecated, and a stable one
+//! needs the line and the major. A report path has the tier the roster takes from its commands. A stable name does not become experimental below a major either, since
 //! that would be a removal in two steps.
 //!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
@@ -777,7 +777,7 @@ fn a_command_takes_its_report_fields_with_it() {
 }
 
 /// The two rules together, from 1.0: one line takes a deprecated command and its report at a
-/// major. Below one it is refused for every name, since a report field is stable by itself.
+/// major. Below one it is refused for every name, since a stable command's report is stable.
 #[test]
 fn one_line_takes_a_deprecated_command_and_its_report_at_a_major_only() {
     let then = roster(
@@ -800,6 +800,62 @@ fn one_line_takes_a_deprecated_command_and_its_report_at_a_major_only() {
     let refused = left("cli/v1.5.0");
     assert_eq!(refused.len(), 3, "{refused:?}");
     assert!(refused.iter().all(|r| r.contains("only at a major")));
+}
+
+/// After 1.0 an experimental command may drop a field in a minor, or leave with its report. What
+/// a stable command emits too still waits for a major, and each removal needs its line.
+#[test]
+fn an_experimental_report_may_shrink_in_a_minor() {
+    let then = roster(
+        r#"{
+          "commands": [
+            {"name": "graph", "tier": "stable"}, {"name": "lab", "tier": "experimental"}
+          ],
+          "report": [
+            {"name": "graph: rows", "tier": "stable"},
+            {"name": "lab: own", "values": ["x"], "tier": "experimental"},
+            {"name": "lab: rows", "tier": "experimental"},
+            {"name": "own.id", "tier": "experimental"},
+            {"name": "rows[].id", "tier": "stable"}
+          ]
+        }"#,
+    );
+    let v = |tag: &str| version(tag).unwrap();
+    let minor = (v("cli/v1.4.0"), v("cli/v1.5.0"));
+    let left = |gone: &[(&str, &str)], recorded: &[Removal]| {
+        let mut here = then.clone();
+        for (section, name) in gone {
+            let names = here.get_mut(*section).unwrap();
+            assert!(names.remove(*name).is_some(), "{name}");
+        }
+        problems(minor, &then, &here, recorded)
+    };
+    for name in ["lab: rows", "lab: own = x", "own.id"] {
+        let gone = [("report", name)];
+        assert_eq!(left(&gone, &[line("report", name, "cli/v1.5.0")]), [""; 0]);
+        assert_eq!(
+            left(&gone, &[]),
+            [format!("report: `{name}` is gone and has no line")]
+        );
+    }
+    for name in ["graph: rows", "rows[].id"] {
+        let recorded = [line("report", name, "cli/v1.5.0")];
+        assert_eq!(
+            left(&[("report", name)], &recorded),
+            [format!(
+                "report: `{name}` is stable, and leaves only at a major release"
+            )]
+        );
+    }
+    let whole = [
+        ("commands", "lab"),
+        ("report", "lab: own"),
+        ("report", "lab: own = x"),
+        ("report", "lab: rows"),
+        ("report", "own.id"),
+    ];
+    let recorded = [line("commands", "lab", "cli/v1.5.0")];
+    assert_eq!(left(&whole, &recorded), [""; 0]);
 }
 
 /// The closed values of a keyed field are names of that command's.

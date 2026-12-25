@@ -369,8 +369,8 @@ environment variable is `stable` or `experimental`, and one that
 [`tiers.rs`](yidam/cli/src/tiers.rs) does not list is `stable`. A stable name changes by addition
 in a minor. It leaves at a major, after one release that shipped it `deprecated`, with the release
 it leaves in and the name that replaces it. An experimental name may change or leave in any minor,
-with an upgrade note. A report from an experimental command is experimental whole, and a report
-field has no tier of its own.
+with an upgrade note. A report field is not marked by itself: it has the tier of the command that
+emits it, so a report from an experimental command is experimental whole.
 
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
@@ -401,7 +401,7 @@ with the roster the last `cli/v*` release carried: a name that is gone and has n
 Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
 after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
 release did not ship as deprecated. A report path, a check id and one value of a closed set cannot
-be marked deprecated, so each needs the line and the major.
+be marked deprecated, so a stable one needs the line and the major.
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
 the gate reports itself skipped.
 
@@ -412,6 +412,11 @@ with the reports they read from each command it names. A field added to one of t
 fails them until it is listed, and regenerating the roster then picks it up. A new command that
 prints a report fails them too, until its fields are listed or it is put in `NO_REPORT`, the
 list in `report_goldens.rs` of commands that file cannot run.
+
+Each of those entries has its command's tier. A path below the top level is `experimental` only
+where every command that emits the field above it is, since one stable command promises it. So
+after `cli/v1.0.0` an experimental command may drop a field in a minor, with a line in the ledger,
+and a path it shares with a stable command still waits for a major.
 
 Three things about reports are still not held:
 
