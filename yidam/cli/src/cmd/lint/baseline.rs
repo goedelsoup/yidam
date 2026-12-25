@@ -44,7 +44,7 @@
 //! The caller draws the line by passing only ids it knows and did not ask; `diff` never
 //! guesses which of the two an unfamiliar id is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -662,22 +662,29 @@ fn compare(
     // matching baseline entry per occurrence. Whatever is left on either side is a
     // disagreement. A plain set would hide a node that starts tripping the same check
     // twice, which is precisely the regression the ratchet is for.
-    let mut remaining: BTreeMap<&str, Vec<&Entry>> = baseline
+    //
+    // By node, each node's entries in the file's order: a violation takes the first left.
+    let mut remaining: BTreeMap<&str, BTreeMap<&str, VecDeque<&Entry>>> = baseline
         .violations
         .iter()
-        .map(|(id, entries)| (id.as_str(), entries.iter().collect()))
+        .map(|(id, entries)| {
+            let mut by_node: BTreeMap<&str, VecDeque<&Entry>> = BTreeMap::new();
+            for e in entries {
+                by_node.entry(&e.node).or_default().push_back(e);
+            }
+            (id.as_str(), by_node)
+        })
         .collect();
 
     for check in checks {
         let pool = remaining.entry(check.id).or_default();
         for v in check.violations.iter().filter(|v| check.gates(v)) {
-            let Some(i) = pool.iter().position(|e| e.node == v.node) else {
+            // Consumed either way: the entry describes this violation, and leaving it in
+            // the pool would report it as stale on top of expired.
+            let Some(entry) = pool.get_mut(v.node.as_str()).and_then(VecDeque::pop_front) else {
                 out.introduced.push((check.id.to_string(), v.node.clone()));
                 continue;
             };
-            // Consumed either way: the entry describes this violation, and leaving it in
-            // the pool would report it as stale on top of expired.
-            let entry = pool.remove(i);
             if !expired.contains(&(check.id, v.node.as_str())) {
                 continue;
             }
@@ -702,7 +709,7 @@ fn compare(
         } else {
             &mut out.resolved
         };
-        for entry in leftover {
+        for entry in leftover.values().flatten() {
             side.push((id.to_string(), entry.node.clone()));
         }
     }

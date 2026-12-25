@@ -1,8 +1,9 @@
 use anyhow::Result;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use crate::cmd::lint::checks::classes_by_name;
 use crate::git::head_commit_short;
 use crate::parse::{frontmatter_body, parse_frontmatter};
 use crate::paths::{
@@ -150,15 +151,13 @@ pub struct EmbedRecord {
 /// `query` over the file already follows, met on the row instead.
 pub(crate) fn ordered_properties(
     inst: &crate::parse::CorpusInstance,
-    class: &str,
-    classes: &[crate::corpus::Class],
+    declared: Option<&crate::corpus::Class>,
     universal: &crate::universal::Universal,
 ) -> std::collections::BTreeMap<String, serde_json::Value> {
     let mut out = std::collections::BTreeMap::new();
     let Some(props) = inst.properties.as_ref() else {
         return out;
     };
-    let declared = classes.iter().find(|c| c.name == class);
     for (key, value) in props {
         let Some(name) = key.as_str() else {
             continue;
@@ -497,7 +496,7 @@ fn dependency_corpora(root: &Path) -> Result<Vec<DependencyCorpus>> {
 struct Declarations<'a> {
     prose_fields: &'a crate::prose::ProseFields,
     retrievable: &'a crate::retrievable::Retrievable,
-    classes: &'a [crate::corpus::Class],
+    classes: HashMap<&'a str, &'a crate::corpus::Class>,
     universal: &'a crate::universal::Universal,
 }
 
@@ -545,7 +544,7 @@ fn node_record(
             declared.prose_fields,
             declared.retrievable,
             class,
-            declared.classes,
+            declared.classes.get(class).copied(),
         ),
     );
     EmbedRecord {
@@ -556,7 +555,11 @@ fn node_record(
         commit: commit.to_string(),
         kind: KIND_NODE.to_string(),
         signals: Default::default(),
-        properties: ordered_properties(inst, class, declared.classes, declared.universal),
+        properties: ordered_properties(
+            inst,
+            declared.classes.get(class).copied(),
+            declared.universal,
+        ),
         origin: None,
         origin_pin: None,
     }
@@ -701,7 +704,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     let declared = Declarations {
         prose_fields: &prose_fields,
         retrievable: &retrievable,
-        classes: read.classes(),
+        classes: classes_by_name(read.classes()),
         universal: &universal,
     };
     let mut count = 0;
@@ -752,7 +755,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
         let declared = Declarations {
             prose_fields: &dep.prose_fields,
             retrievable: &dep.retrievable,
-            classes: &dep.classes,
+            classes: classes_by_name(&dep.classes),
             universal: &dep.universal,
         };
         let records_dir = embeddings_dir
@@ -1153,7 +1156,7 @@ mod tests {
                     &crate::prose::ProseFields::default(),
                     &crate::retrievable::Retrievable::default(),
                     "note",
-                    &[],
+                    None,
                 ),
             ),
             "A label A description. Related: matt huffman."
@@ -1177,7 +1180,7 @@ mod tests {
         let inst = crate::parse::parse_instance("properties:\n  began: 1893\n");
         let classes = vec![parcel_class()];
         let universal = crate::universal::Universal::empty();
-        let out = ordered_properties(&inst, "parcel", &classes, &universal);
+        let out = ordered_properties(&inst, classes.first(), &universal);
         assert_eq!(out.get("began"), Some(&serde_json::json!(1893)));
     }
 
@@ -1187,7 +1190,7 @@ mod tests {
         let inst = crate::parse::parse_instance("properties:\n  scale: 24000\n");
         let classes = vec![parcel_class()];
         let universal = crate::universal::Universal::parse(UNIVERSAL_NUMBER);
-        let out = ordered_properties(&inst, "parcel", &classes, &universal);
+        let out = ordered_properties(&inst, classes.first(), &universal);
         assert_eq!(out.get("scale"), Some(&serde_json::json!(24000)));
     }
 
@@ -1203,7 +1206,7 @@ mod tests {
         let inst = crate::parse::parse_instance("properties:\n  scale: \"24000\"\n");
         let classes = vec![class];
         let universal = crate::universal::Universal::parse(UNIVERSAL_NUMBER);
-        let out = ordered_properties(&inst, "parcel", &classes, &universal);
+        let out = ordered_properties(&inst, classes.first(), &universal);
         assert!(
             out.is_empty(),
             "`string` is not carried as an ordered field, whatever universal says: {out:?}"
@@ -1221,9 +1224,8 @@ mod tests {
     #[test]
     fn an_undefined_class_still_gets_universals_declarations() {
         let inst = crate::parse::parse_instance("properties:\n  scale: 24000\n");
-        let classes: Vec<crate::corpus::Class> = Vec::new();
         let universal = crate::universal::Universal::parse(UNIVERSAL_NUMBER);
-        let out = ordered_properties(&inst, "mystery", &classes, &universal);
+        let out = ordered_properties(&inst, None, &universal);
         assert_eq!(out.get("scale"), Some(&serde_json::json!(24000)));
     }
 

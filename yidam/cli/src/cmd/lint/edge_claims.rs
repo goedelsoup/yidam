@@ -149,7 +149,7 @@
 //! decision what it is worth. A link that resolves to nothing is `dangling-edge`'s finding and
 //! is not reported twice here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::model::{Check, CheckSpec, Severity, Violation};
@@ -447,6 +447,32 @@ impl Standing {
     }
 }
 
+/// The standings the nodes at an edge's ends declare.
+///
+/// **Each node's is read once, and only if an edge asks.** It is a parse of the file.
+/// Reading both ends of every edge parsed two files for each link in the corpus, and was close
+/// to half of a `lint` over 16,000 nodes where no edge carried a `claim_tag:` (#2685).
+struct Endpoints<'a> {
+    nodes: &'a [Node],
+    fields: &'a crate::claims::ClaimFields,
+    read: HashMap<usize, Option<&'static str>>,
+}
+
+impl<'a> Endpoints<'a> {
+    fn of(&mut self, at: usize) -> Option<(&'static str, &'a str)> {
+        let n = &self.nodes[at];
+        let fields = self.fields;
+        let standing = *self.read.entry(at).or_insert_with(|| {
+            if crate::claims::is_question_node(n.inst.label.as_deref().unwrap_or_default()) {
+                return None;
+            }
+            let class = n.inst.class.as_deref().unwrap_or_default();
+            crate::claims::node_standing(&n.text, fields.for_class(class))
+        });
+        standing.map(|s| (s, n.rel.as_str()))
+    }
+}
+
 /// The weaker of the two endpoints' declared standings, and which end declared it.
 ///
 /// `None` where neither end declares one — a node that only tags prose has no standing under
@@ -463,18 +489,11 @@ impl Standing {
 /// Read as weak ground, every such edge was a finding whose only repairs were false. The node is
 /// recognised by [`crate::claims::is_question_node`], the `?` `GRAPH.md` already gives it.
 fn endpoint_standing<'a>(
-    near: &'a Node,
-    far: &'a Node,
-    fields: &crate::claims::ClaimFields,
+    near: usize,
+    far: usize,
+    endpoints: &mut Endpoints<'a>,
 ) -> Option<(&'static str, &'a str)> {
-    let of = |n: &'a Node| {
-        if crate::claims::is_question_node(n.inst.label.as_deref().unwrap_or_default()) {
-            return None;
-        }
-        let class = n.inst.class.clone().unwrap_or_default();
-        crate::claims::node_standing(&n.text, fields.for_class(&class)).map(|s| (s, n.rel.as_str()))
-    };
-    match (of(near), of(far)) {
+    match (endpoints.of(near), endpoints.of(far)) {
         (Some(a), Some(b)) => Some(
             if crate::claims::standing_rank(b.0) < crate::claims::standing_rank(a.0) {
                 b
@@ -525,13 +544,18 @@ pub fn checks(
 ) -> Checks {
     let required = universal.edge_claims_required();
     let held = Held::build(sources, decisions, catalog);
+    let mut endpoints = Endpoints {
+        nodes,
+        fields,
+        read: HashMap::new(),
+    };
     let mut untagged = Vec::new();
     let mut unsourced = Vec::new();
     let mut unheld = Vec::new();
     let mut unresolved = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         for (edge, t) in edges.instance_links(i) {
-            let (link, far) = (edge.written_as(n), &nodes[t]);
+            let link = edge.written_as(n);
             let rel = link.relationship.as_deref().unwrap_or_default();
             let structural = universal.is_structural_relationship(rel);
             let standing = standing_of(link.claim_tag.as_ref());
@@ -598,9 +622,9 @@ pub fn checks(
             // standing opted in by writing it. A structural relationship is not exempt here
             // either — an exemption says the relationship is bookkeeping, and bookkeeping
             // asserting more than the nodes it files has stopped being bookkeeping.
-            if let (Some(edge), Some((endpoint, at))) =
-                (standing.strongest(), endpoint_standing(n, far, fields))
-            {
+            let strongest = standing.strongest();
+            let weakest = strongest.and_then(|_| endpoint_standing(i, t, &mut endpoints));
+            if let (Some(edge), Some((endpoint, at))) = (strongest, weakest) {
                 // One direction. An `open` edge between two `verified` nodes is a corpus
                 // saying it knows both things and not that they are related, which is the
                 // vocabulary working rather than failing.
