@@ -60,7 +60,7 @@ subject wrote, is a value crosswalk, and that stays where #2116 has it.
 
 A norm is read for its rule forms and the rest of its node is dropped.
 [`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L196-L212) names the properties that are rule
-forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L681-L702)
+forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L682-L703)
 keeps the node's id, its file, its hash, the parsed `selects`, and the two files the other
 forms name. No other property of the node is kept.
 
@@ -80,8 +80,8 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L3042-L3046) reads each norm's verdicts
-and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1657-L1667)
+only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L3154-L3158) reads each norm's verdicts
+and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1658-L1668)
 has a node, a name and a value, and no field the annotation could go in.
 
 So a group that allows three assets per owner and a site that allows one give one account
@@ -390,9 +390,11 @@ The rules, each with its reason:
   the site calls its number `spare`. A name is scoped to its norm, and two rule corpora
   agree on none. Where the `by` side has any quantity on a node, each of the `over` side's
   quantity rows on that node is marked.
-- **The host narrows with `<layer>:<norm>`.** A layer that measures two unrelated things
-  about one node would have both marked by an entry that names the layer. Naming the norm on
-  either side marks only that norm's rows. That is how verdicts are narrowed today.
+- **The host names two norms with `<layer>:<norm>` on each side.** A layer named alone stands
+  for the norm of the same name as the other side's, as it does for a verdict. Until
+  2026-12-25 it stood for every norm of the layer, so an entry marked quantities that answer
+  another question
+  ([RFC-0079, amended](0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)).
 - **A verdict is preempted only by a verdict, and a quantity only by a quantity.** A `by`
   side that judges a node and measures nothing there marks no quantity. A verdict and a
   number are not two answers to one question.

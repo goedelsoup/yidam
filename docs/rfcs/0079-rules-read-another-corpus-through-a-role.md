@@ -800,13 +800,14 @@ by = "site-controls:rule/shared-custody"
 because = "ruling/site-custody-prevails"
 ```
 
-`over` and `by` each name a layer, or one norm in a layer as `<layer>:<norm>`. They must name
+`over` and `by` each name a layer, or one norm in a layer as `<layer>:<norm>`. A layer named alone
+stands for the norm of the same name as the other side's ([amended](#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). They must name
 two different layers, and entries may not form a circle ([amended](#amendment--precedence-may-not-form-a-circle-2026-12-25)). `because` names a node in the host's own corpus, and a missing node is a
 load error ([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): a verdict). The host's reason is then a local
 node, tagged at the host's standard and open to the host's review, like anything else the
 host asserts.
 
-Precedence changes no verdict. Both rows are emitted. Where both sides have a verdict on one
+Precedence changes no verdict. Both rows are emitted. Where two norms an entry pairs have a verdict on one
 node, the row on the `over` side gains `preempted_by`, carrying the `by` side and the
 `because` node. A reader who disagrees with the host still has both answers.
 
@@ -1441,12 +1442,13 @@ a longer circle, such as `a` over `b`, `b` over `c` and `c` over `a`. `check`, `
 collation has one template and no `[[precedence]]`, so it is refused for the key itself.
 
 **A circle is read from the names, not from the rows.** One entry leads to the next where the
-first's `by` and the second's `over` could be the same norm. A layer's bare name covers every norm
-in it. So the binding is refused even where no node is judged by every layer in the circle, because
+first's `by` and the second's `over` could be the same norm. A layer's bare name stands for the norm
+of the same name as the other side's, and two bare names stand for every name
+([amended](#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). So the binding is refused even where no node is judged by every layer in the circle, because
 a new node could be. Two entries that name different norms of a layer do not meet there.
 
 **A narrower entry is not an exception to a wider one.** Both entries mark their rows, so a general
-rule with one exception is a circle too:
+rule with one exception on the same norm is a circle too:
 
 ```toml
 # Refused: "follow the site, except the group on retention".
@@ -1461,7 +1463,7 @@ by = "group-controls:control/retention"
 because = "ruling/group-retention-prevails"
 ```
 
-The first entry covers `control/retention` and `rule/retention` as well, and marks the group's
+The first entry pairs `control/retention` with `rule/retention` as well, and marks the group's
 verdict where the second marks the site's. A host that wants this writes one entry per norm:
 
 ```toml
@@ -1485,3 +1487,56 @@ verdict that nothing preempts.
 `cluster workflow` reads a binding this way too (#2770). It writes no step for one that is wrong on
 its own, with a circle or in another way. It exits 2 with the message `check` gives. The pod and the
 lander keep the same refusal, because a workflow can be older than the binding it runs.
+
+## Amendment — a bare layer name pairs norms by name (2026-12-25)
+
+§10 let an entry name a whole layer, and marked a verdict of the `over` layer wherever any norm of
+the `by` layer had one on the node. The two norms need not have asked the same question. A
+`violated` from `group:retention` was then preempted by a `satisfied` from an unrelated
+`site:tagged`, and a binding with `fail_on_violated = true` exited 0 over it (#2769). The owner
+decided on 2026-12-25 that a bare layer name reaches the same norm in the other layer and no other.
+
+| `over` | `by` | What is paired |
+|---|---|---|
+| `group` | `site` | Each norm of the group with the site's norm of the same name. |
+| `group` | `site:rule/retention` | The group's `retention` with the site's. |
+| `group:control/retention` | `site` | The same pair. |
+| `group:control/custody` | `site:rule/shared-custody` | Those two, whatever their names. |
+
+**The same norm is the one with the same name, whatever its class.** A norm's id is `<class>/<name>`.
+A role declares one class for its norms, and the word is the rule corpus's own: `control` in one,
+`rule` in another. So the class says which corpus wrote the norm and not what it asks. The name is
+the only part two corpora can share, and it is unique within a layer. Comparing whole ids would pair
+nothing between two corpora that chose different words.
+
+The name is all that follows the class, so a norm at `control/custody/shared` is named
+`custody/shared`. Names are compared exactly, by case and by separator: `Retention` is not
+`retention`, and `shared-custody` is not `shared_custody`.
+
+A shared name is still a claim the host makes, not one the binary checks. A host that finds two
+norms of one name asking different questions names a norm on each side of each entry it wants.
+
+**A mixed entry is about the norm it names.** The bare side is that norm in its own layer. Read the
+other way, as every norm of the bare layer, `group` over `site:rule/tagged` would hide the violation
+this amendment is about.
+
+**An entry that pairs nothing warns.** Two layers may share no norm name, and then a bare entry
+between them does nothing. `run`, `check` and `--land` say so on stderr. The binding still loads, no
+exit status changes and the report has no field for it. `diff` compares verdicts and not what
+preempts them, so it says nothing. An entry that pairs one norm of ten does not warn: the other nine
+are preempted by nothing, and `overlaps` lists them where both layers select a node. A refusal was
+the other choice. It would stop a binding that
+loads today, and would break a host's CI when either corpus renamed a norm.
+
+**`overlaps` follows.** It lists norms with no entry between them, so two norms of different names
+under a bare entry are listed again. Quantities are paired the same way
+([RFC-0087 §5](0087-a-formula-reads-its-parameters-from-its-norm.md#5-precedence-annotates-a-quantity)).
+
+**A circle is what this pairing sends back to where it began.** `group` over `site`, beside
+`site:rule/retention` over `group:control/retention`, is still refused, because both entries reach
+`retention`. Beside `site:rule/retention` over `group:control/custody` it now loads. The group's
+`retention` leads to the site's, which leads to the group's `custody`, then the site's, and there it
+ends. #2761 refused that binding, because it took a bare name for every norm at once.
+
+A preempted verdict still does not count, `undetermined` included. What changed is which verdicts
+are preempted.

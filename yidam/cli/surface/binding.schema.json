@@ -67,7 +67,7 @@
     },
     "PrecedenceDecl": {
       "additionalProperties": false,
-      "description": "Which side the host follows where two layers both judge one node (RFC-0079 §10).",
+      "description": "Which side the host follows where two layers both judge one node (RFC-0079 §10). A side that\nnames only its layer stands for the norm of the same name as the other side's (#2769).",
       "properties": {
         "because": {
           "description": "A node in the host's own corpus that says why.",
