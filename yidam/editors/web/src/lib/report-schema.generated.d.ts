@@ -958,7 +958,7 @@ export interface YidamReportEnvelope {
    */
   model?: string | null;
   /**
-   * `index-status` only. Vector width.
+   * `index-status` and `index-verify`. Vector width.
    */
   embedding_dim?: number | null;
   /**
@@ -2173,7 +2173,7 @@ export interface YidamReportEnvelope {
     questions: string[];
   };
   /**
-   * `catalog-fetch` only. One row per catalog entry the run had something to do about — an entry declaring no `location:`, or only locations nothing can follow, is absent rather than present-and-empty. NOT `entries`, which this contract already gives to `log`'s commits. Two lists per row and they answer different questions: `obtained` is what was followed and cached, `skipped` is a declared address that was not, with the reason. A `kind: address` sitting beside a followable location is in neither — a records office is a real way to hold a source, not a failure, and reporting it as one on every run would train a reader to ignore the list.
+   * `catalog-fetch`, and `source add`, where it is what `--fetch` did and is otherwise empty. One row per catalog entry the run had something to do about — an entry declaring no `location:`, or only locations nothing can follow, is absent rather than present-and-empty. NOT `entries`, which this contract already gives to `log`'s commits. Two lists per row and they answer different questions: `obtained` is what was followed and cached, `skipped` is a declared address that was not, with the reason. A `kind: address` sitting beside a followable location is in neither — a records office is a real way to hold a source, not a failure, and reporting it as one on every run would train a reader to ignore the list.
    */
   fetched?: {
     /**

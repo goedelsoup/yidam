@@ -2037,7 +2037,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
     let landed_again = land(&landed_root).ok().json();
 
     let mut emitted = std::collections::BTreeSet::new();
-    for (command, report) in [
+    let reports = [
         ("intersect run", &layered_run),
         ("intersect check", &layered_checked),
         ("intersect run", &measured_layers_run),
@@ -2064,7 +2064,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
         ("intersect check", &lawless_checked),
         ("intersect run", &setless_run),
         ("intersect check", &setless_checked),
-    ] {
+    ];
+    for (command, report) in reports {
         let mut mine = std::collections::BTreeSet::new();
         crate::common::paths_of(report, "", &mut mine);
         for path in &mine {
@@ -2074,6 +2075,15 @@ fn every_emitted_field_is_declared_in_the_schema() {
             );
         }
         emitted.extend(mine);
+    }
+
+    // `collations` needs a collation, and `intersect_collate.rs` holds it.
+    for (command, absent) in [
+        ("intersect run", &[][..]),
+        ("intersect check", &["collations"]),
+    ] {
+        let mine = reports.iter().filter(|(c, _)| *c == command);
+        crate::common::assert_emits(command, mine.map(|(_, report)| *report), absent);
     }
 
     // A failure under a binding carries no fixture, and one under a role no layer. A judge's

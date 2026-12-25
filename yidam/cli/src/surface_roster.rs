@@ -11,11 +11,14 @@
 //!   script may use either. The `help` command, and `--help` on a subcommand, are clap's own.
 //!   A positional argument has no name a caller writes, so it has no entry.
 //! - `report`: every path `report.schema.json` declares, with the values an `enum` or `const`
-//!   allows there. `tests/suite/report_goldens.rs` holds that schema to what the binary emits,
-//!   with two limits. The schema is kept by hand, so a field in one of that test's `UNREACHED`
-//!   families can stop being emitted while the schema, and so the roster, still lists it. And a
-//!   path is not keyed by command, so a field can leave one report unnoticed while another has
-//!   the same path: `index_present` is in both `status` and `index-status`.
+//!   allows there. A top-level field has one entry for each command that emits it, written
+//!   `status: index_present`, from the `x-commands` the schema gives it. The envelope's own
+//!   fields are in every report and have one entry with no command. A nested path has one entry
+//!   too, however many commands share the field it is in: `nodes[].label` could leave `graph`
+//!   unnoticed while `corpus-index` still has it. `tests/suite/report_goldens.rs` holds the
+//!   schema, `x-commands` included, to what the binary emits. The schema is kept by hand, so a
+//!   path that test exempts can stop being emitted while the roster still lists it. A report the
+//!   schema does not declare, such as `query`'s, has no entry.
 //! - `checks`: every id a `check` field can carry, through [`yidam::declared_checks`].
 //! - `config`: every path `sadhana/config.schema.json` declares, with the values an `enum` or
 //!   `const` allows there. A unit test of the library derives it from the config types. Where a config type and this file both change, that
@@ -192,6 +195,61 @@ fn schema_entries(schema: &str) -> Vec<Entry> {
         .collect()
 }
 
+/// The key `report.schema.json` lists a top-level field's commands under.
+const COMMANDS: &str = "x-commands";
+
+/// Every path of the report contract, a top-level field once for each command that emits it.
+///
+/// `commands` is the tree's own, so a name that is misspelled in the schema, or belongs to a
+/// command that has gone, fails here.
+fn report_entries(schema: &Value, commands: &BTreeSet<String>) -> Vec<Entry> {
+    let mut paths = BTreeMap::new();
+    walk_schema(schema, schema, "", &mut paths);
+    let envelope: BTreeSet<&str> = schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (path, values) in paths {
+        let Some(field) = schema["properties"].get(&path) else {
+            out.insert(path, values);
+            continue;
+        };
+        let emitters: Vec<&str> = field
+            .get(COMMANDS)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            emitters.is_empty(),
+            envelope.contains(path.as_str()),
+            "`{path}` needs `{COMMANDS}`, the commands that emit it, unless it is one of the \
+             envelope's own fields: {emitters:?}"
+        );
+        if emitters.is_empty() {
+            out.insert(path, values);
+            continue;
+        }
+        for command in emitters {
+            assert!(
+                commands.contains(command),
+                "`{path}` says `{command}` emits it, and there is no such command"
+            );
+            out.insert(format!("{command}: {path}"), values.clone());
+        }
+    }
+    out.into_iter()
+        .map(|(name, values)| Entry {
+            values,
+            ..Entry::new(name)
+        })
+        .collect()
+}
+
 /// The `YIDAM_` variables a shell text expands. A comment line that names one is not a read.
 fn shell_reads(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -255,7 +313,10 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     let (mut commands, mut flags) = (BTreeSet::new(), BTreeSet::new());
     walk_commands(&tree, "", &mut commands, &mut flags);
 
-    let report = schema_entries("../sdks/parity/fixtures/reports/report.schema.json");
+    let contract = crate_dir().join("../sdks/parity/fixtures/reports/report.schema.json");
+    let contract = std::fs::read_to_string(contract).expect("the report contract is readable");
+    let contract = serde_json::from_str(&contract).expect("the report contract is JSON");
+    let report = report_entries(&contract, &commands);
 
     let mut checks: Vec<Entry> = yidam::declared_checks()
         .into_iter()
@@ -362,6 +423,32 @@ fn a_schema_walk_reaches_below_every_keyword() {
         .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
         .collect();
     assert_eq!(found, want);
+}
+
+/// A shared field is one name per command, and the paths below it are one name between them.
+#[test]
+fn a_top_level_report_field_is_keyed_by_each_command_that_emits_it() {
+    let schema = serde_json::json!({
+        "required": ["root"],
+        "properties": {
+            "root": { "type": "string" },
+            "mode": { "x-commands": ["a", "b c"], "enum": ["on"] },
+            "rows": { "x-commands": ["a"], "items": { "properties": { "mode": {} } } },
+        },
+    });
+    let commands = BTreeSet::from(["a".to_string(), "b c".to_string()]);
+    let found: Vec<(String, usize)> = report_entries(&schema, &commands)
+        .into_iter()
+        .map(|e| (e.name, e.values.len()))
+        .collect();
+    let want = [
+        ("a: mode", 1),
+        ("a: rows", 0),
+        ("b c: mode", 1),
+        ("root", 0),
+        ("rows[].mode", 0),
+    ];
+    assert_eq!(found, want.map(|(name, n)| (name.to_string(), n)));
 }
 
 #[test]

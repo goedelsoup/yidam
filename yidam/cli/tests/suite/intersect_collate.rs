@@ -1017,6 +1017,9 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
         "package norm\nviolated := [1]\nsatisfied := set()\n",
     );
     let ruled = collate(&root, "reviewing").failed().json();
+    // `landed` needs `--land`, and the landing test reads it.
+    crate::common::assert_emits("intersect collate", [&full, &ruled], &["landed"]);
+    crate::common::assert_emits("intersect check", [&checked], &[]);
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [

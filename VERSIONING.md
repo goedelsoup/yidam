@@ -368,13 +368,19 @@ with the roster the last `cli/v*` release carried: a name that is gone and has n
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
 the gate reports itself skipped.
 
-Two removals of a report field get past it:
+A field at the top of a report is listed once for each command that emits it, as
+`status: index_present`, so it cannot leave `status` unnoticed while `index status` still has
+it. The commands come from `x-commands` in `report.schema.json`, and tests compare that list
+with the reports each command emits. A new field, or a new command that emits one, fails them
+until it is added there. Regenerating the roster then picks it up.
 
-- The report paths come from `report.schema.json`, which is kept by hand. A test holds the
-  schema to what the commands emit, except for the families it lists as `UNREACHED`. A field in
-  one of those can stop being emitted while the schema still has it.
-- A path does not say which command reports it. `index_present` could leave `status` unnoticed
-  while `index-status` still has it.
+Three things about reports are still not held:
+
+- A path below the top level is listed once, without a command. `nodes[].label` could leave
+  `graph` unnoticed while `corpus-index` still has it.
+- The schema is kept by hand. A path that `report_goldens.rs` exempts, because its fixture
+  cannot reach it, can stop being emitted while the schema still has it.
+- A report the schema does not declare has no entry. `query`'s is one.
 
 ### Pinning in derived repos
 

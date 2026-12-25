@@ -2250,6 +2250,7 @@ fn a_recorded_session_names_the_calls_that_reached_a_node() {
             "`record --node` emits `{path}`, which report.schema.json does not declare"
         );
     }
+    common::assert_emits("record", [&doc], &["consumption", "fold"]);
     assert!(
         emitted.contains("node_calls.calls[].results"),
         "{emitted:?}"
@@ -2381,6 +2382,7 @@ fn a_fold_commits_the_record_and_loses_no_line() {
         );
     }
     assert!(emitted.contains("fold.commit.sha"), "{emitted:?}");
+    common::assert_emits("record", [&doc], &["consumption", "node_calls"]);
 }
 
 /// The default, which is every server this repository shipped before #719.

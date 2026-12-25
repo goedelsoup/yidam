@@ -1716,6 +1716,102 @@ fn every_live_report_field_is_declared_in_the_schema() {
     assert_contract(&found, &invalid, LIVE_WITNESSES, "live reports");
 }
 
+/// What the reports below cannot carry, and the suite file that holds it instead through
+/// [`common::assert_emits`]: a command and its fields here, or a command with no fields where
+/// this file cannot make its report at all ([`NO_REPORT`] says why).
+///
+/// [`UNREACHED`] asks whether *any* report reaches a declaration, so it cannot say that one
+/// command of two stopped emitting it.
+const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
+    (
+        "cycle",
+        &["since_last", "since_last_unread"],
+        "cycle_rounds.rs",
+    ),
+    ("import notes", &[], "notes_import.rs"),
+    ("index verify", &[], "index_verify.rs"),
+    ("intersect check", &[], "intersect_collate.rs"),
+    ("intersect collate", &[], "intersect_collate.rs"),
+    ("intersect diff", &[], "intersect_diff.rs"),
+    ("intersect run", &[], "intersect.rs"),
+    (
+        "neighbors",
+        &["rejected"],
+        "graph_and_count_readers_args.rs",
+    ),
+    ("record", &["fold", "node_calls"], "mcp_serve.rs"),
+    ("source add", &[], "source_add.rs"),
+    ("source import", &[], "source_import.rs"),
+    ("source search", &[], "source_add.rs"),
+];
+
+/// `x-commands` says which commands emit each top-level field, and the public-name roster is
+/// generated from it (#2589). So it is held to the reports from both sides: a command that
+/// starts to emit a field has to be added, and one that stops has to be taken out, which is
+/// what makes the removal visible while another command still emits a field of that name.
+#[test]
+fn every_top_level_field_names_the_commands_that_emit_it() {
+    let schema = schema();
+    let listed: BTreeSet<String> = schema["properties"]
+        .as_object()
+        .expect("the contract's fields")
+        .values()
+        .filter_map(|field| field["x-commands"].as_array())
+        .flatten()
+        .map(|command| command.as_str().expect("a command path").to_string())
+        .collect();
+
+    let tmp = stage();
+    let mut reports: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (name, args) in COMMANDS {
+        let path = fixture_dir().join("expected").join(format!("{name}.json"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let doc = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        reports.entry(path_of(args, &listed)).or_default().push(doc);
+    }
+    for (_, args) in LIVE {
+        let mut a = args.to_vec();
+        a.extend_from_slice(&["--format", "json"]);
+        let doc = run(tmp.path(), &a).json();
+        reports.entry(path_of(args, &listed)).or_default().push(doc);
+    }
+    // `--bless` writes, so it has a stage of its own.
+    let blessed = run(stage().path(), &["lint", "--bless", "--format", "json"]).json();
+    reports.entry("lint".to_string()).or_default().push(blessed);
+    for (command, docs) in &reports {
+        let absent = HELD_ELSEWHERE
+            .iter()
+            .find(|(c, ..)| c == command)
+            .map_or(&[][..], |(_, fields, _)| fields);
+        common::assert_emits(command, docs, absent);
+    }
+
+    // Every other command the contract names is held by its own suite, and says so there.
+    let here: BTreeSet<String> = reports.into_keys().collect();
+    let elsewhere: BTreeSet<String> = HELD_ELSEWHERE
+        .iter()
+        .filter(|(_, fields, _)| fields.is_empty())
+        .map(|(command, ..)| command.to_string())
+        .collect();
+    assert_eq!(
+        listed.difference(&here).cloned().collect::<BTreeSet<_>>(),
+        elsewhere,
+        "report.schema.json's `x-commands` names the commands on the left and no report here \
+         is theirs. Hold each with `common::assert_emits` in its own suite and list it in \
+         HELD_ELSEWHERE."
+    );
+    for (command, _, file) in HELD_ELSEWHERE {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/suite")
+            .join(file);
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        assert!(
+            text.contains("assert_emits(") && text.contains(&format!("\"{command}\"")),
+            "{file} is said to hold the fields of `{command}` and never asks about them"
+        );
+    }
+}
+
 /// The `skipped` verdict, against the contract that declares it.
 ///
 /// Every run in this file is made against the staged fixture, where the repository check

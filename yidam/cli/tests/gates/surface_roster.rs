@@ -119,6 +119,23 @@ impl Removal {
             .is_some_and(|rest| rest.is_empty() || below.iter().any(|b| rest.starts_with(b)))
     }
 
+    /// Whether this line is for a top-level report field and `name` is a path below that field.
+    ///
+    /// A path below is not keyed by command, so it goes with the field only where no command in
+    /// `here` still emits one of that name. Where one does, the path was lost from a report that
+    /// is still there, and needs a line of its own.
+    fn covers_below(&self, section: &str, name: &str, here: &Roster) -> bool {
+        let Some((_, field)) = self.name.split_once(": ") else {
+            return false;
+        };
+        let emitted = |n: &String| n.split_once(": ").is_some_and(|(_, f)| f == field);
+        (self.surface.as_str(), section) == ("report", "report")
+            && name
+                .strip_prefix(field)
+                .is_some_and(|rest| [".", "[]"].iter().any(|b| rest.starts_with(b)))
+            && !here.get("report").is_some_and(|n| n.iter().any(emitted))
+    }
+
     fn holds(&self, roster: &Roster) -> bool {
         roster
             .get(&self.surface)
@@ -154,7 +171,10 @@ fn problems(released: Version, then: &Roster, here: &Roster, ledger: &[Removal])
     for (section, names) in then {
         let now = here.get(section).unwrap_or(&none);
         for name in names.difference(now) {
-            if !speaking.iter().any(|line| line.covers(section, name)) {
+            let recorded = |line: &&Removal| {
+                line.covers(section, name) || line.covers_below(section, name, here)
+            };
+            if !speaking.iter().any(recorded) {
                 out.push(format!("{section}: `{name}` is gone and has no line"));
             }
         }
@@ -431,6 +451,41 @@ fn a_line_covers_what_was_below_it_and_no_neighbour() {
             &[line("report", "rows[].id", "cli/v0.38.0")]
         ),
         ["report: `rows[].idle` is gone and has no line"]
+    );
+}
+
+/// `status: nodes` leaving is a removal while `graph: nodes` stays. The paths below the field are
+/// shared, so they go with the last command that has it and not before.
+#[test]
+fn a_report_field_leaves_one_command_at_a_time() {
+    let then = roster(
+        r#"{"report": [
+            {"name": "graph: nodes"}, {"name": "status: nodes"},
+            {"name": "nodes[].id"}, {"name": "nodes_total"}
+        ]}"#,
+    );
+    let gone = |names: &[&str]| {
+        let mut here = then.clone();
+        let report = here.get_mut("report").unwrap();
+        names.iter().for_each(|n| assert!(report.remove(*n), "{n}"));
+        here
+    };
+    let status = line("report", "status: nodes", "cli/v0.38.0");
+    let graph = line("report", "graph: nodes", "cli/v0.38.0");
+    assert_eq!(
+        problems(RELEASED, &then, &gone(&["status: nodes"]), &[]),
+        ["report: `status: nodes` is gone and has no line"]
+    );
+    let shared = gone(&["status: nodes", "nodes[].id"]);
+    assert_eq!(
+        problems(RELEASED, &then, &shared, &[status]),
+        ["report: `nodes[].id` is gone and has no line"]
+    );
+    let status = line("report", "status: nodes", "cli/v0.38.0");
+    let all = gone(&["status: nodes", "graph: nodes", "nodes[].id", "nodes_total"]);
+    assert_eq!(
+        problems(RELEASED, &then, &all, &[status, graph]),
+        ["report: `nodes_total` is gone and has no line"]
     );
 }
 

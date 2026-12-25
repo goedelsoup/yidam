@@ -617,6 +617,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
     ];
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in &reports {
+        common::assert_emits(command, [report], &[]);
         let mut mine = std::collections::BTreeSet::new();
         common::paths_of(report, "", &mut mine);
         for path in &mine {
