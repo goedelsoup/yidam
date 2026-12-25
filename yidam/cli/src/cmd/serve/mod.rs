@@ -37,6 +37,8 @@ mod refusal;
 mod resources;
 mod sources;
 pub(crate) mod tools;
+#[cfg(feature = "serve-http")]
+mod transport;
 
 use anyhow::Result;
 use serde_json::{json, Value};

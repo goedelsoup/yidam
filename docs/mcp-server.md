@@ -437,6 +437,12 @@ JSON object; a notification gets `202` and no body. A body past 1 MiB gets `413`
 messages a client did not ask for, so it opens no event stream. The MCP spec allows that in as
 many words.
 
+**What to rely on is in the contract.** The `transport` section of
+[`tools.json`](../yidam/sdks/parity/mcp/tools.json) lists every path, its methods, its statuses and
+its refusal codes. Changing one moves the contract version. A refusal's body is a code, a colon and
+some words, such as `body-too-large: …`. Match the code. The words are for a person and may change.
+Response headers are not part of it.
+
 The [threat model](threat-model.md#clients-of-the-server) says what each bind promises.
 
 **It is the same server.** The same code the stdio transport calls produces the tools, the
@@ -634,6 +640,9 @@ orchestrator's probe carries neither. So neither reads anything from the corpus:
 
 The server binds first and loads second. A large corpus takes a while to load, and `/mcp` answers
 `503` until it is done. A `POST` to either probe path is an ordinary request, checked like `/mcp`.
+
+Both paths and their statuses are in the contract's `transport` section, so a manifest may rely on
+them.
 
 Tool calls run one at a time, and both probes answer while one runs.
 
@@ -1335,7 +1344,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.64.0",
+{"contract": "0.65.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
