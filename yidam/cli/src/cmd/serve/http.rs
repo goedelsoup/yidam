@@ -58,18 +58,9 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use super::oauth::{self, Verifier};
+use super::transport::{Refusal, Route, Success, ENDPOINT, HEALTHZ, READYZ};
 use super::{Caller, ServerState};
 use crate::env::{Env, SERVE_TOKEN};
-
-/// The one endpoint path. The spec asks for a single one, so there is a single one; a request
-/// to any other path is told which it wanted rather than 404'd blankly.
-pub(crate) const ENDPOINT: &str = "/mcp";
-
-/// Liveness: the process is up and its accept loop is running.
-pub(crate) const HEALTHZ: &str = "/healthz";
-
-/// Readiness: the corpus is loaded and a trivial read of it answers.
-pub(crate) const READYZ: &str = "/readyz";
 
 /// How much of a refused request's body is read before closing, so the close is a FIN and not
 /// an RST. 64 KiB — larger than any legitimate JSON-RPC call this server takes, and small
@@ -91,95 +82,49 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(75);
 /// The most connections held at once. One past it is closed unanswered.
 const MAX_CONNECTIONS: usize = 128;
 
-/// Why a request was refused, frozen the way the MCP contract's own reason strings are.
-///
-/// A token rather than a sentence because a client acts on it: `origin-not-allowed` is a
-/// deployment fix and `no-sse-stream` is not a fix at all — it is the server saying it has no
-/// server-initiated messages to stream, which the spec allows in as many words. A value outside
-/// this set is a divergence; something needing a new one should add it here first.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub(crate) enum Refusal {
-    /// The `Origin` header names a site that was not allowed. 403.
-    OriginNotAllowed,
-    /// A token is configured and this request did not carry it. 401.
-    Unauthorized,
-    /// `MCP-Protocol-Version` was not a protocol version. 400.
-    MalformedProtocolVersion,
-    /// GET: this server offers no server-initiated SSE stream. 405, and the spec's own answer.
-    NoSseStream,
-    /// DELETE: this server assigns no session, so there is none to end. 405.
-    NoSessionToDelete,
-    /// Any other method on the endpoint. 405.
-    MethodNotAllowed,
-    /// A path that is not the endpoint. 404.
-    UnknownEndpoint,
+/// What a refusal says after its code, and what to do about it.
+fn words(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::OriginNotAllowed => "this request carried an Origin this server was not \
+             started with. Pass `--allow-origin <url>` for each browser origin that may reach it."
+            .to_string(),
+        // Names where the token comes from and never what it is: the caller who lacks it
+        // learns which header to send, and the operator learns which setting to look up.
+        Refusal::Unauthorized => format!(
+            "this server requires `Authorization: Bearer <token>`, carrying the token its \
+             operator set in {TOKEN_VAR} or `--token-file`."
+        ),
+        Refusal::MalformedProtocolVersion => {
+            "MCP-Protocol-Version must be a dated version such as 2025-06-18.".to_string()
+        }
+        Refusal::NoSseStream => format!(
+            "this server sends no messages a client did not ask for, so it opens no event \
+             stream. POST {ENDPOINT} instead."
+        ),
+        Refusal::NoSessionToDelete => {
+            "this server assigns no Mcp-Session-Id, so there is no session to end.".to_string()
+        }
+        Refusal::MethodNotAllowed => {
+            format!("{ENDPOINT} answers POST, carrying one JSON-RPC message as its body.")
+        }
+        Refusal::UnknownEndpoint => format!("the MCP endpoint is {ENDPOINT}."),
+        Refusal::BodyTooLarge => format!("a request body may hold {MAX_BODY} bytes"),
+        Refusal::BodyTimeout => format!(
+            "the body did not arrive within {} s",
+            BODY_TIMEOUT.as_secs()
+        ),
+        Refusal::BodyUnreadable => "the body broke off or could not be parsed".to_string(),
+        Refusal::Loading => {
+            format!("the corpus is not loaded yet; {READYZ} answers 200 once it is\n")
+        }
+        Refusal::Unready => "the corpus loaded and a read of it failed\n".to_string(),
+    }
 }
 
-impl Refusal {
-    /// The typed status, not a `u16`. `StatusCode::from_u16` is fallible and every call to it
-    /// here would be an `expect` on a constant — a panic path in production code to express
-    /// something the type system already knows.
-    pub(crate) fn status(self) -> StatusCode {
-        match self {
-            Self::OriginNotAllowed => StatusCode::FORBIDDEN,
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::MalformedProtocolVersion => StatusCode::BAD_REQUEST,
-            Self::NoSseStream | Self::NoSessionToDelete | Self::MethodNotAllowed => {
-                StatusCode::METHOD_NOT_ALLOWED
-            }
-            Self::UnknownEndpoint => StatusCode::NOT_FOUND,
-        }
-    }
-
-    /// The frozen token, and then a sentence saying what to do about it.
-    pub(crate) fn token(self) -> &'static str {
-        match self {
-            Self::OriginNotAllowed => "origin-not-allowed",
-            Self::Unauthorized => "unauthorized",
-            Self::MalformedProtocolVersion => "malformed-protocol-version",
-            Self::NoSseStream => "no-sse-stream",
-            Self::NoSessionToDelete => "no-session-to-delete",
-            Self::MethodNotAllowed => "method-not-allowed",
-            Self::UnknownEndpoint => "unknown-endpoint",
-        }
-    }
-
-    pub(crate) fn message(self) -> String {
-        match self {
-            Self::OriginNotAllowed => format!(
-                "{}: this request carried an Origin this server was not started with. Pass \
-                 `--allow-origin <url>` for each browser origin that may reach it.",
-                self.token()
-            ),
-            // Names where the token comes from and never what it is: the caller who lacks it
-            // learns which header to send, and the operator learns which setting to look up.
-            Self::Unauthorized => format!(
-                "{}: this server requires `Authorization: Bearer <token>`, carrying the token \
-                 its operator set in {TOKEN_VAR} or `--token-file`.",
-                self.token()
-            ),
-            Self::MalformedProtocolVersion => format!(
-                "{}: MCP-Protocol-Version must be a dated version such as 2025-06-18.",
-                self.token()
-            ),
-            Self::NoSseStream => format!(
-                "{}: this server sends no messages a client did not ask for, so it opens no \
-                 event stream. POST {ENDPOINT} instead.",
-                self.token()
-            ),
-            Self::NoSessionToDelete => format!(
-                "{}: this server assigns no Mcp-Session-Id, so there is no session to end.",
-                self.token()
-            ),
-            Self::MethodNotAllowed => format!(
-                "{}: {ENDPOINT} answers POST, carrying one JSON-RPC message as its body.",
-                self.token()
-            ),
-            Self::UnknownEndpoint => {
-                format!("{}: the MCP endpoint is {ENDPOINT}.", self.token())
-            }
-        }
-    }
+/// The refusal as a response: its status, and its code before the words.
+fn refuse(refusal: Refusal, why: &str) -> Response<Full<Bytes>> {
+    let body = format!("{}: {why}", refusal.token());
+    build(refusal.status(), TEXT, Bytes::from(body))
 }
 
 /// Whether a well-formed JSON-RPC message expects an answer.
@@ -381,9 +326,8 @@ impl OAuthGate {
             challenge: header(false)?,
             challenge_invalid: header(true)?,
             unauthorized: format!(
-                "{}: this server requires `Authorization: Bearer <token>`, carrying an access \
+                "this server requires `Authorization: Bearer <token>`, carrying an access \
                  token for {} from {}. The metadata at {} says where to get one.",
-                Refusal::Unauthorized.token(),
                 settings.resource,
                 settings.issuer,
                 oauth::METADATA_PATH,
@@ -430,12 +374,12 @@ impl Auth {
         }
     }
 
-    /// The 401's body. Under OAuth it names the issuer rather than a setting the caller
+    /// What the 401 says after its code. Under OAuth it names the issuer rather than a setting the caller
     /// cannot see.
     fn unauthorized(&self) -> String {
         match self {
             Self::Provider(gate) => gate.unauthorized.clone(),
-            _ => Refusal::Unauthorized.message(),
+            _ => words(Refusal::Unauthorized),
         }
     }
 
@@ -455,6 +399,13 @@ impl Auth {
 pub(crate) struct Policy {
     pub(crate) origins: Vec<String>,
     pub(crate) auth: Auth,
+}
+
+impl Policy {
+    /// The path a request names, where this server has one there.
+    fn route(&self, path: &str) -> Option<Route> {
+        Route::at(path, matches!(self.auth, Auth::Provider(_)))
+    }
 }
 
 /// The address `--bind` names, or a refusal saying which to write instead (#1259).
@@ -521,15 +472,11 @@ pub(crate) fn admit(
     protocol_version: Option<&str>,
     policy: &Policy,
 ) -> Admission {
-    if matches!(*method, Method::GET | Method::HEAD) {
-        match path {
-            HEALTHZ => return Admission::Probe(Probe::Live),
-            READYZ => return Admission::Probe(Probe::Ready),
-            oauth::METADATA_PATH if matches!(policy.auth, Auth::Provider(_)) => {
-                return Admission::Metadata
-            }
-            _ => {}
-        }
+    match policy.route(path).filter(|route| route.accepts(method)) {
+        Some(Route::Live) => return Admission::Probe(Probe::Live),
+        Some(Route::Ready) => return Admission::Probe(Probe::Ready),
+        Some(Route::Metadata) => return Admission::Metadata,
+        Some(Route::Mcp) | None => {}
     }
     match vet(
         method,
@@ -544,7 +491,7 @@ pub(crate) fn admit(
     }
 }
 
-/// The answer to a probe: a status and a body naming no corpus content.
+/// The answer to a probe: a body naming no corpus content, or why it is not ready.
 ///
 /// `state` is `None` until the load finishes. Ready means more than loaded: the summary
 /// resource is computed from the loaded corpus, and only its success reaches the caller —
@@ -552,19 +499,22 @@ pub(crate) fn admit(
 pub(crate) fn probe_answer(
     probe: Probe,
     state: Option<&ServerState>,
-) -> (StatusCode, &'static str) {
+) -> Result<&'static str, Refusal> {
     match (probe, state) {
-        (Probe::Live, _) => (StatusCode::OK, "live\n"),
-        (Probe::Ready, None) => (StatusCode::SERVICE_UNAVAILABLE, LOADING),
+        (Probe::Live, _) => Ok("live\n"),
+        (Probe::Ready, None) => Err(Refusal::Loading),
         (Probe::Ready, Some(state)) => {
-            match super::resources::read(state, "yidam://graph/summary") {
-                Ok(_) => (StatusCode::OK, "ready\n"),
-                Err(_) => (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "unready: the corpus loaded and a read of it failed\n",
-                ),
-            }
+            readiness(super::resources::read(state, "yidam://graph/summary").is_ok())
         }
+    }
+}
+
+/// Whether a loaded corpus is ready: whether the read of it `answered`.
+fn readiness(answered: bool) -> Result<&'static str, Refusal> {
+    if answered {
+        Ok("ready\n")
+    } else {
+        Err(Refusal::Unready)
     }
 }
 
@@ -572,17 +522,12 @@ pub(crate) fn probe_answer(
 ///
 /// Not a wait for the call, which a kubelet reads as a failure, and not a 503: taking a lone
 /// replica out of service would turn a slow answer into none.
-fn busy_answer(probe: Probe) -> (StatusCode, &'static str) {
+fn busy_answer(probe: Probe) -> Result<&'static str, Refusal> {
     match probe {
         Probe::Live => probe_answer(probe, None),
-        Probe::Ready => (StatusCode::OK, "ready\n"),
+        Probe::Ready => readiness(true),
     }
 }
-
-/// What [`READYZ`] and [`ENDPOINT`] both answer while the corpus loads. A 503 and not a
-/// [`Refusal`]: nothing about the request is wrong, and the same request will be served once
-/// the load is done.
-const LOADING: &str = "loading: the corpus is not loaded yet; /readyz answers 200 once it is\n";
 
 /// The transport's decision about one request, before the body is parsed: who sent it, or why
 /// it is refused.
@@ -610,11 +555,11 @@ pub(crate) fn vet(
             return Err(Refusal::MalformedProtocolVersion);
         }
     }
-    if path != ENDPOINT {
+    if policy.route(path) != Some(Route::Mcp) {
         return Err(Refusal::UnknownEndpoint);
     }
     match *method {
-        Method::POST => Ok(caller),
+        _ if Route::Mcp.accepts(method) => Ok(caller),
         Method::GET => Err(Refusal::NoSseStream),
         Method::DELETE => Err(Refusal::NoSessionToDelete),
         _ => Err(Refusal::MethodNotAllowed),
@@ -656,7 +601,7 @@ fn answer(state: &mut ServerState, caller: &Caller, msg: &Value) -> Value {
 /// every use of it here would end in an `expect` over a literal. Setting the parts directly with
 /// `HeaderValue::from_static` moves that check to compile time and leaves no panic path in a
 /// network-facing loop.
-fn respond(status: StatusCode, content_type: &'static str, body: Bytes) -> Response<Full<Bytes>> {
+fn build(status: StatusCode, content_type: &'static str, body: Bytes) -> Response<Full<Bytes>> {
     let mut response = Response::new(Full::new(body));
     *response.status_mut() = status;
     response
@@ -665,12 +610,17 @@ fn respond(status: StatusCode, content_type: &'static str, body: Bytes) -> Respo
     response
 }
 
-fn text(status: StatusCode, body: String) -> Response<Full<Bytes>> {
-    respond(status, "text/plain; charset=utf-8", Bytes::from(body))
+/// An answer. Its status is a [`Success`], and [`refuse`] takes a [`Refusal`], so a status the
+/// contract does not declare has no way out of this file.
+fn respond(status: Success, content_type: &'static str, body: Bytes) -> Response<Full<Bytes>> {
+    build(status.status(), content_type, body)
 }
 
-fn json_response(status: StatusCode, value: &Value) -> Response<Full<Bytes>> {
-    respond(status, "application/json", Bytes::from(value.to_string()))
+const TEXT: &str = "text/plain; charset=utf-8";
+
+fn json_response(value: &Value) -> Response<Full<Bytes>> {
+    let body = Bytes::from(value.to_string());
+    respond(Success::Ok, "application/json", body)
 }
 
 /// Read and discard a refused request's body, before answering it.
@@ -689,31 +639,30 @@ fn json_response(status: StatusCode, value: &Value) -> Response<Full<Bytes>> {
 /// stops reading past the cap, and a body larger than that is an oversized request being
 /// refused, which has no claim on politeness. A caller that sends nothing gets
 /// [`DRAIN_TIMEOUT`].
-async fn drain(req: Request<hyper::body::Incoming>) {
-    let body = Limited::new(req.into_body(), DRAIN_LIMIT).collect();
-    let _ = tokio::time::timeout(DRAIN_TIMEOUT, body).await;
+async fn drain<B: hyper::body::Body>(body: B, limit: Duration)
+where
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let body = Limited::new(body, DRAIN_LIMIT).collect();
+    let _ = tokio::time::timeout(limit.min(DRAIN_TIMEOUT), body).await;
 }
 
 /// Read a welcome request's body, within [`MAX_BODY`] and `limit`, or the refusal.
-async fn read_body<B>(body: B, limit: Duration) -> Result<Bytes, (StatusCode, String)>
+async fn read_body<B>(body: B, limit: Duration) -> Result<Bytes, (Refusal, String)>
 where
     B: hyper::body::Body,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     match tokio::time::timeout(limit, Limited::new(body, MAX_BODY).collect()).await {
         Ok(Ok(body)) => Ok(body.to_bytes()),
-        Ok(Err(e)) if e.is::<LengthLimitError>() => Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!("body-too-large: a request body may hold {MAX_BODY} bytes"),
-        )),
-        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, format!("body-unreadable: {e}"))),
-        Err(_) => Err((
-            StatusCode::REQUEST_TIMEOUT,
-            format!(
-                "body-timeout: the body did not arrive within {} s",
-                limit.as_secs()
-            ),
-        )),
+        Ok(Err(e)) if e.is::<LengthLimitError>() => {
+            Err((Refusal::BodyTooLarge, words(Refusal::BodyTooLarge)))
+        }
+        Ok(Err(e)) => {
+            let why = words(Refusal::BodyUnreadable);
+            Err((Refusal::BodyUnreadable, format!("{why}: {e}")))
+        }
+        Err(_) => Err((Refusal::BodyTimeout, words(Refusal::BodyTimeout))),
     }
 }
 
@@ -743,12 +692,18 @@ async fn dispatch(state: &Arc<Mutex<ServerState>>, caller: Caller, msg: Value) -
 
 /// Serve one HTTP request. The only function here that touches hyper types.
 ///
-/// `state` is empty until the load finishes, and is set once.
-async fn serve_one(
+/// `state` is empty until the load finishes, and is set once. `body_timeout` is
+/// [`BODY_TIMEOUT`], and shorter in a test.
+async fn serve_one<B>(
     state: &OnceCell<Arc<Mutex<ServerState>>>,
     policy: &Policy,
-    req: Request<hyper::body::Incoming>,
-) -> Response<Full<Bytes>> {
+    body_timeout: Duration,
+    req: Request<B>,
+) -> Response<Full<Bytes>>
+where
+    B: hyper::body::Body,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let header = |name: &str| {
         req.headers()
             .get(name)
@@ -780,71 +735,71 @@ async fn serve_one(
         policy,
     ) {
         Admission::Probe(probe) => {
-            let (status, body) = match state.get().map(|s| s.try_lock()) {
+            let answer = match state.get().map(|s| s.try_lock()) {
                 None => probe_answer(probe, None),
                 Some(Ok(state)) => probe_answer(probe, Some(&state)),
                 Some(Err(_)) => busy_answer(probe),
             };
-            return text(status, body.to_string());
+            return match answer {
+                Ok(body) => respond(Success::Ok, TEXT, Bytes::from(body)),
+                Err(refusal) => refuse(refusal, &words(refusal)),
+            };
         }
         Admission::Metadata => {
             let body = match &policy.auth {
                 Auth::Provider(gate) => gate.metadata.clone(),
                 _ => Bytes::new(),
             };
-            return respond(StatusCode::OK, "application/json", body);
+            return respond(Success::Ok, "application/json", body);
         }
         Admission::Refused(refusal) => {
-            drain(req).await;
+            drain(req.into_body(), body_timeout).await;
             if refusal == Refusal::Unauthorized {
                 // A 401 must name its scheme (RFC 7235 §3.1), and under `--oauth` where the
                 // metadata is (RFC 9728 §5.1).
-                let mut response = text(refusal.status(), policy.auth.unauthorized());
+                let mut response = refuse(refusal, &policy.auth.unauthorized());
                 response.headers_mut().insert(
                     WWW_AUTHENTICATE,
                     policy.auth.challenge(authorization.is_some()),
                 );
                 return response;
             }
-            return text(refusal.status(), refusal.message());
+            return refuse(refusal, &words(refusal));
         }
         Admission::Mcp(caller) => caller,
     };
     // After the policy, so a caller the policy refuses learns nothing — not even that the
     // server is still loading.
     let Some(state) = state.get() else {
-        drain(req).await;
-        return text(StatusCode::SERVICE_UNAVAILABLE, LOADING.to_string());
+        drain(req.into_body(), body_timeout).await;
+        return refuse(Refusal::Loading, &words(Refusal::Loading));
     };
 
-    let body = match read_body(req.into_body(), BODY_TIMEOUT).await {
+    let body = match read_body(req.into_body(), body_timeout).await {
         Ok(b) => b,
-        Err((status, why)) => return text(status, why),
+        Err((refusal, why)) => return refuse(refusal, &why),
     };
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
             // A parse error is a JSON-RPC concern, not an HTTP one: the request arrived
             // intact, so it is answered with the same -32700 the stdio loop sends.
-            return json_response(
-                StatusCode::OK,
-                &json!({
-                    "jsonrpc": "2.0", "id": null,
-                    "error": {"code": -32700, "message": format!("parse error: {e}")}
-                }),
-            );
+            return json_response(&json!({
+                "jsonrpc": "2.0", "id": null,
+                "error": {"code": -32700, "message": format!("parse error: {e}")}
+            }));
         }
     };
 
     match classify(&msg) {
         // The reload RFC-0029 requires is what makes the state mutable at all; see
         // `ServerState::reload`.
-        Outcome::Answer => json_response(StatusCode::OK, &dispatch(state, caller, msg).await),
+        Outcome::Answer => json_response(&dispatch(state, caller, msg).await),
         // 202 with no body, which the spec requires in those words for a notification or a
         // response. The stdio loop's equivalent is writing nothing at all.
         Outcome::Accepted => {
             let mut response = Response::new(Full::new(Bytes::new()));
-            *response.status_mut() = StatusCode::ACCEPTED;
+            *response.status_mut() = Success::Accepted.status();
             response
         }
     }
@@ -941,7 +896,8 @@ pub(crate) fn serve(
                             let state = Rc::clone(&state);
                             let policy = Rc::clone(&policy);
                             async move {
-                                Ok::<_, Infallible>(serve_one(&state, &policy, req).await)
+                                let answer = serve_one(&state, &policy, BODY_TIMEOUT, req);
+                                Ok::<_, Infallible>(answer.await)
                             }
                         });
                         // A connection that fails is that client's problem, not the server's:
@@ -978,7 +934,7 @@ mod tests {
 
     // ── the body ──────────────────────────────────────────────────────────────
 
-    fn read(body: Full<Bytes>) -> Result<Bytes, (StatusCode, String)> {
+    fn read(body: Full<Bytes>) -> Result<Bytes, (Refusal, String)> {
         crate::runtime::block_on(read_body(body, BODY_TIMEOUT))
     }
 
@@ -987,29 +943,15 @@ mod tests {
         let at = Full::new(Bytes::from(vec![b' '; MAX_BODY]));
         assert_eq!(read(at).unwrap().len(), MAX_BODY);
         let past = Full::new(Bytes::from(vec![b' '; MAX_BODY + 1]));
-        let (status, why) = read(past).unwrap_err();
-        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
-        assert!(why.starts_with("body-too-large:"), "{why}");
+        assert_eq!(read(past).unwrap_err().0, Refusal::BodyTooLarge);
     }
 
     /// A client that sends its headers and then nothing.
     #[test]
     fn a_body_that_never_arrives_is_given_up_on() {
-        struct Silent;
-        impl hyper::body::Body for Silent {
-            type Data = Bytes;
-            type Error = Infallible;
-            fn poll_frame(
-                self: std::pin::Pin<&mut Self>,
-                _: &mut std::task::Context<'_>,
-            ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Infallible>>>
-            {
-                std::task::Poll::Pending
-            }
-        }
-        let waited = read_body(Silent, Duration::from_millis(20));
-        let (status, _) = crate::runtime::block_on(waited).unwrap_err();
-        assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+        let waited = read_body(Sent::Silent, Duration::from_millis(20));
+        let (refusal, _) = crate::runtime::block_on(waited).unwrap_err();
+        assert_eq!(refusal, Refusal::BodyTimeout);
     }
 
     // ── Origin ────────────────────────────────────────────────────────────────
@@ -1122,7 +1064,7 @@ mod tests {
             vet(&Method::POST, "/", None, None, None, &Policy::default()).err(),
             Some(Refusal::UnknownEndpoint)
         );
-        assert!(Refusal::UnknownEndpoint.message().contains(ENDPOINT));
+        assert!(words(Refusal::UnknownEndpoint).contains(ENDPOINT));
     }
 
     // ── protocol version ──────────────────────────────────────────────────────
@@ -1218,48 +1160,13 @@ mod tests {
 
     // ── the reason vocabulary ─────────────────────────────────────────────────
 
-    /// Every refusal has its own token and its own status, and says what to do next.
-    ///
-    /// Two refusals sharing a token would be two different repairs a client cannot tell
-    /// apart, which is the failure `degraded_reason` exists to prevent one layer up.
+    /// Every refusal says what to do next, after its code. `transport` holds the codes.
     #[test]
-    fn the_refusal_tokens_are_distinct_and_each_says_its_repair() {
-        // The list is held to the enum by an exhaustive match: a variant added later fails to
-        // compile here until it is listed, rather than going untested without a failure.
-        let all = [
-            Refusal::OriginNotAllowed,
-            Refusal::Unauthorized,
-            Refusal::MalformedProtocolVersion,
-            Refusal::NoSseStream,
-            Refusal::NoSessionToDelete,
-            Refusal::MethodNotAllowed,
-            Refusal::UnknownEndpoint,
-        ];
-        for r in all {
-            match r {
-                Refusal::OriginNotAllowed
-                | Refusal::Unauthorized
-                | Refusal::MalformedProtocolVersion
-                | Refusal::NoSseStream
-                | Refusal::NoSessionToDelete
-                | Refusal::MethodNotAllowed
-                | Refusal::UnknownEndpoint => {}
-            }
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for r in all {
-            assert!(seen.insert(r.token()), "duplicate token: {}", r.token());
-            assert!(
-                r.message().starts_with(r.token()),
-                "{} does not lead with its token",
-                r.token()
-            );
-            assert!(
-                r.message().len() > r.token().len() + 20,
-                "{} states no repair",
-                r.token()
-            );
-            assert!(r.status().is_client_error(), "{}", r.token());
+    fn each_refusal_says_its_repair() {
+        for refusal in Refusal::ALL {
+            let why = words(*refusal);
+            assert!(why.len() > 20, "{refusal:?} states no repair: {why}");
+            assert!(!why.starts_with(refusal.token()), "{why}");
         }
     }
 
@@ -1374,9 +1281,8 @@ mod tests {
     /// The 401's message names where the token comes from, and the token itself never appears.
     #[test]
     fn the_401_names_the_setting_and_not_the_secret() {
-        let m = Refusal::Unauthorized.message();
+        let m = words(Refusal::Unauthorized);
         assert!(m.contains(TOKEN_VAR) && m.contains("--token-file"), "{m}");
-        assert_eq!(Refusal::Unauthorized.status(), StatusCode::UNAUTHORIZED);
     }
 
     // ── OAuth (#427) ──────────────────────────────────────────────────────────
@@ -1519,7 +1425,6 @@ mod tests {
             format!("{metadata}, error=\"invalid_token\"").as_str()
         );
         let body = auth.unauthorized();
-        assert!(body.starts_with("unauthorized: "), "{body}");
         assert!(
             body.contains(fixture::ISSUER) && !body.contains(TOKEN_VAR),
             "{body}"
@@ -1527,7 +1432,7 @@ mod tests {
 
         for other in [Auth::None, Auth::Static(digest("s3cret"))] {
             assert_eq!(other.challenge(true), "Bearer realm=\"yidam\"");
-            assert_eq!(other.unauthorized(), Refusal::Unauthorized.message());
+            assert_eq!(other.unauthorized(), words(Refusal::Unauthorized));
         }
     }
 
@@ -1701,16 +1606,12 @@ mod tests {
     /// Live from the start; ready only once the corpus is loaded and a read of it answers.
     #[test]
     fn ready_is_unready_before_the_load_and_ready_after_it() {
-        assert_eq!(probe_answer(Probe::Live, None).0, StatusCode::OK);
-        assert_eq!(
-            probe_answer(Probe::Ready, None).0,
-            StatusCode::SERVICE_UNAVAILABLE
-        );
+        assert!(probe_answer(Probe::Live, None).is_ok());
+        assert_eq!(probe_answer(Probe::Ready, None), Err(Refusal::Loading));
 
         let state = super::super::tests::test_state();
-        assert_eq!(probe_answer(Probe::Live, Some(&state)).0, StatusCode::OK);
-        let (status, body) = probe_answer(Probe::Ready, Some(&state));
-        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(probe_answer(Probe::Live, Some(&state)).is_ok());
+        assert_eq!(probe_answer(Probe::Ready, Some(&state)), Ok("ready\n"));
     }
 
     /// No probe answer carries anything from the corpus: they are the two answers that skip
@@ -1720,12 +1621,185 @@ mod tests {
         let state = super::super::tests::test_state();
         for probe in [Probe::Live, Probe::Ready] {
             for loaded in [None, Some(&state)] {
-                let (_, body) = probe_answer(probe, loaded);
+                let body = probe_answer(probe, loaded).map_or_else(words, str::to_string);
                 for leak in [state.domain.as_str(), state.commit.as_str()] {
                     assert!(!body.contains(leak), "{probe:?} answered {body:?}");
                 }
             }
         }
+    }
+
+    // ── the contract's `transport` section (#2603) ────────────────────────────
+
+    /// A request body, in each condition the server can meet one.
+    #[derive(Clone, Copy)]
+    enum Sent {
+        Bytes(&'static [u8]),
+        /// One byte more than the server reads.
+        TooLong,
+        /// Headers, and then nothing.
+        Silent,
+        /// A connection that breaks off inside the body.
+        Broken,
+    }
+
+    impl hyper::body::Body for Sent {
+        type Data = Bytes;
+        type Error = std::io::Error;
+        fn poll_frame(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, std::io::Error>>> {
+            use std::task::Poll::{Pending, Ready};
+            let bytes = match *self {
+                Self::Silent => return Pending,
+                Self::Broken => return Ready(Some(Err(std::io::Error::other("cut off")))),
+                Self::Bytes([]) => return Ready(None),
+                Self::Bytes(bytes) => Bytes::from_static(bytes),
+                Self::TooLong => Bytes::from(vec![b' '; MAX_BODY + 1]),
+            };
+            *self = Self::Bytes(&[]);
+            Ready(Some(Ok(hyper::body::Frame::data(bytes))))
+        }
+    }
+
+    type Answers = std::collections::BTreeSet<(u64, Option<String>)>;
+
+    /// What the contract says a request can be answered: its status, and its code if refused.
+    fn declared(entry: &Value) -> Answers {
+        let refusals = &super::super::tools::contract()["transport"]["refusals"];
+        let successes = entry["answers"].as_object().into_iter().flatten();
+        let successes = successes.map(|(status, _)| (status.parse().unwrap(), None));
+        let refused = entry["refusals"].as_array().into_iter().flatten().map(|c| {
+            let code = c.as_str().unwrap();
+            let status = refusals[code]["status"].as_u64();
+            (
+                status.expect("a listed code is declared"),
+                Some(code.to_string()),
+            )
+        });
+        successes.chain(refused).collect()
+    }
+
+    /// Every request this server can tell apart, sent through [`serve_one`]. What each path
+    /// answers is what the contract's `transport` section lists for it, no more and no less.
+    ///
+    /// Which entry a request belongs to is read from the contract and not from [`Route`], so a
+    /// path or a method the code accepts and the contract does not answers under `otherwise`.
+    #[test]
+    fn each_path_answers_what_the_contract_declares() {
+        let contract = &super::super::tools::contract()["transport"];
+        let signer = Signer::new("k1");
+        let verified = current(&signer, &[]);
+        let state = || Arc::new(Mutex::new(super::super::tests::test_state()));
+        let (idle, busy) = (state(), state());
+        let _held = busy.try_lock().unwrap();
+        let states = [None, Some(idle), Some(Arc::clone(&busy))];
+        let policies = [
+            (Policy::default(), None, None),
+            (
+                with_token("s3cret"),
+                Some("Bearer s3cret".to_string()),
+                None,
+            ),
+            (
+                with_oauth(&signer),
+                Some(verified),
+                Some("https://chat.example"),
+            ),
+        ];
+        let bodies = [
+            Sent::Bytes(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
+            Sent::Bytes(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
+            Sent::Bytes(b"not JSON"),
+            Sent::TooLong,
+            Sent::Silent,
+            Sent::Broken,
+        ];
+        let listed = contract["paths"].as_object().unwrap();
+        let paths = listed.keys().map(String::as_str);
+        let paths: Vec<&str> = paths.chain(["/", "/somewhere-else"]).collect();
+
+        let mut seen: std::collections::BTreeMap<String, Answers> = Default::default();
+        for (n, (policy, credential, origin)) in policies.iter().enumerate() {
+            let oauth = matches!(policy.auth, Auth::Provider(_));
+            for path in &paths {
+                for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
+                    let accepted = listed.get(*path).filter(|entry| {
+                        let methods = entry["methods"].as_array().unwrap();
+                        methods.contains(&json!(method)) && (oauth || *path != oauth::METADATA_PATH)
+                    });
+                    let entry = accepted.map_or("otherwise", |_| path).to_string();
+                    let reads_a_body = accepted.is_some() && method == "POST";
+                    let bodies = if reads_a_body {
+                        &bodies[..]
+                    } else {
+                        &bodies[..1]
+                    };
+                    for origin in [None, *origin, Some("http://evil.test")] {
+                        for authorization in [None, credential.as_deref(), Some("Bearer wrong")] {
+                            for version in [None, Some("2025-06-18"), Some("latest")] {
+                                for (loaded, body) in states
+                                    .iter()
+                                    .flat_map(|s| bodies.iter().map(move |body| (s, *body)))
+                                {
+                                    let is_busy =
+                                        loaded.as_ref().is_some_and(|s| Arc::ptr_eq(s, &busy));
+                                    if is_busy && reads_a_body {
+                                        continue; // it waits its turn, and this lock is kept
+                                    }
+                                    let mut request = Request::builder().method(method).uri(*path);
+                                    for (name, value) in [
+                                        ("origin", origin),
+                                        ("authorization", authorization),
+                                        ("mcp-protocol-version", version),
+                                    ] {
+                                        if let Some(value) = value {
+                                            request = request.header(name, value);
+                                        }
+                                    }
+                                    let cell = OnceCell::new();
+                                    if let Some(state) = loaded {
+                                        let _ = cell.set(Arc::clone(state));
+                                    }
+                                    let answered = crate::runtime::block_on_local(async {
+                                        let limit = Duration::from_millis(5);
+                                        let request = request.body(body).unwrap();
+                                        let response =
+                                            serve_one(&cell, policy, limit, request).await;
+                                        let status = response.status();
+                                        let body = response.into_body().collect().await.unwrap();
+                                        (status, body.to_bytes())
+                                    });
+                                    let status = answered.0;
+                                    let code = (!status.is_success()).then(|| {
+                                        let text = std::str::from_utf8(&answered.1).unwrap();
+                                        text.split_once(": ").expect("a code").0.to_string()
+                                    });
+                                    seen.entry(entry.clone())
+                                        .or_default()
+                                        .insert((status.as_u16().into(), code));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(!seen.is_empty(), "policy {n} was asked nothing");
+        }
+        // No corpus here fails the read behind `/readyz`, so its answer to that is asked for.
+        let unready = readiness(false).unwrap_err();
+        seen.get_mut(READYZ).unwrap().insert((
+            unready.status().as_u16().into(),
+            Some(unready.token().to_string()),
+        ));
+
+        let mut theirs: std::collections::BTreeMap<String, Answers> = listed
+            .iter()
+            .map(|(path, entry)| (path.clone(), declared(entry)))
+            .collect();
+        theirs.insert("otherwise".to_string(), declared(&contract["otherwise"]));
+        assert_eq!(seen, theirs);
     }
 
     // ── the seam ──────────────────────────────────────────────────────────────

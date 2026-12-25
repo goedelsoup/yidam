@@ -578,6 +578,14 @@ fn the_shipped_contract_is_read_rather_than_missed() {
     );
     has(&read.offered, &["profile openai", "tool search"]);
     has(&read.offered, &["refusal code invalid-argument"]);
+    has(
+        &read.offered,
+        &["transport", "paths", "/readyz", "methods", "`GET`"],
+    );
+    has(
+        &read.offered,
+        &["transport", "refusals", "body-too-large", "status", "`413`"],
+    );
 
     let tools = read
         .offered

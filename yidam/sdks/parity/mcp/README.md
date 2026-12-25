@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.64.0",
+    "contract": "0.65.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1117,3 +1117,21 @@ The tier's second write, and the only tool that carries a caller's text into a c
 It reloads the snapshot after a write, as `propose` does, and no read tool answers differently
 across the call. The six cases under `cases/doubt/` run against `corpus-acting/`, and the one that
 drafts passes `dry_run`, because cases on one corpus share a staged repository.
+
+## The HTTP transport (contract 0.65.0)
+
+A server reached at a URL answers some requests before any tool sees them. The `transport`
+section of `tools.json` declares those answers (RFC-0099 D13, #2603): each path with the methods
+it accepts, the statuses it answers, and the codes it refuses with. They were in
+`docs/mcp-server.md` and in no version, and a probe path is read by a manifest somebody else wrote.
+
+- **It binds a server that speaks HTTP.** One that speaks only stdio owes none of it.
+- **The code is matched and the words are read.** A refusal's body is `<code>: <words>`, the rule
+  0.56.0 set for a tool error. `transport.refusals` gives each code its status.
+- **An entry under `paths` covers the methods it lists.** `otherwise` covers every other method
+  and path.
+- **Response headers are not declared.**
+
+The Rust server's `http.rs` can answer no path or refusal that `transport.rs` does not list. Its
+unit tests compare that list with this section, then send every kind of request and compare what
+comes back.
