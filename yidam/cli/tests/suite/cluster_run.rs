@@ -3547,6 +3547,68 @@ fn an_intersection_re_parents_over_an_unrelated_commit_and_not_over_its_binding(
 /// the lander's refusal must carry.
 type Forged<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a str);
 
+impl Cluster {
+    /// The step record of a commit built by hand on `main`, its bundle in the vault.
+    fn forge(&self, tag: &str, subject: &str, author: &str, files: &[(&str, &str)]) -> Value {
+        let input = self.main_tip();
+        let forge = self.work.path().join(format!("forge-{tag}"));
+        git(
+            self.work.path(),
+            &[
+                "clone",
+                "-q",
+                "--branch",
+                "main",
+                self.remote().to_str().unwrap(),
+                forge.file_name().unwrap().to_str().unwrap(),
+            ],
+        );
+        for (path, body) in files {
+            let file = forge.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, body).unwrap();
+        }
+        git(&forge, &["add", "-A"]);
+        git(
+            &forge,
+            &[
+                "-c",
+                &format!("user.name={author}"),
+                "-c",
+                "user.email=intersect@yidam",
+                "commit",
+                "-qm",
+                subject,
+            ],
+        );
+        let sha = out(&forge, &["rev-parse", "HEAD"]);
+        git(&forge, &["update-ref", "refs/yidam/out", &sha]);
+        let file = self.work.path().join(format!("forged-{tag}.bundle"));
+        git(
+            &forge,
+            &[
+                "bundle",
+                "create",
+                "-q",
+                file.to_str().unwrap(),
+                &format!("{input}..refs/yidam/out"),
+            ],
+        );
+        let bundle = self.vault_put(&std::fs::read(&file).unwrap());
+        json!({
+            "format_version": 1,
+            "step": INTERSECT,
+            "outcome": "ran",
+            "sha": sha,
+            "class": "operational",
+            "verb": "compute",
+            "receipt": crate::intersect::RECORD,
+            "input": input,
+            "bundle": bundle,
+        })
+    }
+}
+
 /// A commit built by hand, as a pod that lied would build it, is held to what `--land`
 /// writes and refused on each way it is not.
 #[test]
@@ -3581,61 +3643,7 @@ fn the_lander_refuses_an_intersection_commit_that_is_not_its_record() {
         ),
     ];
     for (i, (subject, author, files, needle)) in cases.iter().enumerate() {
-        let forge = c.work.path().join(format!("forge-{i}"));
-        git(
-            c.work.path(),
-            &[
-                "clone",
-                "-q",
-                "--branch",
-                "main",
-                c.remote().to_str().unwrap(),
-                forge.file_name().unwrap().to_str().unwrap(),
-            ],
-        );
-        for (path, body) in *files {
-            let file = forge.join(path);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, body).unwrap();
-        }
-        git(&forge, &["add", "-A"]);
-        git(
-            &forge,
-            &[
-                "-c",
-                &format!("user.name={author}"),
-                "-c",
-                "user.email=intersect@yidam",
-                "commit",
-                "-qm",
-                subject,
-            ],
-        );
-        let sha = out(&forge, &["rev-parse", "HEAD"]);
-        git(&forge, &["update-ref", "refs/yidam/out", &sha]);
-        let file = c.work.path().join(format!("forged-{i}.bundle"));
-        git(
-            &forge,
-            &[
-                "bundle",
-                "create",
-                "-q",
-                file.to_str().unwrap(),
-                &format!("{input}..refs/yidam/out"),
-            ],
-        );
-        let bundle = c.vault_put(&std::fs::read(&file).unwrap());
-        let step = json!({
-            "format_version": 1,
-            "step": INTERSECT,
-            "outcome": "ran",
-            "sha": sha,
-            "class": "operational",
-            "verb": "compute",
-            "receipt": record,
-            "input": input,
-            "bundle": bundle,
-        });
+        let step = c.forge(&format!("{i}"), subject, author, files);
         let (stdout, stderr, code) = c.land_raw(&step);
         assert_ne!(code, 0, "{subject}: {stdout}");
         assert!(stderr.contains(needle), "{subject}: {stderr}");
@@ -3765,6 +3773,182 @@ fn the_workflow_runs_a_binding_a_pod_can_install_and_names_one_it_cannot() {
     );
     let warned = live.replacen(": ", " is not a step: ", 1);
     assert!(stderr.contains(&format!("warning: {warned}")), "{stderr}");
+}
+
+const WORKFLOW: [&str; 8] = [
+    "cluster",
+    "workflow",
+    "--remote",
+    "r",
+    "--image",
+    "i",
+    "--vault-url",
+    "file:///v",
+];
+
+/// `cluster workflow` over the host refuses `name` as `args` refuses it: exit 2, the same
+/// stderr, holding `needle`, and not a byte of a manifest.
+#[track_caller]
+fn workflow_refuses_as(c: &Cluster, args: &[&str], needle: &str) {
+    let host = c.e.path();
+    let (_, checked, code) = c.yidam_in(&host, args);
+    assert_eq!(code, 2, "{needle}: {checked}");
+    assert!(checked.contains(needle), "{needle}: {checked}");
+    let (stdout, stderr, code) = c.yidam_in(&host, &WORKFLOW);
+    assert_eq!(code, 2, "{needle}: {stdout}{stderr}");
+    assert_eq!(stdout, "", "{needle}");
+    assert_eq!(stderr, checked, "{needle}");
+}
+
+/// The binding `evidence`, over the locked bundle a pod can install, with its layer read twice
+/// under two names and `extra` after both.
+fn two_layers(extra: &str) -> String {
+    use crate::intersect::BINDING;
+    let layer = &BINDING[BINDING.find("[[layers]]").unwrap()..];
+    let named = |n: &str| layer.replace("[[layers]]", &format!("[[layers]]\nname = \"{n}\""));
+    format!(
+        "[subject]\ncorpus = \".\"\n\n{}\n{}\n{extra}",
+        named("first"),
+        named("second")
+    )
+}
+
+fn precedence(over: &str, by: &str) -> String {
+    format!("[[precedence]]\nover = \"{over}\"\nby = \"{by}\"\nbecause = \"memo/note\"\n")
+}
+
+/// Two entries that lead back to where they began.
+fn circle() -> String {
+    two_layers(&(precedence("first", "second") + &precedence("second", "first")))
+}
+
+/// A binding that is wrong on its own is refused before a step is written for it, in the words
+/// `intersect check` uses, and the sound binding beside it is not written either (#2770). Its
+/// pod would refuse it on every run and stop the chain.
+#[test]
+fn the_workflow_refuses_a_binding_that_check_refuses_on_its_own() {
+    use crate::intersect::BINDING;
+    let c = intersect_cluster();
+    let host = c.e.path();
+    let broken = host.join(".yidam/intersections/broken.toml");
+    for (body, needle) in [
+        ("[subject\n".to_string(), "does not load"),
+        ("[subject]\ncorpus = \".\"\n".to_string(), "names no layer"),
+        (
+            two_layers("").replace("second", "first"),
+            "two layers are named `first`",
+        ),
+        (
+            two_layers("").replace("second", "a:b"),
+            "`a:b` is not a layer's name",
+        ),
+        (
+            BINDING.replace("corpus = \".\"", "corpus = \"rules\""),
+            "the subject and the layer `rules` are both `rules`",
+        ),
+        (
+            BINDING.replace("[\"exhibit\"]", "[\"filing\"]"),
+            "subject class `filing` sits under both",
+        ),
+        (
+            BINDING.replace("properties.claim.filing", "properties.claim.exhibit"),
+            "properties are mapped for `claim` on `exhibit`",
+        ),
+        (circle(), "form a circle"),
+        (
+            two_layers(&precedence("first", "elsewhere")),
+            "by = \"elsewhere\" names no layer of this binding (its layers are `first`, `second`)",
+        ),
+        (
+            two_layers(&precedence("first", "first:norm/claims")),
+            "are both in layer `first`",
+        ),
+        (
+            format!("{BINDING}\n[template]\ncorpus = \".\"\nrole = \"evidence\"\n"),
+            "has both `[subject]` and `[template]`",
+        ),
+    ] {
+        std::fs::write(&broken, body).unwrap();
+        workflow_refuses_as(&c, &["intersect", "check", "broken"], needle);
+    }
+
+    // What the file does not show is the pod's to say: a norm its layer may gain is still a step.
+    std::fs::write(
+        &broken,
+        two_layers(&precedence("first", "second:norm/absent")),
+    )
+    .unwrap();
+    let (_, stderr, code) = c.yidam_in(&host, &["intersect", "check", "broken"]);
+    assert_eq!(code, 1, "{stderr}");
+    let (steps, _, _) = workflow_run(&host);
+    let step = "intersect/broken".to_string();
+    assert!(steps.iter().any(|(s, _)| *s == step), "{steps:?}");
+}
+
+/// A binding over a path dependency is no step, and one that is wrong on its own is refused all
+/// the same: the header would tell its author to land a record that no command can build.
+#[test]
+fn the_workflow_refuses_a_broken_binding_whose_layer_is_a_path() {
+    let e = Example::materialize("cloud-inventory");
+    let file = e.path().join(".yidam/intersections/controls.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let subject = &text[..text.find("[[layers]]").unwrap()];
+    std::fs::write(&file, subject).unwrap();
+    let o = crate::common::yidam()
+        .current_dir(e.path())
+        .args(WORKFLOW)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{stderr}");
+    assert!(o.stdout.is_empty());
+    assert!(stderr.contains("controls.toml names no layer"), "{stderr}");
+}
+
+/// The pod keeps its own refusal: the workflow may be older than this binary, or than the
+/// binding. It is the one `intersect check` gives, before a seat is installed.
+#[test]
+fn a_step_over_a_binding_that_is_wrong_on_its_own_is_refused_in_the_pod() {
+    let c = intersect_cluster_of(|host, _| {
+        std::fs::write(host.join(".yidam/intersections/evidence.toml"), circle()).unwrap();
+    });
+    let (_, checked, code) = c.yidam_in(&c.e.path(), &["intersect", "check", "evidence"]);
+    assert_eq!(code, 2, "{checked}");
+    let pin = c.pin();
+    let vault = c.vault_args();
+    let mut args = vec!["cluster", "step", INTERSECT, "--bundle", s(&pin["bundle"])];
+    args.extend(vault.iter().map(String::as_str));
+    let (stdout, stderr, code) = c.yidam(&args);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert_eq!(stderr, checked);
+
+    // Nor is a record landed that a pod with an older binary built from it.
+    let subject = "compute: intersect evidence — 5 row(s) landed";
+    let files = [(crate::intersect::RECORD, "{}\n")];
+    let (tip, step) = (
+        c.main_tip(),
+        c.forge("circle", subject, "yidam intersect", &files),
+    );
+    let (stdout, stderr, code) = c.land_raw(&step);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert!(stderr.contains("form a circle"), "{stderr}");
+    assert!(stderr.contains("nothing was landed"), "{stderr}");
+    assert_eq!(c.main_tip(), tip, "the branch did not move");
+}
+
+/// The manifest `cluster workflow` prints over `c`'s host is the golden `name`, byte for byte.
+/// Recorded before #2770, so holding a binding to what `check` reads of it changed no manifest.
+fn workflow_golden(c: &Cluster, name: &str) {
+    let (stdout, stderr, code) = c.yidam_in(&c.e.path(), &WORKFLOW);
+    assert_eq!(code, 0, "{stderr}");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/cluster");
+    common::golden::assert(&dir.join(name), &stdout);
+}
+
+#[test]
+fn the_workflow_over_a_sound_binding_or_collation_is_its_golden() {
+    workflow_golden(&intersect_cluster(), "workflow-binding.yml");
+    workflow_golden(&collate_cluster(), "workflow-collations.yml");
 }
 
 /// The two other reasons a binding is not a step: its dependency is a pinned path, which a pod
@@ -3921,6 +4105,63 @@ fn collate_cluster() -> Cluster {
         c.vault_put(bytes);
     }
     c
+}
+
+/// A collation that is wrong on its own is refused as a binding is (#2770).
+#[test]
+fn the_workflow_refuses_a_collation_that_is_wrong_on_its_own() {
+    use crate::intersect_collate::{collation, harbor_seat, HARBOR_SEAT};
+    let c = collate_cluster();
+    let host = c.e.path();
+    let check = ["intersect", "check", "broken"];
+    for (seats, needle) in [
+        (vec![], "names no seat"),
+        (
+            vec![HARBOR_SEAT.to_string(), harbor_seat("harbor", "alpha")],
+            "two seats are named `harbor`",
+        ),
+        (
+            vec![harbor_seat("", "harbor-2026")],
+            "a seat's name is not empty",
+        ),
+        (
+            vec![harbor_seat("home", ".")],
+            "the seat `home` and the template are both `.`",
+        ),
+        (
+            vec!["[[seats]]\nname = \"bare\"\ncorpus = \"harbor-2026\"\n".to_string()],
+            "the seat `bare` binds no class",
+        ),
+        (
+            vec![format!(
+                "{HARBOR_SEAT}\n{}",
+                precedence("harbor", "elsewhere")
+            )],
+            "unknown field `precedence`",
+        ),
+    ] {
+        let seats: Vec<&str> = seats.iter().map(String::as_str).collect();
+        collation(&host, "broken", &seats);
+        workflow_refuses_as(&c, &check, needle);
+    }
+
+    // `check` reports a seat whose maps contradict each other and reads the rest (RFC-0086 §5).
+    // The pod that collates would refuse that table on every run, so no step is written.
+    let torn = HARBOR_SEAT.replace("[\"pc-member\"]", "[\"submission\"]");
+    collation(&host, "broken", &[&torn]);
+    let why = ".yidam/intersections/broken.toml: subject class `submission` sits under both \
+               `paper` and `reviewer`; a subject class has one role class per layer";
+    let (stdout, stderr, code) = c.yidam_in(&host, &check);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stdout.contains(why), "{stdout}");
+    let (stdout, stderr, code) = c.yidam_in(&host, &WORKFLOW);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("the seat `harbor` cannot be read"),
+        "{stderr}"
+    );
+    assert!(stderr.contains(why), "{stderr}");
 }
 
 impl Cluster {
