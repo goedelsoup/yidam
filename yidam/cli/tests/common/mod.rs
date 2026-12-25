@@ -91,6 +91,18 @@ impl Run {
         self
     }
 
+    /// Assert the program exited 1: it ran and gave a verdict. [`Run::failed`] also takes the 2
+    /// of a command that could not run (#2596), so it cannot tell the two apart.
+    #[track_caller]
+    pub fn refuted(&self) -> &Self {
+        assert_eq!(
+            self.code, 1,
+            "expected a verdict of no\n{}{}",
+            self.stdout, self.stderr
+        );
+        self
+    }
+
     /// Stdout, parsed as JSON, printing it if it does not parse.
     #[track_caller]
     pub fn json(&self) -> serde_json::Value {

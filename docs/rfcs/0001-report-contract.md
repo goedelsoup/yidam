@@ -2,6 +2,9 @@
 
 - **Status:** Implemented
 - **Track:** I1
+- **Amended 2026-12-24 (#2596):** no `exit.toml` was ever written. The exit codes are one table for
+  every command, in [the CLI reference](../cli-reference.md#exit-codes), and a test reads it. See
+  *Exit codes are part of the contract*, below.
 - **Relates to:** RFC-0002 (node model the reports run on), RFC-0003 (a light binary to
   generate goldens from), RFC-0005 (the MCP `open_questions` tool shares this predicate)
 - **Versioning layers touched:** SDK + parity (`yidam/sdks/parity/VERSION`)
@@ -133,6 +136,15 @@ lint_warn     = 0     # --warn / --suggest report, never fail  ── lint.rs:19
 corpus_index  = 0     # pure render
 open_questions = 0    # pure render
 ```
+
+> **Amended 2026-12-24 (#2596): the file does not exist and will not.** No case under `reports/`
+> ever carried an `expected/exit.toml`, though this RFC read `Implemented`. A code per case would
+> also have frozen too little: 1 meant both "the gate failed" and "the command could not run".
+>
+> RFC-0099 decision D7 splits the two. A gate the repository failed exits 1. A command that could
+> not run exits 2. The table is written once, in
+> [the CLI reference](../cli-reference.md#exit-codes). `yidam/cli/tests/suite/exit_codes.rs` reads
+> it and runs a command per row. The codes in the block above still hold for the four reports.
 
 **Extend the harness.** Add a `reports-check` mise task that asserts every `reports/<case>/` has an
 `input/` and a complete `expected/`, and fold it into `mise run parity` (`mise.toml:139-147`)

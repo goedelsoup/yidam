@@ -1269,7 +1269,7 @@ fn settle(merge: Option<Option<String>>, format: Format) -> Result<()> {
         if !report.ready {
             let mut why = render_settle(&report);
             why.push_str("\nNothing was merged: `--merge` writes only a phase that is ready.");
-            bail!(why);
+            return Err(crate::report::GateFailed::saying(why).into());
         }
         report.merged = Some(write_merge(&root, &report, summary.as_deref())?);
     }

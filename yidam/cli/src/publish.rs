@@ -27,7 +27,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 use crate::vault::read_private_paths;
 
@@ -69,14 +69,16 @@ pub(crate) fn clear(root: &Path, doing: &str, kind: &str, sources: &[&str]) -> R
         .iter()
         .map(|d| format!("  {}\n", d.msg))
         .collect();
-    bail!(
+    // A verdict and not a fault: the rule `policy gate disclose/derived` asks, answered no.
+    Err(crate::report::GateFailed::saying(format!(
         "refusing to {doing}: `.yidam/private-paths` covers part of it.\n{}  \
          Nothing was written or sent. The whole artifact is refused, because no command leaves \
          the private part out.\n  \
          For two audiences, keep two repositories and join them with a dependency:\n  \
          {TWO_REPOSITORIES}",
         why.concat()
-    );
+    ))
+    .into())
 }
 
 /// [`clear`] for a git bundle, which carries every tracked file and not only `.yidam/`.

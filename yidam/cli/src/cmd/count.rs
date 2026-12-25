@@ -12,7 +12,7 @@
 //! - `yidam count` refreshes every `<!-- REGEN: yidam count <query> -->` block in the tracked
 //!   tree. Writes, which is why `--help` marks it, and is what `yidam regen` runs.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -268,13 +268,15 @@ pub fn block(root: Option<&Path>) -> Result<()> {
             b.file, b.query, rejection.code, rejection.message
         );
     }
-    bail!(
+    // What the documents say is wrong, so it is a verdict on the repository, as a stale block is.
+    Err(crate::report::GateFailed::saying(format!(
         "{} count block(s) name a query that does not typecheck:\n{}\n\n\
          Those blocks keep whatever they hold — a query that cannot run has not counted zero \
          of anything. Correct the query, or delete the block.",
         refused.len(),
         detail.trim_end()
-    );
+    ))
+    .into())
 }
 
 /// `yidam count`'s arguments (#1629).

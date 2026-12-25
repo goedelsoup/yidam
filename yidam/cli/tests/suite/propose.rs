@@ -1139,7 +1139,7 @@ fn accept_puts_the_branch_back_when_a_draft_brings_a_failure() {
     let before = state(root);
 
     let run = propose(root, &["accept", &bad]);
-    assert!(!run.success(), "{}", run.stdout);
+    run.refuted();
     assert!(run.stderr.contains("gone.yml"), "{}", run.stderr);
     assert!(run.stderr.contains("was put back"), "{}", run.stderr);
     assert!(

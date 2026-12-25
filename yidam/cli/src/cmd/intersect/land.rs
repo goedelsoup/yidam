@@ -167,13 +167,14 @@ fn require_whole(report: &RunReport) -> Result<()> {
     let name = &report.intersection;
     if !report.failures.is_empty() {
         let norms: Vec<&str> = report.failures.iter().map(|f| f.norm.as_str()).collect();
-        bail!(
+        return Err(crate::report::GateFailed::saying(format!(
             "{} norm(s) could not be evaluated ({}), and a record without their rows would \
              read as a record of every norm; nothing was landed. `yidam intersect run {name}` \
              says why each failed.",
             norms.len(),
             norms.join(", ")
-        );
+        ))
+        .into());
     }
     let declined: Vec<&str> = report
         .norms
@@ -501,7 +502,7 @@ fn require_whole_table(report: &CollateReport) -> Result<()> {
         .map(|s| s.seat.as_str())
         .collect();
     if !unread.is_empty() {
-        bail!(
+        return Err(crate::report::GateFailed::saying(format!(
             "{} seat(s) could not be read ({}), and a table with a column withheld would read \
              as a table of every seat {} lists; nothing was landed. Read the seat, or take it \
              out of the collation file and commit that: `yidam intersect collate {name}` says \
@@ -509,7 +510,8 @@ fn require_whole_table(report: &CollateReport) -> Result<()> {
             unread.len(),
             unread.join(", "),
             super::binding_file(name)
-        );
+        ))
+        .into());
     }
     if !report.failures.is_empty() {
         let cells: Vec<String> = report
@@ -520,13 +522,14 @@ fn require_whole_table(report: &CollateReport) -> Result<()> {
                 None => format!("`{}`", f.seat),
             })
             .collect();
-        bail!(
+        return Err(crate::report::GateFailed::saying(format!(
             "{} cell(s) could not be evaluated ({}), and a table without them would read as a \
              table of every cell; nothing was landed. `yidam intersect collate {name}` says why \
              each failed.",
             cells.len(),
             cells.join(", ")
-        );
+        ))
+        .into());
     }
     let declined: Vec<String> = report
         .norms

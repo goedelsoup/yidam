@@ -69,7 +69,7 @@ fn every_row_of_the_table_is_refused_naming_the_directory_it_names() {
             let root = spelled(f.path(), rel);
             let what = format!("{} {rel}", if by_env { "YIDAM_ROOT" } else { "--root" });
             let run = ask(f.path(), &root, by_env, &["graph"]);
-            assert_eq!(run.code, 1, "{what}\n{}", run.said());
+            assert_eq!(run.code, 2, "{what}\n{}", run.said());
             let named = f.path().join(lands);
             assert!(
                 run.stderr

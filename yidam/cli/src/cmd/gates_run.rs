@@ -151,6 +151,7 @@ impl GatesRunArgs {
             .flatten();
 
         let mut failed = Vec::new();
+        let mut unrun = Vec::new();
         for &gate in &gates {
             let argv = gate.argv(self.private, range.as_deref(), self.format);
             println!("── {}: yidam {}", gate.name(), argv.join(" "));
@@ -162,27 +163,41 @@ impl GatesRunArgs {
                 .env(crate::env::ROOT.name, &root)
                 .status()
                 .with_context(|| format!("running the {} gate", gate.name()))?;
-            if !status.success() {
-                failed.push(gate.name());
-                if gate == Gate::PrivatePaths && !self.private {
-                    println!(
-                        "The repository was taken to be public. Pass `--private` only where the \
-                         forge says it is private."
-                    );
+            match status.code() {
+                Some(0) => {}
+                Some(1) => {
+                    failed.push(gate.name());
+                    // A gate that could not run refused nothing, so there is nothing to explain.
+                    if gate == Gate::PrivatePaths && !self.private {
+                        println!(
+                            "The repository was taken to be public. Pass `--private` only where \
+                             the forge says it is private."
+                        );
+                    }
                 }
+                _ => unrun.push(gate.name()),
             }
             println!();
         }
-        match failed.as_slice() {
-            [] => println!("gates: {} passed", gates.len()),
-            _ => println!(
-                "gates: {} of {} failed: {}",
-                failed.len(),
-                gates.len(),
-                failed.join(", ")
-            ),
+        if failed.is_empty() && unrun.is_empty() {
+            println!("gates: {} passed", gates.len());
         }
-        crate::report::verdict(failed.is_empty())
+        for (which, names) in [("failed", &failed), ("could not run", &unrun)] {
+            if !names.is_empty() {
+                println!(
+                    "gates: {} of {} {which}: {}",
+                    names.len(),
+                    gates.len(),
+                    names.join(", ")
+                );
+            }
+        }
+        // As `grep` does over several files: one that could not be read outranks a verdict on
+        // the rest, because the run as a whole did not answer.
+        match unrun.is_empty() {
+            true => crate::report::verdict(failed.is_empty()),
+            false => Err(crate::report::CouldNotRun.into()),
+        }
     }
 }
 

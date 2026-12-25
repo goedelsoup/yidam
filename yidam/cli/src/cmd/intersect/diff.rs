@@ -198,7 +198,8 @@ pub(crate) fn diff(root: &Path, name: &str, range: &str) -> Result<DiffReport> {
 }
 
 /// Each state evaluated as `intersect run` evaluates it, and the two joined on `identity`
-/// (RFC-0085 §4). A load error at either state is the command's error, naming the state.
+/// (RFC-0085 §4). A load error at either state is the command's error, naming the state, and so
+/// is a name its corpora do not hold, which stays the verdict it is to `intersect check`.
 fn evaluate_both(
     base: &State,
     head: &State,
@@ -207,7 +208,13 @@ fn evaluate_both(
     let evaluated = |state: &State, which: &str| {
         super::evaluate(&state.binding, &state.corpora)
             .map(|(report, _)| report)
-            .map_err(|e| anyhow!("at {which} ({}): {e:#}", state.short()))
+            .map_err(|e| {
+                let why = format!("at {which} ({}): {e:#}", state.short());
+                match e.downcast_ref::<crate::report::GateFailed>() {
+                    Some(_) => super::names_missing(why),
+                    None => anyhow!(why),
+                }
+            })
     };
     let at_base = evaluated(base, "base")?;
     let at_head = evaluated(head, "head")?;

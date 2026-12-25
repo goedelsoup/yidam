@@ -80,7 +80,7 @@ fn warn_json_reports_over_a_baseline_that_does_not_parse() {
     assert_eq!(doc, empty);
 }
 
-/// Without `--warn` nothing changed: both routes refuse the baseline and exit 1, and the
+/// Without `--warn` nothing changed: both routes refuse the baseline and exit 2, and the
 /// JSON route writes no report.
 #[test]
 fn without_warn_a_baseline_that_does_not_parse_still_fails() {
@@ -89,13 +89,13 @@ fn without_warn_a_baseline_that_does_not_parse_still_fails() {
     std::fs::write(root.join(".yidam/lint-baseline.yml"), BROKEN).unwrap();
 
     let json = common::run(root, &["lint", "--format", "json"]);
-    assert_eq!(json.code, 1, "{}", json.said());
+    assert_eq!(json.code, 2, "{}", json.said());
     assert_eq!(json.stdout, "", "no report");
     assert!(json.stderr.contains("lint-baseline.yml"), "{}", json.stderr);
     assert!(json.stderr.contains("unclosed bracket"), "{}", json.stderr);
 
     let text = common::run(root, &["lint"]);
-    assert_eq!(text.code, 1, "{}", text.said());
+    assert_eq!(text.code, 2, "{}", text.said());
     assert!(text.stderr.contains("unclosed bracket"), "{}", text.stderr);
 
     // The text route under `--warn` is #1623's, and says nothing about the baseline.

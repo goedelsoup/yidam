@@ -88,7 +88,7 @@ fn a_gate_that_could_not_run_is_annotated_and_escaped() {
     .unwrap();
     let text = common::run(root, &["lint"]);
     let r = common::run(root, &["lint", "--format", "github"]);
-    assert_eq!(text.code, 1, "{}", text.said());
+    assert_eq!(text.code, 2, "{}", text.said());
     assert_eq!(r.code, text.code, "{}", r.said());
     assert_eq!(r.stderr, "");
     assert_eq!(r.stdout.lines().count(), 1, "{}", r.stdout);
@@ -331,7 +331,7 @@ fn a_flag_that_writes_is_refused_beside_either_format() {
     for flag in ["--bless", "--init-baseline", "--fix", "--resolve"] {
         for format in ["github", "sarif"] {
             let r = common::run(tmp.path(), &["lint", flag, "--format", format]);
-            assert_eq!(r.code, 1, "{flag} {format}: {}", r.said());
+            assert_eq!(r.code, 2, "{flag} {format}: {}", r.said());
             assert!(r.said().contains(flag), "{}", r.said());
         }
     }

@@ -852,13 +852,23 @@ fn a_template_that_does_not_load_stops_the_run() {
         ),
     );
     let out = collate(&root, "reviewing");
-    out.failed();
+    out.refuted();
     assert!(out.stdout.is_empty(), "{}", out.stdout);
     assert!(
         out.stderr.contains("carries no role `nothing`"),
         "{}",
         out.stderr
     );
+    // One that does not parse is not read at all, by `collate`, its `--land` or `check`.
+    write(&root, ".yidam/intersections/reviewing.toml", "[template\n");
+    for args in [
+        &["collate", "reviewing"][..],
+        &["collate", "reviewing", "--land"],
+        &["check", "reviewing"],
+    ] {
+        let out = intersect(&root, args);
+        assert_eq!(out.code, 2, "{args:?}: {}", out.said());
+    }
 }
 
 // ── a rule failure, and `check` ──────────────────────────────────────────────
@@ -1385,11 +1395,11 @@ fn a_seat_that_was_not_read_refuses_the_landing() {
         &[HARBOR_SEAT, RIDGELINE_SEAT, TIDEWATER_SEAT, GHOST_SEAT],
     );
     commit(&root, "revise: a fourth seat");
-    let printed = collate(&root, "reviewing").failed().json();
+    let printed = collate(&root, "reviewing").refuted().json();
     assert_eq!(printed["failures"][0]["code"], "seat-not-read");
     let before = head(&root);
 
-    let refused = land(&root, "reviewing").failed().stderr.clone();
+    let refused = land(&root, "reviewing").refuted().stderr.clone();
     assert!(refused.contains("could not be read (ghost)"), "{}", refused);
     assert!(refused.contains("nothing was landed"), "{}", refused);
     assert_eq!(head(&root), before);
@@ -1418,7 +1428,7 @@ fn a_cell_whose_rule_failed_refuses_the_landing() {
         "package norm\nviolated := [1]\nsatisfied := set()\n",
     );
     commit(&root, "revise: a broken rule");
-    let refused = land(&root, "reviewing").failed().stderr.clone();
+    let refused = land(&root, "reviewing").refuted().stderr.clone();
     assert!(
         refused.contains("cell(s) could not be evaluated"),
         "{}",
