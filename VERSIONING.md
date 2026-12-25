@@ -499,6 +499,8 @@ excuses a command that file cannot run, and says where its fields are declared a
 
 Where commands use one name for several shapes, such as `record`, each shape in the schema has an
 `x-commands` of its own. A test fails where one is missing, or names a command the field does not.
+Where one report has a definition in several places, and only some of them have a path, the
+definition is split.
 
 Each of those entries has its command's tier. So after `cli/v1.0.0` an experimental command may drop
 a path in a minor, with a line in the ledger, and the same path of a stable command still waits for
@@ -508,10 +510,13 @@ a major. One line for a command covers every path of its reports, and no other c
 change to every name written that way, and the gate would read each as removed. Such a change has to
 translate the last release's roster too.
 
-Two things about reports are not on the roster, or not fully held:
+Three things about reports are not on the roster, or not fully held:
 
-- The schema is kept by hand. A path that `report_goldens.rs` exempts, because its fixture
-  cannot reach it, can stop being emitted while the schema still has it.
+- The schema is kept by hand. A test fails where the roster lists a path of a command and no report
+  it reads has it, in that place. But a path the test excuses, because its fixture cannot make it,
+  can stop being emitted while the schema still has it. So can every path below that one.
+- The values of a closed set are not compared with the ones each command prints
+  ([#2809](https://github.com/goedelsoup/yidam/issues/2809)).
 - `claims`, `covers`, `retrieve` and `show` print the answer of an MCP tool. Their fields are
   declared in `yidam/sdks/parity/mcp/tools.json`, and have no entry here.
 

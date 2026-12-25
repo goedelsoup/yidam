@@ -1380,11 +1380,9 @@ because = "memo/note"
     assert_eq!(out.code, 0, "{}", out.stderr);
 }
 
-/// Under the typed calculator arm each value that differs is a `{node, name, before, after}`
-/// row, and a node that left has `after` null, reason `absent`.
-#[cfg(feature = "calculators-gluon")]
-#[test]
-fn a_measured_value_that_differs_is_a_quantity_row() {
+/// A norm that measures each claim, and a commit that withdraws one of the two and the exhibit the
+/// other rests on.
+fn measured_diff_world() -> (tempfile::TempDir, PathBuf) {
     let (tmp, root) = diff_world();
     let rules = tmp.path().join("rules");
     crate::intersect::measured(
@@ -1400,6 +1398,15 @@ fn a_measured_value_that_differs_is_a_quantity_row() {
     std::fs::remove_file(root.join(".yidam/corpus/exhibit/deed.yml")).unwrap();
     std::fs::remove_file(root.join(".yidam/corpus/filing/brief.yml")).unwrap();
     commit(&root, "fix: the deed and the brief are withdrawn");
+    (tmp, root)
+}
+
+/// Under the typed calculator arm each value that differs is a `{node, name, before, after}`
+/// row, and a node that left has `after` null, reason `absent`.
+#[cfg(feature = "calculators-gluon")]
+#[test]
+fn a_measured_value_that_differs_is_a_quantity_row() {
+    let (_tmp, root) = measured_diff_world();
 
     let report = diff_json(&root, "HEAD~1..HEAD");
     let rows: Vec<String> = norm(&report, "norm/claims")["quantities"]
@@ -1757,16 +1764,21 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         crate::common::paths_of(report, "", &mut emitted);
     }
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
-    let excused = [
+    let (_measured_tmp, measured_root) = measured_diff_world();
+    let measured = diff_json(&measured_root, "HEAD~1..HEAD");
+    let mut excused = vec![
         // The failure here is of the law, which names no one rule.
         "failures[].rule",
         // A moved node that leaves a norm, or whose gap opens as it moves.
         "norms[].applies.left[].was",
         "gaps.opened[].was",
-        // No norm here has a measure.
-        "norms[].quantities",
     ];
-    let docs = [&nodes, &moved, &unaligned, &failed];
+    // Only a build with Gluon has a quantity, and no node here moves and is measured differently.
+    excused.push(match cfg!(feature = "calculators-gluon") {
+        true => "norms[].quantities[].was",
+        false => "norms[].quantities",
+    });
+    let docs = [&nodes, &moved, &unaligned, &failed, &measured];
     crate::common::assert_printed("intersect diff", docs, &excused);
     for path in &emitted {
         assert!(
