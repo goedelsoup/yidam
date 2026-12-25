@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::file_keys::{File, Probe};
-use crate::tiers::{heard, Deprecation, Kind, Surface, Tier};
+use crate::tiers::{heard, Deprecation, Kind, Surface, Tier, SURFACES};
 
 /// Every file kind but `.yidam/config.toml`, whose schema `src/config.rs` derives.
 fn files() -> Vec<File> {
@@ -145,6 +145,10 @@ fn every_reader_of_a_file_warns_of_a_deprecated_key() {
             };
             assert_eq!(heard::during(table, twice), want, "{name}, twice");
             assert_eq!(heard::during(&[], || read(file.full)), [""; 0], "{name}");
+            // Nothing is deprecated today, and an experimental key says nothing. `serve` reads
+            // its file with one of these.
+            let today = heard::during(SURFACES, || read(file.full));
+            assert_eq!(today, [""; 0], "{name}");
         }
     }
 }

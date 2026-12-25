@@ -9,7 +9,8 @@
 //! - [`mark`] puts the mark in front of a command's or a flag's description, before `main.rs`
 //!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
 //! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
-//! - [`warn`] and [`warn_keys`] print one line on stderr when a deprecated name is used. Each
+//! - [`warn`] and [`warn_keys`] print one line on stderr when a deprecated name is used. An
+//!   experimental one prints nothing (RFC-0099 D1). Each
 //!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat the line
 //!   for a variable or a key.
 //! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
@@ -211,9 +212,28 @@ pub struct Surface {
 /// Every name that is experimental or deprecated. An entry here needs its row under "Stability"
 /// in `docs/cli-reference.md` and a regenerated roster; the gates name whichever is missing.
 ///
-/// Empty until somebody decides otherwise. Which names are experimental at 1.0 is an audit
-/// RFC-0099 leaves to its last step.
-pub static SURFACES: &[Surface] = &[];
+/// Which other names are experimental at 1.0 is an audit RFC-0099 leaves to its last step.
+pub static SURFACES: &[Surface] = &[
+    // Published to clients and not enforced.
+    experimental(Kind::Oauth, "scopes_supported"),
+    // Every key of a dispatch declaration, which no shipped example uses. A key added to the file
+    // needs its own line: `tests/gates/surface_tiers.rs` fails without one.
+    experimental(Kind::Dispatch, "config"),
+    experimental(Kind::Dispatch, "model"),
+    experimental(Kind::Dispatch, "pass_env"),
+    experimental(Kind::Dispatch, "reads"),
+    experimental(Kind::Dispatch, "run"),
+    experimental(Kind::Dispatch, "version"),
+];
+
+const fn experimental(kind: Kind, name: &'static str) -> Surface {
+    Surface {
+        kind,
+        name,
+        tier: Tier::Experimental,
+        deprecated: None,
+    }
+}
 
 /// What a table says about one name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -567,8 +587,7 @@ pub fn warn_keys(kind: Kind, text: &str) {
     }
 }
 
-/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] is empty until a name is
-/// marked. The lines are kept where stderr would have had them.
+/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] deprecates nothing. The lines are kept where stderr would have had them.
 #[cfg(test)]
 pub(crate) mod heard {
     use super::{configured, read, unsaid, Kind, Said, Surface};
@@ -808,6 +827,9 @@ mod tests {
     fn a_table_with_nothing_in_it_leaves_every_help_page_alone() {
         let page = |c: Command| c.clone().render_long_help().to_string();
         assert_eq!(page(mark(tree(), &[])), page(tree()));
+        // A table of keys has no place on one either.
+        let key = [entry(Kind::Dispatch, "run", Tier::Experimental, false)];
+        assert_eq!(page(mark(tree(), &key)), page(tree()));
     }
 
     #[test]

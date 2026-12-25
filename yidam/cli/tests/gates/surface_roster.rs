@@ -1025,6 +1025,45 @@ fn after_1_0_the_tier_decides_when_a_name_may_leave() {
     );
 }
 
+/// The shape the two marks of #2765 take: one key of a file, and every key of another.
+#[test]
+fn an_experimental_key_leaves_in_a_minor_with_a_line_and_its_stable_neighbour_does_not() {
+    let then = roster(
+        r#"{
+          "oauth": [
+            {"name": "issuer", "tier": "stable"},
+            {"name": "scopes", "tier": "experimental"}
+          ],
+          "dispatch": [
+            {"name": "model", "tier": "experimental"},
+            {"name": "run", "tier": "experimental"}
+          ]
+        }"#,
+    );
+    let minor = (
+        version("cli/v1.4.0").unwrap(),
+        version("cli/v1.5.0").unwrap(),
+    );
+    let left = |section: &str, names: &[&str], recorded: &[Removal]| {
+        let mut here = then.clone();
+        let keys = here.get_mut(section).unwrap();
+        keys.retain(|name, _| !names.contains(&name.as_str()));
+        problems(minor, &then, &here, recorded)
+    };
+    let went = |section: &str, name: &str| line(section, name, "cli/v1.5.0");
+    for (section, names) in [("oauth", &["scopes"][..]), ("dispatch", &["model", "run"])] {
+        let lines: Vec<Removal> = names.iter().map(|name| went(section, name)).collect();
+        assert_eq!(left(section, names, &lines), [""; 0]);
+        let owed = names.iter();
+        let owed = owed.map(|name| format!("{section}: `{name}` is gone and has no line"));
+        assert_eq!(left(section, names, &[]), owed.collect::<Vec<_>>());
+    }
+    assert_eq!(
+        left("oauth", &["issuer"], &[went("oauth", "issuer")]),
+        ["oauth: `issuer` is stable, and leaves only at a major release"]
+    );
+}
+
 /// A key of each kind of file, taken off a roster that has it (#2764, #2765). It needs a line
 /// before 1.0, waits for a major after it, and may go in a minor where it is experimental.
 #[test]

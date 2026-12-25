@@ -2451,12 +2451,12 @@
     {"name":"question","tier":"stable"}
   ],
   "dispatch": [
-    {"name":"config","tier":"stable"},
-    {"name":"model","tier":"stable"},
-    {"name":"pass_env","tier":"stable"},
-    {"name":"reads","tier":"stable"},
-    {"name":"run","tier":"stable"},
-    {"name":"version","tier":"stable"}
+    {"name":"config","tier":"experimental"},
+    {"name":"model","tier":"experimental"},
+    {"name":"pass_env","tier":"experimental"},
+    {"name":"reads","tier":"experimental"},
+    {"name":"run","tier":"experimental"},
+    {"name":"version","tier":"experimental"}
   ],
   "authorship": [
     {"name":"excluded","tier":"stable"},
@@ -2563,7 +2563,7 @@
     {"name":"jwks_uri","tier":"stable"},
     {"name":"leeway_secs","tier":"stable"},
     {"name":"resource","tier":"stable"},
-    {"name":"scopes_supported","tier":"stable"}
+    {"name":"scopes_supported","tier":"experimental"}
   ],
   "universal": [
     {"name":"edge_claims","tier":"stable"},

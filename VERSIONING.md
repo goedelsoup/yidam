@@ -378,6 +378,10 @@ a binding, `tonpa.toml`, `role.toml` and the rest (#2764, #2765).
 section, such as a class file or a decision record. The keys of those have no tier, and nothing
 refuses a rename of one.
 
+Two things are `experimental` so far: every key of a dispatch declaration, and `scopes_supported` in
+the file that `serve --oauth` names (#2765). Setting one prints nothing. Only a deprecated name
+prints a line.
+
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
 the removals ledger, because no release before it promised to keep one. So may every 0.x release.
