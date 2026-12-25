@@ -211,6 +211,32 @@ fn exit_codes_are_identical_across_formats() {
     assert_eq!(doc["format_version"], "1");
 }
 
+/// The fields the public-name roster lists for this command are the ones it emits. No golden
+/// can hold them, because a golden's fixture has no index.
+#[test]
+fn the_schema_gives_this_command_the_fields_it_emits() {
+    let tmp = stage(&unit4(), true);
+    let cmd = provider(tmp.path(), "fp32.sh", &drifted(&unit4(), 5e-3));
+    let report = run(
+        tmp.path(),
+        &[
+            "index",
+            "verify",
+            "--index",
+            &index_arg(tmp.path()),
+            "--provider",
+            &cmd,
+            "--runtime",
+            "sentence-transformers",
+            "--format",
+            "json",
+        ],
+    )
+    .ok()
+    .json();
+    common::assert_emits("index verify", [&report], &[]);
+}
+
 /// A provider that writes something other than a vector is a usage error, not a mismatch.
 ///
 /// Reporting it as a mismatch would tell a consumer its embeddings are wrong when what is

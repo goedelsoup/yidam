@@ -1478,6 +1478,72 @@ pub fn paths_of(
     }
 }
 
+/// The committed report contract.
+pub fn report_schema() -> serde_json::Value {
+    let path = repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?} is not JSON: {e}"))
+}
+
+/// Hold `x-commands` in the report contract to what `command` emitted: its fields at the top of
+/// a report are exactly the ones the schema gives it (#2589).
+///
+/// The public-name roster reads `x-commands`, so this is what makes a field that leaves one
+/// command's report leave the roster. `docs` are that command's reports, enough of them to
+/// carry every field between them. `absent` names those they cannot carry, and one that turns
+/// up is a stale excuse.
+#[track_caller]
+pub fn assert_emits<'a>(
+    command: &str,
+    docs: impl IntoIterator<Item = &'a serde_json::Value>,
+    absent: &[&str],
+) {
+    use std::collections::BTreeSet;
+    let schema = report_schema();
+    let fields = |v: &serde_json::Value| -> BTreeSet<String> {
+        v.as_object().expect("an object").keys().cloned().collect()
+    };
+    let envelope: BTreeSet<String> = schema["required"]
+        .as_array()
+        .expect("the envelope's fields")
+        .iter()
+        .map(|f| f.as_str().expect("a field name").to_string())
+        .collect();
+    let given: BTreeSet<String> = schema["properties"]
+        .as_object()
+        .expect("the contract's fields")
+        .iter()
+        .filter(|(_, field)| {
+            let commands = field["x-commands"].as_array();
+            commands.is_some_and(|c| c.iter().any(|c| c == command))
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    let emitted: BTreeSet<String> = docs.into_iter().flat_map(fields).collect();
+    let emitted: BTreeSet<String> = emitted.difference(&envelope).cloned().collect();
+    let absent: BTreeSet<String> = absent.iter().map(|f| f.to_string()).collect();
+
+    let unlisted: Vec<_> = emitted.difference(&given).collect();
+    assert!(
+        unlisted.is_empty(),
+        "`yidam {command}` emits {unlisted:?}, and report.schema.json does not say so. Add \
+         \"{command}\" to the field's `x-commands`, then regenerate the public-name roster."
+    );
+    let stale: Vec<_> = absent.intersection(&emitted).collect();
+    assert!(
+        stale.is_empty(),
+        "`yidam {command}` emitted {stale:?}, excused here as absent. Remove the excuse."
+    );
+    let expected: BTreeSet<String> = emitted.union(&absent).cloned().collect();
+    assert_eq!(
+        expected, given,
+        "report.schema.json's `x-commands` gives `{command}` the fields on the right, and its \
+         reports here carry the ones on the left. If a field left the report, take the command \
+         out of its `x-commands` and record the removal. If these reports only fail to reach \
+         it, reach it."
+    );
+}
+
 /// Does a report schema declare `path`? Walks `properties` and `items` the way [`paths_of`] builds
 /// them, so the two notations are the same notation.
 ///

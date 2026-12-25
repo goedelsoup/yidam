@@ -1634,6 +1634,7 @@
       "description": "Absolute path of the repository the report was computed over."
     },
     "gate": {
+      "x-commands": ["lint"],
       "type": "object",
       "description": "`lint` only. The verdict \u2014 a consumer MUST NOT recompute it.",
       "required": [
@@ -1754,6 +1755,7 @@
       }
     },
     "checks": {
+      "x-commands": ["doctor", "lint"],
       "type": "array",
       "description": "`lint` AND `doctor`, and the two emit different item shapes under this one key \u2014 which went unstated until #645's recursive gate read it. Each shape is a branch of the `oneOf` below, carrying its own full `required` list, and the two are told apart by exactly that: a `lint` check has no `question` and a `doctor` check has no `title`, so every check validates against one branch and never both. It was declared as one open shape requiring `id` alone between #645 and #658, because the undeclared-field walk in `report_goldens.rs` could not follow a composition keyword \u2014 so nothing required a lint check to carry `severity` or a doctor check to carry `verdict`, and `doctor` has no golden to notice. Consumers key on `id` and read the fields their command emits. In both, every check that ran is present including those that found nothing \u2014 a check that vanishes when it passes cannot be told from one that never ran.",
       "items": {
@@ -1971,26 +1973,32 @@
       }
     },
     "passed": {
+      "x-commands": ["cycle", "doctor", "due", "graph-check", "index verify", "intersect check", "regen", "source check"],
       "type": "boolean",
       "description": "`graph-check`, `regen --check`, `index-verify`, `doctor`, `source check` and `intersect check`. The gate verdict. A consumer MUST NOT recompute it. On `due` it is true unless `--strict` was passed and a clock is due \u2014 being owed is not a failure, and this field is here so a consumer does not infer one. On `cycle` it is true unless `--strict` was passed and something is owed OR blocking."
     },
     "failed": {
+      "x-commands": ["doctor", "policy test"],
       "type": "integer",
       "description": "`doctor` and `policy test`. For `policy test`, test rules that did not hold against a rule nobody overrode — `changed_by_override` holds the ones a corpus changed deliberately. For `doctor`, checks that are wrong now. The only ones that affect the exit code without `--strict`."
     },
     "warned": {
+      "x-commands": ["doctor"],
       "type": "integer",
       "description": "`doctor` only. Checks that are actionable and a normal state to be in \u2014 a light build with no vector index, a pin from last season. They gate only under `--strict`, because a doctor that goes red on the normal state of a normal install is one people learn to pass `|| true`."
     },
     "branch": {
+      "x-commands": ["propose"],
       "type": "string",
       "description": "`propose` only. The `propose/<head>` ref the proposals are written to. Reported whether or not the run wrote \u2014 on `--dry-run` it is where they would have gone."
     },
     "head": {
+      "x-commands": ["intersect diff", "propose"],
       "type": "string",
       "description": "`propose`: the commit the proposals were drafted against and built on. `intersect diff`: the commit `head` resolved to."
     },
     "proposals": {
+      "x-commands": ["propose"],
       "type": "array",
       "description": "`propose` only. Each drafted commit, in the order it is committed. Three verbs only \u2014 `open`, `withdraw`, `close` \u2014 because nothing merges itself and nothing synthesizes; see RFC-0020.",
       "items": {
@@ -2040,6 +2048,7 @@
       }
     },
     "skipped": {
+      "x-commands": ["propose"],
       "type": "array",
       "description": "`propose` only. Findings this run could not draft a proposal for, with the reason. Reported rather than swallowed: a finding silently not proposed about is the exact failure the command exists to remove.",
       "items": {
@@ -2064,6 +2073,7 @@
       }
     },
     "written": {
+      "x-commands": ["propose"],
       "type": [
         "object",
         "null"
@@ -2087,6 +2097,7 @@
       }
     },
     "revise_class_after": {
+      "x-commands": ["propose"],
       "type": [
         "integer",
         "null"
@@ -2094,6 +2105,7 @@
       "description": "`propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096)."
     },
     "open_gap_after": {
+      "x-commands": ["propose"],
       "type": [
         "integer",
         "null"
@@ -2101,6 +2113,7 @@
       "description": "`propose` only. What the corpus licensed via `[propose] open_gap_after`, counted in recorded calls. Null means no question is ever drafted from usage there, which is every corpus that has not said otherwise (#1909). The MCP `propose` tool does not answer with it."
     },
     "current": {
+      "x-commands": ["propose list"],
       "type": [
         "string",
         "null"
@@ -2108,6 +2121,7 @@
       "description": "`propose list` only. The branch the proposals were read against. Null on a detached HEAD."
     },
     "open": {
+      "x-commands": ["propose list"],
       "type": "array",
       "description": "`propose list` only. Every `propose/*` branch, whoever wrote it, in branch order.",
       "items": {
@@ -2203,6 +2217,7 @@
       }
     },
     "withheld": {
+      "x-commands": ["propose"],
       "type": "array",
       "description": "`propose` only. Drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096).",
       "items": {
@@ -2234,6 +2249,7 @@
       }
     },
     "withdraw_uncited_after": {
+      "x-commands": ["propose"],
       "type": [
         "integer",
         "null"
@@ -2241,6 +2257,7 @@
       "description": "`propose` only. What the corpus licensed via `[propose] withdraw_uncited_after`. Null means no withdrawal may ever be drafted there, which is every corpus that has not said otherwise."
     },
     "clocks": {
+      "x-commands": ["due"],
       "type": "array",
       "description": "`due` only. The ten clocks, each with the interval this corpus declared for it. A clock in state `undeclared` still reports what it measured: nobody has set it, which is not the same as its reading zero. Nor is it the same as `declined`, which is a corpus that decided against what the clock measures and recorded why — the two read identically until `record` is read.",
       "items": {
@@ -2351,18 +2368,22 @@
       }
     },
     "due": {
+      "x-commands": ["cycle", "due"],
       "type": "integer",
       "description": "`due` only. Clocks past their interval. A consumer MUST NOT render this as a fault count. `cycle` carries the same count, for the same reason and with the same prohibition."
     },
     "undeclared": {
+      "x-commands": ["due"],
       "type": "integer",
       "description": "`due` only. Clocks this corpus declared no interval for, which therefore can never come due. Declined clocks are NOT counted here \u2014 a corpus that decided against something has not left a clock unset."
     },
     "declined": {
+      "x-commands": ["doctor", "due"],
       "type": "integer",
       "description": "`due` and `doctor`. For `due`, clocks this corpus declined in writing under `[due.declined]`, each with a decision record behind it. For `doctor`, checks whose verdict is `declined` under `[doctor.declined]`. Not owed, and not a fault."
     },
     "unknown_declines": {
+      "x-commands": ["doctor", "due"],
       "type": "array",
       "items": {
         "type": "string"
@@ -2370,26 +2391,32 @@
       "description": "`due` and `doctor`. Keys under `[due.declined]` naming no clock `due` reads, or under `[doctor.declined]` naming no offer `doctor` makes. Empty in a corpus whose declines all land. A key here is a declaration that reads as deliberate and has no effect, and `doctor --strict` fails on one."
     },
     "strict": {
+      "x-commands": ["cycle", "doctor", "due"],
       "type": "boolean",
       "description": "`doctor` and `due`. Whether `--strict` was passed. It is the only thing that makes a due clock exit nonzero, and the only thing that makes a doctor warning do so. On `cycle` it is what makes being owed or blocked exit nonzero."
     },
     "corpus_empty": {
+      "x-commands": ["graph-check"],
       "type": "boolean",
       "description": "`graph-check` only. Neither instances nor class definitions \u2014 a fresh repository, not a failure."
     },
     "total_instances": {
+      "x-commands": ["graph-check"],
       "type": "integer",
       "description": "`graph-check` only."
     },
     "clean_instances": {
+      "x-commands": ["graph-check"],
       "type": "integer",
       "description": "`graph-check` only."
     },
     "classes_defined": {
+      "x-commands": ["graph-check"],
       "type": "integer",
       "description": "`graph-check` only."
     },
     "nodes_with_issues": {
+      "x-commands": ["graph-check"],
       "type": "array",
       "description": "`graph-check` only.",
       "items": {
@@ -2412,6 +2439,7 @@
       }
     },
     "classes_with_issues": {
+      "x-commands": ["graph-check"],
       "type": "array",
       "description": "`graph-check` only. Class files whose bytes did not parse, in the same shape as `nodes_with_issues`. Gates: a corpus whose schema cannot be read is not a graph anything has checked.",
       "items": {
@@ -2434,6 +2462,7 @@
       }
     },
     "classes_without_instances": {
+      "x-commands": ["graph-check"],
       "type": "array",
       "items": {
         "type": "string"
@@ -2441,6 +2470,7 @@
       "description": "`graph-check` only. Reported, never gated."
     },
     "nodes": {
+      "x-commands": ["corpus-index", "diff", "graph", "status"],
       "type": [
         "array",
         "integer"
@@ -2557,6 +2587,7 @@
       }
     },
     "open_questions": {
+      "x-commands": ["open-questions", "status"],
       "type": [
         "array",
         "integer"
@@ -2616,10 +2647,12 @@
       }
     },
     "unanswerable": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. How many of `open_questions` are off the questions clock because every open claim on them is marked unanswerable (#1506). A SUBSET of `open_questions`, never added to it. NOT required: a CLI released before this field emits `status` without it, and its output must still validate."
     },
     "class_questions": {
+      "x-commands": ["open-questions"],
       "type": "array",
       "description": "`open-questions` only. The open records class files hold under `yidam.findings`, one entry per record (RFC-0020). BESIDE `open_questions` and never in it: that list is also the MCP tool's, whose arms are frozen, and the tool does not read class files. The `questions` clock in `due` counts and ages both lists; `open_questions` in `status` counts neither these nor edges. NOT required: a CLI released before this field emits `open-questions` without it, and its output must still validate.",
       "items": {
@@ -2656,6 +2689,7 @@
       }
     },
     "asks": {
+      "x-commands": ["open-questions"],
       "type": "array",
       "description": "`open-questions` only. The questions this repository put to the corpora it depends on, read from `.yidam/asks/<package>/` (#1467): only those with `status: open`, and only those whose header names a pin. BESIDE `open_questions` and never counted in it \u2014 whether an ask is settled is decided on the far side, and an undecided claim here is not the same thing. A consumer wanting to know whether one is due a re-read reads the `asks` clock in `due`, which compares `pin` with the dependency's current pin. NOT required: a CLI released before this field emits `open-questions` without it, and its output must still validate.",
       "items": {
@@ -2691,6 +2725,7 @@
       }
     },
     "sources": {
+      "x-commands": ["catalog audit"],
       "type": "array",
       "description": "`catalog-audit` only. One row per catalog entry. Each carries THREE citation counts and they mean different things: `nodes` is corpus instances citing the entry, by a link, an edge `source:`, a quotation's `of:` or an evidenced list entry's `source` \u2014 the number every gate reads, and what `catalog-uncited` means by \"no corpus node draws on this source\"; `elsewhere` is other files under .yidam/corpus/ that link to it, which is class definitions and README prose; `citations` is their sum, retained with exactly the meaning it had before the two were separated. A consumer deciding whether a claim rests on a source MUST read `nodes`, never `citations`. Each row also names WHICH nodes cite it (`cited_by`) and how the entry's own hand-written `used-by` list disagrees with them (`drift`), so a consumer navigating from a node to its sources never re-resolves the corpus's links to find out.",
       "items": {
@@ -2910,6 +2945,7 @@
       }
     },
     "phases": {
+      "x-commands": ["phases"],
       "type": "array",
       "description": "`phases` only. One row per inquiry ref backed by a `ma/*`, `rigpa/*` or `phase/*` branch. Every ref is listed and each says what it is, rather than the table filtering to what it calls active.",
       "items": {
@@ -2965,26 +3001,32 @@
       }
     },
     "edges": {
+      "x-commands": ["diff"],
       "type": "array",
       "description": "`diff` only."
     },
     "range": {
+      "x-commands": ["check-diff", "diff", "log"],
       "type": "string",
       "description": "`diff`, `check-diff`, `log` and `log-epistemic`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to \u2014 the merge-base with the default branch \u2014 rather than a blank."
     },
     "vocabulary": {
+      "x-commands": ["check-diff"],
       "type": "integer",
       "description": "`check-diff` only. How many names the ontology declares \u2014 classes, properties and relationships together. All three, because a domain concept can arrive in the ontology as a property of something else or as the name of a relationship, and a check reading only class names would ask about a concept the corpus already models."
     },
     "introduced": {
+      "x-commands": ["check-diff"],
       "type": "integer",
       "description": "`check-diff` only. Type declarations the diff adds, after regions declared `excluded` in .yidam/authorship.yml are dropped. A name the diff also removes is not counted: a struct moved between files is not a new concept."
     },
     "aligned": {
+      "x-commands": ["check-diff"],
       "type": "integer",
       "description": "`check-diff` only. How many of `introduced` match a declared name, kebab-cased. A count and never a finding: one row per correctly implemented concept would be a permanently non-empty report, which is where a real finding gets lost."
     },
     "findings": {
+      "x-commands": ["check-diff"],
       "type": "array",
       "description": "`check-diff` only. Types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 \u2014 a description of a shape is not a declaration of it, and nothing could check the difference.",
       "items": {
@@ -3054,44 +3096,54 @@
       }
     },
     "blessed": {
+      "x-commands": ["lint"],
       "type": "object",
       "description": "`lint --bless` only. No gate ran, so no `gate` block is emitted."
     },
     "index_present": {
+      "x-commands": ["index status", "status"],
       "type": "boolean",
       "description": "`status` and `index-status`. Whether `.yidam/index/` exists. `index-status` also counts the main worktree's index when a linked worktree reads it (RFC-0069); `status` counts only this checkout's."
     },
     "computed_files": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status --format json` only. Files under `.yidam/computed/` that declare themselves readable — a top-level `format_version` and a `signals:` list. Zero where the directory is absent, which is every corpus that declares no calculator."
     },
     "computed_signals": {
+      "x-commands": ["status"],
       "type": "array",
       "items": { "type": "string" },
       "description": "`status --format json` only. Every signal name those files carry, sorted and deduplicated. A name is repository-wide: two files claiming one name is a `doctor` failure, not a namespace."
     },
     "computed_nodes": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status --format json` only. Distinct nodes at least one signal is attached to, keyed in the reference grammar."
     },
     "computed_unowned": {
+      "x-commands": ["status"],
       "type": "array",
       "items": { "type": "string" },
       "description": "`status --format json` only. Computed files no capability's `writes` glob covers, so nothing in the manifest accounts for them."
     },
     "active_phases": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. Bounded work (`rigpa/*`, `phase/*`) not yet an ancestor of the baseline. Counted every `ma/*` and `rigpa/*` ref, and no `phase/*` ref, until the namespaces were typed."
     },
     "settled_phases": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. Bounded work already merged whose ref still exists; PHASES.md prescribes deleting these."
     },
     "rewritten_phases": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. Bounded work whose commits reached the baseline by a merge that rewrote them \u2014 GitHub's rebase or squash button \u2014 so its ref is not an ancestor of the baseline and never will be. Counted as `active_phases` until #773, where one repository read 22 finished phases as in flight and the number could not fall."
     },
     "replay": {
+      "x-commands": ["replay"],
       "type": "array",
       "description": "`replay` only. Corpus health at each commit that touched the corpus, oldest first \u2014 the series every other report cannot give, because every other report answers about now. Always the whole series; `--every` samples the text rendering and never this.",
       "items": {
@@ -3165,6 +3217,7 @@
       }
     },
     "genesis": {
+      "x-commands": ["status"],
       "type": [
         "string",
         "null"
@@ -3172,6 +3225,7 @@
       "description": "`status` only. `null` in a projection, whose first commit is the host repository's (RFC-0064 \u00a72.3)."
     },
     "mode": {
+      "x-commands": ["status"],
       "type": "string",
       "enum": [
         "authored",
@@ -3180,38 +3234,47 @@
       "description": "`status` only. Whether `.yidam/config.toml` declares the corpus written by people or projected by a program (RFC-0064 \u00a71)."
     },
     "catalog_entries": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only."
     },
     "catalog_expired": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. Source records past the TTL this corpus declared, per entry or under `[catalog]`. Zero when no TTL is declared, which is every corpus that has not opted in."
     },
     "claims_verified": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only."
     },
     "claims_inference": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only."
     },
     "claims_open": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only."
     },
     "edge_claims_verified": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
     },
     "edge_claims_inference": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
     },
     "edge_claims_open": {
+      "x-commands": ["status"],
       "type": "integer",
       "description": "`status` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
     },
     "index_source": {
+      "x-commands": ["index status"],
       "type": [
         "string",
         "null"
@@ -3224,6 +3287,7 @@
       "description": "`index-status` only. Which index answered: `local`, this checkout's `.yidam/index/`, or `shared`, the main worktree's, read by a linked worktree with none of its own when it was built at HEAD or an ancestor (RFC-0069). Null when no index was found. The values are the MCP contract's `index_source`, less `remote`, which only a server reports."
     },
     "index_path": {
+      "x-commands": ["index status"],
       "type": [
         "string",
         "null"
@@ -3231,10 +3295,12 @@
       "description": "`index-status` only. The directory read, absolute. Null exactly when `index_source` is. A fact about this machine, so no golden holds one non-null."
     },
     "meta_present": {
+      "x-commands": ["index status"],
       "type": "boolean",
       "description": "`index-status` only. Whether the index carries a readable `meta.json`. An index present but undescribable is a different state from an absent one, and the two used to render as the same sentence."
     },
     "built_at": {
+      "x-commands": ["index status"],
       "type": [
         "integer",
         "null"
@@ -3242,6 +3308,7 @@
       "description": "`index-status` only. Unix timestamp the index was built at, or null when there is no metadata. The raw stamp and not an age: an age is a function of when you ask, so humanizing it is the consumer's affordance."
     },
     "built": {
+      "x-commands": ["index status"],
       "type": [
         "string",
         "null"
@@ -3249,6 +3316,7 @@
       "description": "`index-status` only. Civil date of `built_at`, so a reader need not convert one."
     },
     "model": {
+      "x-commands": ["index status"],
       "type": [
         "string",
         "null"
@@ -3256,13 +3324,15 @@
       "description": "`index-status` only. Embedding model the index was built with."
     },
     "embedding_dim": {
+      "x-commands": ["index status", "index verify"],
       "type": [
         "integer",
         "null"
       ],
-      "description": "`index-status` only. Vector width."
+      "description": "`index-status` and `index-verify`. Vector width."
     },
     "node_count": {
+      "x-commands": ["index status"],
       "type": [
         "integer",
         "null"
@@ -3270,6 +3340,7 @@
       "description": "`index-status` only. Distinct nodes in the index at build time. Compare against `status.nodes` to see what the index does not carry."
     },
     "row_count": {
+      "x-commands": ["index status"],
       "type": [
         "integer",
         "null"
@@ -3277,10 +3348,12 @@
       "description": "`index-status` only. Rows in the index at build time, one per passage (RFC-0060): above `node_count` by the passages long nodes were split into. An index built before passages reports `node_count` here. NOT required: a CLI released before this field emits a report without it, and its output must still validate."
     },
     "stale_nodes": {
+      "x-commands": ["index status"],
       "type": "integer",
       "description": "`index-status` only. Corpus files modified since the build. This is the freshness verdict \u2014 a consumer MUST NOT recompute it by comparing mtimes itself."
     },
     "stale_dependencies": {
+      "x-commands": ["index status"],
       "type": "array",
       "description": "`index-status` only. Installed dependencies whose rows the index does not hold as installed, sorted by name (#2349). Apart from `stale_nodes`, which counts this corpus's own files. Empty when `merge_imported_index` is off. NOT required: a CLI released before this field emits a report without it, and its output must still validate.",
       "items": {
@@ -3308,10 +3381,12 @@
       }
     },
     "collective": {
+      "x-commands": ["sangha"],
       "type": "boolean",
       "description": "`sangha` only. Whether this repository runs collective governance, keyed on registered electors rather than on the directory: the template ships `sangha/` with a placeholder table, so a directory test would report every derived repository as collective from its genesis commit."
     },
     "electors": {
+      "x-commands": ["sangha"],
       "type": "array",
       "description": "`sangha` only. Rows of `electors.md` whose branch cell names a `ma/*` ref \u2014 which is what PROTOCOL.md defines an elector as.",
       "items": {
@@ -3362,6 +3437,7 @@
       }
     },
     "positions": {
+      "x-commands": ["sangha", "status"],
       "type": [
         "array",
         "integer"
@@ -3391,6 +3467,7 @@
       }
     },
     "resolutions": {
+      "x-commands": ["sangha"],
       "type": "array",
       "description": "`sangha` only. Files in `resolutions/`, with their frontmatter.",
       "items": {
@@ -3450,10 +3527,12 @@
       }
     },
     "source": {
+      "x-commands": ["vocabulary"],
       "type": "string",
       "description": "`vocabulary` only. Repository-relative path of the GRAPH.md the **When** prose came from \u2014 the vendored copy if present, otherwise `yidam/prelude/`. Empty when neither exists, which costs the prose and nothing else."
     },
     "verbs": {
+      "x-commands": ["vocabulary"],
       "type": "array",
       "description": "`vocabulary` only. The closed commit vocabulary. MEMBERSHIP AND KIND COME FROM THE PARITY-CERTIFIED LISTS, not from GRAPH.md \u2014 a consumer that decided either from the document would be a second implementation of the predicate `lint --commits` gates on, and could green-light a verb CI then reports. GRAPH.md supplies `when` and nothing else.",
       "items": {
@@ -3478,6 +3557,7 @@
       }
     },
     "drift": {
+      "x-commands": ["vocabulary"],
       "type": "array",
       "items": {
         "type": "string"
@@ -3485,6 +3565,7 @@
       "description": "`vocabulary` only. Disagreements between GRAPH.md's tables and the certified lists. Empty is the expected state; non-empty means the document and the predicate that gates on it have come apart, and the document is the half that is wrong. Three SDKs carry a comment saying the constants are 'kept in sync with prelude/GRAPH.md' and nothing verified it until this field existed."
     },
     "subject": {
+      "x-commands": ["intersect run", "vocabulary"],
       "description": "Two commands, two shapes, told apart by their required fields: `vocabulary --check`'s subject line has `text` and no `corpus`, and `intersect run`'s subject corpus has `corpus` and no `text`.",
       "oneOf": [
         {
@@ -3567,21 +3648,26 @@
       ]
     },
     "intersection": {
+      "x-commands": ["intersect diff", "intersect run"],
       "type": "string",
       "description": "`intersect run` and `intersect diff`. The binding's name: `.yidam/intersections/<name>.toml`."
     },
     "collation": {
+      "x-commands": ["intersect collate"],
       "type": "string",
       "description": "`intersect collate` only. The collation's name: `.yidam/intersections/<name>.toml`, with `[template]` and `[[seats]]` (RFC-0086)."
     },
     "template": {
+      "x-commands": ["intersect collate"],
       "$ref": "#/$defs/intersect_collate_template"
     },
     "base": {
+      "x-commands": ["intersect diff"],
       "type": "string",
       "description": "`intersect diff` only. The commit `base` resolved to."
     },
     "seats": {
+      "x-commands": ["intersect collate", "intersect diff"],
       "type": "array",
       "items": {
         "oneOf": [
@@ -3596,6 +3682,7 @@
       "description": "Two commands, two shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, and `intersect collate`'s carries `status`."
     },
     "layers": {
+      "x-commands": ["intersect diff", "intersect run"],
       "type": "array",
       "items": {
         "oneOf": [
@@ -3610,6 +3697,7 @@
       "description": "Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`."
     },
     "norms": {
+      "x-commands": ["intersect collate", "intersect diff", "intersect run"],
       "type": "array",
       "items": {
         "oneOf": [
@@ -3627,6 +3715,7 @@
       "description": "Three commands, three shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, and `intersect collate`'s carries `cells`."
     },
     "gaps": {
+      "x-commands": ["intersect collate", "intersect diff", "intersect run"],
       "oneOf": [
         {
           "type": "array",
@@ -3648,6 +3737,7 @@
       "description": "`intersect run`'s and `intersect collate`'s are lists, whose gaps carry `layer` and `seat`, and `intersect diff`'s an object. Never affects the exit status: that is `intersect check`'s verdict."
     },
     "failures": {
+      "x-commands": ["intersect collate", "intersect diff", "intersect run"],
       "type": "array",
       "items": {
         "anyOf": [
@@ -3665,6 +3755,7 @@
       "description": "`intersect run`; `intersect diff`, whose failures carry `state`; and `intersect collate`, whose failures carry `seat`. Non-empty fails the command."
     },
     "overlaps": {
+      "x-commands": ["intersect run"],
       "type": "array",
       "items": {
         "$ref": "#/$defs/intersect_overlap"
@@ -3672,6 +3763,7 @@
       "description": "`intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command."
     },
     "landed": {
+      "x-commands": ["intersect collate", "intersect run"],
       "type": "object",
       "required": [
         "path",
@@ -3693,6 +3785,7 @@
       }
     },
     "roles": {
+      "x-commands": ["intersect check"],
       "type": "array",
       "items": {
         "$ref": "#/$defs/intersect_role"
@@ -3700,6 +3793,7 @@
       "description": "`intersect check` only. Every role under `.yidam/roles/`."
     },
     "intersections": {
+      "x-commands": ["intersect check"],
       "type": "array",
       "items": {
         "$ref": "#/$defs/intersect_run"
@@ -3707,6 +3801,7 @@
       "description": "`intersect check` only. Every binding under `.yidam/intersections/`, each as `intersect run` would report it."
     },
     "collations": {
+      "x-commands": ["intersect check"],
       "type": "array",
       "items": {
         "$ref": "#/$defs/intersect_collation"
@@ -3714,6 +3809,7 @@
       "description": "`intersect check` only. Every collation under `.yidam/intersections/`, each as `intersect collate` would report it. Absent where the repository authors none."
     },
     "asked": {
+      "x-commands": ["fit"],
       "type": "object",
       "description": "`fit` only, and absent under `--class` (RFC-0095). What was asked for more than once and is not modeled, read from the consumption record `[serve] record` makes a server keep. A consumer MUST NOT read an absent `read` as a corpus nobody asked: it means nothing was recorded.",
       "required": [
@@ -4102,10 +4198,12 @@
       }
     },
     "corpus_dir": {
+      "x-commands": ["corpus-index", "fit", "graph", "neighbors", "rename"],
       "type": "string",
       "description": "`corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."
     },
     "classes": {
+      "x-commands": ["fit", "graph"],
       "type": "array",
       "description": "`graph` and `fit`, and the two emit different item shapes under this one key, told apart by their required fields as `subject`'s are: `graph`'s class has `label` and no `instances`, and `fit`'s has `instances` and no `label`. `graph`: the `.ont.yml` class definitions: what each kind of node is, the properties it may carry, and the relationships it may enter into. Exposed so a client offering completion reads the ontology from the CLI rather than becoming a second reader of a shape the prelude defines.",
       "items": {
@@ -4543,6 +4641,7 @@
       }
     },
     "totals": {
+      "x-commands": ["fit"],
       "type": "object",
       "description": "`fit` only. The classes listed, summed: one corpus's row of the table #2130 measured. Under `--class` it is that class alone.",
       "required": [
@@ -4595,26 +4694,32 @@
       }
     },
     "class": {
+      "x-commands": ["neighbors"],
       "type": "string",
       "description": "`neighbors` only. The class of the node asked about."
     },
     "label": {
+      "x-commands": ["neighbors"],
       "type": "string",
       "description": "`neighbors` only. The label of the node asked about."
     },
     "description": {
+      "x-commands": ["neighbors"],
       "type": "string",
       "description": "`neighbors` only. The description of the node asked about, so a client rendering a neighbourhood need not fetch the centre separately."
     },
     "node": {
+      "x-commands": ["neighbors"],
       "type": "string",
       "description": "`neighbors` only. The node asked about, corpus-relative, or EMPTY when the id matched nothing. An unknown node is an empty report rather than an error: a client asking about the file you happen to have open must not have to know in advance whether it is a corpus node."
     },
     "depth": {
+      "x-commands": ["neighbors"],
       "type": "integer",
       "description": "`neighbors` only. The maximum hop count the traversal was allowed \u2014 not a per-neighbour distance; see `neighbors[].hops`."
     },
     "followed": {
+      "x-commands": ["neighbors"],
       "type": "object",
       "description": "`neighbors` only. Which links the walk followed, at every hop. Absent when no `--in`, `--out` or `--rel` was given, and the walk followed every link both ways.",
       "required": [
@@ -4666,6 +4771,7 @@
       }
     },
     "neighbors": {
+      "x-commands": ["neighbors"],
       "type": "array",
       "description": "`neighbors` only. Breadth-first over the UNDIRECTED view of the graph, or over the links `followed` names: each reached node once, at its shortest hop distance, carrying the direction of the edge it was reached by. This is the same traversal `serve --mcp`'s `neighbors` tool performs, from the same function \u2014 half the interesting connections are inbound, which is why `orphan-in` exists at all.",
       "items": {
@@ -4716,18 +4822,22 @@
       }
     },
     "from": {
+      "x-commands": ["rename"],
       "type": "string",
       "description": "`rename` only. Source, relative to `corpus_dir`: `<class>/<name>.yml` for a node, `catalog/<name>.md` for a catalog entry."
     },
     "to": {
+      "x-commands": ["rename"],
       "type": "string",
       "description": "`rename` only. Destination, relative to `corpus_dir`; may name a different class. A catalog entry stays in the catalog."
     },
     "applied": {
+      "x-commands": ["rename"],
       "type": "boolean",
       "description": "`rename` only. Whether anything was written. False for `--dry-run`, and false whenever `blocked` is non-empty. A client rendering a preview MUST check this before claiming the rename happened."
     },
     "moves": {
+      "x-commands": ["rename"],
       "type": "array",
       "description": "`rename` only. The file move \u2014 one entry, or none when blocked.",
       "items": {
@@ -4757,6 +4867,7 @@
       }
     },
     "edits": {
+      "x-commands": ["rename"],
       "type": "array",
       "description": "`rename` only. Every `target:` rewrite, located \u2014 or, for a catalog entry, every edge `source:` rewrite in the spelling its author used (stem or path) and every markdown link under `.yidam/` that resolved to the entry. Covers inbound edges AND the moved node's own outgoing links, which need re-relativizing when it changes class \u2014 a same-directory target survives a rename inside one class and breaks the moment the node leaves it.",
       "items": {
@@ -4786,6 +4897,7 @@
       }
     },
     "moved_from": {
+      "x-commands": ["rename"],
       "type": "object",
       "description": "`rename` only, and only for a corpus node. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent for a catalog entry and when blocked.",
       "required": [
@@ -4812,6 +4924,7 @@
       }
     },
     "unhandled": {
+      "x-commands": ["rename"],
       "type": "array",
       "description": "`rename` only. Markdown references to the old path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.",
       "items": {
@@ -4836,6 +4949,7 @@
       }
     },
     "blocked": {
+      "x-commands": ["rename"],
       "type": "array",
       "items": {
         "type": "string"
@@ -4843,10 +4957,12 @@
       "description": "`rename` only. Why this cannot proceed. Non-empty means NOTHING was touched and the process exits nonzero."
     },
     "commit_subject": {
+      "x-commands": ["rename"],
       "type": "string",
       "description": "`rename` only. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` \u2014 RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic."
     },
     "stale": {
+      "x-commands": ["regen"],
       "type": "array",
       "description": "`regen --check` only. REGEN blocks whose committed content is not what their generator produces. Empty when `passed`. Computed by running the same generator list `yidam regen` runs \u2014 a check walking its own list would be the third list that command exists to have prevented.",
       "items": {
@@ -4868,6 +4984,7 @@
       }
     },
     "unclaimed": {
+      "x-commands": ["regen"],
       "type": "array",
       "description": "`regen --check` only. REGEN blocks whose command names no generator this binary has, so nothing writes them and `yidam regen` cannot make them current. Empty when `passed`. Read off the tracked markdown rather than off the generator list \u2014 a block nothing is pushed into is a block nothing records, which is how a misspelled marker name stayed green (#1062). Only `yidam `-prefixed commands are judged: the marker namespace is open and a derived repository's own binary writes its own blocks.",
       "items": {
@@ -4889,6 +5006,7 @@
       }
     },
     "verdict": {
+      "x-commands": ["index verify"],
       "enum": [
         "match",
         "known-delta",
@@ -4898,30 +5016,37 @@
       "description": "`index-verify` only. `match` \u2014 same vector space. `known-delta` \u2014 a DIFFERENT space, within a bound that runtime declared in advance; passes, and is meant to be surfaced rather than swallowed. `mismatch` \u2014 beyond every bound, or the wrong shape; degrade to keyword search. `unverifiable` \u2014 the index carries no witness, which is every index built before the field existed and is not the consumer's fault."
     },
     "index": {
+      "x-commands": ["index verify"],
       "type": "string",
       "description": "`index-verify` only. The index directory examined."
     },
     "model_id": {
+      "x-commands": ["index verify"],
       "type": "string",
       "description": "`index-verify` only. From the index's `embed.config.json`."
     },
     "probe": {
+      "x-commands": ["index verify"],
       "type": "string",
       "description": "`index-verify` only. The sentence the witness was taken on. Absent when the index carries no witness."
     },
     "max_drift": {
+      "x-commands": ["index verify"],
       "type": "number",
       "description": "`index-verify` only. Largest per-element difference between the provider's embedding and the witness. Absent when nothing was compared \u2014 a wrong dimensionality is not drift."
     },
     "tolerance": {
+      "x-commands": ["index verify"],
       "type": "number",
       "description": "`index-verify` only. The bound applied, which is the runtime's `known_delta` when one was granted."
     },
     "runtime": {
+      "x-commands": ["index verify"],
       "type": "string",
       "description": "`index-verify` only. The runtime a `known-delta` verdict was granted to. A consumer that does not name itself is held to the strict tolerance \u2014 inferring a bound would make the declaration a discount."
     },
     "problems": {
+      "x-commands": ["index verify"],
       "type": "array",
       "items": {
         "type": "string"
@@ -4929,6 +5054,7 @@
       "description": "`index-verify` only. What is wrong, and what to do about it."
     },
     "filter": {
+      "x-commands": ["log"],
       "enum": [
         "all",
         "epistemic",
@@ -4937,18 +5063,22 @@
       "description": "`log` only. Which filter produced this view."
     },
     "total": {
+      "x-commands": ["log"],
       "type": "integer",
       "description": "`log` only. Commits in the range BEFORE filtering \u2014 a filtered view still reports what it hid."
     },
     "epistemic": {
+      "x-commands": ["log"],
       "type": "integer",
       "description": "`log` only. Epistemic commits in the range, before filtering."
     },
     "operational": {
+      "x-commands": ["log"],
       "type": "integer",
       "description": "`log` only. Operational commits in the range, before filtering."
     },
     "entries": {
+      "x-commands": ["log"],
       "type": "array",
       "description": "`log` only. The commits the filter admitted.",
       "items": {
@@ -4991,6 +5121,7 @@
       }
     },
     "kuten": {
+      "x-commands": ["kuten check"],
       "type": "object",
       "description": "`kuten check` only. What this corpus declared its practice is aimed at (RFC-0028), and where its own history disagrees. Advisory by construction: the command exits zero however far a corpus has drifted, so a consumer MUST NOT read a divergence as a gate failure.",
       "required": [
@@ -5219,6 +5350,7 @@
       }
     },
     "score": {
+      "x-commands": ["score"],
       "type": "object",
       "description": "`score` only. One range of commits read against the criteria this corpus's kuten declares, or against the template's own where it holds none (RFC-0028, #286). Advisory by construction: there is no overall number, no verdict and no band, and the command exits zero however it reads \u2014 a consumer MUST NOT derive a pass or a failure from any row. A range spanning a kuten revision is refused rather than answered.",
       "required": [
@@ -5381,8 +5513,9 @@
       }
     },
     "fetched": {
+      "x-commands": ["catalog fetch", "source add"],
       "type": "array",
-      "description": "`catalog-fetch` only. One row per catalog entry the run had something to do about \u2014 an entry declaring no `location:`, or only locations nothing can follow, is absent rather than present-and-empty. NOT `entries`, which this contract already gives to `log`'s commits. Two lists per row and they answer different questions: `obtained` is what was followed and cached, `skipped` is a declared address that was not, with the reason. A `kind: address` sitting beside a followable location is in neither \u2014 a records office is a real way to hold a source, not a failure, and reporting it as one on every run would train a reader to ignore the list.",
+      "description": "`catalog-fetch`, and `source add`, where it is what `--fetch` did and is otherwise empty. One row per catalog entry the run had something to do about \u2014 an entry declaring no `location:`, or only locations nothing can follow, is absent rather than present-and-empty. NOT `entries`, which this contract already gives to `log`'s commits. Two lists per row and they answer different questions: `obtained` is what was followed and cached, `skipped` is a declared address that was not, with the reason. A `kind: address` sitting beside a followable location is in neither \u2014 a records office is a real way to hold a source, not a failure, and reporting it as one on every run would train a reader to ignore the list.",
       "items": {
         "type": "object",
         "required": [
@@ -5608,6 +5741,7 @@
       }
     },
     "extracted": {
+      "x-commands": ["catalog extract"],
       "type": "array",
       "description": "`catalog-extract` only. One row per catalog entry recording an artifact with a reading still to take — a PDF with no text reading, an artifact whose source pack declares an `extract` transform it has not been read by (#1318), or a zip with a member its location names under `members:` and no reading of it (#1351); an entry with none is absent. NOT `entries`, which this contract already gives to `log`'s commits. `read` is what was read and recorded, `skipped` is an artifact that was not, with the reason.",
       "items": {
@@ -5707,6 +5841,7 @@
       }
     },
     "owed": {
+      "x-commands": ["cycle"],
       "type": "array",
       "description": "`cycle` only. What this repository is owed \u2014 the same ten clocks `due` reports, read through `due`'s own reader and carrying the same item shape. A consumer MUST NOT render a `due` clock as a fault: a corpus with three expired sources is owed, not unhealthy, and `doctor` is the report that answers whether anything is wrong.",
       "items": {
@@ -5817,6 +5952,7 @@
       }
     },
     "stale_steps": {
+      "x-commands": ["cycle"],
       "type": "array",
       "description": "`cycle` only. The manifest's steps whose committed receipt does not stand at the tip, read by `yidam run --dry-run`'s planner against the local checkout \u2014 owed as surely as a due clock, and the half `due` has no clock for. Empty when the corpus declares no manifest, and empty when the planner refused (see `stale_steps_unread`). NOT SPELLED `stale`, which this schema already gives to `regen --check` as an array of REGEN blocks.",
       "items": {
@@ -5846,6 +5982,7 @@
       }
     },
     "stale_steps_unread": {
+      "x-commands": ["cycle"],
       "type": [
         "string",
         "null"
@@ -5853,6 +5990,7 @@
       "description": "`cycle` only. Why the manifest's steps could not be planned \u2014 a detached HEAD, or a step this binary cannot invoke \u2014 as the planner's own refusal. Null when they were planned AND when there is no manifest: a corpus declaring no capabilities has asked for nothing. A consumer MUST NOT read an empty `stale_steps` beside a non-null value as nothing owed."
     },
     "since_last": {
+      "x-commands": ["cycle"],
       "type": "object",
       "description": "`cycle --since-last` only, and absent unless it was asked: what moved since the last round `cycle --record` kept for this branch. Each half is two lists, what arrived and what left, with no total across them. An empty delta is nothing having moved; a branch with no record has no `since_last` at all, and says so in `since_last_unread`.",
       "properties": {
@@ -6015,10 +6153,12 @@
       ]
     },
     "since_last_unread": {
+      "x-commands": ["cycle"],
       "type": "string",
       "description": "`cycle --since-last` only, and absent unless it was asked: why there is no delta \u2014 no round recorded for this branch, or a record this binary cannot read. A consumer MUST NOT read its presence as nothing having moved."
     },
     "acts": {
+      "x-commands": ["cycle acts"],
       "type": "array",
       "description": "`cycle acts` only. The ledger of acts, newest first: the local `yidam/acts` branch and the remote-tracking one read together. An `undone` act is pipeline information. It makes no claim about the corpus.",
       "items": {
@@ -6238,6 +6378,7 @@
       }
     },
     "acts_ledger": {
+      "x-commands": ["cycle acts"],
       "type": "object",
       "description": "`cycle acts` only. What the ledger is, beside its entries.",
       "required": [
@@ -6273,6 +6414,7 @@
       }
     },
     "in_flight": {
+      "x-commands": ["cycle"],
       "type": "array",
       "description": "`cycle` only. The UNSETTLED inquiry refs \u2014 `phases`' own rows, filtered to the state it publishes. A settled phase and a standing position are both absent, and that filter is the point: a list headed \"in flight\" holding refs that have landed is the conflation `phases` grew a `state` column to undo.",
       "items": {
@@ -6309,6 +6451,7 @@
       }
     },
     "blocking": {
+      "x-commands": ["cycle"],
       "type": "array",
       "description": "`cycle` only. What a gate would fail on TODAY \u2014 not everything the corpus was ever forgiven. `lint`'s findings are read through the baseline ratchet, so a corpus carrying accepted findings is not listed as blocked by them: the gate is green over it, and listing them would tell a reader that a repository doing exactly what it agreed to has things to fix. NOT SPELLED `blocked`, which this schema already gives to `rename` as an array of strings with a different meaning \u2014 one property name cannot carry two types, which is the defect `rejected.code` was repaired for. The half is still called *blocked* in the text report; this is what the list holds.",
       "items": {
@@ -6350,6 +6493,7 @@
       }
     },
     "next": {
+      "x-commands": ["cycle"],
       "type": "array",
       "description": "`cycle` only. What to do next, one act per half, ranked BY THE SERVER. No kuten profile declares a phase order \u2014 what one declares is a SET of phase types \u2014 so a consumer MUST NOT read this as an order the corpus specified. It is an argument the report makes and states, and it is a list to disagree with.",
       "items": {
@@ -6398,6 +6542,7 @@
       }
     },
     "practice": {
+      "x-commands": ["cycle"],
       "type": "object",
       "description": "`cycle` only. What this corpus declared its work is aimed at, from its kuten. A corpus holding none is the SUPPORTED state and every repository measured so far is in it; `undeclared` is non-null there and says which of three ways this half is short. A consumer MUST NOT render a null `kuten` as a defect.",
       "required": [
@@ -6442,6 +6587,7 @@
       }
     },
     "decisions": {
+      "x-commands": ["policy check"],
       "type": "array",
       "description": "`policy check` only. Every decision the compiled rule set answers, and where its rule came from. The set is what `policy eval --decision` and `policy gate` accept, so a caller that named one wrong can correct without a second call — the reason `check_subject` carries the closed vocabulary in the MCP contract.",
       "items": {
@@ -6474,6 +6620,7 @@
       }
     },
     "disallowed_builtins": {
+      "x-commands": ["policy check"],
       "type": "array",
       "description": "`policy check` only. Rego builtins a committed policy calls that this build does not carry. Empty is the healthy case and is emitted rather than omitted, because absent and empty are the two answers a consumer must not have to tell apart. A non-empty list makes `ok` false.",
       "items": {
@@ -6495,18 +6642,22 @@
       }
     },
     "ok": {
+      "x-commands": ["policy check"],
       "type": "boolean",
       "description": "`policy check` only. Whether every rule compiled and named only builtins this build carries. **Not a verdict about the repository** — that is `policy gate`'s `allow` — but `check` exits 1 when this is false, in either format. NOT `passed`, which this contract gives one meaning across `graph-check`, `regen --check`, `index-verify` and `doctor`."
     },
     "decision": {
+      "x-commands": ["policy eval", "policy gate"],
       "type": "string",
       "description": "`policy eval` and `policy gate`. The decision that was asked, echoed as `family/name`, so a verdict read out of a log says which question produced it."
     },
     "allow": {
+      "x-commands": ["policy eval", "policy gate"],
       "type": "boolean",
       "description": "`policy eval` and `policy gate`. The verdict. `gate` additionally exits nonzero when this is false; `eval` never does — it answers a question rather than enforcing one, which is RFC-0024's division and the reason somebody can ask why a push was refused without reproducing the refusal."
     },
     "deny": {
+      "x-commands": ["policy eval", "policy gate"],
       "type": "array",
       "description": "`policy eval` and `policy gate`. Every deny rule that fired, with its message. Empty when `allow` is true. Always the explained form in JSON, whatever `--explain` says: that flag shapes the text rendering, and a machine reader that had to ask twice for the rule names would be the surface RFC-0024 wrote `eval` to remove.",
       "items": {
@@ -6528,6 +6679,7 @@
       }
     },
     "tests": {
+      "x-commands": ["policy test"],
       "type": "array",
       "description": "`policy test` only. Every `test_*` rule in every `*_test.rego`, in the order they ran. A rule evaluating to `Undefined` is reported as a failure and never as a skip: a body that did not hold asserted nothing, and counting that as a pass is how a suite comes to cover less than it claims.",
       "items": {
@@ -6570,22 +6722,27 @@
       }
     },
     "passing": {
+      "x-commands": ["policy test"],
       "type": "integer",
       "description": "`policy test` only. Tests that held. **NOT `passed`**, and the name is the whole of the reason: this contract gives `passed` one meaning — the gate verdict, a boolean — so a count under that name would be one key carrying two types for two commands. It emitted `passed` until #893, which nothing caught because the command emitted no envelope and no golden read it."
     },
     "changed_by_override": {
+      "x-commands": ["policy test"],
       "type": "integer",
       "description": "`policy test` only. Tests that failed against a rule `.yidam/policy/` replaced. A strict subset of the failures and **not** part of `failed`, so the two never double-count: `failed` is what is broken, this is what the corpus changed on purpose."
     },
     "query": {
+      "x-commands": ["count"],
       "type": "string",
       "description": "`count` only. The query as it was given, echoed. A number is only readable against the question it answers, and the consumer holding it — a REGEN block, a report on disk — is rarely the caller that chose the argument."
     },
     "matched": {
+      "x-commands": ["count"],
       "type": ["integer", "null"],
       "description": "`count` only. How many nodes satisfied the query's final step — the whole traversal, not a projected page: `--limit` bounds what is shown and never what is counted. **Null, never 0, when `rejected` is present.** A query that could not run has not counted zero of anything, and a consumer that cannot tell a diagnosis from a measurement would publish the diagnosis as a figure."
     },
     "rejected": {
+      "x-commands": ["count", "neighbors"],
       "type": ["object", "null"],
       "description": "`count` and `neighbors`. On `count`, why the query could not typecheck against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`.",
       "required": ["code", "message"],
@@ -6605,6 +6762,7 @@
       }
     },
     "derive_paths": {
+      "x-commands": ["derive check"],
       "type": "array",
       "items": {
         "type": "string"
@@ -6612,11 +6770,13 @@
       "description": "`derive check` only. The `[derive] paths` globs this repository declares, as written. Empty means none are declared: the report is then empty and the command passes, which is every repository before RFC-0045."
     },
     "records": {
+      "x-commands": ["derive check"],
       "type": "integer",
       "minimum": 0,
       "description": "`derive check` only. How many span records the `[[derive.records]]` mappings matched (RFC-0063 §3.5). A consumer holds it above zero, which also fails a CLI too old to emit it."
     },
     "derivations": {
+      "x-commands": ["derive check"],
       "type": "array",
       "description": "`derive check` only. One entry per artifact under `[derive] paths`, sorted by path, then one per span record the `[[derive.records]]` mappings matched, and one per pointer that matched nothing in a file. The command fails when any entry carries an `error` finding; an `info` finding never fails it.",
       "items": {
@@ -6731,6 +6891,7 @@
       }
     },
     "node_calls": {
+      "x-commands": ["record"],
       "type": "object",
       "description": "`record --node <id>` only (#2303). Which calls in `.yidam/record/calls.jsonl` returned one node or asked for it by id, and how many may have returned it and cannot be told. It is a lower bound. A consumer MUST NOT read an empty `calls` as a node nobody read.",
       "required": [
@@ -6904,6 +7065,7 @@
       }
     },
     "fold": {
+      "x-commands": ["record"],
       "type": "object",
       "description": "`record --fold` only (#1018). What one fold counted from `.yidam/record/calls.jsonl` into the tracked `.yidam/consumption.json`, and the `refresh:` commit that holds it. The file is never truncated: `from` and `to` are the bytes this fold counted, and a line past `to` is the next fold's.",
       "required": [
@@ -6972,6 +7134,7 @@
       }
     },
     "consumption": {
+      "x-commands": ["record"],
       "type": "object",
       "description": "`record` only (#1019). What `serve --mcp` was asked, read from `.yidam/record/calls.jsonl` \u2014 the file `[serve] record` makes a server append one line per `tools/call` to. `declared` and `present` are two fields and not one because an absent file and an empty one are different findings: the first says nothing was recorded, the second that a server kept the record and was asked nothing. A consumer MUST NOT read `calls: 0` with `present: false` as a corpus nobody read.",
       "required": [
@@ -7168,10 +7331,12 @@
       }
     },
     "corpus": {
+      "x-commands": ["cluster status"],
       "type": "string",
       "description": "`cluster status` only. The corpus slug whose runs are reported: the `yidam.dev/corpus` label, and the `CronWorkflow` named `yidam-<corpus>`."
     },
     "runs": {
+      "x-commands": ["cluster status"],
       "type": "array",
       "description": "`cluster status` only. The corpus's recent runs, newest first, read from the records Argo keeps on each `Workflow` — never from a log. Operational status: nothing here is committed (#1236).",
       "items": {
@@ -7385,6 +7550,7 @@
       }
     },
     "refs": {
+      "x-commands": ["cluster status"],
       "type": [
         "object",
         "null"
@@ -7426,6 +7592,7 @@
       }
     },
     "packs": {
+      "x-commands": ["source check"],
       "type": "array",
       "description": "`source check` only. Every source pack the repository holds, authored packs first, each sorted by name (RFC-0048). A vendored pack an authored one of the same name replaces is listed, with `shadowed`, and is not enabled.",
       "items": {
@@ -7481,6 +7648,7 @@
       }
     },
     "pack_findings": {
+      "x-commands": ["source check"],
       "type": "array",
       "description": "`source check` only. What is wrong with a pack or a `prelude_sources` pin. Not `findings`, which is `check-diff`'s shape. Any `error` fails the check; `passed` is the verdict, and a consumer MUST NOT recompute it from this list.",
       "items": {
@@ -7511,10 +7679,12 @@
       }
     },
     "transforms_run": {
+      "x-commands": ["source list"],
       "type": "boolean",
       "description": "`source list` only. Whether this build runs a pack's `describe` and `extract`, which needs the `source-transforms` feature."
     },
     "source_packs": {
+      "x-commands": ["source list"],
       "type": "array",
       "description": "`source list` only. Every enabled source pack, authored packs first, each sorted by name (RFC-0048). A shadowed vendored pack, or one whose manifest does not parse, is not enabled and not here. Not `packs`, which is `source check`'s list of every pack held.",
       "items": {
@@ -7699,6 +7869,7 @@
       }
     },
     "unreadable_packs": {
+      "x-commands": ["source list"],
       "type": "array",
       "items": {
         "type": "string"
@@ -7706,6 +7877,7 @@
       "description": "`source list` only. Pack directories whose manifest does not parse, and so are not enabled. `source check` says why."
     },
     "search": {
+      "x-commands": ["source search"],
       "type": "object",
       "description": "`source search` only. What a pack's `[search]` endpoint answered. Nothing is written.",
       "required": [
@@ -7766,6 +7938,7 @@
       }
     },
     "drafts": {
+      "x-commands": ["source add"],
       "type": "array",
       "description": "`source add` only. One row per identifier, each a draft catalog entry written `obtained: false`. Every identifier resolves or none is written, so a refusal is an error and not a row.",
       "items": {
@@ -7956,6 +8129,7 @@
       }
     },
     "import": {
+      "x-commands": ["source import"],
       "type": "object",
       "description": "`source import` only. What a BibTeX or CSL-JSON file made: one draft catalog entry per record that could be drafted, and each record that could not, with why. Every entry is on one `catalog:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any record is refused.",
       "required": [
@@ -8102,6 +8276,7 @@
       }
     },
     "notes": {
+      "x-commands": ["import notes"],
       "type": "object",
       "description": "`import notes` only. What a folder of Markdown notes made: one draft node of `class` per note that could be drafted, an `untyped-wikilink` edge per link that resolved, each link that resolved to nothing, and each note that could not be drafted, with why. Every node is on one `migrate:` commit on a proposal branch; the checkout is not touched. The exit is nonzero when any note is refused.",
       "required": [
