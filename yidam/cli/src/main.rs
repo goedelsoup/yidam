@@ -73,7 +73,7 @@ struct Cli {
 /// place where the subcommand set is read and no way for the two answers to be taken from
 /// different builds.
 fn command_with(listing: fn(&[(String, String)]) -> String) -> clap::Command {
-    let base = Cli::command();
+    let base = yidam::tiers::mark(Cli::command(), yidam::tiers::SURFACES);
     let subcommands: Vec<(String, String)> = base
         .get_subcommands()
         .filter(|c| !c.is_hide_set() && c.get_name() != "help")
@@ -680,11 +680,11 @@ fn run() -> Result<()> {
     {
         std::process::exit(yidam::read_pdf_child());
     }
-    let cli = match command()
+    let (cli, matches) = match command()
         .try_get_matches()
-        .and_then(|m| Cli::from_arg_matches(&m))
+        .and_then(|m| Ok((Cli::from_arg_matches(&m)?, m)))
     {
-        Ok(cli) => cli,
+        Ok(parsed) => parsed,
         // clap says a subcommand was not recognized without saying who did not recognize
         // it, and the answer is often a binary older than the command, from somewhere the
         // caller did not mean. Name it before exiting; `--help` and `--version` are not
@@ -728,6 +728,7 @@ fn run() -> Result<()> {
     // Before doing any work, and for every subcommand: a `yidam` from elsewhere answering
     // for a repository that pins its own is the failure that reads as success.
     yidam::warn_if_shadowed();
+    yidam::tiers::warn(&Cli::command(), &matches, &yidam::env::Env::process());
     match command {
         Command::Status(args) => args.run(),
         Command::OpenQuestions(args) => args.run(),
