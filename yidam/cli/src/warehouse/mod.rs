@@ -126,6 +126,7 @@ impl Inputs {
 /// The SQL a warehouse export writes (RFC-0074). The contract, its diff and the feed plan are
 /// the same in each; only the text differs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Dialect {
     #[default]

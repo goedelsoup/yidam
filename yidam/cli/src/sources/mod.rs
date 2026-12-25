@@ -124,7 +124,7 @@ pub fn load(root: &Path) -> Result<Vec<Pack>> {
             let dir = Path::new(base).join(&name);
             let manifest = std::fs::read_to_string(root.join(&dir).join("pack.toml"))
                 .map_err(|e| format!("pack.toml: {e}"))
-                .and_then(|text| toml::from_str(&text).map_err(|e| format!("pack.toml: {e}")));
+                .and_then(|text| Manifest::parse(&text).map_err(|e| format!("pack.toml: {e}")));
             packs.push(Pack {
                 name,
                 dir,

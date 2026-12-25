@@ -59,6 +59,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// A signature algorithm this server will verify. Asymmetric only: an `HS*` token is signed
 /// with a secret the server would have to hold, and this server holds none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(crate) enum Alg {
     RS256,
     ES256,
@@ -76,6 +77,7 @@ impl Alg {
 
 /// The `--oauth <file>`: the deployment's half, which a corpus cannot carry.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Settings {
     /// The canonical URI of this MCP server, exactly as clients reach it — the value tokens
@@ -141,6 +143,7 @@ impl Settings {
             .with_context(|| format!("cannot read `--oauth {}`", path.display()))?;
         let settings: Self = toml::from_str(&raw)
             .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Oauth, &raw);
         settings
             .check()
             .with_context(|| format!("`--oauth {}`", path.display()))?;
@@ -859,5 +862,35 @@ pub(crate) mod tests {
             assert!(Settings::load(&path).is_err(), "{extra}");
         }
         assert!(Settings::load(&dir.path().join("missing.toml")).is_err());
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+resource = "https://corpus.example/mcp"
+authorization_servers = ["https://idp.example"]
+issuer = "https://idp.example"
+jwks_uri = "https://idp.example/keys"
+algorithms = ["RS256"]
+scopes_supported = ["read"]
+leeway_secs = 60
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<Settings>(Key::Oauth, "the file `yidam serve --oauth` names", FULL).reader(
+            "Settings::load",
+            |text| {
+                let tmp = tempfile::tempdir().unwrap();
+                let path = tmp.path().join("oauth.toml");
+                std::fs::write(&path, text).unwrap();
+                drop(Settings::load(&path).expect("it parses"));
+            },
+        )
     }
 }

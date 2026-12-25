@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "kuten": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "kuten",
+    "revision"
+  ],
+  "title": ".yidam/decisions/kuten.yml",
+  "type": "object"
+}

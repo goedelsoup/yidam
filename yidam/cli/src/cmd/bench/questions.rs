@@ -86,6 +86,7 @@ pub const QUESTION_STANDINGS: &[&str] = &["inference", "open"];
 /// One question, as the repository committed it. Unknown keys are not refused, for the reason
 /// [`super::Goal`] gives: a set is authored by hand.
 #[derive(Debug, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Question {
     pub id: String,
     pub question: String,
@@ -125,6 +126,7 @@ impl Question {
 }
 
 #[derive(Debug, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct QuestionSet {
     #[serde(default)]
     pub version: u32,
@@ -157,6 +159,7 @@ pub fn read_questions(text: &str) -> std::result::Result<QuestionSet, Refusal> {
         line: e.location().map(|at| at.line()),
         reason: unread_reason(&e.to_string()),
     })?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Questions, text);
     let whole = |reason: String| Refusal { line: None, reason };
     hold_file(&set).map_err(|e| whole(e.to_string()))?;
     let mut seen = std::collections::BTreeSet::new();

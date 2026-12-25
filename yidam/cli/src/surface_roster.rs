@@ -26,12 +26,10 @@
 //! - `config`: every path `sadhana/config.schema.json` declares, with the values an `enum` or
 //!   `const` allows there. A unit test of the library derives it from the config types. Where a config type and this file both change, that
 //!   test has to write the schema first; `cargo test` runs the library's tests first.
-//! - `binding`, `collation`: every path `surface/binding.schema.json` and
-//!   `surface/collation.schema.json` declare, enumerated as `config` is and written first in the
-//!   same way. They are the two shapes of `.yidam/intersections/<name>.toml` (#2764).
-//!   `src/cmd/intersect/keys.rs` derives both, and holds them and this roster to what the parser
-//!   says it accepts. No other file a person writes is here: `config` is `.yidam/config.toml`
-//!   alone.
+//! - every other kind in [`Kind::FILES`], such as `binding` and `tonpa`: a file a person writes,
+//!   and every path `surface/<section>.schema.json` declares, enumerated as `config` is and
+//!   written first in the same way (#2764, #2765). `src/cmd/file_keys.rs` derives each, holds it and
+//!   this roster to what the parser says it accepts, and says which files are left out.
 //! - `environment`: `yidam::env::REGISTRY`, the credential families built from it, and every
 //!   `YIDAM_` variable a shell script we ship reads: `install.sh`, the plugin's launchers, and
 //!   the tasks a corpus inherits in `mise.yidam.toml`. Not here: `GITHUB_TOKEN` and `GH_TOKEN`,
@@ -381,9 +379,13 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         .collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let config = schema_entries("../../sadhana/config.schema.json", Kind::Config);
-    let binding = schema_entries("surface/binding.schema.json", Kind::Binding);
-    let collation = schema_entries("surface/collation.schema.json", Kind::Collation);
+    let files = Kind::FILES.map(|kind| {
+        let schema = match kind {
+            Kind::Config => "../../sadhana/config.schema.json".to_string(),
+            _ => format!("surface/{}.schema.json", kind.section()),
+        };
+        (kind.section(), schema_entries(&schema, kind))
+    });
 
     use yidam::env::{CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX};
     let environment = REGISTRY
@@ -399,19 +401,16 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         .map(|name| (name.clone(), vec![name]))
         .collect();
 
-    vec![
+    let mut sections = vec![
         ("commands", entries(SURFACES, Kind::Command, commands)),
         ("flags", entries(SURFACES, Kind::Flag, flags)),
         ("report", report),
         ("checks", checks),
-        ("config", config),
-        ("binding", binding),
-        ("collation", collation),
-        (
-            "environment",
-            entries(SURFACES, Kind::Environment, environment),
-        ),
-    ]
+    ];
+    sections.extend(files);
+    let environment = entries(SURFACES, Kind::Environment, environment);
+    sections.push(("environment", environment));
+    sections
 }
 
 /// One entry to a line, so a removal is one deleted line.

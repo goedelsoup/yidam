@@ -1,0 +1,197 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Capability": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "default": [],
+          "description": "Steps that must be up to date before this one is invoked.\n\nNamed `after` rather than `depends_on` because that is what it means operationally:\nthis step is invoked after those, against the commit they landed. A dependency here is\nnot advisory — [`Manifest::plan`] resolves the transitive closure and the executor runs\nit, so a step declaring one is never invoked against an upstream that had not run.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ageing_days": {
+          "default": null,
+          "description": "How many days this step's result stands before it is re-run, however little moved.\n\n**The interval is declared here and is never compiled in.** That is\n[`crate::config::LintConfig::escalate_after`]'s argument, which `cmd/due.rs` repeats for\nall four of its clocks: a number in the binary is one corpus's judgement arriving in\nanother that never agreed to it. Absent by default, and a step with no ageing rule is\ndecided by its input state alone.\n\nWhat it is *for* is the case an input state cannot see. A calculator is a function of\nwhat it reads, so an unchanged corpus computes an unchanged answer and re-running it\nsays nothing. A connector reads a world that is not in the repository, and its input\nstate can sit unchanged across a year in which everything it describes moved. This is\nthe catalog clock's distinction exactly — *\"An expiry does not claim the upstream\nchanged. It claims nobody has looked.\"*",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cluster": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClusterPodConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What this step's pod requests, may use and may run for on a cluster, over\n`[cluster.pod]` key by key (#1231). A calculator knows its own cost better than the\ncorpus-wide default does. Read only by `yidam cluster workflow`; a local run ignores it."
+        },
+        "kind": {
+          "$ref": "#/definitions/Kind"
+        },
+        "pass_env": {
+          "default": [],
+          "description": "Variables of the caller's environment this step's process is handed beyond the base\n(RFC-0082, #2245).\n\nA process is handed `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `TERM` and its\ncontract, and nothing else, so what a calculator sees does not depend on who ran it. A\nstep that needs more says so here, by name. A credential named here is handed on: the\ncommitted declaration is the consent that the caller's shell alone never gave (#2237).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reads": {
+          "default": [],
+          "description": "Globs, relative to the corpus root. Exactly what the step is given, and nothing else\nfrom the repository reaches it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RunShape"
+            }
+          ],
+          "default": null,
+          "description": "How the step is invoked — argv, or the typed arm. See [`Run`]. Absent is\n[`Run::Unbuilt`]: declared, and refused by every surface that would invoke it."
+        },
+        "stamps_input_commit": {
+          "default": [],
+          "description": "Outputs that carry `$YIDAM_INPUT_COMMIT` because a consumer requires it (RFC-0052 §2.7).\n\nRepository-relative paths, not globs, each covered by `writes`. `doctor` reports such an\noutput as declared instead of warning on it, and `run` judges its reproduction with this\nrun's commit replaced by the one the committed receipt names. So a re-run whose answer\nheld is a note, and the consumer's pin moves only when an answer does.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "verb": {
+          "description": "The commit verb a run of this capability authors.",
+          "type": "string"
+        },
+        "writes": {
+          "description": "Globs, relative to the corpus root. What the step may land.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "writes",
+        "verb"
+      ],
+      "type": "object"
+    },
+    "ClusterPodConfig": {
+      "additionalProperties": false,
+      "description": "`[cluster.pod]`, and the same keys under `[capability.<name>.cluster]`: one pod's bounds.\n\nEach key is optional at both levels. A capability's key wins over `[cluster.pod]`'s, which\nwins over the compiled-in size, key by key — so a calculator that needs more memory says so\nand keeps the corpus's CPU request. A quantity is Kubernetes's own spelling (`\"250m\"`,\n`\"2Gi\"`), checked when the manifest is generated rather than when the cluster refuses it.",
+      "properties": {
+        "cpu_limit": {
+          "default": null,
+          "description": "The CPU the pod is throttled at.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cpu_request": {
+          "default": null,
+          "description": "The CPU the scheduler reserves for the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deadline_seconds": {
+          "default": null,
+          "description": "How long the pod may run before Argo fails it. A hung calculator is stopped here,\nrather than holding the corpus's only run slot until someone deletes it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_limit": {
+          "default": null,
+          "description": "The memory the pod is killed at.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_request": {
+          "default": null,
+          "description": "The memory the scheduler reserves for the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Kind": {
+      "description": "What a capability is — the three the published taxonomy names, and no fourth.\n\n`guidelines/directories.md` and `docs/domain-computer.md` both type the domain computer as\nthree kinds. For as long as this enum had two, the third was a vocabulary a corpus could\nread and could not write. `cmd/build.rs` exists because a crate index that cannot say which\ncapability a crate implements \"is describing the scaffold rather than the thing it scaffolds\",\nand it reads that from the manifest — so a crate implementing feature engineering had two\noptions, an em dash forever or a declaration that said `calculator` and was false.\n\nAll three are declarable and only one is executable — see [`Kind::unrunnable_because`], which\nanswers both halves at once. That split\nis `Connector`'s precedent, and its doc comment states the reason it is the right shape:\n*\"a refusal naming the issue is a better answer than a manifest that cannot express the\nother kind at all.\"* A corpus that declares a featurizer gets a manifest that parses, a row\nin the crate index that names the capability, and a step that refuses by name.\n\n# The spelling is frozen\n\n`kind = \"featurizer\"` — the agent noun, which is the form the other two arms already take, so\nall three inherit `rename_all` and no arm is a special case. This is a value a corpus commits,\nso the alternatives are worth recording as rejected rather than unconsidered. `\"feature\"` and\n`\"features\"` name the output rather than the thing that produces it, and a manifest entry is a\nthing that runs. `\"feature-engineering\"` is the taxonomy's own words and was the first choice\nfor that reason; what it costs is a value that no longer lowercases from its own variant, an\narm carrying an explicit rename, and a hyphen a corpus author has to remember in a field where\nthe neighbouring values have none.\n\nWhat that choice costs instead is a value a reader cannot derive from the document: the\ntaxonomy's section is headed *Feature engineering* and the value is `featurizer`. Nothing in\nthe document bridges that on its own, so `guidelines/directories.md` names the value beside the\ndefinition — the same sentence a corpus author is reading when they need it.",
+      "enum": [
+        "connector",
+        "calculator",
+        "featurizer"
+      ],
+      "type": "string"
+    },
+    "RunShape": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "$ref": "#/definitions/TypedRun"
+        }
+      ],
+      "description": "What [`Run`] deserializes by hand, for the schema."
+    },
+    "TypedRun": {
+      "properties": {
+        "calls": {
+          "description": "The call budget, or the binary's default where it is absent.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gluon": {
+          "description": "The script, repository-relative.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gluon"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "capability": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Capability"
+      },
+      "type": "object"
+    }
+  },
+  "title": ".yidam/capabilities.toml",
+  "type": "object"
+}

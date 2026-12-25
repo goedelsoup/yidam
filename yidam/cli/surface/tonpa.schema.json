@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Dependency": {
+      "additionalProperties": false,
+      "properties": {
+        "export": {
+          "description": "One file in the dependency's repository, read at `rev` and unpacked beside the corpus\n(RFC-0063 §1). Meaningful on a pinned path only, and refused on any other form.\n\nAdditive, like `rev`. A CLI before #2246 drops it without a word (RFC-0063 §1 \"Older\nCLIs\"); one from #2246 on refuses the file, since this table denies unknown keys.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "github": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rev": {
+          "description": "The commit a `path` dependency is read at (#1466). Meaningless without `path`.\n\nAdditive: a `tonpa.toml` written before it existed has no `rev`, and every path\ndependency in it stays what it was — read live from the working tree.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "IndexConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "merge_imported_index": {
+          "default": true,
+          "description": "Whether vector retrieval spans the installed dependencies (#2333). On by default.\n\nRead in two places, so that turning it off does not wait for a rebuild: `yidam embed`\nwrites no dependency record while it is off and removes the ones an earlier run left,\nand the retrieval load ignores the dependency rows of an index that still holds them.\nKeyword retrieval spans dependencies either way; that is `serve`'s reading of\n`tonpa.toml`, and this key has never governed it.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PackageMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "dependencies": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Dependency"
+      },
+      "default": {},
+      "type": "object"
+    },
+    "index": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/IndexConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "package": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PackageMeta"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "title": ".yidam/tonpa.toml",
+  "type": "object"
+}

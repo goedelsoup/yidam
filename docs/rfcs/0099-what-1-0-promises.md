@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Track:** I82
+- **Amended 2026-12-25 (#2771):** D1, D2, D5 and D12 carry amendments where what has merged, or
+  what the owner has since decided, differs from the text. Each note sits under the text it
+  amends.
 - **Relates to:**
   - RFC-0001 (the report contract). D7 settles the `exit.toml` it names and D8 the text it
     calls a byte-for-byte contract.
@@ -146,6 +149,21 @@ The semver table then binds `stable` only. The rules are:
 A report field gets no tier. A report from an experimental command is experimental whole. A
 field of a stable command's report is stable, and D2 holds it.
 
+> **Amended 2026-12-25 (#2759): a report field has the tier of the command that emits it.** This
+> replaces "A report field gets no tier". The tier table still has no entry for a field. The roster
+> takes each field's tier from the commands `report.schema.json` lists for it under `x-commands`:
+>
+> - A field at the top of a report has one entry for each command that emits it, with that
+>   command's tier.
+> - A path below a field is `experimental` only where every listed command that emits the field is.
+>   One stable command keeps it stable, so an experimental command's report is not always
+>   experimental whole.
+> - The envelope is always `stable`. A field has no `deprecated` of its own, since it goes when its
+>   command does.
+>
+> A command whose report the schema does not declare is not listed, so it holds no path
+> ([#2747](https://github.com/goedelsoup/yidam/issues/2747)).
+
 **Touches.** One table, of a kind, a name, a tier and an optional deprecation. `--help` marks
 a listed command, `--help-all` groups by tier, and using a deprecated surface prints one line
 on stderr. `docs/cli-reference.md` marks the same names. One paragraph goes into Layer 4 of
@@ -180,6 +198,13 @@ The roster covers command names, flags, report schema paths with their enum valu
 with their severities, config keys and environment variable names. Each entry carries its
 tier from D1.
 
+> **Amended 2026-12-25 (#2764, #2767): which files' keys are config keys.** "Config keys" means the
+> keys of `.yidam/config.toml`, and of a binding or a collation under `.yidam/intersections/`.
+> The roster has a section for each: `config`, `binding` and `collation`. A file's keys have a tier
+> only where the file has a section on the roster. The [CLI reference](../cli-reference.md) says
+> which files have none. Further kinds of file are the subject of
+> [#2765](https://github.com/goedelsoup/yidam/issues/2765).
+
 **Why.** The contract ledger works because it reads history. Every other golden regenerates,
 so it passes when a field and its golden leave together. One roster with sections is one file
 to review and one gate to keep. One ledger per surface would be six files with one rule.
@@ -192,6 +217,18 @@ D1 decides which rule a removal meets:
 |---|---|---|
 | `stable` | a ledger line | a ledger line, a higher major than the last release, and `deprecated` in that release's roster |
 | `experimental` | a ledger line | a ledger line |
+
+> **Amended 2026-12-25 (#2756): the second column reads "After `cli/v1.0.0`".** This is the owner's
+> decision: a stable name that was never deprecated may leave in `cli/v1.0.0` itself, with a ledger
+> line, because no release before it promised to keep one. So the first column covers every release
+> up to and including `cli/v1.0.0`, and the second binds a release whose predecessor is 1.0.0 or
+> later. "From 1.0" under **Answers** below, and D1's table of what a stable name may do, read the
+> same way.
+>
+> **Decided 2026-12-25.** Asked whether dropping a report field in `cli/v1.0.0` should still need a
+> `format_version` bump, the owner answered: "No bump needed". The paragraph below says
+> `VERSIONING.md` binds the removed-field row "from `cli/v1.0.0`". It binds the releases after it
+> (#2756), so `cli/v1.0.0` may drop a report field with a ledger line.
 
 **`reconciled` is recorded as an exception, and `format_version` stays "1".** It is the first
 line of the ledger. A bump to "2" now would make every consumer degrade loudly over a field
@@ -306,6 +343,21 @@ file is refused for an unknown key and the pin names a release newer than the ru
 the error says so in one line and names the release to install. `doctor` reports the same
 comparison. The upgrade floor for 1.x stays `cli/v0.15.0`.
 
+> **Amended 2026-12-25 (#2763, #2766): an unknown word gets the line too, in more files.** This
+> replaces "refused for an unknown key", and the list of readers under **Touches**. The line
+> answers for an unknown key or table, and for an unknown word of a closed set. The files are
+> `.yidam/config.toml` (a pinned path dependency's too), `.yidam/tonpa.toml`, a role's `role.toml`
+> and fixtures, and a binding or a collation. `doctor`'s `config` row gives it as well.
+>
+> A wrong type, a missing table and broken TOML keep the plain error. So do the words the binary
+> refuses by a rule of its own, a role parameter's `type` and `[serve] act`. One case reads as
+> unknown though it may not be: any refusal in `except` under `[[due.coverage]]`, whose error
+> names no key.
+>
+> Over MCP, the `cycle` and `propose` tools repeat the whole cause of a refused config, so their
+> message carries the line. The refusal codes do not change. No MCP tool reads a binding or a
+> collation.
+
 **Why.** A format number needs a rule for when it moves. Every config key an older binary
 would refuse is such a move, so the number would track the CLI's minor. The pin already
 records that. A second number beside it is the kind of version #2598 found three of. The
@@ -332,9 +384,6 @@ and asserts the one line. D11's fixture serves.
   at a major and not in between.
 
 **Decided 2026-12-24.** Accepted as recommended: "Use the pin's release". A dedicated key was declined.
-
-**Extended 2026-12-25 (#2763).** The readers of a binding, a collation and a role's fixtures call the
-function too, and it answers for an unknown word of a closed set as well as an unknown key.
 
 **Still open.**
 
@@ -577,6 +626,11 @@ So the entry becomes:
   "ref": "plugin-release"
 }
 ```
+
+> **Amended 2026-12-25 (#2734): `url` shipped as the full address.** The example's
+> `"goedelsoup/yidam"` is `"https://github.com/goedelsoup/yidam.git"` in
+> [`marketplace.json`](../../.claude-plugin/marketplace.json). The shorthand can clone over SSH,
+> which fails for a person with no GitHub SSH key. `source`, `path` and `ref` shipped as shown.
 
 `plugin-release` is a branch, not a tag. A branch can move, and it adds no fifth prefix to
 the tag list, which was the README's objection to a tag. The marketplace file itself is still

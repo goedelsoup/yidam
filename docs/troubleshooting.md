@@ -483,7 +483,7 @@ The pin in `.yidam.toml` names a later release than the binary you ran:
                                        → mise run yidam-build, or install cli/v<later>
 ```
 
-The later release may have written a key this binary does not know. A command that meets one
+The later release may have written a key or a word this binary does not know. A command that meets one
 stops, and its error opens with the same comparison. Install the release named, or run
 `mise run yidam-build` to get the pinned binary.
 
