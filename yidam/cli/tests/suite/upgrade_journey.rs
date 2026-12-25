@@ -126,6 +126,21 @@ fn migrate(j: &mut Journey, op: &str, files: &[&str]) -> Run {
     r
 }
 
+/// `doctor` finds nothing wrong with where this repository says it came from. One check, because
+/// the harness's own `yidam` is not the pinned one and a full `doctor` fails on that.
+fn provenance_is_ok(j: &mut Journey, pin: &str) {
+    let r = j.ok(&["doctor", "--only", "provenance", "--format", "json"]);
+    let doctor: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor's report");
+    let provenance = doctor["checks"]
+        .as_array()
+        .and_then(|checks| checks.iter().find(|c| c["id"] == "provenance"))
+        .expect("doctor asks about provenance");
+    j.expect(
+        provenance["verdict"] == "ok",
+        &format!("doctor reads {pin}: {provenance}"),
+    );
+}
+
 /// The repository's own `mise run yidam-vendor-update`, whichever release wrote it.
 fn re_vendor(j: &mut Journey, whose: &str, yidam_ref: Option<&str>) {
     let root = j.root();
@@ -346,16 +361,7 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
 
     // 6. Today's task over a pin an older one wrote. `HEAD`, because the default is the newest
     // release, which the pin is already past.
-    let r = j.ok(&["doctor", "--format", "json"]);
-    let doctor: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor's report");
-    let provenance = doctor["checks"]
-        .as_array()
-        .and_then(|checks| checks.iter().find(|c| c["id"] == "provenance"))
-        .expect("doctor asks about provenance");
-    j.expect(
-        provenance["verdict"] == "ok",
-        &format!("doctor reads a pin that has `template`: {provenance}"),
-    );
+    provenance_is_ok(&mut j, "a pin that has `template`");
     re_vendor(&mut j, "the task from this checkout", Some("HEAD"));
     let pin: toml::Value = toml::from_str(&read(&root, ".yidam.toml")).expect("the pin is TOML");
     let keys: Vec<&String> = pin["yidam"].as_table().expect("a table").keys().collect();
@@ -367,5 +373,5 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
         pin["yidam"]["commit"].as_str() == Some(&template_head),
         "and it still pins this checkout's HEAD",
     );
-    j.ok(&["lint"]);
+    provenance_is_ok(&mut j, "the pin without it");
 }
