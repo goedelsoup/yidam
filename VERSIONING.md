@@ -404,6 +404,36 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 
 ---
 
+## The MCP contract
+
+What `yidam serve --mcp` answers is a versioned contract. It is not a fifth layer. The CLI
+carries it, as it carries `format_version`, and it has no tag of its own.
+
+Its version is the `contract` field of `yidam/sdks/parity/mcp/tools.json`, which the CLI
+compiles in and every handshake states. `yidam/sdks/parity/mcp/VERSION` repeats it, and
+`yidam/sdks/parity/mcp/CONTRACT_SHA` records the digest of the document each version names.
+
+| Bump | What changed |
+|---|---|
+| Patch | Prose only. No name, argument, key, code or route moved |
+| Minor | An addition: a tool, an optional argument, a result key, a refusal code, a route |
+| Major | A call that worked now fails, or a result a client would mis-read |
+
+A tool's tier and a profile's tools are part of the contract. A tool that changes tier can turn
+a working call into a refusal.
+
+**Below 1.0.0 the minor is the breaking position**, so what the table calls a major takes a
+minor there. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0. After that, a
+contract major needs a CLI major, because `serve` broke. A CLI major needs no contract major.
+
+`yidam/cli/tests/gates/mcp_contract_bump.rs` compares `tools.json` with its copy at the last
+`cli/v*` tag. It refuses a removed tool, argument, result key or refusal code, a changed tier,
+and a newly required argument, unless the version moved in the breaking position. From 1.0.0 it
+also refuses an addition under a patch. It reads names and not meanings: a change of type, or of
+what an answer means, is for whoever makes the bump to place in the table.
+
+---
+
 ## Release process
 
 1. **Decide which layers are affected** by the changeset. Four now, not three — the
