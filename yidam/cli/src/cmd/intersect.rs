@@ -333,6 +333,36 @@ impl LayerDecl {
             relationships: self.relationships.clone(),
         }
     }
+
+    /// Refuse maps that contradict each other, which the file shows whatever the role and the
+    /// subject declare: a subject class under two role classes, or a property mapped for a class
+    /// the layer does not bind.
+    fn refuse_contradiction(&self, file: &str) -> Result<()> {
+        let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+        for (role_class, subject_classes) in &self.classes {
+            for sc in subject_classes {
+                if let Some(prev) = seen.insert(sc, role_class) {
+                    if prev != role_class {
+                        bail!(
+                            "{file}: subject class `{sc}` sits under both `{prev}` and \
+                             `{role_class}`; a subject class has one role class per layer"
+                        );
+                    }
+                }
+            }
+        }
+        for (role_class, by_subject) in &self.properties {
+            for sc in by_subject.keys() {
+                if seen.get(sc.as_str()) != Some(&role_class.as_str()) {
+                    bail!(
+                        "{file}: properties are mapped for `{role_class}` on `{sc}`, which the \
+                         binding does not put under `{role_class}`"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 // ── a corpus, opened ──────────────────────────────────────────────────────────
@@ -1265,23 +1295,36 @@ pub(crate) struct Seats {
 }
 
 impl Seats {
-    /// Read off a binding's or a collation's text, without evaluating it. `pin` is where the
-    /// `.yidam.toml` of the state `text` was read at is.
-    pub(crate) fn of(file: &str, text: &str, pin: &PinAt) -> Result<Self> {
-        if shape(file, text)? == Some(Shape::Collation) {
-            return collate::seats_of(file, text, pin);
+    /// The seats of the binding or collation `name` from `text`, without evaluating it. `pin` is
+    /// where the `.yidam.toml` of the state `text` was read at is.
+    ///
+    /// It is parsed as `intersect` parses it, so a file `intersect` refuses has no seats (#2770).
+    pub(crate) fn of(name: &str, text: &str, pin: &PinAt) -> Result<Self> {
+        match shape(&binding_file(name), text)? {
+            Some(Shape::Collation) => Ok(collate::Collation::parse(name, text, pin)?.seats()),
+            _ => Ok(Binding::parse(name, text.to_string(), pin)?.seats()),
         }
-        let binding: BindingFile = read_toml(file, text, pin)?;
-        crate::tiers::warn_keys(crate::tiers::Kind::Binding, text);
-        Ok(Self {
-            subjects: vec![binding.subject.corpus],
-            layers: binding
-                .layers
-                .into_iter()
-                .map(|l| (l.corpus, l.role))
-                .collect(),
-            seat_names: Vec::new(),
-        })
+    }
+
+    /// The seats of `name` as the working tree at `root` holds it, refused in the words
+    /// `intersect` refuses it in.
+    pub(crate) fn read(root: &Path, name: &str) -> Result<Self> {
+        match shape_on_disk(root, name) {
+            Some(Shape::Collation) => Ok(collate::Collation::read(root, name)?.seats()),
+            _ => Ok(Binding::read(root, name)?.seats()),
+        }
+    }
+
+    /// [`Seats::read`] for a run that has not started. `intersect collate` reports a seat whose
+    /// maps contradict each other and reads the others, but no record lands from that table. So
+    /// what such a seat's pod would only report is refused here.
+    pub(crate) fn read_for_a_run(root: &Path, name: &str) -> Result<Self> {
+        if shape_on_disk(root, name) == Some(Shape::Collation) {
+            let collation = collate::Collation::read(root, name)?;
+            collation.refuse_contradictions()?;
+            return Ok(collation.seats());
+        }
+        Self::read(root, name)
     }
 
     /// Whether these are a collation's.
@@ -1420,7 +1463,9 @@ fn names_missing(why: String) -> anyhow::Error {
 /// is [`names_missing`]; a map that contradicts another is a load error; what the binding leaves
 /// out is a gap, computed later.
 fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Result<Layer> {
-    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    // [`Binding::parse`] has refused these already. A collation's seat is held to them here, so
+    // that one is reported and the other seats are read.
+    decl.refuse_contradiction(file)?;
     for (role_class, subject_classes) in &decl.classes {
         if !role.file.classes.contains_key(role_class) {
             return Err(names_missing(format!(
@@ -1435,14 +1480,6 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
                     subject.name
                 )));
             }
-            if let Some(prev) = seen.insert(sc, role_class) {
-                if prev != role_class {
-                    bail!(
-                        "{file}: subject class `{sc}` sits under both `{prev}` and \
-                         `{role_class}`; a subject class has one role class per layer"
-                    );
-                }
-            }
         }
     }
 
@@ -1454,16 +1491,6 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
             )));
         };
         for (sc, props) in by_subject {
-            if !decl
-                .classes
-                .get(role_class)
-                .is_some_and(|v| v.iter().any(|s| s == sc))
-            {
-                bail!(
-                    "{file}: properties are mapped for `{role_class}` on `{sc}`, which the \
-                     binding does not put under `{role_class}`"
-                );
-            }
             for (role_prop, subject_prop) in props {
                 let Some(prop_decl) = class_decl.properties.get(role_prop) else {
                     return Err(names_missing(format!(
@@ -2184,7 +2211,8 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
 }
 
 /// A binding file, read and held to what can be checked of it alone: a layer at least, each
-/// layer named once, no layer that is its own subject, and no `[[precedence]]` circle.
+/// layer named once, no layer that is its own subject, no maps that contradict each other, and
+/// each `[[precedence]]` entry between two of its layers, with no circle among them.
 pub(crate) struct Binding {
     /// What `intersect` is given: `.yidam/intersections/<name>.toml` without the extension.
     pub(crate) name: String,
@@ -2255,14 +2283,28 @@ impl Binding {
                     layer.corpus
                 );
             }
+            layer.refuse_contradiction(&file)?;
         }
         refuse_circle(&file, &decl.precedence, &names)?;
+        refuse_sides(&file, &decl)?;
         Ok(Self {
             name: name.to_string(),
             file,
             text,
             decl,
         })
+    }
+
+    /// The corpora it names, and the role each layer reads.
+    fn seats(&self) -> Seats {
+        Seats {
+            subjects: vec![self.decl.subject.corpus.clone()],
+            layers: self
+                .layers()
+                .map(|(_, corpus, role)| (corpus.to_string(), role.to_string()))
+                .collect(),
+            seat_names: Vec::new(),
+        }
     }
 
     /// The subject's corpus: `.` or a dependency's name.
@@ -2814,7 +2856,7 @@ impl Side {
 /// such a circle is preempted by the next, so the binding names no side the host follows.
 ///
 /// The binding alone shows it, so this is a load error whatever the layers judge today. An entry
-/// naming no layer, or one layer twice, is left to [`resolve_precedence`], which says so.
+/// naming no layer, or one layer twice, is left to [`refuse_sides`], which says so.
 fn refuse_circle(file: &str, decls: &[PrecedenceDecl], layers: &BTreeSet<String>) -> Result<()> {
     let entries: Vec<(Side, Side, &PrecedenceDecl)> = decls
         .iter()
@@ -2902,9 +2944,45 @@ impl Precedence {
     }
 }
 
-/// Each entry's sides must name a layer of this binding, or a norm in one, and two different
-/// layers; its `because` must be a node in the host's own corpus. A norm or a node that is not
-/// there is [`names_missing`]; the rest are load errors, because the binding alone shows them.
+/// Each `[[precedence]]` entry's sides must be in two different layers of this binding. The
+/// binding alone shows it, so either fault is a load error.
+fn refuse_sides(file: &str, binding: &BindingFile) -> Result<()> {
+    let layers: Vec<&str> = binding
+        .layers
+        .iter()
+        .map(|l| l.name.as_deref().unwrap_or(&l.corpus))
+        .collect();
+    for decl in &binding.precedence {
+        let (over, by) = (Side::parse(&decl.over), Side::parse(&decl.by));
+        for (key, text, side) in [("over", &decl.over, &over), ("by", &decl.by, &by)] {
+            if !layers.contains(&side.layer.as_str()) {
+                bail!(
+                    "{file}: [[precedence]] {key} = \"{text}\" names no layer of this binding \
+                     (its layers are {})",
+                    layers
+                        .iter()
+                        .map(|l| format!("`{l}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+        }
+        if over.layer == by.layer {
+            bail!(
+                "{file}: [[precedence]] over = \"{}\" and by = \"{}\" are both in layer `{}`; \
+                 precedence is between layers, and each layer is evaluated alone",
+                decl.over,
+                decl.by,
+                over.layer
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Each entry, read against the corpora once [`refuse_sides`] has passed it: a norm its side
+/// names must be in that layer, and its `because` must be a node in the host's own corpus. One
+/// that is not there is [`names_missing`].
 fn resolve_precedence(
     file: &str,
     decls: &[PrecedenceDecl],
@@ -2919,19 +2997,10 @@ fn resolve_precedence(
         let mut sides = Vec::new();
         for (key, text) in [("over", &decl.over), ("by", &decl.by)] {
             let side = Side::parse(text);
-            let Some(layer) = outcomes.iter().find(|o| o.row.name == side.layer) else {
-                bail!(
-                    "{file}: [[precedence]] {key} = \"{text}\" names no layer of this binding \
-                     (its layers are {})",
-                    outcomes
-                        .iter()
-                        .map(|o| format!("`{}`", o.row.name))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-            };
             if let Some(norm) = &side.norm {
-                if !layer.basis.norms.contains_key(norm) {
+                let holds =
+                    |o: &LayerOutcome| o.row.name == side.layer && o.basis.norms.contains_key(norm);
+                if !outcomes.iter().any(holds) {
                     return Err(names_missing(format!(
                         "{file}: [[precedence]] {key} = \"{text}\": layer `{}` has no norm \
                          `{norm}`",
@@ -2944,15 +3013,6 @@ fn resolve_precedence(
         let (Some(by), Some(over)) = (sides.pop(), sides.pop()) else {
             continue;
         };
-        if over.layer == by.layer {
-            bail!(
-                "{file}: [[precedence]] over = \"{}\" and by = \"{}\" are both in layer `{}`; \
-                 precedence is between layers, and each layer is evaluated alone",
-                decl.over,
-                decl.by,
-                over.layer
-            );
-        }
         if !host_nodes.contains(&decl.because) {
             return Err(names_missing(format!(
                 "{file}: [[precedence]] because = \"{}\" is not a node in this repository's \

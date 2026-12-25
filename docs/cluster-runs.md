@@ -54,6 +54,14 @@ capability. It builds the binding's record at the pin, as `yidam intersect run <
 would, and the lander lands it on the branch. The pod installs each dependency the binding
 reads. It takes the bundle from the vault, or from its lock url when the vault lacks it.
 
+A binding or a collation that is wrong on its own is refused before any step is written.
+`cluster workflow` then exits 2 with the message `yidam intersect check <name>` gives, and
+prints no manifest. That covers a file that does not parse. It covers a layer or seat named
+twice, and a file that names none. It covers maps that contradict each other, and
+`[[precedence]]` entries that form a circle or name no layer. The pod keeps the same refusal,
+because your workflow may be older than the binding. A fault only a corpus shows is still the
+pod's to refuse. A norm or a class that is gone is one.
+
 A binding over a path dependency is never a step. A live path has no pin, so `--land` refuses
 it in a checkout too. A pinned path is built from a checkout of the path. Every pod starts
 from a clone of your remote alone. `cluster workflow` names each such binding in its header and

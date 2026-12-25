@@ -37,9 +37,14 @@ classes = { station = ["gage"] }
 properties = { station = { gage = { depth = "stage" } } }
 relationships = { on = { relationship = "sits-on", direction = "same" } }
 
+[[layers]]
+name = "local"
+corpus = "ohio"
+role = "monitoring"
+
 [[precedence]]
 over = "standards"
-by = "standards:depth"
+by = "local:depth"
 because = "decision/why"
 "#;
 
@@ -280,12 +285,12 @@ fn every_reader_of_a_file_warns_of_a_deprecated_key() {
     let collation = [line("collation key", "seats[].name")];
 
     let parse = || drop(Binding::parse("b", BINDING.into(), &PinAt::Nowhere).expect("it parses"));
-    let seats = || drop(Seats::of("b.toml", BINDING, &PinAt::Nowhere).expect("it parses"));
+    let seats = || drop(Seats::of("b", BINDING, &PinAt::Nowhere).expect("it parses"));
     assert_eq!(heard::during(&TABLE, parse), binding, "Binding::parse");
     assert_eq!(heard::during(&TABLE, seats), binding, "Seats::of");
 
     let parse = || drop(Collation::parse("c", COLLATION, &PinAt::Nowhere).expect("it parses"));
-    let seats = || drop(Seats::of("c.toml", COLLATION, &PinAt::Nowhere).expect("it parses"));
+    let seats = || drop(Seats::of("c", COLLATION, &PinAt::Nowhere).expect("it parses"));
     assert_eq!(heard::during(&TABLE, parse), collation, "Collation::parse");
     assert_eq!(heard::during(&TABLE, seats), collation, "Seats::of");
 

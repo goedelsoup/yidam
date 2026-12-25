@@ -42,6 +42,5 @@ because = "ruling/group-retention-prevails"
 A norm that either corpus adds later is then in no entry, and needs one of its own.
 
 `intersect diff` also refuses a range where either commit holds the circle. Start the range at the
-commit that removed it. `cluster workflow` still writes a step for such a binding, and the pod
-fails. Run `intersect check` first. The rule is in
-[RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25).
+commit that removed it. `cluster workflow` refuses such a binding too, and writes no step. The rule
+is in [RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25).
