@@ -100,6 +100,10 @@ Some codes depend on what the command was asked:
 Every command, flag, config key and environment variable is `stable` or `experimental`. One that
 no table here lists is `stable`.
 
+A config key is a key of `.yidam/config.toml`, or of a binding or collation under
+`.yidam/intersections/`. The keys of other files, such as `tonpa.toml` and `role.toml`, have no tier
+yet. No rule below covers them.
+
 | Tier | What a release may do to it |
 |---|---|
 | `stable` | A minor release only adds to it. It leaves at a major release, and one release before that ships it as deprecated |

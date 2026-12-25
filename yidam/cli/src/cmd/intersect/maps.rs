@@ -33,6 +33,7 @@ pub(crate) struct Maps {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelBinding {
     pub(crate) relationship: String,
@@ -40,6 +41,7 @@ pub(crate) struct RelBinding {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Direction {
     Same,

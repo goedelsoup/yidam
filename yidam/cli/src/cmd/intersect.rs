@@ -53,6 +53,8 @@ use crate::universal::Universal;
 pub(crate) mod collate;
 pub(crate) mod diff;
 mod judge;
+#[cfg(test)]
+mod keys;
 pub(crate) mod land;
 pub(crate) mod maps;
 mod measure;
@@ -267,6 +269,7 @@ struct FixtureLink {
 
 /// `.yidam/intersections/<name>.toml`, as written.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct BindingFile {
     /// Whether a `violated` verdict fails `intersect run` on this binding (#2624). The host
@@ -283,6 +286,7 @@ struct BindingFile {
 
 /// Which side the host follows where two layers both judge one node (RFC-0079 §10).
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PrecedenceDecl {
     /// A layer's name, or `<layer>:<norm>`.
@@ -294,12 +298,14 @@ struct PrecedenceDecl {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SubjectDecl {
     corpus: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct LayerDecl {
     /// What the report and `[[precedence]]` call the layer. Defaults to `corpus`.
@@ -2207,6 +2213,7 @@ impl Binding {
         refuse_collation(&file, name, &text)?;
         let decl: BindingFile =
             toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Binding, &text);
         if decl.layers.is_empty() {
             bail!("{file} names no layer");
         }

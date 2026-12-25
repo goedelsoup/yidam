@@ -36,8 +36,9 @@ use super::{
 
 /// `.yidam/intersections/<name>.toml`, written as a collation.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct CollationFile {
+pub(super) struct CollationFile {
     template: TemplateDecl,
     #[serde(default)]
     seats: Vec<SeatDecl>,
@@ -45,6 +46,7 @@ struct CollationFile {
 
 /// The role every seat is read against, and the corpus that carries it.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct TemplateDecl {
     /// `.` for the host, or a dependency's name.
@@ -55,6 +57,7 @@ struct TemplateDecl {
 /// One seat: a corpus that fills the role, and its maps. The three maps are a layer's, read
 /// the way [`LayerDecl`] reads them, since `flatten` and `deny_unknown_fields` do not mix.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SeatDecl {
     /// The seat's key in every row of the report. Defaults to `corpus`.
@@ -145,6 +148,7 @@ impl Collation {
         }
         let decl: CollationFile =
             toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Collation, text);
         if decl.seats.is_empty() {
             bail!("{file} names no seat");
         }
