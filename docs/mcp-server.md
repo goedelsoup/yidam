@@ -536,6 +536,9 @@ jwks_uri = "https://idp.example/.well-known/jwks.json"
 # leeway_secs = 60                               # clock skew allowed on `exp` and `nbf`
 ```
 
+`scopes_supported` is [experimental](cli-reference.md#stability). A minor release may change or
+remove it, with an upgrade note. The other keys are stable.
+
 ```sh
 yidam serve --mcp --http --bind 0.0.0.0 --oauth oauth.toml
 ```

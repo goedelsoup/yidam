@@ -200,6 +200,23 @@ fn the_page_the_table_and_the_surface_agree() {
     );
 }
 
+/// The two marks the owner decided on 2026-12-25 (#2765), as the committed roster carries them. A
+/// key added to a dispatch declaration is experimental too, or fails here.
+#[test]
+fn scopes_supported_and_every_dispatch_key_are_experimental_and_no_other_key_is() {
+    let text = std::fs::read_to_string(canonical_repo_root().join(ROSTER)).unwrap();
+    let doc: BTreeMap<String, Vec<Value>> = serde_json::from_str(&text).unwrap();
+    assert!(!doc["dispatch"].is_empty());
+    for section in Kind::FILES.map(Kind::section) {
+        for entry in &doc[section] {
+            let name = entry["name"].as_str().unwrap();
+            let marked = section == "dispatch" || (section, name) == ("oauth", "scopes_supported");
+            let want = if marked { "experimental" } else { "stable" };
+            assert_eq!(entry["tier"], want, "{section}: `{name}`");
+        }
+    }
+}
+
 // ── the rules, over a constructed table ───────────────────────────────────────
 
 const fn entry(
@@ -230,6 +247,15 @@ const OLD: Surface = entry(
     Tier::Stable,
     Some(("cli/v2.0.0", "lab --new")),
 );
+
+/// An upgrade note has to write `<section> key` (`listed_in`), and stderr and the page use the
+/// label. A label of its own would have a reader copy a kind that the note's gate refuses.
+#[test]
+fn a_file_key_has_the_label_an_upgrade_note_needs() {
+    for kind in Kind::FILES {
+        assert_eq!(kind.label(), format!("{} key", kind.section()));
+    }
+}
 
 fn surface() -> Names {
     names(

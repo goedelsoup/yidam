@@ -60,6 +60,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub pack: Header,
@@ -79,7 +80,16 @@ pub struct Manifest {
     pub vendored: Option<Vendored>,
 }
 
+impl Manifest {
+    pub(crate) fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let manifest = toml::from_str(text)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Pack, text);
+        Ok(manifest)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Header {
     pub name: String,
@@ -90,6 +100,7 @@ pub struct Header {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Scheme {
     /// A regular expression the local id must match. Its named groups are slots the resolve
@@ -133,6 +144,7 @@ pub struct Scheme {
 /// The fetch stops where `until` says, or else on a page shorter than `size`. Only JSON is
 /// paged.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Paginate {
     /// The query parameter carrying how many records to skip.
@@ -167,6 +179,7 @@ pub struct Paginate {
 /// The scheme's `pattern` admits only the pinned form, and its group `(?P<pin>…)` is the value
 /// read. A fetch follows only the pinned form, so it never asks `read`.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PinRead {
     /// A regular expression, anchored `^…$`, the mutable local id matches. Its named groups
@@ -197,6 +210,7 @@ pub struct PinRead {
 /// `climdiv:pcpndv@climdiv-pcpndv-v1.0.0-20261001`. A fetch follows only the pin, so an entry
 /// stays the file that was read. See [`super::lookup`].
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Resolve {
     /// An `http(s)` address with `{id}` and named-group slots.
@@ -223,6 +237,7 @@ pub struct Resolve {
 
 /// Which of several matching names a listing or catalog resolves to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Pick {
     /// The greatest, comparing runs of digits as numbers: the newest release date.
@@ -308,6 +323,7 @@ impl Resolve {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Then {
     /// A scheme in this pack.
@@ -317,6 +333,7 @@ pub struct Then {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Transport {
     /// Whether a fetch needs `YIDAM_CONTACT` in its User-Agent.
@@ -352,6 +369,7 @@ pub struct Transport {
 /// says which variable holds the credential and not how the publisher wants it sent, and a
 /// default would be a guess that fails as a 401 on the publisher's side.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum Auth {
     Name(String),
@@ -359,6 +377,7 @@ pub enum Auth {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AuthSpec {
     /// The environment variable holding the credential.
@@ -519,6 +538,7 @@ pub(crate) fn is_unreserved(b: u8) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Contact {
     Required,
@@ -527,6 +547,7 @@ pub enum Contact {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Archive {
     Wayback,
@@ -540,6 +561,7 @@ pub enum Archive {
 /// refuses an artifact that does not say. The key is refused rather than ignored, so a pack
 /// that sets it fails to load and does not appear to grant anything.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Defaults {
     #[serde(default)]
@@ -547,6 +569,7 @@ pub struct Defaults {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Search {
     /// The scheme a candidate's `id` is a local id in. One this pack declares.
@@ -573,6 +596,7 @@ pub struct Search {
 /// before citing. It is not `redistributable` under another name: nothing reads it to decide
 /// what may be pushed or published.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Licence {
     /// The licence's name as the publisher writes it: `Open Government Licence v3.0`.
@@ -589,6 +613,7 @@ pub struct Licence {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Vendored {
     /// The `prelude_sources` entry this copy satisfied, verbatim.
@@ -926,5 +951,100 @@ ttl_days = 365
         for bad in ["", "ms", "1.5s", "10", "-1s", "1m"] {
             assert_eq!(parse_interval(bad), None, "{bad}");
         }
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::*;
+    use crate::file_keys::File;
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+[pack]
+name = "scholarly"
+version = "0.1.0"
+description = "Papers"
+
+[scheme.doi]
+pattern = "^x$"
+type = "paper"
+describe = "transforms/a.glu"
+extract = "transforms/b.glu"
+then = [{ scheme = "pmc", from = "describe.pmcid" }]
+
+[scheme.doi.resolve]
+template = "https://e.org/{id}"
+listing = "https://e.org/"
+dcat = "e.org"
+match = "^x$"
+pick = "latest"
+media = "application/json"
+
+[scheme.doi.pin]
+mutable = "^x$"
+read = "https://e.org/{id}"
+media = "application/json"
+value = "rev"
+pinned = "x@{pin}"
+
+[scheme.doi.paginate]
+offset = "offset"
+limit = "limit"
+size = 100
+items = "*"
+until = "!more"
+
+[transport]
+contact = "required"
+min_interval = "100ms"
+auth = [{ env = "KEY", header = "Authorization", prefix = "Token ", query = "k", host = "e.org" }]
+archive = "wayback"
+blocked = "No."
+
+[defaults]
+ttl_days = 365
+
+[fixtures]
+"doi:x" = "a.json"
+
+[search]
+scheme = "doi"
+template = "https://e.org/?q={query}"
+media = "application/json"
+items = "items/*"
+id = "DOI"
+title = "title"
+fixtures = { "imaging" = "b.json" }
+
+[licence]
+name = "Open"
+id = "O-1"
+url = "https://e.org/licence"
+attribution = "By e.org"
+exclusions = ["logos"]
+
+[vendored]
+pin = "scholarly"
+from = "org/repo"
+commit = "0123abc"
+"#;
+
+    pub(crate) fn file() -> File {
+        File::toml::<Manifest>(Key::Pack, ".yidam/sources/<pack>/pack.toml", FULL)
+            // `untagged`, so a refusal says only that no shape of a credential fits.
+            .unlisted(
+                "transport.auth[]",
+                &crate::file_keys::names_of::<AuthSpec>(),
+            )
+            .reader("sources::load", |text| {
+                let tmp = tempfile::tempdir().unwrap();
+                let dir = tmp.path().join(crate::sources::AUTHORED).join("scholarly");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("pack.toml"), text).unwrap();
+                let packs = crate::sources::load(tmp.path()).unwrap();
+                packs[0].manifest.as_ref().expect("it parses");
+            })
     }
 }

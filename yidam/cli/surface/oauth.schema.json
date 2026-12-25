@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Alg": {
+      "description": "A signature algorithm this server will verify. Asymmetric only: an `HS*` token is signed\nwith a secret the server would have to hold, and this server holds none.",
+      "enum": [
+        "RS256",
+        "ES256"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "algorithms": {
+      "description": "Which signature algorithms are accepted.",
+      "items": {
+        "$ref": "#/definitions/Alg"
+      },
+      "type": "array"
+    },
+    "authorization_servers": {
+      "description": "The issuer URLs RFC 9728 advertises. Configured, never discovered.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "issuer": {
+      "description": "The `iss` a token must carry. One of `authorization_servers`.",
+      "type": "string"
+    },
+    "jwks_uri": {
+      "description": "Where the issuer publishes its signing keys.",
+      "type": "string"
+    },
+    "leeway_secs": {
+      "default": 60,
+      "description": "Clock skew allowed on `exp` and `nbf`, in seconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "resource": {
+      "description": "The canonical URI of this MCP server, exactly as clients reach it — the value tokens\nmust carry in `aud`, and RFC 9728's `resource`. Configured, never derived from `--bind`\nor a `Host` header: behind a proxy neither is what the client was told.",
+      "type": "string"
+    },
+    "scopes_supported": {
+      "default": [],
+      "description": "Advertised in the metadata document, and not enforced: which scope licenses which tool\nis a question nobody has asked yet.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "resource",
+    "authorization_servers",
+    "issuer",
+    "jwks_uri"
+  ],
+  "title": "the file `yidam serve --oauth` names",
+  "type": "object"
+}

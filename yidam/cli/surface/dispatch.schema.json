@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "config": {
+      "default": [],
+      "description": "Globs naming the files, among `reads`, that make up the operative configuration — a\nsystem prompt, a harness config. Their digests and the argv are the `Config` hash.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "model": {
+      "description": "The model the elector runs. Must equal the row's `Model`.",
+      "type": "string"
+    },
+    "pass_env": {
+      "default": [],
+      "description": "Variables of the caller's environment the elector is handed beyond the base, by name\n(RFC-0082, #2245) — a model provider's key, say. The same rule as a capability's\n`pass_env`, and part of the `Config` hash, because an elector handed a different key or\nendpoint is a different occupant.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "reads": {
+      "description": "Globs, relative to the corpus root: exactly what the elector is handed.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "run": {
+      "description": "The argv that runs the elector, from the root of its input tree.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "The model's version. Must equal the row's `Version`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "model",
+    "version",
+    "run",
+    "reads"
+  ],
+  "title": ".yidam/sangha/dispatch/<name>.toml",
+  "type": "object"
+}
