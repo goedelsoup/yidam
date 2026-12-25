@@ -376,6 +376,23 @@ emits it, so a report from an experimental command is experimental whole.
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
 the removals ledger, because no release before it promised to keep one. So may every 0.x release.
 
+Three more things bind with them:
+
+- **A notice holds until the release it gave** (#2751). A name shipped as leaving in `cli/v3.0.0` is
+  still there in `cli/v2.0.0`, whichever tier it has. What counts is the release the last final
+  release named, so an earlier date needs a final release that ships it.
+- **A demotion takes the notice a removal does** (#2753). An experimental name may leave in any
+  minor, so making a stable one experimental is a removal in two steps. It needs a major, and a final
+  release before it that shipped the name `deprecated` with that major or an earlier one. Mark it
+  `experimental`, and drop the notice, in the pull request that moves the manifest to that major or
+  in a later one. A demotion has no line in the ledger to say which release it is for.
+- **A release candidate is not a release** (#2752). A notice that only `cli/v2.0.0-rc.1` carried is
+  no notice in `cli/v2.0.0`. A notice names a final release, and a candidate for that release may
+  already be without the name.
+
+**Every removal is named in an upgrade note**, before 1.0 too (#2754). The ledger is for maintainers,
+and the note is what a user reads. One note answers for whatever its ledger line covers.
+
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
 the floor may rise at a major and not in between.
@@ -398,10 +415,19 @@ names and mise task names are not on it.
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
-with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
+with the roster the last final `cli/v*` release carried: a name that is gone and has no line fails.
+So does a line for the next release that no upgrade note names. The note has the name in backticks,
+as the ledger writes it, and a command or a flag may have `yidam` in front. The gate reads that the
+name is there, and not what the note says of it.
+
+A tag with a hyphen, such as `cli/v1.0.0-rc.1`, is a candidate, and the gate never compares with
+one. It sorts before its own release and after every earlier one, and two candidates of one release
+are not told apart. So a name that only a candidate had may go without a line.
+
 Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
 after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
-release did not ship as deprecated. A report path, a check id and one value of a closed set cannot
+release did not ship as deprecated, and a name that leaves before the release its notice gave. It
+fails a `stable` name that becomes `experimental` on the same three grounds. A report path, a check id and one value of a closed set cannot
 be marked deprecated, so a stable one needs the line and the major.
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
 the gate reports itself skipped.
@@ -445,7 +471,8 @@ new check when its owner moves the pin, with the upgrade note in hand.
 
 The rule is the same for `lint`, `doctor` and `graph-check`. No config key holds a new check at
 warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows as far as a roster can
-show them, by comparing its severities with the last release's. Like the rest of that gate, it is
+show them, by comparing its severities with the last final release's. So a check that got stricter
+after `cli/v0.37.1-rc.1` is refused in `cli/v0.37.1`, as it was before the candidate (#2750). Like the rest of that gate, it is
 skipped until a release after `cli/v0.36.0` has been cut.
 
 A note names a check in backticks, as the roster writes it: `lint:edge-cycle`. The bare id is

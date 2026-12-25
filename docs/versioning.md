@@ -246,12 +246,19 @@ name that is experimental or deprecated. A name it does not list is `stable`.
 | `stable` | By addition only | At a major, after one release that shipped it as deprecated |
 | `experimental` | In any way, with an upgrade note | In any minor, with an upgrade note |
 
+A deprecation notice names the release the name leaves in. The name stays until that release,
+whichever tier it has. A stable name becomes experimental only at a major, after the same notice.
+
+A release candidate is not a release. A notice that only `cli/v2.0.0-rc.1` carried does not count as
+one for `cli/v2.0.0`.
+
 A report field has the tier of the command that emits it. So a report from an experimental command
 is experimental as a whole. A path inside a field that several commands emit is experimental only when
 all of them are.
 
 These rules bind the releases after `cli/v1.0.0`. That release may itself drop a stable name that was
-never deprecated, and so may each release before it. Every such removal is recorded in
+never deprecated, and so may each release before it. Every removal, before that release or after it, is
+named in an [upgrade note](upgrading.md) and recorded in
 [the removals ledger](https://github.com/goedelsoup/yidam/blob/main/yidam/cli/surface/removals.toml).
 
 ### The MCP contract has a version of its own
@@ -291,6 +298,9 @@ it names. You meet a new check when you move the pin.
 | A new check | At any severity, error included | Not at error |
 | A changed severity | It may rise | It does not rise |
 | A new value in a set | Any set a report publishes may grow | Not expected |
+
+A candidate for a patch release does not change this. What the patch may do is measured from the last
+final release.
 
 A raised severity counts as a new error check. Each one, and each new error check, is named in an
 [upgrade note](upgrading.md). The rule is the same for `lint`, `doctor` and `graph-check`. No config

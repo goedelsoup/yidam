@@ -106,6 +106,7 @@ fn unfounded(table: &[Surface], roster: &Names) -> Vec<String> {
                 }
                 match version(gone.leaves) {
                     None => say("leaves in something that is not a `cli/v<x>.<y>.<z>` tag"),
+                    Some((.., false)) => say("leaves in a candidate, which is not a release"),
                     Some((major, minor, patch, _))
                         if surface.tier == Tier::Stable
                             && major > 0
@@ -257,6 +258,15 @@ fn an_entry_has_to_name_something_and_say_something() {
         (
             entry(Kind::Config, "mode", stable, Some(("v2", "lab"))),
             "leaves in something that is not",
+        ),
+        (
+            entry(
+                Kind::Config,
+                "mode",
+                stable,
+                Some(("cli/v2.0.0-rc.1", "lab")),
+            ),
+            "leaves in a candidate",
         ),
         (
             entry(Kind::Config, "mode", stable, Some(("cli/v1.4.0", "lab"))),

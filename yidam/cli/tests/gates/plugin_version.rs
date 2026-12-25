@@ -63,8 +63,8 @@ fn unannounced(changed: &[String], released: (u64, u64, u64), now: (u64, u64, u6
 }
 
 /// The last release: the nearest `cli/v*` tag this checkout can reach, or `None` in a released
-/// crate, a shallow clone, or a fork without the tags. `surface_roster` compares with it too.
-pub(crate) fn last_release(root: &Path) -> Option<String> {
+/// crate, a shallow clone, or a fork without the tags.
+fn last_release(root: &Path) -> Option<String> {
     Git::new(root)
         .args(["describe", "--tags", "--abbrev=0", "--match", "cli/v*"])
         .try_run()

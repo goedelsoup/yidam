@@ -2,7 +2,8 @@
 #
 # `roster.json` beside this file lists the names there are. A name in the last `cli/v*`
 # release's roster and not in this one fails `tests/gates/surface_roster.rs` until a line here
-# records it. Append a line. Do not edit or drop one whose release has shipped.
+# records it. Append a line. Do not edit or drop one whose release has shipped. The same gate wants
+# an upgrade note under `.changes/upgrading/` that has the name in backticks.
 #
 #   surface   a section of the roster: commands, flags, report, checks, config, environment
 #   name      as the roster writes it: `status: index_present` for a field at the top of a
