@@ -100,13 +100,15 @@ no table here lists is `stable`.
 | `stable` | A minor release only adds to it. It leaves at a major release, and one release before that ships it as deprecated |
 | `experimental` | Any minor release may change or remove it, with an [upgrade note](upgrading.md) |
 
-A command's tier covers its subcommands, its flags and its report. The rules bind from
-`cli/v1.0.0`. [Versioning](versioning.md#a-stable-name-leaves-at-a-major-release) says what holds
-before that.
+A command's tier covers its subcommands, its flags and its report. The rules bind the releases after
+`cli/v1.0.0`. That release may itself drop a stable name with no notice.
+[Versioning](versioning.md#a-stable-name-leaves-at-a-major-release) has the details.
 
 `--help` marks each listed command and flag. `--help-all` puts the experimental commands in a group
 of their own. Using a deprecated name prints one line on stderr. It gives the release the name
-leaves in, and the name to use instead.
+leaves in, and the name to use instead. The line for an environment variable or a config key can
+repeat where a command runs `yidam` again. `gates run` does that for each gate, and `--staged` does
+it once.
 
 This section has a second table when a name is experimental or deprecated. Without one, no name is
 either.

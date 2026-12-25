@@ -324,8 +324,8 @@ than mis-parsing.
 
 There is no minor or patch: it answers one question, and the answer is yes or no.
 
-**The removed-field row binds from `cli/v1.0.0`.** Before that, a removal is recorded and not
-versioned. One field has already left: `reconciled`, in `cli/v0.32.0`, with `format_version` at
+**The removed-field row binds the releases after `cli/v1.0.0`.** Up to and including that one, a
+removal is recorded and not versioned. One field has already left: `reconciled`, in `cli/v0.32.0`, with `format_version` at
 "1" on both sides. It stays "1". The field had been empty since `cli/v0.27.0`, and a bump now
 would make every consumer refuse reports it can read. That exception is the first line of
 [the removals ledger](yidam/cli/surface/removals.toml).
@@ -361,12 +361,15 @@ the release that carries it:
 
 **That table binds `stable` names only** (#2536, RFC-0099). A command, a flag, a config key or an
 environment variable is `stable` or `experimental`, and one that
-[`tiers.rs`](yidam/cli/src/tiers.rs) does not list is `stable`. A stable name changes by addition in a minor. It leaves at a major, after one release
-that shipped it `deprecated`, with the release it leaves in and the name that replaces it. An
-experimental name may change or leave in any minor, with an upgrade note. A report from an
-experimental command is experimental whole, and a report field has no tier of its own. These rules
-bind from `cli/v1.0.0`. Before it, a name that leaves is recorded in the removals ledger and
-nothing more is promised.
+[`tiers.rs`](yidam/cli/src/tiers.rs) does not list is `stable`. A stable name changes by addition
+in a minor. It leaves at a major, after one release that shipped it `deprecated`, with the release
+it leaves in and the name that replaces it. An experimental name may change or leave in any minor,
+with an upgrade note. A report from an experimental command is experimental whole, and a report
+field has no tier of its own.
+
+**These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
+1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
+the removals ledger, because no release before it promised to keep one. So may every 0.x release.
 
 ### Every public name is on one roster
 
@@ -381,8 +384,8 @@ names and mise task names are not on it.
 that left, with the release and the reason. A golden regenerates, so on its own the roster
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
 with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
-Each entry carries its tier, and the release it leaves in where it is deprecated. From
-`cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
+Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
+after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
 release did not ship as deprecated. A report path, a check id and one value of a closed set cannot
 be marked deprecated, so each needs the line and the major.
 `cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
