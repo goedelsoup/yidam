@@ -228,3 +228,46 @@ fn a_recording_corpus_records_a_show() {
     assert_eq!(lines.lines().count(), 1, "{lines}");
     assert!(lines.contains("get_node"), "{lines}");
 }
+
+/// `show class/name` reads two files, so a dependency that does not load does not stop it
+/// (#2685). `claims` loads the corpus, and is here to show that this one does not load.
+#[test]
+fn a_broken_dependency_does_not_stop_a_show() {
+    let e = Example::materialize("streamflow");
+    let (whole, _, _) = e.run(&["show", "concept/low-flow", "--format", "json"]);
+    let lock = e.path().join(".yidam/tonpa/tonpa.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "packages = [\n").unwrap();
+    let (_, stderr, code) = e.run(&["claims", "--node", "concept/low-flow"]);
+    assert_ne!(
+        code, 0,
+        "the dependency set was meant not to load: {stderr}"
+    );
+
+    let (shown, stderr, code) = e.run(&["show", "concept/low-flow", "--format", "json"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(shown, whole);
+}
+
+/// A class file that cannot be read is not a class that declares nothing: the names it derives
+/// for a node would be missing, and the answer would not say so. `show` stops, as loading the
+/// corpus does (#2685).
+#[cfg(unix)]
+#[test]
+fn a_class_file_that_cannot_be_read_stops_a_show() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Example::materialize("streamflow");
+    let class = e.path().join(".yidam/corpus/concept.ont.yml");
+    std::fs::set_permissions(&class, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&class).is_ok() {
+        return; // Running as root, where no file refuses to be read.
+    }
+    let (stdout, stderr, code) = e.run(&["show", "concept/low-flow"]);
+    assert_eq!(code, 2, "{stdout}{stderr}");
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("ermission denied"), "{stderr}");
+
+    // The node of another class needs only its own.
+    let (_, stderr, code) = e.run(&["show", "reach/tailwater"]);
+    assert_eq!(code, 0, "{stderr}");
+}

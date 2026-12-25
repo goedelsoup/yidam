@@ -900,7 +900,7 @@ pub(crate) fn one_instance(corpus_dir: &Path, id: &str) -> Option<InstanceFile> 
     let mut dir = corpus_dir.to_path_buf();
     let mut parts = rel.split('/').peekable();
     while let Some(part) = parts.next() {
-        let entry = listed(&dir, part)?;
+        let entry = listed(&dir, part).ok()??;
         dir.push(part);
         match parts.peek() {
             Some(_) if entry.is_dir() => {}
@@ -912,26 +912,33 @@ pub(crate) fn one_instance(corpus_dir: &Path, id: &str) -> Option<InstanceFile> 
 }
 
 /// The class file declaring `class`, or `None` where no class file has that name.
-pub(crate) fn one_class(corpus_dir: &Path, class: &str) -> Option<crate::corpus::Class> {
+///
+/// A class file that is there and cannot be read is an error and not `None`. Without it a node
+/// is missing the names its class derives, and nothing in the answer would say so.
+pub(crate) fn one_class(
+    corpus_dir: &Path,
+    class: &str,
+) -> std::io::Result<Option<crate::corpus::Class>> {
     let filename = format!("{class}.ont.yml");
-    if !listed(corpus_dir, &filename)?.is_file() {
-        return None;
+    if !listed(corpus_dir, &filename)?.is_some_and(|t| t.is_file()) {
+        return Ok(None);
     }
-    let content = std::fs::read(corpus_dir.join(&filename)).ok()?;
-    Some(crate::corpus::Class::parse(
+    let content = std::fs::read(corpus_dir.join(&filename))?;
+    Ok(Some(crate::corpus::Class::parse(
         filename,
         String::from_utf8_lossy(&content).into_owned(),
-    ))
+    )))
 }
 
 /// What `dir` lists under exactly `name`.
-fn listed(dir: &Path, name: &str) -> Option<std::fs::FileType> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .find(|e| e.file_name() == *name)?
-        .file_type()
-        .ok()
+fn listed(dir: &Path, name: &str) -> std::io::Result<Option<std::fs::FileType>> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == *name {
+            return entry.file_type().map(Some);
+        }
+    }
+    Ok(None)
 }
 
 // ── installed dependencies ────────────────────────────────────────────────────

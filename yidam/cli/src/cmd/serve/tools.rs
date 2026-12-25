@@ -1750,8 +1750,8 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Refus
 ///
 /// What `yidam show` prints without loading a server (#2685): over 64,000 nodes the load took
 /// half a minute and the answer needs two files. `None` is not a refusal. It is an id this
-/// cannot settle alone — a dependency's, a misspelled one, a looser spelling — and the caller
-/// asks the tool, which can. The answer is [`node_answer`]'s either way.
+/// cannot settle alone — a dependency's, a misspelled one, a looser spelling, a node whose class
+/// file cannot be read — and the caller asks the tool, which can. The answer is [`node_answer`]'s either way.
 pub(crate) fn get_one(root: &std::path::Path, id: &str) -> Option<Value> {
     let reference = yidam_core::uri::parse_reference(id)?;
     if reference.corpus.is_some() {
@@ -1760,7 +1760,7 @@ pub(crate) fn get_one(root: &std::path::Path, id: &str) -> Option<Value> {
     let corpus_dir = crate::paths::yidam_corpus_dir(root);
     let node =
         crate::model::corpus_node(&crate::model::one_instance(&corpus_dir, &reference.path)?);
-    let class = crate::model::one_class(&corpus_dir, &node.class);
+    let class = crate::model::one_class(&corpus_dir, &node.class).ok()?;
     Some(node_answer(&node, &aliases_under(&node, class.as_ref())))
 }
 

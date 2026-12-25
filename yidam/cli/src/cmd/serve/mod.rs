@@ -1870,6 +1870,42 @@ pub(crate) fn is_plugin_skill(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A node's citations come in the catalog's order, not the order the node writes them, and a
+    /// source cited twice is listed once.
+    #[test]
+    fn a_node_s_citations_come_in_the_catalog_s_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let catalog = crate::paths::yidam_catalog_dir(root);
+        std::fs::create_dir_all(&catalog).unwrap();
+        for name in ["a.md", "b.md", "c.md", "uncited.md"] {
+            std::fs::write(catalog.join(name), "---\nname: s\n---\n").unwrap();
+        }
+        let node = Node {
+            id: "concept/x".into(),
+            class: "concept".into(),
+            label: String::new(),
+            description: String::new(),
+            content:
+                "class: concept\nlinks:\n  - {target: ../../catalog/c.md, relationship: r}\n  \
+                      - {target: ../../catalog/a.md, relationship: r}\n  \
+                      - {target: ../../catalog/b.md, relationship: r}\n  \
+                      - {target: ../../catalog/a.md, relationship: q}\n"
+                    .into(),
+            links: vec![],
+            origin: None,
+        };
+        let cited = load_citations(root, &[node]);
+        assert_eq!(
+            cited["concept/x"],
+            [
+                ".yidam/catalog/a.md",
+                ".yidam/catalog/b.md",
+                ".yidam/catalog/c.md"
+            ]
+        );
+    }
+
     /// The upstream corpus this fixture serves. Its `content` is real YAML rather than a
     /// stub, because `check_citation` compares a `span:` against exactly these bytes — a
     /// fixture whose foreign nodes said `class: concept` and nothing else could express a

@@ -1369,6 +1369,22 @@ mod tests {
         assert_eq!(found.iter().find(|n| n.id == "c").unwrap().depth, 1);
     }
 
+    /// Nearest first; at one distance, a node's links out before its links in, each in the order
+    /// the corpus writes them and not by id.
+    #[test]
+    fn neighbors_come_in_the_order_the_corpus_writes_their_links() {
+        let edges = vec![
+            edge("y", "a", "in-first"),
+            edge("a", "z", "out-first"),
+            edge("b", "a", "in-second"),
+            edge("a", "c", "out-second"),
+            edge("z", "d", "far"),
+        ];
+        let found = walk_neighbors(&edges, "a", 2);
+        let ids: Vec<&str> = found.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["z", "c", "y", "b", "d"]);
+    }
+
     #[test]
     fn a_cycle_terminates() {
         let edges = vec![edge("a", "b", "x"), edge("b", "a", "y")];

@@ -883,6 +883,34 @@ mod tests {
         assert_eq!(out.matched, vec!["gage/canyon.yml"]);
     }
 
+    /// A hop answers in corpus order, not the order its links are found in. `reach/a` is walked
+    /// first and lands on the last gage, then on the middle one; `reach/b` lands on the first.
+    #[test]
+    fn a_hop_answers_in_corpus_order_whatever_order_it_lands_in() {
+        let reach = |rel, targets: &[(&str, &str)]| node(rel, "reach", &[], targets);
+        let nodes = vec![
+            node("gage/a.yml", "gage", &[], &[]),
+            node("gage/m.yml", "gage", &[], &[]),
+            node("gage/z.yml", "gage", &[], &[]),
+            reach(
+                "reach/a.yml",
+                &[
+                    ("../gage/z.yml", "measured-by"),
+                    ("../gage/m.yml", "measured-by"),
+                ],
+            ),
+            reach("reach/b.yml", &[("../gage/a.yml", "measured-by")]),
+        ];
+        let q = super::super::lang::parse("reach -measured-by-> gage").unwrap();
+        let checked = Checked {
+            narrowed: vec![vec!["reach".to_string()], vec!["gage".to_string()]],
+            ..Checked::default()
+        };
+        let edges = Edges::build(&nodes);
+        let out = execute(&q, &checked, &nodes, &edges, ".yidam/corpus", None);
+        assert_eq!(out.matched, ["gage/a.yml", "gage/m.yml", "gage/z.yml"]);
+    }
+
     /// The narrower reader, pinned. `reach/tailwater` authors two `measured-by` links and
     /// one of them names a file that is not there; `graph.rs` would keep it, and a query
     /// cannot walk it.

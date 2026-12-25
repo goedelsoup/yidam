@@ -50,10 +50,11 @@ use std::time::Duration;
 type Bounds = &'static [(&'static str, f64)];
 
 /// The most CPU `status` itself may take over 4,096 nodes, and over 16,000. An M-series laptop
-/// took 7 s and 24 s. The `cli-full` runner took 15 s and 49 s on one day and 27 s and 92 s on
-/// another, so twice the slowest.
-const STATUS_4K: Duration = Duration::from_secs(60);
-const STATUS_16K: Duration = Duration::from_secs(190);
+/// took 7 s and 24 s. The `cli-full` runner's speed varies by more than three times between runs
+/// an hour apart: the slowest journey of each size took 13.8 s and 46.8 s in run 51653784753, and
+/// 47.7 s and 164.7 s in run 51654852914. These are twice the slowest.
+const STATUS_4K: Duration = Duration::from_secs(100);
+const STATUS_16K: Duration = Duration::from_secs(330);
 
 // Beside each multiple is what was measured, on an M-series laptop with three journeys running and
 // on the `cli-full` runner with four: debug builds, December 2026. After it is what the same step
