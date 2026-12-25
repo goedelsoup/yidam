@@ -1117,6 +1117,9 @@ fn a_corpus_that_grew_newer_under_the_server_is_refused_with_the_line_and_the_ke
     )
     .unwrap();
     std::fs::write(root.join(".yidam/tonpa.toml"), "a_later_key = 1\n").unwrap();
+    // `propose` refuses an uncommitted corpus before it reads the manifest.
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "genesis: a later release"]);
 
     for (tool, code) in [
         ("cycle", "cycle-unreadable"),

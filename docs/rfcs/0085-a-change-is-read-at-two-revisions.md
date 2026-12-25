@@ -160,7 +160,7 @@ graph says why a dependency is harder:
 ([`at.rs:411`](../../yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
 ([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
-served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L761) says
+served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L762) says
 it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
 pin differs between `base` and `head`.
 
@@ -183,7 +183,7 @@ between two pins, is the same reading with the seats swapped.
 it has no state at `base`. `intersect run --land` refuses it in these words:
 *"a working tree is not a pin"*
 ([`land.rs:101`](../../yidam/cli/src/cmd/intersect/land.rs#L101)). `intersect diff` refuses it
-through the same test, [`is_live_path`](../../yidam/cli/src/deps.rs#L74), and names the seat.
+through the same test, [`is_live_path`](../../yidam/cli/src/deps.rs#L75), and names the seat.
 
 The in-repository reference pair is a live path, and its walkthrough says why it stays one:
 *"A live path inside this repository cannot be pinned to a commit of its own."*
