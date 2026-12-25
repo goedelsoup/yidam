@@ -720,6 +720,7 @@ mod tests {
             gaps,
             failures: Vec::new(),
             overlaps: Vec::new(),
+            violations: None,
             landed: None,
         }
     }

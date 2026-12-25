@@ -76,6 +76,7 @@ pub enum IntersectCommand {
     /// Say which subject nodes each norm of a binding applies to, and what could not be asked
     ///
     /// Exits nonzero on a load error or a norm that could not be evaluated, and not on a gap.
+    /// Exits 1 on a `violated` verdict too, where the binding sets `fail_on_violated = true`.
     /// Writes nothing unless `--land` is given.
     Run {
         /// A binding under `.yidam/intersections/`, without `.toml`
@@ -164,7 +165,7 @@ pub fn run(root: Option<&Path>, sub: IntersectCommand) -> Result<()> {
         }
         IntersectCommand::Run { name, format, .. } => {
             let (report, _) = evaluate_binding(&root, &name)?;
-            let passed = report.failures.is_empty();
+            let passed = report.passed();
             crate::report::gate(&root, format, report, passed, print_run)
         }
     }
@@ -268,6 +269,11 @@ struct FixtureLink {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BindingFile {
+    /// Whether a `violated` verdict fails `intersect run` on this binding (#2624). The host
+    /// opts in: a default of true would make a dependency's rule a gate on the host's CI the
+    /// day it is installed.
+    #[serde(default)]
+    fail_on_violated: bool,
     subject: SubjectDecl,
     #[serde(default)]
     layers: Vec<LayerDecl>,
@@ -1653,6 +1659,14 @@ pub struct OverlapRow {
     pub norms: Vec<NormRef>,
 }
 
+/// A `violated` verdict that fails the run of a binding with `fail_on_violated` (#2624).
+#[derive(Debug, Serialize)]
+pub struct ViolationRow {
+    pub layer: String,
+    pub norm: String,
+    pub node: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Gap {
     /// One of [`GAP_KINDS`].
@@ -1796,9 +1810,21 @@ pub struct RunReport {
     pub failures: Vec<Failure>,
     /// Nodes selected by norms of more than one layer with no `[[precedence]]` between them.
     pub overlaps: Vec<OverlapRow>,
+    /// The verdicts that fail this run, where the binding sets `fail_on_violated`: empty when
+    /// none does, and absent from a binding that did not opt in and from `check`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub violations: Option<Vec<ViolationRow>>,
     /// The record `--land` committed. Absent from a run that was not asked to land.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landed: Option<land::Landed>,
+}
+
+impl RunReport {
+    /// `intersect run`'s own verdict: every norm was evaluated, and no verdict the binding
+    /// fails on was given.
+    fn passed(&self) -> bool {
+        self.failures.is_empty() && self.violations.as_ref().is_none_or(Vec::is_empty)
+    }
 }
 
 /// The files a run read, for a record that names them (RFC-0079, the landed record). The
@@ -2339,6 +2365,7 @@ fn evaluate(binding: &Binding, corpora: &Corpora) -> Result<(RunReport, Basis)> 
     }
     preempt(&mut norms, &precedence);
     let overlaps = overlaps(&norms, &precedence);
+    let violations = binding.fail_on_violated.then(|| violations(&norms));
 
     let report = RunReport {
         intersection: name.to_string(),
@@ -2351,6 +2378,7 @@ fn evaluate(binding: &Binding, corpora: &Corpora) -> Result<(RunReport, Basis)> 
         gaps,
         failures,
         overlaps,
+        violations,
         landed: None,
     };
     Ok((report, basis))
@@ -2946,6 +2974,26 @@ fn overlaps(norms: &[NormRow], precedence: &[Precedence]) -> Vec<OverlapRow> {
     rows
 }
 
+/// Every `violated` verdict the host follows, in the report's order. One that is
+/// `preempted_by` another is left out: the host has said it goes by the other side there.
+fn violations(norms: &[NormRow]) -> Vec<ViolationRow> {
+    norms
+        .iter()
+        .flat_map(|n| {
+            n.verdicts
+                .iter()
+                .flatten()
+                .filter(|v| v.verdict == judge::Verdict::Violated.as_str())
+                .filter(|v| v.preempted_by.is_empty())
+                .map(|v| ViolationRow {
+                    layer: n.layer.clone(),
+                    norm: n.norm.clone(),
+                    node: v.node.clone(),
+                })
+        })
+        .collect()
+}
+
 fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> {
     let (roles, names, collations) = match name {
         Some(name) if shape_on_disk(root, name) == Some(Shape::Collation) => {
@@ -2966,9 +3014,13 @@ fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> 
     // error in any of them is not hidden behind it.
     let mut missing = Vec::new();
     let intersections = resolved(
-        names
-            .iter()
-            .map(|n| evaluate_binding(root, n).map(|(report, _)| report)),
+        names.iter().map(|n| {
+            // `check` asks whether the binding is sound, so what fails a `run` is not its to say.
+            evaluate_binding(root, n).map(|(report, _)| RunReport {
+                violations: None,
+                ..report
+            })
+        }),
         &mut missing,
     )?;
     let collations = resolved(
@@ -3191,6 +3243,14 @@ fn print_run(report: &RunReport) {
         println!();
     }
     print_failures(&report.failures);
+    let violations = report.violations.as_deref().unwrap_or_default();
+    if !violations.is_empty() {
+        println!();
+        println!("  violations (this binding sets fail_on_violated, so each fails the run):");
+        for v in violations {
+            println!("    {}  {}:{}", v.node, v.layer, v.norm);
+        }
+    }
 }
 
 impl CheckReport {

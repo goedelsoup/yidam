@@ -755,6 +755,26 @@ fn collate_refuses_a_binding_and_names_run() {
     );
 }
 
+/// `fail_on_violated` is a binding's key (#2624). A collation that sets it is refused, and not
+/// read as one that would fail on a violated cell.
+#[test]
+fn a_collation_that_sets_a_bindings_key_is_refused() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(
+        &root,
+        ".yidam/intersections/strict.toml",
+        &format!("fail_on_violated = true\n\n{TEMPLATE}{HARBOR_SEAT}"),
+    );
+    let out = intersect(&root, &["collate", "strict"]);
+    assert_eq!(out.code, 2, "{}", out.said());
+    assert!(
+        out.stderr.contains("unknown field `fail_on_violated`"),
+        "{}",
+        out.said()
+    );
+}
+
 #[test]
 fn a_file_with_a_subject_and_a_template_is_refused_by_both() {
     let tmp = world();

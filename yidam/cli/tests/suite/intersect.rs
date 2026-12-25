@@ -2036,8 +2036,20 @@ fn every_emitted_field_is_declared_in_the_schema() {
     let landed = land(&landed_root).ok().json();
     let landed_again = land(&landed_root).ok().json();
 
+    // A binding that opts in reaches `violations` under a run, and never under a check.
+    bind(&judged_root, &enforced(BINDING));
+    write(&judged_rules, module, CERTAINTY);
+    let enforced_run = intersect(&judged_root, &["run", "evidence", "--format", "json"])
+        .refuted()
+        .json();
+    let enforced_checked = intersect(&judged_root, &["check", "--format", "json"])
+        .failed()
+        .json();
+
     let mut emitted = std::collections::BTreeSet::new();
     let reports = [
+        ("intersect run", &enforced_run),
+        ("intersect check", &enforced_checked),
         ("intersect run", &layered_run),
         ("intersect check", &layered_checked),
         ("intersect run", &measured_layers_run),
@@ -2137,6 +2149,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "gaps",
         "failures",
         "overlaps",
+        "violations",
         "landed",
         "roles",
         "intersections",
@@ -2159,7 +2172,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
 // ── judges (RFC-0079 Phase 3) ────────────────────────────────────────────────
 
 /// Says `violated` of a disputed claim and `satisfied` of a settled one.
-const CERTAINTY: &str = r#"package norm
+pub(crate) const CERTAINTY: &str = r#"package norm
 
 import rego.v1
 
@@ -2294,6 +2307,215 @@ fn a_violated_verdict_does_not_fail_run() {
         .ok()
         .said();
     assert!(said.contains("filing/appeal  violated"), "{said}");
+}
+
+// ── `fail_on_violated` (#2624) ───────────────────────────────────────────────
+
+/// `binding`, opted in to failing on a violation.
+pub(crate) fn enforced(binding: &str) -> String {
+    format!("fail_on_violated = true\n\n{binding}")
+}
+
+/// `run evidence` in both formats, exiting `code` in each: the JSON report and the text.
+#[track_caller]
+fn run_exits(root: &Path, code: i32) -> (Value, String) {
+    let json = intersect(root, &["run", "evidence", "--format", "json"]);
+    assert_eq!(json.code, code, "{}", json.said());
+    let text = intersect(root, &["run", "evidence"]);
+    assert_eq!(text.code, code, "{}", text.said());
+    (json.json(), text.stdout)
+}
+
+/// The report's `violations`, as `(layer, norm, node)`. `None` where it carries none.
+fn violations(report: &Value) -> Option<Vec<(String, String, String)>> {
+    let cell = |v: &Value, key: &str| v[key].as_str().unwrap().to_string();
+    report.get("violations").map(|v| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| (cell(v, "layer"), cell(v, "norm"), cell(v, "node")))
+            .collect()
+    })
+}
+
+fn appeal_under(layers: &[&str]) -> Option<Vec<(String, String, String)>> {
+    let row = |l: &&str| (l.to_string(), "norm/claims".into(), "filing/appeal".into());
+    Some(layers.iter().map(row).collect())
+}
+
+#[test]
+fn a_binding_that_opts_in_fails_on_a_violated_verdict_and_names_it() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    let (plain, _) = run_exits(&root, 0);
+    bind(&root, &enforced(BINDING));
+    let (report, text) = run_exits(&root, 1);
+
+    assert_eq!(report["intersection"], "evidence");
+    assert_eq!(violations(&report), appeal_under(&["rules"]), "{report:#}");
+    // The whole report is still printed, and nothing else in it moved.
+    let mut rest = report.clone();
+    rest.as_object_mut().unwrap().remove("violations");
+    assert_eq!(rest, plain);
+    assert!(text.contains("filing/brief  undetermined"), "{text}");
+    assert!(text.contains("filing/appeal  rules:norm/claims"), "{text}");
+}
+
+#[test]
+fn a_binding_that_opts_in_passes_where_nothing_is_violated() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    // What is left is satisfied or undetermined, and neither is a violation.
+    std::fs::remove_file(root.join(".yidam/corpus/filing/appeal.yml")).unwrap();
+    bind(&root, &enforced(BINDING));
+    let (report, text) = run_exits(&root, 0);
+    assert_eq!(violations(&report), Some(Vec::new()), "{report:#}");
+    assert!(!text.contains("violations"), "{text}");
+}
+
+/// Absent and false are the same, and neither says anything of violations.
+#[test]
+fn a_binding_that_does_not_opt_in_never_fails_on_a_violation() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    let absent = run_exits(&root, 0);
+    assert_eq!(violations(&absent.0), None, "{:#}", absent.0);
+    bind(&root, &format!("fail_on_violated = false\n\n{BINDING}"));
+    assert_eq!(run_exits(&root, 0), absent);
+
+    // Another binding's key is its own: this one still passes beside it.
+    write(
+        &root,
+        ".yidam/intersections/strict.toml",
+        &enforced(BINDING),
+    );
+    assert_eq!(run_exits(&root, 0), absent);
+    let strict = intersect(&root, &["run", "strict", "--format", "json"]);
+    assert_eq!(strict.refuted().json()["intersection"], "strict");
+}
+
+/// The host has said it follows the other side, so a preempted violation does not count. The
+/// side it follows does.
+#[test]
+fn a_preempted_violation_does_not_fail_the_run() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, &enforced(&layered("")));
+    let (both, _) = run_exits(&root, 1);
+    assert_eq!(violations(&both), appeal_under(&["rules", "more"]));
+    bind(&root, &enforced(&layered(PRECEDENCE)));
+    let (followed, _) = run_exits(&root, 1);
+    assert_eq!(violations(&followed), appeal_under(&["more"]));
+
+    // The layer it follows finds nothing violated, so nothing is left to fail on.
+    let module = CERTAINTY.replace("== \"disputed\"", "== \"withdrawn\"");
+    let more = tmp.path().join("more");
+    write(&more, ".yidam/roles/evidence/certainty.rego", &module);
+    let (report, _) = run_exits(&root, 0);
+    assert_eq!(violations(&report), Some(Vec::new()), "{report:#}");
+    let over = layer_row(&report, "rules", "norm/claims");
+    assert_eq!(over["verdicts"][0]["verdict"], "violated", "{over:#}");
+}
+
+/// A violation in one layer, and another layer that did not answer. A rule that failed is a
+/// verdict (1) and the report holds both. A layer that cannot be read is not (2), and it wins:
+/// there is no whole report to give a verdict on.
+#[test]
+fn a_violation_beside_a_layer_that_could_not_run_exits_with_the_layers_code() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    let more = tmp.path().join("more");
+    bind(&root, &enforced(&layered("")));
+
+    let module = ".yidam/roles/evidence/certainty.rego";
+    write(&more, module, "package norm\nviolated := [1]\n");
+    let (report, text) = run_exits(&root, 1);
+    assert_eq!(violations(&report), appeal_under(&["rules"]), "{report:#}");
+    assert_eq!(report["failures"][0]["layer"], "more", "{report:#}");
+    assert!(
+        text.contains("failures:") && text.contains("violations ("),
+        "{text}"
+    );
+
+    write(&more, ".yidam/roles/evidence/role.toml", "[norms\n");
+    for format in ["text", "json"] {
+        let out = intersect(&root, &["run", "evidence", "--format", format]);
+        unread(&out);
+        assert_eq!(out.stdout, "", "{}", out.said());
+    }
+}
+
+/// A record says what the rules returned, so a violation is landed and then fails the run.
+#[test]
+fn a_violation_is_landed_before_it_fails_the_run() {
+    let (tmp, root, _) = landable_world();
+    let rules = tmp.path().join("rules");
+    judged(&rules, "claims", "claim", "certainty.rego", CERTAINTY);
+    let appeal =
+        "class: filing\nlabel: Appeal\ndescription: An appeal.\nproperties:\n  status: disputed\n";
+    write(&root, ".yidam/corpus/filing/appeal.yml", appeal);
+    repin(&root, &commit_rules_again(&rules, "revise: judge a claim"));
+    bind(&root, &enforced(BINDING));
+    commit_host(&root, "revise: fail on a violation");
+
+    let report = land(&root).refuted().json();
+    assert_eq!(violations(&report), appeal_under(&["rules"]), "{report:#}");
+    assert!(report["landed"]["commit"].is_string(), "{report:#}");
+    assert!(record(&root).get("violations").is_none());
+    assert_eq!(stale(&root), Vec::<String>::new());
+    // Landed again, it commits nothing and still fails.
+    let again = land(&root).refuted().json();
+    assert_eq!(again["landed"]["commit"], Value::Null, "{again:#}");
+}
+
+/// `check` asks whether the binding is sound, and gives the same answer with the key or not.
+#[test]
+fn check_does_not_read_the_key() {
+    let tmp = judged_world();
+    let root = tmp.path().join("host");
+    let check = || {
+        let out = intersect(&root, &["check", "evidence", "--format", "json"]);
+        (out.code, out.stdout)
+    };
+    let before = check();
+    bind(&root, &enforced(BINDING));
+    assert_eq!(check(), before);
+}
+
+/// The key is the binding's, above its tables: written under one, it is refused.
+#[test]
+fn the_key_is_refused_anywhere_but_the_top_of_a_binding() {
+    let out = refused(
+        |root, _| bind(root, &format!("{BINDING}fail_on_violated = true\n")),
+        "fail_on_violated",
+    );
+    unread(&out);
+}
+
+/// Misspelled, it is refused too, and not read as a binding that did not opt in.
+#[test]
+fn a_misspelled_key_is_refused() {
+    let out = refused(
+        |root, _| bind(root, &format!("fail_on_violation = true\n\n{BINDING}")),
+        "unknown field `fail_on_violation`",
+    );
+    unread(&out);
+}
+
+/// The side the host follows need not decide: preempted by `undetermined`, a violation still
+/// does not count.
+#[test]
+fn a_violation_preempted_by_an_undetermined_verdict_does_not_count() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, &enforced(&layered(PRECEDENCE)));
+    let silent = "package norm\n\nviolated := set()\n\nsatisfied := set()\n";
+    let more = tmp.path().join("more");
+    write(&more, ".yidam/roles/evidence/certainty.rego", silent);
+    let (report, _) = run_exits(&root, 0);
+    assert_eq!(violations(&report), Some(Vec::new()), "{report:#}");
+    let by = layer_row(&report, "more", "norm/claims");
+    assert_eq!(by["verdicts"][0]["verdict"], "undetermined", "{by:#}");
 }
 
 #[test]
