@@ -34,6 +34,12 @@
 // three runtimes against each other; nothing mechanically checks the model against
 // `markers.rs`. The model is short and transcribed line by line so that a reader can.
 //
+// `CorpusNode`, with its `Claim` and `Link`, is historical. It is the Markdown node model, which
+// the SDKs deleted (RFC-0002, #714); a node in the code is the YAML `CorpusInstance` in
+// `rust/src/corpus.rs`. `ValidCorpus` and `AddNodePreservesValidity`, at the foot of this file, are
+// the only things here that use it. They are proved of that old model and claim nothing about
+// `CorpusInstance`. The marker and commit models above do not mention it.
+//
 // Run: mise run verify   (or `dafny verify graph.dfy` from this directory)
 
 module YidamGraph {
@@ -52,6 +58,7 @@ module YidamGraph {
   // `linkLabel` here. Renaming it is what lets this file parse at all — it never has.
   datatype Link = Link(linkLabel: string, target: string)
 
+  // Historical: the Markdown node model, which no SDK has. See the header.
   datatype CorpusNode = CorpusNode(
     path: string,
     title: string,

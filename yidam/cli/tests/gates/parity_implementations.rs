@@ -17,7 +17,7 @@
 //!
 //! **And all three SDKs answer each one.** `parity-check` asks whether every function has a
 //! fixture and whether every fixture directory has a runner. Both passed for as long as
-//! `find_reachable` and `find_citations` existed in Rust alone: the directories were there and
+//! two functions, since removed (#2708), existed in Rust alone: the directories were there and
 //! one runner read them, so two thirds of what `parity/README.md` calls "all three SDKs must
 //! implement identically" was missing with every gate green. The two tests at the foot of this
 //! file are the third question — is each function implemented in each SDK, and does each SDK's
@@ -65,7 +65,7 @@ fn parity_functions() -> Vec<String> {
     names
 }
 
-/// `find_reachable` → `findReachable`, the name TypeScript spells it with.
+/// `read_aliases` → `readAliases`, the name TypeScript spells it with.
 fn camel(snake: &str) -> String {
     let mut parts = snake.split('_');
     let head = parts.next().unwrap_or_default().to_string();
@@ -252,7 +252,7 @@ fn the_scan_recognises_all_three_languages() {
         "rs"
     ));
 
-    assert_eq!(camel("find_reachable"), "findReachable");
+    assert_eq!(camel("read_aliases"), "readAliases");
     assert_eq!(camel("update_regen"), "updateRegen");
     assert_eq!(camel("parse_node"), "parseNode");
 }
@@ -360,10 +360,10 @@ fn strip_comments(text: &str, ext: &str) -> String {
 
 /// Whether `text` passes `name` to a fixture loader.
 ///
-/// The directory name as the sole argument of a call — `load_fixtures("find_reachable")`,
-/// `loadFixtures('find_reachable')` — which is the one thing that goes away when a function's
+/// The directory name as the sole argument of a call — `load_fixtures("read_aliases")`,
+/// `loadFixtures('read_aliases')` — which is the one thing that goes away when a function's
 /// cases are deleted from a runner. Weaker forms do not: the Rust runner's failure messages
-/// carry `"find_reachable({node_path})"`, and a suite that merely *mentions* the name is
+/// carry `"read_aliases({node_path})"`, and a suite that merely *mentions* the name is
 /// exactly the vacuous pass this is looking for.
 fn loads_fixtures_for(text: &str, name: &str) -> bool {
     text.contains(&format!("(\"{name}\")")) || text.contains(&format!("('{name}')"))
@@ -388,8 +388,8 @@ fn runner_sources(sdk: &str) -> Vec<String> {
 /// Every SDK defines every parity function.
 ///
 /// `parity-check` asks two questions — every function has a fixture, every fixture directory
-/// has a runner — and neither is this one. Both passed for as long as `find_reachable` and
-/// `find_citations` existed in Rust alone: the fixtures were there and the Rust runner read
+/// has a runner — and neither is this one. Both passed for as long as two functions, since
+/// removed (#2708), existed in Rust alone: the fixtures were there and the Rust runner read
 /// them, so two thirds of a promise the README calls "all three SDKs must implement
 /// identically" was missing with every gate green (#530).
 #[test]
@@ -477,70 +477,64 @@ fn every_sdk_runner_reads_every_fixture_directory() {
 #[test]
 fn the_runner_scan_reads_calls_and_not_prose() {
     assert!(loads_fixtures_for(
-        r#"let fixtures = load_fixtures("find_reachable");"#,
-        "find_reachable"
+        r#"let fixtures = load_fixtures("read_aliases");"#,
+        "read_aliases"
     ));
     assert!(loads_fixtures_for(
-        "  const fixtures = loadFixtures('find_reachable')",
-        "find_reachable"
+        "  const fixtures = loadFixtures('read_aliases')",
+        "read_aliases"
     ));
 
     // A mention is not a call, and neither is a failure message that interpolates the name.
     assert!(!loads_fixtures_for(
-        r#"assert_eq!(got, want, "find_reachable({node_path})");"#,
-        "find_reachable"
+        r#"assert_eq!(got, want, "read_aliases({node_path})");"#,
+        "read_aliases"
     ));
     assert!(!loads_fixtures_for(
-        r#"assert!(!fixtures.is_empty(), "no find_reachable fixtures found");"#,
-        "find_reachable"
+        r#"assert!(!fixtures.is_empty(), "no read_aliases fixtures found");"#,
+        "read_aliases"
     ));
     // …nor a longer name that contains it.
     assert!(!loads_fixtures_for(
-        r#"load_fixtures("find_reachable_v2")"#,
-        "find_reachable"
+        r#"load_fixtures("read_aliases_v2")"#,
+        "read_aliases"
     ));
 
     // Comments go before the search, in all three languages.
     assert!(!loads_fixtures_for(
-        &strip_comments(
-            "// load_fixtures(\"find_reachable\") used to be here\n",
-            "rs"
-        ),
-        "find_reachable"
+        &strip_comments("// load_fixtures(\"read_aliases\") used to be here\n", "rs"),
+        "read_aliases"
     ));
     assert!(!loads_fixtures_for(
-        &strip_comments("/** loadFixtures('find_reachable') */\n", "ts"),
-        "find_reachable"
+        &strip_comments("/** loadFixtures('read_aliases') */\n", "ts"),
+        "read_aliases"
     ));
     assert!(!loads_fixtures_for(
-        &strip_comments("# load_fixtures(\"find_reachable\")\n", "py"),
-        "find_reachable"
+        &strip_comments("# load_fixtures(\"read_aliases\")\n", "py"),
+        "read_aliases"
     ));
     assert!(!loads_fixtures_for(
-        &strip_comments(
-            "\"\"\"Reads load_fixtures(\"find_reachable\").\"\"\"\n",
-            "py"
-        ),
-        "find_reachable"
+        &strip_comments("\"\"\"Reads load_fixtures(\"read_aliases\").\"\"\"\n", "py"),
+        "read_aliases"
     ));
 
     // …and the call survives stripping when it is code.
     assert!(loads_fixtures_for(
         &strip_comments(
-            "let f = load_fixtures(\"find_reachable\"); // the graph one\n",
+            "let f = load_fixtures(\"read_aliases\"); // the alias one\n",
             "rs"
         ),
-        "find_reachable"
+        "read_aliases"
     ));
     // A `//` inside a string is not a comment, and a Rust lifetime is not a string.
     assert!(strip_comments(r#"let u = "https://example.com/x";"#, "rs").contains("example.com/x"));
     assert!(
         loads_fixtures_for(
             &strip_comments(
-                "fn f<'a>(x: &'a str) { load_fixtures(\"find_reachable\"); }",
+                "fn f<'a>(x: &'a str) { load_fixtures(\"read_aliases\"); }",
                 "rs"
             ),
-            "find_reachable"
+            "read_aliases"
         ),
         "a lifetime was read as an unterminated string and swallowed the rest of the file"
     );
@@ -630,10 +624,10 @@ fn the_readme_table_scan_reads_rows_and_not_prose() {
     let text = "intro `not_a_row`\n\n## Modules\n\n| `corpus` | x |\n\n\
                 ## The parity surface\n\n| Function | Signature |\n|---|---|\n\
                 | `parse_instance` | `(text) -> X` |\n\
-                | `find_reachable` | y |\n\nprose with `inline` code\n\n\
+                | `read_aliases` | y |\n\nprose with `inline` code\n\n\
                 ## Formal specification\n\n| `after` | z |\n";
     assert_eq!(
         readme_table_functions(text),
-        vec!["parse_instance".to_string(), "find_reachable".to_string()]
+        vec!["parse_instance".to_string(), "read_aliases".to_string()]
     );
 }

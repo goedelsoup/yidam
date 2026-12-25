@@ -16,6 +16,12 @@
 -- used to sit on a green build were Lean reporting, on every run, that the hypotheses did no
 -- work. A hypothesis that earns its place is one the proof cannot be completed without.
 --
+-- `CorpusNode`, with its `Claim` and `Link`, is historical. It is the Markdown node model, which
+-- the SDKs deleted (RFC-0002, #714); a node in the code is the YAML `CorpusInstance` in
+-- `rust/src/corpus.rs`. Claims (1) and (3) are proved over that old model and are not claims about
+-- `CorpusInstance`. It is kept because both proofs are built on it. Claim (2) uses `Claim` for what
+-- a sangha position holds, and never a node. No SDK implements the sangha types.
+--
 -- Run: mise run verify   (or `lake build Yidam` from this directory)
 
 -- ── Core types ────────────────────────────────────────────────────────────────
@@ -43,6 +49,7 @@ structure Link where
   anchor : Option String := none
   deriving Repr
 
+-- Historical: the Markdown node model, which no SDK has. See the header.
 structure CorpusNode where
   path   : String
   title  : String

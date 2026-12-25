@@ -14,8 +14,6 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 | `update_regen` | Replace the content inside a named `REGEN` section, preserving the marker |
 | `mask_findings` | Blank a document's top-level `yidam:` block — its finding records — to spaces, keeping every index and line ending, so a whole-text reader does not read a record's `detail` as the node's words |
 | `update_node_regen` | `update_regen` for a node file: only closed inline blocks, read through `mask_findings` and the code mask; a value of more than one line writes nothing |
-| `find_reachable` | Return all nodes reachable from a given node following directed edges (BFS); result sorted by code point |
-| `find_citations` | Return all nodes that have a directed edge pointing to a given node; result sorted by code point |
 | `is_recognized_verb` | Whether a leading commit verb is in the closed vocabulary |
 | `compile_class_schema` | Compile a `.ont.yml` class definition into a JSON Schema for its instances |
 | `parse_reference` | Parse RFC-0032's reference grammar — `yidam://<corpus>/<kind>/<path>[@<rev>][#<property>]`, the relative forms, and the legacy spellings — into a `Reference`. Total: `null` only for input naming no thing at all |
@@ -192,10 +190,10 @@ custom tag is dropped, and an integer past 64 bits is a float.
 
 **Sorted means code-point order.** Rust sorts a `String` by UTF-8 bytes and Python by code
 point, and those two agree everywhere. JavaScript's default comparator orders by UTF-16 code
-unit, which puts an astral character *below* every BMP character from U+E000 up — so the
-TypeScript SDK carries an explicit comparator, and `find_reachable/astral-and-bmp.toml` and
-`find_citations/astral-and-bmp.toml` are what fail when it is removed. Every ASCII fixture
-passes either way, which is the shape the divergence would have hidden in.
+unit, which puts an astral character *below* every BMP character from U+E000 up. No function on
+the surface returns a sorted list today. One that does needs an explicit comparator in TypeScript,
+and a fixture pairing an astral character with a BMP one above U+E000, because every ASCII
+fixture passes either way.
 
 **Floats are compared exactly unless a domain declares otherwise.** No fixture in this
 suite carries a float. The domain suite does, and its rule — bit-identical by default, a
@@ -350,7 +348,7 @@ which it was not until #145, so for as long as this paragraph claimed enforcemen
 enforcement was of a command nobody's CI ran.
 
 **And the third question: does every SDK answer every function?** The two rules above are
-about fixtures, and both passed for as long as `find_reachable` and `find_citations` existed
+about fixtures, and both passed for as long as two functions, since removed (#2708), existed
 in the Rust SDK alone — the directories were there, and one runner read them. Two thirds of
 what the first line of this file promises was missing with every gate green (#530). What asks
 now is `yidam/cli/tests/gates/parity_implementations.rs`, in two tests: every SDK *defines* every

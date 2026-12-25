@@ -353,14 +353,14 @@ jobs:
           json: "true"
 
   verify:
-    # The formal specs — 658 lines of Dafny and LEAN that `mise.toml` has named since it was
+    # The formal specs — the Dafny and LEAN that `mise.toml` has named since it was
     # written and that had never executed once (#461). Not a check that regressed: a check
     # that had no runner, in the repository whose CI header calls the alternative "a green
     # check for a build nobody ships" three jobs down.
     #
     # It runs on pull requests, and the case is the one `cross` makes: this is light. Dafny
-    # is a download and a Boogie run over 400 lines; the Lean library is 211 lines and one
-    # module. The expensive half is fetching the toolchains, which caches. What it guards
+    # is a download and a Boogie run; the Lean library is one module. The expensive half is
+    # fetching the toolchains, which caches. What it guards
     # against is a spec edited into falsehood and noticed by nobody, which — given the two
     # tools had never been installed anywhere — is the state this repository was already in.
     #
