@@ -43,7 +43,11 @@ const BANNER = `/**
  * @returns {Promise<string>}
  */
 export async function generate() {
-  const schema = JSON.parse(readFileSync(SCHEMA, 'utf8'))
+  // `x-commands` says who emits a field, which is no part of its type. Beside a `$ref` it
+  // would make the generator write the referenced interface twice.
+  const schema = JSON.parse(readFileSync(SCHEMA, 'utf8'), (key, value) =>
+    key === 'x-commands' ? undefined : value,
+  )
   const body = await compile(schema, 'YidamReportEnvelope', {
     bannerComment: '',
     // See the extension's copy of this script: an index signature on every object is not

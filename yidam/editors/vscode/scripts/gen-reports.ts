@@ -48,7 +48,11 @@ const BANNER = `/**
  * prettier style rather than whatever configuration the working directory happens to hold.
  */
 export async function generate(): Promise<string> {
-  const schema = JSON.parse(readFileSync(SCHEMA, 'utf8'))
+  // `x-commands` says who emits a field, which is no part of its type. Beside a `$ref` it
+  // would make the generator write the referenced interface twice.
+  const schema = JSON.parse(readFileSync(SCHEMA, 'utf8'), (key: string, value: unknown) =>
+    key === 'x-commands' ? undefined : value,
+  )
   const body = await compile(schema, 'YidamReportEnvelope', {
     bannerComment: '',
     // The schema leaves `additionalProperties` unset almost everywhere, which the generator
