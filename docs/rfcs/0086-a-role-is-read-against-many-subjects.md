@@ -268,7 +268,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:2241`](../../yidam/cli/src/cmd/intersect.rs#L2241)).
+  ([`intersect.rs:2246`](../../yidam/cli/src/cmd/intersect.rs#L2246)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 

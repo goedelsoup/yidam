@@ -80,7 +80,7 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2873-L2877) reads each norm's verdicts
+only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L2965-L2969) reads each norm's verdicts
 and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1614-L1624)
 has a node, a name and a value, and no field the annotation could go in.
 
