@@ -228,6 +228,32 @@ fn corpus_holding(dir: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Whether the repository's own hook will hand this conversation its brief (#2782): its
+/// `.agents/hooks.json` names `yidam hook session-start`, at or above one of
+/// [`Harness::places`] and no higher than that directory's git repository.
+///
+/// Every place is asked, not only the one the corpus is found from: the repository's hook is
+/// handed this same input, so wherever it is wired it reaches the same corpus. The file is read
+/// as text, so an entry switched off with `"enabled": false` still counts.
+fn repository_runs_it(input: &serde_json::Value, env: &crate::env::Env, harness: Harness) -> bool {
+    harness.places(input, env).into_iter().any(|place| {
+        let Ok(dir) = std::path::absolute(place.unwrap_or_else(|| ".".into())) else {
+            return false;
+        };
+        for d in dir.ancestors() {
+            if std::fs::read(d.join(".agents/hooks.json"))
+                .is_ok_and(|b| String::from_utf8_lossy(&b).contains("yidam hook session-start"))
+            {
+                return true;
+            }
+            if d.join(".git").exists() {
+                break;
+            }
+        }
+        false
+    })
+}
+
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in
 /// passing; the full delta is `yidam cycle --since-last`.
 const STOP_LINES: usize = 5;
@@ -237,6 +263,7 @@ pub(crate) fn hook(
     root: Option<&Path>,
     event: HookEvent,
     named: Option<Harness>,
+    unless_wired: bool,
 ) -> anyhow::Result<()> {
     let input = read_input();
     let env = crate::env::Env::process();
@@ -247,6 +274,9 @@ pub(crate) fn hook(
             event(&root, harness, &input, &env)
         };
     let out = match event {
+        HookEvent::SessionStart if unless_wired && repository_runs_it(&input, &env, harness) => {
+            None
+        }
         HookEvent::SessionStart => session(|root, harness, input, env| {
             let today = crate::dates::today_days();
             session_start(
@@ -405,12 +435,21 @@ pub struct HookArgs {
     /// The agent harness running the hook; read from the hook's input when not given.
     #[arg(long, value_enum)]
     harness: Option<Harness>,
+    /// For a plugin's `session-start`: say nothing where the repository's `.agents/hooks.json`
+    /// already runs it.
+    #[arg(long)]
+    unless_wired: bool,
 }
 
 impl HookArgs {
     /// Run `yidam hook` as these arguments ask.
     pub fn run(self) -> anyhow::Result<()> {
-        hook(self.root.as_deref(), self.event, self.harness)
+        hook(
+            self.root.as_deref(),
+            self.event,
+            self.harness,
+            self.unless_wired,
+        )
     }
 }
 
@@ -449,6 +488,8 @@ mod args_tests {
                  a file is edited: tell the agent what lint finds in it)] — Which hook is firing",
                 "--harness <HARNESS> [possible: claude-code | antigravity] — The agent harness \
                  running the hook; read from the hook's input when not given",
+                "--unless-wired [default: false] — For a plugin's `session-start`: say nothing where the \
+                 repository's `.agents/hooks.json` already runs it",
             ]
         );
     }

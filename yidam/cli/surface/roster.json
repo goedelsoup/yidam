@@ -352,6 +352,7 @@
     {"name":"graph-check --root","tier":"stable"},
     {"name":"graph-check --staged","tier":"stable"},
     {"name":"hook --harness","tier":"stable"},
+    {"name":"hook --unless-wired","tier":"stable"},
     {"name":"hook --root","tier":"stable"},
     {"name":"import --root","tier":"stable"},
     {"name":"import notes --class","tier":"stable"},

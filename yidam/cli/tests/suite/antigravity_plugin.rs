@@ -195,6 +195,12 @@ fn corpus(root: &Path) {
 /// conversation's directory on stdin and no `yidam` on `PATH`.
 #[cfg(unix)]
 fn run_hook(input: &Value, bin: Option<&Path>) -> String {
+    run_hook_on(&input.to_string(), bin)
+}
+
+/// [`run_hook`], with the event's bytes as they are.
+#[cfg(unix)]
+fn run_hook_on(input: &str, bin: Option<&Path>) -> String {
     use std::io::Write as _;
 
     let mut cmd = common::cleared("sh");
@@ -211,7 +217,7 @@ fn run_hook(input: &Value, bin: Option<&Path>) -> String {
         .stdin
         .take()
         .expect("stdin")
-        .write_all(input.to_string().as_bytes())
+        .write_all(input.as_bytes())
         .expect("write the input");
     let out = child.wait_with_output().expect("the hook finishes");
     assert!(out.status.success(), "a hook that fails: {out:?}");
@@ -298,4 +304,55 @@ fn the_plugin_hook_stands_down_for_the_repositorys_own() {
     );
     assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
     assert_eq!(run_hook(&input, Some(&built)), "{}\n");
+}
+
+/// The stand-down reads the event as JSON (#2782): each of these once handed out a second brief,
+/// or could, to a reader that matched the text instead.
+#[cfg(unix)]
+#[test]
+fn the_plugin_hook_stands_down_however_the_event_is_written() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let built = tmp.path().join("built");
+    common::install_pin(&built);
+    let built = built.join(".yidam/bin/yidam");
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(other.join(".git")).expect("a repository with no corpus");
+
+    // A quote, a backslash and a newline are each escaped inside a JSON string.
+    for name in ["plain", "a \"quoted\" one", "back\\slash", "two\nlines"] {
+        let root = tmp.path().join(name);
+        corpus(&root);
+        let root_json = serde_json::json!(root).to_string();
+        let other_json = serde_json::json!(other).to_string();
+        let inputs = [
+            // A plain `cwd`, and whitespace a compact writer would not put there.
+            format!("{{\"cwd\":{root_json}}}"),
+            format!("\r\n {{\n\t\"cwd\"\n:\n\t{root_json}\n}} \n"),
+            // Keys in another order, and the same key again in a nested object.
+            format!("{{\"tool\":{{\"cwd\":{other_json}}},\"cwd\":{root_json}}}"),
+            format!("{{\"cwd\":{root_json},\"tool\":{{\"cwd\":{other_json}}}}}"),
+            // No `cwd`, and the corpus second in `workspacePaths`.
+            format!("{{\"workspacePaths\":[{other_json},{root_json}]}}"),
+            format!("{{\"workspacePaths\":[{other_json},{root_json}],\"cwd\":\"\"}}"),
+        ];
+
+        // Unwired, every one of them reaches the corpus, so `{}` below is the stand-down.
+        for input in &inputs {
+            let out = run_hook_on(input, Some(&built));
+            assert!(carries_the_brief(&out), "{name}: {input}: {out}");
+        }
+        std::fs::create_dir_all(root.join(".agents")).expect(".agents");
+        std::fs::write(
+            root.join(".agents/hooks.json"),
+            "{\"yidam\":{\"SessionStart\":[{\"command\":\"yidam hook session-start\"}]}}\n",
+        )
+        .expect("the repository's hook");
+        for input in &inputs {
+            assert_eq!(run_hook_on(input, Some(&built)), "{}\n", "{name}: {input}");
+        }
+    }
+
+    for input in ["", "not JSON", "{\"cwd\":", "null", "[]", "{\"cwd\":7}"] {
+        assert_eq!(run_hook_on(input, Some(&built)), "{}\n", "{input:?}");
+    }
 }

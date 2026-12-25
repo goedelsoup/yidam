@@ -3,8 +3,8 @@
 #
 # Antigravity runs a plugin's hook with the plugin folder as the working directory, writes a
 # JSON object to stdin and parses stdout strictly. So this prints what `yidam hook` prints, or
-# `{}`, and exits 0 whatever happens. The corpus is found by the binary, from the `cwd` and
-# `workspacePaths` in that object.
+# `{}`, and exits 0 whatever happens. The binary reads that object: nothing here parses it.
+# It finds the corpus from the object's `cwd` and `workspacePaths`.
 #
 # The binary is `YIDAM_BIN`, else `yidam` on PATH. Nothing inside the workspace is run, not
 # even a pinned `.yidam/bin/`: an installed plugin fires in every folder that is opened. A
@@ -18,31 +18,9 @@ nothing() {
     exit 0
 }
 
-input=$(cat)
-flat=$(printf '%s' "$input" | tr '\n' ' ')
-dir=$(printf '%s\n' "$flat" |
-    sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-[ -n "$dir" ] || dir=$(printf '%s\n' "$flat" |
-    sed -n 's/.*"workspacePaths"[[:space:]]*:[[:space:]]*\[[[:space:]]*"\([^"]*\)".*/\1/p')
-
-# Up from the agent's directory to the repository's top, looking for the repository's own hook.
-while :; do
-    case $dir in
-        /*) ;;
-        *) break ;;
-    esac
-    if grep -qs 'yidam hook session-start' "$dir/.agents/hooks.json"; then
-        nothing
-    fi
-    if [ -e "$dir/.git" ] || [ "$dir" = / ]; then
-        break
-    fi
-    dir=$(dirname "$dir")
-done
-
-# An absent binary, or one too old to take `--harness`, fails here and says nothing.
-out=$(printf '%s' "$input" |
-    "${YIDAM_BIN:-yidam}" hook session-start --harness antigravity 2>/dev/null) || nothing
+# An absent binary, or one too old to take `--unless-wired`, fails here and says nothing.
+out=$("${YIDAM_BIN:-yidam}" hook session-start --harness antigravity --unless-wired 2>/dev/null) ||
+    nothing
 case $out in
     '{'*) printf '%s\n' "$out" ;;
     *) nothing ;;
