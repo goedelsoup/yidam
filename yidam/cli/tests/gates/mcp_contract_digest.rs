@@ -68,7 +68,7 @@ use yidam::git::Git;
 use crate::common::canonical_repo_root;
 
 /// `tools.json`, relative to the repository root — the spelling git wants for `show`.
-const CONTRACT: &str = "yidam/sdks/parity/mcp/tools.json";
+pub(crate) const CONTRACT: &str = "yidam/sdks/parity/mcp/tools.json";
 
 /// Where `tools.json` lived before, newest first. A commit is read at the path it had then:
 /// `git log -- CONTRACT` alone starts at the move and `show <commit>:CONTRACT` finds nothing
@@ -79,7 +79,7 @@ const FORMERLY: &[&str] = &["yidam/prelude/sdks/parity/mcp/tools.json"];
 /// The ledger, beside it.
 const LEDGER: &str = "yidam/sdks/parity/mcp/CONTRACT_SHA";
 
-fn contract() -> Value {
+pub(crate) fn contract() -> Value {
     let path = canonical_repo_root().join(CONTRACT);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()));
@@ -87,7 +87,7 @@ fn contract() -> Value {
 }
 
 /// The version `tools.json` declares.
-fn declared_version(doc: &Value) -> String {
+pub(crate) fn declared_version(doc: &Value) -> String {
     doc["contract"]
         .as_str()
         .expect("tools.json declares a contract version")
@@ -167,7 +167,7 @@ impl std::fmt::Display for Recorded {
 }
 
 /// `(major, minor, patch)`, for comparing two recorded versions.
-fn semver(v: &str) -> (u64, u64, u64) {
+pub(crate) fn semver(v: &str) -> (u64, u64, u64) {
     let mut parts = v.split('.').map(|p| {
         p.parse::<u64>()
             .unwrap_or_else(|e| panic!("`{v}` is not a version this ledger can order: {e}"))

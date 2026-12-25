@@ -171,23 +171,22 @@ pub fn citations(
     // Resolved once per node rather than once per (node, source) pair, and from [`Node::text`]
     // rather than from a parallel `Vec<String>` the caller built by re-reading every instance.
     // The gate's hot path read the corpus twice and held two copies of it to run one check.
-    let linked: Vec<HashSet<PathBuf>> = nodes
-        .iter()
-        .map(|n| linked_paths_of(n, catalog, quotations))
-        .collect();
-
-    sources
-        .iter()
-        .map(|s| {
-            let target = normalize(&s.path);
-            linked
-                .iter()
-                .zip(nodes)
-                .filter(|(links, _)| links.contains(&target))
-                .map(|(_, n)| n.rel.clone())
-                .collect()
-        })
-        .collect()
+    //
+    // Each link is looked up among the sources, not each source among every node's links: the
+    // second is sources × nodes, and doubled a run over 16,000 nodes (#2685).
+    let mut at: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+    for (i, s) in sources.iter().enumerate() {
+        at.entry(normalize(&s.path)).or_default().push(i);
+    }
+    let mut cited = vec![Vec::new(); sources.len()];
+    for n in nodes {
+        for link in linked_paths_of(n, catalog, quotations) {
+            for &source in at.get(&link).into_iter().flatten() {
+                cited[source].push(n.rel.clone());
+            }
+        }
+    }
+    cited
 }
 
 pub const VERIFIED_UNSOURCED: CheckSpec = CheckSpec {
