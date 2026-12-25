@@ -587,7 +587,8 @@ pub fn warn_keys(kind: Kind, text: &str) {
     }
 }
 
-/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] deprecates nothing. The lines are kept where stderr would have had them.
+/// [`warn_keys`] over a table of a test's own, since [`SURFACES`] deprecates nothing. The lines
+/// are kept where stderr would have had them.
 #[cfg(test)]
 pub(crate) mod heard {
     use super::{configured, read, unsaid, Kind, Said, Surface};

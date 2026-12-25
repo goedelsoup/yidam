@@ -121,6 +121,7 @@ These other kinds of file have no tier, and no rule below covers their keys:
 - the frontmatter of any Markdown file
 - decision records, `.yidam/decisions/*.yml`, apart from the two keys above
 - `.yidam/lint-baseline.yml`
+- the YAML files under `[derive] paths` that [`derive check`](#derive) reads
 - the files a calculator writes under `.yidam/computed/`
 - a kuten's profile and `.yidam.toml`
 
