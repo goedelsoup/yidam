@@ -386,7 +386,8 @@ fn journey_smoke_a_corpus_a_later_release_wrote_names_the_release_to_install() {
                 &format!("{file}: the first line is `{line}`: {said}"),
             );
             j.expect(
-                said.contains("unknown field `a_later_key`") && said.contains(file),
+                said.contains("unknown field `a_later_key`")
+                    && said.replace('\\', "/").contains(file),
                 &format!("{file}: the key and the file follow it: {said}"),
             );
             let doctor = ["doctor", "--only", "release", "--format", "json"];
