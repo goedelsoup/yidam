@@ -144,6 +144,7 @@ pub struct EdgeClaims {
 }
 
 #[derive(Default, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct File {
     #[serde(default)]
     properties: Vec<Declared>,
@@ -159,6 +160,7 @@ struct File {
 /// read as "absent means no" would leave the check silently off in a corpus that asked for it.
 /// An unknown key fails the parse, and `malformed-yaml` names the file.
 #[derive(Default, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct DeclaredRefusals {
     #[serde(default)]
@@ -166,6 +168,7 @@ struct DeclaredRefusals {
 }
 
 #[derive(Default, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct DeclaredEdgeClaims {
     #[serde(default)]
     required: bool,
@@ -174,6 +177,7 @@ struct DeclaredEdgeClaims {
 }
 
 #[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Declared {
     #[serde(default)]
     name: Option<String>,
@@ -222,6 +226,7 @@ impl Universal {
     /// [`crate::cmd::lint::checks::malformed_yaml`], the way a class's is.
     pub fn parse(text: &str) -> Self {
         let (file, malformed): (File, _) = crate::corpus::parse_or_default(text);
+        crate::tiers::warn_keys(crate::tiers::Kind::Universal, text);
         let properties = file
             .properties
             .into_iter()
@@ -586,5 +591,38 @@ properties:
     fn an_undefined_class_still_gets_universals_declarations() {
         let u = Universal::parse(OHIO);
         assert_eq!(u.declared_type_for(None, "seeded_because"), Some("text"));
+    }
+}
+
+/// This file's keys, for the public roster: see `src/file_keys.rs`.
+#[cfg(test)]
+pub(crate) mod keys {
+    use super::{Declared, DeclaredEdgeClaims, Universal};
+    use crate::file_keys::{names_of, File};
+    use crate::prose::{universal_prose, UniversalProse};
+    use crate::tiers::Kind as Key;
+
+    const FULL: &str = r#"
+properties:
+  - name: seeded_because
+    pattern: ^x_
+    type: text
+    description: Why.
+prose: [summary]
+edge_claims:
+  required: true
+  structural: [instance-of]
+refusals:
+  propose: true
+"#;
+
+    pub(crate) fn file() -> File {
+        File::yaml::<super::File>(Key::Universal, ".yidam/corpus/universal.yml", FULL)
+            .unlisted("", &names_of::<super::File>())
+            .unlisted("properties[]", &names_of::<Declared>())
+            .unlisted("edge_claims", &names_of::<DeclaredEdgeClaims>())
+            .reader("Universal::parse", |text| drop(Universal::parse(text)))
+            .second_type(names_of::<UniversalProse>())
+            .reader("universal_prose", |text| drop(universal_prose(text)))
     }
 }

@@ -1,0 +1,567 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Archive": {
+      "enum": [
+        "wayback"
+      ],
+      "type": "string"
+    },
+    "Auth": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/definitions/AuthSpec"
+        }
+      ],
+      "description": "One credential a fetch sends, as `pack.toml` declares it.\n\n```toml\nauth = [\n  { env = \"COURTLISTENER_TOKEN\", header = \"Authorization\", prefix = \"Token \" },\n  { env = \"BLS_KEY\", query = \"registrationkey\" },\n  { env = \"FEC_KEY\", query = \"api_key\", host = \"api.open.fec.gov\" },\n]\n```\n\nA credential with `host` is read and sent only on a request to that host, so a pack whose\nschemes reach several publishers sends each its own credential and no other (#1596).\n\nA bare name (`auth = [\"COURTLISTENER_TOKEN\"]`) parses, and is refused by [`Auth::spec`]: it\nsays which variable holds the credential and not how the publisher wants it sent, and a\ndefault would be a guess that fails as a 401 on the publisher's side."
+    },
+    "AuthSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "description": "The environment variable holding the credential.",
+          "type": "string"
+        },
+        "header": {
+          "default": null,
+          "description": "Send it in this request header.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "default": null,
+          "description": "Send it only on a request to this host. Unsaid, it goes on every request the pack makes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "default": null,
+          "description": "Written before the value in the header: `\"Token \"`, `\"Bearer \"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "default": null,
+          "description": "Send it as this query parameter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "env"
+      ],
+      "type": "object"
+    },
+    "Contact": {
+      "enum": [
+        "required",
+        "optional"
+      ],
+      "type": "string"
+    },
+    "Defaults": {
+      "additionalProperties": false,
+      "description": "What a new entry from this pack starts with.\n\n**No `redistributable`** (#1339). It is a licence, and it belongs on an artifact's record,\nwhere the operator writes it about one source. A pack-wide `true` would assert a licence for\nevery DOI a scheme resolves. A `false` would change nothing, because `vault push` already\nrefuses an artifact that does not say. The key is refused rather than ignored, so a pack\nthat sets it fails to load and does not appear to grant anything.",
+      "properties": {
+        "ttl_days": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Header": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "description": "The pack's own semver, `MAJOR.MINOR.PATCH`. See [`super::version`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "Licence": {
+      "additionalProperties": false,
+      "description": "The publisher's terms for everything the pack reads, as the publisher states them (#1682).\n\nShown by `source list` beside the pack's name and version, so a reader learns the terms\nbefore citing. It is not `redistributable` under another name: nothing reads it to decide\nwhat may be pushed or published.",
+      "properties": {
+        "attribution": {
+          "description": "The statement a reader who reuses the material is asked to include, verbatim.",
+          "type": "string"
+        },
+        "exclusions": {
+          "description": "What the licence does not cover, in the publisher's words. Empty when it names nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "An SPDX identifier, or the SPDX list's form for one it lacks: `OGL-UK-3.0`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The licence's name as the publisher writes it: `Open Government Licence v3.0`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Where the licence's text is published.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "id",
+        "url",
+        "attribution"
+      ],
+      "type": "object"
+    },
+    "Paginate": {
+      "additionalProperties": false,
+      "description": "How a paged service is read to its end (#1341):\n\n```toml\npaginate = { offset = \"resultOffset\", items = \"features/*\", until = \"!exceededTransferLimit\" }\npaginate = { offset = \"$offset\", limit = \"$limit\", size = 1000, items = \"*\" }\n```\n\nA paged service answers a single `GET` with its first page and HTTP 200, so the page looks\nlike the whole. With this declared, a fetch asks page after page, each at the offset the\nrecords already received reach, and records one artifact: the first page's document with\nevery page's records at `items`. The offset advances by what arrived and not by `size`,\nbecause a server whose own cap is lower than the size asked returns fewer and says nothing\nelse.\n\nThe fetch stops where `until` says, or else on a page shorter than `size`. Only JSON is\npaged.",
+      "properties": {
+        "items": {
+          "description": "The path of each record in a page, as `[search]` writes `items`: `features/*`, or `*`\nfor a page that is one array.",
+          "type": "string"
+        },
+        "limit": {
+          "default": null,
+          "description": "The query parameter carrying how many records to ask for. Paired with `size`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "description": "The query parameter carrying how many records to skip.",
+          "type": "string"
+        },
+        "size": {
+          "default": null,
+          "description": "How many records to ask for in each page. Paired with `limit`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "until": {
+          "default": null,
+          "description": "The path of a boolean that ends the paging when true, or with a leading `!` when not\ntrue: `!exceededTransferLimit`. Absent, a page shorter than `size` is the last.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "offset",
+        "items"
+      ],
+      "type": "object"
+    },
+    "Pick": {
+      "description": "Which of several matching names a listing or catalog resolves to.",
+      "oneOf": [
+        {
+          "const": "latest",
+          "description": "The greatest, comparing runs of digits as numbers: the newest release date.",
+          "type": "string"
+        },
+        {
+          "const": "only",
+          "description": "The one name that matches. Several is a refusal that names them.",
+          "type": "string"
+        }
+      ]
+    },
+    "PinRead": {
+      "additionalProperties": false,
+      "description": "A read `source add` makes to fix a mutable identifier to one version (#1343):\n\n```toml\n[scheme.wikipedia.pin]\nmutable = '^(?P<lang>[a-z][a-z-]*)/(?P<title>[^\\s@#]+)$'\nread    = \"https://{lang}.wikipedia.org/w/api.php?action=query&prop=revisions&titles={title}\"\nmedia   = \"application/json\"\nvalue   = \"query/pages/0/revisions/0/revid\"\npinned  = \"{lang}/{title}@{pin}\"\n```\n\nA title names whatever the article says today, and a location names bytes that stay put.\nThe scheme's `pattern` admits only the pinned form, and its group `(?P<pin>…)` is the value\nread. A fetch follows only the pinned form, so it never asks `read`.",
+      "properties": {
+        "media": {
+          "description": "The media type `read` answers in.",
+          "type": "string"
+        },
+        "mutable": {
+          "description": "A regular expression, anchored `^…$`, the mutable local id matches. Its named groups\nare the slots `read` and `pinned` bind.",
+          "type": "string"
+        },
+        "pinned": {
+          "description": "The pinned local id: `mutable`'s slots, and `{pin}` for the value read.",
+          "type": "string"
+        },
+        "read": {
+          "description": "An `http(s)` address. Each slot is bound percent-encoded, so a URL lands in a query.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The path of the value in the answer, as `[search]` writes paths.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mutable",
+        "read",
+        "media",
+        "value",
+        "pinned"
+      ],
+      "type": "object"
+    },
+    "Resolve": {
+      "additionalProperties": false,
+      "description": "How a scheme's identifier becomes an address. Exactly one of `template`, `listing` and\n`dcat` (#1342):\n\n```toml\nresolve = { template = \"https://api.crossref.org/works/{id}\" }\nresolve = { listing = \"https://www.ncei.noaa.gov/pub/data/cirs/climdiv/\",\n            match = '^climdiv-{id}-v1\\.0\\.0-\\d{8}$', pick = \"latest\" }\nresolve = { dcat = \"data.cms.gov\", media = \"text/csv\" }\n```\n\nA template is bound offline. A listing or a catalog is a page the publisher keeps current,\nread once by `source add`, which writes the name it picked into the identifier as a pin:\n`climdiv:pcpndv@climdiv-pcpndv-v1.0.0-20261001`. A fetch follows only the pin, so an entry\nstays the file that was read. See [`super::lookup`].",
+      "properties": {
+        "dcat": {
+          "default": null,
+          "description": "A host whose DCAT-US catalog, `https://<host>/data.json`, names each dataset's files.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listing": {
+          "default": null,
+          "description": "An `http(s)` page whose links name the publisher's files, with the same slots.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match": {
+          "default": null,
+          "description": "A regular expression, anchored `^…$`, a listed name must match to be picked. Its\n`{id}` and named-group slots are bound with the values escaped.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "default": null,
+          "description": "The media type the publisher answers in. For `dcat`, also the `mediaType` a\ndistribution must declare to be picked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pick": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Pick"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which matching name is picked. `only` when unsaid."
+        },
+        "template": {
+          "default": null,
+          "description": "An `http(s)` address with `{id}` and named-group slots.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Scheme": {
+      "additionalProperties": false,
+      "properties": {
+        "describe": {
+          "default": null,
+          "description": "`transforms/<name>.glu`: publisher metadata to entry fields (§6, #1318).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extract": {
+          "default": null,
+          "description": "`transforms/<name>.glu`: a fetched artifact to a derived reading (§6, #1318).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paginate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Paginate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the address is read past its first page (#1341)."
+        },
+        "pattern": {
+          "description": "A regular expression the local id must match. Its named groups are slots the resolve\ntemplate may use beside `{id}`.",
+          "type": "string"
+        },
+        "pin": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PinRead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a mutable local id becomes the pinned one `pattern` admits (#1343)."
+        },
+        "resolve": {
+          "$ref": "#/definitions/Resolve"
+        },
+        "then": {
+          "description": "The identifiers this one leads to.",
+          "items": {
+            "$ref": "#/definitions/Then"
+          },
+          "type": "array"
+        },
+        "type": {
+          "description": "One of [`crate::parse::CATALOG_TYPES`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern",
+        "type",
+        "resolve"
+      ],
+      "type": "object"
+    },
+    "Search": {
+      "additionalProperties": false,
+      "properties": {
+        "fixtures": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "A query to the file under `fixtures/` that records what the endpoint answered.",
+          "type": "object"
+        },
+        "id": {
+          "description": "The path of a result's local id, below the result.",
+          "type": "string"
+        },
+        "items": {
+          "description": "The path of each result, with `*` for any one segment: `message/items/*`.",
+          "type": "string"
+        },
+        "media": {
+          "description": "The media type the endpoint answers in.",
+          "type": "string"
+        },
+        "scheme": {
+          "description": "The scheme a candidate's `id` is a local id in. One this pack declares.",
+          "type": "string"
+        },
+        "template": {
+          "description": "An `http(s)` address with a `{query}` slot, and optionally `{limit}`.",
+          "type": "string"
+        },
+        "title": {
+          "default": null,
+          "description": "The path of a result's title, below the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "scheme",
+        "template",
+        "media",
+        "items",
+        "id"
+      ],
+      "type": "object"
+    },
+    "Then": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "Where the next local id comes from: `describe.<field>`.",
+          "type": "string"
+        },
+        "scheme": {
+          "description": "A scheme in this pack.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scheme",
+        "from"
+      ],
+      "type": "object"
+    },
+    "Transport": {
+      "additionalProperties": false,
+      "properties": {
+        "archive": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Archive"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auth": {
+          "description": "Credentials, each named by its environment variable and never by its value.",
+          "items": {
+            "$ref": "#/definitions/Auth"
+          },
+          "type": "array"
+        },
+        "blocked": {
+          "default": null,
+          "description": "Why this publisher cannot be fetched from at all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contact": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Contact"
+            }
+          ],
+          "description": "Whether a fetch needs `YIDAM_CONTACT` in its User-Agent."
+        },
+        "min_interval": {
+          "default": null,
+          "description": "The least time between two requests to this pack's publisher: `250ms`, `2s`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Vendored": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "from": {
+          "description": "The repository it was copied from: the template's origin, or the peer a `from` names.",
+          "type": "string"
+        },
+        "pin": {
+          "description": "The `prelude_sources` entry this copy satisfied, verbatim.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pin",
+        "from",
+        "commit"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "defaults": {
+      "$ref": "#/definitions/Defaults"
+    },
+    "fixtures": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "type": "object"
+    },
+    "licence": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Licence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "pack": {
+      "$ref": "#/definitions/Header"
+    },
+    "scheme": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Scheme"
+      },
+      "type": "object"
+    },
+    "search": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Search"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "transport": {
+      "$ref": "#/definitions/Transport"
+    },
+    "vendored": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Vendored"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "pack"
+  ],
+  "title": ".yidam/sources/<pack>/pack.toml",
+  "type": "object"
+}

@@ -101,9 +101,29 @@ Some codes depend on what the command was asked:
 Every command, flag, config key and environment variable is `stable` or `experimental`. One that
 no table here lists is `stable`.
 
-A config key is a key of `.yidam/config.toml`, or of a binding or collation under
-`.yidam/intersections/`. The keys of other files, such as `tonpa.toml` and `role.toml`, have no tier
-yet. No rule below covers them.
+A config key is a key of one of these files:
+
+- `.yidam/config.toml`, `tonpa.toml`, `capabilities.toml` and `authorship.yml`
+- a binding or a collation, `.yidam/intersections/<name>.toml`
+- a role's `role.toml`, and its fixtures
+- a gather, `.yidam/gathers/<name>.toml`
+- a dispatch declaration, `.yidam/sangha/dispatch/<name>.toml`
+- a warehouse feed, `.yidam/warehouse/feeds/<feed>.yml`
+- a source pack's `pack.toml`
+- `corpus.toml` and `universal.yml` under `.yidam/corpus/`
+- `questions.yml` and `goals.yml` under `.yidam/bench/`
+- the `kuten` and `revision` keys of `.yidam/decisions/kuten.yml`
+- the file that `serve --oauth` names
+
+These other kinds of file have no tier, and no rule below covers their keys:
+
+- class files (`.ont.yml`) and nodes
+- the frontmatter of any Markdown file
+- decision records, `.yidam/decisions/*.yml`, apart from the two keys above
+- `.yidam/lint-baseline.yml`
+- the YAML files under `[derive] paths` that [`derive check`](#derive) reads
+- the files a calculator writes under `.yidam/computed/`
+- a kuten's profile and `.yidam.toml`
 
 | Tier | What a release may do to it |
 |---|---|
@@ -121,8 +141,20 @@ repeat where a command runs `yidam` again. `gates run` does that for each gate, 
 it once. `intersect diff` reads a binding at two commits, and prints the line where either sets the
 key.
 
-This section has a second table when a name is experimental or deprecated. Without one, no name is
-either.
+Using an experimental name prints nothing. These are the names that are experimental or deprecated:
+
+| Surface | Kind | Tier | Leaves in | Use instead |
+|---|---|---|---|---|
+| `scopes_supported` | OAuth file key | `experimental` | | |
+| `config` | dispatch key | `experimental` | | |
+| `model` | dispatch key | `experimental` | | |
+| `pass_env` | dispatch key | `experimental` | | |
+| `reads` | dispatch key | `experimental` | | |
+| `run` | dispatch key | `experimental` | | |
+| `version` | dispatch key | `experimental` | | |
+
+So every key of a dispatch declaration is experimental, and one key of the file that `serve --oauth`
+names. `yidam dispatch` and the `--oauth` flag are themselves `stable`.
 
 ---
 
@@ -1766,6 +1798,8 @@ reads   = ["elector.sh", ".yidam/corpus/**"]
 config  = ["elector.sh"]             # the files hashed into Config
 pass_env = ["ANTHROPIC_API_KEY"]     # optional: variables it is handed, hashed into Config
 ```
+
+Every key of this file is [experimental](#stability): a minor release may change or remove one, with an upgrade note.
 
 `yidam dispatch <question> --seat <name>…` reads the declaration, the registry row and the corpus at each seat's tip.
 A row must already record the model, version and config hash. A seat whose row does not is refused, and the report gives the hash to record.

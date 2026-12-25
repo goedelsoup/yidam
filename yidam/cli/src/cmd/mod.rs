@@ -255,3 +255,6 @@ pub fn declared_checks() -> Vec<(String, Option<&'static str>)> {
 // `has_open_claim` lived here and was a `text.contains("[open]")`. It is
 // `claims::has_open_claim` now — one predicate, reading structure as well as prose. See
 // `claims.rs` for what a text-only scan cost a consumer: 2 open questions found out of 26.
+
+#[cfg(test)]
+mod file_keys;

@@ -1,0 +1,117 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Goal": {
+      "description": "One benchmark goal, as the repository committed it.\n\nDeserialized permissively — an unknown field is ignored rather than fatal, because the\ngoal set is authored by hand and a benchmark that refuses to run over a file with a\ntypo'd comment key is a benchmark nobody runs.",
+      "properties": {
+        "added_after": {
+          "default": null,
+          "description": "Where this goal came from, when it was not pre-registered — the change that made it\nanswerable, as `#717`.\n\nThe goal set's first integrity rule is that the goals are fixed before any result is\nvisible, because a goal set chosen after seeing the results measures the chooser. A\ngoal written afterwards is not thereby worthless — it is a real measurement,\ndifferently sourced — but a reader of the *report* has to be able to discount it, and\nbefore this field the distinction lived in a YAML comment that `bench` could not see.\n\nAbsent means pre-registered, which is every goal written before the field existed. The\nreason absence cannot mean *added later* is the one `required:` and `prose:` record: a\ncorpus written before the field could not have said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anchored": {
+          "default": null,
+          "description": "The query the anchored arm runs, or `None` when the ontology cannot express the goal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anchored_omitted_because": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expect": {
+          "default": [],
+          "description": "**Exhaustive**: the complete set of nodes a correct answer contains, so recall is\ncomputable and an arm cannot score well by returning everything.\n\nEmpty on a negative goal, and only there: [`parse_goals`] refuses a goal that has\nneither this nor `expect_absent`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expect_absent": {
+          "default": null,
+          "description": "The absence the corpus is expected to report, on a **negative goal** — a question whose\ncorrect answer is that the corpus has nothing (#1907).\n\nOne of the query engine's codes ([`crate::cmd::query::absence::CODES`]), named rather\nthan implied: an empty answer has eight causes, and a goal that accepted any of them\nwould pass on a misspelled relationship as readily as on an unauthored one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flat": {
+          "default": null,
+          "description": "The text handed to `retrieve`, or `None` when retrieval cannot pose the question.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flat_omitted_because": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hops": {
+          "default": null,
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "default": "",
+          "description": "`traversal`, `filter`, or `unanchorable`. Read for the report; not branched on, so a\ncorpus may coin another without this command rejecting its goal set.",
+          "type": "string"
+        },
+        "question": {
+          "default": "",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "corpus": {
+      "default": "",
+      "type": "string"
+    },
+    "goals": {
+      "items": {
+        "$ref": "#/definitions/Goal"
+      },
+      "type": "array"
+    },
+    "version": {
+      "default": 0,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "goals"
+  ],
+  "title": ".yidam/bench/goals.yml",
+  "type": "object"
+}

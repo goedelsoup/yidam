@@ -68,8 +68,9 @@ has no place to record one that is about a class rather than about an act.
 ### What the reservation costs today
 
 RFC-0028 §5 reserved `kind: coverage` as a named, unimplemented value rather than leaving a
-blank to be invented twice, and the reservation is a live short-circuit
-([`kuten.rs:883-890`](../../yidam/cli/src/kuten.rs#L883-L890)): a corpus that declares the
+blank to be invented twice, and the reservation is a live short-circuit,
+*"reserved and unimplemented"*
+([`kuten.rs:886-893`](../../yidam/cli/src/kuten.rs#L886-L893)): a corpus that declares the
 coverage pressure gets `unmeasurable` naming #578, and the band answers nothing. That is the
 right behaviour for an unimplemented rule and it is a standing cost — the question-pressure slot
 ships with half its vocabulary inert.

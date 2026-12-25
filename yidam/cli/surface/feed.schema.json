@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ClassMap": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "edges": {
+          "additionalProperties": {
+            "$ref": "#/definitions/EdgeMap"
+          },
+          "type": "object"
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "where": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "id"
+      ],
+      "type": "object"
+    },
+    "Dialect": {
+      "description": "The SQL a warehouse export writes (RFC-0074). The contract, its diff and the feed plan are\nthe same in each; only the text differs.",
+      "enum": [
+        "bigquery",
+        "duckdb"
+      ],
+      "type": "string"
+    },
+    "EdgeMap": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "default": null,
+          "description": "The name the unnested element is read by. Without one, BigQuery exposes the element's\nfields bare, and a field that shares a name with the row's (CAI's `name`) is ambiguous.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dst_id": {
+          "type": "string"
+        },
+        "unnest": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "dst_id"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "description": "Whether a load deletes what landing no longer holds.",
+      "oneOf": [
+        {
+          "const": "snapshot",
+          "description": "Landing is the whole truth for this origin: rows absent from it are deleted.",
+          "type": "string"
+        },
+        {
+          "const": "append",
+          "description": "Rows are upserted and never deleted.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "description": "Generated from the types that parse the file; do not edit by hand.",
+  "properties": {
+    "classes": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ClassMap"
+      },
+      "type": "object"
+    },
+    "description": {
+      "default": "",
+      "type": "string"
+    },
+    "dialect": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Dialect"
+        }
+      ],
+      "description": "The engine the expressions are written for (RFC-0074 §5). Absent is BigQuery."
+    },
+    "feed": {
+      "type": "string"
+    },
+    "landing": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "$ref": "#/definitions/Mode"
+    },
+    "parameters": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Run-time parameter → what it is. Every `${...}` but `${landing}` must be listed here.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "feed",
+    "mode"
+  ],
+  "title": ".yidam/warehouse/feeds/<feed>.yml",
+  "type": "object"
+}
