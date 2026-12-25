@@ -339,6 +339,9 @@ pub(crate) struct Opened {
     /// What a node's `rel` is prefixed with to make it a path from the corpus's own root.
     rel_prefix: &'static str,
     pin: String,
+    /// The text of the corpus's own `.yidam.toml`, which says whether a `role.toml` this binary
+    /// refuses is a later release's (#2592). `None` for an installed copy, which carries none.
+    manifest: Option<String>,
 }
 
 /// Where a corpus's `roles/` is read from: a directory on disk, or the files a commit's tree
@@ -425,12 +428,16 @@ impl RoleFiles {
 impl Opened {
     fn host(root: &Path) -> Self {
         let graph = crate::cmd::query::Graph::load(root);
-        Self::local(graph, RoleFiles::Disk(root.join(".yidam").join("roles")))
+        Self::local(
+            graph,
+            RoleFiles::Disk(root.join(".yidam").join("roles")),
+            crate::newer::manifest(root),
+        )
     }
 
     /// The host's own corpus from `graph`, with its roles read from `roles`: the working
-    /// tree's, or a commit's (RFC-0085 §1).
-    fn local(graph: crate::cmd::query::Graph, roles: RoleFiles) -> Self {
+    /// tree's, or a commit's (RFC-0085 §1). `manifest` is the `.yidam.toml` of the same state.
+    fn local(graph: crate::cmd::query::Graph, roles: RoleFiles, manifest: Option<String>) -> Self {
         Self {
             name: ".".to_string(),
             roles,
@@ -441,6 +448,7 @@ impl Opened {
             corpus_dir: graph.corpus_dir,
             rel_prefix: "",
             pin: "local".to_string(),
+            manifest,
         }
     }
 
@@ -503,6 +511,11 @@ impl Opened {
             corpus_dir: "corpus".to_string(),
             rel_prefix: ".yidam/",
             pin,
+            // A live path's `corpus/` is under the sibling's `.yidam/`, with its pin above that.
+            manifest: owner
+                .ends_with(".yidam")
+                .then(|| owner.parent().and_then(crate::newer::manifest))
+                .flatten(),
         }
     }
 
@@ -774,8 +787,13 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
         .map_err(anyhow::Error::new)
         .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
         .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
-    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes))
-        .with_context(|| format!("{toml_rel} in `{}` does not load", corpus.name))?;
+    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| {
+        let newer = crate::newer::cause(&e, corpus.manifest.as_deref());
+        crate::newer::explained(
+            anyhow::Error::new(e).context(format!("{toml_rel} in `{}` does not load", corpus.name)),
+            newer,
+        )
+    })?;
 
     for (parameter, decl) in &file.norms.parameters {
         if parameter == SELECTED {

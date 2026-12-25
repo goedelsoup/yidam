@@ -10,6 +10,9 @@ use super::*;
 /// a parse error like any other. serde's message names the key and the keys it expected, and
 /// [`crate::deps::toml_error`] puts it on its line. This check warned on such keys for the
 /// one release before they were refused.
+///
+/// Where the pin names a later release than this binary, the key is not a mistake to fix, so
+/// the answer opens with that and the remedy is the install (#2592).
 pub(super) fn check_config(root: &Path) -> Answer {
     let config_path = root.join(".yidam").join("config.toml");
     match std::fs::read_to_string(&config_path) {
@@ -17,8 +20,14 @@ pub(super) fn check_config(root: &Path) -> Answer {
         Err(e) => return Answer::fail(format!("reading .yidam/config.toml: {e}"), None),
         Ok(text) => {
             if let Err(e) = toml::from_str::<crate::config::YidamConfig>(&text) {
+                let said = format!(".yidam/config.toml {}", crate::deps::toml_error(&text, &e));
+                if let Some(newer) =
+                    crate::newer::cause(&e, crate::newer::manifest(root).as_deref())
+                {
+                    return Answer::fail(format!("{newer}: {said}"), Some(&install(root, &newer)));
+                }
                 return Answer::fail(
-                    format!(".yidam/config.toml {}", crate::deps::toml_error(&text, &e)),
+                    said,
                     Some("Fix the line named, then run `yidam doctor --only config` again."),
                 );
             }
@@ -28,10 +37,11 @@ pub(super) fn check_config(root: &Path) -> Answer {
     // Parsed through the loader every other reader uses, so a refused dependency name fails
     // here as it fails there.
     if let Err(e) = crate::deps::load_config(&crate::paths::tonpa_config_path(root)) {
-        return Answer::fail(
-            first_line(&format!("{e:#}")),
-            Some("Fix the line named in .yidam/tonpa.toml."),
-        );
+        let said = first_line(&format!("{e:#}"));
+        return match e.downcast_ref::<crate::newer::NewerCorpus>() {
+            Some(newer) => Answer::fail(said, Some(&install(root, newer))),
+            None => Answer::fail(said, Some("Fix the line named in .yidam/tonpa.toml.")),
+        };
     }
 
     Answer::ok("every key is one this binary reads")
@@ -138,6 +148,32 @@ mod tests {
             "{}",
             a.detail
         );
+    }
+
+    /// Under a pin newer than this binary the key is not a mistake, so the remedy is not to
+    /// remove it (#2592).
+    #[test]
+    fn an_unknown_key_under_a_newer_pin_names_the_release_and_not_a_line_to_fix() {
+        for tmp in [
+            repo(Some("a_later_key = 1\n"), None),
+            repo(None, Some("a_later_key = 1\n")),
+        ] {
+            std::fs::write(
+                tmp.path().join(MANIFEST),
+                "[yidam]\nrelease = \"cli/v999.0.0\"\n",
+            )
+            .unwrap();
+            let a = check_config(tmp.path());
+            assert_eq!(a.verdict, Verdict::Fail);
+            assert!(
+                a.detail
+                    .starts_with("this corpus is pinned to cli/v999.0.0,")
+                    && a.detail.contains("a_later_key"),
+                "{}",
+                a.detail
+            );
+            assert_eq!(a.remedy.as_deref(), Some("install cli/v999.0.0"));
+        }
     }
 
     #[test]

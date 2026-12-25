@@ -273,14 +273,25 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TonpaConfig::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    parse_config(path, &text)
+    // `<root>/.yidam/tonpa.toml`, so the pin is two directories up.
+    let root = path.parent().and_then(Path::parent);
+    parse_config(
+        path,
+        &text,
+        root.and_then(crate::newer::manifest).as_deref(),
+    )
 }
 
 /// [`load_config`] over text already read, such as `tonpa.toml` at a past commit. `path` is
-/// what an error names.
-pub fn parse_config(path: &Path, text: &str) -> anyhow::Result<TonpaConfig> {
-    let config: TonpaConfig = toml::from_str(text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)))?;
+/// what an error names, and `pin` is the `.yidam.toml` of the same state, which says whether a
+/// key this binary does not know came from a later release (#2592).
+pub fn parse_config(path: &Path, text: &str, pin: Option<&str>) -> anyhow::Result<TonpaConfig> {
+    let config: TonpaConfig = toml::from_str(text).map_err(|e| {
+        crate::newer::explained(
+            anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)),
+            crate::newer::cause(&e, pin),
+        )
+    })?;
     refuse_names(path, config.dependencies.keys().map(String::as_str))?;
     Ok(config)
 }

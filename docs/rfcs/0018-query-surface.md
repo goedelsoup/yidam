@@ -508,7 +508,7 @@ unproductive the report says so rather than shrugging:
 
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
-([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1059)), `regen`
+([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1069)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L801)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1185)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L269)) all print, then

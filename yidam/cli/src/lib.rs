@@ -86,6 +86,7 @@ pub mod index_source;
 /// the shipped profiles can parse them the way the binary does, rather than a second way.
 pub mod kuten;
 mod markdown;
+mod newer;
 mod parse;
 mod paths;
 /// The rules a repository writes about itself (RFC-0024). Public so the equivalence

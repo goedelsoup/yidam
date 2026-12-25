@@ -352,6 +352,14 @@ in the same change, so the floor is still the toolchain every gate builds with.
 | Minor | New command, new flag, new report field, new editor affordance |
 | Major | A command or flag removed; the meaning of an existing verdict changed; `format_version` bumped |
 
+**The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
+bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
+the floor may rise at a major and not in between.
+
+The other direction is a refusal that names its cause. An older binary that meets a key it does
+not know compares itself with the pin's `release`, and names that release where it is newer. A
+repository with no pin, or one authored with a newer binary than it pins, gets the plain error.
+
 ### Every public name is on one roster
 
 [`roster.json`](yidam/cli/surface/roster.json) lists the names a script, an editor or a corpus
