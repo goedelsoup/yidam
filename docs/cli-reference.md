@@ -787,12 +787,16 @@ meets it at session start.
 ### Adopting one in a corpus that already exists
 
 The bootstrap writes the decision record at genesis. A repository older than the layer has
-none. Re-vendor the prelude first, then adopt:
+none. Re-vendor the prelude first, build the CLI it pins, then adopt:
 
 ```sh
-YIDAM_REF=cli/v0.10.0 mise run yidam-vendor-update
+mise run yidam-vendor-update
+mise run yidam-build
 yidam kuten adopt inquiry
 ```
+
+The first command takes the newest `cli/v*` release, so you name no version. It refuses a corpus
+[pinned ahead of that release](troubleshooting.md#the-update-refuses-because-the-pin-is-ahead).
 
 `adopt` copies the revision from the vendored profile. Typing it by hand is the error the
 revision exists to survive.
