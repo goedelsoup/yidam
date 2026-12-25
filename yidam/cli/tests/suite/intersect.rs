@@ -2923,6 +2923,44 @@ fn a_bare_entry_pairs_norms_by_name_across_classes() {
     assert!(out.stderr.contains("form a circle"), "{}", out.said());
 }
 
+/// A norm in a subdirectory of its class, `norm/s/claims`, is paired by all that follows the
+/// class, and a circle through it is refused as a flat one is. Loaded, each side would preempt
+/// the other, and an opted-in run would pass over both violations.
+#[test]
+fn a_nested_norm_is_paired_and_its_circle_refused() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    for layer in ["rules", "more"] {
+        let norms = tmp.path().join(layer).join(".yidam/corpus/norm");
+        std::fs::create_dir_all(norms.join("s")).unwrap();
+        std::fs::rename(norms.join("claims.yml"), norms.join("s/claims.yml")).unwrap();
+    }
+    for by in ["more", "more:norm/s/claims"] {
+        bind(&root, &enforced(&layered(&entry("rules", by))));
+        let (report, _) = run_exits(&root, 1);
+        let more = (
+            "more".into(),
+            "norm/s/claims".into(),
+            "filing/appeal".into(),
+        );
+        assert_eq!(violations(&report), Some(vec![more]), "{report:#}");
+    }
+    for entries in [
+        [("rules", "more"), ("more:norm/s/claims", "rules")],
+        [("rules", "more"), ("more", "rules:norm/s/claims")],
+        [
+            ("rules", "more:norm/s/claims"),
+            ("more:norm/s/claims", "rules"),
+        ],
+    ] {
+        let circle = entries.map(|(over, by)| entry(over, by)).concat();
+        bind(&root, &enforced(&layered(&circle)));
+        let out = intersect(&root, &["run", "evidence"]);
+        unread(&out);
+        assert!(out.stderr.contains("form a circle"), "{}", out.said());
+    }
+}
+
 /// `disputed` is judged beside `claims` in each layer, and all four find the appeal violated.
 /// Each entry is given with the verdicts it leaves to count.
 #[test]

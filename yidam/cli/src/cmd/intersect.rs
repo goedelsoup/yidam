@@ -2813,9 +2813,16 @@ impl Side {
 }
 
 /// A norm's name: its id without the class. The class is the rule corpus's own word for a rule,
-/// so `control/retention` in one layer and `rule/retention` in another are the same norm.
+/// so `control/retention` in one layer and `rule/retention` in another are the same norm. All
+/// that follows the class is the name, directories included: `control/s/x` is `s/x`.
 fn norm_name(id: &str) -> &str {
     id.split_once('/').map_or(id, |(_, name)| name)
+}
+
+/// `id` with its class left blank: `/s/x` for `control/s/x`. It stands for a norm of that name in
+/// a layer whose class is not known, and [`norm_name`] reads the same name from it.
+fn classless(id: &str) -> &str {
+    id.find('/').and_then(|at| id.get(at..)).unwrap_or(id)
 }
 
 /// The two sides of a `[[precedence]]` entry, as the binding writes them.
@@ -2898,7 +2905,7 @@ impl Circle {
     }
 }
 
-/// A norm as the binding alone shows it: a layer, and an id or a name.
+/// A norm as the binding alone shows it: a layer, and an id, which may be [`classless`].
 type Place<'a> = (&'a str, &'a str);
 
 /// Where one entry leads from one norm: the entry, the `over` norm and the `by` norm.
@@ -2914,13 +2921,13 @@ fn steps<'a>(entries: &'a [(Sides, &PrecedenceDecl)]) -> Vec<Step<'a>> {
         let ids = norms.entry(side.layer.as_str()).or_default();
         ids.extend(side.norm.as_deref());
     }
-    let names: BTreeSet<&str> = sides()
-        .filter_map(|s| s.norm.as_deref().map(norm_name))
+    let stand_ins: BTreeSet<&str> = sides()
+        .filter_map(|s| s.norm.as_deref().map(classless))
         .chain([""])
         .collect();
     for ids in norms.values_mut() {
         let named: BTreeSet<&str> = ids.iter().map(|id| norm_name(id)).collect();
-        ids.extend(names.difference(&named));
+        ids.extend(stand_ins.iter().filter(|id| !named.contains(norm_name(id))));
     }
     let of = |side: &'a Side| -> Vec<Place<'a>> {
         match &side.norm {
@@ -3424,7 +3431,7 @@ fn print_run(report: &RunReport) {
     }
     if !report.overlaps.is_empty() {
         println!();
-        println!("  overlaps (no precedence between these layers; listed, not judged):");
+        println!("  overlaps (each norm meets one of another layer with no precedence between them; listed, not judged):");
         for overlap in &report.overlaps {
             let norms: Vec<String> = overlap
                 .norms
@@ -3652,6 +3659,10 @@ mod args_tests {
                 ("b:rule/x", "a:control/y"),
                 ("b:rule/y", "a:control/x"),
             ],
+            // A norm in a subdirectory: its name is all that follows the class.
+            &[("a", "b"), ("b:rule/s/x", "a")],
+            &[("a", "b"), ("b", "a:control/s/x")],
+            &[("a", "b:rule/s/x"), ("b:rule/s/x", "a")],
         ] {
             assert!(refused(circle), "{circle:?}");
         }
@@ -3659,6 +3670,7 @@ mod args_tests {
             &[("a", "b"), ("b", "c"), ("a", "c")][..],
             &[("a", "b"), ("b:rule/x", "a:control/y")],
             &[("a", "b:rule/x"), ("b:rule/y", "a")],
+            &[("a", "b:rule/s/x"), ("b:rule/x", "a")],
             &[("a", "b"), ("b:rule/x", "c:law/y"), ("c", "a")],
             &[("a:control/x", "b:rule/x"), ("b:rule/y", "a:control/y")],
             // An entry between norms of two classes in one layer names one that is not there,
@@ -3667,6 +3679,69 @@ mod args_tests {
         ] {
             assert!(!refused(ends), "{ends:?}");
         }
+    }
+
+    /// Every binding of up to three entries over two layers, held to the norms the layers have:
+    /// it is refused exactly where [`super::Sides::pairs`], which marks the rows, leads some norm
+    /// back to itself. `z` is a norm no entry names.
+    #[test]
+    fn the_circle_check_agrees_with_the_pairs_the_report_marks() {
+        let names = ["x", "s/x", "s/y", "z"];
+        let norms: Vec<(&str, String)> = [("a", "control"), ("b", "rule")]
+            .iter()
+            .flat_map(|(layer, class)| names.map(|n| (*layer, format!("{class}/{n}"))))
+            .collect();
+        let sides = |layer: &str| -> Vec<String> {
+            let of = norms
+                .iter()
+                .filter(|(l, id)| *l == layer && !id.ends_with("/z"));
+            let mut sides = vec![layer.to_string()];
+            sides.extend(of.map(|(l, id)| format!("{l}:{id}")));
+            sides
+        };
+        let mut all = Vec::new();
+        for a in &sides("a") {
+            for b in &sides("b") {
+                all.push((a.clone(), b.clone()));
+                all.push((b.clone(), a.clone()));
+            }
+        }
+        let loops = |entries: &[super::Sides]| {
+            // A norm that leads nowhere is in no circle. Drop those until none is left to drop.
+            let mut left: Vec<&(&str, String)> = norms.iter().collect();
+            loop {
+                let leads = |o: &(&str, String)| {
+                    left.iter()
+                        .any(|b| entries.iter().any(|e| e.pairs((o.0, &o.1), (b.0, &b.1))))
+                };
+                let kept: Vec<_> = left.iter().copied().filter(|o| leads(o)).collect();
+                if kept.len() == left.len() {
+                    return !kept.is_empty();
+                }
+                left = kept;
+            }
+        };
+        let layers = ["a", "b"].map(String::from).into();
+        let (mut circles, mut ends) = (0, 0);
+        for i in 0..all.len() {
+            for j in i..all.len() {
+                for k in j..all.len() {
+                    let decls: Vec<super::PrecedenceDecl> = [i, j, k]
+                        .iter()
+                        .map(|n| super::PrecedenceDecl {
+                            over: all[*n].0.clone(),
+                            by: all[*n].1.clone(),
+                            because: "ruling/x".to_string(),
+                        })
+                        .collect();
+                    let entries: Vec<_> = decls.iter().map(super::Sides::parse).collect();
+                    let refused = super::refuse_circle("f", &decls, &layers).is_err();
+                    assert_eq!(refused, loops(&entries), "{decls:?}");
+                    *(if refused { &mut circles } else { &mut ends }) += 1;
+                }
+            }
+        }
+        assert!(circles > 100 && ends > 100, "{circles} {ends}");
     }
 
     #[test]

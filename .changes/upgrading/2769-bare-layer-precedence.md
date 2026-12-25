@@ -14,6 +14,8 @@ fewer verdicts and quantities carry `preempted_by`, and `overlaps` can list more
 
 **An entry can now do nothing.** Two layers may share no norm name. `intersect run` and `check` then
 warn on stderr that the entry preempts nothing. The warning changes no exit status.
+An entry that pairs some norms and not others does not warn. Names must match exactly, by case and by
+separator, so `Retention` is not `retention`. Look for the unpaired norms in `overlaps`.
 
 **What to do.** Run `intersect run` on each binding with such an entry, and read `violations`,
 `overlaps` and any warning. To keep the old behaviour for two norms, write one entry that names both:

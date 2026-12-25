@@ -1508,6 +1508,10 @@ A role declares one class for its norms, and the word is the rule corpus's own: 
 the only part two corpora can share, and it is unique within a layer. Comparing whole ids would pair
 nothing between two corpora that chose different words.
 
+The name is all that follows the class, so a norm at `control/custody/shared` is named
+`custody/shared`. Names are compared exactly, by case and by separator: `Retention` is not
+`retention`, and `shared-custody` is not `shared_custody`.
+
 A shared name is still a claim the host makes, not one the binary checks. A host that finds two
 norms of one name asking different questions names a norm on each side of each entry it wants.
 
@@ -1518,7 +1522,9 @@ this amendment is about.
 **An entry that pairs nothing warns.** Two layers may share no norm name, and then a bare entry
 between them does nothing. `run`, `check` and `--land` say so on stderr. The binding still loads, no
 exit status changes and the report has no field for it. `diff` compares verdicts and not what
-preempts them, so it says nothing. A refusal was the other choice. It would stop a binding that
+preempts them, so it says nothing. An entry that pairs one norm of ten does not warn: the other nine
+are preempted by nothing, and `overlaps` lists them where both layers select a node. A refusal was
+the other choice. It would stop a binding that
 loads today, and would break a host's CI when either corpus renamed a norm.
 
 **`overlaps` follows.** It lists norms with no entry between them, so two norms of different names

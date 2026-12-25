@@ -198,7 +198,7 @@ ceilings: subject `.` (local), layer `site-controls` role `site` (unpinned)
     account/platform-prod  spare=-1
     account/workloads-prod  spare=-1
 
-  overlaps (no precedence between these layers; listed, not judged):
+  overlaps (each norm meets one of another layer with no precedence between them; listed, not judged):
     account/platform-prod  fleet-controls:control/holdings, site-controls:rule/custody-limit
     account/workloads-prod  fleet-controls:control/holdings, site-controls:rule/custody-limit
 
@@ -273,7 +273,7 @@ ceilings: subject `.` (local), layer `site-controls` role `site` (unpinned)
     account/workloads-prod
     measures declined: The typed calculator arm is compiled out of this binary. It is evaluated by a build carrying `--features calculators-gluon`, which RFC-0042 keeps outside the default set because it costs 71 packages and +6.8 MB on the binary `install.sh` downloads — so this declaration is correct and this build is not the one that runs it
 
-  overlaps (no precedence between these layers; listed, not judged):
+  overlaps (each norm meets one of another layer with no precedence between them; listed, not judged):
     account/platform-prod  fleet-controls:control/holdings, site-controls:rule/custody-limit
     account/workloads-prod  fleet-controls:control/holdings, site-controls:rule/custody-limit
 
@@ -330,7 +330,7 @@ ceilings: subject `.` (local), layer `site-controls` role `site` (unpinned)
     account/platform-prod  spare=-1
     account/workloads-prod  spare=-1
 
-  overlaps (no precedence between these layers; listed, not judged):
+  overlaps (each norm meets one of another layer with no precedence between them; listed, not judged):
     account/platform-prod  fleet-controls:control/holding-ceiling, fleet-controls:control/holdings, site-controls:rule/custody-limit
     account/workloads-prod  fleet-controls:control/holding-ceiling, fleet-controls:control/holdings, site-controls:rule/custody-limit
 
