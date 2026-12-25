@@ -303,6 +303,7 @@ impl Check {
     const PROVENANCE: &'static str = "provenance";
     const BINARY: &'static str = "binary";
     const COMMIT: &'static str = "commit";
+    const RELEASE: &'static str = "release";
     const PATH: &'static str = "path";
     const PRELUDE: &'static str = "prelude";
     const INDEX: &'static str = "index";
@@ -672,6 +673,12 @@ const ROSTER: &[Question] = &[
         answer: |s| check_build_commit(&s.root, env!("YIDAM_BUILD_COMMIT")),
     },
     Question {
+        id: Check::RELEASE,
+        text: "Does the pin name a later release than this binary?",
+        asked: Asked::OfARepository,
+        answer: |s| check_release(&s.root),
+    },
+    Question {
         id: Check::PATH,
         text: "Is `.yidam/bin` ahead on PATH?",
         asked: Asked::OfARepository,
@@ -892,10 +899,13 @@ fn ask_all(subject: &Subject, only: &[&str]) -> Vec<Check> {
 /// states. A malformed `[corpus]` table fails, since every command that reads the mode would.
 fn check_mode(root: &Path) -> Answer {
     match crate::projection::mode(root) {
-        Err(e) => Answer::fail(
-            format!("{e:#}"),
-            Some("`[corpus]` in .yidam/config.toml takes `mode = \"projection\"` and `generated_by`, or neither"),
-        ),
+        Err(e) => match e.downcast_ref::<crate::newer::NewerCorpus>() {
+            Some(newer) => Answer::fail(format!("{e:#}"), Some(&install_or_respell(root, newer))),
+            None => Answer::fail(
+                format!("{e:#}"),
+                Some("`[corpus]` in .yidam/config.toml takes `mode = \"projection\"` and `generated_by`, or neither"),
+            ),
+        },
         Ok(mode) => match mode.generated_by() {
             None => Answer::ok("authored — no `[corpus]` in .yidam/config.toml"),
             Some(by) => Answer::ok(format!(

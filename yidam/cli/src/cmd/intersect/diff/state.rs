@@ -25,6 +25,7 @@ use crate::cmd::query::Graph;
 #[cfg(feature = "tonpa")]
 use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
+use crate::newer::PinAt;
 
 use super::super::{binding_file, Binding, Corpora, Opened, RoleFiles};
 
@@ -89,8 +90,9 @@ impl State {
         };
         let binding = Binding::parse(name, text)
             .with_context(|| format!("reading the binding at {} ({short})", revision.rev))?;
+        let manifest = PinAt::Commit(root.to_path_buf(), revision.commit.clone());
         let config = match texts.remove(TONPA_TOML) {
-            Some(text) => crate::deps::parse_config(&at_path(TONPA_TOML, short), &text)?,
+            Some(text) => crate::deps::parse_config(&at_path(TONPA_TOML, short), &text, &manifest)?,
             None => TonpaConfig::default(),
         };
         let lock = match texts.remove(TONPA_LOCK) {
@@ -119,7 +121,7 @@ impl State {
                     Some((rel, text.into_bytes()))
                 })
                 .collect();
-            corpora.insert(Opened::local(graph, RoleFiles::Tree(roles)));
+            corpora.insert(Opened::local(graph, RoleFiles::Tree(roles), manifest));
         }
         Ok(Self {
             revision,
@@ -300,6 +302,7 @@ fn at_pin(
         corpus_dir: graph.corpus_dir,
         rel_prefix: "",
         pin: locked.pin().to_string(),
+        manifest: PinAt::Commit(sibling, sha.to_string()),
     })
 }
 

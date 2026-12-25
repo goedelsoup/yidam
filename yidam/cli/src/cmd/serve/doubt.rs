@@ -130,7 +130,7 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refu
     let dry_run = args["dry_run"].as_bool().unwrap_or(false);
 
     let report = record(&state.root, &path, &served, &fields, &words, dry_run)
-        .map_err(|e| refused(e.to_string()))?;
+        .map_err(|e| refused(format!("{e:#}")))?;
     let wrote = report.written.is_some();
     let value = serde_json::to_value(&report).map_err(super::tools::internal)?;
 
@@ -139,7 +139,7 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refu
     if wrote {
         state
             .reload()
-            .map_err(|e| Code::DoubtWroteButReloadFailed.refuse(e))?;
+            .map_err(|e| Code::DoubtWroteButReloadFailed.refuse(format!("{e:#}")))?;
     }
     Ok(value)
 }

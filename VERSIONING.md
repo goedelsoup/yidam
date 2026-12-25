@@ -371,6 +371,15 @@ field has no tier of its own.
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
 the removals ledger, because no release before it promised to keep one. So may every 0.x release.
 
+**The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
+bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
+the floor may rise at a major and not in between.
+
+The other direction is a refusal that names its cause. An older binary that meets a key it does
+not know compares itself with the pin's `release`, and names that release where it is newer. A
+repository with no pin, or one authored with a newer binary than it pins, gets the plain error.
+[`docs/versioning.md`](docs/versioning.md) lists the other cases that do.
+
 ### Every public name is on one roster
 
 [`roster.json`](yidam/cli/surface/roster.json) lists the names a script, an editor or a corpus

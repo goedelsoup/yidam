@@ -21,6 +21,7 @@
 //! depends on, and reading it, needs none of that, and a derived repository installs the
 //! light build.
 
+use crate::newer::PinAt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -273,14 +274,25 @@ pub fn load_config(path: &Path) -> anyhow::Result<TonpaConfig> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TonpaConfig::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    parse_config(path, &text)
+    // `<root>/.yidam/tonpa.toml`, so the pin is two directories up.
+    let root = path.parent().and_then(Path::parent);
+    parse_config(
+        path,
+        &text,
+        &root.map_or(PinAt::Nowhere, |r| PinAt::Disk(r.to_path_buf())),
+    )
 }
 
 /// [`load_config`] over text already read, such as `tonpa.toml` at a past commit. `path` is
-/// what an error names.
-pub fn parse_config(path: &Path, text: &str) -> anyhow::Result<TonpaConfig> {
-    let config: TonpaConfig = toml::from_str(text)
-        .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)))?;
+/// what an error names, and `pin` is where the `.yidam.toml` of the same state is, which says whether a
+/// key this binary does not know may be a later release's (#2592).
+pub(crate) fn parse_config(path: &Path, text: &str, pin: &PinAt) -> anyhow::Result<TonpaConfig> {
+    let config: TonpaConfig = toml::from_str(text).map_err(|e| {
+        crate::newer::explained(
+            anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)),
+            crate::newer::cause(&e, pin),
+        )
+    })?;
     refuse_names(path, config.dependencies.keys().map(String::as_str))?;
     Ok(config)
 }

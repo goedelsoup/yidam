@@ -18,6 +18,7 @@ yidam doctor — /home/you/my-domain
                                        → mise run yidam-vendor-update
   ok    binary                         this repository pins no binary — nothing can be shadowed
   skip  commit                         .yidam.toml records no resolvable commit to compare against — see provenance
+  skip  release                        .yidam.toml records release `unreleased`, which names no release to compare against
   ok    path                           this repository pins no binary — PATH order does not matter
   warn  prelude                        no .yidam/.vendor/prelude/ — this repository carries no vendored prelude
                                        → mise run yidam-vendor-update
@@ -71,6 +72,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `provenance` | Does this repository record where it came from? |
 | `binary` | Is the running binary the one this repository pins? |
 | `commit` | Was the running binary built at the commit this repository pins? |
+| `release` | Does the pin name a later release than this binary? |
 | `path` | Is `.yidam/bin` ahead on `PATH`? |
 | `prelude` | How stale is the vendored prelude? |
 | `index` | Is the index built, and is it current? |
@@ -472,6 +474,23 @@ of the other. Two cases warn rather than fail:
 A pin with no resolvable commit is `provenance`'s finding. `commit` skips it rather than report
 it twice.
 
+## `release` warns
+
+The pin in `.yidam.toml` names a later release than the binary you ran:
+
+```console
+  warn  release                        this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>)
+                                       → mise run yidam-build, or install cli/v<later>
+```
+
+The later release may have written a key this binary does not know. A command that meets one
+stops, and its error opens with the same comparison. Install the release named, or run
+`mise run yidam-build` to get the pinned binary.
+
+The row reads the pin and nothing else. It is a `skip` where the pin names no release. It is also a
+`skip` where the pin is commits past this binary's own release, as `cli/v<version>+5` is. No later
+release holds those commits yet. `commit` compares the builds.
+
 ## `config` names a key nothing reads
 
 Every table in `.yidam/config.toml` and `.yidam/tonpa.toml` refuses a key it does not know.
@@ -482,7 +501,9 @@ Now every command that reads the file fails, and `config` names the line and the
   fail  config                         .yidam/config.toml line 5, column 1: unknown field `questons_after`, expected one of `questions_after`, `phases_after`, `index_after`, `superseded_after`, `asks_after`, `template_after`, `ontology_after`, `coverage`, `dates`, `declined`
 ```
 
-Fix the spelling, or remove a key this release no longer reads.
+Fix the spelling, or remove a key this release no longer reads. Where the pin names a later
+release than this binary, the line says so first. That release may have added the key, so install it.
+If the key is still refused, check its spelling.
 
 `env` lists the settings the environment can move, and where each came from.
 That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.

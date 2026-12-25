@@ -30,7 +30,7 @@
 //! found by its name, so nothing here changes.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -339,6 +339,98 @@ fn journey_smoke_a_kept_corpus_holds_something_to_keep() {
             has(&|r| r["command"] == "graph-check"),
             "findings.json records a `graph-check` finding",
         );
+    }
+}
+
+/// The corpus's `.yidam.toml` with its `release` replaced, or no file at all.
+fn repin(root: &Path, written: &str, release: Option<&str>) {
+    let path = root.join(".yidam.toml");
+    let Some(release) = release else {
+        std::fs::remove_file(path).unwrap();
+        return;
+    };
+    let line = written
+        .lines()
+        .find(|l| l.starts_with("release "))
+        .expect("the kept pin records a release");
+    let text = written.replace(line, &format!("release   = \"{release}\""));
+    std::fs::write(path, text).unwrap();
+}
+
+/// The other way round (#2592, RFC-0099 D5): this build stands in for the older binary, and the
+/// corpus is moved one release ahead of it with a key this build does not know.
+#[test]
+fn journey_smoke_a_corpus_a_later_release_wrote_names_the_release_to_install() {
+    const KEY: &str = "a_later_key = 1\n";
+    let version = env!("CARGO_PKG_VERSION");
+    let mut parts = version.split(['.', '-']).map(|n| n.parse::<u64>().unwrap());
+    let (major, minor) = (parts.next().unwrap(), parts.next().unwrap());
+    let ahead = format!("cli/v{major}.{}.0", minor + 1);
+    let line = format!(
+        "Error: this corpus is pinned to {ahead}, newer than this binary (yidam {version}), \
+         which may be why it is refused: install {ahead}"
+    );
+    // As strings, `cli/v0.9.0` is later than any `cli/v0.3x`. As releases it is older.
+    let same = format!("cli/v{version}");
+    let plain = [None, Some("unreleased"), Some(&*same), Some("cli/v0.9.0")];
+
+    let role = format!("{KEY}[norms]\nclass = \"norm\"\nselects = \"selects\"\n");
+    let files: [(&str, &str, &[&str]); 3] = [
+        (".yidam/config.toml", KEY, &["lint"]),
+        (".yidam/tonpa.toml", KEY, &["lint"]),
+        (
+            ".yidam/roles/later/role.toml",
+            &role,
+            &["intersect", "check"],
+        ),
+    ];
+    for corpus in kept() {
+        for (file, body, command) in files {
+            let mut j = corpus.open();
+            let root = j.root();
+            let written = std::fs::read_to_string(root.join(".yidam.toml")).unwrap();
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, body).unwrap();
+
+            repin(&root, &written, Some(&ahead));
+            let refused = j.yidam(command);
+            let said = refused.stderr.clone();
+            j.expect(refused.code == 2, &format!("{file}: exit 2: {said}"));
+            j.expect(
+                said.lines().next() == Some(&line),
+                &format!("{file}: the first line is `{line}`: {said}"),
+            );
+            j.expect(
+                said.contains("unknown field `a_later_key`")
+                    && said.replace('\\', "/").contains(file),
+                &format!("{file}: the key and the file follow it: {said}"),
+            );
+            let doctor = ["doctor", "--only", "release", "--format", "json"];
+            let row = j.ok(&doctor).json()["checks"][0].clone();
+            j.expect(
+                row["verdict"] == "warn" && text(&row, "detail").contains(&ahead),
+                &format!("doctor's `release` row says so too: {row}"),
+            );
+
+            // Every other pin gets the error as it was: the same bytes, with no such line.
+            let mut without: Option<String> = None;
+            for release in plain {
+                repin(&root, &written, release);
+                let refused = j.yidam(command);
+                let said = refused.stderr.clone();
+                j.expect(refused.code == 2, &format!("{release:?}: exit 2: {said}"));
+                j.expect(
+                    said.contains("a_later_key") && !said.contains("is pinned to"),
+                    &format!("{file} under {release:?} keeps the plain error: {said}"),
+                );
+                let first = without.get_or_insert_with(|| said.clone()).clone();
+                j.expect(
+                    first == said,
+                    &format!("{release:?} reads as no pin does: {said}"),
+                );
+            }
+        }
     }
 }
 

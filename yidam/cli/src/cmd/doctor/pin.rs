@@ -153,6 +153,59 @@ pub(super) fn check_build_commit(root: &Path, built: &str) -> Answer {
     }
 }
 
+/// Does the pin name a later release than this binary (#2592)?
+///
+/// A later release may have added a config key, and every table refuses a key it does not know.
+/// So this names the cause before a command stops at one. A `warn`: nothing has failed yet, and
+/// `config` fails where something has.
+///
+/// `commit` compares builds and this compares releases. An older pin fails `commit` and is `ok`
+/// here, because a later binary reads what an earlier release wrote.
+pub(super) fn check_release(root: &Path) -> Answer {
+    use crate::newer::Pinned;
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    let manifest = crate::newer::manifest(root);
+    match crate::newer::pinned(manifest.as_deref()) {
+        Pinned::Newer(newer) => Answer::warn(newer.comparison(), Some(&install(root, &newer))),
+        Pinned::Reached(release) => Answer::ok(format!(
+            "pinned to {release}, no newer than this binary (yidam {VERSION})"
+        )),
+        Pinned::Past(release) => Answer::skipped(format!(
+            "pinned to {release}, commits past the release this binary carries (yidam {VERSION}), \
+             and no release is later to compare with — see commit"
+        )),
+        Pinned::Unnamed(_) if manifest.is_none() => {
+            Answer::skipped(format!("no {MANIFEST}, so no release to compare against"))
+        }
+        Pinned::Unnamed(None) => Answer::skipped(format!(
+            "{MANIFEST} records no `release` to compare against"
+        )),
+        Pinned::Unnamed(Some(field)) => Answer::skipped(format!(
+            "{MANIFEST} records release `{field}`, which names no release to compare against"
+        )),
+    }
+}
+
+/// How to get the release a newer corpus pins: the task where the repository has it, and the
+/// release by name either way.
+pub(super) fn install(root: &Path, newer: &crate::newer::NewerCorpus) -> String {
+    let release = &newer.release;
+    if has_task_layer(root) {
+        format!("mise run yidam-build, or install {release}")
+    } else {
+        format!("install {release}")
+    }
+}
+
+/// [`install`], for a row about a key that was refused. The key may be a typing mistake, which no
+/// install repairs.
+pub(super) fn install_or_respell(root: &Path, newer: &crate::newer::NewerCorpus) -> String {
+    format!(
+        "{}; if it is still refused, check the spelling of the key",
+        install(root, newer)
+    )
+}
+
 /// The first `yidam` a shell would resolve from `path_var`, or `None` if it would find
 /// none.
 ///
@@ -318,6 +371,51 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join(".yidam").join("corpus")).unwrap();
         tmp
+    }
+
+    // ── release ──────────────────────────────────────────────────────────────
+
+    fn check_release_pinned(tmp: &TempDir, release: &str) -> Answer {
+        std::fs::write(
+            tmp.path().join(MANIFEST),
+            format!("[yidam]\ncommit = \"abc1234\"\nrelease = \"{release}\"\n"),
+        )
+        .unwrap();
+        check_release(tmp.path())
+    }
+
+    #[test]
+    fn a_pin_newer_than_this_binary_warns_and_names_the_install() {
+        let tmp = derived_repo();
+        let a = check_release_pinned(&tmp, "cli/v999.0.0+3");
+        assert_eq!(a.verdict, Verdict::Warn, "{}", a.detail);
+        assert!(a.detail.contains("cli/v999.0.0+3,"), "{}", a.detail);
+        assert_eq!(
+            a.remedy.as_deref(),
+            Some("mise run yidam-build, or install cli/v999.0.0")
+        );
+        // A corpus with no task layer is not sent to a task it does not have.
+        let a = check_release_pinned(&copied_corpus(), "cli/v999.0.0");
+        assert_eq!(a.remedy.as_deref(), Some("install cli/v999.0.0"));
+    }
+
+    #[test]
+    fn a_pin_this_binary_has_reached_is_ok_and_one_naming_no_release_is_skipped() {
+        let tmp = derived_repo();
+        assert_eq!(check_release(tmp.path()).verdict, Verdict::Skipped);
+        for (release, verdict) in [
+            ("cli/v0.15.0", Verdict::Ok),
+            (concat!("cli/v", env!("CARGO_PKG_VERSION")), Verdict::Ok),
+            (
+                concat!("cli/v", env!("CARGO_PKG_VERSION"), "+5"),
+                Verdict::Skipped,
+            ),
+            ("unreleased", Verdict::Skipped),
+        ] {
+            let a = check_release_pinned(&tmp, release);
+            assert_eq!(a.verdict, verdict, "{release}: {}", a.detail);
+            assert!(a.detail.contains(release), "as written: {}", a.detail);
+        }
     }
 
     // ── provenance ───────────────────────────────────────────────────────────

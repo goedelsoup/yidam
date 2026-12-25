@@ -46,6 +46,7 @@ use serde::{Deserialize, Serialize};
 use crate::cmd::lint::checks::class_of;
 use crate::cmd::query::{check, exec, lang};
 use crate::corpus::{Class, Edges, Node};
+use crate::newer::PinAt;
 use crate::report::Format;
 use crate::universal::Universal;
 
@@ -339,6 +340,9 @@ pub(crate) struct Opened {
     /// What a node's `rel` is prefixed with to make it a path from the corpus's own root.
     rel_prefix: &'static str,
     pin: String,
+    /// Where the corpus's own `.yidam.toml` is, which says whether a `role.toml` this binary
+    /// refuses may be a later release's (#2592).
+    manifest: PinAt,
 }
 
 /// Where a corpus's `roles/` is read from: a directory on disk, or the files a commit's tree
@@ -425,12 +429,16 @@ impl RoleFiles {
 impl Opened {
     fn host(root: &Path) -> Self {
         let graph = crate::cmd::query::Graph::load(root);
-        Self::local(graph, RoleFiles::Disk(root.join(".yidam").join("roles")))
+        Self::local(
+            graph,
+            RoleFiles::Disk(root.join(".yidam").join("roles")),
+            PinAt::Disk(root.to_path_buf()),
+        )
     }
 
     /// The host's own corpus from `graph`, with its roles read from `roles`: the working
-    /// tree's, or a commit's (RFC-0085 §1).
-    fn local(graph: crate::cmd::query::Graph, roles: RoleFiles) -> Self {
+    /// tree's, or a commit's (RFC-0085 §1). `manifest` is where that state's `.yidam.toml` is.
+    fn local(graph: crate::cmd::query::Graph, roles: RoleFiles, manifest: PinAt) -> Self {
         Self {
             name: ".".to_string(),
             roles,
@@ -441,6 +449,7 @@ impl Opened {
             corpus_dir: graph.corpus_dir,
             rel_prefix: "",
             pin: "local".to_string(),
+            manifest,
         }
     }
 
@@ -503,6 +512,11 @@ impl Opened {
             corpus_dir: "corpus".to_string(),
             rel_prefix: ".yidam/",
             pin,
+            // A live path's `corpus/` is under the sibling's `.yidam/`, with its pin above that.
+            manifest: match owner.parent() {
+                Some(root) if owner.ends_with(".yidam") => PinAt::Disk(root.to_path_buf()),
+                _ => PinAt::Nowhere,
+            },
         }
     }
 
@@ -774,8 +788,13 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
         .map_err(anyhow::Error::new)
         .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
         .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
-    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes))
-        .with_context(|| format!("{toml_rel} in `{}` does not load", corpus.name))?;
+    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| {
+        let newer = crate::newer::cause(&e, &corpus.manifest);
+        crate::newer::explained(
+            anyhow::Error::new(e).context(format!("{toml_rel} in `{}` does not load", corpus.name)),
+            newer,
+        )
+    })?;
 
     for (parameter, decl) in &file.norms.parameters {
         if parameter == SELECTED {

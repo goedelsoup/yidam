@@ -2075,6 +2075,7 @@
     {"name":"doctor:prelude","tier":"stable"},
     {"name":"doctor:provenance","tier":"stable"},
     {"name":"doctor:regen","tier":"stable"},
+    {"name":"doctor:release","tier":"stable"},
     {"name":"doctor:remote-index","tier":"stable"},
     {"name":"doctor:repository","tier":"stable"},
     {"name":"doctor:routes","tier":"stable"},

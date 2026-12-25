@@ -1332,6 +1332,7 @@ enum LoadError {
     Parse {
         path: std::path::PathBuf,
         error: toml::de::Error,
+        newer: Option<Box<crate::newer::NewerCorpus>>,
     },
 }
 
@@ -1347,9 +1348,10 @@ impl LoadError {
                 message,
             } => anyhow::Error::new(std::io::Error::new(*kind, message.clone()))
                 .context(format!("reading {}", path.display())),
-            Self::Parse { path, error } => {
-                anyhow::Error::new(error.clone()).context(format!("parsing {}", path.display()))
-            }
+            Self::Parse { path, error, newer } => crate::newer::explained(
+                anyhow::Error::new(error.clone()).context(format!("parsing {}", path.display())),
+                newer.as_deref().cloned(),
+            ),
         }
     }
 }
@@ -1391,7 +1393,12 @@ impl Config {
             kind: e.kind(),
             message: e.to_string(),
         })?;
-        let config = toml::from_str(&text).map_err(|error| LoadError::Parse { path, error })?;
+        let config = toml::from_str(&text).map_err(|error| LoadError::Parse {
+            path,
+            newer: crate::newer::cause(&error, &crate::newer::PinAt::Disk(root.to_path_buf()))
+                .map(Box::new),
+            error,
+        })?;
         crate::tiers::warn_config(&text);
         Ok(config)
     }
@@ -1864,6 +1871,37 @@ mod tests {
 
     /// A binary built without `vector-read` cannot act on `[index]`, and still parses it: a
     /// config naming a model is not a config the light binary refuses.
+    /// [`crate::newer`] reads the message, which is `toml`'s and serde's own. If a release of
+    /// either rewords it, this fails here and not in an old binary nobody can fix (#2592).
+    #[test]
+    fn an_unknown_key_is_told_from_any_other_fault() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let ahead = "[yidam]\nrelease = \"cli/v999.0.0\"\n";
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), ahead).unwrap();
+        let pin = crate::newer::PinAt::Disk(tmp.path().to_path_buf());
+        let cause = |text: &str| {
+            let error = toml::from_str::<YidamConfig>(text).unwrap_err();
+            crate::newer::cause(&error, &pin)
+        };
+        let coverage = "[[due.coverage]]\nsource = \"s\"\nclass = \"c\"\nproperty = \"p\"\n\
+                        except = { field = \"f\", matches = \"m\", a_later_key = 1 }\n";
+        for unknown in [
+            "a_later_key = 1\n",
+            "[due]\na_later_key = 1\n",
+            "[a_later_table]\nx = 1\n",
+            coverage,
+        ] {
+            assert!(cause(unknown).is_some(), "{unknown}");
+        }
+        for other in [
+            "nope = [\n",
+            "[due]\nquestions_after = \"three\"\n",
+            "[serve]\nact = 3\n",
+        ] {
+            assert_eq!(cause(other), None, "{other}");
+        }
+    }
+
     #[test]
     fn every_index_key_parses_in_any_build() {
         let c: YidamConfig = toml::from_str(

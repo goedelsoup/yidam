@@ -176,6 +176,7 @@ fn the_json_report_carries_the_envelope_and_every_check() {
         "provenance",
         "binary",
         "commit",
+        "release",
         "path",
         "prelude",
         "index",
