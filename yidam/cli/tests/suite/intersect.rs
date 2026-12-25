@@ -2242,8 +2242,10 @@ fn every_emitted_field_is_declared_in_the_schema() {
         mine.map(|(_, report)| *report)
     };
     crate::common::assert_emits("intersect run", of("intersect run"), &[]);
+    crate::common::assert_declared("intersect run", of("intersect run"));
     // `collations` needs a collation, and `intersect_collate.rs` holds it.
     crate::common::assert_emits("intersect check", of("intersect check"), &["collations"]);
+    crate::common::assert_declared("intersect check", of("intersect check"));
 
     // A failure under a binding carries no fixture, and one under a role no layer. A judge's
     // failure under a binding is reached above; the fields only a role's check writes are not.

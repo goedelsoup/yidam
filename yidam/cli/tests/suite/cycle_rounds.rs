@@ -85,6 +85,7 @@ fn a_round_recorded_by_one_run_is_read_by_the_next() {
     );
 
     common::assert_emits("cycle", [&first, &second], &[]);
+    common::assert_declared("cycle", [&first, &second]);
 
     // And a plain run carries neither field: absent is "not asked".
     let plain = json(&cycle(root, &["--format", "json"]));

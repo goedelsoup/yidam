@@ -1086,7 +1086,9 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     let ruled = collate(&root, "reviewing").failed().json();
     // `landed` needs `--land`, and the landing test holds it.
     crate::common::assert_emits("intersect collate", [&full, &ruled], &["landed"]);
+    crate::common::assert_declared("intersect collate", [&full, &ruled]);
     crate::common::assert_emits("intersect check", [&checked], &[]);
+    crate::common::assert_declared("intersect check", [&checked]);
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
@@ -1271,6 +1273,7 @@ fn a_collation_lands_a_row_per_cell_and_derive_check_holds_each() {
 
     assert_eq!(report["landed"]["path"], LANDED, "{report:#}");
     crate::common::assert_emits("intersect collate", [&report], &[]);
+    crate::common::assert_declared("intersect collate", [&report]);
     let landed = report["landed"]["commit"].as_str().expect("a commit");
     assert!(head(&root).starts_with(landed), "{report:#}");
     assert_eq!(

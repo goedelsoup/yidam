@@ -2057,7 +2057,73 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
             unheld.is_empty(),
             "{file} is said to hold {unheld:?} of `{command}`, and every call there excuses it"
         );
+        let wrong = nested_unheld(&text, command, UNSHAPED);
+        assert!(wrong.is_none(), "{file}: {}", wrong.unwrap_or_default());
     }
+    for (command, _) in UNSHAPED {
+        assert!(
+            HELD_ELSEWHERE.iter().any(|(c, ..)| c == command),
+            "UNSHAPED names `{command}`, which HELD_ELSEWHERE does not"
+        );
+    }
+}
+
+/// The commands of [`HELD_ELSEWHERE`] whose suite holds what they print to the schema, and not the
+/// schema to what they print, and why. Each still calls [`common::assert_declared`], so a field
+/// below the top cannot be printed and left undeclared.
+const UNSHAPED: &[(&str, &str)] = &[
+    ("cycle", IN_GOLDENS),
+    ("neighbors", IN_GOLDENS),
+    ("record", IN_GOLDENS),
+    ("intersect check", BY_ITS_OWN_LIST),
+    ("intersect run", BY_ITS_OWN_LIST),
+    ("intersect collate", SHARES_ROWS),
+    ("intersect diff", SHARES_ROWS),
+];
+const IN_GOLDENS: &str = "its report is a golden or a live report of this file, and the suite \
+     holds only the fields that fixture cannot make";
+const BY_ITS_OWN_LIST: &str = "`intersect.rs` lists every declared path nothing there reaches, \
+     and what a measure prints depends on the build's features";
+const SHARES_ROWS: &str = "its rows share definitions with `intersect run`, whose suite reaches \
+     them, and what a measure prints depends on the build's features";
+
+/// Why the suite `text` does not hold the paths below the top of `command`'s report, or `None`
+/// where it does (#2747). [`common::assert_emits`] reads top-level fields only, so on its own it
+/// lets a nested one be printed and never declared.
+fn nested_unheld(text: &str, command: &str, unshaped: &[(&str, &str)]) -> Option<String> {
+    let calls = |check: &str| {
+        let mut calls = text.split(check).skip(1);
+        calls.any(|call| call.trim_start().starts_with(&format!("\"{command}\"")))
+    };
+    let excused = unshaped
+        .iter()
+        .any(|(c, why)| *c == command && !why.trim().is_empty());
+    match (calls("assert_shape("), calls("assert_declared("), excused) {
+        (true, _, false) | (false, true, true) => None,
+        (true, _, true) => Some(format!(
+            "`{command}` has a line in UNSHAPED, and `assert_shape` holds it"
+        )),
+        (false, true, false) => Some(format!(
+            "`{command}` is held by `assert_declared` alone. Call `assert_shape`, or say in \
+             UNSHAPED why not"
+        )),
+        (false, false, _) => Some(format!(
+            "nothing holds the paths below the top of `{command}`'s report. Call `assert_shape`"
+        )),
+    }
+}
+
+#[test]
+fn a_command_held_only_at_the_top_is_refused() {
+    let top = r#"assert_emits("a b", [&x], &[]);"#;
+    let declared = format!("{top} common::assert_declared(\"a b\", [&x]);");
+    let shaped = format!("{top} common::assert_shape(\n \"a b\", [&x], &[]);");
+    let why: &[(&str, &str)] = &[("a b", "a reason")];
+    let refused = |text: &str, unshaped| nested_unheld(text, "a b", unshaped).is_some();
+    assert!(refused(top, &[]) && refused(top, why));
+    assert!(refused(&declared, &[]) && refused(&declared, &[("a b", " ")]));
+    assert!(refused(&shaped, why));
+    assert!(!refused(&declared, why) && !refused(&shaped, &[]));
 }
 
 /// The `skipped` verdict, against the contract that declares it.
@@ -3216,24 +3282,6 @@ const UNREACHED: &[(&str, &str)] = &[
          checks a collation and holds every emitted path to this schema",
     ),
     (
-        "search",
-        "`source search` is on NO_REPORT: it needs a pack, and this fixture holds none",
-    ),
-    (
-        "drafts",
-        "`source add` is on NO_REPORT: it commits, and needs a pack this fixture does not hold",
-    ),
-    (
-        "import",
-        "`source import` is on NO_REPORT: it commits, and needs a bibliography this fixture \
-         does not hold",
-    ),
-    (
-        "notes",
-        "`import notes` is on NO_REPORT: it commits, and needs a folder of notes this fixture \
-         does not hold",
-    ),
-    (
         "blessed",
         "`lint --bless` rewrites the baseline, and every invocation in this file is read-only \
          against a fixture the next test reads",
@@ -3362,18 +3410,6 @@ const UNREACHED: &[(&str, &str)] = &[
          `catalog-audit` — to reach three fields. `cmd/cycle/tests.rs` declares a step, and \
          asserts the serialized item's keys and its `freshness` spelling against these names",
     ),
-    (
-        "index",
-        "`index-verify` only, which needs a built index and the `vector-read` feature to build one \
-         (see NO_REPORT)",
-    ),
-    ("max_drift", "`index-verify` only — see `index`"),
-    ("model_id", "`index-verify` only — see `index`"),
-    ("probe", "`index-verify` only — see `index`"),
-    ("problems", "`index-verify` only — see `index`"),
-    ("runtime", "`index-verify` only — see `index`"),
-    ("tolerance", "`index-verify` only — see `index`"),
-    ("verdict", "`index-verify` only — see `index`"),
     (
         "disallowed_builtins",
         "`policy check`'s unhealthy arm needs a committed `.yidam/policy/` calling a builtin \

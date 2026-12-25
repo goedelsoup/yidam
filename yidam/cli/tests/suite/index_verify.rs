@@ -235,6 +235,8 @@ fn the_schema_gives_this_command_the_fields_it_emits() {
     .ok()
     .json();
     common::assert_emits("index verify", [&report], &[]);
+    // The index here matches its corpus, so there is no problem to list.
+    common::assert_shape("index verify", [&report], &["problems[]"]);
 }
 
 /// A provider that writes something other than a vector is a usage error, not a mismatch.

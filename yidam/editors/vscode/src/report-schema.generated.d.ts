@@ -1894,7 +1894,7 @@ export interface YidamReportEnvelope {
    */
   stale?: {
     /**
-     * Repository-relative path of the file holding the block.
+     * The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative.
      */
     file: string;
     /**
@@ -4672,7 +4672,7 @@ export interface YidamReportEnvelope {
      */
     stale: {
       /**
-       * Path of the file holding the block.
+       * The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative.
        */
       file: string;
       /**
@@ -4685,7 +4685,7 @@ export interface YidamReportEnvelope {
      */
     unclaimed: {
       /**
-       * Path of the file holding the block.
+       * Repository-relative path of the file holding the block.
        */
       file: string;
       /**

@@ -6765,7 +6765,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "description": "Repository-relative path of the file holding the block."
+            "description": "The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative."
           },
           "generator": {
             "type": "string",
@@ -12064,7 +12064,7 @@
             "properties": {
               "file": {
                 "type": "string",
-                "description": "Path of the file holding the block."
+                "description": "The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative."
               },
               "generator": {
                 "type": "string",
@@ -12085,7 +12085,7 @@
             "properties": {
               "file": {
                 "type": "string",
-                "description": "Path of the file holding the block."
+                "description": "Repository-relative path of the file holding the block."
               },
               "generator": {
                 "type": "string",

@@ -1742,6 +1742,7 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         crate::common::paths_of(report, "", &mut emitted);
     }
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
+    crate::common::assert_declared("intersect diff", [&nodes, &moved, &unaligned, &failed]);
     for path in &emitted {
         assert!(
             crate::common::declares(&schema, path),

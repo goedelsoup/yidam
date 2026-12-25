@@ -633,7 +633,14 @@ fn every_emitted_field_is_declared_in_the_schema() {
     };
     common::assert_emits("source list", of("source list"), &[]);
     common::assert_emits("source search", of("source search"), &[]);
+    common::assert_shape("source search", of("source search"), &[]);
     common::assert_emits("source add", of("source add"), &[]);
+    let unreached = [
+        "drafts[].draft.date",
+        "drafts[].draft.description",
+        "fetched[]",
+    ];
+    common::assert_shape("source add", of("source add"), &unreached);
     for key in ["source_packs", "drafts"] {
         let items = &schema["properties"][key]["items"]["properties"];
         for field in items.as_object().unwrap().keys() {

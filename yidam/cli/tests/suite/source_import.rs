@@ -450,6 +450,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
     let other = corpus(GOOD);
     let (_, clean) = import(other.path(), &fixture("references.bib"), &[]);
     common::assert_emits("source import", [&refused, &clean], &[]);
+    common::assert_shape("source import", [&refused, &clean], &[]);
     let mut emitted = std::collections::BTreeSet::new();
     for report in [&refused, &clean] {
         common::paths_of(report, "", &mut emitted);
