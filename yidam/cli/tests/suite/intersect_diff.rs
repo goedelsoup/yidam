@@ -1757,7 +1757,17 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         crate::common::paths_of(report, "", &mut emitted);
     }
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
-    crate::common::assert_declared("intersect diff", [&nodes, &moved, &unaligned, &failed]);
+    let excused = [
+        // The failure here is of the law, which names no one rule.
+        "failures[].rule",
+        // A moved node that leaves a norm, or whose gap opens as it moves.
+        "norms[].applies.left[].was",
+        "gaps.opened[].was",
+        // No norm here has a measure.
+        "norms[].quantities",
+    ];
+    let docs = [&nodes, &moved, &unaligned, &failed];
+    crate::common::assert_printed("intersect diff", docs, &excused);
     for path in &emitted {
         assert!(
             crate::common::declares(&schema, path),

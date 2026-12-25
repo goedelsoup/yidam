@@ -135,7 +135,7 @@
         }
       }
     },
-    "intersect_failure": {
+    "intersect_norm_failure": {
       "type": "object",
       "required": [
         "norm",
@@ -145,10 +145,6 @@
       ],
       "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 \u00a76 to \u00a78). A failure fails both commands.",
       "properties": {
-        "layer": {
-          "type": "string",
-          "description": "The layer's name. Absent on a failure under `roles[]`, which has no subject."
-        },
         "norm": {
           "type": "string",
           "description": "The norm node's id in the rule corpus."
@@ -163,10 +159,6 @@
         },
         "message": {
           "type": "string"
-        },
-        "fixture": {
-          "type": "string",
-          "description": "Under `roles[]`: the fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise."
         },
         "rule": {
           "type": "string",
@@ -183,6 +175,36 @@
         "row": {
           "type": "string",
           "description": "`intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did."
+        }
+      }
+    },
+    "intersect_failure": {
+      "type": "object",
+      "description": "A failure under a binding, which names the layer it is in.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_norm_failure"
+        }
+      ],
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's name."
+        }
+      }
+    },
+    "intersect_role_failure": {
+      "type": "object",
+      "description": "A failure of a role's own check. It has no layer, since a role is checked against no subject.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_norm_failure"
+        }
+      ],
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "description": "The fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise."
         }
       }
     },
@@ -205,13 +227,24 @@
             "undetermined"
           ],
           "description": "`violated` is a finding about the subject. It fails a command in one case: `intersect run`, where the binding sets `fail_on_violated` and the verdict is not `preempted_by` another. `violations` then lists it."
-        },
+        }
+      }
+    },
+    "intersect_norm_verdict": {
+      "type": "object",
+      "description": "A verdict of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_verdict"
+        }
+      ],
+      "properties": {
         "preempted_by": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/intersect_preemption"
           },
-          "description": "`intersect run` only, under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it."
+          "description": "Only under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it."
         }
       }
     },
@@ -240,13 +273,24 @@
             "boolean"
           ],
           "description": "Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names."
-        },
+        }
+      }
+    },
+    "intersect_norm_quantity": {
+      "type": "object",
+      "description": "A quantity of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_quantity"
+        }
+      ],
+      "properties": {
         "preempted_by": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/intersect_preemption"
           },
-          "description": "`intersect run` only, under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 \u00a75). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it."
+          "description": "Only under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 \u00a75). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it."
         }
       }
     },
@@ -532,14 +576,14 @@
         "verdicts": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_verdict"
+            "$ref": "#/$defs/intersect_norm_verdict"
           },
           "description": "One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`."
         },
         "quantities": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_quantity"
+            "$ref": "#/$defs/intersect_norm_quantity"
           },
           "description": "Sorted by node and then name, where the norm names a `measures` script and it obeyed the law. A selected node the script said nothing of has no row. Absent on a norm with no `measures` script, on one whose script failed (that norm is under `failures`), and on one this binary declined."
         },
@@ -713,7 +757,7 @@
         "failures": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_failure"
+            "$ref": "#/$defs/intersect_role_failure"
           }
         }
       }
@@ -2266,7 +2310,40 @@
           ],
           "minimum": 0,
           "description": "Nodes the engine touched to find the answer. Null for an arm where that is what the agent read."
+        }
+      }
+    },
+    "bench_anchored_arm": {
+      "type": "object",
+      "description": "The anchored arm of a goal, which can report an absence and always has a verdict on a negative goal.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/bench_arm"
+        }
+      ],
+      "properties": {
+        "absence": {
+          "type": "string",
+          "description": "The code the arm's engine gave for an empty answer. Absent when it gave none."
         },
+        "negative": {
+          "enum": [
+            "pass",
+            "fail"
+          ],
+          "description": "How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run."
+        }
+      }
+    },
+    "bench_flat_arm": {
+      "type": "object",
+      "description": "The flat arm of a goal. It is judged as the anchored arm is, and may have no verdict to give.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/bench_arm"
+        }
+      ],
+      "properties": {
         "absence": {
           "type": "string",
           "description": "The code the arm's engine gave for an empty answer. Absent when it gave none."
@@ -2549,7 +2626,7 @@
       ],
       "description": "`answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named."
     },
-    "gather_peer": {
+    "gather_peer_outcome": {
       "type": "object",
       "description": "`gather` and `cluster survey`. One peer, and how asking it went.",
       "required": [
@@ -2570,14 +2647,6 @@
           "type": "string",
           "description": "Why, where the outcome does not say it all."
         },
-        "pin": {
-          "type": "string",
-          "description": "The commit every citation into this peer carries."
-        },
-        "asked": {
-          "type": "string",
-          "description": "The query as the peer was asked it, in the peer's names."
-        },
         "matched": {
           "type": "integer",
           "minimum": 0
@@ -2592,6 +2661,25 @@
             "type": "string"
           },
           "description": "Matched nodes whose answer could not be quoted word for word, and so were not cited."
+        }
+      }
+    },
+    "gather_peer": {
+      "type": "object",
+      "description": "A peer of a gather that ran, with the pin and the query of one that was asked.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/gather_peer_outcome"
+        }
+      ],
+      "properties": {
+        "pin": {
+          "type": "string",
+          "description": "The commit every citation into this peer carries."
+        },
+        "asked": {
+          "type": "string",
+          "description": "The query as the peer was asked it, in the peer's names."
         }
       }
     },
@@ -3157,7 +3245,7 @@
         "peers": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/gather_peer"
+            "$ref": "#/$defs/gather_peer_outcome"
           },
           "description": "Peers decided without asking."
         }
@@ -10981,13 +11069,13 @@
             "description": "The goal set's own note that the goal was not registered beforehand, or null."
           },
           "flat": {
-            "$ref": "#/$defs/bench_arm"
+            "$ref": "#/$defs/bench_flat_arm"
           },
           "full_scan": {
             "$ref": "#/$defs/bench_arm"
           },
           "anchored": {
-            "$ref": "#/$defs/bench_arm"
+            "$ref": "#/$defs/bench_anchored_arm"
           }
         }
       },

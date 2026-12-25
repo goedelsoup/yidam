@@ -1994,8 +1994,24 @@ const PRINTED_BY_ANOTHER: &[(&str, &str)] = &[
         "the golden's range changes no node, and `diff` names each one that a range does change",
     ),
     (
+        "estimate: absence",
+        "the golden's query has rows, and `estimate` says why a query has none as `query` does",
+    ),
+    (
+        "estimate: rejected",
+        "the golden's query is sound, and `estimate` refuses one as `query` does",
+    ),
+    (
         "estimate: diagnostics[]",
         "the golden's query is clean, and `estimate` reads a query as `query` does",
+    ),
+    (
+        "pack: absence",
+        "the golden's query has rows, and `pack` says why a query has none as `query` does",
+    ),
+    (
+        "pack: rejected",
+        "the golden's query is sound, and `pack` refuses one as `query` does",
     ),
     (
         "pack: diagnostics[]",
@@ -2050,35 +2066,56 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
 
     // Every path below the top of a shared field is on the roster once for each of its commands
     // (#2789). So one that another command prints and this one does not is a promise nobody keeps.
-    let shapes: Vec<(&String, common::Shape)> = reports
-        .iter()
-        .map(|(command, docs)| {
-            let docs: Vec<&serde_json::Value> = docs.iter().collect();
-            (command, common::shape_of(command, &docs))
-        })
-        .collect();
-    let others = |command: &String, path: &String| {
-        let mut others = shapes.iter().filter(|(c, _)| *c != command);
-        others.any(|(_, shape)| shape.reached.contains(path))
-    };
-    let unprinted: BTreeSet<String> = shapes
-        .iter()
-        .flat_map(|(command, shape)| {
-            let hidden = shape.missing.iter().filter(|path| others(command, path));
-            hidden.map(move |path| format!("{command}: {path}"))
-        })
-        .collect();
-    let excused: BTreeSet<String> = PRINTED_BY_ANOTHER
-        .iter()
-        .map(|(path, _)| path.to_string())
-        .collect();
-    assert_eq!(
-        unprinted, excused,
-        "report.schema.json gives a command the paths on the left, which another command's report \
-         here has and its own has not. If it never prints one, leave it out of the `x-commands` \
-         of the shape or the property. If this fixture cannot make it, say so in \
-         PRINTED_BY_ANOTHER."
+    let mut owed = Vec::new();
+    let mut used = BTreeSet::new();
+    let mut pooled: BTreeMap<usize, BTreeSet<&str>> = BTreeMap::new();
+    for (command, docs) in &reports {
+        let docs: Vec<&serde_json::Value> = docs.iter().collect();
+        for path in common::unprinted(command, &docs) {
+            let name = format!("{command}: {path}");
+            let mut excuses = PRINTED_BY_ANOTHER.iter().map(|(excused, _)| *excused);
+            match excuses.find(|excused| common::is_within(&name, excused)) {
+                Some(excused) => {
+                    used.insert(excused);
+                }
+                None => match owner(&path) {
+                    Some(at) => {
+                        let commands = pooled.entry(at).or_default();
+                        commands.insert(command.as_str());
+                    }
+                    None => owed.push(name),
+                },
+            }
+        }
+    }
+    assert!(
+        owed.is_empty(),
+        "the roster promises these and no report here prints them. If the command never prints \
+         one, leave it out of the `x-commands` of the shape or the property, or give that place a \
+         shape of its own. If this fixture cannot make it, say so in UNREACHED, or in \
+         PRINTED_BY_ANOTHER where another command's report here has it: {owed:#?}"
     );
+    let stale: Vec<&str> = PRINTED_BY_ANOTHER
+        .iter()
+        .map(|(excused, _)| *excused)
+        .filter(|excused| !used.contains(excused))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "PRINTED_BY_ANOTHER excuses what is printed: {stale:?}"
+    );
+    // An excuse in UNREACHED has no command in its key, so one written for one command could
+    // answer for another that shares the field.
+    for (at, commands) in pooled.iter().filter(|(_, commands)| commands.len() > 1) {
+        let (path, reason) = UNREACHED[*at];
+        for command in commands {
+            assert!(
+                reason.contains(&format!("`{command}`")),
+                "UNREACHED excuses `{path}` for {commands:?}, and its reason does not say why \
+                 `{command}` does not print it here"
+            );
+        }
+    }
 
     // Every other command the contract names is held by its own suite, and says so there.
     let here: BTreeSet<String> = reports.into_keys().collect();
@@ -2128,17 +2165,9 @@ const UNSHAPED: &[(&str, &str)] = &[
     ("cycle", IN_GOLDENS),
     ("neighbors", IN_GOLDENS),
     ("record", IN_GOLDENS),
-    ("intersect check", BY_ITS_OWN_LIST),
-    ("intersect run", BY_ITS_OWN_LIST),
-    ("intersect collate", SHARES_ROWS),
-    ("intersect diff", SHARES_ROWS),
 ];
 const IN_GOLDENS: &str = "its report is a golden or a live report of this file, and the suite \
      holds only the fields that fixture cannot make";
-const BY_ITS_OWN_LIST: &str = "`intersect.rs` lists every declared path nothing there reaches, \
-     and what a measure prints depends on the build's features";
-const SHARES_ROWS: &str = "its rows share definitions with `intersect run`, whose suite reaches \
-     them, and what a measure prints depends on the build's features";
 
 /// Why the suite `text` does not hold the paths below the top of `command`'s report, or `None`
 /// where it does (#2747). [`common::assert_emits`] reads top-level fields only, so on its own it
@@ -2151,7 +2180,8 @@ fn nested_unheld(text: &str, command: &str, unshaped: &[(&str, &str)]) -> Option
     let excused = unshaped
         .iter()
         .any(|(c, why)| *c == command && !why.trim().is_empty());
-    match (calls("assert_shape("), calls("assert_declared("), excused) {
+    let shaped = calls("assert_shape(") || calls("assert_printed(");
+    match (shaped, calls("assert_declared("), excused) {
         (true, _, false) | (false, true, true) => None,
         (true, _, true) => Some(format!(
             "`{command}` has a line in UNSHAPED, and `assert_shape` holds it"
@@ -3142,7 +3172,9 @@ const UNREACHED: &[(&str, &str)] = &[
         "withheld[]",
         "`propose` withholds a draft only where a decision record declines it, and this \
          fixture declines none. `ontology_dialogue.rs` declines a class change, `propose.rs` a \
-         finding, and each holds every emitted path to this schema (RFC-0020, RFC-0096)",
+         finding, and each holds every emitted path to this schema (RFC-0020, RFC-0096). `query` \
+         withholds a path between two classes that it would refuse to run, and every path of this \
+         fixture's runs. `query/paths.rs` tests one that does not",
     ),
     (
         "open[]",

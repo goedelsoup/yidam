@@ -1086,9 +1086,34 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     let ruled = collate(&root, "reviewing").failed().json();
     // `landed` needs `--land`, and the landing test holds it.
     crate::common::assert_emits("intersect collate", [&full, &ruled], &["landed"]);
-    crate::common::assert_declared("intersect collate", [&full, &ruled]);
+    // No seat here has a norm with a parameter or a measure, or a rule that varies with how the
+    // subject is encoded. A cell and a failure copy those from what `intersect run` reports.
+    let of_a_cell = [
+        "norms[].cells[].declined",
+        "norms[].cells[].parameters",
+        "norms[].cells[].quantities",
+        "norms[].cells[].summary",
+        "failures[].row",
+        "failures[].variation",
+    ];
+    crate::common::assert_printed("intersect collate", [&full, &ruled], &of_a_cell);
     crate::common::assert_emits("intersect check", [&checked], &[]);
-    crate::common::assert_declared("intersect check", [&checked]);
+    // The same cells, and no rule that fails: `ruled` above holds a failure's fields.
+    let of_a_check = [
+        "collations[].norms[].cells[].declined",
+        "collations[].norms[].cells[].parameters",
+        "collations[].norms[].cells[].quantities",
+        "collations[].norms[].cells[].summary",
+        "collations[].failures[].norm",
+        "collations[].failures[].query",
+        "collations[].failures[].row",
+        "collations[].failures[].rule",
+        "collations[].failures[].variation",
+        // `intersect.rs` holds what is not a collation.
+        "intersections",
+        "roles",
+    ];
+    crate::common::assert_printed("intersect check", [&checked], &of_a_check);
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [

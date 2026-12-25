@@ -270,7 +270,16 @@ fn every_bench_report_carries_what_the_contract_declares() {
     common::assert_emits("bench", &docs, &[]);
     // The reason a flat arm's verdict is `not-applicable`, which only an index run gives: an index
     // always answers. No index is built here.
-    common::assert_shape("bench", &docs, &["bench_arm.negative_reason"]);
+    common::assert_shape(
+        "bench",
+        &docs,
+        &[
+            "bench_flat_arm.absence",
+            "bench_flat_arm.negative_reason",
+            "goals[].flat.absence",
+            "goals[].flat.negative_reason",
+        ],
+    );
 }
 
 /// `--keyword` is the measurement the refusal above declines to take by accident (#1672).
