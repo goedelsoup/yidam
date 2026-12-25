@@ -168,6 +168,7 @@ mod scale_journey;
 mod schema_ownership;
 mod score_range;
 mod serve_http;
+mod serve_lsp;
 mod session_journeys;
 mod show_cli;
 mod signal;

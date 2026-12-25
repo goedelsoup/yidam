@@ -91,6 +91,9 @@ Some codes depend on what the command was asked:
   So exit 1 is a violation only where stdout parses as JSON and `violations` is not empty.
   With `--land` the record is committed before that exit. `intersect run x --land && git push`
   then never pushes it.
+- `serve --lsp` exits 1 where its client sends `exit` with no `shutdown` first, as the LSP
+  specification asks. It exits 2 on
+  [input it cannot read on from](editor-setup.md#what-a-client-gets-for-input-it-got-wrong).
 - `show` and `signal` exit 2 on a name they do not know, because they print no report.
   `neighbors` prints one that says it refused, and exits 1.
 

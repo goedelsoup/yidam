@@ -18,7 +18,7 @@
  *
  * The server publishes diagnostics only for a buffer that has findings, or that had some and
  * now has none. A clean buffer that was always clean publishes nothing, so *pending* and
- * *clean* would be the same silence. `lsp.rs` answers any request it does not know with
+ * *clean* would be the same silence. `lsp.rs` answers a `$/yidam/barrier` request with
  * `null`, after everything it has already published — and `yidam/cli/src/cmd/lsp.rs` pins
  * that order. So every change is followed by a `$/yidam/barrier` request, and the verdict
  * event goes out when the reply comes back: whatever the map holds for the buffer at that

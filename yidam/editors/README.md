@@ -42,6 +42,10 @@ cargo install --path yidam/cli --features vector-read   # + semantic `retrieve`
   over the buffer and applied by the *client*. A finding `--fix` would not repair is offered
   nothing. The answer comes from the last lint, so moving the cursor does not run another.
 
+A message it cannot use costs that message and not the session.
+[Editor setup](../../docs/editor-setup.md#what-a-client-gets-for-input-it-got-wrong) lists what a
+client gets for each.
+
 Severity follows RFC-0016's table, and **baseline membership outranks check severity in both
 directions**: inherited debt is a Hint however severe the check is, because `yidam lint` does
 not ask *is the corpus clean?* — it asks *did this change make it less clean?*

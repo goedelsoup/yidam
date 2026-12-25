@@ -52,6 +52,22 @@ has it. `--features vector-read` adds nothing to the LSP.
   The VS Code extension offers the same fixes from its last lint of the saved files. It offers none on a line
   that has changed since. The web editor does not show these.
 
+### What a client gets for input it got wrong
+
+One bad message costs that message and not the session.
+
+| The client sends | The server does |
+|---|---|
+| A body that is not JSON | Answers `-32700` with a null id, and reads on |
+| JSON that is not a request | Answers `-32600`, and reads on |
+| A request for a method it does not have | Answers `-32601`. A notification is ignored |
+| A request it fails on, which is a defect in `yidam` | Answers `-32603`, and reads on |
+| A `didOpen` or `didChange` with no whole text | Keeps the buffer as it was, and says so on stderr |
+| `exit` with no `shutdown` first | Exits 1. After a `shutdown` it exits 0 |
+| A header with no usable `Content-Length`, a body cut short, or one over 64 MiB | Says why on stderr and exits 2. The next message cannot be found |
+
+Input that ends between two messages exits 0.
+
 ### Severity, and the rule that outranks it
 
 Severity follows RFC-0016's table, and **baseline membership outranks severity in both
