@@ -424,8 +424,12 @@ date you last ran the vendor step. To adopt a newer template:
 
 ```sh
 mise run yidam-vendor-update           # re-vendor and re-pin to the newest cli/v* release
-YIDAM_REF=cli/v0.36.0 mise run yidam-vendor-update   # target a tag or branch
+YIDAM_REF=<tag> mise run yidam-vendor-update      # target a tag or branch
 ```
+
+`release` in `.yidam.toml` is the release you are on, and `mise run yidam-vendor-status` compares
+it with the origin's newest. A `YIDAM_REF` older than your pin moves the repository back, and the
+task does not warn you.
 
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
