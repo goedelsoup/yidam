@@ -428,7 +428,13 @@ fn a_run_reports_what_the_contract_declares() {
     let noted = json(&["run", "travel-tier"]);
     let docs = [&first, &fresh, &noted];
     common::assert_emits("run", docs, &[]);
-    common::assert_shape("run", docs, &[]);
+    // The typed step is the one here that writes to stderr, and only a build with Gluon runs it.
+    let unreached: &[&str] = if cfg!(feature = "calculators-gluon") {
+        &[]
+    } else {
+        &["run_step.step_stderr"]
+    };
+    common::assert_shape("run", docs, unreached);
 }
 
 /// A re-run against an unchanged corpus records that nothing happened by writing nothing.

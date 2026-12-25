@@ -635,11 +635,21 @@ fn every_emitted_field_is_declared_in_the_schema() {
     common::assert_emits("source search", of("source search"), &[]);
     common::assert_shape("source search", of("source search"), &[]);
     common::assert_emits("source add", of("source add"), &[]);
-    let unreached = [
+    let mut unreached = vec![
         "drafts[].draft.date",
         "drafts[].draft.description",
         "fetched[]",
     ];
+    // A pack's transform fills a draft, and a build without them leaves it unanswered.
+    if cfg!(not(feature = "source-transforms")) {
+        unreached.extend([
+            "drafts[].answered",
+            "drafts[].draft.by",
+            "drafts[].draft.identifiers[]",
+            "drafts[].draft.name",
+            "drafts[].locations[].via",
+        ]);
+    }
     common::assert_shape("source add", of("source add"), &unreached);
     for key in ["source_packs", "drafts"] {
         let items = &schema["properties"][key]["items"]["properties"];
