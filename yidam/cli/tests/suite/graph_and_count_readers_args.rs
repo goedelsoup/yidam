@@ -450,6 +450,7 @@ fn neighbors_refuses_an_unknown_relationship_in_a_closed_vocabulary() {
     assert_eq!(v["neighbors"], json!([]));
     common::assert_emits("neighbors", [&v], &["followed"]);
     common::assert_declared("neighbors", [&v]);
+    common::assert_field_printed("neighbors", "rejected", [&v], &[]);
 }
 
 /// `journalism` declares `property` as a dependency. The dependents of a node are its own

@@ -2105,17 +2105,23 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
         "PRINTED_BY_ANOTHER excuses what is printed: {stale:?}"
     );
     // An excuse in UNREACHED has no command in its key, so one written for one command could
-    // answer for another that shares the field.
-    for (at, commands) in pooled.iter().filter(|(_, commands)| commands.len() > 1) {
+    // answer for another. Its reason names each command it is used for.
+    let mut unnamed = Vec::new();
+    for (at, commands) in &pooled {
         let (path, reason) = UNREACHED[*at];
-        for command in commands {
-            assert!(
-                reason.contains(&format!("`{command}`")),
-                "UNREACHED excuses `{path}` for {commands:?}, and its reason does not say why \
-                 `{command}` does not print it here"
-            );
-        }
+        let silent = |c: &&&str| !reason.contains(&format!("`{c}`"));
+        unnamed.extend(
+            commands
+                .iter()
+                .filter(silent)
+                .map(|c| format!("{c}: {path}")),
+        );
     }
+    assert!(
+        unnamed.is_empty(),
+        "UNREACHED excuses these, and its reason does not say why that command does not print the \
+         path here: {unnamed:#?}"
+    );
 
     // Every other command the contract names is held by its own suite, and says so there.
     let here: BTreeSet<String> = reports.into_keys().collect();
@@ -2147,53 +2153,61 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
             unheld.is_empty(),
             "{file} is said to hold {unheld:?} of `{command}`, and every call there excuses it"
         );
-        let wrong = nested_unheld(&text, command, UNSHAPED);
+        let wrong = nested_unheld(&text, command, fields);
         assert!(wrong.is_none(), "{file}: {}", wrong.unwrap_or_default());
-    }
-    for (command, _) in UNSHAPED {
-        assert!(
-            HELD_ELSEWHERE.iter().any(|(c, ..)| c == command),
-            "UNSHAPED names `{command}`, which HELD_ELSEWHERE does not"
-        );
     }
 }
 
-/// The commands of [`HELD_ELSEWHERE`] whose suite holds what they print to the schema, and not the
-/// schema to what they print, and why. Each still calls [`common::assert_declared`], so a field
-/// below the top cannot be printed and left undeclared.
-const UNSHAPED: &[(&str, &str)] = &[
-    ("cycle", IN_GOLDENS),
-    ("neighbors", IN_GOLDENS),
-    ("record", IN_GOLDENS),
-];
-const IN_GOLDENS: &str = "its report is a golden or a live report of this file, and the suite \
-     holds only the fields that fixture cannot make";
-
 /// Why the suite `text` does not hold the paths below the top of `command`'s report, or `None`
 /// where it does (#2747). [`common::assert_emits`] reads top-level fields only, so on its own it
-/// lets a nested one be printed and never declared.
-fn nested_unheld(text: &str, command: &str, unshaped: &[(&str, &str)]) -> Option<String> {
-    let calls = |check: &str| {
-        let mut calls = text.split(check).skip(1);
-        calls.any(|call| call.trim_start().starts_with(&format!("\"{command}\"")))
+/// lets a nested one be printed and never declared, or declared and never printed.
+///
+/// `fields` are the ones this file hands to that suite, or none where the whole report is. Each
+/// of them, and each field that one `assert_emits` call there excuses, is missing from some
+/// report the suite reads, and a path below a missing field is reported by nothing else. So
+/// [`common::assert_field_printed`] has to name it (#2789).
+fn nested_unheld(text: &str, command: &str, fields: &[&str]) -> Option<String> {
+    let calls = |check: &str| -> Vec<&str> {
+        text.split(check)
+            .skip(1)
+            .map(|after| &after[..after.find(");").unwrap_or(after.len())])
+            .filter(|call| call.trim_start().starts_with(&format!("\"{command}\"")))
+            .collect()
     };
-    let excused = unshaped
-        .iter()
-        .any(|(c, why)| *c == command && !why.trim().is_empty());
-    let shaped = calls("assert_shape(") || calls("assert_printed(");
-    match (shaped, calls("assert_declared("), excused) {
-        (true, _, false) | (false, true, true) => None,
-        (true, _, true) => Some(format!(
-            "`{command}` has a line in UNSHAPED, and `assert_shape` holds it"
-        )),
-        (false, true, false) => Some(format!(
-            "`{command}` is held by `assert_declared` alone. Call `assert_shape`, or say in \
-             UNSHAPED why not"
-        )),
-        (false, false, _) => Some(format!(
+    let quoted = |s: &str| -> Vec<String> {
+        let parts = s.split('"').skip(1).step_by(2);
+        parts.map(String::from).collect()
+    };
+    let whole = !calls("assert_shape(").is_empty() || !calls("assert_printed(").is_empty();
+    if fields.is_empty() && !whole {
+        return Some(format!(
             "nothing holds the paths below the top of `{command}`'s report. Call `assert_shape`"
-        )),
+        ));
     }
+    if !whole && calls("assert_declared(").is_empty() {
+        return Some(format!(
+            "nothing holds what `{command}` prints to the schema. Call `assert_declared`"
+        ));
+    }
+    let held: Vec<String> = calls("assert_field_printed(")
+        .iter()
+        .filter_map(|call| quoted(call).into_iter().nth(1))
+        .collect();
+    let excused = calls("assert_emits(")
+        .into_iter()
+        .filter_map(|call| call.rsplit_once("&["))
+        .flat_map(|(_, excuses)| quoted(excuses));
+    let mut owed: BTreeSet<String> = match fields.is_empty() {
+        true => excused.collect(),
+        false => fields.iter().map(|f| f.to_string()).collect(),
+    };
+    owed.retain(|field| !held.contains(field));
+    (!owed.is_empty()).then(|| {
+        format!(
+            "nothing asks whether `{command}` prints what the roster lists below {owed:?}. Call \
+             `assert_field_printed` with a report that has it"
+        )
+    })
 }
 
 #[test]
@@ -2201,12 +2215,17 @@ fn a_command_held_only_at_the_top_is_refused() {
     let top = r#"assert_emits("a b", [&x], &[]);"#;
     let declared = format!("{top} common::assert_declared(\"a b\", [&x]);");
     let shaped = format!("{top} common::assert_shape(\n \"a b\", [&x], &[]);");
-    let why: &[(&str, &str)] = &[("a b", "a reason")];
-    let refused = |text: &str, unshaped| nested_unheld(text, "a b", unshaped).is_some();
-    assert!(refused(top, &[]) && refused(top, why));
-    assert!(refused(&declared, &[]) && refused(&declared, &[("a b", " ")]));
-    assert!(refused(&shaped, why));
-    assert!(!refused(&declared, why) && !refused(&shaped, &[]));
+    let field = r#"common::assert_field_printed("a b", "f", [&x], &[]);"#;
+    let refused = |text: &str, fields: &[&str]| nested_unheld(text, "a b", fields).is_some();
+    assert!(refused(top, &[]) && refused(&declared, &[]) && !refused(&shaped, &[]));
+    // A field handed over is asked about by name.
+    assert!(refused(&declared, &["f"]) && refused(&shaped, &["f"]));
+    assert!(!refused(&format!("{declared} {field}"), &["f"]));
+    assert!(refused(&format!("{declared} {field}"), &["f", "g"]));
+    assert!(refused(&format!("{top} {field}"), &["f"]));
+    // So is one that a call excuses, though another call does not.
+    let excusing = format!("{shaped} assert_emits(\"a b\", [&y], &[\"f\"]);");
+    assert!(refused(&excusing, &[]) && !refused(&format!("{excusing} {field}"), &[]));
 }
 
 /// The `skipped` verdict, against the contract that declares it.
@@ -3129,7 +3148,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ("series[].results[].*[].*", MAPPING),
     (
         "series[].rejected",
-        "a commit whose ontology lacks a class the query names, and every commit here has both \
+        "`query`: a commit whose ontology lacks a class the query names, and every commit here has both \
          classes. `query_history.rs` adds one late and holds every emitted path to this schema \
          (#2747)",
     ),
@@ -3183,7 +3202,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "stale_dependencies[]",
-        "`index-status` names a dependency only when one is installed, and this fixture \
+        "`index status` names a dependency only when one is installed, and this fixture \
          installs none. `upgrade_offers.rs` installs one the index does not hold and holds \
          every emitted path to this schema (#2349)",
     ),
@@ -3373,7 +3392,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "classes_with_issues",
-        "needs a class file whose bytes do not parse; this fixture's ontology is read by twenty \
+        "`graph-check`: needs a class file whose bytes do not parse; this fixture's ontology is read by twenty \
          other goldens, so breaking one would move all of them to reach two declarations",
     ),
     (
@@ -3400,40 +3419,40 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "extracted[].commit.sha",
-        "the golden is a `--dry-run`, which commits nothing, against the fixture every other \
+        "`catalog extract`: the golden is a `--dry-run`, which commits nothing, against the fixture every other \
          golden reads — the committed arm is tests/suite/catalog_extract.rs, end to end",
     ),
     (
         "extracted[].commit.subject",
-        "the golden is a `--dry-run`, which commits nothing — see `extracted[].commit.sha`",
+        "`catalog extract`: the golden is a `--dry-run`, which commits nothing — see `extracted[].commit.sha`",
     ),
     (
         "sources[].artifacts[].readings[]",
         "the fixture's PDF is the one `catalog-extract`'s dry-run golden lists as still to read, \
-         and recording a reading of it would empty that golden. `catalog-audit` emits \
+         and recording a reading of it would empty that golden. `catalog audit` emits \
          `readings: null` here, and tests/suite/catalog_extract.rs writes a reading end to end",
     ),
     (
         "extracted[].read[].member",
-        "a member is read only from a zip whose location names it under `members:`, and the \
+        "`catalog extract`: a member is read only from a zip whose location names it under `members:`, and the \
          fixture every other golden reads has no zip — tests/suite/catalog_extract_members.rs reads \
          one end to end",
     ),
     (
         "extracted[].skipped",
-        "a PDF is skipped only when a run reads the cache, and a dry run does not, so the golden \
+        "`catalog extract`: a PDF is skipped only when a run reads the cache, and a dry run does not, so the golden \
          does not depend on what the machine running it has fetched — tests/suite/catalog_extract.rs \
          holds the not-in-cache arm",
     ),
     (
         "fetched",
-        "`catalog-fetch`'s followable arm needs an entry with a `location:`, which would move the \
+        "`catalog fetch`'s followable arm needs an entry with a `location:`, which would move the \
          other goldens — covered end to end in tests/fixtures/catalog-fetch/ (see stage.toml)",
     ),
     (
         "sources[].artifacts[].text",
         "a reading is recorded by `catalog-extract`, which the golden runs as a dry run; giving \
-         the fixture's PDF a recorded reading would move `lint` and `catalog-audit` for every \
+         the fixture's PDF a recorded reading would move `lint` and `catalog audit` for every \
          other golden. The recorded arm is tests/suite/catalog_extract.rs",
     ),
     (
@@ -3452,21 +3471,21 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "clocks[].argv",
-        "`argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
+        "`due`: `argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
          whose remedy is a command, and it declares no step. `tests/suite/cycle_acts.rs` stages \
          `examples/streamflow` owing both, and runs every `argv` it is handed rather than \
          comparing it to a string",
     ),
     (
         "next[].argv",
-        "`argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
+        "`cycle`: `argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
          whose remedy is a command, and it declares no step. `tests/suite/cycle_acts.rs` stages \
          `examples/streamflow` owing both, and runs every `argv` it is handed rather than \
          comparing it to a string",
     ),
     (
         "owed[].argv",
-        "`argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
+        "`cycle`: `argv` is carried only by a `tool` act, and the fixture owes none: no clock there is due \
          whose remedy is a command, and it declares no step. `tests/suite/cycle_acts.rs` stages \
          `examples/streamflow` owing both, and runs every `argv` it is handed rather than \
          comparing it to a string",
@@ -3506,7 +3525,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "phases[].type",
-        "carried only by a ref whose phase record `yidam phase start` wrote, and the three \
+        "`phases`: carried only by a ref whose phase record `yidam phase start` wrote, and the three \
          refs this fixture holds are branches created at HEAD by `stage.toml` \u{2014} giving one a \
          record would mean running a writing command against the fixture twenty other goldens \
          read. RFC-0028 \u{a7}3 records that this is the state of every repository that exists: 60 \
@@ -3515,14 +3534,14 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "kuten.findings",
-        "giving the fixture a kuten would move the other goldens; the held arm is covered by \
+        "`kuten check`: giving the fixture a kuten would move the other goldens; the held arm is covered by \
          kuten_cluster.rs against the six shapes that defined the profile (see stage.toml)",
     ),
     (
         "kuten.coupling",
         "needs `[object] paths`, and declaring an object in this fixture would split its tree \
          into two registers under every golden that reads a commit or a path. The `null` arm \
-         IS reached — it is what `kuten-check` emits here, and what every repository without an \
+         IS reached — it is what `kuten check` emits here, and what every repository without an \
          object emits. The populated arm is covered end to end in `object_coupling.rs`, which \
          builds the object-coupled shape #577 was measured on and holds every emitted path \
          against this schema",
@@ -3558,19 +3577,19 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "sources[].drift.citing_not_claimed",
-        "`catalog-audit` reports `drift` as null on every row since an entry stopped storing \
+        "`catalog audit` reports `drift` as null on every row since an entry stopped storing \
          what cites it (RFC-0053 §2.6); the object's shape is kept for the editor builds that \
          still read it",
     ),
     (
         "sources[].drift.claimed_not_citing",
-        "`catalog-audit` reports `drift` as null on every row since an entry stopped storing \
+        "`catalog audit` reports `drift` as null on every row since an entry stopped storing \
          what cites it (RFC-0053 §2.6); the object's shape is kept for the editor builds that \
          still read it",
     ),
     (
         "score.declared",
-        "needs a committed goal set, and inventing one would measure whoever wrote it — `bench`'s \
+        "`score`: needs a committed goal set, and inventing one would measure whoever wrote it — `bench`'s \
          reason in NO_REPORT",
     ),
     (
@@ -3580,7 +3599,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "unclaimed",
-        "`regen --check` only, and it is non-empty only when the repository holds a REGEN block \
+        "`regen`: `regen --check` only, and it is non-empty only when the repository holds a REGEN block \
          naming a generator that does not exist \u{2014} a defect. This fixture is the parity \
          corpus three SDK runners are graded against and the stage `doctor` reports on here, so \
          a marker naming nothing would be a fact about a broken repository sitting in the one \
@@ -3591,7 +3610,7 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "written",
-        "null on `--dry-run` by declaration: the two states a consumer must not read as a write",
+        "`propose`: null on `--dry-run` by declaration: the two states a consumer must not read as a write",
     ),
 ];
 

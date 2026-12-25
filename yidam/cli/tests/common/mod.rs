@@ -2035,29 +2035,57 @@ pub fn is_within(path: &str, above: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
 
+/// The paths the roster lists for `command` that none of `docs` prints.
+fn silent(command: &str, docs: &[&serde_json::Value]) -> BTreeSet<String> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("surface/roster.json");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file:?}: {e}"));
+    let roster: serde_json::Value = serde_json::from_str(&text).expect("the roster is JSON");
+    let names = roster["report"].as_array().expect("a report section");
+    names
+        .iter()
+        .filter_map(|entry| entry["name"].as_str()?.split_once(": "))
+        .filter(|(of, path)| *of == command && !docs.iter().any(|doc| prints(doc, path)))
+        .map(|(_, path)| path.to_string())
+        .collect()
+}
+
+/// The paths of `silent` with no other of them above.
+fn topmost(silent: &BTreeSet<String>) -> BTreeSet<String> {
+    let top = |path: &String| !silent.iter().any(|s| s != path && is_within(path, s));
+    silent.iter().filter(|path| top(path)).cloned().collect()
+}
+
 /// The paths the roster lists for `command` that none of `docs` prints, topmost only, of the
-/// fields some report has.
+/// fields some report has. A field that no report has is `assert_emits`' to refuse, and where one
+/// call excuses it, [`assert_field_printed`] holds what is below it.
 ///
 /// [`shape_of`] knows a shape by its name in the schema, so one that is reached in one place is
 /// reached in every place that shares it. This reads each place by itself, so a path that only
 /// some of those places have cannot be promised for the others (#2789).
 pub fn unprinted(command: &str, docs: &[&serde_json::Value]) -> BTreeSet<String> {
-    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("surface/roster.json");
-    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file:?}: {e}"));
-    let roster: serde_json::Value = serde_json::from_str(&text).expect("the roster is JSON");
-    let names = roster["report"].as_array().expect("a report section");
-    let silent: BTreeSet<&str> = names
-        .iter()
-        .filter_map(|entry| entry["name"].as_str()?.split_once(": "))
-        .filter(|(of, path)| *of == command && !docs.iter().any(|doc| prints(doc, path)))
-        .map(|(_, path)| path)
-        .collect();
-    let top = |path: &str| !silent.iter().any(|s| *s != path && is_within(path, s));
-    silent
-        .iter()
-        .filter(|path| path.contains(['.', '[']) && top(path))
-        .map(|path| path.to_string())
-        .collect()
+    let mut paths = topmost(&silent(command, docs));
+    paths.retain(|path| path.contains(['.', '[']));
+    paths
+}
+
+/// `docs` print the top-level `field` of `command`'s report and every path the roster lists below
+/// it, but those in `excused`. For a field that another call, or `report_goldens`, does not hold.
+pub fn assert_field_printed<'a>(
+    command: &str,
+    field: &str,
+    docs: impl IntoIterator<Item = &'a serde_json::Value>,
+    excused: &[&str],
+) {
+    let docs: Vec<&serde_json::Value> = docs.into_iter().collect();
+    let mut silent = silent(command, &docs);
+    silent.retain(|path| is_within(path, field));
+    let expected: BTreeSet<String> = excused.iter().map(|path| path.to_string()).collect();
+    assert_eq!(
+        topmost(&silent),
+        expected,
+        "the roster promises `{command}` the paths on the left below `{field}`, and no report here \
+         prints them; the ones on the right are excused"
+    );
 }
 
 /// [`assert_declared`], and the converse place by place: `docs` print every path the roster lists

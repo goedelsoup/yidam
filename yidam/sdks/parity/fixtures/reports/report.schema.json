@@ -2315,7 +2315,7 @@
     },
     "bench_anchored_arm": {
       "type": "object",
-      "description": "The anchored arm of a goal, which can report an absence and always has a verdict on a negative goal.",
+      "description": "The anchored arm of a goal, which can report an absence. Where it ran, it has a verdict on every negative goal.",
       "allOf": [
         {
           "$ref": "#/$defs/bench_arm"

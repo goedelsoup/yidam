@@ -514,9 +514,10 @@ Three things about reports are not on the roster, or not fully held:
 
 - The schema is kept by hand. A test fails where the roster lists a path of a command and no report
   it reads has it, in that place. But a path the test excuses, because its fixture cannot make it,
-  can stop being emitted while the schema still has it. So can every path below that one.
+  can stop being emitted while the schema still has it. So can every path below that one. A build
+  without an optional feature excuses what that feature prints.
 - The values of a closed set are not compared with the ones each command prints
-  ([#2809](https://github.com/goedelsoup/yidam/issues/2809)).
+  ([#2809](https://github.com/goedelsoup/yidam/issues/2809) has both).
 - `claims`, `covers`, `retrieve` and `show` print the answer of an MCP tool. Their fields are
   declared in `yidam/sdks/parity/mcp/tools.json`, and have no entry here.
 

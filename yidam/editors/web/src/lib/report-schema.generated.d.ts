@@ -107,7 +107,7 @@ export type BenchFlatArm = BenchArm & {
   negative_reason?: string;
 };
 /**
- * The anchored arm of a goal, which can report an absence and always has a verdict on a negative goal.
+ * The anchored arm of a goal, which can report an absence. Where it ran, it has a verdict on every negative goal.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "bench_anchored_arm".
