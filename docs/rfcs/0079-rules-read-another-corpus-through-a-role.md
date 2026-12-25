@@ -1354,7 +1354,7 @@ collation already reported one in a seat's maps as `seat-not-read`, and exited 1
 
 **Exit 2.** The binding does not load, or it is wrong on its own: it does not parse, names no
 layer, puts one subject class under two role classes, or has a `[[precedence]]` naming no layer of
-its own. A role or a norm that does not load is the same, and so is a subject or a layer whose
+its own or entries that [form a circle](#amendment--precedence-may-not-form-a-circle-2026-12-25). A role or a norm that does not load is the same, and so is a subject or a layer whose
 corpus cannot be read.
 
 `check`, `run`, `collate`, `diff` and `--land` share one resolution, so each gives the same code.
@@ -1445,9 +1445,42 @@ first's `by` and the second's `over` could be the same norm. A layer's bare name
 in it. So the binding is refused even where no node is judged by every layer in the circle, because
 a new node could be. Two entries that name different norms of a layer do not meet there.
 
-**A narrower entry is not an exception to a wider one.** Both entries mark their rows. A host that
-follows the site in general and the group on one norm has to name the norms on each side, so that no
-norm is in both entries' way.
+**A narrower entry is not an exception to a wider one.** Both entries mark their rows, so a general
+rule with one exception is a circle too:
+
+```toml
+# Refused: "follow the site, except the group on retention".
+[[precedence]]
+over = "group-controls"
+by = "site-controls"
+because = "ruling/site-custody-prevails"
+
+[[precedence]]
+over = "site-controls:rule/retention"
+by = "group-controls:control/retention"
+because = "ruling/group-retention-prevails"
+```
+
+The first entry covers `control/retention` and `rule/retention` as well, and marks the group's
+verdict where the second marks the site's. A host that wants this writes one entry per norm:
+
+```toml
+[[precedence]]
+over = "group-controls:control/custody"
+by = "site-controls:rule/custody"
+because = "ruling/site-custody-prevails"
+
+[[precedence]]
+over = "site-controls:rule/retention"
+by = "group-controls:control/retention"
+because = "ruling/group-retention-prevails"
+```
+
+The cost is that a norm added to either corpus later is in no entry. It is listed under `overlaps`
+where both layers select a node, until the host writes one for it.
 
 Entries that end somewhere are followed to the end. Every node a chain reaches keeps at least one
 verdict that nothing preempts.
+
+`cluster workflow` does not read a binding this way. It writes a step for a binding with a circle, as
+it does for one that is wrong on its own in another way, and the pod refuses it.

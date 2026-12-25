@@ -2198,7 +2198,12 @@ impl Binding {
             }
             Err(e) => return Err(e).with_context(|| format!("reading {file}")),
         };
-        Self::parse(name, text)
+        Self::parse(name, text).map_err(|e| {
+            Circle::advise(
+                e,
+                "Remove one, or name norms on each side that do not meet.",
+            )
+        })
     }
 
     /// The binding `name` from `text`, wherever it was read.
@@ -2804,15 +2809,38 @@ fn refuse_circle(file: &str, decls: &[PrecedenceDecl], layers: &BTreeSet<String>
     let Some(circle) = (0..entries.len()).find_map(|start| circle_from(&entries, start)) else {
         return Ok(());
     };
-    bail!(
+    let entries: String = circle
+        .iter()
+        .map(|d| format!("\n  over = \"{}\", by = \"{}\"", d.over, d.by))
+        .collect();
+    Err(Circle(format!(
         "{file}: these [[precedence]] entries form a circle, so a node they all reach would have \
-         no verdict this repository follows; remove one, or name norms that do not meet:\n{}",
-        circle
-            .iter()
-            .map(|d| format!("  over = \"{}\", by = \"{}\"", d.over, d.by))
-            .collect::<Vec<_>>()
-            .join("\n")
-    )
+         no verdict this repository follows:{entries}"
+    ))
+    .into())
+}
+
+/// What [`refuse_circle`] found. What to do about it depends on where the binding was read: a
+/// file can be edited, and a commit cannot. So whoever read it says, with [`Circle::advise`].
+#[derive(Debug)]
+pub(crate) struct Circle(String);
+
+impl std::fmt::Display for Circle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Circle {}
+
+impl Circle {
+    /// `e` with `advice` on a line of its own where it is a circle, and as it was otherwise.
+    pub(crate) fn advise(e: anyhow::Error, advice: &str) -> anyhow::Error {
+        match e.downcast_ref::<Self>() {
+            Some(circle) => anyhow::anyhow!("{circle}\n{advice}"),
+            None => e,
+        }
+    }
 }
 
 /// The shortest circle through the entry at `start`, from it and in the order each leads to the

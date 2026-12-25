@@ -1354,7 +1354,9 @@ because = "memo/note"
             out.stderr.contains("form a circle")
                 && out
                     .stderr
-                    .contains(&format!("reading the binding at {state} (")),
+                    .contains(&format!("reading the binding at {state} ("))
+                && out.stderr.contains("starts at the commit that removed it")
+                && !out.stderr.contains("Remove one"),
             "{}",
             out.stderr
         );

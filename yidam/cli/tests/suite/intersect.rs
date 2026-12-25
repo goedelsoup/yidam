@@ -1144,6 +1144,7 @@ fn circle_refused(entries: &[(&str, &str)], outside: usize) {
             unread(&out);
             assert_eq!(out.stdout, "", "{args:?}");
             assert!(out.stderr.contains("form a circle"), "{}", out.said());
+            assert!(out.stderr.contains("Remove one, or name"), "{}", out.said());
             for (i, (over, by)) in entries.iter().enumerate() {
                 let line = format!("over = \"{over}\", by = \"{by}\"");
                 assert_eq!(out.stderr.contains(&line), i >= outside, "{}", out.said());
@@ -1205,6 +1206,19 @@ fn a_chain_of_precedence_is_followed_to_its_last_layer() {
         appeal_under(&["more", "last"]),
         "{report:#}"
     );
+}
+
+/// What the docs give in place of a general entry with an exception: one entry per norm, each
+/// following the layer the host goes by there.
+#[test]
+fn one_entry_per_norm_follows_a_different_layer_on_each() {
+    let tmp = three_layers(&[
+        ("rules:norm/claims", "more:norm/claims"),
+        ("more:norm/settled", "rules:norm/settled"),
+    ]);
+    let (report, _) = run_exits(&tmp.path().join("host"), 1);
+    let followed = appeal_under(&["more", "last"]);
+    assert_eq!(violations(&report), followed, "{report:#}");
 }
 
 /// The commands that resolve a binding, which give one defect in it one exit code (#2596).
