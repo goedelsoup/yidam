@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:891-892`](0079-rules-read-another-corpus-through-a-role.md#L891-L892)) Its roadmap
+([`RFC-0079:892-893`](0079-rules-read-another-corpus-through-a-role.md#L892-L893)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:1005`](0079-rules-read-another-corpus-through-a-role.md#L1005))
+([`RFC-0079:1006`](0079-rules-read-another-corpus-through-a-role.md#L1006))
 
 #2127 lists five questions as not decided. Each is settled here.
 

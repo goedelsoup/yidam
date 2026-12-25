@@ -1363,6 +1363,21 @@ because = "memo/note"
         );
     }
     assert_eq!(diff(&root, "HEAD~2..HEAD", &[]).code, 0);
+
+    // The same two entries, the second between two norms of different names: no node could be
+    // sent round them, so `diff` reads the state as `run` does (#2769).
+    let ends = circle.replace(
+        "over = \"twin\"\nby = \"rules\"",
+        "over = \"twin:norm/claims\"\nby = \"rules:norm/settled\"",
+    );
+    assert_ne!(ends, circle);
+    std::fs::write(&binding, format!("{text}{ends}")).unwrap();
+    commit(&root, "add: a twin layer and an exception");
+    let seats = root.join(".yidam/corpus/memo/other.yml");
+    std::fs::write(seats, "class: memo\nlabel: Other\ndescription: Other.\n").unwrap();
+    commit(&root, "add: another memo");
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
 }
 
 /// Under the typed calculator arm each value that differs is a `{node, name, before, after}`

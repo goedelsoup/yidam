@@ -226,8 +226,8 @@ the site's `-1`. A reader who disagrees with the host's ruling still has both an
 parameter each was computed with.
 
 `holdings` counts the same two assets for each account, and is not marked. The entry names
-`control/holding-ceiling`, not the whole layer. That is a choice, and the next section shows
-the other one.
+`control/holding-ceiling`, not the whole layer. The next section shows what the layer's name
+alone would do.
 
 `overlaps` lists each account, with `holdings` and `custody-limit`. Those two norms of two
 layers select the same node, and no entry stands between them. The report does not judge
@@ -289,8 +289,8 @@ numbers, and the marks on them, need the arm.
 
 ## Naming the norm, or the layer
 
-An entry may name a whole layer on either side. Here is the same binding with
-`over = "fleet-controls"`:
+An entry may name a layer alone on either side. That stands for the norm of the same name as
+the other side's. Here is the same binding with `over = "fleet-controls"`:
 
 <!-- transcript-setup -->
 ```sh
@@ -311,12 +311,12 @@ ceilings: subject `.` (local), layer `site-controls` role `site` (unpinned)
 
   fleet-controls:control/holding-ceiling  aligned
     parameters: ceiling=3
-    account/platform-prod  headroom=1  preempted by site-controls:rule/custody-limit (because ruling/site-limit-prevails)
-    account/workloads-prod  headroom=1  preempted by site-controls:rule/custody-limit (because ruling/site-limit-prevails)
+    account/platform-prod  headroom=1
+    account/workloads-prod  headroom=1
 
   fleet-controls:control/holdings  aligned
-    account/platform-prod  assets_held=2  preempted by site-controls:rule/custody-limit (because ruling/site-limit-prevails)
-    account/workloads-prod  assets_held=2  preempted by site-controls:rule/custody-limit (because ruling/site-limit-prevails)
+    account/platform-prod  assets_held=2
+    account/workloads-prod  assets_held=2
     summary: owners=2
 
   fleet-controls:control/single-owner  aligned
@@ -330,20 +330,27 @@ ceilings: subject `.` (local), layer `site-controls` role `site` (unpinned)
     account/platform-prod  spare=-1
     account/workloads-prod  spare=-1
 
+  overlaps (no precedence between these layers; listed, not judged):
+    account/platform-prod  fleet-controls:control/holding-ceiling, fleet-controls:control/holdings, site-controls:rule/custody-limit
+    account/workloads-prod  fleet-controls:control/holding-ceiling, fleet-controls:control/holdings, site-controls:rule/custody-limit
+
   gaps:
     unbound-term  asset.commissioned  on network  (control/commissioning-review)
     unbound-term  asset.placement  on network
     unbound-subject-class  on ruling
     unbound-subject-class  on ruling
+warning: .yidam/intersections/ceilings.toml: [[precedence]] over = "fleet-controls" and by = "site-controls:rule/custody-limit" preempts nothing: a layer's name alone stands for the norm of the same name in the other layer, and there is none. Name a norm on each side, as `<layer>:<norm>`.
 ```
 
-Now `holdings` is marked as well. Its `assets_held=2` is a count, and the site's `spare=-1` is
-what is left under a limit. They are not answers to one question. An entry matches quantities
-by node, and both norms measure the accounts, so a layer-wide entry marks both. The
-`overlaps` listing is gone with it, because an entry now stands between every pair.
+Now nothing is marked. The site's rule is named `custody-limit`, and the group has no
+`custody-limit`, so the entry pairs no norm. The last line, on stderr, says so.
 
-That is why the binding names `control/holding-ceiling`. Naming the norm marks only the rows
-that answer the site's question.
+`overlaps` now lists `holding-ceiling` too, because no entry stands between it and the site's
+rule.
+
+The two ceilings answer one question under two names, and only the host knows that. So the
+binding names a norm on each side. A layer's name alone is enough where both corpora gave the
+norm one name.
 
 ## What the reference case found
 
@@ -357,8 +364,9 @@ RFC-0087's Falsifier named two things this case could show.
   report and a verdict would have been invented.
 - **Whether matching by node marks rows that are not the same quantity.** It did, when the
   entry named the whole group layer: `holdings` was marked by a limit it does not measure.
-  Naming the norm narrowed it to the one row per account that answers the site's question. A
-  norm that returned both a count and a headroom could not be split that way. Neither reference
+  Since 2026-12-25 a layer's name alone pairs norms by name, so it no longer does
+  ([RFC-0079](../rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)).
+  A norm that returned both a count and a headroom could still not be split. Neither reference
   norm does, so RFC-0087's open question 4 is still open, and nothing here asks for it.
 
 Two of RFC-0087's open questions were touched.
