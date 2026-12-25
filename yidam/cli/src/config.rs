@@ -1393,12 +1393,14 @@ impl Config {
             kind: e.kind(),
             message: e.to_string(),
         })?;
-        toml::from_str(&text).map_err(|error| LoadError::Parse {
+        let config = toml::from_str(&text).map_err(|error| LoadError::Parse {
             path,
             newer: crate::newer::cause(&error, crate::newer::manifest(root).as_deref())
                 .map(Box::new),
             error,
-        })
+        })?;
+        crate::tiers::warn_config(&text);
+        Ok(config)
     }
 }
 

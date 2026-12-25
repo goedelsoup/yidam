@@ -144,6 +144,9 @@ pub mod sources;
 /// `--staged` on the corpus gates (RFC-0070). Public because `main.rs` dispatches to it.
 pub mod staged;
 mod table;
+/// Which public names are experimental or deprecated (#2536). Public because `main.rs` marks its
+/// help from it and the gates read it.
+pub mod tiers;
 /// What git tracks at a root (#1635). Private: `coupling` and the commands are its callers.
 mod tracked;
 pub mod vault;

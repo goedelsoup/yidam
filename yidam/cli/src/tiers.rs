@@ -1,0 +1,698 @@
+//! Which public names are not promised, and which are going away (#2536, RFC-0099 D1).
+//!
+//! [`SURFACES`] is the one place a command, a flag, a config key or an environment variable is
+//! marked `experimental` or deprecated. A name it does not list is `stable`. A table and not
+//! clap metadata, because a config key and a variable have no clap entry to carry a tier.
+//!
+//! What reads it:
+//!
+//! - [`mark`] puts the mark in front of a command's or a flag's description, before `main.rs`
+//!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
+//! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
+//! - [`warn`] and [`warn_config`] print one line on stderr when a deprecated name is used.
+//! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
+//! - `tests/gates/surface_tiers.rs` holds `docs/cli-reference.md` to it, holds every entry to a
+//!   name that exists, and fails once a deprecated name outlives its release.
+//!
+//! A command's entry covers its subcommands and flags, and a config key's covers the keys below
+//! it. A report has no entry: one from an experimental command is experimental whole. The roster
+//! cannot say so, because a report path there does not name its command.
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+use clap::parser::ValueSource;
+use clap::{Arg, ArgMatches, Command};
+
+use crate::env::Env;
+
+/// What a name is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Command,
+    Flag,
+    /// A key of `.yidam/config.toml`.
+    Config,
+    Environment,
+}
+
+impl Kind {
+    /// The roster section that lists this kind.
+    pub fn section(self) -> &'static str {
+        match self {
+            Self::Command => "commands",
+            Self::Flag => "flags",
+            Self::Config => "config",
+            Self::Environment => "environment",
+        }
+    }
+
+    /// The word for it, on stderr and in the reference page's table.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Flag => "flag",
+            Self::Config => "config key",
+            Self::Environment => "environment variable",
+        }
+    }
+}
+
+/// How much a name is promised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// A minor only adds to it. It leaves at a major, after a release that shipped it deprecated.
+    Stable,
+    /// It may change or leave in any minor, with an upgrade note.
+    Experimental,
+}
+
+impl Tier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Experimental => "experimental",
+        }
+    }
+}
+
+/// That a name is going away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deprecation {
+    /// The first release without it, as its tag: `cli/v2.0.0`.
+    pub leaves: &'static str,
+    /// The name to use instead, as the roster writes it.
+    pub replacement: &'static str,
+}
+
+/// One exception to "stable, and staying".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Surface {
+    pub kind: Kind,
+    /// As `surface/roster.json` writes it: `catalog fetch`, `catalog fetch --root`,
+    /// `vaults.*.url`, `YIDAM_ROOT`.
+    pub name: &'static str,
+    pub tier: Tier,
+    pub deprecated: Option<Deprecation>,
+}
+
+/// Every name that is experimental or deprecated. An entry here needs its row under "Stability"
+/// in `docs/cli-reference.md` and a regenerated roster; the gates name whichever is missing.
+///
+/// Empty until somebody decides otherwise. Which names are experimental at 1.0 is an audit
+/// RFC-0099 leaves to its last step.
+pub static SURFACES: &[Surface] = &[];
+
+/// What a table says about one name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Standing<'t> {
+    pub tier: Tier,
+    pub deprecated: Option<&'t Deprecation>,
+}
+
+impl Surface {
+    /// Whether this entry is about `name`: the name itself, or what it is part of.
+    fn covers(&self, kind: Kind, name: &str) -> bool {
+        let below: &[&str] = match (self.kind, kind) {
+            (Kind::Command, Kind::Command | Kind::Flag) => &[" "],
+            (own, asked) if own != asked => return false,
+            (Kind::Config, _) => &[".", "[]"],
+            _ => &[],
+        };
+        name.strip_prefix(self.name)
+            .is_some_and(|rest| rest.is_empty() || below.iter().any(|b| rest.starts_with(b)))
+    }
+
+    /// The mark help prints, brackets included.
+    fn mark(&self) -> String {
+        Standing {
+            tier: self.tier,
+            deprecated: self.deprecated.as_ref(),
+        }
+        .mark()
+        .unwrap_or_default()
+    }
+
+    /// The line a person sees on using this name, or `None` where it is not going away.
+    fn notice(&self) -> Option<String> {
+        let gone = self.deprecated?;
+        Some(format!(
+            "warning: the {} `{}` is deprecated and leaves in {}; use `{}`",
+            self.kind.label(),
+            self.name,
+            gone.leaves,
+            gone.replacement
+        ))
+    }
+}
+
+impl Standing<'_> {
+    fn mark(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if self.tier == Tier::Experimental {
+            parts.push(self.tier.as_str().to_string());
+        }
+        if let Some(gone) = self.deprecated {
+            parts.push(format!(
+                "deprecated, leaves in {}: use `{}`",
+                gone.leaves, gone.replacement
+            ));
+        }
+        (!parts.is_empty()).then(|| format!("[{}]", parts.join("; ")))
+    }
+}
+
+/// The standing of one surface, given every name it goes by: an alias stands where the name it
+/// is an alias of does.
+///
+/// A part of something experimental is experimental, whatever its own entry says. Of two
+/// deprecations, the one closer to the name is its own.
+pub fn standing<'t, S: AsRef<str>>(table: &'t [Surface], kind: Kind, names: &[S]) -> Standing<'t> {
+    let mut covering: Vec<&Surface> = table
+        .iter()
+        .filter(|s| names.iter().any(|n| s.covers(kind, n.as_ref())))
+        .collect();
+    covering.sort_by_key(|s| s.name.len());
+    let experimental = covering.iter().any(|s| s.tier == Tier::Experimental);
+    Standing {
+        tier: if experimental {
+            Tier::Experimental
+        } else {
+            Tier::Stable
+        },
+        deprecated: covering.iter().rev().find_map(|s| s.deprecated.as_ref()),
+    }
+}
+
+fn under(path: &str, name: &str) -> String {
+    if path.is_empty() {
+        name.to_string()
+    } else {
+        format!("{path} {name}")
+    }
+}
+
+/// `names` under each of `paths`, once each.
+pub fn joined(paths: &[String], names: &[String]) -> Vec<String> {
+    let all: BTreeSet<String> = paths
+        .iter()
+        .flat_map(|p| names.iter().map(|n| under(p, n)))
+        .collect();
+    all.into_iter().collect()
+}
+
+/// The name a flag goes by first: its long spelling, or its short one. None for a positional.
+pub fn flag_name(arg: &Arg) -> Option<String> {
+    arg.get_long()
+        .map(|l| format!("--{l}"))
+        .or_else(|| arg.get_short().map(|s| format!("-{s}")))
+}
+
+// ── help ──────────────────────────────────────────────────────────────────────
+
+/// `command` with a mark in front of the description of everything `table` lists.
+///
+/// A command below a listed one carries the mark too, since its own help is a page of its own.
+/// A flag below one does not, because the mark at the top of that page is about all of it.
+pub fn mark(command: Command, table: &[Surface]) -> Command {
+    if table.is_empty() {
+        return command;
+    }
+    mark_below(command, "", table)
+}
+
+fn mark_below(command: Command, path: &str, table: &[Surface]) -> Command {
+    let prefixed = |mark: &str, text: String| format!("{mark} {text}").trim_end().to_string();
+    command
+        .mut_args(|arg| {
+            let name = flag_name(&arg).map(|n| under(path, &n));
+            let Some(entry) = table
+                .iter()
+                .find(|s| s.kind == Kind::Flag && Some(s.name) == name.as_deref())
+            else {
+                return arg;
+            };
+            let mark = entry.mark();
+            let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
+            let long = arg.get_long_help().map(ToString::to_string);
+            let arg = arg.help(prefixed(&mark, help));
+            match long {
+                Some(long) => arg.long_help(prefixed(&mark, long)),
+                None => arg,
+            }
+        })
+        .mut_subcommands(|sub| {
+            let here = under(path, sub.get_name());
+            let sub = match standing(table, Kind::Command, &[&here]).mark() {
+                Some(mark) => {
+                    let about = sub.get_about().map(ToString::to_string).unwrap_or_default();
+                    let long = sub.get_long_about().map(ToString::to_string);
+                    let sub = sub.about(prefixed(&mark, about));
+                    match long {
+                        Some(long) => sub.long_about(prefixed(&mark, long)),
+                        None => sub,
+                    }
+                }
+                None => sub,
+            };
+            mark_below(sub, &here, table)
+        })
+}
+
+// ── use ───────────────────────────────────────────────────────────────────────
+
+/// Every command and flag one invocation named, as typed and as declared.
+///
+/// clap reports the declared name whatever was typed, and a deprecated name is often an alias.
+/// So clap says which arguments the command line set, and `argv` says how each was spelled.
+fn invoked(tree: &Command, matches: &ArgMatches, argv: &[String]) -> Vec<(Kind, String)> {
+    let mut out = Vec::new();
+    let mut paths = vec![String::new()];
+    let (mut command, mut matches, mut rest) = (tree, matches, argv);
+    loop {
+        let next = matches.subcommand().and_then(|(name, below)| {
+            let sub = command.find_subcommand(name)?;
+            let at = rest
+                .iter()
+                .position(|t| t == name || sub.get_all_aliases().any(|a| a == t))?;
+            Some((sub, below, at))
+        });
+        let here = next.as_ref().map_or(rest, |(_, _, at)| &rest[..*at]);
+        for arg in command.get_arguments() {
+            let id = arg.get_id().as_str();
+            let known = matches.try_contains_id(id).is_ok();
+            if !known || matches.value_source(id) != Some(ValueSource::CommandLine) {
+                continue;
+            }
+            let Some(declared) = flag_name(arg) else {
+                continue;
+            };
+            let mut names = spellings(arg, here);
+            names.push(declared);
+            out.extend(joined(&paths, &names).into_iter().map(|n| (Kind::Flag, n)));
+        }
+        let Some((sub, below, at)) = next else {
+            return out;
+        };
+        let names = [rest[at].clone(), sub.get_name().to_string()];
+        paths = joined(&paths, &names);
+        out.extend(paths.iter().map(|p| (Kind::Command, p.clone())));
+        (command, matches, rest) = (sub, below, &rest[at + 1..]);
+    }
+}
+
+/// Which of `arg`'s names appear among `tokens`, given that it was set there.
+fn spellings(arg: &Arg, tokens: &[String]) -> Vec<String> {
+    let tokens = || tokens.iter().take_while(|t| *t != "--");
+    let long = arg
+        .get_long()
+        .into_iter()
+        .chain(arg.get_all_aliases().into_iter().flatten())
+        .map(|l| format!("--{l}"))
+        .filter(|l| {
+            tokens().any(|t| {
+                t.strip_prefix(l.as_str())
+                    .is_some_and(|r| r.is_empty() || r.starts_with('='))
+            })
+        });
+    let short = arg
+        .get_short()
+        .into_iter()
+        .chain(arg.get_all_short_aliases().into_iter().flatten())
+        .filter(|s| tokens().any(|t| t.starts_with('-') && !t.starts_with("--") && t.contains(*s)))
+        .map(|s| format!("-{s}"));
+    long.chain(short).collect()
+}
+
+/// The deprecated entries of `table` that this invocation, or `env`, uses.
+fn used<'t>(
+    table: &'t [Surface],
+    tree: &Command,
+    matches: &ArgMatches,
+    argv: &[String],
+    env: &Env,
+) -> Vec<&'t Surface> {
+    let typed = invoked(tree, matches, argv);
+    let set: Vec<&str> = env
+        .names()
+        .filter(|n| {
+            // An empty variable is an unset one, here as everywhere (`env.rs`).
+            let value = env.raw_named(n).map(|v| v.to_string_lossy());
+            value.is_some_and(|v| !v.trim().is_empty())
+        })
+        .collect();
+    table
+        .iter()
+        .filter(|s| s.deprecated.is_some())
+        .filter(|s| match s.kind {
+            Kind::Command | Kind::Flag => typed.iter().any(|(kind, name)| s.covers(*kind, name)),
+            Kind::Environment => set.iter().any(|n| is_variable(s.name, n)),
+            Kind::Config => false,
+        })
+        .collect()
+}
+
+/// Whether the variable `name` is the one the roster lists as `listed`, which may be a family:
+/// `YIDAM_VAULT_<NAME>_ROLE_ARN`.
+fn is_variable(listed: &str, name: &str) -> bool {
+    match listed.split_once("<NAME>") {
+        Some((before, after)) => {
+            name.len() > before.len() + after.len()
+                && name.starts_with(before)
+                && name.ends_with(after)
+        }
+        None => listed == name,
+    }
+}
+
+/// The deprecated entries of `table` whose key `config` sets.
+fn configured<'t>(table: &'t [Surface], config: &toml::Value) -> Vec<&'t Surface> {
+    table
+        .iter()
+        .filter(|s| s.kind == Kind::Config && s.deprecated.is_some())
+        .filter(|s| {
+            let steps: Vec<&str> = s.name.split('.').collect();
+            has(config, &steps)
+        })
+        .collect()
+}
+
+/// Whether a value stands at a roster path: `a.b`, with `*` for any key and `a[]` for any
+/// element of `a`.
+fn has(value: &toml::Value, steps: &[&str]) -> bool {
+    let Some((step, below)) = steps.split_first() else {
+        return true;
+    };
+    let key = step.trim_end_matches("[]");
+    let depth = (step.len() - key.len()) / 2;
+    let Some(table) = value.as_table() else {
+        return false;
+    };
+    table
+        .iter()
+        .filter(|(k, _)| key == "*" || *k == key)
+        .any(|(_, v)| in_elements(v, depth, below))
+}
+
+fn in_elements(value: &toml::Value, depth: usize, below: &[&str]) -> bool {
+    if depth == 0 {
+        return has(value, below);
+    }
+    value
+        .as_array()
+        .is_some_and(|items| items.iter().any(|v| in_elements(v, depth - 1, below)))
+}
+
+/// One line on stderr for each deprecated command, flag and variable this invocation uses.
+pub fn warn(tree: &Command, matches: &ArgMatches, env: &Env) {
+    if SURFACES.is_empty() {
+        return;
+    }
+    let argv: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    say(&used(SURFACES, tree, matches, &argv, env));
+}
+
+/// One line on stderr for each deprecated key a `.yidam/config.toml` sets.
+///
+/// `text` is one that already parsed. A key is named once however many times a process reads
+/// the file, or reads it in how many repositories.
+pub fn warn_config(text: &str) {
+    if SURFACES.iter().any(|s| s.kind == Kind::Config) {
+        if let Ok(config) = toml::from_str(text) {
+            say(&configured(SURFACES, &config));
+        }
+    }
+}
+
+fn say(surfaces: &[&'static Surface]) {
+    static SAID: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    let mut said = SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for surface in surfaces {
+        if let Some(line) = surface.notice() {
+            if said.insert(surface.name) {
+                eprintln!("{line}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn entry(kind: Kind, name: &'static str, tier: Tier, gone: bool) -> Surface {
+        let deprecated = if gone {
+            Some(Deprecation {
+                leaves: "cli/v2.0.0",
+                replacement: "new",
+            })
+        } else {
+            None
+        };
+        Surface {
+            kind,
+            name,
+            tier,
+            deprecated,
+        }
+    }
+
+    const TABLE: &[Surface] = &[
+        entry(Kind::Command, "lab", Tier::Experimental, false),
+        entry(Kind::Command, "old", Tier::Stable, true),
+        entry(Kind::Command, "keep was", Tier::Stable, true),
+        entry(Kind::Flag, "keep now --gone", Tier::Stable, true),
+        entry(Kind::Flag, "keep now --try", Tier::Experimental, false),
+        entry(Kind::Flag, "keep now --former", Tier::Stable, true),
+        entry(Kind::Flag, "keep now -z", Tier::Stable, true),
+        entry(Kind::Config, "vaults.*.url", Tier::Stable, true),
+        entry(Kind::Config, "due.dates[].key", Tier::Stable, true),
+        entry(Kind::Config, "serve", Tier::Stable, true),
+        entry(Kind::Environment, "YIDAM_OLD", Tier::Stable, true),
+        entry(Kind::Environment, "YIDAM_V_<NAME>_ARN", Tier::Stable, true),
+    ];
+
+    /// `old` and `lab` are commands. `keep now` was `keep was`, and its `--current` was
+    /// `--former`.
+    fn tree() -> Command {
+        let flag = |name: &'static str| {
+            Arg::new(name)
+                .long(name)
+                .action(clap::ArgAction::SetTrue)
+                .help("Does it")
+        };
+        Command::new("yidam")
+            .subcommand(Command::new("old").about("The old one").arg(flag("deep")))
+            .subcommand(
+                Command::new("lab")
+                    .about("Trial")
+                    .long_about("Trial, at length")
+                    .subcommand(Command::new("mix").about("Mixes").arg(flag("deep"))),
+            )
+            .subcommand(
+                Command::new("keep").about("Stays").subcommand(
+                    Command::new("now")
+                        .about("Is here")
+                        .alias("was")
+                        .arg(Arg::new("node"))
+                        .arg(flag("gone").long_help("Does it, at length"))
+                        .arg(flag("try"))
+                        .arg(flag("current").alias("former"))
+                        .arg(flag("zip").short('z'))
+                        .arg(Arg::new("to").long("to").default_value("x")),
+                ),
+            )
+    }
+
+    fn names(argv: &[&str], env: &[(&str, &str)]) -> Vec<&'static str> {
+        let full = std::iter::once("yidam").chain(argv.iter().copied());
+        let matches = tree()
+            .try_get_matches_from(full)
+            .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+        let argv: Vec<String> = argv.iter().map(ToString::to_string).collect();
+        used(TABLE, &tree(), &matches, &argv, &Env::of(env))
+            .iter()
+            .map(|s| s.name)
+            .collect()
+    }
+
+    #[test]
+    fn a_name_that_is_not_listed_is_stable_and_a_part_stands_with_its_whole() {
+        let at = |kind, name: &str| standing(TABLE, kind, &[name]);
+        for (kind, name) in [
+            (Kind::Command, "keep"),
+            (Kind::Command, "laboratory"),
+            (Kind::Command, "older"),
+            (Kind::Flag, "keep now --gone-too"),
+            (Kind::Config, "server"),
+            (Kind::Config, "lab"),
+        ] {
+            let found = at(kind, name);
+            assert_eq!(
+                (found.tier, found.deprecated),
+                (Tier::Stable, None),
+                "{name}"
+            );
+        }
+        for (kind, name) in [
+            (Kind::Command, "lab"),
+            (Kind::Command, "lab mix"),
+            (Kind::Flag, "lab mix --deep"),
+            (Kind::Flag, "keep now --try"),
+        ] {
+            assert_eq!(at(kind, name).tier, Tier::Experimental, "{name}");
+        }
+        for (kind, name) in [
+            (Kind::Flag, "old --deep"),
+            (Kind::Config, "serve.act"),
+            (Kind::Environment, "YIDAM_V_<NAME>_ARN"),
+        ] {
+            let found = at(kind, name);
+            assert_eq!(found.tier, Tier::Stable, "{name}");
+            assert!(found.deprecated.is_some(), "{name}");
+        }
+        // By its declared name, an alias stands where the command does.
+        let alias = standing(TABLE, Kind::Command, &["trial", "lab"]);
+        assert_eq!(alias.tier, Tier::Experimental);
+    }
+
+    #[test]
+    fn a_part_of_an_experimental_command_cannot_be_stable_and_its_own_deprecation_wins() {
+        let mut part = entry(Kind::Flag, "lab --x", Tier::Stable, true);
+        part.deprecated = Some(Deprecation {
+            leaves: "cli/v1.5.0",
+            replacement: "nearer",
+        });
+        let table = [part, entry(Kind::Command, "lab", Tier::Experimental, true)];
+        let found = standing(&table, Kind::Flag, &["lab --x"]);
+        assert_eq!(found.tier, Tier::Experimental);
+        assert_eq!(found.deprecated.map(|d| d.replacement), Some("nearer"));
+    }
+
+    /// Every help page a listed name is on carries its mark, and the order of a page is kept.
+    #[test]
+    fn help_marks_what_the_table_lists_and_nothing_else() {
+        const GONE: &str = "[deprecated, leaves in cli/v2.0.0: use `new`]";
+        let marked = mark(tree(), TABLE);
+        let about: Vec<(String, String)> = marked
+            .get_subcommands()
+            .map(|c| (c.get_name().into(), c.get_about().unwrap().to_string()))
+            .collect();
+        let want = [
+            ("old", format!("{GONE} The old one")),
+            ("lab", "[experimental] Trial".to_string()),
+            ("keep", "Stays".to_string()),
+        ];
+        assert_eq!(about, want.map(|(n, a)| (n.to_string(), a)));
+
+        let page = |path: &[&str], flag: &str| {
+            let argv = ["yidam"].iter().chain(path).chain([&flag]).copied();
+            let shown = mark(tree(), TABLE).try_get_matches_from(argv.collect::<Vec<_>>());
+            shown.expect_err("help is an early exit").to_string()
+        };
+        assert!(page(&["lab"], "--help").starts_with("[experimental] Trial, at length"));
+        assert!(page(&["lab"], "--help").contains("[experimental] Mixes"));
+        assert!(page(&["lab", "mix"], "-h").starts_with("[experimental] Mixes"));
+        assert_eq!(
+            page(&["lab", "mix"], "-h").matches('[').count(),
+            2,
+            "and `[OPTIONS]`"
+        );
+        let now = page(&["keep", "now"], "-h");
+        assert!(now.starts_with("Is here"), "{now}");
+        assert!(now.contains(&format!("{GONE} Does it")), "{now}");
+        assert!(now.contains("[experimental] Does it"), "{now}");
+        let long = page(&["keep", "now"], "--help");
+        assert!(
+            long.contains(&format!("{GONE} Does it, at length")),
+            "{long}"
+        );
+    }
+
+    #[test]
+    fn a_table_with_nothing_in_it_leaves_every_help_page_alone() {
+        let page = |c: Command| c.clone().render_long_help().to_string();
+        assert_eq!(page(mark(tree(), &[])), page(tree()));
+    }
+
+    #[test]
+    fn using_a_deprecated_name_is_noticed_however_it_is_spelled() {
+        for (argv, want) in [
+            (&["old"][..], &["old"][..]),
+            // Its flag goes with it: one line and not two.
+            (&["old", "--deep"], &["old"]),
+            (&["keep", "now"], &[]),
+            (&["keep", "was"], &["keep was"]),
+            (&["keep", "now", "--gone"], &["keep now --gone"]),
+            (&["keep", "now", "--current"], &[]),
+            (&["keep", "now", "--former"], &["keep now --former"]),
+            (
+                &["keep", "was", "--former"],
+                &["keep was", "keep now --former"],
+            ),
+            (&["keep", "now", "--zip"], &[]),
+            (&["keep", "now", "-z"], &["keep now -z"]),
+            // A value is not a use, and neither is a default.
+            (&["keep", "now", "--to=--gone"], &[]),
+            (&["keep", "now", "--", "--gone"], &[]),
+            (&["keep", "now", "was"], &[]),
+            // Experimental is not deprecated.
+            (&["lab", "mix"], &[]),
+            (&["keep", "now", "--try"], &[]),
+        ] {
+            assert_eq!(names(argv, &[]), want, "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn a_variable_is_used_when_it_is_set_and_not_empty() {
+        for (env, want) in [
+            (("YIDAM_OLD", "1"), &["YIDAM_OLD"][..]),
+            (("YIDAM_OLD", " "), &[]),
+            (("YIDAM_OLDER", "1"), &[]),
+            (("YIDAM_V_COLD_ARN", "a"), &["YIDAM_V_<NAME>_ARN"]),
+            (("YIDAM_V__ARN", "a"), &[]),
+            (("YIDAM_V_ARN", "a"), &[]),
+        ] {
+            assert_eq!(names(&["keep"], &[env]), want, "{env:?}");
+        }
+    }
+
+    #[test]
+    fn a_config_key_is_used_where_the_file_sets_it() {
+        for (text, want) in [
+            ("[vaults.cold]\nurl = 'x'", &["vaults.*.url"][..]),
+            ("[vaults.cold]\nregion = 'x'", &[]),
+            (
+                "[[due.dates]]\nclass = 'x'\n[[due.dates]]\nkey = 'y'",
+                &["due.dates[].key"],
+            ),
+            ("[[due.dates]]\nclass = 'x'", &[]),
+            ("[due]\ndates = 'x'", &[]),
+            ("[serve]\nact = true", &["serve"]),
+            ("", &[]),
+        ] {
+            let found = configured(TABLE, &toml::from_str(text).unwrap());
+            let found: Vec<&str> = found.iter().map(|s| s.name).collect();
+            assert_eq!(found, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_notice_is_one_line_with_the_release_and_the_replacement() {
+        let line = |s: &Surface| s.notice();
+        assert_eq!(
+            line(&TABLE[3]).as_deref(),
+            Some(
+                "warning: the flag `keep now --gone` is deprecated and leaves in cli/v2.0.0; \
+                 use `new`"
+            )
+        );
+        assert_eq!(line(&TABLE[0]), None);
+    }
+}

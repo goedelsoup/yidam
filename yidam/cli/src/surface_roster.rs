@@ -26,8 +26,10 @@
 //!   which `install.sh` also reads, what a dependency reads, and the knobs of the repository's
 //!   own build and tests. `docs/configuration.md` lists those as well.
 //!
-//! Cargo feature names and mise task names are left out on purpose. Every entry is `stable`:
-//! the tier table that will say otherwise is #2536.
+//! Cargo feature names and mise task names are left out on purpose. An entry's `tier`, and the
+//! release it leaves in where it is `deprecated`, come from [`yidam::tiers::SURFACES`]. That
+//! table marks commands, flags, config keys and variables, so a report path and a check id are
+//! always `stable` here, a path that only an experimental command reports included.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,6 +37,7 @@ use std::path::{Path, PathBuf};
 use clap::CommandFactory as _;
 use serde::Serialize;
 use serde_json::Value;
+use yidam::tiers::{self, Kind, Surface, Tier, SURFACES};
 
 #[path = "../tests/common/golden.rs"]
 mod golden;
@@ -43,8 +46,6 @@ mod golden;
 /// gates flags of `serve`. A feature that comes to gate a third is added here, or the builds
 /// without it fail the comparison.
 const WHOLE_TREE: bool = cfg!(all(feature = "tonpa", feature = "serve-http"));
-
-const TIER: &str = "stable";
 
 #[derive(Serialize)]
 struct Entry {
@@ -56,6 +57,9 @@ struct Entry {
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     values: BTreeSet<String>,
     tier: &'static str,
+    /// The release a deprecated name leaves in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deprecated: Option<String>,
 }
 
 impl Entry {
@@ -64,47 +68,68 @@ impl Entry {
             name,
             severity: None,
             values: BTreeSet::new(),
-            tier: TIER,
+            tier: Tier::Stable.as_str(),
+            deprecated: None,
+        }
+    }
+
+    /// This entry, standing where `table` puts any of the names it goes by.
+    fn standing(self, table: &[Surface], kind: Kind, names: &[String]) -> Self {
+        let found = tiers::standing(table, kind, names);
+        Self {
+            tier: found.tier.as_str(),
+            deprecated: found.deprecated.map(|d| d.leaves.to_string()),
+            ..self
         }
     }
 }
 
-fn entries(names: impl IntoIterator<Item = String>) -> Vec<Entry> {
-    let sorted: BTreeSet<String> = names.into_iter().collect();
-    sorted.into_iter().map(Entry::new).collect()
+/// A name, and every name the same surface goes by: an alias stands where its command does.
+type Names = BTreeMap<String, Vec<String>>;
+
+fn entries(table: &[Surface], kind: Kind, names: Names) -> Vec<Entry> {
+    names
+        .into_iter()
+        .map(|(name, known_as)| Entry::new(name).standing(table, kind, &known_as))
+        .collect()
 }
 
-/// The names of every command below `command`, and of every flag on it and below.
+/// The names of every command below `command`, and of every flag on it and below. `paths` is
+/// the command's own path, as walked and then as declared.
 fn walk_commands(
     command: &clap::Command,
-    path: &str,
-    commands: &mut BTreeSet<String>,
-    flags: &mut BTreeSet<String>,
+    paths: &[String],
+    commands: &mut Names,
+    flags: &mut Names,
 ) {
-    let under = |name: &str| {
-        if path.is_empty() {
-            name.to_string()
-        } else {
-            format!("{path} {name}")
-        }
+    let at_root = paths[0].is_empty();
+    let add = |out: &mut Names, spelled: String, declared: &str| {
+        let own = [spelled, declared.to_string()];
+        let name = tiers::joined(&paths[..1], &own[..1]).remove(0);
+        let mut known_as = vec![name.clone()];
+        known_as.extend(tiers::joined(paths, &own));
+        out.insert(name, known_as.clone());
+        known_as
     };
     for arg in command.get_arguments() {
-        if !path.is_empty() && arg.get_id() == "help" {
+        if !at_root && arg.get_id() == "help" {
             continue;
         }
+        let Some(declared) = tiers::flag_name(arg) else {
+            continue;
+        };
         let long = arg.get_long().into_iter();
         for name in long.chain(arg.get_all_aliases().into_iter().flatten()) {
-            flags.insert(under(&format!("--{name}")));
+            add(flags, format!("--{name}"), &declared);
         }
         let short = arg.get_short().into_iter();
         for name in short.chain(arg.get_all_short_aliases().into_iter().flatten()) {
-            flags.insert(under(&format!("-{name}")));
+            add(flags, format!("-{name}"), &declared);
         }
     }
     for sub in command.get_subcommands().filter(|c| c.get_name() != "help") {
         for name in std::iter::once(sub.get_name()).chain(sub.get_all_aliases()) {
-            let here = under(name);
-            commands.insert(here.clone());
+            let here = add(commands, name.to_string(), sub.get_name());
             walk_commands(sub, &here, commands, flags);
         }
     }
@@ -252,8 +277,8 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     let mut tree = crate::Cli::command();
     // `build` is what propagates global flags and adds `--version`.
     tree.build();
-    let (mut commands, mut flags) = (BTreeSet::new(), BTreeSet::new());
-    walk_commands(&tree, "", &mut commands, &mut flags);
+    let (mut commands, mut flags) = (Names::new(), Names::new());
+    walk_commands(&tree, &[String::new()], &mut commands, &mut flags);
 
     let report = schema_entries("../sdks/parity/fixtures/reports/report.schema.json");
 
@@ -266,7 +291,13 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         .collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let config = schema_entries("../../sadhana/config.schema.json");
+    let config = schema_entries("../../sadhana/config.schema.json")
+        .into_iter()
+        .map(|entry| {
+            let name = [entry.name.clone()];
+            entry.standing(SURFACES, Kind::Config, &name)
+        })
+        .collect();
 
     use yidam::env::{CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX};
     let environment = REGISTRY
@@ -278,15 +309,20 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
                 format!("{INDEX_PREFIX}{s}"),
             ]
         }))
-        .chain(shipped_reads());
+        .chain(shipped_reads())
+        .map(|name| (name.clone(), vec![name]))
+        .collect();
 
     vec![
-        ("commands", entries(commands)),
-        ("flags", entries(flags)),
+        ("commands", entries(SURFACES, Kind::Command, commands)),
+        ("flags", entries(SURFACES, Kind::Flag, flags)),
         ("report", report),
         ("checks", checks),
         ("config", config),
-        ("environment", entries(environment)),
+        (
+            "environment",
+            entries(SURFACES, Kind::Environment, environment),
+        ),
     ]
 }
 
@@ -388,15 +424,73 @@ fn a_command_walk_keeps_aliases_and_hidden_names() {
         ),
     );
     tree.build();
-    let (mut commands, mut flags) = (BTreeSet::new(), BTreeSet::new());
-    walk_commands(&tree, "", &mut commands, &mut flags);
+    let (mut commands, mut flags) = (Names::new(), Names::new());
+    walk_commands(&tree, &[String::new()], &mut commands, &mut flags);
     assert_eq!(
-        Vec::from_iter(commands),
+        Vec::from_iter(commands.keys()),
         ["old", "old inner", "outer", "outer inner"]
     );
     let deep: Vec<&str> = flags
-        .iter()
+        .keys()
         .filter_map(|f| f.strip_prefix("outer inner "))
         .collect();
     assert_eq!(deep, ["--deep", "--deeper", "-d"]);
+}
+
+/// Each column is the table's: an entry for a command reaches its alias and its flags, and one
+/// for an alias stays on the alias.
+#[test]
+fn a_tier_and_a_deprecation_are_read_from_the_table() {
+    let mut tree = clap::Command::new("x").subcommand(
+        clap::Command::new("outer")
+            .alias("old")
+            .arg(clap::Arg::new("deep").long("deep").alias("deeper")),
+    );
+    tree.build();
+    let columns = |table: &[Surface]| -> Vec<String> {
+        let (mut commands, mut flags) = (Names::new(), Names::new());
+        walk_commands(&tree, &[String::new()], &mut commands, &mut flags);
+        flags.retain(|name, _| name.contains("deep"));
+        let commands = entries(table, Kind::Command, commands);
+        commands
+            .into_iter()
+            .chain(entries(table, Kind::Flag, flags))
+            .map(|e| format!("{} {} {}", e.name, e.tier, e.deprecated.unwrap_or_default()))
+            .collect()
+    };
+    let entry = |kind, name, tier, leaves: Option<&'static str>| Surface {
+        kind,
+        name,
+        tier,
+        deprecated: leaves.map(|leaves| tiers::Deprecation {
+            leaves,
+            replacement: "new",
+        }),
+    };
+    assert_eq!(
+        columns(&[entry(Kind::Command, "outer", Tier::Experimental, None)]),
+        [
+            "old experimental ",
+            "outer experimental ",
+            "old --deep experimental ",
+            "old --deeper experimental ",
+            "outer --deep experimental ",
+            "outer --deeper experimental ",
+        ]
+    );
+    let gone = Some("cli/v2.0.0");
+    assert_eq!(
+        columns(&[
+            entry(Kind::Command, "old", Tier::Stable, gone),
+            entry(Kind::Flag, "outer --deeper", Tier::Stable, gone),
+        ]),
+        [
+            "old stable cli/v2.0.0",
+            "outer stable ",
+            "old --deep stable cli/v2.0.0",
+            "old --deeper stable cli/v2.0.0",
+            "outer --deep stable ",
+            "outer --deeper stable cli/v2.0.0",
+        ]
+    );
 }
