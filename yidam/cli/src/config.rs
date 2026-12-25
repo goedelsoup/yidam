@@ -1332,7 +1332,7 @@ enum LoadError {
     Parse {
         path: std::path::PathBuf,
         error: toml::de::Error,
-        newer: Option<crate::newer::NewerCorpus>,
+        newer: Option<Box<crate::newer::NewerCorpus>>,
     },
 }
 
@@ -1350,7 +1350,7 @@ impl LoadError {
                 .context(format!("reading {}", path.display())),
             Self::Parse { path, error, newer } => crate::newer::explained(
                 anyhow::Error::new(error.clone()).context(format!("parsing {}", path.display())),
-                newer.clone(),
+                newer.as_deref().cloned(),
             ),
         }
     }
@@ -1395,7 +1395,8 @@ impl Config {
         })?;
         toml::from_str(&text).map_err(|error| LoadError::Parse {
             path,
-            newer: crate::newer::cause(&error, crate::newer::manifest(root).as_deref()),
+            newer: crate::newer::cause(&error, crate::newer::manifest(root).as_deref())
+                .map(Box::new),
             error,
         })
     }
