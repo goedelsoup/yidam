@@ -379,27 +379,32 @@ refuses a rename of one ([#2765](https://github.com/goedelsoup/yidam/issues/2765
 
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
-the removals ledger, because no release before it promised to keep one. So may every 0.x release.
+the removals ledger, because no release before it promised to keep one. So may every 0.x minor.
 
 Three more things bind with them:
 
 - **A notice holds until the release it gave** (#2751). A name shipped as leaving in `cli/v3.0.0` is
-  still there in `cli/v2.0.0`, whichever tier it has. What counts is the release the last final
-  release named, so an earlier date needs a final release that ships it.
-- **A demotion takes the notice a removal does** (#2753). An experimental name may leave in any
-  minor, so making a stable one experimental is a removal in two steps. It needs a major, and a final
-  release before it that shipped the name `deprecated` with that major or an earlier one. Mark it
-  `experimental`, and drop the notice, once the manifest says that major or a candidate for it. Do it
-  at the latest in the pull request that sets the final version. From there
-  `yidam/cli/tests/gates/surface_tiers.rs` refuses the notice while the name is still here. A
-  demotion has no line in the ledger to say which release it is for. The notice has one wording, so
-  before that major stderr says that the name leaves in it, and to use a replacement.
+  still there in `cli/v2.0.0`, whichever tier it has. A later release may give a later date or
+  withdraw the notice. It may not give an earlier one.
+- **A demotion has a notice of its own** (#2753). An experimental name may leave in any minor, so
+  making a stable one experimental is a removal in two steps. It needs a major, and a final release
+  before it that shipped the name with the marker for that major or an earlier one. The marker is
+  the tier `Tier::StableUntil(2)` in `tiers.rs`. It says that the name is stable until `cli/v2.0.0`
+  and experimental from then on. Using the name prints that on stderr, with no word of leaving and
+  nothing to use instead. The roster carries it as `experimental_in`. Mark the name
+  `Tier::Experimental` once the manifest says that major or a candidate for it, and at the latest in
+  the pull request that sets the final version. From there
+  `yidam/cli/tests/gates/surface_tiers.rs` refuses the marker. A `deprecated` notice does not count
+  as this one, since it said that the name leaves.
 - **A release candidate is not a release** (#2752). A notice that only `cli/v2.0.0-rc.1` carried is
   no notice in `cli/v2.0.0`. A notice names a final release, and a candidate for that release may
   already be without the name.
 
-**Every removal is listed in an upgrade note**, before 1.0 too (#2754). The ledger is for maintainers,
-and the note is what a user reads. One note answers for whatever its ledger line covers.
+**No name leaves in a patch**, of either tier and before 1.0 too (#2772). `0.x.z` is a patch where `z`
+is not 0. An experimental name leaves in a minor or a major.
+
+**Every removal is listed in an upgrade note**, before 1.0 too (#2754), and so is every demotion. The
+ledger is for maintainers, and the note is what a user reads. One name answers for what is below it.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
@@ -443,7 +448,9 @@ the ledger writes it:
 Removed: `yidam catalog fetch`, `yidam lint --range`, `vaults.*.url`, `status: index_present`.
 ```
 
-A name anywhere else in a note does not count, since notes name commands for other reasons.
+A name anywhere else in a note does not count, since notes name commands for other reasons. A name
+that was stable and is now experimental is listed in the same way, in a paragraph that starts
+`Now experimental:`.
 
 A tag with a hyphen, such as `cli/v1.0.0-rc.1`, is a candidate, and the gate never compares with
 one. It sorts before its own release and after every earlier one, and two candidates of one release
@@ -452,9 +459,10 @@ are not told apart. So a name that only a candidate had may go without a line.
 Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
 after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
 release did not ship as deprecated, and a name that leaves before the release its notice gave. It
-fails a `stable` name that becomes `experimental` on the same three grounds. A report path, a check
-id and one value of a closed set cannot be marked deprecated, so a stable one needs the line and the
-major.
+fails a `stable` name that becomes `experimental` on the same three grounds, by the notice for that,
+and a notice that moved earlier. In any release it fails a name that leaves in a patch. A report
+path, a check id and one value of a closed set cannot be marked, so a stable one needs the line and
+the major.
 `cli/v0.36.0` carried none, so the comparison starts once a **final** release after it is out, and
 until then the gate reports itself skipped. A candidate that carries a roster does not start it. So
 if `cli/v1.0.0` were the first final release with one, nothing would have been compared for it. A

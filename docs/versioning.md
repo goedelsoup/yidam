@@ -239,7 +239,7 @@ rather than guessing at an envelope it cannot read.
 
 A command, a flag, a config key or an environment variable is `stable` or `experimental`. The CLI's
 semver binds the `stable` ones only. [The CLI reference](cli-reference.md#stability) lists every
-name that is experimental or deprecated. A name it does not list is `stable`. A config key is one of
+name that is experimental or has a notice. A name it does not list is `stable`. A config key is one of
 the repository's `config.toml`, a binding or a collation. The keys of other files have no tier yet.
 
 | Tier | May change in a minor | May leave |
@@ -248,7 +248,13 @@ the repository's `config.toml`, a binding or a collation. The keys of other file
 | `experimental` | In any way, with an upgrade note | In any minor, with an upgrade note |
 
 A deprecation notice names the release the name leaves in. The name stays until that release,
-whichever tier it has. A stable name becomes experimental only at a major, after the same notice.
+whichever tier it has. A later release may withdraw the notice or name a later release in it, and
+may not name an earlier one.
+
+A stable name becomes experimental only at a major. A release before that ships it with a notice of
+its own, which names the major. The upgrade note of that major lists it.
+
+No name leaves in a patch release, and `0.x.z` is a patch where `z` is not 0.
 
 A release candidate is not a release. A notice that only `cli/v2.0.0-rc.1` carried does not count as
 one for `cli/v2.0.0`.
@@ -258,7 +264,7 @@ is experimental as a whole. A path inside a field that several commands emit is 
 all of them are.
 
 These rules bind the releases after `cli/v1.0.0`. That release may itself drop a stable name that was
-never deprecated, and so may each release before it. Every removal, before that release or after it, is
+never deprecated, and so may each minor before it. Every removal, before that release or after it, is
 named in an [upgrade note](upgrading.md) and recorded in
 [the removals ledger](https://github.com/goedelsoup/yidam/blob/main/yidam/cli/surface/removals.toml).
 

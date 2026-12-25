@@ -9,7 +9,8 @@
 //! - the page's table and the tier table hold the same rows;
 //! - every entry, and every replacement one names, is a name on the roster;
 //! - a deprecated name whose release is the manifest's version, or an older one, fails while the
-//!   roster still has it.
+//!   roster still has it;
+//! - a name that was to become experimental by the manifest's version fails until it is marked so.
 //!
 //! Once such a name is taken out, its entry names nothing and has to go too. When a stable name
 //! may be taken out at all is `surface_roster.rs`'s question.
@@ -35,7 +36,10 @@ fn row(surface: &Surface) -> String {
     let cells = [
         format!("`{}`", surface.name),
         surface.kind.label().to_string(),
-        format!("`{}`", surface.tier.as_str()),
+        surface.tier.experimental_in().map_or_else(
+            || format!("`{}`", surface.tier.as_str()),
+            |release| format!("`{}` until `{release}`", surface.tier.as_str()),
+        ),
         leaves,
         instead,
     ];
@@ -108,7 +112,7 @@ fn unfounded(table: &[Surface], roster: &Names) -> Vec<String> {
                     None => say("leaves in something that is not a `cli/v<x>.<y>.<z>` tag"),
                     Some((.., false)) => say("leaves in a candidate, which is not a release"),
                     Some((major, minor, patch, _))
-                        if surface.tier == Tier::Stable
+                        if surface.tier != Tier::Experimental
                             && major > 0
                             && (minor, patch) != (0, 0) =>
                     {
@@ -130,6 +134,18 @@ fn outlived(table: &[Surface], roster: &Names, now: Version) -> Vec<String> {
             let due = s.deprecated.and_then(|d| version(d.leaves));
             let there = roster.get(s.kind.section());
             due.is_some_and(|due| due <= now) && there.is_some_and(|n| n.contains(s.name))
+        })
+        .map(row)
+        .collect()
+}
+
+/// The entries still stable in the release they were to become experimental in.
+fn undemoted(table: &[Surface], now: Version) -> Vec<String> {
+    table
+        .iter()
+        .filter(|s| {
+            let due = s.tier.experimental_in().and_then(|r| version(&r));
+            due.is_some_and(|due| due <= now)
         })
         .map(row)
         .collect()
@@ -165,6 +181,14 @@ fn the_page_the_table_and_the_surface_agree() {
         found.is_empty(),
         "these were to leave by {}, and are still here:\n  {}\n\nTake each out, or move the \
          release it leaves in.",
+        env!("CARGO_PKG_VERSION"),
+        found.join("\n  ")
+    );
+    let found = undemoted(SURFACES, manifest_version());
+    assert!(
+        found.is_empty(),
+        "these were to become experimental by {}, and are still stable:\n  {}\n\nMark each \
+         `Tier::Experimental`, or raise the major in its `Tier::StableUntil`.",
         env!("CARGO_PKG_VERSION"),
         found.join("\n  ")
     );
@@ -228,6 +252,30 @@ fn a_row_missing_stray_or_wrong_is_found() {
     assert!(undocumented(&[], "No table.\n").is_empty());
 }
 
+/// Its row says until when, in the columns there were, so that every row written before stands.
+#[test]
+fn a_name_that_becomes_experimental_has_a_row_and_a_release_to_do_it_in() {
+    let lab = entry(Kind::Command, "lab", Tier::StableUntil(2), None);
+    assert_eq!(
+        row(&lab),
+        "| `lab` | command | `stable` until `cli/v2.0.0` |  |  |"
+    );
+    assert!(
+        unfounded(&[lab], &surface()).is_empty(),
+        "it needs no replacement"
+    );
+    let page = "| Surface | Kind | Tier | Leaves in | Use instead |\n|---|---|---|---|---|\n\
+                | `lab` | command | `stable` until `cli/v2.0.0` | | |\n";
+    assert!(undocumented(&[lab], page).is_empty());
+    assert_eq!(undocumented(&[LAB], page).len(), 2);
+
+    let at = |tag: &str| undemoted(&[lab, LAB, OLD], version(tag).expect(tag)).len();
+    assert_eq!(at("cli/v1.9.0"), 0);
+    assert_eq!(at("cli/v2.0.0-rc.1"), 0);
+    assert_eq!(at("cli/v2.0.0"), 1);
+    assert_eq!(at("cli/v2.1.0"), 1);
+}
+
 #[test]
 fn an_entry_has_to_name_something_and_say_something() {
     assert!(unfounded(&[LAB, OLD], &surface()).is_empty());
@@ -279,6 +327,10 @@ fn an_entry_has_to_name_something_and_say_something() {
             "{why}: {found:?}"
         );
     }
+    // Until it is experimental, a name leaves as a stable one does.
+    let early = Some(("cli/v1.4.0", "lab"));
+    let both = entry(Kind::Config, "mode", Tier::StableUntil(2), early);
+    assert_eq!(unfounded(&[both], &surface()).len(), 1);
     assert_eq!(unfounded(&[LAB, LAB], &surface()).len(), 1);
     // Before 1.0 a stable name may leave in a minor, and an experimental one always may.
     for (tier, leaves) in [(stable, "cli/v0.40.0"), (Tier::Experimental, "cli/v1.4.0")] {

@@ -1,7 +1,7 @@
 //! Which public names are not promised, and which are going away (#2536, RFC-0099 D1).
 //!
 //! [`SURFACES`] is the one place a command, a flag, a key of a file or an environment variable is
-//! marked `experimental` or deprecated. A name it does not list is `stable`. A table and not
+//! marked `experimental`, deprecated, or stable until a major. A name it does not list is `stable`. A table and not
 //! clap metadata, because a key and a variable have no clap entry to carry a tier.
 //!
 //! What reads it:
@@ -9,12 +9,15 @@
 //! - [`mark`] puts the mark in front of a command's or a flag's description, before `main.rs`
 //!   renders any help, so `--help`, `--help-all` and `yidam <command> --help` all have it.
 //! - `help::render` lists the experimental commands of `--help-all` in a group of their own.
-//! - [`warn`] and [`warn_keys`] print one line on stderr when a deprecated name is used. Each
+//! - [`warn`] and [`warn_keys`] print one line on stderr when a name with a notice is used: one
+//!   that is deprecated, or that becomes experimental at a major. Each
 //!   process does, so a command that runs yidam again (`gates run`, `--staged`) can repeat the line
 //!   for a variable or a key.
-//! - `surface_roster.rs` takes the roster's `tier` and `deprecated` columns from it.
+//! - `surface_roster.rs` takes the roster's `tier`, `deprecated` and `experimental_in` columns
+//!   from it.
 //! - `tests/gates/surface_tiers.rs` holds `docs/cli-reference.md` to it, holds every entry to a
-//!   name that exists, and fails once a deprecated name outlives its release.
+//!   name that exists, and fails once a deprecated name outlives its release, or a stable one
+//!   the major it was to become experimental in.
 //!
 //! A command's entry covers its subcommands and flags, and a key's covers the keys below it
 //! in the same file. A report has no entry: one from an experimental command is experimental whole, and the
@@ -79,6 +82,11 @@ impl Kind {
 pub enum Tier {
     /// A minor only adds to it. It leaves at a major, after a release that shipped it deprecated.
     Stable,
+    /// Stable, and experimental from this major on: `StableUntil(2)` ends in `cli/v2.0.0`.
+    ///
+    /// A tier and not a [`Deprecation`], because the name stays and nothing replaces it. The
+    /// table has to ship this in a final release before the name can be marked `Experimental`.
+    StableUntil(u64),
     /// It may change or leave in any minor, with an upgrade note.
     Experimental,
 }
@@ -86,8 +94,16 @@ pub enum Tier {
 impl Tier {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Stable => "stable",
+            Self::Stable | Self::StableUntil(_) => "stable",
             Self::Experimental => "experimental",
+        }
+    }
+
+    /// The release a stable name becomes experimental in, as its tag.
+    pub fn experimental_in(self) -> Option<String> {
+        match self {
+            Self::StableUntil(major) => Some(format!("cli/v{major}.0.0")),
+            Self::Stable | Self::Experimental => None,
         }
     }
 }
@@ -112,7 +128,7 @@ pub struct Surface {
     pub deprecated: Option<Deprecation>,
 }
 
-/// Every name that is experimental or deprecated. An entry here needs its row under "Stability"
+/// Every name that is experimental or has a notice. An entry here needs its row under "Stability"
 /// in `docs/cli-reference.md` and a regenerated roster; the gates name whichever is missing.
 ///
 /// Empty until somebody decides otherwise. Which names are experimental at 1.0 is an audit
@@ -149,16 +165,27 @@ impl Surface {
         .unwrap_or_default()
     }
 
-    /// The line a person sees on using this name, or `None` where it is not going away.
-    fn notice(&self) -> Option<String> {
-        let gone = self.deprecated?;
-        Some(format!(
-            "warning: the {} `{}` is deprecated and leaves in {}; use `{}`",
-            self.kind.label(),
-            self.name,
-            gone.leaves,
-            gone.replacement
-        ))
+    /// Whether using this name is worth a line on stderr.
+    fn has_notice(&self) -> bool {
+        self.deprecated.is_some() || self.tier.experimental_in().is_some()
+    }
+
+    /// The lines a person sees on using this name: none where it stays as it is.
+    fn notices(&self) -> Vec<String> {
+        let (kind, name) = (self.kind.label(), self.name);
+        let demoted = self.tier.experimental_in().map(|release| {
+            format!(
+                "warning: the {kind} `{name}` becomes experimental in {release}; from then on a \
+                 minor release may change or remove it"
+            )
+        });
+        let gone = self.deprecated.map(|gone| {
+            format!(
+                "warning: the {kind} `{name}` is deprecated and leaves in {}; use `{}`",
+                gone.leaves, gone.replacement
+            )
+        });
+        demoted.into_iter().chain(gone).collect()
     }
 }
 
@@ -167,6 +194,9 @@ impl Standing<'_> {
         let mut parts = Vec::new();
         if self.tier == Tier::Experimental {
             parts.push(self.tier.as_str().to_string());
+        }
+        if let Some(release) = self.tier.experimental_in() {
+            parts.push(format!("becomes experimental in {release}"));
         }
         if let Some(gone) = self.deprecated {
             parts.push(format!(
@@ -181,8 +211,9 @@ impl Standing<'_> {
 /// The standing of one surface, given every name it goes by: an alias stands where the name it
 /// is an alias of does.
 ///
-/// A part of something experimental is experimental, whatever its own entry says. Of two
-/// deprecations, the one closer to the name is its own.
+/// A part of something experimental is experimental, whatever its own entry says, and so becomes
+/// experimental at the earliest major any entry covering it gives. Of two deprecations, the one
+/// closer to the name is its own.
 pub fn standing<'t, S: AsRef<str>>(table: &'t [Surface], kind: Kind, names: &[S]) -> Standing<'t> {
     let mut covering: Vec<&Surface> = table
         .iter()
@@ -190,11 +221,15 @@ pub fn standing<'t, S: AsRef<str>>(table: &'t [Surface], kind: Kind, names: &[S]
         .collect();
     covering.sort_by_key(|s| s.name.len());
     let experimental = covering.iter().any(|s| s.tier == Tier::Experimental);
+    let ends = covering.iter().filter_map(|s| match s.tier {
+        Tier::StableUntil(major) => Some(major),
+        Tier::Stable | Tier::Experimental => None,
+    });
     Standing {
-        tier: if experimental {
-            Tier::Experimental
-        } else {
-            Tier::Stable
+        tier: match ends.min() {
+            _ if experimental => Tier::Experimental,
+            Some(major) => Tier::StableUntil(major),
+            None => Tier::Stable,
         },
         deprecated: covering.iter().rev().find_map(|s| s.deprecated.as_ref()),
     }
@@ -340,7 +375,7 @@ fn spellings(arg: &Arg, tokens: &[String]) -> Vec<String> {
     long.chain(short).collect()
 }
 
-/// The deprecated entries of `table` that this invocation, or `env`, uses.
+/// The entries of `table` with a notice that this invocation, or `env`, uses.
 fn used<'t>(
     table: &'t [Surface],
     tree: &Command,
@@ -359,7 +394,7 @@ fn used<'t>(
         .collect();
     table
         .iter()
-        .filter(|s| s.deprecated.is_some())
+        .filter(|s| s.has_notice())
         .filter(|s| match s.kind {
             Kind::Command | Kind::Flag => typed.iter().any(|(kind, name)| s.covers(*kind, name)),
             Kind::Environment => set.iter().any(|n| is_variable(s.name, n)),
@@ -381,11 +416,11 @@ fn is_variable(listed: &str, name: &str) -> bool {
     }
 }
 
-/// The deprecated entries of `table` whose key `file`, one of `kind`, sets.
+/// The entries of `table` with a notice whose key `file`, one of `kind`, sets.
 fn configured<'t>(table: &'t [Surface], kind: Kind, file: &toml::Value) -> Vec<&'t Surface> {
     table
         .iter()
-        .filter(|s| s.kind == kind && s.deprecated.is_some())
+        .filter(|s| s.kind == kind && s.has_notice())
         .filter(|s| {
             let steps: Vec<&str> = s.name.split('.').collect();
             has(file, &steps)
@@ -419,7 +454,7 @@ fn in_elements(value: &toml::Value, depth: usize, below: &[&str]) -> bool {
         .is_some_and(|items| items.iter().any(|v| in_elements(v, depth - 1, below)))
 }
 
-/// One line on stderr for each deprecated command, flag and variable this invocation uses.
+/// A line on stderr for each notice of a command, a flag or a variable this invocation uses.
 pub fn warn(tree: &Command, matches: &ArgMatches, env: &Env) {
     if SURFACES.is_empty() {
         return;
@@ -431,7 +466,7 @@ pub fn warn(tree: &Command, matches: &ArgMatches, env: &Env) {
     say(&used(SURFACES, tree, matches, &argv, env));
 }
 
-/// One line on stderr for each deprecated key a file of `kind` sets.
+/// A line on stderr for each notice of a key a file of `kind` sets.
 ///
 /// `text` is one that already parsed. A key is named once however many times a process reads
 /// the file, in how many repositories, or at how many commits: `intersect diff` reads a binding
@@ -502,7 +537,7 @@ fn unsaid(said: &mut Said, surfaces: &[&Surface]) -> Vec<String> {
     surfaces
         .iter()
         .filter(|s| said.insert((s.kind.section(), s.name)))
-        .filter_map(|s| s.notice())
+        .flat_map(|s| s.notices())
         .collect()
 }
 
@@ -787,14 +822,85 @@ mod tests {
 
     #[test]
     fn the_notice_is_one_line_with_the_release_and_the_replacement() {
-        let line = |s: &Surface| s.notice();
         assert_eq!(
-            line(&TABLE[3]).as_deref(),
-            Some(
+            TABLE[3].notices(),
+            [
                 "warning: the flag `keep now --gone` is deprecated and leaves in cli/v2.0.0; \
                  use `new`"
-            )
+            ]
         );
-        assert_eq!(line(&TABLE[0]), None);
+        assert_eq!(TABLE[0].notices(), [""; 0]);
+    }
+
+    /// A name that becomes experimental stays, so its line neither says that it leaves nor names
+    /// something to use instead.
+    #[test]
+    fn a_demotion_has_a_notice_of_its_own() {
+        const DEMOTED: &[Surface] = &[
+            entry(Kind::Command, "old", Tier::StableUntil(2), false),
+            entry(Kind::Flag, "keep now --gone", Tier::StableUntil(3), true),
+            entry(Kind::Config, "serve", Tier::StableUntil(2), false),
+            entry(Kind::Environment, "YIDAM_OLD", Tier::StableUntil(2), false),
+        ];
+        let line = "warning: the command `old` becomes experimental in cli/v2.0.0; from then on a \
+                    minor release may change or remove it";
+        assert_eq!(DEMOTED[0].notices(), [line]);
+        for word in ["leaves", "deprecated", "use `"] {
+            assert!(!line.contains(word), "{word}");
+        }
+        // Two marks are two lines, and the first is not lost to the second.
+        let both = DEMOTED[1].notices();
+        assert!(
+            both[0].contains("becomes experimental in cli/v3.0.0"),
+            "{both:?}"
+        );
+        assert!(both[1].contains("leaves in cli/v2.0.0"), "{both:?}");
+        assert_eq!(both.len(), 2);
+
+        let argv = ["old".to_string()];
+        let matches = tree().try_get_matches_from(["yidam", "old"]).unwrap();
+        let env = Env::of(&[("YIDAM_OLD", "1")]);
+        let found = used(DEMOTED, &tree(), &matches, &argv, &env);
+        let found: Vec<&str> = found.iter().map(|s| s.name).collect();
+        assert_eq!(found, ["old", "YIDAM_OLD"]);
+        let file = toml::from_str("[serve]\nact = true").unwrap();
+        assert_eq!(configured(DEMOTED, Kind::Config, &file).len(), 1);
+
+        let page = |path: &[&str]| {
+            let argv = ["yidam"].iter().chain(path).chain([&"-h"]).copied();
+            let shown = mark(tree(), DEMOTED).try_get_matches_from(argv.collect::<Vec<_>>());
+            shown.expect_err("help is an early exit").to_string()
+        };
+        let about = page(&["old"]);
+        assert!(
+            about.starts_with("[becomes experimental in cli/v2.0.0] The old one"),
+            "{about}"
+        );
+        assert!(!about.contains("leaves"), "{about}");
+    }
+
+    /// It is stable until its major, and a part is experimental no later than its whole.
+    #[test]
+    fn a_name_that_becomes_experimental_is_stable_until_then() {
+        let table = [
+            entry(Kind::Command, "lab", Tier::StableUntil(3), false),
+            entry(Kind::Flag, "lab --early", Tier::StableUntil(2), false),
+            entry(Kind::Flag, "lab --late", Tier::StableUntil(4), false),
+            entry(Kind::Flag, "lab --now", Tier::Experimental, false),
+        ];
+        for (name, tier) in [
+            ("lab --deep", Tier::StableUntil(3)),
+            ("lab --early", Tier::StableUntil(2)),
+            ("lab --late", Tier::StableUntil(3)),
+            ("lab --now", Tier::Experimental),
+            ("other --deep", Tier::Stable),
+        ] {
+            assert_eq!(standing(&table, Kind::Flag, &[name]).tier, tier, "{name}");
+        }
+        assert_eq!(Tier::StableUntil(3).as_str(), "stable");
+        assert_eq!(
+            Tier::StableUntil(3).experimental_in().as_deref(),
+            Some("cli/v3.0.0")
+        );
     }
 }

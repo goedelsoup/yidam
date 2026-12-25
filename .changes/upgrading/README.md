@@ -8,6 +8,7 @@ Each file here is one upgrade note waiting for its release. See
 - Keep every sentence within 20 words. `docs/upgrading.md` is a Tier 1 page.
 - List each public name that leaves in a paragraph that starts `Removed:`, in backticks. Put `yidam`
   before a command or a flag. Write any other name as `yidam/cli/surface/removals.toml` does.
+- List each stable name that became experimental in the same way, after `Now experimental:`.
 - Write a relative link as it will read from `docs/upgrading.md`, such as `(cli-reference.md)`.
 
 Do not edit `docs/upgrading.md` to add a note. Every note written there landed on one line, so
