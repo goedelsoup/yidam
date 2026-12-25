@@ -1484,8 +1484,9 @@ where both layers select a node, until the host writes one for it.
 Entries that end somewhere are followed to the end. Every node a chain reaches keeps at least one
 verdict that nothing preempts.
 
-`cluster workflow` does not read a binding this way. It writes a step for a binding with a circle, as
-it does for one that is wrong on its own in another way, and the pod refuses it.
+`cluster workflow` reads a binding this way too (#2770). It writes no step for one that is wrong on
+its own, with a circle or in another way. It exits 2 with the message `check` gives. The pod and the
+lander keep the same refusal, because a workflow can be older than the binding it runs.
 
 ## Amendment — a bare layer name pairs norms by name (2026-12-25)
 

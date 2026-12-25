@@ -108,20 +108,8 @@ pub(super) struct Collation {
     decl: CollationFile,
 }
 
-/// A collation's corpora, read off its text without evaluating it: what a landing holds to
-/// `HEAD` and what a cluster pod installs (RFC-0086, Phase 6).
-pub(super) fn seats_of(file: &str, text: &str, pin: &PinAt) -> Result<Seats> {
-    let decl: CollationFile = read_toml(file, text, pin)?;
-    crate::tiers::warn_keys(crate::tiers::Kind::Collation, text);
-    Ok(Seats {
-        subjects: decl.seats.iter().map(|s| s.corpus.clone()).collect(),
-        layers: vec![(decl.template.corpus.clone(), decl.template.role.clone())],
-        seat_names: decl.seats.iter().map(|s| s.name().to_string()).collect(),
-    })
-}
-
 impl Collation {
-    fn read(root: &Path, name: &str) -> Result<Self> {
+    pub(super) fn read(root: &Path, name: &str) -> Result<Self> {
         let file = binding_file(name);
         let text = match std::fs::read_to_string(binding_path(root, name)) {
             Ok(text) => text,
@@ -185,6 +173,29 @@ impl Collation {
             text: text.to_string(),
             decl,
         })
+    }
+
+    /// The corpora it names, read without evaluating it: what a landing holds to `HEAD` and
+    /// what a cluster pod installs (RFC-0086, Phase 6).
+    pub(super) fn seats(&self) -> Seats {
+        let TemplateDecl { corpus, role } = &self.decl.template;
+        let seats = &self.decl.seats;
+        Seats {
+            subjects: seats.iter().map(|s| s.corpus.clone()).collect(),
+            layers: vec![(corpus.clone(), role.clone())],
+            seat_names: seats.iter().map(|s| s.name().to_string()).collect(),
+        }
+    }
+
+    /// Refuse a seat whose maps contradict each other. [`Collation::parse`] does not: the seat
+    /// is withheld by name and the others are read (RFC-0086 §5).
+    pub(super) fn refuse_contradictions(&self) -> Result<()> {
+        for seat in &self.decl.seats {
+            seat.layer(&self.decl.template)
+                .refuse_contradiction(&self.file)
+                .with_context(|| format!("the seat `{}` cannot be read", seat.name()))?;
+        }
+        Ok(())
     }
 }
 

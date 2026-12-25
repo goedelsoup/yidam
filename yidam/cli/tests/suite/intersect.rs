@@ -64,7 +64,7 @@ id = "s"
 class = "source"
 "#;
 
-const BINDING: &str = r#"[subject]
+pub(crate) const BINDING: &str = r#"[subject]
 corpus = "."
 
 [[layers]]

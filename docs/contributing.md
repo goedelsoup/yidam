@@ -27,6 +27,38 @@ the binary built from this tree. That is per-repository on purpose — a per-mac
 location meant building here clobbered every derived repo's pinned binary, and building in one
 of those clobbered this.
 
+### On Windows
+
+Set two things **before** you clone, as CI and the release build do:
+
+```sh
+git config --global core.symlinks true
+git config --global core.autocrlf false
+```
+
+Windows must also let you create symlinks. Turn on Developer Mode, or clone from an elevated
+shell ([Git for Windows on symbolic links](https://gitforwindows.org/symbolic-links.html)).
+
+Five entries under `yidam/cli/` are symlinks, so that `cargo package` picks up files from outside
+the crate: `design`, `example-corpora`, `mcp-contract.json`, `plugin-skills` and `policy`.
+Without `core.symlinks`, Git writes each as a small text file holding a path. The crate then does
+not compile, and `build.rs` reports that `design/tokens.css` is unreadable. With `core.autocrlf`
+on, the files compiled into the binary carry CRLF, and its scaffolds differ from every other
+build's.
+
+To check a clone you already have, run `git config core.symlinks`. If it prints `false`, set it
+in that clone and check the five out again:
+
+```sh
+git config core.symlinks true
+git checkout -- yidam/cli/design yidam/cli/example-corpora yidam/cli/mcp-contract.json yidam/cli/plugin-skills yidam/cli/policy
+```
+
+If `core.autocrlf` was on, clone again instead.
+
+CI builds only the keyword feature set on Windows, and runs a few of the suite's tests there. Some
+`mise` tasks [do not run on Windows](installation.md#windows). For the full setup above, use WSL.
+
 ## Before you push
 
 ```sh

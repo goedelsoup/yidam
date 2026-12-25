@@ -69,7 +69,7 @@ recorded by the harness, not by this file — see Layer 3.
 `mise run yidam-vendor-update` re-vendors `.yidam/.vendor/prelude/` at the newest `cli/v*`
 release — a pin `yidam-build` can download rather than compile (#1308) — and re-pins the
 file, leaving domain-owned content (`corpus/`, `agents/`, `crates/`) untouched;
-`YIDAM_REF=cli/v0.36.0` targets a specific tag or branch, and `YIDAM_REF=HEAD` unreleased main.
+`YIDAM_REF=<tag>` targets a specific tag or branch, and `YIDAM_REF=HEAD` unreleased main.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A typo or vocabulary fix to the
 prelude is a CLI **patch**. Derived repos adopt it by re-vendoring at the new release:

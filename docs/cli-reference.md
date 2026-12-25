@@ -787,12 +787,16 @@ meets it at session start.
 ### Adopting one in a corpus that already exists
 
 The bootstrap writes the decision record at genesis. A repository older than the layer has
-none. Re-vendor the prelude first, then adopt:
+none. Re-vendor the prelude first, build the CLI it pins, then adopt:
 
 ```sh
-YIDAM_REF=cli/v0.10.0 mise run yidam-vendor-update
+mise run yidam-vendor-update
+mise run yidam-build
 yidam kuten adopt inquiry
 ```
+
+The first command takes the newest `cli/v*` release, so you name no version. It refuses a corpus
+[pinned ahead of that release](troubleshooting.md#the-update-refuses-because-the-pin-is-ahead).
 
 `adopt` copies the revision from the vendored profile. Typing it by hand is the error the
 revision exists to survive.
@@ -2172,6 +2176,8 @@ prints an Argo `Workflow`. With `--cron` it prints a `CronWorkflow` that admits 
 `--on-push` it also prints an Argo Events `EventSource` and `Sensor`. A push to the branch
 then submits the run, which admits first. It
 runs in a checkout and writes nothing. Every flag it takes overrides one `[cluster]` key.
+It exits 2 and prints no manifest where a binding or a collation is wrong on its own. The message is
+the one `intersect check` gives.
 `--sweep <SCHEDULE>` prints one `CronWorkflow` that runs `land --drafts`, and no run.
 `--image` names the container image every pod runs. A binding over a path dependency is not a
 step. The header names it, and stderr warns with what lands its record instead.
