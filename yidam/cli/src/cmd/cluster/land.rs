@@ -595,7 +595,12 @@ fn land_intersect(
     )
     .with_context(|| format!("reading {binding} at the pin {}", claim.input))?;
     let pin = crate::newer::PinAt::Commit(root.to_path_buf(), claim.input.clone());
-    let seats = crate::cmd::intersect::Seats::of(&binding, &text, &pin)?;
+    let seats = crate::cmd::intersect::Seats::of(name, &text, &pin).with_context(|| {
+        format!(
+            "reading {binding} at the pin {}; nothing was landed",
+            claim.input
+        )
+    })?;
     let held = held_paths(&binding, &seats);
     let reads = |path: &str| {
         held.iter().any(|h| {
