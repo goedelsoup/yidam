@@ -479,15 +479,17 @@ it twice.
 The pin in `.yidam.toml` names a later release than the binary you ran:
 
 ```console
-  warn  release                        this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>): install cli/v<later> to read it
+  warn  release                        this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>)
                                        → mise run yidam-build, or install cli/v<later>
 ```
 
 The later release may have written a key this binary does not know. A command that meets one
-stops, and its error opens with the same line. Install the release named, or run
+stops, and its error opens with the same comparison. Install the release named, or run
 `mise run yidam-build` to get the pinned binary.
 
-The row reads the pin and nothing else. It is a `skip` where the pin names no release.
+The row reads the pin and nothing else. It is a `skip` where the pin names no release. It is also a
+`skip` where the pin is commits past this binary's own release, as `cli/v<version>+5` is. No later
+release holds those commits yet. `commit` compares the builds.
 
 ## `config` names a key nothing reads
 
@@ -500,7 +502,8 @@ Now every command that reads the file fails, and `config` names the line and the
 ```
 
 Fix the spelling, or remove a key this release no longer reads. Where the pin names a later
-release than this binary, the line says so first. Then the key is not a mistake: install that release.
+release than this binary, the line says so first. That release may have added the key, so install it.
+If the key is still refused, check its spelling.
 
 `env` lists the settings the environment can move, and where each came from.
 That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.

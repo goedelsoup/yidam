@@ -363,7 +363,9 @@ fn run_scoped(
             check::Rejection {
                 step: None,
                 code: check::code::ANCHOR_UNRESOLVABLE,
-                message: format!("the similarity anchor needs the index, and it did not load: {e}"),
+                message: format!(
+                    "the similarity anchor needs the index, and it did not load: {e:#}"
+                ),
             },
             // The present tense: `run_scoped` is the working-tree path.
             None,

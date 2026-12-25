@@ -166,9 +166,13 @@ pub(super) fn check_release(root: &Path) -> Answer {
     const VERSION: &str = env!("CARGO_PKG_VERSION");
     let manifest = crate::newer::manifest(root);
     match crate::newer::pinned(manifest.as_deref()) {
-        Pinned::Newer(newer) => Answer::warn(newer.to_string(), Some(&install(root, &newer))),
+        Pinned::Newer(newer) => Answer::warn(newer.comparison(), Some(&install(root, &newer))),
         Pinned::Reached(release) => Answer::ok(format!(
             "pinned to {release}, no newer than this binary (yidam {VERSION})"
+        )),
+        Pinned::Past(release) => Answer::skipped(format!(
+            "pinned to {release}, commits past the release this binary carries (yidam {VERSION}), \
+             and no release is later to compare with — see commit"
         )),
         Pinned::Unnamed(_) if manifest.is_none() => {
             Answer::skipped(format!("no {MANIFEST}, so no release to compare against"))
@@ -191,6 +195,15 @@ pub(super) fn install(root: &Path, newer: &crate::newer::NewerCorpus) -> String 
     } else {
         format!("install {release}")
     }
+}
+
+/// [`install`], for a row about a key that was refused. The key may be a typing mistake, which no
+/// install repairs.
+pub(super) fn install_or_respell(root: &Path, newer: &crate::newer::NewerCorpus) -> String {
+    format!(
+        "{}; if it is still refused, check the spelling of the key",
+        install(root, newer)
+    )
 }
 
 /// The first `yidam` a shell would resolve from `path_var`, or `None` if it would find
@@ -377,7 +390,7 @@ mod tests {
         let tmp = derived_repo();
         let a = check_release_pinned(&tmp, "cli/v999.0.0+3");
         assert_eq!(a.verdict, Verdict::Warn, "{}", a.detail);
-        assert!(a.detail.contains("cli/v999.0.0,"), "{}", a.detail);
+        assert!(a.detail.contains("cli/v999.0.0+3,"), "{}", a.detail);
         assert_eq!(
             a.remedy.as_deref(),
             Some("mise run yidam-build, or install cli/v999.0.0")
@@ -394,10 +407,15 @@ mod tests {
         for (release, verdict) in [
             ("cli/v0.15.0", Verdict::Ok),
             (concat!("cli/v", env!("CARGO_PKG_VERSION")), Verdict::Ok),
+            (
+                concat!("cli/v", env!("CARGO_PKG_VERSION"), "+5"),
+                Verdict::Skipped,
+            ),
             ("unreleased", Verdict::Skipped),
         ] {
             let a = check_release_pinned(&tmp, release);
             assert_eq!(a.verdict, verdict, "{release}: {}", a.detail);
+            assert!(a.detail.contains(release), "as written: {}", a.detail);
         }
     }
 

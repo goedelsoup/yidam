@@ -621,7 +621,7 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> 
         // take (#2159). Every other refusal reads the same on both surfaces.
         match e.downcast_ref::<crate::cmd::propose::write::AlreadyProposed>() {
             Some(already) => Code::ProposeRefused.refuse(already.for_agent()),
-            None => Code::ProposeRefused.refuse(e),
+            None => Code::ProposeRefused.refuse(format!("{e:#}")),
         }
     })?;
     let wrote = report.written.is_some();
@@ -633,7 +633,7 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> 
     if wrote {
         state
             .reload()
-            .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(e))?;
+            .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(format!("{e:#}")))?;
     }
     Ok(value)
 }
@@ -663,7 +663,7 @@ pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Va
 /// settled this session is still in flight.
 fn act_cycle(state: &ServerState) -> Result<Value, Refusal> {
     let report = crate::cmd::cycle::read_cycle(&state.root, false, crate::dates::today_days())
-        .map_err(|e| Code::CycleUnreadable.refuse(e))?;
+        .map_err(|e| Code::CycleUnreadable.refuse(format!("{e:#}")))?;
     serde_json::to_value(&report).map_err(internal)
 }
 

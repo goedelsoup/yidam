@@ -114,12 +114,20 @@ bootstrapped, or a later one did. The floor may rise at a major release, and not
 role file:
 
 ```text
-Error: this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>): install cli/v<later> to read it
+Error: this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>), which may be why it is refused: install cli/v<later>
 ```
 
 `yidam doctor` reports the same comparison as [`release`](troubleshooting.md#release-warns), before
-a command fails. Two cases get the plain unknown-key error. One is a corpus with no `.yidam.toml`.
-The other is a repository authored with a newer binary than the one it pins.
+a command fails. The line says "may" because a mistyped key is refused the same way.
+
+These cases get the plain error, with no such line:
+
+- A corpus with no `.yidam.toml`, or one whose pin names no release.
+- A repository authored with a newer binary than the one it pins.
+- A pin that is commits past the binary's own release, such as `cli/v<version>+5`. No later release
+  holds those commits yet.
+- A role read from an installed dependency, because the installed copy carries no pin.
+- A known key with a value this binary does not know, or a value of the wrong type.
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
 Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):

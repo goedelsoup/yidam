@@ -1104,6 +1104,39 @@ fn a_second_propose_names_only_repairs_the_caller_can_make() {
     );
 }
 
+/// A corpus that moves under a running server to a later release's key is refused with the release
+/// to install and with the key, under each tool's own code (#2592).
+#[test]
+fn a_corpus_that_grew_newer_under_the_server_is_refused_with_the_line_and_the_key() {
+    let repo = stage_streamflow();
+    let root = repo.path();
+    let mut client = McpClient::spawn(root);
+    std::fs::write(
+        root.join(".yidam.toml"),
+        "[yidam]\nrelease = \"cli/v999.0.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(".yidam/tonpa.toml"), "a_later_key = 1\n").unwrap();
+
+    for (tool, code) in [
+        ("cycle", "cycle-unreadable"),
+        ("propose", "propose-refused"),
+    ] {
+        let result = client.call(tool, json!({}));
+        assert_eq!(result["isError"], true, "{tool}: {result}");
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.starts_with(&format!("{code}: ")), "{text}");
+        for part in [
+            "install cli/v999.0.0",
+            "tonpa.toml",
+            "line 1",
+            "`a_later_key`",
+        ] {
+            assert!(text.contains(part), "{tool} drops {part}: {text}");
+        }
+    }
+}
+
 /// An argument `propose` does not declare is refused before it runs, so it writes nothing
 /// (#1689). `force` is the name a caller reaching for the CLI's `--force` would send, and it
 /// used to be read as absent: the call drafted and wrote a branch as though it were not there.

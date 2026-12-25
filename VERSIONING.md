@@ -368,6 +368,7 @@ the floor may rise at a major and not in between.
 The other direction is a refusal that names its cause. An older binary that meets a key it does
 not know compares itself with the pin's `release`, and names that release where it is newer. A
 repository with no pin, or one authored with a newer binary than it pins, gets the plain error.
+[`docs/versioning.md`](docs/versioning.md) lists the other cases that do.
 
 ### Every public name is on one roster
 

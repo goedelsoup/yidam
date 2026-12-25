@@ -1395,7 +1395,7 @@ impl Config {
         })?;
         let config = toml::from_str(&text).map_err(|error| LoadError::Parse {
             path,
-            newer: crate::newer::cause(&error, crate::newer::manifest(root).as_deref())
+            newer: crate::newer::cause(&error, &crate::newer::PinAt::Disk(root.to_path_buf()))
                 .map(Box::new),
             error,
         })?;
@@ -1875,10 +1875,13 @@ mod tests {
     /// either rewords it, this fails here and not in an old binary nobody can fix (#2592).
     #[test]
     fn an_unknown_key_is_told_from_any_other_fault() {
+        let tmp = tempfile::TempDir::new().unwrap();
         let ahead = "[yidam]\nrelease = \"cli/v999.0.0\"\n";
+        std::fs::write(tmp.path().join(crate::provenance::MANIFEST), ahead).unwrap();
+        let pin = crate::newer::PinAt::Disk(tmp.path().to_path_buf());
         let cause = |text: &str| {
             let error = toml::from_str::<YidamConfig>(text).unwrap_err();
-            crate::newer::cause(&error, Some(ahead))
+            crate::newer::cause(&error, &pin)
         };
         let coverage = "[[due.coverage]]\nsource = \"s\"\nclass = \"c\"\nproperty = \"p\"\n\
                         except = { field = \"f\", matches = \"m\", a_later_key = 1 }\n";
@@ -1890,7 +1893,11 @@ mod tests {
         ] {
             assert!(cause(unknown).is_some(), "{unknown}");
         }
-        for other in ["nope = [\n", "[due]\nquestions_after = \"three\"\n"] {
+        for other in [
+            "nope = [\n",
+            "[due]\nquestions_after = \"three\"\n",
+            "[serve]\nact = 3\n",
+        ] {
             assert_eq!(cause(other), None, "{other}");
         }
     }

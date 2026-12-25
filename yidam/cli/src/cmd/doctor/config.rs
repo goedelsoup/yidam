@@ -11,8 +11,9 @@ use super::*;
 /// [`crate::deps::toml_error`] puts it on its line. This check warned on such keys for the
 /// one release before they were refused.
 ///
-/// Where the pin names a later release than this binary, the key is not a mistake to fix, so
-/// the answer opens with that and the remedy is the install (#2592).
+/// Where the pin names a later release than this binary, the key may be one that release added, so
+/// the answer opens with that and the remedy starts with the install (#2592). A mistyped key looks
+/// the same from here, so the remedy names the spelling too.
 pub(super) fn check_config(root: &Path) -> Answer {
     let config_path = root.join(".yidam").join("config.toml");
     match std::fs::read_to_string(&config_path) {
@@ -22,9 +23,12 @@ pub(super) fn check_config(root: &Path) -> Answer {
             if let Err(e) = toml::from_str::<crate::config::YidamConfig>(&text) {
                 let said = format!(".yidam/config.toml {}", crate::deps::toml_error(&text, &e));
                 if let Some(newer) =
-                    crate::newer::cause(&e, crate::newer::manifest(root).as_deref())
+                    crate::newer::cause(&e, &crate::newer::PinAt::Disk(root.to_path_buf()))
                 {
-                    return Answer::fail(format!("{newer}: {said}"), Some(&install(root, &newer)));
+                    return Answer::fail(
+                        format!("{newer}: {said}"),
+                        Some(&install_or_respell(root, &newer)),
+                    );
                 }
                 return Answer::fail(
                     said,
@@ -39,7 +43,7 @@ pub(super) fn check_config(root: &Path) -> Answer {
     if let Err(e) = crate::deps::load_config(&crate::paths::tonpa_config_path(root)) {
         let said = first_line(&format!("{e:#}"));
         return match e.downcast_ref::<crate::newer::NewerCorpus>() {
-            Some(newer) => Answer::fail(said, Some(&install(root, newer))),
+            Some(newer) => Answer::fail(said, Some(&install_or_respell(root, newer))),
             None => Answer::fail(said, Some("Fix the line named in .yidam/tonpa.toml.")),
         };
     }
@@ -150,8 +154,8 @@ mod tests {
         );
     }
 
-    /// Under a pin newer than this binary the key is not a mistake, so the remedy is not to
-    /// remove it (#2592).
+    /// Under a pin newer than this binary the key may be a later release's, so the remedy is to
+    /// install that before touching the key (#2592).
     #[test]
     fn an_unknown_key_under_a_newer_pin_names_the_release_and_not_a_line_to_fix() {
         for tmp in [
@@ -172,7 +176,10 @@ mod tests {
                 "{}",
                 a.detail
             );
-            assert_eq!(a.remedy.as_deref(), Some("install cli/v999.0.0"));
+            assert_eq!(
+                a.remedy.as_deref(),
+                Some("install cli/v999.0.0; if it is still refused, check the spelling of the key")
+            );
         }
     }
 

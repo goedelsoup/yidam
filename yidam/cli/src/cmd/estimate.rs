@@ -253,7 +253,7 @@ pub fn run(root: &std::path::Path, text: &str, opts: &Options) -> Result<Estimat
                     step: None,
                     code: check::code::ANCHOR_UNRESOLVABLE,
                     message: format!(
-                        "the similarity anchor needs the index, and it did not load: {e}"
+                        "the similarity anchor needs the index, and it did not load: {e:#}"
                     ),
                 },
                 // The present tense: this caller has no revision to be about.

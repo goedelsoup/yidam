@@ -351,8 +351,8 @@ fn journey_smoke_a_corpus_a_later_release_wrote_names_the_release_to_install() {
     let (major, minor) = (parts.next().unwrap(), parts.next().unwrap());
     let ahead = format!("cli/v{major}.{}.0", minor + 1);
     let line = format!(
-        "Error: this corpus is pinned to {ahead}, newer than this binary (yidam {version}): \
-         install {ahead} to read it"
+        "Error: this corpus is pinned to {ahead}, newer than this binary (yidam {version}), \
+         which may be why it is refused: install {ahead}"
     );
     // As strings, `cli/v0.9.0` is later than any `cli/v0.3x`. As releases it is older.
     let same = format!("cli/v{version}");

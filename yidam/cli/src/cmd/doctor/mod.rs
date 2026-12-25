@@ -900,7 +900,7 @@ fn ask_all(subject: &Subject, only: &[&str]) -> Vec<Check> {
 fn check_mode(root: &Path) -> Answer {
     match crate::projection::mode(root) {
         Err(e) => match e.downcast_ref::<crate::newer::NewerCorpus>() {
-            Some(newer) => Answer::fail(format!("{e:#}"), Some(&install(root, newer))),
+            Some(newer) => Answer::fail(format!("{e:#}"), Some(&install_or_respell(root, newer))),
             None => Answer::fail(
                 format!("{e:#}"),
                 Some("`[corpus]` in .yidam/config.toml takes `mode = \"projection\"` and `generated_by`, or neither"),

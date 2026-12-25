@@ -511,7 +511,14 @@ fn identity_at(
             .try_run()
     };
     let mode = match blob(".yidam/config.toml") {
-        Some(text) => crate::projection::parse_mode(&text).with_context(|| format!("at {sha}"))?,
+        Some(text) => crate::projection::parse_mode(&text).map_err(|e| {
+            // The sibling's own pin at that commit, not this repository's (#2592).
+            let pin = crate::newer::PinAt::Commit(sibling.to_path_buf(), sha.to_string());
+            let newer = e
+                .downcast_ref::<toml::de::Error>()
+                .and_then(|refused| crate::newer::cause(refused, &pin));
+            crate::newer::explained(e.context(format!("at {sha}")), newer)
+        })?,
         None => crate::projection::CorpusMode::Authored,
     };
     if let Some(by) = mode.generated_by() {
@@ -927,6 +934,27 @@ mod tests {
     }
 
     const PROJECTED: &str = "[corpus]\nmode = \"projection\"\ngenerated_by = \"gen\"\n";
+
+    /// A `[corpus]` key this binary does not know is explained by the sibling's own pin at the
+    /// commit, and by no pin its later commits add (#2592).
+    #[test]
+    fn a_later_corpus_key_at_the_pin_names_the_release_the_sibling_pinned() {
+        let (_tmp, s, _, _) = sibling();
+        let config = "[corpus]\na_later_key = 1\n";
+        let plain = commit(&s, &[(".yidam/config.toml", Some(config))]);
+        let pin = "[yidam]\nrelease = \"cli/v999.0.0\"\n";
+        let explained = commit(&s, &[(".yidam.toml", Some(pin))]);
+        let said = |sha: &str| format!("{:#}", identity_at(&s, sha).unwrap_err());
+
+        let e = said(&explained);
+        assert!(
+            e.starts_with("this corpus is pinned to cli/v999.0.0,"),
+            "{e}"
+        );
+        assert!(e.contains("a_later_key") && e.contains(&explained), "{e}");
+        let e = said(&plain);
+        assert!(e.starts_with("at ") && e.contains("a_later_key"), "{e}");
+    }
 
     /// The corpus above is not this one. Its first commit is shared by every corpus it holds, so
     /// a nested one has no genesis (#792), and its mode says nothing about this one's.

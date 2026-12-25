@@ -12,7 +12,8 @@
 //!
 //! As releases, number by number. `cli/v0.9.0` is older than `cli/v0.10.0`.
 //!
-//! - **A pin past a release**, `cli/v0.23.0+5`, counts as that release. No later one is named.
+//! - **A pin past a release**, `cli/v0.23.0+5`, counts as that release. Against a 0.23.0 binary it
+//!   may be newer, and there is no release to name, so a refusal keeps the plain error.
 //! - **A pin on a pre-release** is not a release, and nothing here writes one.
 //! - **A build from an untagged commit** carries the version its `Cargo.toml` declares, which is
 //!   the last release until the next one is prepared. It counts as that version.
@@ -21,40 +22,83 @@
 //! ## What this cannot tell
 //!
 //! A corpus with no `.yidam.toml` says nothing about its release, and a repository authored with
-//! a newer binary than it pins has a pin that understates. Both get the plain error.
+//! a newer binary than it pins has a pin that understates. An installed dependency carries no pin.
+//! All three get the plain error. So does a value this binary does not know: only a key is matched.
 
 use crate::provenance::{base_release, release_version, MANIFEST};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// What `.yidam.toml` says about the running binary's age.
+/// What `.yidam.toml` says about the running binary's age. Each holds the field as written.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Pinned {
-    /// No pin, no `release` in it, `unreleased`, or a value that names no release. The field as
-    /// written, where there is one.
+    /// No pin, no `release` in it, `unreleased`, or a value that names no release.
     Unnamed(Option<String>),
     /// The pin names this binary's release, or an earlier one.
     Reached(String),
+    /// The pin is commits past this binary's own release, so the corpus may be newer. No release
+    /// holds those commits yet, so there is none to name.
+    Past(String),
     /// The pin names a later release than this binary.
     Newer(NewerCorpus),
 }
 
 /// The pin names a release later than this binary. Displays as the one line a refusal opens
 /// with, and is an `anyhow` context, so a caller can find it with `downcast_ref`.
+///
+/// The line says `may`. A mistyped key under a newer pin is refused the same way, and this binary
+/// cannot tell it from one a later release added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NewerCorpus {
     /// The release to install, as its tag: `cli/v0.37.0`.
     pub(crate) release: String,
+    /// The pin's `release` as written: `cli/v0.37.0+5`.
+    pinned: String,
     running: String,
+}
+
+impl NewerCorpus {
+    /// The comparison alone, for `doctor`'s `release` row, which has no refusal to explain.
+    pub(crate) fn comparison(&self) -> String {
+        format!(
+            "this corpus is pinned to {}, newer than this binary (yidam {})",
+            self.pinned, self.running
+        )
+    }
 }
 
 impl std::fmt::Display for NewerCorpus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { release, running } = self;
         write!(
             f,
-            "this corpus is pinned to {release}, newer than this binary (yidam {running}): \
-             install {release} to read it"
+            "{}, which may be why it is refused: install {}",
+            self.comparison(),
+            self.release
         )
+    }
+}
+
+/// Where the `.yidam.toml` beside a refused file is. Read only once the file is refused.
+#[derive(Debug, Clone)]
+pub(crate) enum PinAt {
+    /// The root of a corpus on disk.
+    Disk(PathBuf),
+    /// A corpus's root in its checkout, and the commit the file was read at.
+    Commit(PathBuf, String),
+    /// An installed copy, which carries no pin.
+    Nowhere,
+}
+
+impl PinAt {
+    fn read(&self) -> Option<String> {
+        match self {
+            Self::Disk(root) => manifest(root),
+            // The `./` names it from the corpus's root, which may be below the repository's.
+            Self::Commit(root, sha) => crate::git::Git::new(root)
+                .args(["cat-file", "blob"])
+                .rev(format!("{sha}:./{MANIFEST}"))
+                .try_run(),
+            Self::Nowhere => None,
+        }
     }
 }
 
@@ -86,13 +130,17 @@ fn compare(manifest: Option<&str>, running: &str) -> Pinned {
     ) else {
         return Pinned::Unnamed(field);
     };
+    let written = field.clone().unwrap_or_default();
     if (pin, true) > running_at {
         Pinned::Newer(NewerCorpus {
             release: release.to_string(),
+            pinned: written,
             running: running.to_string(),
         })
+    } else if (pin, true) == running_at && written != release {
+        Pinned::Past(written)
     } else {
-        Pinned::Reached(release.to_string())
+        Pinned::Reached(written)
     }
 }
 
@@ -104,22 +152,23 @@ pub(crate) fn manifest(root: &Path) -> Option<String> {
 /// Whether a file was refused for a key this binary does not know.
 ///
 /// `toml` gives the message and no kind, so this reads the message. The second form is what serde
-/// says of the same fault in an `untagged` table, `except` in `[[due.coverage]]` being the one:
-/// it tries each shape, drops why each failed, and names none of the keys.
+/// says of the same fault in `except` under `[[due.coverage]]`, an `untagged` table: it tries each
+/// shape, drops why each failed, and names none of the keys. So a wrong value there reads as an
+/// unknown key too. `[serve] act` is untagged as well and holds no keys, so it is not matched.
 fn is_unknown_key(error: &toml::de::Error) -> bool {
     let message = error.message();
     message.starts_with("unknown field ")
-        || message.starts_with("data did not match any variant of untagged enum ")
+        || message.starts_with("data did not match any variant of untagged enum CoverageExcept")
 }
 
-/// Why `error` happened, where the answer is that the corpus is newer than this binary.
-pub(crate) fn cause(error: &toml::de::Error, manifest: Option<&str>) -> Option<NewerCorpus> {
+/// Why `error` may have happened, where the pin names a later release than this binary.
+pub(crate) fn cause(error: &toml::de::Error, pin: &PinAt) -> Option<NewerCorpus> {
     if !is_unknown_key(error) {
         return None;
     }
-    match pinned(manifest) {
+    match pinned(pin.read().as_deref()) {
         Pinned::Newer(newer) => Some(newer),
-        Pinned::Unnamed(_) | Pinned::Reached(_) => None,
+        Pinned::Unnamed(_) | Pinned::Reached(_) | Pinned::Past(_) => None,
     }
 }
 
@@ -172,7 +221,9 @@ mod tests {
     /// Commits past a release name no later one, and there is no other to install.
     #[test]
     fn a_pin_past_a_release_counts_as_that_release() {
-        reached("cli/v0.36.0+5", "0.36.0");
+        let past = Pinned::Past("cli/v0.36.0+5".to_string());
+        assert_eq!(against("cli/v0.36.0+5", "0.36.0"), past);
+        reached("cli/v0.35.0+5", "0.36.0");
         newer("cli/v0.37.0+5", "0.36.0", "cli/v0.37.0");
     }
 
