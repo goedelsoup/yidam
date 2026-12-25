@@ -379,12 +379,37 @@ section, such as a class file or a decision record. The keys of those have no ti
 refuses a rename of one.
 
 Two things are `experimental` so far: every key of a dispatch declaration, and `scopes_supported` in
-the file that `serve --oauth` names (#2765). Setting one prints nothing. Only a deprecated name
-prints a line.
+the file that `serve --oauth` names (#2765). Setting one prints nothing. Only a name
+with a notice prints a line: one that is deprecated, or that becomes experimental at a major.
 
 **These rules bind the releases after `cli/v1.0.0`:** the first is the one whose predecessor is
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
-the removals ledger, because no release before it promised to keep one. So may every 0.x release.
+the removals ledger, because no release before it promised to keep one. So may every 0.x minor.
+
+Three more things bind with them:
+
+- **A notice holds until the release it gave** (#2751). A name shipped as leaving in `cli/v3.0.0` is
+  still there in `cli/v2.0.0`, whichever tier it has. A later release may give a later date or
+  withdraw the notice. It may not give an earlier one.
+- **A demotion has a notice of its own** (#2753). An experimental name may leave in any minor, so
+  making a stable one experimental is a removal in two steps. It needs a major, and a final release
+  before it that shipped the name with the marker for that major or an earlier one. The marker is
+  the tier `Tier::StableUntil(2)` in `tiers.rs`. It says that the name is stable until `cli/v2.0.0`
+  and experimental from then on. Using the name prints that on stderr, with no word of leaving and
+  nothing to use instead. The roster carries it as `experimental_in`. Mark the name
+  `Tier::Experimental` once the manifest says that major or a candidate for it, and at the latest in
+  the pull request that sets the final version. From there
+  `yidam/cli/tests/gates/surface_tiers.rs` refuses the marker. A `deprecated` notice does not count
+  as this one, since it said that the name leaves.
+- **A release candidate is not a release** (#2752). A notice that only `cli/v2.0.0-rc.1` carried is
+  no notice in `cli/v2.0.0`. A notice names a final release, and a candidate for that release may
+  already be without the name.
+
+**No name leaves in a patch**, of either tier and before 1.0 too (#2772). `0.x.z` is a patch where `z`
+is not 0. An experimental name leaves in a minor or a major.
+
+**Every removal is listed in an upgrade note**, before 1.0 too (#2754), and so is every demotion. The
+ledger is for maintainers, and the note is what a user reads. One name answers for what is below it.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
@@ -427,13 +452,38 @@ list it.
 [`removals.toml`](yidam/cli/surface/removals.toml) is written by hand, one line for each name
 that left, with the release and the reason. A golden regenerates, so on its own the roster
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
-with the roster the last `cli/v*` release carried: a name that is gone and has no line fails.
+with the roster the last final `cli/v*` release carried: a name that is gone and has no line fails.
+So does a line for the next release that no upgrade note lists. The note lists it in a paragraph that
+starts `Removed:`, in backticks and as the ledger writes it. A command or a flag has `yidam` in
+front. A key has its file's section of the roster in front, and a report path has `report field`,
+since a key does not say which file it is in:
+
+```text
+Removed: `yidam catalog fetch`, `yidam lint --range`, `YIDAM_ROOT`, config key `vaults.*.url`,
+binding key `subject`, report field `status: index_present`.
+```
+
+The list is the names, with a comma or an "and" between two. The first other word ends it, so the
+paragraph can go on to say what to use instead. A name anywhere else in a note does not count, since
+notes name commands for other reasons. A name
+that was stable and is now experimental is listed in the same way, in a paragraph that starts
+`Now experimental:`.
+
+A tag with a hyphen, such as `cli/v1.0.0-rc.1`, is a candidate, and the gate never compares with
+one. It sorts before its own release and after every earlier one, and two candidates of one release
+are not told apart. So a name that only a candidate had may go without a line.
+
 Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
 after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
-release did not ship as deprecated. A report path, a check id and one value of a closed set cannot
-be marked deprecated, so a stable one needs the line and the major.
-`cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
-the gate reports itself skipped.
+release did not ship as deprecated, and a name that leaves before the release its notice gave. It
+fails a `stable` name that becomes `experimental` on the same three grounds, by the notice for that,
+and a notice that moved earlier. In any release it fails a name that leaves in a patch. A report
+path, a check id and one value of a closed set cannot be marked, so a stable one needs the line and
+the major.
+`cli/v0.36.0` carried none, so the comparison starts once a **final** release after it is out, and
+until then the gate reports itself skipped. A candidate that carries a roster does not start it. So
+if `cli/v1.0.0` were the first final release with one, nothing would have been compared for it. A
+final `cli/v0.37.0` avoids that.
 
 A field at the top of a report is listed once for each command that emits it, as
 `status: index_present`, so it cannot leave `status` unnoticed while `index status` still has
@@ -474,7 +524,8 @@ new check when its owner moves the pin, with the upgrade note in hand.
 
 The rule is the same for `lint`, `doctor` and `graph-check`. No config key holds a new check at
 warning. `yidam/cli/tests/gates/surface_roster.rs` holds the first two rows as far as a roster can
-show them, by comparing its severities with the last release's. Like the rest of that gate, it is
+show them, by comparing its severities with the last final release's. So a check that got stricter
+after `cli/v0.37.1-rc.1` is refused in `cli/v0.37.1`, as it was before the candidate (#2750). Like the rest of that gate, it is
 skipped until a release after `cli/v0.36.0` has been cut.
 
 A note names a check in backticks, as the roster writes it: `lint:edge-cycle`. The bare id is

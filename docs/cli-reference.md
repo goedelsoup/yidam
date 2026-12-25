@@ -136,16 +136,22 @@ A command's tier covers its subcommands, its flags and its report. The rules bin
 
 `--help` marks each listed command and flag. `--help-all` puts the experimental commands in a group
 of their own. Using a deprecated name prints one line on stderr. It gives the release the name
-leaves in, and the name to use instead. The line for an environment variable or a config key can
-repeat where a command runs `yidam` again. `gates run` does that for each gate, and `--staged` does
-it once. `intersect diff` reads a binding at two commits, and prints the line where either sets the
-key.
+leaves in, and the name to use instead. The name works until that release.
 
-Using an experimental name prints nothing. These are the names that are experimental or deprecated:
+A stable name can also become experimental at a major release. A release before that prints one line
+on stderr when the name is used, and `--help` marks it. The name stays, and it is stable until the
+release the line gives. In the table below, its tier reads `stable` until that release.
+
+The line for an environment variable or a config key can repeat where a command runs `yidam` again.
+`gates run` does that for each gate, and `--staged` does it once. `intersect diff` reads a binding at
+two commits, and prints the line where either sets the key.
+
+Using an experimental name prints nothing. These are the names that are experimental or have a
+notice:
 
 | Surface | Kind | Tier | Leaves in | Use instead |
 |---|---|---|---|---|
-| `scopes_supported` | OAuth file key | `experimental` | | |
+| `scopes_supported` | oauth key | `experimental` | | |
 | `config` | dispatch key | `experimental` | | |
 | `model` | dispatch key | `experimental` | | |
 | `pass_env` | dispatch key | `experimental` | | |
