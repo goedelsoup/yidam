@@ -2175,6 +2175,8 @@ prints an Argo `Workflow`. With `--cron` it prints a `CronWorkflow` that admits 
 `--on-push` it also prints an Argo Events `EventSource` and `Sensor`. A push to the branch
 then submits the run, which admits first. It
 runs in a checkout and writes nothing. Every flag it takes overrides one `[cluster]` key.
+It exits 2 and prints no manifest where a binding or a collation is wrong on its own. The message is
+the one `intersect check` gives.
 `--sweep <SCHEDULE>` prints one `CronWorkflow` that runs `land --drafts`, and no run.
 `--image` names the container image every pod runs. A binding over a path dependency is not a
 step. The header names it, and stderr warns with what lands its record instead.

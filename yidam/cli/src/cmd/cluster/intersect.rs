@@ -38,10 +38,9 @@ use crate::cmd::intersect::collate::{SeatColumn, Template};
 use crate::cmd::intersect::land::{
     commit_with, one_segment, prepare, prepare_collation, record_path, Prepared,
 };
-use crate::cmd::intersect::{binding_file, Seats};
+use crate::cmd::intersect::Seats;
 use crate::cmd::operational::{Detached, Writer};
 use crate::cmd::run::exec::Scratch;
-use crate::newer::PinAt;
 use crate::report::Format;
 use crate::vault::Store;
 
@@ -64,11 +63,11 @@ pub(crate) fn intersections(root: &Path) -> Result<Vec<String>> {
 }
 
 /// The seats `.yidam/intersections/<name>.toml` names, as the checkout at `root` holds it.
+///
+/// A file that is wrong on its own is refused here, before a step is written for it: its pod
+/// would refuse it on every run and stop the chain behind it (#2770).
 pub(crate) fn seats(root: &Path, name: &str) -> Result<Seats> {
-    let file = binding_file(name);
-    let text =
-        std::fs::read_to_string(root.join(&file)).with_context(|| format!("reading {file}"))?;
-    Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))
+    Seats::read_for_a_run(root, name)
 }
 
 /// How a binding runs on a cluster, as the workflow generator reads it from a checkout.
@@ -206,15 +205,10 @@ fn ship<R>(
     Ok(record(StepOutcome::Ran, Some(sha), Some(digest)))
 }
 
-/// Whether `.yidam/intersections/<name>.toml` is a collation. A file that is not there is
-/// not, and [`prepare`] says which bindings there are.
+/// Whether `.yidam/intersections/<name>.toml` is a collation. A file `intersect` refuses is
+/// refused here too: the workflow may be older than this binary, or than the file.
 fn is_collation(root: &Path, name: &str) -> Result<bool> {
-    let file = binding_file(name);
-    match std::fs::read_to_string(root.join(&file)) {
-        Ok(text) => Ok(Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))?.is_collation()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e).with_context(|| format!("reading {file}")),
-    }
+    Ok(Seats::read(root, name)?.is_collation())
 }
 
 /// Put each dependency seat's locked bundle where `tonpa install` would have: every one, or,
@@ -229,14 +223,7 @@ fn install_seats(
     store: &dyn Store,
     fetch: Fetch,
 ) -> Result<()> {
-    let file = binding_file(name);
-    let text = match std::fs::read_to_string(root.join(&file)) {
-        Ok(text) => text,
-        // `prepare` says which bindings there are.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e).with_context(|| format!("reading {file}")),
-    };
-    let seats = Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))?;
+    let seats = Seats::read(root, name)?;
     let mut deps = seats.dependencies();
     if let Some(seat) = seat {
         let wanted: Vec<&str> = seats

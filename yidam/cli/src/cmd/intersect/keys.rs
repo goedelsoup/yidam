@@ -21,9 +21,14 @@ classes = { station = ["gage"] }
 properties = { station = { gage = { depth = "stage" } } }
 relationships = { on = { relationship = "sits-on", direction = "same" } }
 
+[[layers]]
+name = "local"
+corpus = "ohio"
+role = "monitoring"
+
 [[precedence]]
 over = "standards"
-by = "standards:depth"
+by = "local:depth"
 because = "decision/why"
 "#;
 
@@ -97,7 +102,7 @@ pub(crate) fn files() -> Vec<File> {
             drop(Binding::parse("b", text.into(), &PinAt::Nowhere).expect("it parses"));
         })
         .reader("Seats::of", |text| {
-            drop(Seats::of("b.toml", text, &PinAt::Nowhere).expect("it parses"));
+            drop(Seats::of("b", text, &PinAt::Nowhere).expect("it parses"));
         }),
         File::toml::<CollationFile>(
             Kind::Collation,
@@ -108,7 +113,7 @@ pub(crate) fn files() -> Vec<File> {
             drop(Collation::parse("c", text, &PinAt::Nowhere).expect("it parses"));
         })
         .reader("Seats::of", |text| {
-            drop(Seats::of("c.toml", text, &PinAt::Nowhere).expect("it parses"));
+            drop(Seats::of("c", text, &PinAt::Nowhere).expect("it parses"));
         }),
         // The corpus has no class for the norms, so the role is refused after it parses.
         File::toml::<RoleFile>(Kind::Role, ".yidam/roles/<role>/role.toml", ROLE).reader(
