@@ -129,6 +129,7 @@ re-deriving it.
 | [0097](0097-an-edge-declares-a-link-qualifier.md) | I80 | An edge declares a link qualifier, and a query hop filters on it | Implemented |
 | [0098](0098-a-question-is-answered-from-evidence.md) | I81 | A question is answered from evidence the toolchain computes, by a model that only routes and phrases (`yidam answer`) | Draft |
 | [0099](0099-what-1-0-promises.md) | I82 | What 1.0 promises: fourteen decisions about tiers, versions and contracts | Accepted |
+| [0100](0100-a-corpus-is-split-along-a-measured-cut.md) | I83 | A corpus is split along a measured cut, and an edge crosses it as a pinned seam (`tonpa split`, `seams:`) | Draft |
 
 ## Reading order
 
