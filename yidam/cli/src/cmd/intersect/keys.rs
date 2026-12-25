@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::collate::{Collation, CollationFile};
 use super::{Binding, BindingFile, Seats};
+use crate::newer::PinAt;
 use crate::tiers::{heard, Deprecation, Kind, Surface, Tier};
 
 /// A key, and a value, that no type here has.
@@ -278,13 +279,13 @@ fn every_reader_of_a_file_warns_of_a_deprecated_key() {
     let binding = [line("binding key", "precedence[].because")];
     let collation = [line("collation key", "seats[].name")];
 
-    let parse = || drop(Binding::parse("b", BINDING.into()).expect("it parses"));
-    let seats = || drop(Seats::of("b.toml", BINDING).expect("it parses"));
+    let parse = || drop(Binding::parse("b", BINDING.into(), &PinAt::Nowhere).expect("it parses"));
+    let seats = || drop(Seats::of("b.toml", BINDING, &PinAt::Nowhere).expect("it parses"));
     assert_eq!(heard::during(&TABLE, parse), binding, "Binding::parse");
     assert_eq!(heard::during(&TABLE, seats), binding, "Seats::of");
 
-    let parse = || drop(Collation::parse("c", COLLATION).expect("it parses"));
-    let seats = || drop(Seats::of("c.toml", COLLATION).expect("it parses"));
+    let parse = || drop(Collation::parse("c", COLLATION, &PinAt::Nowhere).expect("it parses"));
+    let seats = || drop(Seats::of("c.toml", COLLATION, &PinAt::Nowhere).expect("it parses"));
     assert_eq!(heard::during(&TABLE, parse), collation, "Collation::parse");
     assert_eq!(heard::during(&TABLE, seats), collation, "Seats::of");
 

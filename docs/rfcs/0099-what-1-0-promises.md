@@ -333,6 +333,9 @@ and asserts the one line. D11's fixture serves.
 
 **Decided 2026-12-24.** Accepted as recommended: "Use the pin's release". A dedicated key was declined.
 
+**Extended 2026-12-25 (#2763).** The readers of a binding, a collation and a role's fixtures call the
+function too, and it answers for an unknown word of a closed set as well as an unknown key.
+
 **Still open.**
 
 - A corpus with no `.yidam.toml`, or one whose pin reads `unreleased`, gets today's error.

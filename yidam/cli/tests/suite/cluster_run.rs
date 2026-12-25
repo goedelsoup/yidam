@@ -3667,6 +3667,36 @@ fn an_intersection_whose_layer_no_pod_can_install_is_refused_in_the_pod() {
     assert!(stderr.contains("installing `rules`"), "{stderr}");
 }
 
+/// A pod whose binary is older than the corpus names the release to install, from the pin in the
+/// checkout it was handed and not the one on a disk elsewhere (#2763). A plain step reads the
+/// binding to install its seats, and `--seat` reads it first to ask whether it is a collation.
+#[test]
+fn a_step_over_a_later_releases_binding_names_the_release_to_install() {
+    use crate::intersect::{pin_release, LATER};
+    let own = format!("cli/v{}", env!("CARGO_PKG_VERSION"));
+    for (release, elsewhere, named) in [(LATER, &*own, true), (&*own, LATER, false)] {
+        let c = intersect_cluster_of(|host, _| {
+            let path = host.join(".yidam/intersections/evidence.toml");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, format!("a_later_key = 1\n{text}")).unwrap();
+            pin_release(host, release);
+        });
+        let pin = c.pin();
+        pin_release(&c.e.path(), elsewhere);
+        for flags in [&[][..], &["--seat", "any"]] {
+            let vault = c.vault_args();
+            let mut args = vec!["cluster", "step", INTERSECT, "--bundle", s(&pin["bundle"])];
+            args.extend(flags);
+            args.extend(vault.iter().map(String::as_str));
+            let (stdout, stderr, code) = c.yidam(&args);
+            assert_eq!(code, 2, "{stdout}{stderr}");
+            assert!(stderr.contains("unknown field `a_later_key`"), "{stderr}");
+            let line = format!("which may be why it is refused: install {LATER}");
+            assert_eq!(stderr.contains(&line), named, "{flags:?}: {stderr}");
+        }
+    }
+}
+
 /// `cluster workflow` over `dir`: the steps of the DAG, by name, the header, and what it said
 /// on stderr.
 fn workflow_run(dir: &Path) -> (Vec<(String, String)>, String, String) {

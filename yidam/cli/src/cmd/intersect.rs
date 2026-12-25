@@ -792,6 +792,16 @@ fn load_roles(corpus: &Opened) -> Result<Vec<Role>> {
     Ok(roles)
 }
 
+/// A file this command reads strictly, under the line that names a later release where `pin`
+/// explains the refusal (#2592, #2763). `file` is what the error calls it.
+fn read_toml<T: serde::de::DeserializeOwned>(file: &str, text: &str, pin: &PinAt) -> Result<T> {
+    toml::from_str(text).map_err(|e| {
+        let newer = crate::newer::cause(&e, pin);
+        let refused = anyhow::Error::new(e).context(format!("{file} does not load"));
+        crate::newer::explained(refused, newer)
+    })
+}
+
 fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
     let toml_rel = format!(".yidam/roles/{name}/role.toml");
     let bytes = corpus
@@ -800,13 +810,11 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
         .map_err(anyhow::Error::new)
         .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
         .with_context(|| format!("role `{name}` has no readable {toml_rel}"))?;
-    let file: RoleFile = toml::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| {
-        let newer = crate::newer::cause(&e, &corpus.manifest);
-        crate::newer::explained(
-            anyhow::Error::new(e).context(format!("{toml_rel} in `{}` does not load", corpus.name)),
-            newer,
-        )
-    })?;
+    let file: RoleFile = read_toml(
+        &format!("{toml_rel} in `{}`", corpus.name),
+        &String::from_utf8_lossy(&bytes),
+        &corpus.manifest,
+    )?;
 
     for (parameter, decl) in &file.norms.parameters {
         if parameter == SELECTED {
@@ -834,7 +842,7 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
 
     let schema = role_schema(name, &file)?;
     let norms = load_norms(corpus, name, &file)?;
-    let fixtures = load_fixtures(&corpus.roles, name, &file)?;
+    let fixtures = load_fixtures(corpus, name, &file)?;
 
     Ok(Role {
         name: name.to_string(),
@@ -1044,7 +1052,8 @@ fn norm_reads(node: &Node, id: &str, role: &str, file: &RoleFile) -> Result<Vec<
     })
 }
 
-fn load_fixtures(files: &RoleFiles, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
+fn load_fixtures(corpus: &Opened, role: &str, file: &RoleFile) -> Result<Vec<Fixture>> {
+    let files = &corpus.roles;
     let mut out = Vec::new();
     for stem in files.fixtures(role)? {
         let rel = format!(".yidam/roles/{role}/fixtures/{stem}.toml");
@@ -1053,8 +1062,8 @@ fn load_fixtures(files: &RoleFiles, role: &str, file: &RoleFile) -> Result<Vec<F
             .map_err(anyhow::Error::new)
             .and_then(|b| b.ok_or_else(|| anyhow::anyhow!("no such file")))
             .with_context(|| format!("reading {rel}"))?;
-        let parsed: FixtureFile = toml::from_str(&String::from_utf8_lossy(&bytes))
-            .with_context(|| format!("{rel} does not load"))?;
+        let parsed: FixtureFile =
+            read_toml(&rel, &String::from_utf8_lossy(&bytes), &corpus.manifest)?;
         let nodes = fixture_nodes(&rel, file, &parsed)?;
         out.push(Fixture {
             name: stem,
@@ -1256,13 +1265,13 @@ pub(crate) struct Seats {
 }
 
 impl Seats {
-    /// Read off a binding's or a collation's text, without evaluating it.
-    pub(crate) fn of(file: &str, text: &str) -> Result<Self> {
+    /// Read off a binding's or a collation's text, without evaluating it. `pin` is where the
+    /// `.yidam.toml` of the state `text` was read at is.
+    pub(crate) fn of(file: &str, text: &str, pin: &PinAt) -> Result<Self> {
         if shape(file, text)? == Some(Shape::Collation) {
-            return collate::seats_of(file, text);
+            return collate::seats_of(file, text, pin);
         }
-        let binding: BindingFile =
-            toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+        let binding: BindingFile = read_toml(file, text, pin)?;
         crate::tiers::warn_keys(crate::tiers::Kind::Binding, text);
         Ok(Self {
             subjects: vec![binding.subject.corpus],
@@ -2205,15 +2214,15 @@ impl Binding {
             }
             Err(e) => return Err(e).with_context(|| format!("reading {file}")),
         };
-        Self::parse(name, text)
+        Self::parse(name, text, &PinAt::Disk(root.to_path_buf()))
     }
 
-    /// The binding `name` from `text`, wherever it was read.
-    pub(crate) fn parse(name: &str, text: String) -> Result<Self> {
+    /// The binding `name` from `text`, wherever it was read. `pin` is where the `.yidam.toml` of
+    /// that state is.
+    pub(crate) fn parse(name: &str, text: String, pin: &PinAt) -> Result<Self> {
         let file = binding_file(name);
         refuse_collation(&file, name, &text)?;
-        let decl: BindingFile =
-            toml::from_str(&text).with_context(|| format!("{file} does not load"))?;
+        let decl: BindingFile = read_toml(&file, &text, pin)?;
         crate::tiers::warn_keys(crate::tiers::Kind::Binding, &text);
         if decl.layers.is_empty() {
             bail!("{file} names no layer");
