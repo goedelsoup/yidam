@@ -5,8 +5,9 @@
 //! `.yidam.toml` already says which release a repository installs, so where that is newer than
 //! this binary, the refusal says so first and names what to install.
 //!
-//! The strict readers of `.yidam/config.toml`, `.yidam/tonpa.toml` and `role.toml` ask here, and
-//! so does `doctor`'s `release` row, which needs no refusal to answer.
+//! The strict readers of `.yidam/config.toml`, `.yidam/tonpa.toml`, a role's `role.toml` and
+//! fixtures, and a binding or a collation under `.yidam/intersections/` ask here (#2763). So does
+//! `doctor`'s `release` row, which needs no refusal to answer.
 //!
 //! ## How versions compare
 //!
@@ -23,7 +24,7 @@
 //!
 //! A corpus with no `.yidam.toml` says nothing about its release, and a repository authored with
 //! a newer binary than it pins has a pin that understates. An installed dependency carries no pin.
-//! All three get the plain error. So does a value this binary does not know: only a key is matched.
+//! All three get the plain error. So does a value of the wrong type.
 
 use crate::provenance::{base_release, release_version, MANIFEST};
 use std::path::{Path, PathBuf};
@@ -149,21 +150,23 @@ pub(crate) fn manifest(root: &Path) -> Option<String> {
     std::fs::read_to_string(root.join(MANIFEST)).ok()
 }
 
-/// Whether a file was refused for a key this binary does not know.
+/// Whether a file was refused for a key, a table or a word this binary does not know. A word is
+/// one of a closed set, such as a binding's `direction`, which a later release may add to.
 ///
-/// `toml` gives the message and no kind, so this reads the message. The second form is what serde
+/// `toml` gives the message and no kind, so this reads the message. The third form is what serde
 /// says of the same fault in `except` under `[[due.coverage]]`, an `untagged` table: it tries each
 /// shape, drops why each failed, and names none of the keys. So a wrong value there reads as an
 /// unknown key too. `[serve] act` is untagged as well and holds no keys, so it is not matched.
-fn is_unknown_key(error: &toml::de::Error) -> bool {
+fn is_unknown_name(error: &toml::de::Error) -> bool {
     let message = error.message();
     message.starts_with("unknown field ")
+        || message.starts_with("unknown variant ")
         || message.starts_with("data did not match any variant of untagged enum CoverageExcept")
 }
 
 /// Why `error` may have happened, where the pin names a later release than this binary.
 pub(crate) fn cause(error: &toml::de::Error, pin: &PinAt) -> Option<NewerCorpus> {
-    if !is_unknown_key(error) {
+    if !is_unknown_name(error) {
         return None;
     }
     match pinned(pin.read().as_deref()) {

@@ -500,8 +500,51 @@ fn refused(mutate: impl Fn(&Path, &Path), needle: &str) -> Run {
 
 /// Assert the binding could not be read (2), where [`Run::refuted`] is a verdict on it (1).
 #[track_caller]
-fn unread(out: &Run) {
+pub(crate) fn unread(out: &Run) {
     assert_eq!(out.code, 2, "{}", out.said());
+}
+
+/// Pin the host to `release`, as `.yidam.toml` would after a re-vendor.
+pub(crate) fn pin_release(root: &Path, release: &str) {
+    write(
+        root,
+        ".yidam.toml",
+        &format!("[yidam]\nrelease = \"{release}\"\n"),
+    );
+}
+
+/// A release later than any this binary can be.
+pub(crate) const LATER: &str = "cli/v999.0.0";
+
+/// Under a pin on [`LATER`], `args` refuses the file with exit 2, and the error opens with the
+/// line naming that release and goes on to `fault` (#2763). Under this binary's own release the
+/// same file gets `fault` and no such line.
+#[track_caller]
+pub(crate) fn names_the_later_release(root: &Path, args: &[&str], fault: &str) {
+    pin_release(root, LATER);
+    let out = intersect(root, args);
+    unread(&out);
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        out.stderr.lines().next().unwrap_or_default(),
+        format!(
+            "Error: this corpus is pinned to {LATER}, newer than this binary (yidam {version}), \
+             which may be why it is refused: install {LATER}"
+        ),
+        "{args:?}: {}",
+        out.said()
+    );
+    assert!(out.stderr.contains(fault), "{args:?}: {}", out.said());
+
+    pin_release(root, &format!("cli/v{version}"));
+    let out = intersect(root, args);
+    unread(&out);
+    assert!(out.stderr.contains(fault), "{args:?}: {}", out.said());
+    assert!(
+        !out.stderr.contains("is pinned to"),
+        "{args:?}: {}",
+        out.said()
+    );
 }
 
 fn bind(root: &Path, body: &str) {
@@ -2500,6 +2543,108 @@ fn a_misspelled_key_is_refused() {
         "unknown field `fail_on_violation`",
     );
     unread(&out);
+}
+
+/// A key, a table or a word a later release's binding may hold is refused with the release to
+/// install, by every command that reads the binding and in either format (#2763). So is a
+/// misspelling, which reads the same: the line says "may".
+#[test]
+fn a_binding_a_later_release_wrote_names_the_release_to_install() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    for (body, fault) in [
+        (
+            format!("a_later_key = true\n\n{BINDING}"),
+            "unknown field `a_later_key`",
+        ),
+        (
+            format!("{BINDING}\n[a_later_table]\nx = 1\n"),
+            "unknown field `a_later_table`",
+        ),
+        (
+            BINDING.replace("\"same\"", "\"a_later_word\""),
+            "unknown variant `a_later_word`",
+        ),
+        (
+            format!("fail_on_violation = true\n\n{BINDING}"),
+            "unknown field `fail_on_violation`",
+        ),
+    ] {
+        bind(&root, &body);
+        for args in RESOLVE {
+            names_the_later_release(&root, args, fault);
+        }
+        names_the_later_release(&root, &["run", "evidence", "--format", "json"], fault);
+        names_the_later_release(&root, &["check", "--format", "json"], fault);
+    }
+}
+
+/// `cluster workflow` reads a binding's seats and evaluates nothing, through a reader of its own
+/// (#2763).
+#[test]
+fn a_cluster_workflow_over_a_later_releases_binding_names_the_release_to_install() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    write(&root, ".yidam/capabilities.toml", "");
+    let argv = [
+        &["cluster", "workflow", "--remote", "r", "--image", "i"][..],
+        &["--vault-url", "file:///var/yidam/vault"],
+    ]
+    .concat();
+    let collation = "a_later_key = 1\n[template]\ncorpus = \".\"\nrole = \"evidence\"\n";
+    for body in [format!("a_later_key = 1\n{BINDING}"), collation.to_string()] {
+        bind(&root, &body);
+        for (release, named) in [(LATER, true), ("cli/v0.9.0", false)] {
+            pin_release(&root, release);
+            let out = run(&root, &argv);
+            unread(&out);
+            let line = format!("which may be why it is refused: install {release}\n");
+            assert_eq!(out.stderr.contains(&line), named, "{}", out.said());
+            assert!(out.stderr.contains("unknown field `a_later_key`"));
+        }
+    }
+}
+
+/// A fault no release explains keeps the plain error under a newer pin.
+#[test]
+fn a_binding_refused_for_another_reason_names_no_release() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    pin_release(&root, LATER);
+    for body in [
+        "[subject\n".to_string(),
+        format!("fail_on_violated = 3\n\n{BINDING}"),
+        "[subject]\ncorpus = \".\"\n".to_string(),
+    ] {
+        bind(&root, &body);
+        let out = intersect(&root, &["run", "evidence"]);
+        unread(&out);
+        assert!(!out.stderr.contains("is pinned to"), "{}", out.said());
+    }
+}
+
+/// A role's fixture is read as strictly as its `role.toml`, and against the pin of the corpus
+/// that holds the role (#2763).
+#[test]
+fn a_fixture_a_later_release_wrote_names_the_release_to_install() {
+    let tmp = world();
+    let rules = tmp.path().join("rules");
+    write(
+        &rules,
+        ".yidam/roles/evidence/fixtures/small.toml",
+        &format!("a_later_key = 1\n{FIXTURE}"),
+    );
+    names_the_later_release(&rules, &["check"], "unknown field `a_later_key`");
+
+    // Read as a live path layer, it is the rule corpus's pin that explains it, and not the host's.
+    pin_release(&rules, LATER);
+    let host = intersect(&tmp.path().join("host"), &["run", "evidence"]);
+    unread(&host);
+    assert!(
+        host.stderr.contains(&format!("install {LATER}")),
+        "{}",
+        host.said()
+    );
 }
 
 /// The side the host follows need not decide: preempted by `undetermined`, a violation still

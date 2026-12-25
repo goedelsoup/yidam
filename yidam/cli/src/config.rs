@@ -1874,7 +1874,7 @@ mod tests {
     /// [`crate::newer`] reads the message, which is `toml`'s and serde's own. If a release of
     /// either rewords it, this fails here and not in an old binary nobody can fix (#2592).
     #[test]
-    fn an_unknown_key_is_told_from_any_other_fault() {
+    fn an_unknown_key_or_word_is_told_from_any_other_fault() {
         let tmp = tempfile::TempDir::new().unwrap();
         let ahead = "[yidam]\nrelease = \"cli/v999.0.0\"\n";
         std::fs::write(tmp.path().join(crate::provenance::MANIFEST), ahead).unwrap();
@@ -1889,6 +1889,7 @@ mod tests {
             "a_later_key = 1\n",
             "[due]\na_later_key = 1\n",
             "[a_later_table]\nx = 1\n",
+            "[schema]\nowner = \"a_later_word\"\n",
             coverage,
         ] {
             assert!(cause(unknown).is_some(), "{unknown}");
