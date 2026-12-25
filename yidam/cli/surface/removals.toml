@@ -6,15 +6,14 @@
 #
 #   surface   a section of the roster: commands, flags, report, checks, environment, or the
 #             one for a kind of file, such as config, binding or tonpa
-#   name      as the roster writes it: `status: index_present` for a field at the top of a
-#             report, and the bare path below that. One value of a path is `path = value`
+#   name      as the roster writes it: `status: index_present` or `graph: nodes[].label` for
+#             a path of a command's report. One value of a path is `path = value`
 #   release   the release the name is gone from, which is later than the last one tagged
 #   reason    why it left, and what replaced it
 #
-# A line for a command covers its subcommands, their flags and the top-level fields of their
-# reports. A line for a report path, or for a key of a file, covers everything below it. The
-# paths below a report's field are shared by the commands that emit it, so either line covers
-# them only once no command emits the field.
+# A line for a command covers its subcommands, their flags and every path of their reports. A line
+# for a report path, or for a key of a file, covers everything below it. A report path is one
+# command's, so another command that drops the same path needs a line of its own.
 removed = [
     { surface = "report", name = "reconciled", release = "cli/v0.32.0", reason = "An exception: a removed field is a major bump of `format_version`, and this one left under \"1\", before removals were recorded. `catalog-reconcile` was retired and the field was always empty from cli/v0.27.0, whose upgrade note announced the removal." },
 ]

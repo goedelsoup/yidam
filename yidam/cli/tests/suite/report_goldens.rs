@@ -1986,6 +1986,27 @@ fn a_field_is_held_where_some_call_does_not_excuse_it() {
     assert_eq!(held(&two, "a b"), set(&[]));
 }
 
+/// The paths of a shared field that a command does print, that no report of it here has, and that
+/// another command's has. Each is `<command>: <path>`, as the roster writes it.
+const PRINTED_BY_ANOTHER: &[(&str, &str)] = &[
+    (
+        "diff: nodes[]",
+        "the golden's range changes no node, and `diff` names each one that a range does change",
+    ),
+    (
+        "estimate: diagnostics[]",
+        "the golden's query is clean, and `estimate` reads a query as `query` does",
+    ),
+    (
+        "pack: diagnostics[]",
+        "the golden's query is clean, and `pack` reads a query as `query` does",
+    ),
+    (
+        "policy gate: deny[]",
+        "the golden's decision is allowed, and `policy.rs` denies one",
+    ),
+];
+
 /// `x-commands` says which commands emit each top-level field, and the public-name roster is
 /// generated from it (#2589). So it is held to the reports from both sides: a command that
 /// starts to emit a field has to be added, and one that stops has to be taken out, which is
@@ -2026,6 +2047,38 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
             .map_or(&[][..], |(_, fields, _)| fields);
         common::assert_emits(command, docs, absent);
     }
+
+    // Every path below the top of a shared field is on the roster once for each of its commands
+    // (#2789). So one that another command prints and this one does not is a promise nobody keeps.
+    let shapes: Vec<(&String, common::Shape)> = reports
+        .iter()
+        .map(|(command, docs)| {
+            let docs: Vec<&serde_json::Value> = docs.iter().collect();
+            (command, common::shape_of(command, &docs))
+        })
+        .collect();
+    let others = |command: &String, path: &String| {
+        let mut others = shapes.iter().filter(|(c, _)| *c != command);
+        others.any(|(_, shape)| shape.reached.contains(path))
+    };
+    let unprinted: BTreeSet<String> = shapes
+        .iter()
+        .flat_map(|(command, shape)| {
+            let hidden = shape.missing.iter().filter(|path| others(command, path));
+            hidden.map(move |path| format!("{command}: {path}"))
+        })
+        .collect();
+    let excused: BTreeSet<String> = PRINTED_BY_ANOTHER
+        .iter()
+        .map(|(path, _)| path.to_string())
+        .collect();
+    assert_eq!(
+        unprinted, excused,
+        "report.schema.json gives a command the paths on the left, which another command's report \
+         here has and its own has not. If it never prints one, leave it out of the `x-commands` \
+         of the shape or the property. If this fixture cannot make it, say so in \
+         PRINTED_BY_ANOTHER."
+    );
 
     // Every other command the contract names is held by its own suite, and says so there.
     let here: BTreeSet<String> = reports.into_keys().collect();

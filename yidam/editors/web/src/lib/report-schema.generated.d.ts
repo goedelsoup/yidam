@@ -3864,11 +3864,11 @@ export interface YidamReportEnvelope {
   /**
    * Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command.
    */
-  kind?: "query" | "series" | "paths" | "gather" | "dispatch";
+  kind?: ("query" | "series" | "paths") | "gather" | "dispatch";
   /**
    * `query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives.
    */
-  scope?: "local" | "across";
+  scope?: ("local" | "across") | "local";
   /**
    * `query`, `estimate` and `pack`. Why the answer is empty. Null when it is not, and null when `rejected` says the query never ran.
    */

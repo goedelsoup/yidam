@@ -248,8 +248,7 @@ key of any file on that page's list. The page also lists the kinds of file whose
 | `experimental` | In any way, with an upgrade note | In any minor, with an upgrade note |
 
 A report field has the tier of the command that emits it. So a report from an experimental command
-is experimental as a whole. A path inside a field that several commands emit is experimental only when
-all of them are.
+is experimental as a whole. A stable command that prints the same path still promises its own.
 
 These rules bind the releases after `cli/v1.0.0`. That release may itself drop a stable name that was
 never deprecated, and so may each release before it. Every such removal is recorded in
