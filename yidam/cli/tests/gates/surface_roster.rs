@@ -1637,7 +1637,9 @@ fn a_demotion_has_to_be_listed_in_a_note() {
                 {{"name": "laboratory", "tier": "stable"}}, {{"name": "old", "tier": "experimental"}}
               ],
               "flags": [{{"name": "lab mix --deep", "tier": "{tier}"}}],
-              "report": [{{"name": "lab: rows", "tier": "{tier}"}}],
+              "report": [
+                {{"name": "lab: rows", "tier": "{tier}"}}, {{"name": "rows[].id", "tier": "{tier}"}}
+              ],
               "config": [
                 {{"name": "serve", "tier": "{tier}", "values": ["a"]}},
                 {{"name": "serve.act", "tier": "{tier}"}}
