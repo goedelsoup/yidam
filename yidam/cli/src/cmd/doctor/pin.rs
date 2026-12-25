@@ -197,11 +197,11 @@ pub(super) fn install(root: &Path, newer: &crate::newer::NewerCorpus) -> String 
     }
 }
 
-/// [`install`], for a row about a key that was refused. The key may be a typing mistake, which no
-/// install repairs.
+/// [`install`], for a row about a key or a value that was refused. Either may be a typing mistake,
+/// which no install repairs.
 pub(super) fn install_or_respell(root: &Path, newer: &crate::newer::NewerCorpus) -> String {
     format!(
-        "{}; if it is still refused, check the spelling of the key",
+        "{}; if it is still refused, check the spelling of the key and its value",
         install(root, newer)
     )
 }

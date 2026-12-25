@@ -109,8 +109,11 @@ untouched.
 bootstrapped, or a later one did. The floor may rise at a major release, and not in between.
 
 **An older binary says when a corpus is too new for it.** It compares its version with the pin's
-`release` when it meets a key it does not know in the corpus's config, its dependency manifest or a
-role file:
+`release` when it meets a key, a table or a word it does not know in one of these files:
+
+- The corpus's config, or its dependency manifest.
+- A role file, or one of the role's fixtures.
+- A binding or a collation under `.yidam/intersections/`.
 
 ```text
 Error: this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>), which may be why it is refused: install cli/v<later>
@@ -126,7 +129,8 @@ These cases get the plain error, with no such line:
 - A pin that is commits past the binary's own release, such as `cli/v<version>+5`. No later release
   holds those commits yet.
 - A role read from an installed dependency, because the installed copy carries no pin.
-- A known key with a value this binary does not know, or a value of the wrong type.
+- A value of the wrong type, or a word refused by a rule of its own, such as `act` under `[serve]`.
+- Any other file under `.yidam/`, such as `capabilities.toml`.
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
 Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):

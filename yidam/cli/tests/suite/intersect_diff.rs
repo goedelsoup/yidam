@@ -17,7 +17,8 @@ use serde_json::Value;
 use crate::common::git::{git, git_at, FIXTURE_DATE};
 use crate::common::{run, Run};
 use crate::intersect::{
-    commit_rules_again, judged, pinned_world, reads, repin, world, write, READS_FIRST,
+    commit_rules_again, judged, pin_release, pinned_world, reads, repin, unread, world, write,
+    LATER, READS_FIRST,
 };
 
 fn commit(dir: &Path, subject: &str) {
@@ -1840,4 +1841,38 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         missing.is_empty(),
         "not emitted: {missing:?}\n{moved:#}\n{unaligned:#}\n{failed:#}"
     );
+}
+
+/// A binding at a past commit is compared with the pin at that commit, and not with the one
+/// checked out (#2763). The error says which of the two revisions it was.
+#[test]
+fn a_binding_a_later_release_wrote_is_held_to_the_pin_of_its_own_commit() {
+    let (_tmp, root) = diff_world();
+    let path = root.join(".yidam/intersections/evidence.toml");
+    let written = std::fs::read_to_string(&path).unwrap();
+    let commit_with = |release: &str, subject: &str| {
+        pin_release(&root, release);
+        std::fs::write(&path, format!("a_later_key = 1\n{written}")).unwrap();
+        commit(&root, subject);
+    };
+    let own = format!("cli/v{}", env!("CARGO_PKG_VERSION"));
+
+    commit_with(LATER, "revise: a later release's key");
+    pin_release(&root, &own);
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    unread(&out);
+    for part in [
+        "reading the binding at HEAD (",
+        &format!("which may be why it is refused: install {LATER}"),
+        "unknown field `a_later_key`",
+    ] {
+        assert!(out.stderr.contains(part), "no `{part}`: {}", out.said());
+    }
+
+    commit_with(&own, "revise: the same key under this release");
+    pin_release(&root, LATER);
+    let out = diff(&root, "HEAD~2..HEAD", &[]);
+    unread(&out);
+    assert!(out.stderr.contains("`a_later_key`"), "{}", out.said());
+    assert!(!out.stderr.contains("is pinned to"), "{}", out.said());
 }

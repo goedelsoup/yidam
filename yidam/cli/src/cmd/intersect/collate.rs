@@ -25,11 +25,13 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::newer::PinAt;
+
 use super::{
-    binding_file, binding_path, check_layer, evaluate_checked, locked_seat, maps, report_word,
-    require_installed, require_pinned_layer, role_in, shape, Failure, FileRow, Gap, LayerDecl,
-    NormRow, Opened, ParameterRow, QuantityRow, Role, Seats, Shape, SummaryRow, VerdictRow, Word,
-    GAP_KINDS,
+    binding_file, binding_path, check_layer, evaluate_checked, locked_seat, maps, read_toml,
+    report_word, require_installed, require_pinned_layer, role_in, shape, Failure, FileRow, Gap,
+    LayerDecl, NormRow, Opened, ParameterRow, QuantityRow, Role, Seats, Shape, SummaryRow,
+    VerdictRow, Word, GAP_KINDS,
 };
 
 // ── the file ──────────────────────────────────────────────────────────────────
@@ -105,9 +107,8 @@ struct Collation {
 
 /// A collation's corpora, read off its text without evaluating it: what a landing holds to
 /// `HEAD` and what a cluster pod installs (RFC-0086, Phase 6).
-pub(super) fn seats_of(file: &str, text: &str) -> Result<Seats> {
-    let decl: CollationFile =
-        toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+pub(super) fn seats_of(file: &str, text: &str, pin: &PinAt) -> Result<Seats> {
+    let decl: CollationFile = read_toml(file, text, pin)?;
     Ok(Seats {
         subjects: decl.seats.iter().map(|s| s.corpus.clone()).collect(),
         layers: vec![(decl.template.corpus.clone(), decl.template.role.clone())],
@@ -132,10 +133,10 @@ impl Collation {
             }
             Err(e) => return Err(e).with_context(|| format!("reading {file}")),
         };
-        Self::parse(name, &text)
+        Self::parse(name, &text, &PinAt::Disk(root.to_path_buf()))
     }
 
-    fn parse(name: &str, text: &str) -> Result<Self> {
+    fn parse(name: &str, text: &str, pin: &PinAt) -> Result<Self> {
         let file = binding_file(name);
         if shape(&file, text)? == Some(Shape::Binding) {
             bail!(
@@ -143,8 +144,7 @@ impl Collation {
                  with `yidam intersect run {name}`"
             );
         }
-        let decl: CollationFile =
-            toml::from_str(text).with_context(|| format!("{file} does not load"))?;
+        let decl: CollationFile = read_toml(&file, text, pin)?;
         if decl.seats.is_empty() {
             bail!("{file} names no seat");
         }

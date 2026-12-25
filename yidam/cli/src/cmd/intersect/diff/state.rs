@@ -88,7 +88,8 @@ impl State {
                 revision.rev
             );
         };
-        let binding = Binding::parse(name, text)
+        let manifest = PinAt::Commit(root.to_path_buf(), revision.commit.clone());
+        let binding = Binding::parse(name, text, &manifest)
             .map_err(|e| {
                 Circle::advise(
                     e,
@@ -97,7 +98,6 @@ impl State {
                 )
             })
             .with_context(|| format!("reading the binding at {} ({short})", revision.rev))?;
-        let manifest = PinAt::Commit(root.to_path_buf(), revision.commit.clone());
         let config = match texts.remove(TONPA_TOML) {
             Some(text) => crate::deps::parse_config(&at_path(TONPA_TOML, short), &text, &manifest)?,
             None => TonpaConfig::default(),

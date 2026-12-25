@@ -41,6 +41,7 @@ use crate::cmd::intersect::land::{
 use crate::cmd::intersect::{binding_file, Seats};
 use crate::cmd::operational::{Detached, Writer};
 use crate::cmd::run::exec::Scratch;
+use crate::newer::PinAt;
 use crate::report::Format;
 use crate::vault::Store;
 
@@ -67,7 +68,7 @@ pub(crate) fn seats(root: &Path, name: &str) -> Result<Seats> {
     let file = binding_file(name);
     let text =
         std::fs::read_to_string(root.join(&file)).with_context(|| format!("reading {file}"))?;
-    Seats::of(&file, &text)
+    Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))
 }
 
 /// How a binding runs on a cluster, as the workflow generator reads it from a checkout.
@@ -210,7 +211,7 @@ fn ship<R>(
 fn is_collation(root: &Path, name: &str) -> Result<bool> {
     let file = binding_file(name);
     match std::fs::read_to_string(root.join(&file)) {
-        Ok(text) => Ok(Seats::of(&file, &text)?.is_collation()),
+        Ok(text) => Ok(Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))?.is_collation()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).with_context(|| format!("reading {file}")),
     }
@@ -235,7 +236,7 @@ fn install_seats(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("reading {file}")),
     };
-    let seats = Seats::of(&file, &text)?;
+    let seats = Seats::of(&file, &text, &PinAt::Disk(root.to_path_buf()))?;
     let mut deps = seats.dependencies();
     if let Some(seat) = seat {
         let wanted: Vec<&str> = seats

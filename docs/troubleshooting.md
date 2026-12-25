@@ -503,7 +503,7 @@ Now every command that reads the file fails, and `config` names the line and the
 
 Fix the spelling, or remove a key this release no longer reads. Where the pin names a later
 release than this binary, the line says so first. That release may have added the key, so install it.
-If the key is still refused, check its spelling.
+If the file is still refused, check the spelling of the key and its value.
 
 `env` lists the settings the environment can move, and where each came from.
 That covers the root, the vault and model caches, the fetch limits, and each vault's credentials.

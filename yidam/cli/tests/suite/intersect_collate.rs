@@ -723,6 +723,30 @@ fn refused(root: &Path, args: &[&str], needle: &str) {
     assert!(out.contains(needle), "expected `{needle}` in:\n{out}");
 }
 
+/// A collation is read as strictly as a binding, and names the release to install the same way
+/// (#2763).
+#[test]
+fn a_collation_a_later_release_wrote_names_the_release_to_install() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let later = HARBOR_SEAT.replace("\"same\"", "\"a_later_word\"");
+    let keyed = HARBOR_SEAT.replace("name = ", "a_later_key = 1\nname = ");
+    for (seat, fault) in [
+        (later, "unknown variant `a_later_word`"),
+        (keyed, "unknown field `a_later_key`"),
+    ] {
+        collation(&root, "reviewing", &[&seat]);
+        for args in [
+            &["collate", "reviewing"][..],
+            &["collate", "reviewing", "--format", "json"],
+            &["collate", "reviewing", "--land"],
+            &["check", "reviewing"],
+        ] {
+            crate::intersect::names_the_later_release(&root, args, fault);
+        }
+    }
+}
+
 #[test]
 fn run_refuses_a_collation_and_names_collate() {
     let tmp = world();
