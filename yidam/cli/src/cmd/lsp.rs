@@ -66,6 +66,10 @@ struct Server {
     /// code actions every time the cursor moves, so the answer is read from here and never
     /// from another lint.
     fixable: Vec<Fixable>,
+    /// A change arrived and judging it did not finish, so what the client was last told is not
+    /// about the text it holds. Set before a change is applied, cleared once one is judged: a
+    /// panic between the two leaves it set (#2781).
+    unjudged: bool,
     shutdown: bool,
 }
 
@@ -241,6 +245,21 @@ fn refuse(out: &mut dyn Write, id: &Value, code: i32, message: &str) {
     let _ = out.flush();
 }
 
+/// Put `message` in front of the person at the editor.
+fn show_error(out: &mut dyn Write, message: &str) {
+    let _ = write!(
+        out,
+        "{}",
+        frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "window/showMessage",
+            // MessageType.Error, which is not a diagnostic severity.
+            "params": {"type": 1, "message": message},
+        }))
+    );
+    let _ = out.flush();
+}
+
 /// One line on stderr. A client that closed its end of it loses the line and nothing else, which
 /// is why this is not `eprintln!`: that panics.
 fn say(line: &str) {
@@ -248,16 +267,16 @@ fn say(line: &str) {
 }
 
 /// The id to refuse `message` under where it is not a JSON-RPC request or notification, or none
-/// where it is one. JSON-RPC 2.0 §5: null where the id could not be read.
+/// where it is one. JSON-RPC 2.0 §4 allows an id that is a string, a number or null, and §5 asks
+/// for null where it could not be read.
 fn not_a_request(message: &Value) -> Option<Value> {
-    if message["method"].is_string() {
-        return None;
-    }
     let id = &message["id"];
-    Some(match id.is_string() || id.is_number() {
-        true => id.clone(),
-        false => Value::Null,
-    })
+    let readable = id.is_string() || id.is_number() || id.is_null();
+    match message["method"].is_string() && readable {
+        true => None,
+        false if readable => Some(id.clone()),
+        false => Some(Value::Null),
+    }
 }
 
 /// The whole text a `didOpen` or `didChange` leaves a buffer with, or none where it names none.
@@ -328,6 +347,7 @@ impl Server {
             graph: None,
             baseline_error: None,
             fixable: Vec::new(),
+            unjudged: false,
             shutdown: false,
         }
     }
@@ -380,6 +400,13 @@ impl Server {
         (!resolved.is_empty()).then_some((resolved, start, end))
     }
 
+    /// Publish on what the last change left, with nothing kept from before it.
+    fn judge(&mut self, out: &mut dyn Write) {
+        self.graph = None;
+        self.publish(out);
+        self.unjudged = false;
+    }
+
     /// Run every check through the overlay and publish, clearing what has gone clean.
     fn publish(&mut self, out: &mut dyn Write) {
         // Emptied first, so a baseline that does not parse leaves nothing to offer: `lint --fix`
@@ -397,17 +424,7 @@ impl Server {
             Err(e) => {
                 let message = format!("yidam: {e:#}");
                 if self.baseline_error.as_deref() != Some(message.as_str()) {
-                    let _ = write!(
-                        out,
-                        "{}",
-                        frame(&json!({
-                            "jsonrpc": "2.0",
-                            "method": "window/showMessage",
-                            // MessageType.Error, which is not a diagnostic severity.
-                            "params": {"type": 1, "message": message},
-                        }))
-                    );
-                    let _ = out.flush();
+                    show_error(out, &message);
                     self.baseline_error = Some(message);
                 }
                 return;
@@ -520,28 +537,28 @@ impl Server {
                     ));
                     return true;
                 };
+                self.unjudged = true;
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.set(path, text.clone());
                 }
                 self.docs.insert(uri, text);
-                self.graph = None;
-                self.publish(out);
+                self.judge(out);
             }
             "textDocument/didSave" => {
-                self.graph = None;
-                self.publish(out);
+                self.unjudged = true;
+                self.judge(out);
             }
             "textDocument/didClose" => {
                 let uri = params["textDocument"]["uri"]
                     .as_str()
                     .unwrap_or("")
                     .to_string();
+                self.unjudged = true;
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.clear(&path);
                 }
                 self.docs.remove(&uri);
-                self.graph = None;
-                self.publish(out);
+                self.judge(out);
             }
             "textDocument/definition" => {
                 reply(out, id.unwrap_or(Value::Null), self.definition(params));
@@ -568,8 +585,15 @@ impl Server {
                 Err(message) => refuse(out, &id.unwrap_or(Value::Null), -32803, &message),
             },
             // The web editor's marker (#607), sent after a change to learn that the change has
-            // been judged. It was answered as any unknown request was, with `null`, and every
-            // release of that editor reads an error here as a dead session.
+            // been judged. `null` says it has, and that editor then shows what was published, or
+            // a clean node where nothing was. So where judging panicked this is an error, which
+            // it reports as no verdict.
+            "$/yidam/barrier" if self.unjudged => refuse(
+                out,
+                &id.unwrap_or(Value::Null),
+                -32603,
+                "the last change was not judged: see the server's stderr",
+            ),
             "$/yidam/barrier" => reply(out, id.unwrap_or(Value::Null), Value::Null),
             _ => {
                 if let Some(id) = id {
@@ -1383,19 +1407,26 @@ fn run<R: BufRead, W: Write>(
             continue;
         }
         // A panic is a defect here, and the client's next message is not where to pay for it.
-        // The panic hook has said where it was. A cache it left half built is dropped on the
-        // next change.
+        // The panic hook has said where it was. What it left half done is built again by the
+        // next change that is judged, and until then `unjudged` says so.
+        let unjudged = server.unjudged;
         let handled =
             std::panic::catch_unwind(AssertUnwindSafe(|| server.handle(&message, &mut *out)));
         match handled {
             Ok(true) => {}
             Ok(false) if server.shutdown => return Ok(Ended::Politely),
             Ok(false) => return Ok(Ended::WithoutShutdown),
-            Err(_) => {
-                if let Some(id) = message.get("id") {
-                    refuse(out, id, -32603, "internal error: see the server's stderr");
-                }
-            }
+            Err(_) => match message.get("id") {
+                Some(id) => refuse(out, id, -32603, "internal error: see the server's stderr"),
+                // A notification has no reply, and the findings on screen are now about older
+                // text. Said once, and not on every keystroke until a change is judged.
+                None if server.unjudged && !unjudged => show_error(
+                    out,
+                    "yidam: could not judge the last change, so the findings shown are out of \
+                     date. See the server's stderr",
+                ),
+                None => {}
+            },
         }
     }
     Ok(Ended::Politely)
@@ -1734,7 +1765,11 @@ mod tests {
             .iter()
             .position(|m| m["id"] == 7)
             .expect("the barrier is answered");
-        assert_eq!(out[barrier]["result"], Value::Null);
+        // The whole answer: `["result"] == Null` also holds of an error, which has no result.
+        assert_eq!(
+            out[barrier],
+            json!({"jsonrpc": "2.0", "id": 7, "result": null})
+        );
         let published = out
             .iter()
             .position(|m| {
@@ -2531,7 +2566,7 @@ mod tests {
         );
     }
 
-    /// An unknown request gets a null result rather than silence.
+    /// An unknown request gets an error rather than silence, and not a `null` that says it worked.
     ///
     /// A client blocking forever on a method this server does not implement is a hang, and a
     /// hang reads as a broken install.
@@ -2544,10 +2579,8 @@ mod tests {
                 json!({"jsonrpc": "2.0", "id": 11, "method": "textDocument/codeLens", "params": {}}),
             ],
         );
-        assert_eq!(
-            out.iter().find(|m| m["id"] == 11).unwrap()["result"],
-            Value::Null
-        );
+        let answer = out.iter().find(|m| m["id"] == 11).unwrap();
+        assert_eq!(answer["error"]["code"], -32601, "{answer}");
     }
 
     // ── completion ───────────────────────────────────────────────────────────

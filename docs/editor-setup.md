@@ -62,6 +62,7 @@ One bad message costs that message and not the session.
 | JSON that is not a request | Answers `-32600`, and reads on |
 | A request for a method it does not have | Answers `-32601`. A notification is ignored |
 | A request it fails on, which is a defect in `yidam` | Answers `-32603`, and reads on |
+| A change it fails to judge, which is a defect too | Shows one error. The findings are out of date until a later change is judged |
 | A `didOpen` or `didChange` with no whole text | Keeps the buffer as it was, and says so on stderr |
 | `exit` with no `shutdown` first | Exits 1. After a `shutdown` it exits 0 |
 | A header with no usable `Content-Length`, a body cut short, or one over 64 MiB | Says why on stderr and exits 2. The next message cannot be found |

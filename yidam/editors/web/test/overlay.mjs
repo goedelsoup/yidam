@@ -37,6 +37,8 @@ function scriptedServer({ judge = () => [], capabilities = { experimental: { yid
     child.alive = true
     /** Records but does not answer — a wedged server, for the in-flight tests. */
     child.mute = false
+    /** Fails the barrier and stays up — a server whose check panicked on the change. */
+    child.unjudged = false
     child.args = args
     child.cwd = options.cwd
     child.received = []
@@ -73,7 +75,10 @@ function scriptedServer({ judge = () => [], capabilities = { experimental: { yid
             child.die(0, null)
             break
           default:
-            if (m.id !== undefined) {
+            if (m.id !== undefined && child.unjudged) {
+              const error = { code: -32603, message: 'the last change was not judged' }
+              child.stdout.write(frame({ jsonrpc: '2.0', id: m.id, error }))
+            } else if (m.id !== undefined) {
               // The barrier, or anything else unknown: publish what changed, then answer.
               for (const [uri, text] of texts) {
                 const diagnostics = judge(uri, text)
@@ -255,6 +260,25 @@ test('a buffer that was always clean still gets a verdict — the barrier, not t
     !server.last().received.some((m) => m.method === 'textDocument/publishDiagnostics'),
     'the fake published nothing; the verdict came from the barrier',
   )
+  p.close()
+})
+
+test('a change the server could not judge is a 503 and no verdict, and the next one is judged', async () => {
+  const server = scriptedServer()
+  const bridge = bridgeWith(server)
+  const p = page(bridge)
+  await p.next((e) => e.event === 'status' && e.data.state === 'ready')
+  server.last().unjudged = true
+  const refused = await bridge.change(p.client, 'gage/a.yml', 'x')
+  assert.equal(refused.ok, false)
+  assert.equal(refused.status, 503)
+  assert.match(refused.error, /not judged/)
+  assert.equal(p.events.filter((e) => e.event === 'verdict').length, 0, 'a clean node nobody judged')
+
+  server.last().unjudged = false
+  assert.equal((await bridge.change(p.client, 'gage/a.yml', 'y')).ok, true)
+  assert.equal(p.events.filter((e) => e.event === 'verdict').length, 1)
+  assert.equal(server.children.length, 1, 'the child was kept')
   p.close()
 })
 

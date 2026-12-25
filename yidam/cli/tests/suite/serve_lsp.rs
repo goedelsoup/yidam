@@ -322,6 +322,7 @@ fn json_that_is_not_a_request_is_an_invalid_request() {
         (r#"{"id": 5}"#, json!(5)),
         (r#"{"id": "a", "method": 1}"#, json!("a")),
         (r#"{"id": {}, "method": 1}"#, Value::Null),
+        (r#"{"id": [1], "method": "shutdown"}"#, Value::Null),
     ] {
         editor.body(body.as_bytes());
         let refused = editor.next();
@@ -369,12 +370,40 @@ fn a_handler_that_panics_costs_its_own_request_and_no_more() {
         });
         editor.notify("textDocument/didOpen", at.clone());
         editor.request(1, "textDocument/hover", at);
-        let refused = editor.next();
-        assert_eq!(refused["id"], 1, "{refused}");
+        let (refused, _) = editor.answer(1);
         assert_eq!(refused["error"]["code"], -32603, "{refused}");
         editor.is_serving();
 
         editor.raw(b"Content-Length: 99999999999999999\r\n\r\n");
         assert_eq!(editor.code(), Some(2), "stderr closed: {silent}");
     }
+}
+
+/// A change whose judging panicked has no verdict. The barrier is how the web editor learns that
+/// one is in, and it shows a clean node where the barrier succeeds and nothing was published. So
+/// the barrier fails until a change is judged, and an editor that sends none is told once.
+#[test]
+fn a_change_that_was_not_judged_is_not_reported_as_judged() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    let bad = json!({"textDocument": {"uri": PANICS, "text": ""}});
+    for (id, shown) in [(10, 1), (11, 0)] {
+        editor.notify("textDocument/didOpen", bad.clone());
+        editor.request(id, "$/yidam/barrier", json!({}));
+        let (refused, before) = editor.answer(id);
+        assert_eq!(refused["error"]["code"], -32603, "{refused}");
+        assert_eq!(before.len(), shown, "{before:#?}");
+        assert!(
+            before.iter().all(|m| m["method"] == "window/showMessage"),
+            "{before:#?}"
+        );
+    }
+
+    let text = std::fs::read_to_string(editor.example.path().join(NODE)).unwrap();
+    let good = json!({"textDocument": {"uri": editor.uri(NODE), "text": text}});
+    editor.notify("textDocument/didOpen", good);
+    editor.request(12, "$/yidam/barrier", json!({}));
+    let (judged, _) = editor.answer(12);
+    assert_eq!(judged, json!({"jsonrpc": "2.0", "id": 12, "result": null}));
+    editor.ends_cleanly();
 }
