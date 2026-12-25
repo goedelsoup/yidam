@@ -4,7 +4,8 @@
 `.yidam/config.toml`, `.yidam/tonpa.toml` or a `role.toml`. An older binary refuses such a file. Where
 the `release` in `.yidam.toml` is newer than the binary, the error now opens with one line. That line
 names the release to install. The key and its line follow, as before. A mistyped key is refused the
-same way. If the key is still refused after the install, check its spelling.
+same way. If the file is still refused after the install, check the spelling of the
+key and its value.
 
 `yidam doctor` has a new row, `release`, for the same comparison. It warns where the pin is newer. So
 `yidam doctor --strict` can fail in a job that runs an older binary than the repository pins.

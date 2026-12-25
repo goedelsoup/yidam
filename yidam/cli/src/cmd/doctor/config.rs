@@ -154,13 +154,17 @@ mod tests {
         );
     }
 
-    /// Under a pin newer than this binary the key may be a later release's, so the remedy is to
-    /// install that before touching the key (#2592).
+    /// Under a pin newer than this binary the key or the value may be a later release's, so the
+    /// remedy is to install that before touching either (#2592, #2763).
     #[test]
     fn an_unknown_key_under_a_newer_pin_names_the_release_and_not_a_line_to_fix() {
-        for tmp in [
-            repo(Some("a_later_key = 1\n"), None),
-            repo(None, Some("a_later_key = 1\n")),
+        for (tmp, fault) in [
+            (repo(Some("a_later_key = 1\n"), None), "a_later_key"),
+            (repo(None, Some("a_later_key = 1\n")), "a_later_key"),
+            (
+                repo(Some("[schema]\nowner = \"a_later_word\"\n"), None),
+                "a_later_word",
+            ),
         ] {
             std::fs::write(
                 tmp.path().join(MANIFEST),
@@ -172,13 +176,16 @@ mod tests {
             assert!(
                 a.detail
                     .starts_with("this corpus is pinned to cli/v999.0.0,")
-                    && a.detail.contains("a_later_key"),
+                    && a.detail.contains(fault),
                 "{}",
                 a.detail
             );
             assert_eq!(
                 a.remedy.as_deref(),
-                Some("install cli/v999.0.0; if it is still refused, check the spelling of the key")
+                Some(
+                    "install cli/v999.0.0; if it is still refused, check the spelling of the key \
+                     and its value"
+                )
             );
         }
     }
