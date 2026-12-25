@@ -1765,8 +1765,15 @@ mod tests {
                                     let answered = crate::runtime::block_on_local(async {
                                         let limit = Duration::from_millis(5);
                                         let request = request.body(body).unwrap();
+                                        let answer = serve_one(&cell, policy, limit, request);
+                                        // A request the contract does not list can reach the
+                                        // held corpus, and would wait for it without end.
                                         let response =
-                                            serve_one(&cell, policy, limit, request).await;
+                                            tokio::time::timeout(Duration::from_secs(5), answer)
+                                                .await
+                                                .unwrap_or_else(|_| {
+                                                    panic!("{method} {path} was admitted")
+                                                });
                                         let status = response.status();
                                         let body = response.into_body().collect().await.unwrap();
                                         (status, body.to_bytes())
