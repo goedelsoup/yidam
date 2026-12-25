@@ -2172,7 +2172,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
 // ── judges (RFC-0079 Phase 3) ────────────────────────────────────────────────
 
 /// Says `violated` of a disputed claim and `satisfied` of a settled one.
-const CERTAINTY: &str = r#"package norm
+pub(crate) const CERTAINTY: &str = r#"package norm
 
 import rego.v1
 
@@ -2312,7 +2312,7 @@ fn a_violated_verdict_does_not_fail_run() {
 // ── `fail_on_violated` (#2624) ───────────────────────────────────────────────
 
 /// `binding`, opted in to failing on a violation.
-fn enforced(binding: &str) -> String {
+pub(crate) fn enforced(binding: &str) -> String {
     format!("fail_on_violated = true\n\n{binding}")
 }
 
@@ -2490,6 +2490,32 @@ fn the_key_is_refused_anywhere_but_the_top_of_a_binding() {
         "fail_on_violated",
     );
     unread(&out);
+}
+
+/// Misspelled, it is refused too, and not read as a binding that did not opt in.
+#[test]
+fn a_misspelled_key_is_refused() {
+    let out = refused(
+        |root, _| bind(root, &format!("fail_on_violation = true\n\n{BINDING}")),
+        "unknown field `fail_on_violation`",
+    );
+    unread(&out);
+}
+
+/// The side the host follows need not decide: preempted by `undetermined`, a violation still
+/// does not count.
+#[test]
+fn a_violation_preempted_by_an_undetermined_verdict_does_not_count() {
+    let tmp = layered_world();
+    let root = tmp.path().join("host");
+    bind(&root, &enforced(&layered(PRECEDENCE)));
+    let silent = "package norm\n\nviolated := set()\n\nsatisfied := set()\n";
+    let more = tmp.path().join("more");
+    write(&more, ".yidam/roles/evidence/certainty.rego", silent);
+    let (report, _) = run_exits(&root, 0);
+    assert_eq!(violations(&report), Some(Vec::new()), "{report:#}");
+    let by = layer_row(&report, "more", "norm/claims");
+    assert_eq!(by["verdicts"][0]["verdict"], "undetermined", "{by:#}");
 }
 
 #[test]

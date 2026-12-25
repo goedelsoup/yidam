@@ -4387,7 +4387,7 @@ export interface IntersectVerdict {
    */
   node: string;
   /**
-   * `violated` never changes the exit code: it is a finding about the subject, not a failure of the command.
+   * `violated` is a finding about the subject. It fails a command in one case: `intersect run`, where the binding sets `fail_on_violated` and the verdict is not `preempted_by` another. `violations` then lists it.
    */
   verdict: "satisfied" | "violated" | "undetermined";
   /**

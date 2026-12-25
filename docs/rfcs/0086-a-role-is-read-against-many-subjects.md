@@ -521,7 +521,7 @@ own `pin`. A seat that could not be read may have none.
 
 **Exit status.** `intersect collate` exits non-zero when the collation file or the template
 does not load, when any seat could not be read, and when any rule failed. A gap does not
-change the exit status. A `violated` verdict does not either, as it does not for `run`.
+change the exit status. A `violated` verdict does not either. For `run` a binding may opt in.
 
 The text format prints the table of §6, then the gaps and the failures by seat.
 

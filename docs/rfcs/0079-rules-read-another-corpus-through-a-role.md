@@ -1381,24 +1381,32 @@ corpus does not. Absent or `false`, no exit status and no report changes. `true`
 prints the whole report and exits 1 where a verdict is `violated`.
 
 **The code is 1.** RFC-0099 decision D7 gives 1 to a gate that ran and that the repository
-failed, and the key is what makes this run a gate. A rule that failed exits 1 too, so the report
-tells the two apart: `failures` holds a norm that could not be evaluated, and `violations` holds
-each verdict the run failed on, by `layer`, `norm` and `node`. `violations` is empty where the
-binding opted in and nothing was violated, and absent where it did not opt in.
+failed, and the key is what makes this run a gate. The code is shared: a rule that failed exits 1
+too, and so does a binding that names something gone. The report holds what the code does not.
+`failures` holds a norm that could not be evaluated, and `violations` holds each verdict the run
+failed on, by `layer`, `norm` and `node`. `violations` is empty where the binding opted in and
+nothing was violated, and absent where it did not opt in.
+
+Two of the paths that exit 1 print no report: a binding that names something gone, and `--land`
+where a rule failed. So a host reads a violation as exit 1, a stdout that parses as JSON, and a
+`violations` that is not empty.
 
 **What could not run wins.** `run` reads one binding, so the mix is between its layers. Where a
 rule of one layer failed and another layer's verdict is `violated`, the report holds both and the
 code is 1. Where a layer or the subject cannot be read, there is no whole report to give a
-verdict on, and the code is 2 whatever the other layers would have said. A CI step that runs
-several bindings runs the command once for each, and a report names its binding in
-`intersection`.
+verdict on, and the code is 2 whatever violations the other layers hold. That is a rule about
+violations only. Layers are resolved in order, so an earlier layer that names something gone
+exits 1 before a later one that does not load is reached. A CI step that runs several bindings
+runs the command once for each, and a report names its binding in `intersection`.
 
 **A preempted verdict does not count.** The host has declared that it follows the other side
-there. The side it follows does count. Nothing refuses two entries that each preempt the other,
+there. That holds whatever the other side says, `undetermined` included: a node the followed
+layer cannot decide is not a violation. The side it follows does count. Nothing refuses two entries that each preempt the other,
 and a binding holding such a pair counts neither side's verdict.
 
 **`--land` lands first.** A record says what the rules returned, and `violated` is something they
-returned. So the record is committed, and then the command exits 1. A cluster step that builds
+returned. So the record is committed, and then the command exits 1. The commit is local, and
+`intersect run x --land && git push` never pushes it. A cluster step that builds
 the record is not `intersect run`, and the key does not fail it.
 
 `check`, `diff` and `collate` do not read the key. `check` asks whether a binding is sound, and a

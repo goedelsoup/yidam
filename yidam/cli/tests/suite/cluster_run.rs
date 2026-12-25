@@ -3367,9 +3367,15 @@ fn refused_as_a_gather(subject: &str) {
 /// ignored, so the pin carries the lock and not the copy, and the bundle the lock hashes is
 /// in the vault under that hash — which is where the pod finds it, its url serving nothing.
 fn intersect_cluster() -> Cluster {
+    intersect_cluster_of(|_, _| ())
+}
+
+/// [`intersect_cluster`], after `change` to the host and to the rules.
+fn intersect_cluster_of(change: impl Fn(&Path, &Path)) -> Cluster {
     use crate::intersect::{commit_rules, world, HELD};
     let tmp = world();
     let rules = tmp.path().join("rules");
+    change(&tmp.path().join("host"), &rules);
     commit_rules(&rules);
     let o = crate::common::yidam()
         .current_dir(&rules)
@@ -3470,6 +3476,35 @@ fn an_intersection_runs_as_a_pod_and_lands_its_record_on_the_branch() {
     assert_eq!(again["outcome"], "unchanged", "{again}");
     assert!(c.land(&again)["landed"].is_null());
     assert_eq!(c.main_tip(), tip);
+}
+
+/// The key fails `intersect run`, and a step is not one: the pod builds the record of a
+/// violated verdict and the lander lands it, where the command exits 1 on the same tree (#2624).
+#[test]
+fn a_binding_that_fails_on_a_violation_does_not_fail_its_step() {
+    use crate::intersect::{enforced, judged, write, CERTAINTY};
+    let c = intersect_cluster_of(|host, rules| {
+        judged(rules, "claims", "claim", "certainty.rego", CERTAINTY);
+        write(
+            host,
+            ".yidam/corpus/filing/appeal.yml",
+            "class: filing\nlabel: Appeal\ndescription: An appeal.\nproperties:\n  status: disputed\n",
+        );
+        let binding = ".yidam/intersections/evidence.toml";
+        let text = std::fs::read_to_string(host.join(binding)).unwrap();
+        write(host, binding, &enforced(&text));
+    });
+    let pin = c.pin();
+    let step = c.step(INTERSECT, s(&pin["bundle"]));
+    assert_eq!(step["outcome"], "ran", "{step}");
+    let landed = c.land(&step);
+    assert_eq!(landed["target"], "main", "{landed}");
+    assert!(c.landed_record_bytes().contains("\"violated\""));
+
+    c.sync();
+    let root = c.e.path();
+    let run = c.yidam_in(&root, &["intersect", "run", "evidence"]);
+    assert_eq!(run.2, 1, "{}{}", run.0, run.1);
 }
 
 /// A tip that moved under nothing the record rests on takes the record, rebuilt on it by
