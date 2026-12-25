@@ -66,6 +66,36 @@ pub const UNLICENSED_EDGE: CheckSpec = CheckSpec {
          checked.",
 };
 
+/// What one class declares under one relationship name.
+#[derive(Default)]
+struct Targets<'a> {
+    /// Each class named, once, in the order first declared: two entries may name one target,
+    /// differing only in `description:` (#2034).
+    named: Vec<&'a str>,
+    licensed: HashSet<&'a str>,
+}
+
+/// Each class's declared edges, by class and then by relationship.
+///
+/// Read once, because a class may declare an edge for each class its nodes reach: scanning the
+/// declarations at every link made `lint` three times slower over a corpus whose largest class
+/// declares a thousand (#2685).
+fn declared_targets(classes: &[Class]) -> HashMap<&str, HashMap<&str, Targets<'_>>> {
+    classes
+        .iter()
+        .map(|c| {
+            let mut by_relationship: HashMap<&str, Targets<'_>> = HashMap::new();
+            for e in &c.edges {
+                let targets = by_relationship.entry(&e.relationship).or_default();
+                if targets.licensed.insert(&e.target) {
+                    targets.named.push(&e.target);
+                }
+            }
+            (c.name.as_str(), by_relationship)
+        })
+        .collect()
+}
+
 /// One link between instances whose relationship the authoring class does not declare.
 pub(crate) struct UndeclaredLink<'a> {
     /// Index of the authoring node.
@@ -94,18 +124,20 @@ pub(crate) fn undeclared_links<'a>(
     classes: &'a [Class],
 ) -> Vec<UndeclaredLink<'a>> {
     let by_name = classes_by_name(classes);
+    let declared = declared_targets(classes);
     let mut found = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         let Some(class) = by_name.get(class_of(n).as_str()).copied() else {
             continue;
         };
+        let declared = &declared[class.name.as_str()];
         for (edge, target) in edges.instance_links(i) {
             let relationship = edge
                 .written_as(n)
                 .relationship
                 .as_deref()
                 .unwrap_or_default();
-            if class.edges.iter().any(|e| e.relationship == relationship) {
+            if declared.contains_key(relationship) {
                 continue;
             }
             found.push(UndeclaredLink {
@@ -182,10 +214,10 @@ pub const EDGE_TARGET_CLASS: CheckSpec = CheckSpec {
 /// nothing; nothing caught an edge to the wrong thing, and an edge to the wrong thing
 /// resolves, traverses, and exports — it is simply false.
 pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
-    let by_name = classes_by_name(classes);
+    let declared = declared_targets(classes);
     let mut violations = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
-        let Some(class) = by_name.get(class_of(n).as_str()) else {
+        let Some(class) = declared.get(class_of(n).as_str()) else {
             continue;
         };
         for (edge, t) in edges.instance_links(i) {
@@ -194,19 +226,14 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
             // Several declarations may share a relationship name; any one of them licenses
             // the target. A declaration with no `target` has named no class and licenses
             // every one of them.
-            let mut declared: Vec<&str> = Vec::new();
-            for e in class.edges.iter().filter(|e| e.relationship == rel) {
-                // Two entries may name one target, differing only in `description:`; it is
-                // one class, named once in the order first declared (#2034).
-                if !declared.contains(&e.target.as_str()) {
-                    declared.push(e.target.as_str());
-                }
-            }
-            if declared.is_empty() || declared.iter().any(|t| t.is_empty()) {
+            let Some(declared) = class.get(rel) else {
+                continue;
+            };
+            if declared.licensed.contains("") {
                 continue;
             }
             let actual = class_of(to);
-            if declared.contains(&actual.as_str()) {
+            if declared.licensed.contains(actual.as_str()) {
                 continue;
             }
             violations.push(Violation::new(
@@ -214,6 +241,7 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
                 format!(
                     "`{rel}` is declared to target {} and this edge lands on `{}`, a {actual}",
                     declared
+                        .named
                         .iter()
                         .map(|t| format!("`{t}`"))
                         .collect::<Vec<_>>()

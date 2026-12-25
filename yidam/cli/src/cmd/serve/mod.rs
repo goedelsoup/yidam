@@ -102,6 +102,9 @@ pub(crate) struct ServerState {
     pub domain: String,
     pub commit: String,
     pub nodes: Vec<Node>,
+    /// Where each node is, by id: [`ServerState::ids`]. Filled on first use from `nodes` and
+    /// `dep_nodes`, so a `reload` that builds a new state builds a new index.
+    pub(crate) ids: std::sync::OnceLock<NodeIds>,
     /// Nodes from installed dependencies (`.yidam/tonpa/<pkg>/`).
     ///
     /// A separate field rather than more entries in `nodes`, because the distinction is
@@ -256,7 +259,60 @@ pub(crate) struct ServerState {
     pub offline_sources: bool,
 }
 
+/// The position of each node, by id, so a tool that resolves many ids does not read the
+/// corpus once for each (#2685).
+pub(crate) struct NodeIds {
+    local: std::collections::HashMap<String, usize>,
+    /// By package, then by the id in it.
+    installed: std::collections::HashMap<String, std::collections::HashMap<String, usize>>,
+}
+
+impl NodeIds {
+    fn of(nodes: &[Node], dep_nodes: &[Node]) -> Self {
+        let mut local = std::collections::HashMap::new();
+        for (i, n) in nodes.iter().enumerate() {
+            local.entry(n.id.clone()).or_insert(i);
+        }
+        let mut installed: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, usize>,
+        > = Default::default();
+        for (i, n) in dep_nodes.iter().enumerate() {
+            if let Some(package) = &n.origin {
+                let ids = installed.entry(package.clone()).or_default();
+                ids.entry(n.id.clone()).or_insert(i);
+            }
+        }
+        Self { local, installed }
+    }
+}
+
 impl ServerState {
+    fn ids(&self) -> &NodeIds {
+        self.ids
+            .get_or_init(|| NodeIds::of(&self.nodes, &self.dep_nodes))
+    }
+
+    /// This repository's node of exactly this id.
+    pub(crate) fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.get(*self.ids().local.get(id)?)
+    }
+
+    /// The first of this repository's nodes, in corpus order, whose id `path` ends with.
+    pub(crate) fn node_ending(&self, path: &str) -> Option<&Node> {
+        let local = &self.ids().local;
+        path.char_indices()
+            .filter_map(|(at, _)| local.get(&path[at..]))
+            .min()
+            .and_then(|i| self.nodes.get(*i))
+    }
+
+    /// An installed dependency's node of exactly this id.
+    pub(crate) fn installed_node(&self, package: &str, id: &str) -> Option<&Node> {
+        self.dep_nodes
+            .get(*self.ids().installed.get(package)?.get(id)?)
+    }
+
     /// Every skill the server offers as a prompt and a resource: the corpus's own, then the
     /// plugin's that the corpus has not shadowed by name (#2229).
     ///
@@ -511,6 +567,7 @@ impl ServerState {
             domain: model.provenance.domain,
             commit: model.provenance.commit,
             nodes,
+            ids: Default::default(),
             dep_nodes,
             dep_bases,
             dependencies,
@@ -860,13 +917,14 @@ fn snapshots(
 fn load_citations(root: &Path, nodes: &[Node]) -> std::collections::HashMap<String, Vec<String>> {
     let catalog_dir = crate::paths::yidam_catalog_dir(root);
     let corpus_dir = crate::paths::yidam_corpus_dir(root);
-    let sources: Vec<(String, std::path::PathBuf)> = crate::walk::walk_md_files(&catalog_dir)
-        .into_iter()
-        .map(|p| {
-            let rel = crate::paths::slash(p.strip_prefix(root).unwrap_or(&p));
-            (rel, crate::corpus::normalize(&p))
-        })
-        .collect();
+    let sources: std::collections::HashMap<std::path::PathBuf, String> =
+        crate::walk::walk_md_files(&catalog_dir)
+            .into_iter()
+            .map(|p| {
+                let rel = crate::paths::slash(p.strip_prefix(root).unwrap_or(&p));
+                (crate::corpus::normalize(&p), rel)
+            })
+            .collect();
     if sources.is_empty() {
         return Default::default();
     }
@@ -887,11 +945,13 @@ fn load_citations(root: &Path, nodes: &[Node]) -> std::collections::HashMap<Stri
                 &catalog_dir,
                 &quotations,
             );
-            let cited = sources
+            // By path, which is the order the walk sorts the catalog in.
+            let mut cited: Vec<_> = linked
                 .iter()
-                .filter(|(_, p)| linked.contains(p))
-                .map(|(rel, _)| rel.clone())
+                .filter_map(|p| sources.get_key_value(p))
                 .collect();
+            cited.sort();
+            let cited = cited.into_iter().map(|(_, rel)| rel.clone()).collect();
             (n.id.clone(), cited)
         })
         .collect()
@@ -1810,6 +1870,42 @@ pub(crate) fn is_plugin_skill(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A node's citations come in the catalog's order, not the order the node writes them, and a
+    /// source cited twice is listed once.
+    #[test]
+    fn a_node_s_citations_come_in_the_catalog_s_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let catalog = crate::paths::yidam_catalog_dir(root);
+        std::fs::create_dir_all(&catalog).unwrap();
+        for name in ["a.md", "b.md", "c.md", "uncited.md"] {
+            std::fs::write(catalog.join(name), "---\nname: s\n---\n").unwrap();
+        }
+        let node = Node {
+            id: "concept/x".into(),
+            class: "concept".into(),
+            label: String::new(),
+            description: String::new(),
+            content:
+                "class: concept\nlinks:\n  - {target: ../../catalog/c.md, relationship: r}\n  \
+                      - {target: ../../catalog/a.md, relationship: r}\n  \
+                      - {target: ../../catalog/b.md, relationship: r}\n  \
+                      - {target: ../../catalog/a.md, relationship: q}\n"
+                    .into(),
+            links: vec![],
+            origin: None,
+        };
+        let cited = load_citations(root, &[node]);
+        assert_eq!(
+            cited["concept/x"],
+            [
+                ".yidam/catalog/a.md",
+                ".yidam/catalog/b.md",
+                ".yidam/catalog/c.md"
+            ]
+        );
+    }
+
     /// The upstream corpus this fixture serves. Its `content` is real YAML rather than a
     /// stub, because `check_citation` compares a `span:` against exactly these bytes — a
     /// fixture whose foreign nodes said `class: concept` and nothing else could express a
@@ -1894,6 +1990,7 @@ mod tests {
                     )
                 })
                 .collect(),
+            ids: Default::default(),
             dep_nodes,
             dep_bases: Default::default(),
             domain: "test".into(),

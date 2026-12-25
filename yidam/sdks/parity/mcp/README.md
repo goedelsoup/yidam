@@ -102,6 +102,11 @@ list with the line to append whenever they disagree:
 Only the last is load-bearing against reuse; the first four are copies, and a copy agreeing
 with a copy is what #940 was about.
 
+Which number to take is the table under *The MCP contract* in [`VERSIONING.md`](../../../../VERSIONING.md),
+and `yidam/cli/tests/gates/mcp_contract_bump.rs` holds the part of it that names can show. A
+major is a call that worked and now fails, or a result a client would mis-read; below 1.0.0
+that change takes the minor.
+
 ## An argument a tool does not declare is refused (contract 0.41.0)
 
 Every `inputSchema` says `additionalProperties: false`. A client that validates a call against

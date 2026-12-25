@@ -108,6 +108,7 @@ mod intersect;
 mod intersect_collate;
 mod intersect_diff;
 mod journeys;
+mod kept_corpus;
 mod kuten_cluster;
 mod library_surface;
 mod link_qualifiers;

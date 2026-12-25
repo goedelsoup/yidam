@@ -236,6 +236,7 @@ pub fn node_too_many_passages(
     prose: &crate::prose::ProseFields,
     retrievable: &crate::retrievable::Retrievable,
 ) -> Check {
+    let by_name = classes_by_name(classes);
     let mut violations = Vec::new();
     for n in nodes {
         if n.malformed.is_some() {
@@ -244,7 +245,12 @@ pub fn node_too_many_passages(
         let class = class_of(n);
         let text = yidam_core::embed::compose_embed_text(
             &n.inst,
-            &crate::retrievable::fields(prose, retrievable, &class, classes),
+            &crate::retrievable::fields(
+                prose,
+                retrievable,
+                &class,
+                by_name.get(class.as_str()).copied(),
+            ),
         );
         let label = n.inst.label.as_deref().unwrap_or("");
         let passages =
@@ -595,7 +601,7 @@ mod tests {
                 &declaring("measure", &[]),
                 &crate::retrievable::Retrievable::default(),
                 "measure",
-                &[],
+                None,
             ),
         );
         yidam_core::embed::split_passages("Long", &text, yidam_core::embed::PASSAGE_MAX_CHARS).len()

@@ -32,7 +32,8 @@
 //! applied silently: `retrieve` has no `diagnostics` to say it in, and the alternative of
 //! comparing a foreign string as a date is the wrong answer the whole check exists to refuse.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 use super::absence::Rejection;
 use super::ServerState;
@@ -100,6 +101,19 @@ pub(crate) struct Bound {
     /// the predicate. Asked of that dependency's nodes by the keyword arm and of its rows by
     /// the vector arm (#2333), so the two cannot disagree about one node.
     foreign: BTreeMap<String, Option<Scope>>,
+    /// Where each corpus's nodes stand in its graph, by package and `None` for this one, then by
+    /// the id [`exec::id_of`] writes. Built at the first node asked about (#2685): the vector arm
+    /// asks about rows and never needs it.
+    positions: OnceLock<HashMap<Option<String>, HashMap<String, usize>>>,
+}
+
+/// Each node's position by id, the first where two share one.
+fn positions(nodes: &[crate::corpus::Node], corpus_dir: &str) -> HashMap<String, usize> {
+    let mut by_id = HashMap::with_capacity(nodes.len());
+    for (i, n) in nodes.iter().enumerate() {
+        by_id.entry(exec::id_of(n, corpus_dir)).or_insert(i);
+    }
+    by_id
 }
 
 impl Bound {
@@ -142,6 +156,7 @@ impl Bound {
             preds,
             local,
             foreign,
+            positions: OnceLock::new(),
         })
     }
 
@@ -205,12 +220,8 @@ impl Bound {
         state: &ServerState,
         view: &crate::model::NodeView,
     ) -> Option<bool> {
-        let (scope, nodes, corpus_dir) = match &view.origin {
-            None => (
-                Some(&self.local),
-                &state.graph.nodes,
-                &state.graph.corpus_dir,
-            ),
+        let (scope, nodes) = match &view.origin {
+            None => (Some(&self.local), &state.graph.nodes),
             Some(pkg) => {
                 let foreign = state
                     .graph_across
@@ -220,15 +231,25 @@ impl Bound {
                 (
                     self.foreign.get(pkg).and_then(Option::as_ref),
                     &foreign.nodes,
-                    &foreign.corpus_dir,
                 )
             }
         };
         let scope = scope?;
-        let wanted = format!("{}.yml", view.id);
-        let node = nodes
-            .iter()
-            .find(|n| exec::id_of(n, corpus_dir) == wanted)?;
+        let positions = self.positions.get_or_init(|| {
+            let across = state.graph_across.iter().flat_map(|g| g.across.iter());
+            let local = positions(&state.graph.nodes, &state.graph.corpus_dir);
+            // The first of two corpora under one package, which is the one `find` above names.
+            let mut all = HashMap::from([(None, local)]);
+            for f in across {
+                all.entry(Some(f.package.clone()))
+                    .or_insert_with(|| positions(&f.nodes, &f.corpus_dir));
+            }
+            all
+        });
+        let at = positions
+            .get(&view.origin)?
+            .get(&format!("{}.yml", view.id))?;
+        let node = &nodes[*at];
         scope.admits(&view.class, &self.preds, |prop| {
             exec::node_scalars(node, prop)
         })
