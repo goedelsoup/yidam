@@ -120,7 +120,6 @@ that function that was not a geometric identity, and nothing found it.
 1. Implement the function in all three language SDKs for the domain
 2. Add at least one fixture to `fixtures/<domain>.<function>/`
 3. Compare exactly, unless the function needs a tolerance under [Comparing floats](#comparing-floats)
-4. Bump `VERSION` if the function's contract changes
 
 Fixture filenames have no semantic meaning. Use kebab-case that describes the case
 being exercised (`basic-linear`, `no-confounders`, `edge-empty-set`).

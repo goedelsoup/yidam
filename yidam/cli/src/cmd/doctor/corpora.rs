@@ -9,7 +9,7 @@ use super::*;
 ///
 /// ```text
 /// [tonpa-install] ERROR task failed
-/// mise WARN  Postinstall hook in <dir> failed: … exited with code 1
+/// mise WARN  Postinstall hook in <dir> failed: … exited with code 2
 /// $ echo $?
 /// 0
 /// ```
@@ -142,7 +142,7 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     }
     for (name, why) in &unreadable {
         detail.push(format!(
-            "{name}: the unpacked bundle's manifest.yml does not parse ({why}) — its \
+            "{name}: the unpacked bundle's manifest.yml cannot be read ({why}) — its \
              commit, genesis and index model are read as absent, and absent is what an \
              older bundle format looks like"
         ));
@@ -487,7 +487,7 @@ mod tests {
         let c = check_corpora(tmp.path());
         assert_eq!(c.verdict, Verdict::Fail, "detail was: {}", c.detail);
         assert!(
-            c.detail.contains("hydrology") && c.detail.contains("manifest.yml does not parse"),
+            c.detail.contains("hydrology") && c.detail.contains("manifest.yml cannot be read"),
             "{}",
             c.detail
         );

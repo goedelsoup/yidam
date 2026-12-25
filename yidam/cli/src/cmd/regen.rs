@@ -393,6 +393,11 @@ pub fn regen(
 ) -> Result<()> {
     let generators = select(only)?;
     let resolved = crate::paths::resolve_root(root)?;
+    // With no corpus a block has nothing to be generated from, and a directory holding no block
+    // would pass (#2596).
+    if mode == Mode::Check {
+        crate::paths::require_yidam_repo(&resolved)?;
+    }
     require_whole_history(&resolved)?;
     match mode {
         Mode::Check => {

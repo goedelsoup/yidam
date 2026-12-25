@@ -256,7 +256,10 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
     }
 
     if failed {
-        bail!("verification failed — run `yidam tonpa install` to restore");
+        return Err(crate::report::GateFailed::saying(
+            "verification failed — run `yidam tonpa install` to restore",
+        )
+        .into());
     }
     println!("All {} package(s) verified.", lock.packages.len());
     Ok(())

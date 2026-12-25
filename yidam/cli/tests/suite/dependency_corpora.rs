@@ -1101,7 +1101,7 @@ fn add_with_an_export_unpacks_and_locks_it_at_the_pin() {
     assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
 
     std::fs::write(&unpacked, "{}\n").unwrap();
-    assert_ne!(run(&consumer, &["tonpa", "verify"]).code, 0);
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 1);
     assert_eq!(run(&consumer, &["tonpa", "install"]).code, 0);
     assert_eq!(std::fs::read_to_string(&unpacked).unwrap(), "{\"v\":1}\n");
 }
@@ -1122,7 +1122,7 @@ fn verify_fails_an_export_the_lock_does_not_hash() {
     std::fs::write(&lock_path, lock).unwrap();
 
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(
         r.stdout.contains("no hash for it") && r.stderr.contains("tonpa install"),
         "stdout: {}\nstderr: {}",
@@ -1162,7 +1162,7 @@ fn a_pinned_path_carries_and_locks_each_role() {
 
     std::fs::write(&installed, "edited\n").unwrap();
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(
         r.stdout.contains("role court does not match"),
         "{}",
@@ -1181,7 +1181,7 @@ fn a_pinned_path_carries_and_locks_each_role() {
         .collect();
     std::fs::write(&lock_path, stripped).unwrap();
     let r = run(&consumer, &["tonpa", "verify"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(r.stdout.contains("has roles at"), "{}", r.stdout);
     let r = run(&consumer, &["tonpa", "install"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
@@ -1403,10 +1403,10 @@ fn derive_records_read_an_export_against_the_corpus_at_the_pin() {
     std::fs::remove_dir_all(consumer.join(".yidam/tonpa/producer/export")).unwrap();
     // Reported, not propagated: the refusal is a finding on stdout, in either format.
     let r = run(&consumer, &["derive", "check"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     assert!(r.stdout.contains("tonpa install"), "stdout: {}", r.stdout);
     let r = run(&consumer, &["derive", "check", "--format", "json"]);
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(
         doc["derivations"][0]["findings"][0]["check"],
@@ -2997,7 +2997,7 @@ fn recount(
     (url, fetched)
 }
 
-/// `install`, `update` and `update <name>` each exit 1 with the refusal of `name` against
+/// `install`, `update` and `update <name>` each exit 2 with the refusal of `name` against
 /// `old`, `what_why` between them, and the way out on the next line; no request reaches
 /// `fetched`, `tonpa.lock` is byte for byte what it was, and nothing under `.yidam/` is
 /// written, created or deleted.
@@ -3023,7 +3023,7 @@ fn assert_lock_overlap_refused(
         let requests = fetched.map(|f| f.load(std::sync::atomic::Ordering::SeqCst));
         let r = run(consumer, args);
         assert_eq!(
-            r.code, 1,
+            r.code, 2,
             "{args:?}\nstdout: {}\nstderr: {}",
             r.stdout, r.stderr
         );
@@ -3154,7 +3154,7 @@ fn the_way_out_of_a_lock_overlap_refusal_ends_verified() {
         rename_declared(&consumer, old, name);
         let (url, _) = recount(tmp.path(), &consumer);
         let r = run(&consumer, &["tonpa", "install"]);
-        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stderr);
+        assert_eq!(r.code, 2, "{old} → {name}: {}", r.stderr);
         assert!(
             r.stderr
                 .contains(&format!("  to drop '{old}': put it back")),
@@ -3205,7 +3205,7 @@ fn the_way_out_for_two_declared_names_inside_one_only_the_lock_holds_ends_verifi
     let lock = std::fs::read(consumer.join(LOCK)).unwrap();
     let tree = name_tree(&consumer.join(".yidam"));
     let r = run(&consumer, &["tonpa", "install"]);
-    assert_eq!(r.code, 1, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(r.code, 2, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let way_out = "  to drop 'a': put it back in tonpa.toml in place of 'a/b' and 'a/c', run \
                    `yidam tonpa remove a`, then declare 'a/b' and 'a/c' again and run `yidam \
                    tonpa install`";
@@ -3289,7 +3289,7 @@ fn a_lock_an_earlier_install_wrote_with_such_a_pair_is_recovered_by_hand() {
         )
         .unwrap();
         let r = run(&consumer, &["tonpa", "list"]);
-        assert_eq!(r.code, 1, "{old} → {name}: {}", r.stdout);
+        assert_eq!(r.code, 2, "{old} → {name}: {}", r.stdout);
 
         let written = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
         let block = format!("[[package]]\n{stale}\n");
@@ -3711,7 +3711,7 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
         for args in commands {
             let r = run(&consumer, args);
             assert_eq!(
-                r.code, 1,
+                r.code, 2,
                 "{args:?}: stdout: {}\nstderr: {}",
                 r.stdout, r.stderr
             );

@@ -68,6 +68,21 @@ pub const REFUSAL_CANDIDATE: &str = "derive-refusal-candidate";
 pub const RECORD_UNMATCHED: &str = "derive-record-unmatched";
 pub const RECORD_STALE: &str = "derive-record-stale";
 
+/// Every id above and the severity it is reported at. [`finding`] holds each report to it.
+pub(crate) const CHECKS: &[(&str, Severity)] = &[
+    (UNRESOLVED, Severity::Error),
+    (SPAN_DRIFT, Severity::Error),
+    (CROSSES_PARAGRAPH, Severity::Error),
+    (TAG_DRIFT, Severity::Error),
+    (BEYOND_REACH, Severity::Error),
+    (UNANSWERED_REFUSAL, Severity::Error),
+    (STALE_ANSWER, Severity::Error),
+    (NO_REACH, Severity::Error),
+    (REFUSAL_CANDIDATE, Severity::Info),
+    (RECORD_UNMATCHED, Severity::Error),
+    (RECORD_STALE, Severity::Error),
+];
+
 /// The three reaches and the weakest standing each admits, from `agent-conduct.md`'s own
 /// sentences: `[verified]` may reach public material, `[inference]` reaches attributed memos and
 /// backgrounders, and `[open]` does not leave the repository.
@@ -382,6 +397,10 @@ fn finding(
     node: Option<&str>,
     message: String,
 ) -> Finding {
+    debug_assert!(
+        CHECKS.contains(&(check, severity)),
+        "{check} at {severity} is not in CHECKS, so the surface roster does not hold it"
+    );
     Finding {
         check,
         severity: severity.as_str(),

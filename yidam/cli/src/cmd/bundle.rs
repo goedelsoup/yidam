@@ -66,6 +66,10 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// file from the archive layout. Adding new fields or new archive entries is
 /// non-breaking. Consumers MUST ignore unknown fields and unknown archive paths.
 ///
+/// The reader refuses a version it does not know and names the value it read
+/// ([`crate::deps::extract_bundle`]). Incrementing the number is therefore what stops an
+/// older binary from unpacking a later format.
+///
 /// `genesis_hash` is the first field added under that policy, and it is why the policy
 /// needs a second half: a *new consumer* reading it meets bundles produced before it
 /// existed, and those carry no such field. **Absence means unidentified — never zero, and
@@ -124,7 +128,7 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
     };
 
     let manifest = format!(
-        "bundle_version: \"1\"\n\
+        "bundle_version: \"{}\"\n\
          commit: \"{}\"\n\
          {genesis_line}\
          {genesis_hash_line}\
@@ -137,6 +141,7 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
          skills: {}\n\
          decisions: {}\n\
          {index_line}",
+        crate::deps::BUNDLE_VERSION,
         p.commit,
         p.generated_at,
         p.domain,

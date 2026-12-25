@@ -48,7 +48,7 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 
 use crate::policy::{Decision, Origin, Policies};
-use crate::report::Format;
+use crate::report::{Format, GateFailed};
 
 #[derive(Debug, Subcommand)]
 pub enum PolicyCommand {
@@ -168,10 +168,11 @@ fn gate(
     let verdict = policies.decide(decision, &doc)?;
     render(root, decision, &verdict, true, format)?;
     if !verdict.allow {
-        anyhow::bail!(
+        return Err(GateFailed::saying(format!(
             "{decision} refused. The rule is `.yidam/policy/` or the default this binary \
              carries; `yidam policy check` says which"
-        );
+        ))
+        .into());
     }
     Ok(())
 }
@@ -206,7 +207,7 @@ fn check(root: &Path, format: Format) -> Result<()> {
                 .collect::<Vec<_>>(),
             "ok": disallowed.is_empty(),
         });
-        return crate::report::emit(root, out);
+        crate::report::emit(root, out)?;
     } else {
         println!("Decisions");
         for (decision, origin) in policies.origins() {
@@ -239,11 +240,12 @@ fn check(root: &Path, format: Format) -> Result<()> {
     }
 
     if !disallowed.is_empty() {
-        anyhow::bail!(
+        return Err(GateFailed::saying(format!(
             "{} call(s) to a builtin this binary does not compile in. They parse and would fail \
              at the moment a decision is needed, which for a gate is the worst available time",
             disallowed.len()
-        );
+        ))
+        .into());
     }
     Ok(())
 }
@@ -343,7 +345,7 @@ fn test(root: &Path, format: Format) -> Result<()> {
             "failed": failed.len(),
             "changed_by_override": changed.len(),
         });
-        return crate::report::emit(root, out);
+        crate::report::emit(root, out)?;
     } else if results.is_empty() {
         println!(
             "No policy tests. A rule nobody has written a case for is a rule nobody has checked."
@@ -376,10 +378,11 @@ fn test(root: &Path, format: Format) -> Result<()> {
     }
 
     if !failed.is_empty() {
-        anyhow::bail!(
+        return Err(GateFailed::saying(format!(
             "{} policy test(s) failed against a rule this repository did not override",
             failed.len()
-        );
+        ))
+        .into());
     }
     Ok(())
 }

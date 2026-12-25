@@ -95,6 +95,13 @@ pub struct InFlight {
     pub commits: usize,
 }
 
+/// What blocks where no check's id says it: a baseline that does not parse, one whose argument
+/// is not recorded, and any `graph-check` finding.
+const BASELINE: &str = "baseline";
+const EXPIRE_RECORD: &str = "expire_record";
+const GRAPH: &str = "graph";
+pub(crate) const OWN_CHECKS: [&str; 3] = [BASELINE, EXPIRE_RECORD, GRAPH];
+
 /// One thing that would fail a gate today.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Blocked {
@@ -452,7 +459,7 @@ fn blocked(
         Err(e) => {
             out.push(Blocked {
                 gate: "lint",
-                check: "baseline".to_string(),
+                check: BASELINE.to_string(),
                 node: Some(baseline_file.clone()),
                 detail: format!("the baseline cannot be read — {}", e.root_cause()),
                 remedy: "yidam lint  (fix the baseline so it parses)".to_string(),
@@ -463,7 +470,7 @@ fn blocked(
     if diff.argument.fails() {
         out.push(Blocked {
             gate: "lint",
-            check: "expire_record".to_string(),
+            check: EXPIRE_RECORD.to_string(),
             node: Some(baseline_file.clone()),
             detail: diff
                 .argument
@@ -526,7 +533,7 @@ fn blocked(
         for n in gc.classes_with_issues.iter().chain(&gc.nodes_with_issues) {
             out.push(Blocked {
                 gate: "graph-check",
-                check: "graph".to_string(),
+                check: GRAPH.to_string(),
                 node: Some(n.node.clone()),
                 detail: n
                     .issues
@@ -538,7 +545,7 @@ fn blocked(
             });
             findings.push(Finding {
                 gate: "graph-check".to_string(),
-                check: "graph".to_string(),
+                check: GRAPH.to_string(),
                 node: n.node.clone(),
             });
         }

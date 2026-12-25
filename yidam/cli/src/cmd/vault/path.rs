@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 use super::cache;
 use crate::vault::{Cache, ContentHash};
@@ -76,13 +76,15 @@ fn render_path(outcome: &PathOutcome) {
 }
 
 /// The run's verdict: success when held, else an error rather than an empty line, so
-/// `yidam vault path $h || fetch` works.
+/// `yidam vault path $h || fetch` works. Not held is an answer, so it exits 1 and not 2.
 fn path_verdict(outcome: &PathOutcome) -> Result<()> {
     match outcome {
         PathOutcome::Held { .. } => Ok(()),
-        PathOutcome::Absent { hash, root } => {
-            bail!("{hash} is not in the local cache at {}", root.display())
-        }
+        PathOutcome::Absent { hash, root } => Err(crate::report::GateFailed::saying(format!(
+            "{hash} is not in the local cache at {}",
+            root.display()
+        ))
+        .into()),
     }
 }
 

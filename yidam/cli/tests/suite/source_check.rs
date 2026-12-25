@@ -120,7 +120,7 @@ fn errors(report: &serde_json::Value) -> Vec<String> {
 
 fn assert_refused(root: &Path, needle: &str) {
     let (code, said, report) = check(root);
-    assert_ne!(code, 0, "refused nothing:\n{said}");
+    assert_eq!(code, 1, "refused nothing:\n{said}");
     assert_eq!(report["passed"], false);
     assert!(
         errors(&report).iter().any(|m| m.contains(needle)),
@@ -172,7 +172,7 @@ fn a_malformed_licence_fails_the_manifest_by_pack_and_key() {
         ),
     );
     let (code, said, report) = check(dir.path());
-    assert_ne!(code, 0, "refused nothing:\n{said}");
+    assert_eq!(code, 1, "refused nothing:\n{said}");
     let found = report["pack_findings"]
         .as_array()
         .unwrap()
@@ -396,7 +396,7 @@ fn every_fixture_is_claimed_by_a_scheme_and_binds() {
         &GOOD.replace("= \"crossref-tvst.json\"", "= \"./crossref-tvst.json\""),
     );
     let (code, said, report) = check(dir.path());
-    assert_ne!(code, 0, "refused nothing:\n{said}");
+    assert_eq!(code, 1, "refused nothing:\n{said}");
     let errors = errors(&report);
     assert!(
         errors

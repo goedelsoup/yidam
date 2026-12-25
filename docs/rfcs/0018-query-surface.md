@@ -509,7 +509,7 @@ unproductive the report says so rather than shrugging:
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1059)), `regen`
-([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L796)), `rename`
+([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L801)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1185)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L269)) all print, then
 fail.
@@ -547,31 +547,39 @@ fail.
 > is the labelled form working as #706 intended. A coordinate-only citation would have slid
 > onto whatever four lines took their place and stayed green.
 
-Exit **2** is not available and must not be borrowed. `run` exits 2 at three sites, all reached
-*before* `match command`, so no command body can produce it:
+Exit **2** is not the code for a rejected query.
+
+> **Amended 2026-12-24 (#2596, RFC-0099 decision D7).** This section said that 2 *"is not
+> available and must not be borrowed"*, because only the parser produced it. 2 is now the code of
+> every command that could not run: a usage error, a file that does not load, or any other error.
+> 1 is a gate that ran and failed. A rejected query prints a report of its refusal, so it stays
+> at 1, as this section decided. The table is in
+> [the CLI reference](../cli-reference.md#exit-codes).
+
+`run` itself exits 2 at three sites, all reached *before* `match command`:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:694-709`](../../yidam/cli/src/main.rs#L694-L709): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:695-710`](../../yidam/cli/src/main.rs#L695-L710): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:711`](../../yidam/cli/src/main.rs#L711): *"Err(e) => e.exit()"*);
+  ([`main.rs:712`](../../yidam/cli/src/main.rs#L712): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:720-725`](../../yidam/cli/src/main.rs#L720-L725): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:721-726`](../../yidam/cli/src/main.rs#L721-L726): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
 ([`binary_pin.rs:137`](../../yidam/cli/tests/suite/binary_pin.rs#L137): *"assert_eq!(code, Some(2)"*).
 Returning an ordinary
-`Err` from a command body exits 1 with `Error: {:?}` prose and no envelope at all, which would
+`Err` from a command body exits 2 with `Error: {:?}` prose and no envelope at all, which would
 make every rejection this section specifies invisible to a JSON consumer.
 
 The one `Err` that is not ordinary is
-[`report::GateFailed`](../../yidam/cli/src/report.rs#L204), the sentinel #926 introduced so
-that the library could stop calling `std::process::exit` from inside a published crate. It
-carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L666): *"if e.downcast_ref::<yidam::report::GateFailed>().is_none()"*) — so the report emitted above it is
+[`report::GateFailed`](../../yidam/cli/src/report.rs#L208), the sentinel #926 introduced so
+that the library could stop calling `std::process::exit` from inside a published crate. For
+a query it carries no message, and `main.rs` prints nothing for it
+([`fn main`](../../yidam/cli/src/main.rs#L667): *"if !yidam::report::already_reported(&e)"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
-around. The exit code did not move; the call to `exit` did.
+around. #926 did not move the exit code; it moved the call to `exit`.
 
 A query that runs and matches nothing exits **0**. `query` still gates on nothing: exit 1 here
 says the *query* was wrong, never that the corpus is. It appears in `--help` without the `*`

@@ -106,13 +106,13 @@ ask it of ten subjects in one run and get one table back.
 
 RFC-0079 reads one subject, and says so:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:884-885`](0079-rules-read-another-corpus-through-a-role.md#L884-L885)) It left
+([`RFC-0079:889-890`](0079-rules-read-another-corpus-through-a-role.md#L889-L890)) It left
 gather alone and named where the two would meet:
 *"Converging the two is the template shape in the roadmap, not this RFC."*
-([`RFC-0079:886-887`](0079-rules-read-another-corpus-through-a-role.md#L886-L887)) Its
+([`RFC-0079:891-892`](0079-rules-read-another-corpus-through-a-role.md#L891-L892)) Its
 roadmap describes this shape in one clause:
 *"One role read against several subjects and collated"*
-([`RFC-0079:997`](0079-rules-read-another-corpus-through-a-role.md#L997)).
+([`RFC-0079:1002`](0079-rules-read-another-corpus-through-a-role.md#L1002)).
 
 #2126 lists four questions as not decided. Each is settled here.
 
@@ -252,7 +252,7 @@ role and many subjects. The maps go on the side that varies.
 
 The host writes them. RFC-0079's rule for a binding holds for a collation:
 *"It is never inferred."*
-([`RFC-0079:343-344`](0079-rules-read-another-corpus-through-a-role.md#L343-L344)) The
+([`RFC-0079:345-346`](0079-rules-read-another-corpus-through-a-role.md#L345-L346)) The
 office, not the venue, says that a `position-paper` counts as a paper. Open question 1 asks
 whether a venue should be able to say it for itself.
 
@@ -268,7 +268,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:2178`](../../yidam/cli/src/cmd/intersect.rs#L2178)).
+  ([`intersect.rs:2187`](../../yidam/cli/src/cmd/intersect.rs#L2187)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -280,7 +280,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2110), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2119), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -331,7 +331,7 @@ Each is a failure that names the seat. Every cell of that seat is withheld. The 
 are evaluated and reported as if the failed seat were not listed, and §7 holds the binary to
 that. The run exits non-zero, for the reason RFC-0079 gives for a rule failure:
 *"because the report is then incomplete"*
-([`RFC-0079:765-766`](0079-rules-read-another-corpus-through-a-role.md#L765-L766)).
+([`RFC-0079:769-770`](0079-rules-read-another-corpus-through-a-role.md#L769-L770)).
 
 The seat still has its column. `gather` set this rule for peers, and it is the right one
 here:
@@ -507,9 +507,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1534)), with `seat` where that row has
+([`NormRow`](../../yidam/cli/src/cmd/intersect.rs#L1543)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1629)) with `seat` where that one has `layer`.
+([`Gap`](../../yidam/cli/src/cmd/intersect.rs#L1638)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two

@@ -120,7 +120,7 @@ fn routing_around_a_declared_refusal_fails_in_both_formats() {
     );
     let text = run(tmp.path(), "text");
     let json_run = run(tmp.path(), "json");
-    assert_ne!(text.code, 0, "{}", text.stdout);
+    assert_eq!(text.code, 1, "{}", text.stdout);
     assert_eq!(
         text.code, json_run.code,
         "the verdict is the same in both formats"
@@ -185,7 +185,7 @@ fn stage_records(config: &str, pack: &str) -> tempfile::TempDir {
 fn span_records_are_citations_counted_and_named_by_pointer() {
     let tmp = stage_records(RECORDS, PACK);
     let text = run(tmp.path(), "text");
-    assert_ne!(text.code, 0, "{}", text.stdout);
+    assert_eq!(text.code, 1, "{}", text.stdout);
     assert!(
         text.stdout.contains("packs/a.json /r/1") && text.stdout.contains("derive-tag-drift"),
         "{}",
@@ -208,7 +208,7 @@ fn span_records_are_citations_counted_and_named_by_pointer() {
 fn a_pointer_matching_nothing_fails_rather_than_reading_nothing() {
     let tmp = stage_records(&RECORDS.replace("/r/*", "/renamed/*"), PACK);
     let r = run(tmp.path(), "json");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(doc["records"], 0);
     assert_eq!(
@@ -226,7 +226,7 @@ record = []\n",
         PACK,
     );
     let r = run(tmp.path(), "text");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 2, "{}", r.stdout);
 }
 
 #[test]
@@ -237,10 +237,10 @@ fn a_mapping_naming_both_sources_is_refused() {
     );
     let tmp = stage_records(&both, PACK);
     let r = run(tmp.path(), "text");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     // A refused mapping is a finding in the report, not an empty stdout.
     let r = run(tmp.path(), "json");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     let report: serde_json::Value = serde_json::from_str(&r.stdout).expect("a JSON report");
     let refused = report["derivations"]
         .as_array()
@@ -257,7 +257,7 @@ fn a_mapping_whose_paths_match_no_file_fails() {
     let moved = RECORDS.replace("packs/**", "out/packs/**");
     let tmp = stage_records(&moved, PACK);
     let r = run(tmp.path(), "text");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(r.stdout.contains("match no .json file"), "{}", r.stdout);
     assert_eq!(json(tmp.path())["records"], 0);
 }
@@ -267,7 +267,7 @@ fn a_mapping_whose_paths_match_no_file_fails() {
 fn a_mapping_with_no_records_fails() {
     let empty = RECORDS.replace("records = [\"/r/*\"]", "records = []");
     let r = run(stage_records(&empty, PACK).path(), "text");
-    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(r.stdout.contains("no `records` pointers"), "{}", r.stdout);
 }
 

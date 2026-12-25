@@ -446,7 +446,7 @@ pub(super) fn resolve(
         .iter()
         .any(|f| matches!(f.state, State::Whole(_)) || f.left().next().is_some())
     {
-        return Err(crate::report::GateFailed.into());
+        return crate::report::verdict(false);
     }
     Ok(())
 }
