@@ -1,0 +1,13 @@
+{
+  "release": "cli/v0.36.0",
+  "findings": [
+    {"command":"graph-check","check":"graph-check","node":".yidam/corpus/concept/rating-curve.yml","severity":"error","in_baseline":false},
+    {"command":"graph-check","check":"graph-check","node":".yidam/corpus/reach/headwater.yml","severity":"error","in_baseline":false},
+    {"command":"lint","check":"catalog-uncited","node":".yidam/catalog/rating-manual.md","severity":"info","in_baseline":false},
+    {"command":"lint","check":"dangling-edge","node":".yidam/corpus/reach/headwater.yml","severity":"error","in_baseline":false},
+    {"command":"lint","check":"orphan-in","node":".yidam/corpus/concept/rating-curve.yml","severity":"info","in_baseline":false},
+    {"command":"lint","check":"orphan-out","node":".yidam/corpus/concept/rating-curve.yml","severity":"error","in_baseline":true},
+    {"command":"lint","check":"undeclared-property","node":".yidam/corpus/reach/upper-valley.yml","severity":"error","in_baseline":true},
+    {"command":"lint","check":"verified-unsourced","node":".yidam/corpus/concept/rating-curve.yml","severity":"warn","in_baseline":false}
+  ]
+}

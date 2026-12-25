@@ -849,41 +849,96 @@ pub(crate) fn file_stem(filename: &str) -> String {
 /// because a [`NodeView`] has nowhere to carry it and no consumer of this asks; `malformed-yaml`
 /// reports the working tree's copy of the same file.
 pub fn corpus_nodes(model: &DomainModel) -> Vec<NodeView> {
-    model
-        .instances
+    model.instances.iter().map(corpus_node).collect()
+}
+
+/// One instance as [`corpus_nodes`] reads it.
+pub(crate) fn corpus_node(inst: &InstanceFile) -> NodeView {
+    let content = String::from_utf8_lossy(&inst.content);
+    // A reader of a node sees its prose, not the tags of a block in it (RFC-0058 §2.5).
+    let content = crate::regen::strip_markers(&content).into_owned();
+    let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
+        crate::corpus::parse_or_default(&content);
+    let path = Path::new(CORPUS_DIR).join(&inst.rel);
+    let links = parsed
+        .links
+        .unwrap_or_default()
         .iter()
-        .map(|inst| {
-            let content = String::from_utf8_lossy(&inst.content);
-            // A reader of a node sees its prose, not the tags of a block in it (RFC-0058 §2.5).
-            let content = crate::regen::strip_markers(&content).into_owned();
-            let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
-                crate::corpus::parse_or_default(&content);
-            let id = inst.id();
-            let path = Path::new(CORPUS_DIR).join(&inst.rel);
-            let links = parsed
-                .links
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|l| {
-                    l.target.as_ref().map(|t| {
-                        (
-                            link_target(Path::new(CORPUS_DIR), &path, t),
-                            l.relationship.clone().unwrap_or_else(|| "link".to_string()),
-                        )
-                    })
-                })
-                .collect();
-            NodeView {
-                id: id.into_string(),
-                class: inst.class.clone(),
-                label: parsed.label.unwrap_or_default(),
-                description: parsed.description.unwrap_or_default(),
-                content,
-                links,
-                origin: None,
-            }
+        .filter_map(|l| {
+            l.target.as_ref().map(|t| {
+                (
+                    link_target(Path::new(CORPUS_DIR), &path, t),
+                    l.relationship.clone().unwrap_or_else(|| "link".to_string()),
+                )
+            })
         })
-        .collect()
+        .collect();
+    NodeView {
+        id: inst.id().into_string(),
+        class: inst.class.clone(),
+        label: parsed.label.unwrap_or_default(),
+        description: parsed.description.unwrap_or_default(),
+        content,
+        links,
+        origin: None,
+    }
+}
+
+/// The instance `id` names, read alone, or `None` where it is not `<class>/<name>` spelled as
+/// the walk spells it (#2685).
+///
+/// **It finds what [`load_domain_model`] finds and nothing else**, so a caller that gets `None`
+/// falls back to that. Each step down is read from the directory's own listing rather than
+/// opened by name: on a case-insensitive disk `Concept/Levy` opens `concept/levy.yml`, and the
+/// walk has no node of that id. A link is not followed, as the walk follows none.
+pub(crate) fn one_instance(corpus_dir: &Path, id: &str) -> Option<InstanceFile> {
+    // A `\` in a file name is a separator in an id, which only the whole walk can untangle.
+    if id.contains('\\') || !id.contains('/') {
+        return None;
+    }
+    let rel = format!("{id}.yml");
+    let mut dir = corpus_dir.to_path_buf();
+    let mut parts = rel.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let entry = listed(&dir, part).ok()??;
+        dir.push(part);
+        match parts.peek() {
+            Some(_) if entry.is_dir() => {}
+            None if entry.is_file() && !part.ends_with(".ont.yml") => {}
+            _ => return None,
+        }
+    }
+    Some(InstanceFile::new(rel, std::fs::read(&dir).ok()?))
+}
+
+/// The class file declaring `class`, or `None` where no class file has that name.
+///
+/// A class file that is there and cannot be read is an error and not `None`. Without it a node
+/// is missing the names its class derives, and nothing in the answer would say so.
+pub(crate) fn one_class(
+    corpus_dir: &Path,
+    class: &str,
+) -> std::io::Result<Option<crate::corpus::Class>> {
+    let filename = format!("{class}.ont.yml");
+    if !listed(corpus_dir, &filename)?.is_some_and(|t| t.is_file()) {
+        return Ok(None);
+    }
+    let content = std::fs::read(corpus_dir.join(&filename))?;
+    Ok(Some(crate::corpus::Class::parse(
+        filename,
+        String::from_utf8_lossy(&content).into_owned(),
+    )))
+}
+
+/// What `dir` lists under exactly `name`.
+fn listed(dir: &Path, name: &str) -> std::io::Result<Option<std::fs::FileType>> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == *name {
+            return entry.file_type().map(Some);
+        }
+    }
+    Ok(None)
 }
 
 // ── installed dependencies ────────────────────────────────────────────────────

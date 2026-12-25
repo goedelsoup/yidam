@@ -417,6 +417,36 @@ or `yidam/editors/`. Not the parity SDKs, which the CLI depends on and does not 
 
 ---
 
+## The MCP contract
+
+What `yidam serve --mcp` answers is a versioned contract. It is not a fifth layer. The CLI
+carries it, as it carries `format_version`, and it has no tag of its own.
+
+Its version is the `contract` field of `yidam/sdks/parity/mcp/tools.json`, which the CLI
+compiles in and every handshake states. `yidam/sdks/parity/mcp/VERSION` repeats it, and
+`yidam/sdks/parity/mcp/CONTRACT_SHA` records the digest of the document each version names.
+
+| Bump | What changed |
+|---|---|
+| Patch | Prose only. No name, argument, key, code or route moved |
+| Minor | An addition: a tool, an optional argument, a result key, a refusal code, a route |
+| Major | A call that worked now fails, or a result a client would mis-read |
+
+A tool's tier and a profile's tools are part of the contract. A tool that changes tier can turn
+a working call into a refusal.
+
+**Below 1.0.0 the minor is the breaking position**, so what the table calls a major takes a
+minor there. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0. After that, a
+contract major needs a CLI major, because `serve` broke. A CLI major needs no contract major.
+
+`yidam/cli/tests/gates/mcp_contract_bump.rs` compares `tools.json` with its copy at the last
+`cli/v*` tag. It refuses a removed tool, argument, result key or refusal code, a changed tier,
+and a newly required argument, unless the version moved in the breaking position. From 1.0.0 it
+also refuses an addition under a patch. It reads names and not meanings: a change of type, or of
+what an answer means, is for whoever makes the bump to place in the table.
+
+---
+
 ## Release process
 
 1. **Decide which layers are affected** by the changeset. Four now, not three — the
@@ -452,6 +482,33 @@ A job that fails is retried with *Re-run failed jobs* on that run, which also re
 channels. After GitHub stops offering that, dispatch the one workflow: Tap with the tag as its
 input, [Publish crates](.github/workflows/publish-crates.yml) on the tag as its ref, or Install
 channels. Publish crates refuses a CLI tag that has no GitHub release.
+
+### Keep a corpus from the release
+
+Other fixtures are rewritten when a format moves. A directory
+`yidam/cli/tests/fixtures/corpus-from-v<release>/` is not. It holds a small corpus as that
+release's binary wrote it, and what that release's `lint` and `graph-check` said of it. The
+suite test `kept_corpus` loads each one on every build. It fails if a recorded finding is no
+longer reported, or is reported at a lower severity. A new finding passes.
+
+Add one for `cli/v1.0.0`, for each later major, and for each release that ships a migration. The
+released binary writes it, so do it in a pull request after the release is published:
+
+```sh
+release=1.0.0
+new=yidam/cli/tests/fixtures/corpus-from-v$release
+dl=$(mktemp -d)
+gh release download "cli/v$release" --repo goedelsoup/yidam --dir "$dl" \
+  --pattern "yidam-$release-aarch64-apple-darwin.tar.gz*"   # or your host's target
+mkdir "$new"
+cp yidam/cli/tests/fixtures/corpus-from-v0.36.0/recipe.sh "$new/"
+"$new/recipe.sh" "$dl/yidam-$release-aarch64-apple-darwin.tar.gz"
+```
+
+The recipe checks the archive against its `.sha256`, then writes the bundle, the findings and
+their provenance. Commit all four files. The test finds the directory by its name. If the
+release added a file format, extend the copied recipe to write one. Never regenerate an older
+directory to make the test pass: a recorded finding that stopped is what it is there to catch.
 
 ### Two credentials the release needs
 

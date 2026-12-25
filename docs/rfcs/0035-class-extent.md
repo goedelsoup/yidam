@@ -37,10 +37,10 @@ both:
 | Check | Asks |
 |---|---|
 | [`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42) | a property the class never declared |
-| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L270) | a declared property the instance omits |
-| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L431) | a value contradicting the declared `type` |
+| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L276) | a declared property the instance omits |
+| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L437) | a value contradicting the declared `type` |
 | [`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L51) | a relationship the class does not declare |
-| [`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L170) | an edge resolving to a node of the wrong class |
+| [`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L202) | an edge resolving to a node of the wrong class |
 
 Every one of them takes an instance and asks whether that instance is well-formed. The set of
 instances is never the subject. So a corpus whose classes are enumerable over a known domain —

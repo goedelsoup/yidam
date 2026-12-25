@@ -686,11 +686,7 @@ pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a supe
         return None;
     }
     let path = reference.path.as_str();
-    state
-        .nodes
-        .iter()
-        .find(|n| n.id == path)
-        .or_else(|| state.nodes.iter().find(|n| path.ends_with(&n.id)))
+    state.node(path).or_else(|| state.node_ending(path))
 }
 
 /// The refusal of an id that names no node (#2448), in the CLI's words and under its code.
@@ -733,10 +729,7 @@ const CANONICAL_IDS: &str = "the id `retrieve` and `list_nodes` return";
 pub(super) fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
     let reference = yidam_core::uri::parse_reference(id)?;
     match &reference.corpus {
-        Some(pkg) => state
-            .dep_nodes
-            .iter()
-            .find(|n| n.origin.as_deref() == Some(pkg.as_str()) && n.id == reference.path),
+        Some(pkg) => state.installed_node(pkg, &reference.path),
         None => find_node(state, id),
     }
 }
@@ -908,6 +901,14 @@ fn node_aliases(state: &ServerState, n: &super::Node) -> Vec<crate::corpus::Kept
         .is_local()
         .then(|| state.ontology.iter().find(|c| c.name == n.class))
         .flatten();
+    aliases_under(n, class)
+}
+
+/// [`node_aliases`], with the node's class in hand.
+fn aliases_under(
+    n: &super::Node,
+    class: Option<&crate::corpus::Class>,
+) -> Vec<crate::corpus::KeptAlias> {
     crate::corpus::Node::parse(std::path::PathBuf::new(), n.id.clone(), n.content.clone())
         .kept_aliases(class)
 }
@@ -1252,10 +1253,7 @@ fn hit_node<'a>(state: &'a ServerState, hit: &crate::retrieval::Hit) -> Option<&
         .path
         .strip_prefix(&format!(".yidam/tonpa/{pkg}/corpus/"))?
         .strip_suffix(".yml")?;
-    state
-        .dep_nodes
-        .iter()
-        .find(|n| n.origin.as_deref() == Some(pkg) && n.id == id)
+    state.installed_node(pkg, id)
 }
 
 /// A row from another corpus, named in the grammar RFC-0032 specifies.
@@ -1745,7 +1743,29 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Refus
         .ok_or_else(|| Code::InvalidArgument.refuse("id is required"))?;
     let node =
         find_any_node(state, id).ok_or_else(|| unknown_node(state, id, true, CANONICAL_IDS))?;
-    Ok(json!({
+    Ok(node_answer(node, &node_aliases(state, node)))
+}
+
+/// `get_node`'s answer for one of this repository's nodes, from its file and its class's.
+///
+/// What `yidam show` prints without loading a server (#2685): over 64,000 nodes the load took
+/// half a minute and the answer needs two files. `None` is not a refusal. It is an id this
+/// cannot settle alone — a dependency's, a misspelled one, a looser spelling, a node whose class
+/// file cannot be read — and the caller asks the tool, which can. The answer is [`node_answer`]'s either way.
+pub(crate) fn get_one(root: &std::path::Path, id: &str) -> Option<Value> {
+    let reference = yidam_core::uri::parse_reference(id)?;
+    if reference.corpus.is_some() {
+        return None;
+    }
+    let corpus_dir = crate::paths::yidam_corpus_dir(root);
+    let node =
+        crate::model::corpus_node(&crate::model::one_instance(&corpus_dir, &reference.path)?);
+    let class = crate::model::one_class(&corpus_dir, &node.class).ok()?;
+    Some(node_answer(&node, &aliases_under(&node, class.as_ref())))
+}
+
+fn node_answer(node: &super::Node, aliases: &[crate::corpus::KeptAlias]) -> Value {
+    json!({
         "id": node.qualified_id(),
         "origin": node.origin,
         "class": node.class,
@@ -1758,8 +1778,8 @@ pub(super) fn get_node(state: &ServerState, args: &Value) -> Result<Value, Refus
         })).collect::<Vec<_>>(),
         // The other names the node goes by, as the lint keeps them (contract 0.45.0,
         // RFC-0076 §5). Always present: an empty list says the node declares none.
-        "aliases": aliases_json(&node_aliases(state, node)),
-    }))
+        "aliases": aliases_json(aliases),
+    })
 }
 
 fn neighbors(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
@@ -1801,9 +1821,7 @@ fn neighbors(state: &ServerState, args: &Value) -> Result<Value, Refusal> {
         .into_iter()
         .map(|hit| {
             let (label, description) = state
-                .nodes
-                .iter()
-                .find(|n| n.id == hit.id)
+                .node(&hit.id)
                 .map(|n| (n.label.clone(), n.description.clone()))
                 .unwrap_or_default();
             json!({
@@ -1994,7 +2012,10 @@ fn claims(state: &ServerState, args: &Value) -> Value {
     let want_standing = args["standing"].as_str();
     let (want_class, resolved_from) = class_argument(state, args);
     let want_class = want_class.as_deref();
-    let want_node = args["node"].as_str();
+    // Once, not at every node. An id that names nothing matches none.
+    let want_node = args["node"]
+        .as_str()
+        .map(|id| find_node(state, id).map(|n| n.id.as_str()));
     let k = args["k"].as_u64().unwrap_or(50) as usize;
 
     let mut all = Vec::new();
@@ -2002,8 +2023,7 @@ fn claims(state: &ServerState, args: &Value) -> Value {
         if want_class.is_some_and(|c| c != node.class) {
             continue;
         }
-        if want_node.is_some_and(|id| find_node(state, id).map(|n| n.id.as_str()) != Some(&node.id))
-        {
+        if want_node.is_some_and(|id| id != Some(node.id.as_str())) {
             continue;
         }
         let fields = state.claim_fields.for_class(&node.class);
@@ -3468,6 +3488,31 @@ mod tests {
             assert_eq!(
                 reference.path, "concept/knowledge-graph",
                 "{id:?} reached the node through the fallback, not the grammar"
+            );
+        }
+    }
+
+    /// The fallback answers with the first node in corpus order whose id the path ends with, as
+    /// a scan would, though it looks the endings up (#2685).
+    #[test]
+    fn a_path_ending_in_two_ids_names_the_first_in_corpus_order() {
+        let mut state = super::super::tests::test_state();
+        let named = |id: &str| super::super::Node {
+            id: id.into(),
+            class: String::new(),
+            label: String::new(),
+            description: String::new(),
+            content: String::new(),
+            links: vec![],
+            origin: None,
+        };
+        state.nodes = vec![named("b/c"), named("é/b/c"), named("d/e")];
+        for path in ["x/é/b/c", "é/b/c", "b/c", "/b/c", "xd/e", "b/c/", ""] {
+            let scanned = state.nodes.iter().find(|n| path.ends_with(&n.id));
+            assert_eq!(
+                state.node_ending(path).map(|n| &n.id),
+                scanned.map(|n| &n.id),
+                "{path:?}"
             );
         }
     }
