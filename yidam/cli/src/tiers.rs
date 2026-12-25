@@ -669,7 +669,7 @@ fn say(surfaces: &[&'static Surface]) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     for line in unsaid(&mut said, surfaces) {
-        eprintln!("{line}");
+        crate::stderr::log_line!("{line}");
     }
 }
 

@@ -44,6 +44,8 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::stderr::log_line;
+
 /// Where RFC 9728 puts the document, relative to the resource's origin.
 pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
 
@@ -393,11 +395,11 @@ impl Verifier {
         self.fetched.set(Instant::now());
         match fetch(&self.client, &self.settings.jwks_uri).await {
             Ok(keys) if !keys.is_empty() => *self.keys.borrow_mut() = keys,
-            Ok(_) => eprintln!(
+            Ok(_) => log_line!(
                 "oauth: the key set at {} came back empty; keeping the keys already held",
                 self.settings.jwks_uri
             ),
-            Err(e) => eprintln!("oauth: {e:#}; keeping the keys already held"),
+            Err(e) => log_line!("oauth: {e:#}; keeping the keys already held"),
         }
     }
 

@@ -49,6 +49,7 @@ use std::path::Path;
 
 use crate::model::{corpus_nodes, file_stem as stem, load_domain_model};
 use crate::paths::resolve_root;
+use crate::stderr::log_line;
 
 /// One corpus instance, parsed for serving. The id (`<class>/<name>`) is
 /// what `get_node` and `neighbors` accept.
@@ -1000,7 +1001,7 @@ fn load_decisions_rested_on(
 /// weaker reason: a person at a terminal reads it, and **a remote client cannot see it at all**.
 /// That is #424, and this function is where its fix will land.
 fn banner(state: &ServerState) {
-    eprintln!(
+    log_line!(
         "yidam MCP server — domain {:?}, {} node(s), {} skill(s), {} decision(s)",
         state.domain,
         state.nodes.len(),
@@ -1009,7 +1010,7 @@ fn banner(state: &ServerState) {
     );
     // Which binary answers, since a client's PATH need not be the one that was meant (#2560).
     let build = crate::report::YidamBlock::current();
-    eprintln!(
+    log_line!(
         "binary: yidam {} ({}) at {}",
         build.version,
         build.commit,
@@ -1017,24 +1018,24 @@ fn banner(state: &ServerState) {
     );
     match &state.retrieval {
         #[cfg(feature = "vector-read")]
-        Retrieval::Vector(idx) => eprintln!(
+        Retrieval::Vector(idx) => log_line!(
             "vector index: {} row(s), model {} — `retrieve` fuses vector and keyword rankings",
             idx.rows.len(),
             idx.model_id
         ),
         #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
-        Retrieval::Remote(r) => eprintln!(
+        Retrieval::Remote(r) => log_line!(
             "vector index: {} — `retrieve` fuses vector and keyword rankings over corpus {}, model {}",
             r.index.describe(),
             r.corpus,
             r.model_id
         ),
-        Retrieval::NoIndex => eprintln!(
+        Retrieval::NoIndex => log_line!(
             "vector index: absent (no_index) — `retrieve` degrades to keyword search; \
              run `yidam embed && yidam index build` to build one"
         ),
         #[cfg(not(feature = "vector-read"))]
-        Retrieval::NoVectorSupport => eprintln!(
+        Retrieval::NoVectorSupport => log_line!(
             "vector index: present but unreadable by this build (no_vector_support) — \
              `retrieve` degrades to keyword search; reinstall with `--features vector-read` for \
              fused vector and keyword rankings"
@@ -1044,7 +1045,7 @@ fn banner(state: &ServerState) {
     // still stop it. A reader who sees nothing here is reading a server that only answers,
     // which is every server this repository shipped before RFC-0029.
     if let Some(profile) = &state.profile {
-        eprintln!(
+        log_line!(
             "profile: {} — `tools/list` serves only the profile's tools, each `url` under {}; \
              every canonical tool refuses with `not-in-profile`",
             profile.name.as_str(),
@@ -1052,23 +1053,23 @@ fn banner(state: &ServerState) {
         );
     }
     if let Some(tools) = &state.tools {
-        eprintln!(
+        log_line!(
             "tools: {} only — `tools/list` serves no other, and every other canonical tool \
              refuses with `not-in-profile`",
             profile::names_sentence(tools)
         );
     }
     if let Some(why) = &state.act_withheld {
-        eprintln!("act: WITHHELD — {why} Only the read tools are served.");
+        log_line!("act: WITHHELD — {why} Only the read tools are served.");
     }
     if state.drafting.is_some() {
-        eprintln!(
+        log_line!(
             "act: DECLARED — `propose` and `cycle` are served, and `doubt` is not. `propose` \
              drafts from this corpus's own findings as the person the caller is mapped to. It \
              writes no branch here and nothing merges itself."
         );
     } else if state.act {
-        eprintln!(
+        log_line!(
             "act: DECLARED — `propose`, `doubt` and `cycle` are served. `propose` writes a \
              `propose/*` branch from this corpus's own findings, and `doubt` appends a \
              reader's words to a `propose/doubt/*` branch. Nothing merges itself, and no \
@@ -1081,7 +1082,7 @@ fn banner(state: &ServerState) {
     // connect time to the person who can still stop it. Unlike `act` it is also said over
     // `--http`, where the operator is the reader and the callers are not.
     if state.record.is_some() {
-        eprintln!(
+        log_line!(
             "record: DECLARED — one line per tool call is appended to {}, naming the tool, a \
              digest of its arguments, the row count, whether retrieval was degraded, and the \
              corpus commit it answered from. Never the query text. The file is gitignored; \
@@ -1092,7 +1093,7 @@ fn banner(state: &ServerState) {
     // Said, because a worktree answering from an index it did not build is answering from
     // another checkout's work, and the person who started the server should know whose.
     if let (Some("shared"), Some(dir)) = (state.index_source, &state.index_dir) {
-        eprintln!(
+        log_line!(
             "index: shared — this worktree has no .yidam/index of its own, so `retrieve` reads \
              the main worktree's at {} (RFC-0069)",
             dir.display()
@@ -1109,7 +1110,7 @@ fn banner(state: &ServerState) {
                 None => "serving the stale index; run `yidam index build` to refresh",
                 Some(_) => "`retrieve` is not reading it; run `yidam index build` to refresh",
             };
-            eprintln!(
+            log_line!(
                 "warning: HEAD ({head}) has advanced past the indexed commit ({indexed}) — \
                  {consequence}"
             );
@@ -1147,6 +1148,10 @@ fn resolve_served_root(root: Option<&Path>) -> Result<std::path::PathBuf> {
 ///
 /// `root` is the corpus directory, or `None` to resolve it from wherever the client started
 /// this process — see [`crate::paths::resolve_root`].
+#[expect(
+    clippy::print_stderr,
+    reason = "stdio's own line, and its answer to a closed stderr, are #2796"
+)]
 pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()> {
     let root = resolve_served_root(root)?;
     // Before the corpus, for `act_declared`'s reason: a refusal belongs at the command.
@@ -1294,16 +1299,16 @@ pub fn serve_mcp_http(
             .filter_map(|t| t["name"].as_str())
             .collect();
         if let Some(warning) = exposure_warning(bind, port, &names, authenticated) {
-            eprintln!("{warning}");
+            log_line!("{warning}");
         }
         if let Some(warning) = &cleartext {
-            eprintln!("{warning}");
+            log_line!("{warning}");
         }
         if let Some(line) = &auth_line {
-            eprintln!("{line}");
+            log_line!("{line}");
         }
         if let Some(drafting) = &state.drafting {
-            eprintln!("{}", drafting.banner());
+            log_line!("{}", drafting.banner());
         }
     };
     let policy = http::Policy {

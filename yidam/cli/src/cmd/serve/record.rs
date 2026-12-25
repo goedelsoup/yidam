@@ -130,6 +130,7 @@ use serde_json::{json, Value};
 
 use super::reason::Reason;
 use super::refusal::Refusal;
+use crate::stderr::log_line;
 
 /// The file every `tools/call` appends one line to, relative to the corpus root.
 ///
@@ -238,7 +239,7 @@ impl Record {
         // — `handle` takes `&mut ServerState` and the HTTP arm holds it behind a lock — and
         // that is a property of the caller rather than of the file.
         if let Err(e) = self.file.write_all(line.as_bytes()) {
-            eprintln!(
+            log_line!(
                 "warning: could not append to {} ({e}) — this server is still answering, and \
                  has stopped recording. The record below this point is not evidence that \
                  nothing was retrieved.",

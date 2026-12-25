@@ -62,11 +62,9 @@ fn fixture_repo() -> tempfile::TempDir {
 /// A server on a port the OS chose, and the address it chose.
 ///
 /// `stderr` is the reason this struct exists rather than a tuple. The banner is read from the
-/// child's stderr to learn the port; dropping that reader would close the read end of the pipe,
-/// and the child's next write to stderr would then fail. `eprintln!` panics when it does, so a
-/// closed pipe here does not lose a log line — it kills the server, and the next request gets
-/// ECONNRESET with nothing anywhere saying why. The thread keeps the pipe open and drained for
-/// as long as the server is alive.
+/// child's stderr to learn the port, and the thread then keeps the pipe open and drained for as
+/// long as the server is alive, so what it says later can be asserted on. A pipe left open and
+/// unread would fill and stop the server (#2797). [`unheard`] is a server nobody is reading.
 pub(crate) struct Server {
     child: Child,
     pub(crate) addr: String,
@@ -1500,6 +1498,115 @@ fn a_server_out_of_descriptors_serves_on_once_they_are_free() {
     // By its code: a client dropped from the queue above may be a failure of its own.
     let said = server.said.lock().unwrap();
     assert_eq!(said.matches("(os error 24)").count(), 1, "{said}");
+}
+
+// ── A stderr nobody is reading (#2779) ─────────────────────────────────────────────────────
+
+/// A server whose stderr has no reader from before it starts, so every line it writes fails.
+///
+/// It cannot say which port it took, so it is told one: bound here and released. Returns once
+/// `/readyz` answers 200, which is after the banner, the address line and the corpus's own
+/// warnings have all failed to be written.
+fn unheard(repo: &Path, extra: &[&str]) -> Server {
+    use std::time::{Duration, Instant};
+
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = free.local_addr().unwrap().to_string();
+    let port = free.local_addr().unwrap().port().to_string();
+    drop(free);
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let child = common::yidam()
+        .env_remove(TOKEN_VAR)
+        .current_dir(repo)
+        .args(["serve", "--mcp", "--http", "--port", &port])
+        .args(extra)
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .spawn()
+        .expect("the binary starts");
+    let mut server = Server {
+        child,
+        addr,
+        banner: String::new(),
+        said: Arc::default(),
+        stderr: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            panic!("a server nobody is reading ended: {status}");
+        }
+        // Connected to first, because `request` takes a refused connection for a failure.
+        if TcpStream::connect(&server.addr).is_ok()
+            && status_of(&request(&server.addr, "GET", "/readyz", &[], "")) == 200
+        {
+            return server;
+        }
+        assert!(Instant::now() < deadline, "the server was never ready");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A refused token gets its 401, and the header saying where to get another, though the line
+/// saying why it was refused has nobody to read it.
+#[test]
+fn a_refused_token_gets_its_401_with_stderr_closed() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = oauth_file(conf.path(), &jwks_server());
+    let server = unheard(repo.path(), &["--oauth", file.to_str().unwrap()]);
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let ask = |token: &str| {
+        let bearer = format!("Bearer {token}");
+        request(
+            &server.addr,
+            "POST",
+            "/mcp",
+            &[("authorization", &bearer)],
+            &list,
+        )
+    };
+
+    for token in [&oauth_fixture("other-resource.jwt"), "not-a-jws"] {
+        let response = ask(token);
+        assert_eq!(status_of(&response), 401, "{response}");
+        let lower = response.to_ascii_lowercase();
+        assert!(lower.contains("error=\"invalid_token\""), "{response}");
+        assert!(
+            body_of(&response).starts_with("unauthorized: "),
+            "{response}"
+        );
+    }
+    let response = ask(&oauth_fixture("subject.jwt"));
+    assert_eq!(status_of(&response), 200, "{response}");
+}
+
+/// The other lines a request can cause: the connection error, and what loading the corpus says,
+/// which a write causes again by reloading it.
+#[test]
+fn a_call_is_answered_with_stderr_closed_whatever_it_causes_to_be_said() {
+    let repo = crate::mcp_act_tier::stage_streamflow();
+    // A first commit that names no domain, which every load of the corpus warns about.
+    git(repo.path(), &["commit", "-q", "--amend", "-m", "no domain"]);
+    let server = unheard(repo.path(), &[]);
+
+    let mut garbage = TcpStream::connect(&server.addr).unwrap();
+    garbage.write_all(b"nonsense\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = garbage.read_to_string(&mut answer);
+
+    let (status, body) = rpc(
+        &server.addr,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "propose", "arguments": {}}}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert!(v.get("error").is_none(), "propose: {v}");
+    let text = v["result"]["content"][0]["text"].as_str().expect("text");
+    let proposed: Value = serde_json::from_str(text).expect("the answer is JSON");
+    assert!(proposed["branch"].is_string(), "{proposed}");
 }
 
 // ── Declared-private material (#2541) ────────────────────────────────────────────────────────
