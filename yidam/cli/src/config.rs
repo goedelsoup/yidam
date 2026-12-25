@@ -1391,7 +1391,9 @@ impl Config {
             kind: e.kind(),
             message: e.to_string(),
         })?;
-        toml::from_str(&text).map_err(|error| LoadError::Parse { path, error })
+        let config = toml::from_str(&text).map_err(|error| LoadError::Parse { path, error })?;
+        crate::tiers::warn_config(&text);
+        Ok(config)
     }
 }
 
