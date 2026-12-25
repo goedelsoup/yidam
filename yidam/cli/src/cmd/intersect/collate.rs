@@ -38,8 +38,9 @@ use super::{
 
 /// `.yidam/intersections/<name>.toml`, written as a collation.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct CollationFile {
+pub(super) struct CollationFile {
     template: TemplateDecl,
     #[serde(default)]
     seats: Vec<SeatDecl>,
@@ -47,6 +48,7 @@ struct CollationFile {
 
 /// The role every seat is read against, and the corpus that carries it.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct TemplateDecl {
     /// `.` for the host, or a dependency's name.
@@ -57,6 +59,7 @@ struct TemplateDecl {
 /// One seat: a corpus that fills the role, and its maps. The three maps are a layer's, read
 /// the way [`LayerDecl`] reads them, since `flatten` and `deny_unknown_fields` do not mix.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SeatDecl {
     /// The seat's key in every row of the report. Defaults to `corpus`.
@@ -97,7 +100,7 @@ impl SeatDecl {
 /// A collation file, read and held to what can be checked of it alone (RFC-0086 §3): a seat
 /// at least, each named once, none reading the template's own corpus, and each with a class
 /// bound.
-struct Collation {
+pub(super) struct Collation {
     name: String,
     file: String,
     /// The bytes as read, which a landed record hashes.
@@ -109,6 +112,7 @@ struct Collation {
 /// `HEAD` and what a cluster pod installs (RFC-0086, Phase 6).
 pub(super) fn seats_of(file: &str, text: &str, pin: &PinAt) -> Result<Seats> {
     let decl: CollationFile = read_toml(file, text, pin)?;
+    crate::tiers::warn_keys(crate::tiers::Kind::Collation, text);
     Ok(Seats {
         subjects: decl.seats.iter().map(|s| s.corpus.clone()).collect(),
         layers: vec![(decl.template.corpus.clone(), decl.template.role.clone())],
@@ -136,7 +140,7 @@ impl Collation {
         Self::parse(name, &text, &PinAt::Disk(root.to_path_buf()))
     }
 
-    fn parse(name: &str, text: &str, pin: &PinAt) -> Result<Self> {
+    pub(super) fn parse(name: &str, text: &str, pin: &PinAt) -> Result<Self> {
         let file = binding_file(name);
         if shape(&file, text)? == Some(Shape::Binding) {
             bail!(
@@ -145,6 +149,7 @@ impl Collation {
             );
         }
         let decl: CollationFile = read_toml(&file, text, pin)?;
+        crate::tiers::warn_keys(crate::tiers::Kind::Collation, text);
         if decl.seats.is_empty() {
             bail!("{file} names no seat");
         }

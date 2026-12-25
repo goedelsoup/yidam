@@ -56,15 +56,22 @@ const STAGED: &str = ".changes/upgrading";
 /// `main`, that one is the last.
 const LAST_WITHOUT: &str = "cli/v0.36.0";
 
-/// The surfaces RFC-0099 D2 names. A roster may hold more.
-const SECTIONS: [&str; 6] = [
+/// The surfaces RFC-0099 D2 names, and the keys of the files under `.yidam/intersections/`
+/// (#2764). A roster may hold more.
+const SECTIONS: [&str; 8] = [
     "commands",
     "flags",
     "report",
     "checks",
     "config",
+    "binding",
+    "collation",
     "environment",
 ];
+
+/// The sections that list the keys of a file, as paths. The tier table marks these, and a line
+/// for one covers what is below it.
+const KEYS: [&str; 3] = ["config", "binding", "collation"];
 
 /// Major, minor, patch, and whether it is the final release: a candidate sorts before it.
 ///
@@ -159,7 +166,7 @@ impl Removal {
             ("commands", "commands" | "flags") => &[" "],
             ("commands", "report") => return self.emitted(name).is_some(),
             (own, _) if own != section => return false,
-            ("report" | "config", _) => &[".", "[]", " = "],
+            (own, _) if own == "report" || KEYS.contains(&own) => &[".", "[]", " = "],
             _ => &[],
         };
         name.strip_prefix(self.name.as_str())
@@ -207,7 +214,8 @@ impl Removal {
 
 /// Whether the tier table can mark this name, and so whether it can have been deprecated.
 fn markable(section: &str, name: &str) -> bool {
-    ["commands", "flags", "config", "environment"].contains(&section) && !name.contains(" = ")
+    (KEYS.contains(&section) || ["commands", "flags", "environment"].contains(&section))
+        && !name.contains(" = ")
 }
 
 /// Why a promise made of a name at `released`, a final release, still holds at `next`, or `None`
@@ -613,8 +621,13 @@ fn the_roster_holds_every_surface_and_a_tier_for_each_name() {
     let text = read(&canonical_repo_root(), ROSTER);
     let names = roster(&text);
     for section in SECTIONS {
+        // A binding and a collation are small files, with 18 names and 13.
+        let floor = match section {
+            "binding" | "collation" => 10,
+            _ => 20,
+        };
         assert!(
-            names.get(section).is_some_and(|n| n.len() > 20),
+            names.get(section).is_some_and(|n| n.len() > floor),
             "{ROSTER} lists almost nothing under `{section}`"
         );
     }
@@ -1126,6 +1139,78 @@ fn after_1_0_the_tier_decides_when_a_name_may_leave() {
         problems((v("cli/v1.4.0"), v("cli/v2.0.0")), &then, &here, &[]),
         ["commands: `going` is gone and has no line"]
     );
+}
+
+/// Each key of a binding and of a collation, taken off the roster there is (#2764). It needs a
+/// line before 1.0, waits for a major after it, and may go in a minor where it is experimental.
+#[test]
+fn a_binding_key_leaves_as_a_config_key_does() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let minor = (v("cli/v1.4.0"), v("cli/v1.5.0"));
+    let here = roster(&read(&canonical_repo_root(), ROSTER));
+    for (section, known) in [
+        ("binding", "layers[].relationships.*.direction = reversed"),
+        ("collation", "seats[].corpus"),
+    ] {
+        assert!(here[section].contains_key(known), "{section}: {known}");
+        for name in here[section].keys() {
+            let mut gone = here.clone();
+            gone.get_mut(section).unwrap().remove(name);
+            let unrecorded = [format!("{section}: `{name}` is gone and has no line")];
+            assert_eq!(problems(EARLY, &here, &gone, &[]), unrecorded);
+            let early = [line(section, name, "cli/v0.38.0")];
+            assert_eq!(problems(EARLY, &here, &gone, &early), [""; 0]);
+
+            let recorded = [line(section, name, "cli/v1.5.0")];
+            let at = |stable: bool, recorded: &[Removal]| {
+                let mut then = here.clone();
+                let mark = Mark {
+                    stable,
+                    leaves: None,
+                };
+                then.get_mut(section).unwrap().insert(name.clone(), mark);
+                problems(minor, &then, &gone, recorded)
+            };
+            assert_eq!(
+                at(true, &recorded),
+                [format!(
+                    "{section}: `{name}` is stable, and leaves only at a major release"
+                )]
+            );
+            assert_eq!(at(false, &recorded), [""; 0]);
+            assert_eq!(at(false, &[]), unrecorded);
+        }
+    }
+    // A table's line takes the keys below it, and not the same path in the other file.
+    // From here on over a roster of its own, since any real key may be deprecated one day.
+    let here = roster(
+        r#"{
+          "binding": [
+            {"name": "precedence"}, {"name": "precedence[].over"}, {"name": "subject"}
+          ],
+          "collation": [{"name": "seats"}]
+        }"#,
+    );
+    let mut gone = here.clone();
+    let binding = gone.get_mut("binding").unwrap();
+    binding.retain(|name, _| !name.starts_with("precedence"));
+    let table = [line("binding", "precedence", "cli/v0.38.0")];
+    assert_eq!(problems(EARLY, &here, &gone, &table), [""; 0]);
+    let elsewhere = [line("collation", "precedence", "cli/v0.38.0")];
+    assert!(problems(EARLY, &here, &gone, &elsewhere).len() > 1);
+    // At a major, a stable key also has to have shipped deprecated.
+    let recorded = [line("binding", "precedence", "cli/v2.0.0")];
+    let major = (v("cli/v1.4.0"), v("cli/v2.0.0"));
+    let refused = problems(major, &here, &gone, &recorded);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    let undeprecated = |r: &String| r.contains("did not ship it deprecated");
+    assert!(refused.iter().all(undeprecated), "{refused:?}");
+    let mut shipped = here;
+    let binding = shipped.get_mut("binding").unwrap();
+    binding
+        .values_mut()
+        .for_each(|mark| mark.leaves = version("cli/v2.0.0"));
+    assert_eq!(problems(major, &shipped, &gone, &recorded), [""; 0]);
 }
 
 /// A user was told a release, so the name is there until that one, whatever its tier (#2751).

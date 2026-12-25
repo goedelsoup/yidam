@@ -239,7 +239,8 @@ rather than guessing at an envelope it cannot read.
 
 A command, a flag, a config key or an environment variable is `stable` or `experimental`. The CLI's
 semver binds the `stable` ones only. [The CLI reference](cli-reference.md#stability) lists every
-name that is experimental or deprecated. A name it does not list is `stable`.
+name that is experimental or deprecated. A name it does not list is `stable`. A config key is one of
+the repository's `config.toml`, a binding or a collation. The keys of other files have no tier yet.
 
 | Tier | May change in a minor | May leave |
 |---|---|---|
