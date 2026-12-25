@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use yidam::tiers::{Deprecation, Kind, Surface, Tier, SURFACES};
+use yidam::tiers::{standing, Deprecation, Kind, Surface, Tier, SURFACES};
 
 use crate::common::canonical_repo_root;
 use crate::surface_roster::{manifest_version, version, Version};
@@ -99,6 +99,12 @@ fn unfounded(table: &[Surface], roster: &Names) -> Vec<String> {
             say("is listed twice");
         }
         seen.push((section, name));
+        // Its line on stderr gives its own major, and the roster the one that holds.
+        if surface.tier.experimental_in().is_some()
+            && standing(table, surface.kind, &[name]).tier != surface.tier
+        {
+            say("is part of a name that is experimental before it is");
+        }
         match surface.deprecated {
             None if surface.tier == Tier::Stable => {
                 say("is stable and staying, which is what a name not listed is");
@@ -331,6 +337,19 @@ fn an_entry_has_to_name_something_and_say_something() {
     let early = Some(("cli/v1.4.0", "lab"));
     let both = entry(Kind::Config, "mode", Tier::StableUntil(2), early);
     assert_eq!(unfounded(&[both], &surface()).len(), 1);
+    // A part of `lab` may become experimental before it does, or with it, and not after it.
+    let part = |major| entry(Kind::Flag, "lab --old", Tier::StableUntil(major), None);
+    let lab = entry(Kind::Command, "lab", Tier::StableUntil(3), None);
+    for (whole, major, stands) in [
+        (lab, 2, true),
+        (lab, 3, true),
+        (lab, 4, false),
+        (LAB, 2, false),
+    ] {
+        let found = unfounded(&[whole, part(major)], &surface());
+        let why = "flags: `lab --old` is part of a name that is experimental before it is";
+        assert_eq!(found, if stands { vec![] } else { vec![why] }, "{major}");
+    }
     assert_eq!(unfounded(&[LAB, LAB], &surface()).len(), 1);
     // Before 1.0 a stable name may leave in a minor, and an experimental one always may.
     for (tier, leaves) in [(stable, "cli/v0.40.0"), (Tier::Experimental, "cli/v1.4.0")] {

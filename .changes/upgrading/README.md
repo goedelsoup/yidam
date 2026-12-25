@@ -10,6 +10,7 @@ Each file here is one upgrade note waiting for its release. See
   `yidam/cli/surface/removals.toml` writes it.
   - Put `yidam` before a command or a flag: `yidam catalog fetch`.
   - Say which file a key is in, by its section in that ledger: config key `vaults.*.url`.
+  - Say what to use instead after the list. A name there does not count as removed.
   - Say that a report path is one: report field `status: index_present`.
 - List each stable name that became experimental in the same way, after `Now experimental:`.
 - Write a relative link as it will read from `docs/upgrading.md`, such as `(cli-reference.md)`.

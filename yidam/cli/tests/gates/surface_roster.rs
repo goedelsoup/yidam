@@ -485,24 +485,56 @@ fn undeclared(then: &Roster, here: &Roster, notes: &str) -> Vec<String> {
         .collect()
 }
 
-/// The paragraphs of `notes` that start with `start`, one of the two above, a line each.
+/// The names in the lists of `notes` that start with `start`, one of the two above, each as
+/// [`Removal::as_listed`] writes it.
 ///
-/// Only there does a name say what became of it. Notes name commands for every other reason: one about
-/// speed says `yidam query`, and one about `intersect` says "`intersect check`, `run` and `diff`".
-fn listed_in(notes: &str, start: &str) -> String {
-    let mut out = String::new();
+/// Only there does a name say what became of it. Notes name commands for every other reason: one
+/// about speed says `yidam query`, and one about `intersect` says "`intersect check`, `run` and
+/// `diff`". The rest of the paragraph is read as prose, so what to use instead is not listed.
+fn listed_in(notes: &str, start: &str) -> BTreeSet<String> {
+    let mut paragraphs: Vec<String> = Vec::new();
     let mut inside = false;
     for text in notes.lines().map(str::trim) {
-        if text.is_empty() || text.starts_with('#') {
+        if text.is_empty() {
             inside = false;
-        } else if [REMOVED, DEMOTED].iter().any(|s| text.starts_with(s)) {
-            inside = text.starts_with(start);
-            out.push('\n');
+        } else if text.starts_with(start) {
+            inside = true;
+            paragraphs.push(String::new());
         }
-        if inside {
+        if let Some(paragraph) = paragraphs.last_mut().filter(|_| inside) {
             // A code span of several words may be wrapped.
-            out.push_str(text);
-            out.push(' ');
+            paragraph.push_str(text);
+            paragraph.push(' ');
+        }
+    }
+    paragraphs
+        .iter()
+        .flat_map(|p| leading_list(&p[start.len()..]))
+        .collect()
+}
+
+/// The code spans `text` opens with, each with the kind in front of it. A comma or an "and"
+/// goes between two, and the first other word ends the list.
+fn leading_list(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut parts = text.split('`');
+    while let (Some(before), Some(name)) = (parts.next(), parts.next()) {
+        let mut before = before.trim();
+        if !out.is_empty() {
+            let after_comma = before.strip_prefix(',').map(str::trim_start);
+            let after_and = after_comma.unwrap_or(before).strip_prefix("and");
+            let Some(rest) = after_and.or(after_comma) else {
+                break;
+            };
+            before = rest.trim_start();
+        }
+        let kind = before
+            .strip_suffix(" key")
+            .is_some_and(|k| !k.contains(' '));
+        match before {
+            "" => out.push(format!("`{name}`")),
+            _ if kind || before == "report field" => out.push(format!("{before} `{name}`")),
+            _ => break,
         }
     }
     out
@@ -1944,6 +1976,30 @@ fn a_removal_has_to_be_named_in_a_note() {
     }
     let one = unnoted(RELEASED, &gone[..2], "Removed: dispatch key `run`.");
     assert!(matches!(&one[..], [r] if r.starts_with("role:") && r.ends_with("role key `run`")));
+    // What to use instead is prose, and so is all that follows it.
+    for (after, listed) in [
+        (", `yidam new`.", true),
+        (" and `yidam new`.", true),
+        (",\nand `yidam new`.", true),
+        (". Use `yidam new`.", false),
+        (". Use `yidam other`, `yidam new`.", false),
+        (",\n\n`yidam new`", false),
+        (",\n### `yidam new`", false),
+        (",\nNow experimental: `yidam new`.", false),
+        (".\nRemoved: `yidam new`.", true),
+        ("; use `yidam new` instead.", false),
+        (" (now `yidam new`).", false),
+        (" `yidam new`.", false),
+        (", use `yidam new`.", false),
+        (", use `yidam other`, `yidam new`.", false),
+        (", use config key `x`, `yidam new`.", false),
+    ] {
+        let note = format!("Removed: config key `mode`, `yidam old`{after}");
+        assert!(asked("commands", "old", &note), "{note}");
+        assert!(asked("config", "mode", &note), "{note}");
+        assert_eq!(asked("commands", "new", &note), listed, "{note}");
+    }
+    assert!(!asked("commands", "new", "Removed: use `yidam new`."));
     // Wrapped, in a longer list, and part of another name.
     let wrapped = "Text.\n\nRemoved: `yidam lab`, `yidam lab\nmix --deep`.\n\nconfig key `mode`";
     assert!(asked("commands", "lab", wrapped));

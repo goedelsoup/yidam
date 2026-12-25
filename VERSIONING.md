@@ -450,7 +450,9 @@ Removed: `yidam catalog fetch`, `yidam lint --range`, `YIDAM_ROOT`, config key `
 binding key `subject`, report field `status: index_present`.
 ```
 
-A name anywhere else in a note does not count, since notes name commands for other reasons. A name
+The list is the names, with a comma or an "and" between two. The first other word ends it, so the
+paragraph can go on to say what to use instead. A name anywhere else in a note does not count, since
+notes name commands for other reasons. A name
 that was stable and is now experimental is listed in the same way, in a paragraph that starts
 `Now experimental:`.
 
