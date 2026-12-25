@@ -579,11 +579,11 @@ const LIVE: &[(&str, &[&str])] = &[
     // It writes nothing — every half reads a surface that reads — and unlike `propose` it
     // needs no flag to make that true.
     ("cycle", &["cycle"]),
-    // `propose list`'s reason, below: a child that carries `--format` itself.
+    // A child that carries `--format` beside its parent's, with a report of its own.
     ("cycle-acts", &["cycle", "acts"]),
     ("regen", &["regen", "--check"]),
     ("propose", &["propose", "--dry-run"]),
-    // A child of a group that carries `--format` itself, so the population does not ask for it.
+    // As `cycle acts`.
     ("propose-list", &["propose", "list"]),
     // Not a golden, and for `redact_first_commit`'s reason rather than the calendar's: every
     // `register` evidence line carries a short sha, so a golden would put a screen of
@@ -872,10 +872,10 @@ fn children(group: &[&str]) -> Vec<String> {
 /// # A group that carries the flag itself is one command, not six
 ///
 /// `migrate` declares `--format` on the parent, where it governs all six subcommands. So a
-/// group advertising the flag is a member at its own path and its children are not asked:
-/// there is one flag and one report shape, and six members would demand six registrations for
-/// one thing. A group that does not carry it — `kuten`, `phase`, `policy` — is not itself a
-/// member, and each child is asked separately.
+/// group advertising the flag is a member at its own path, and a child is one only where its
+/// own help offers the flag again: `migrate`'s do not, and `cycle acts` and `propose list` do,
+/// each with a report of its own. A group that does not carry it — `kuten`, `phase`, `policy` —
+/// is not itself a member.
 ///
 /// Members are the argv path, space-joined: `lint`, `migrate`, `policy check`.
 fn reporting_commands() -> BTreeSet<String> {
@@ -886,7 +886,6 @@ fn reporting_commands() -> BTreeSet<String> {
     for top in &tops {
         if common::advertises_format(&[top]) {
             reporting.insert(top.clone());
-            continue;
         }
         let kids = children(&[top]);
         if kids.is_empty() {
@@ -1745,6 +1744,38 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("source search", &[], "source_add.rs"),
 ];
 
+/// The fields every `assert_emits` call for `command` in `text` excuses, or `None` where there is
+/// no such call. A field one call does not excuse is held by that call.
+///
+/// Read from the source, so a call has to write its command and its excuses out.
+fn excused_by_every_call(text: &str, command: &str) -> Option<BTreeSet<String>> {
+    let quoted =
+        |s: &str| -> Vec<String> { s.split('"').skip(1).step_by(2).map(String::from).collect() };
+    text.split("assert_emits(")
+        .skip(1)
+        .filter_map(|after| {
+            let call = &after[..after.find(");")?];
+            let named = call.trim_start().strip_prefix('"')?.split('"').next()?;
+            let (_, excuses) = call.rsplit_once("&[")?;
+            (named == command).then(|| quoted(excuses).into_iter().collect::<BTreeSet<_>>())
+        })
+        .reduce(|a, b| a.intersection(&b).cloned().collect())
+}
+
+/// The shape that got past the first version of the check: a file that calls for the command and
+/// excuses the very field it was named to hold.
+#[test]
+fn a_field_is_held_where_some_call_does_not_excuse_it() {
+    let one = r#"assert_emits("a b", [&x], &["landed"]); assert_emits("c", [&x], &[]);"#;
+    let held = |text: &str, command| excused_by_every_call(text, command);
+    let set = |f: &[&str]| Some(f.iter().map(|f| f.to_string()).collect::<BTreeSet<_>>());
+    assert_eq!(held(one, "a b"), set(&["landed"]));
+    assert_eq!(held(one, "c"), set(&[]));
+    assert_eq!(held(one, "a"), None);
+    let two = format!("{one}\n common::assert_emits(\n \"a b\",\n of(\"a b\"),\n &[\"x\"],\n);");
+    assert_eq!(held(&two, "a b"), set(&[]));
+}
+
 /// `x-commands` says which commands emit each top-level field, and the public-name roster is
 /// generated from it (#2589). So it is held to the reports from both sides: a command that
 /// starts to emit a field has to be added, and one that stops has to be taken out, which is
@@ -1800,14 +1831,21 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
          is theirs. Hold each with `common::assert_emits` in its own suite and list it in \
          HELD_ELSEWHERE."
     );
-    for (command, _, file) in HELD_ELSEWHERE {
+    for (command, fields, file) in HELD_ELSEWHERE {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/suite")
             .join(file);
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let excused = excused_by_every_call(&text, command).unwrap_or_else(|| {
+            panic!("{file} is said to hold the fields of `{command}` and never asks about them")
+        });
+        let unheld: Vec<&String> = excused
+            .iter()
+            .filter(|f| fields.is_empty() || fields.contains(&f.as_str()))
+            .collect();
         assert!(
-            text.contains("assert_emits(") && text.contains(&format!("\"{command}\"")),
-            "{file} is said to hold the fields of `{command}` and never asks about them"
+            unheld.is_empty(),
+            "{file} is said to hold {unheld:?} of `{command}`, and every call there excuses it"
         );
     }
 }

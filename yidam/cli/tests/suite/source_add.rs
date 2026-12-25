@@ -617,7 +617,6 @@ fn every_emitted_field_is_declared_in_the_schema() {
     ];
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in &reports {
-        common::assert_emits(command, [report], &[]);
         let mut mine = std::collections::BTreeSet::new();
         common::paths_of(report, "", &mut mine);
         for path in &mine {
@@ -628,6 +627,13 @@ fn every_emitted_field_is_declared_in_the_schema() {
         }
         emitted.extend(mine);
     }
+    let of = |command| {
+        let mine = reports.iter().filter(move |(c, _)| *c == command);
+        mine.map(|(_, report)| report)
+    };
+    common::assert_emits("source list", of("source list"), &[]);
+    common::assert_emits("source search", of("source search"), &[]);
+    common::assert_emits("source add", of("source add"), &[]);
     for key in ["source_packs", "drafts"] {
         let items = &schema["properties"][key]["items"]["properties"];
         for field in items.as_object().unwrap().keys() {

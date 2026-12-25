@@ -371,8 +371,10 @@ the gate reports itself skipped.
 A field at the top of a report is listed once for each command that emits it, as
 `status: index_present`, so it cannot leave `status` unnoticed while `index status` still has
 it. The commands come from `x-commands` in `report.schema.json`, and tests compare that list
-with the reports each command emits. A new field, or a new command that emits one, fails them
-until it is added there. Regenerating the roster then picks it up.
+with the reports they read from each command it names. A field added to one of those reports
+fails them until it is listed, and regenerating the roster then picks it up. A new command that
+prints a report fails them too, until its fields are listed or it is put in `NO_REPORT`, the
+list in `report_goldens.rs` of commands that file cannot run.
 
 Three things about reports are still not held:
 
@@ -380,7 +382,9 @@ Three things about reports are still not held:
   `graph` unnoticed while `corpus-index` still has it.
 - The schema is kept by hand. A path that `report_goldens.rs` exempts, because its fixture
   cannot reach it, can stop being emitted while the schema still has it.
-- A report the schema does not declare has no entry. `query`'s is one.
+- The reports of nineteen commands, `query` and `pack` among them, are not declared in the
+  schema and have no entry ([#2747](https://github.com/goedelsoup/yidam/issues/2747)). So
+  `count: rejected` on the roster does not mean that `pack` has no `rejected`.
 
 ### Pinning in derived repos
 
