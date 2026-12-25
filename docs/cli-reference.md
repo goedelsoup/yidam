@@ -552,8 +552,9 @@ scaffold installs it, and `yidam migrate scaffold` adds it to an older repositor
 | `stop` | Records the round a turn ended on. When something moved, it tells the person what |
 
 **`--unless-wired` is for a plugin's `session-start`.** It says nothing where the repository's
-`.agents/hooks.json` already runs that event. The Antigravity plugin passes it, so a conversation
-gets one brief.
+`.agents/hooks.json` already runs that event. It is also silent where no directory the
+event names is in a corpus. The plugin's own folder is not briefed instead. The Antigravity
+plugin passes it, so a conversation gets one brief.
 
 **A hook never fails the session.** It exits zero on every path. Outside a corpus, or on any
 failure, it prints nothing. Antigravity expects JSON every time, so there it prints `{}`.

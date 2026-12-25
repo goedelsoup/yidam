@@ -411,4 +411,13 @@ fn the_plugin_folder_is_asked_only_when_the_event_names_no_directory() {
     let out = run_hook_in(&plugin, input.as_bytes(), Some(&built));
     assert!(carries_the_brief(&out), "another corpus: {out}");
     assert_eq!(run_hook_in(&plugin, b"{}", Some(&built)), "{}\n");
+
+    // A conversation outside any corpus is not briefed on the one around the plugin, wired or not.
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir_all(empty.join(".git")).expect("a repository with no corpus");
+    let input = serde_json::json!({ "cwd": empty }).to_string();
+    let run = || run_hook_in(&plugin, input.as_bytes(), Some(&built));
+    assert_eq!(run(), "{}\n", "wired around the plugin");
+    std::fs::remove_file(wired.join(".agents/hooks.json")).expect("unwire");
+    assert_eq!(run(), "{}\n", "unwired around the plugin");
 }

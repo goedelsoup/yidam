@@ -259,6 +259,24 @@ fn repository_runs_it(input: &serde_json::Value, env: &crate::env::Env, harness:
     })
 }
 
+/// Whether the only corpus left for a plugin's hook is the one around its own folder: the event
+/// names directories, none of them is in a corpus, and nobody named a root.
+///
+/// [`hook_root`] would fall back to the working directory there, which the repository's own hook
+/// needs: it runs at the repository's top, above a conversation in a nested checkout.
+fn names_no_corpus(
+    explicit: Option<&Path>,
+    input: &serde_json::Value,
+    env: &crate::env::Env,
+    harness: Harness,
+) -> bool {
+    if explicit.is_some() || env.path(&crate::env::ROOT).is_some() {
+        return false;
+    }
+    let named: Vec<PathBuf> = harness.places(input, env).into_iter().flatten().collect();
+    !named.is_empty() && named.iter().all(|dir| corpus_holding(dir).is_none())
+}
+
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in
 /// passing; the full delta is `yidam cycle --since-last`.
 const STOP_LINES: usize = 5;
@@ -279,7 +297,11 @@ pub(crate) fn hook(
             event(&root, harness, &input, &env)
         };
     let out = match event {
-        HookEvent::SessionStart if unless_wired && repository_runs_it(&input, &env, harness) => {
+        HookEvent::SessionStart
+            if unless_wired
+                && (repository_runs_it(&input, &env, harness)
+                    || names_no_corpus(root, &input, &env, harness)) =>
+        {
             None
         }
         HookEvent::SessionStart => session(|root, harness, input, env| {

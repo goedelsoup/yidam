@@ -224,10 +224,15 @@ yidam migrate scaffold --entry antigravity-hooks
 **Both hooks at once.** Antigravity runs every hook it finds, so two would hand out two briefs.
 The plugin's hook answers `{}` wherever `.agents/hooks.json` runs `yidam hook session-start` at
 `SessionStart`. It looks from the event's `cwd` and each of its `workspacePaths`, up to that
-repository's top. An event that names no directory is looked for from the plugin's own folder.
+repository's top. An event that names no directory is looked for from the plugin's own folder. One that names
+directories is never briefed from the corpus around that folder.
 The repository's hook is then the only one, and it runs once you trust the folder. A hook you have
 set to `"enabled": false` still stands the plugin's down, so delete the entry to hand the brief
 back to the plugin.
+
+The file has to be strict JSON with the key spelled `SessionStart`. With a comment, a trailing
+comma, a byte order mark or another casing, the plugin counts the repository as unwired. Nobody
+has checked whether Antigravity accepts such a file; if it does, the conversation gets two briefs.
 
 **Which corpus the server serves.** `serve` takes `YIDAM_ROOT`, else the git toplevel of the
 directory it was started in. Antigravity does not document that directory for a plugin's server.
