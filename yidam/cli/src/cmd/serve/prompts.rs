@@ -164,6 +164,54 @@ mod tests {
         }
     }
 
+    /// A prompt has the shape the contract declares (#2604): each field it lists and no other,
+    /// the required ones always, no arguments, and one message of the declared role and type.
+    /// No name is compared, because no name is in the contract.
+    #[test]
+    fn a_prompt_has_the_shape_the_contract_declares() {
+        use std::collections::BTreeSet;
+        let shape = &super::super::tools::contract()["resources"]["prompt"];
+        let fields = |required_only: bool| -> BTreeSet<String> {
+            let fields = shape["fields"].as_array().unwrap().iter();
+            fields
+                .filter(|f| !required_only || f["required"] == true)
+                .map(|f| f["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut state = with_skills(&[
+            (
+                "triage",
+                "---\ndescription: Sort the inbox.\n---\n\nStep one.\n",
+            ),
+            ("bare", "No header at all.\n"),
+        ]);
+        let listed = served(&mut state, "prompts/list", json!({})).unwrap();
+        let (mut ever, mut always) = (BTreeSet::new(), fields(false));
+        for prompt in listed["prompts"].as_array().unwrap() {
+            let keys: BTreeSet<String> = prompt.as_object().unwrap().keys().cloned().collect();
+            always.retain(|k| keys.contains(k));
+            ever.extend(keys);
+
+            let got = served(&mut state, "prompts/get", json!({"name": prompt["name"]})).unwrap();
+            let [message] = got["messages"].as_array().unwrap().as_slice() else {
+                panic!("more or fewer than one message: {got}");
+            };
+            assert_eq!(message["role"], shape["message"]["role"]);
+            assert_eq!(message["content"]["type"], shape["message"]["type"]);
+        }
+        assert_eq!(ever, fields(false));
+        assert_eq!(always, fields(true));
+
+        // What is declared is that there are none, and a caller that sends one is refused.
+        assert_eq!(shape["arguments"]["properties"], json!({}));
+        assert_eq!(shape["arguments"]["additionalProperties"], false);
+        let given = json!({"name": "bare", "arguments": {"x": "1"}});
+        assert_eq!(
+            served(&mut state, "prompts/get", given).unwrap_err().code,
+            -32602
+        );
+    }
+
     /// The other direction: every skill `resources/list` offers is a prompt, so the two
     /// listings cannot name different sets.
     #[test]

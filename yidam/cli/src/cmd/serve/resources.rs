@@ -452,6 +452,28 @@ mod tests {
         assert!(read(&state, "other://x").is_err());
     }
 
+    /// The code the contract gives a URI that names nothing here, whichever way it does not.
+    #[test]
+    fn an_unknown_uri_is_refused_with_the_declared_error() {
+        let mut state = test_state();
+        for uri in [
+            "yidam://corpus/nope",
+            "yidam://corpus/nope/nothing",
+            "yidam://skills/nope",
+            "yidam://decisions/nope",
+            "yidam://graph/nope",
+            "yidam://producer/node/concept/knowledge-graph",
+            "yidam://corpus/concept/knowledge-graph@abc123",
+            "other://x",
+            "",
+        ] {
+            let refused = served(&mut state, "resources/read", json!({ "uri": uri })).unwrap_err();
+            assert_eq!(refused.code, -32602, "{uri:?}: {}", refused.message);
+        }
+        let no_uri = served(&mut state, "resources/read", json!({})).unwrap_err();
+        assert_eq!(no_uri.code, -32602);
+    }
+
     /// The two halves of this surface, held to each other.
     ///
     /// `list` writes the frozen spelling and `read` parses through the grammar, which is only
@@ -534,7 +556,62 @@ mod tests {
         out
     }
 
-    /// The four parameterised shapes of RFC-0005's five URIs, and nothing else (#1677).
+    /// The contract's `resources` section (#2604).
+    fn declared() -> &'static Value {
+        &super::super::tools::contract()["resources"]
+    }
+
+    /// The templates served are the ones the contract declares, no more and no fewer, each
+    /// under its name and type. A changed template needs a changed contract.
+    #[test]
+    fn the_templates_are_the_ones_the_contract_declares() {
+        let row = |entry: &Value| json!([entry["name"], entry["mimeType"]]);
+        let ours: BTreeMap<String, Value> = templates()["resourceTemplates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| (t["uriTemplate"].as_str().unwrap().to_string(), row(t)))
+            .collect();
+        assert_eq!(ours.len(), SHAPES.len(), "two shapes share a template");
+        let theirs: BTreeMap<String, Value> = declared()["templates"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(template, entry)| (template.clone(), row(entry)))
+            .collect();
+        assert_eq!(ours, theirs);
+    }
+
+    /// The `resources/*` and `prompts/*` methods answered are the five declared. The arms are
+    /// read from the dispatch's source, since no call can show that a sixth is not there.
+    #[test]
+    fn the_methods_are_the_ones_the_contract_declares() {
+        let source = include_str!("mod.rs").replace("\r\n", "\n");
+        let dispatch = source.split("\nfn handle_as(").nth(1).unwrap();
+        let dispatch = dispatch.split("\n}\n").next().unwrap();
+        let mut ours: Vec<&str> = dispatch
+            .split('"')
+            .filter(|s| s.starts_with("resources/") || s.starts_with("prompts/"))
+            .collect();
+        ours.sort_unstable();
+        let mut theirs: Vec<&str> = declared()["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m.as_str().unwrap())
+            .collect();
+        theirs.sort_unstable();
+        assert_eq!(ours, theirs);
+
+        let mut state = test_state();
+        for method in theirs {
+            if let Err(e) = served(&mut state, method, json!({})) {
+                assert_ne!(e.code, -32601, "{method} is declared and not answered");
+            }
+        }
+    }
+
+    /// Every template the server lists is one it reads (#1677).
     ///
     /// Each is filled with the values of a URI the listing offers, so the value is one the
     /// corpus holds, and what comes out is read through the same dispatch a client uses.
@@ -542,16 +619,6 @@ mod tests {
     fn every_template_the_server_lists_expands_to_a_resource_it_reads() {
         let mut state = test_state();
         let listed = served(&mut state, "resources/templates/list", json!({})).unwrap();
-        let templates = strings(&listed, "resourceTemplates", "uriTemplate");
-        assert_eq!(
-            templates,
-            [
-                "yidam://corpus/{class}",
-                "yidam://corpus/{class}/{name}",
-                "yidam://skills/{name}",
-                "yidam://decisions/{name}",
-            ]
-        );
         let offered = strings(
             &served(&mut state, "resources/list", json!({})).unwrap(),
             "resources",
@@ -590,19 +657,28 @@ mod tests {
     fn every_uri_the_listing_offers_is_fixed_or_one_template_filled_in() {
         let state = test_state();
         let templates = strings(&templates(), "resourceTemplates", "uriTemplate");
-        let mut fixed = Vec::new();
-        for uri in strings(&list(&state), "resources", "uri") {
+        let mut fixed = BTreeMap::new();
+        for resource in list(&state)["resources"].as_array().unwrap() {
+            let uri = resource["uri"].as_str().unwrap().to_string();
             let fits: Vec<&String> = templates
                 .iter()
                 .filter(|t| bind(t, &uri).is_some())
                 .collect();
             match fits.as_slice() {
-                [] => fixed.push(uri),
+                [] => {
+                    fixed.insert(uri, resource["mimeType"].clone());
+                }
                 [_one] => {}
                 several => panic!("{uri} is an expansion of each of {several:?}"),
             }
         }
-        assert_eq!(fixed, ["yidam://graph/summary"]);
+        let declared: BTreeMap<String, Value> = declared()["fixed"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(uri, entry)| (uri.clone(), entry["mimeType"].clone()))
+            .collect();
+        assert_eq!(fixed, declared);
     }
 
     /// The reader takes its shapes from the table the templates are written from, and this

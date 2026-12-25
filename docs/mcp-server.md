@@ -1240,6 +1240,9 @@ templates: `yidam://corpus/{class}`, `yidam://corpus/{class}/{name}`, `yidam://s
 no template does. A template adds no URI. Each is a shape `resources/read` already took. The
 server reads a filled-in value as written and decodes no percent-escape.
 
+The templates and the shape of a prompt are in the contract, in the `resources` section of
+[`tools.json`](../yidam/sdks/parity/mcp/tools.json). Changing a template moves the contract version.
+
 A URI naming another corpus — `yidam://<corpus>/<kind>/<path>` — is **refused**, not served from
 this one. The server answers for the repository it was started in.
 
@@ -1248,6 +1251,9 @@ resource, under the same `name`. Its `description` is the skill's own `descripti
 header states one. `prompts/get` returns one user message. Its text is what `resources/read`
 returns for that skill, header included. A skill takes no arguments, and a call that passes one
 is refused. A client with no plugin can offer these to a user as commands.
+
+**List the prompts, and do not depend on a name.** A prompt name is never in the contract. The set
+differs per corpus, and any release may rename one without moving the contract version.
 
 These are the corpus's own skills, from `.yidam/skills/`, and the plugin's. The server is built
 with the plugin's skills, compiled from `yidam/plugin/skills/`. A client without the plugin
@@ -1344,7 +1350,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.65.0",
+{"contract": "0.66.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

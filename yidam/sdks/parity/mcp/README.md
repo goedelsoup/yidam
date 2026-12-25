@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.65.0",
+    "contract": "0.66.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1135,3 +1135,12 @@ it accepts, the statuses it answers, and the codes it refuses with. They were in
 The Rust server's `http.rs` can answer no path or refusal that `transport.rs` does not list. Its
 unit tests compare that list with this section, then send every kind of request and compare what
 comes back.
+
+## Resources and prompts (contract 0.66.0)
+
+The `resources` section of `tools.json` declares the five `resources/*` and `prompts/*` methods, the
+`yidam://` URI templates, and the shape of a prompt (RFC-0099 D14, #2604). Changing a template moves
+the version. Renaming a prompt never does.
+
+**A client lists prompts and does not depend on a name.** A corpus serves its own skills, so the set
+differs per corpus, and a corpus's own skill shadows a plugin skill of the same name.

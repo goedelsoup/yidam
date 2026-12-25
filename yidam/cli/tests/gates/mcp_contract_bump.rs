@@ -23,6 +23,7 @@
 //! - `transport`: as any other section, and each path's refusals. A code that is new on a path
 //!   already there is a request that worked and may now fail, not only a new name. One that is
 //!   new under `otherwise` is an addition, since every request there was refused already.
+//! - `resources`: as any other section, and what its `prompt` requires of a caller.
 //! - any other section: all of it but its prose, by [`everything`]. A section added to
 //!   `tools.json` is therefore read without a change here, and errs toward refusing.
 //!
@@ -232,6 +233,9 @@ fn surface(doc: &Value) -> Surface {
                         out.refused.insert(under(&path, format!("`{code}`")));
                     }
                 }
+                // What a prompt's caller must send, where the section describes a prompt.
+                let prompt = under(&at, "prompt".to_string());
+                arguments(&section["prompt"]["arguments"], &prompt, &mut out);
                 out.offered.insert(at);
             }
         }
@@ -398,6 +402,9 @@ fn sample() -> Value {
             "paths": { "/healthz": { "methods": ["GET"], "statuses": { "200": { "why": "prose" } }, "refusals": ["loading"] } },
             "otherwise": { "refusals": ["unknown-endpoint"] },
             "templates": [{ "name": "node", "uri": "yidam://corpus/{class}/{name}" }]
+        },
+        "resources": {
+            "prompt": { "arguments": { "properties": { "topic": {} }, "required": [] } }
         }
     })
 }
@@ -455,6 +462,9 @@ const BREAKS: &[Edit] = &[
         "newly refused: transport, paths, /healthz, `unauthorized`",
         |d| d["transport"]["paths"]["/healthz"]["refusals"] = json!(["loading", "unauthorized"]),
     ),
+    ("newly required: resources, prompt, argument topic", |d| {
+        d["resources"]["prompt"]["arguments"]["required"] = json!(["topic"])
+    }),
     ("gone: transport", |d| remove(d, "transport")),
     ("gone: transport, paths, /healthz", |d| {
         remove(&mut d["transport"]["paths"], "/healthz")
@@ -492,8 +502,11 @@ const ADDS: &[Edit] = &[
     ("new: refusal code internal-error", |d| {
         d["refusals"]["internal-error"] = json!("prose")
     }),
-    ("new: resources", |d| {
-        d["resources"] = json!({ "methods": ["resources/list"] })
+    ("new: resources, methods", |d| {
+        d["resources"]["methods"] = json!(["resources/list"])
+    }),
+    ("new: licences", |d| {
+        d["licences"] = json!({ "methods": ["x"] })
     }),
     ("new: transport, paths, /readyz", |d| {
         d["transport"]["paths"]["/readyz"] =
@@ -618,6 +631,14 @@ fn the_shipped_contract_is_read_rather_than_missed() {
     has(
         &read.offered,
         &["transport", "refusals", "body-too-large", "status", "`413`"],
+    );
+    has(
+        &read.offered,
+        &["resources", "templates", "yidam://skills/{name}"],
+    );
+    has(
+        &read.offered,
+        &["resources", "prompt", "fields", "description"],
     );
 
     let tools = read

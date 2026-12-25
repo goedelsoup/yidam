@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "contract": "0.65.0",
+  "contract": "0.66.0",
   "description": "The frozen MCP tool contract (RFC-0005). Names are bare — no `yidam_` prefix — because the server is already namespaced by its own name in every client that mounts one. `tier` is `core` (every server MUST back it) or a capability name (backed iff the server declares that capability true). This file is the only place the list lives; a harness that restates it is a second freeze, which is how three servers ended up sharing one name out of five capabilities. A TOOL A SERVER DOES NOT BACK MUST REFUSE, NOT MERELY GO UNLISTED (contract 0.11.1). Omitting an unbacked tool from `tools/list` and dispatching it anyway re-opens the hole the capability block exists to close, from the other side: the block is what lets a client learn the holes at connect time rather than through a tool-not-found error, and a server that answers a tool it has just said it does not serve has told a client two things at once. The refusal is an MCP tool error (`isError: true`) whose text begins `capability-not-supported`, and that token is frozen — `unknown-tool` is a different repair, and a caller told it will go hunting for a spelling mistake in a name this file froze. It was unenforceable until a fixture corpus existed on which some tier goes unbacked; `corpora.json` ships one. EVERY TOOL FREEZES AN `outputSchema` (contract 0.39.0). It is the shape of a result, and its `required` is the list of keys every response carries: those keys moved out of `response`, which now holds prose only, so the contract freezes one list rather than two. A server lists each tool's `outputSchema` verbatim in `tools/list` and returns every result twice: as the text block, unchanged, and as `structuredContent`, the same value as JSON. Both are MCP revision 2025-06-18 fields, and a server sends them on every revision — nothing here varies by protocol version, and a 2024-11-05 client ignores keys it does not know. A tool error (`isError: true`) carries no `structuredContent`. A schema is deliberately loose where a value's shape is the corpus's rather than the tool's: a 2025-06-18 client refuses a result outside the schema, so one stricter than the server is a tool that stops working. THE HANDSHAKE CARRIES `instructions` (contract 0.42.0). The `initialize` result returns this file's top-level `instructions` string verbatim, one constant for every corpus and tier: how the tools sequence, which a client may add to the model's context and which the tool descriptions, read one at a time, do not say. It does not vary with `capabilities.yidam`; it points at that block instead, so a degraded `retrieve` or an unbacked tier is learned from the block and not from a second copy of it. Every tool it names in backticks must be a tool this file lists. AN ARGUMENT NAME A TOOL DOES NOT DECLARE IS REFUSED (contract 0.41.0). Every `inputSchema` says `additionalProperties: false`, and a server refuses a call carrying a name its tool does not declare with a tool error (`isError: true`) that names the argument and the tool, and lists what the tool takes: `invalid-argument: kk is not an argument of retrieve, which takes class, corpora, k, query, text, where`. The name is refused whatever its value, `null` included, and before the tool reads or writes anything. Until contract 0.41.0 such a name was read as absent, so a misspelt `k` answered with the default and no sign of the mistake. A PROFILE IS A PROJECTION OF THIS LIST, NOT A SECOND ONE (contract 0.47.0, RFC-0027). `profiles` names vocabularies a server may be started to speak instead of this one; each profile tool is defined by `projects`, the canonical tool it renders, and never implemented on its own. Under a profile, `tools/list` is exactly that profile's tools and `capabilities.yidam.profile` names it. A call to a canonical tool while a profile is active is refused with a tool error (`isError: true`) whose text begins `not-in-profile`, naming the profile and the tool, and that token is frozen: `capability-not-supported` says the server cannot back a tool, and `not-in-profile` says it can and will not under this name. Where both apply, `not-in-profile` is the one returned, because no repair to the corpus makes the call reachable under the profile. A profile tool's `outputSchema` is not written here; a server generates it from the profile entry and the projected tool's own `outputSchema`, so the shape is frozen once. EVERY TOOL CARRIES `annotations` (contract 0.53.0). They are MCP's four behaviour hints, and all four are stated on every tool rather than left to the protocol's defaults, which are the unsafe reading: a client that finds no `readOnlyHint` treats every `retrieve` as a possible write and asks a person to approve it. A server lists them verbatim in `tools/list`, on every revision. `readOnlyHint` is false on `propose` and `doubt`, the two writes, and true on every other tool, `cycle` included, which sits in the `act` tier and writes nothing. Neither write is destructive: each adds commits to a `propose/*` branch, merges nothing and replaces nothing. Both are idempotent: a second `propose` at one HEAD is refused and writes nothing, and a second `doubt` carrying the same words answers `already`. `openWorldHint` is true on `search_sources` and `resolve_source`, which ask a publisher's endpoint, and false elsewhere. A remote vector index is this deployment's own, so `retrieve` reaching one is not an open world. The hints grant nothing: `[serve] act` and `capabilities.yidam` still decide what a server backs. A profile tool carries the annotations of the tool it projects. TWO REFUSALS BEGIN WITH A CODE AND SAY HOW TO RECOVER (contract 0.54.0, #2448). Every refusal of an argument begins `invalid-argument:`, except from `propose` and `doubt`, whose refusals begin `propose-refused` and `doubt-refused` as their own notes freeze — an undeclared name, a value of the wrong type or outside its `enum`, arguments that are not an object, and a required argument left out (`invalid-argument: id is required`). An undeclared name lists the arguments the tool takes, in code-point order, or `no arguments`. An id that names no node is refused by `get_node` and `neighbors` with text beginning `unknown-node:`, the code `paths` already answers the same mistake with in `rejected`. The refusal names what the caller most likely meant: where the id has no `/`, every node carrying it as its name; otherwise every id one edit from it, the near-miss rule a misspelt `class` meets. At most five are named and the rest counted. Failing both, it says an id is `class/name`. `get_node` counts an installed dependency's qualified ids as candidates and `neighbors` does not, because traversal refuses a dependency's node. A bare name is refused even when one node carries it: answering it would make one call succeed or fail as the corpus grew. A string of digits is still refused where an integer is declared, since `inputSchema` says integer and a client validating a call holds it to that. EVERY REFUSAL BEGINS WITH A CODE (contract 0.56.0, #2455). The text of every tool error (`isError: true`) begins with a key of the top-level `refusals` map and a colon, so a client branches on the code and reads the words after it as the explanation. Each key's value says what the code means. A code is never removed or reworded under the same contract major, and a new refusal takes an existing code where one fits rather than a new one. Before contract 0.56.0, `unknown tool`, a traversal from a dependency's node, a class `licensed_edges` could not find or parse, a source pack's own failure and an unknown profile notice were free text.",
   "instructions": "This server holds a corpus: a graph of typed nodes, each carrying claims at a standing of `verified`, `inference` or `open`. Read `capabilities.yidam` from this handshake first: `corpus` says which corpus this is (`nodes: 0` usually means the server was started in the wrong directory, though a corpus can also be empty), and a tool whose capability is false is refused with `capability-not-supported`. To find something, start from `retrieve`. To learn first whether the corpus has words for a question, call `covers`: it is advisory, and an unmatched word it names is the term to rephrase or the gap to report. Where `capabilities.yidam.retrieve.vector` is false, every `retrieve` comes back `degraded` with the `reason` named there, so weigh its matches accordingly. Where `capabilities.yidam.ontology` is true, call `estimate` before `query` or `pack`, so you learn what an answer would cost before paying for it. An empty answer is not a bare nothing: it carries an `absence` code saying which kind of nothing it is, so read it before you retry or conclude the corpus is silent. Every tool reads except `propose` and `doubt`. Each writes onto a proposal branch and merges nothing, and is available only where `capabilities.yidam.act` is true. When a node you read looks wrong and `doubt` is listed, call it with the node and your words, so the question is on file for the people who keep the corpus. When `propose` answers with a `draft` in the state `waiting`, the proposal is drafted and not landed, and no branch exists for it: do not tell anyone to review one. Call `propose` later with `draft` set to that `id` to learn whether it landed, and where, or was refused, and why. When you write into this corpus yourself, ask before each step: `licensed_edges` before a link, `claim_tags` before an evidence tag, `check_citation` before a citation into a dependency, and `check_subject` before the commit. Use `get_node` for a whole node, `claims` for assertions without prose, and `open_questions` for what the corpus does not yet know.",
   "capabilities": {
@@ -27,7 +27,7 @@
     "graph": "Backs the bidirectional walk. A server whose corpus is a projected mirror can still back it; one that holds no edges declares false.",
     "phases": "Reads live `ma/*` and `rigpa/*` refs. Backable only by a server with the working git repository.",
     "sangha": "Reads elector positions from those refs. Same constraint as `phases`.",
-    "resources": "Serves the `yidam://` URI scheme over MCP `resources/*`. A tools-only server declares false and MUST map each URI to its tool peer without diverging — `read_resource(\"yidam://corpus/<class>/<name>\")` returns the same node as `get_node(\"<class>/<name>\")`.",
+    "resources": "Serves the `yidam://` URI scheme over MCP `resources/*`, and each skill as a prompt over `prompts/*`. The top-level `resources` section declares both (contract 0.66.0). A tools-only server declares false, answers neither, and MUST map each URI to its tool peer without diverging — `read_resource(\"yidam://corpus/<class>/<name>\")` returns the same node as `get_node(\"<class>/<name>\")`.",
     "ontology": "Backs the class contract: what a class declares it may link to. A server whose corpus is a projected mirror holds nodes and edges and may hold no `.ont.yml` at all — it can back `graph` and not this. Optional is not absent: such a server declares false and its cases are skipped rather than passed. Whether a server declares it is a fact about ITS CORPUS, not about its build: a corpus with no `.ont.yml` has no class contract to back, so a conforming server pointed at one declares false — which is what `corpora.json` freezes for `corpus-unschematised/`. One consequence is worth stating, because it reads as a gap otherwise: `query`'s `unschematised` is therefore always `false` on this surface. The only corpus that would make it true is one where `query` is not served at all, so the `true` arm is reachable from a CLI and not from a conforming server, and no case here can assert it.",
     "dependencies": "Backs the four `cites:` checks against the dependencies actually installed. True iff the server resolved at least one — a fact about ITS CORPUS, not about its build, in exactly the way `ontology` is. A server that resolved none MUST declare false and refuse `check_citation`, and MUST NOT serve it answering `external-citation-unresolved` to everything: that verdict is literally correct and asserts a fact about a dependency set the server does not have, which is the shape `class-unpopulated` on an unschematised corpus already has a MUST NOT for. A projected mirror carries no `.yidam/tonpa/` and would be reporting about the mirror while its caller reads it as being about the repository the mirror came from. Optional is not absent: such a server declares false and its cases are skipped rather than passed.",
     "sources": "Backs `search_sources` and `resolve_source` (contract 0.28.0, RFC-0048 §8). True iff the corpus enables at least one source pack — an authored pack in `.yidam/sources/`, or a vendored one no authored pack shadows, whose `pack.toml` parses. A fact about ITS CORPUS, in exactly the way `dependencies` is: a server with no pack could answer every call `no enabled source pack` and be correct, and would be telling its caller nothing the handshake cannot. Network access is NOT this capability. A server whose corpus declares `[serve] offline_sources` still backs the tier, and answers from the packs' recorded fixtures; each answer says so in `answered`.",
@@ -3402,6 +3402,70 @@
       "body-unreadable": {
         "status": 400,
         "description": "The body broke off, or its framing could not be read."
+      }
+    }
+  },
+  "resources": {
+    "description": "What a server offers through MCP's resource and prompt methods (contract 0.66.0). A server that declares the capability `resources` true answers all of it. One that declares it false answers none of these methods, and owes what that capability's entry asks of a tools-only server instead. RFC-0005 calls the `yidam://` scheme normative; this is where a version names it.\n\nA PROMPT'S NAME IS NEVER PART OF THIS CONTRACT. Each prompt is a skill, and a corpus serves its own skills, so the set differs from one corpus to the next. A corpus's own skill also shadows a skill the server brings under the same name. A client lists the prompts and does not depend on a name: one that is there today can be renamed or gone in any release, and this version does not move for it. What the contract holds is the shape every prompt has.\n\n`templates` is keyed by URI template, as RFC 6570 writes one, and is exactly what `resources/templates/list` answers. `fixed` is keyed by URI, and holds what `resources/list` offers that no template describes. Which values fill a template is the corpus's to say, and `resources/list` says it. An unknown URI, an unknown prompt and an argument to a prompt are each refused with the JSON-RPC error -32602.\n\nThree things are not declared: how a long listing is paged, any flag beside the `resources` and `prompts` capabilities such as `listChanged`, and any MCP method outside these two families.",
+    "methods": [
+      "resources/list",
+      "resources/read",
+      "resources/templates/list",
+      "prompts/list",
+      "prompts/get"
+    ],
+    "fixed": {
+      "yidam://graph/summary": {
+        "mimeType": "text/plain",
+        "description": "The corpus in one page: its domain and commit, and how much of each thing it holds."
+      }
+    },
+    "templates": {
+      "yidam://corpus/{class}": {
+        "name": "class",
+        "mimeType": "text/plain",
+        "description": "Every instance of one class."
+      },
+      "yidam://corpus/{class}/{name}": {
+        "name": "node",
+        "mimeType": "text/plain",
+        "description": "One node, as the source of its file. The same node `get_node` answers for `<class>/<name>`."
+      },
+      "yidam://skills/{name}": {
+        "name": "skill",
+        "mimeType": "text/plain",
+        "description": "One skill, as the text of its file."
+      },
+      "yidam://decisions/{name}": {
+        "name": "decision",
+        "mimeType": "text/plain",
+        "description": "One decision record, as the text of its file."
+      }
+    },
+    "prompt": {
+      "description": "One prompt: a skill, offered for a person to invoke.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "why": "What `prompts/get` takes, and the `{name}` of the skill's own resource. `prompts/list` and nothing else says which there are."
+        },
+        {
+          "name": "description",
+          "required": false,
+          "why": "The skill's own description. Absent where the skill states none."
+        }
+      ],
+      "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "description": "No prompt takes an argument, and one given is refused."
+      },
+      "message": {
+        "role": "user",
+        "type": "text",
+        "description": "`prompts/get` answers one message, whose text is what `resources/read` answers for the skill, and the prompt's `description` beside it where there is one."
       }
     }
   }
