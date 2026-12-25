@@ -416,8 +416,8 @@ fn every_sdk_implements_every_parity_function() {
          The parity fixtures grade whoever calls them. An SDK that does not define a surface \
          function is not compared to the other two — it passes vacuously, which is not what \
          `parity/README.md` promises about it. Implement it, or take the function off the \
-         surface: out of `parity-check`'s `functions` list, into the exceptions, and with a \
-         `parity/VERSION` bump, because a function leaving the surface is a contract change.",
+         surface: out of `parity-check`'s `functions` list, into the exceptions, and as a \
+         breaking change, because a function leaving the surface is a contract change.",
         missing.len(),
         missing.join("\n")
     );

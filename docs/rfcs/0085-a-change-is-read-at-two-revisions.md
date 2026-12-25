@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:482-483`](0079-rules-read-another-corpus-through-a-role.md#L482-L483)) A token is a
+([`RFC-0079:486-487`](0079-rules-read-another-corpus-through-a-role.md#L486-L487)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:884-885`](0079-rules-read-another-corpus-through-a-role.md#L884-L885)) Its roadmap
+([`RFC-0079:889-890`](0079-rules-read-another-corpus-through-a-role.md#L889-L890)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:998`](0079-rules-read-another-corpus-through-a-role.md#L998))
+([`RFC-0079:1003`](0079-rules-read-another-corpus-through-a-role.md#L1003))
 
 #2127 lists five questions as not decided. Each is settled here.
 
@@ -160,7 +160,7 @@ graph says why a dependency is harder:
 ([`at.rs:411`](../../yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
 ([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
-served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L696) says
+served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L750) says
 it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
 pin differs between `base` and `head`.
 

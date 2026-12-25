@@ -21,6 +21,8 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use crate::report::{CouldNotRun, GateFailed};
+
 /// Output format for a gate whose findings a forge can render.
 ///
 /// The first two are [`crate::report::Format`]'s. The others are on the two gates alone, so
@@ -164,7 +166,7 @@ impl<'a> Placer<'a> {
 
 /// Render what `run` found and answer with the gate's verdict, or report why there is none.
 ///
-/// The exit code is the text route's: 1 for a failed gate and for a gate that could not run.
+/// The exit code is the text route's: 1 for a failed gate, 2 for a gate that could not run.
 pub(crate) fn finish(format: GateFormat, run: impl FnOnce() -> Result<Run>) -> Result<()> {
     reported(format, || {
         let run = run()?;
@@ -175,7 +177,7 @@ pub(crate) fn finish(format: GateFormat, run: impl FnOnce() -> Result<Run>) -> R
         match (run.passed, format) {
             (true, _) => Ok(()),
             // Stdout is the SARIF file, so the verdict goes where the JSON route's does.
-            (false, GateFormat::Sarif) => anyhow::bail!("{}", run.verdict),
+            (false, GateFormat::Sarif) => Err(GateFailed::saying(run.verdict).into()),
             (false, _) => crate::report::verdict(false),
         }
     })
@@ -185,15 +187,15 @@ pub(crate) fn finish(format: GateFormat, run: impl FnOnce() -> Result<Run>) -> R
 /// too, and its message can quote the file that would not load.
 pub(crate) fn reported(format: GateFormat, run: impl FnOnce() -> Result<()>) -> Result<()> {
     match run() {
-        Err(e)
-            if format == GateFormat::Github
-                && e.downcast_ref::<crate::report::GateFailed>().is_none() =>
-        {
+        Err(e) if format == GateFormat::Github && !crate::report::already_reported(&e) => {
             println!(
                 "{}",
                 command(Level::Error, None, None, "yidam", &format!("{e:?}"))
             );
-            crate::report::verdict(false)
+            match crate::report::exit_code(&e) {
+                1 => crate::report::verdict(false),
+                _ => Err(CouldNotRun.into()),
+            }
         }
         other => other,
     }

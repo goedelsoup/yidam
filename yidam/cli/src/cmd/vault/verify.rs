@@ -159,7 +159,7 @@ impl VerifyOutcome {
     fn verdict(&self) -> Result<()> {
         let corrupt = self.corrupt().len();
         if corrupt > 0 {
-            bail!("{}", corrupt_verdict(corrupt));
+            return Err(crate::report::GateFailed::saying(corrupt_verdict(corrupt)).into());
         }
         Ok(())
     }

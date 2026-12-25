@@ -91,10 +91,11 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> 
         let _ = std::io::stderr().write_all(&renamed(&out.stderr, &pairs));
     }
     drop(scratch);
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(crate::report::GateFailed.into())
+    // The child printed its own reason, and its code says which kind it was.
+    match out.status.code() {
+        Some(0) => Ok(()),
+        Some(1) => crate::report::verdict(false),
+        _ => Err(crate::report::CouldNotRun.into()),
     }
 }
 

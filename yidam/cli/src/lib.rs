@@ -23,8 +23,8 @@
 //! # They no longer take your process
 //!
 //! Until #926, thirteen of those commands called `std::process::exit(1)` when their gate
-//! failed. They now return [`report::GateFailed`] and the binary owns the exit. The exit
-//! code did not change; what changed is that a caller gets its process back.
+//! failed. They now return [`report::GateFailed`] and the binary owns the exit, so a caller
+//! gets its process back. [`report::exit_code`] is the code the binary gives an error.
 
 // No `unwrap` or `expect` in production code without a stated reason (#1631). Each remaining
 // site carries `#[expect(clippy::…, reason = "…")]` saying why it cannot be a `?`; a new one

@@ -373,7 +373,7 @@ pub fn graph_check(
     // The gate, shared: the verdict cannot depend on the rendering.
     match failure {
         None => Ok(()),
-        Some(why) => anyhow::bail!(why),
+        Some(why) => Err(crate::report::GateFailed::saying(why).into()),
     }
 }
 

@@ -127,8 +127,8 @@ repository on the next template bump it adopts.
 
 ## Layer 2 — SDKs
 
-Three packages under `yidam/sdks/`, held together by one jointly-versioned parity
-contract (`yidam/sdks/parity/VERSION`).
+Three packages under `yidam/sdks/`, held together by one joint parity
+contract.
 
 | Package | Manifest | Registry |
 |---|---|---|
@@ -260,8 +260,8 @@ landed.
 ## Release process
 
 1. **Decide which layers the changeset affects.**
-2. **Update the relevant manifests** — `Cargo.toml`, `package.json`, `pyproject.toml`, the
-   protocol-version constant, or `yidam/sdks/parity/VERSION`.
+2. **Update the relevant manifests** — `Cargo.toml`, `package.json`, `pyproject.toml`, or the
+   protocol-version constant.
 3. **`mise run ci`** — everything must pass.
 4. **For SDK changes, `mise run parity`** — all three suites.
 5. **Tag with `./release.sh`**, e.g. `mise run release cli 0.5.1`. It refuses a version the

@@ -43,6 +43,8 @@
     step per binding. The record, the report and `derive check` do not change.
   - **Path dependencies stay off a cluster (the third amendment).** `cluster workflow` warns on
     stderr for each binding it does not make a step. Nothing else changes.
+  - **A name that is gone is a verdict (the fourth amendment).** The CLI exits 1 where a binding
+    names something its corpora do not hold, and 2 where the binding does not load.
   - **The bump.** Minor for the CLI in each phase. A derived repository owes nothing on
     upgrade (Migration).
 - **Parent epic:** #2116 — this RFC is #2117, and specifies #2118 through #2124, one per phase
@@ -113,7 +115,7 @@ the local `capabilities.toml` declares.
 a manifest, the corpus, skills, decisions and the index.
 [`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L601) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L655) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -387,6 +389,7 @@ declares `zone` and `created`. `network` declares neither. So `placement` and `c
 are bound for one of `asset`'s two subject classes and unbound for the other. The declared
 type of the subject property must be the role's. A mismatch is a load error and not a gap,
 because it is a mistake in the binding rather than something the subject lacks.
+([Amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): it exits 1.)
 
 **A relationship is mapped with its direction.** The role says an owner `holds` an asset. The
 inventory writes the edge from the other end: an instance is `owned-by` an account.
@@ -399,7 +402,8 @@ A role relationship that takes two subject hops, an asset in a project in an acc
 bindable in the first version. It is left unbound and reported as a gap (§9).
 
 Every name on the right of a map is checked against the subject's schema when the binding
-loads. An unknown subject name is a load error. A role name left out of a map is not an error.
+loads. An unknown subject name is a load error
+([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): a verdict). A role name left out of a map is not an error.
 It is a gap, and the report says what it cost.
 
 ### 4. Translating `selects`
@@ -763,7 +767,8 @@ reader of a report can tell from it alone whether the same inputs can be had aga
 
 **Exit status.** `intersect check` exits non-zero on a load error, a failing test, or any
 finding. `intersect run` exits non-zero on a load error or a rule failure, because the report
-is then incomplete. A `violated` verdict does not change the exit status in the first version
+is then incomplete
+([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): 1 or 2). A `violated` verdict does not change the exit status in the first version
 (open question 1).
 
 The text format prints the same content as tables, one per norm, then the gaps.
@@ -795,7 +800,7 @@ because = "ruling/site-custody-prevails"
 
 `over` and `by` each name a layer, or one norm in a layer as `<layer>:<norm>`. They must name
 two different layers. `because` names a node in the host's own corpus, and a missing node is a
-load error. The host's reason is then a local
+load error ([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): a verdict). The host's reason is then a local
 node, tagged at the host's standard and open to the host's review, like anything else the
 host asserts.
 
@@ -1324,3 +1329,34 @@ example of the skip, and the cluster suite holds its header line and its warning
 
 **Falsifier.** This amendment is wrong if a host needs a record over a path dependency to land
 from a cluster run, and a fetched bundle of that dependency cannot give it.
+
+## Amendment — a name that is gone is a verdict (2026-12-24)
+
+§3, §9 and §10 call every mismatch between a binding and its corpora a load error, and say only
+that it exits non-zero. RFC-0099 decision D7 (#2596) gives a failed gate and a command that could
+not run different codes, so a load error needs one. The owner decided it on 2026-12-24: a binding
+that names something missing is a verdict, and exits 1.
+
+**Exit 1.** The binding loads, and a corpus does not hold what it names:
+
+- a role the layer's corpus does not carry;
+- a class, property or relationship the role or the subject does not declare, or a property whose
+  type is no longer the role's;
+- a norm a `[[precedence]]` side names that its layer does not have, or a `because` that is not a
+  node in the host's corpus.
+
+A rename or a deletion in either corpus causes each of these, with no edit to the binding. A
+collation already reported one in a seat's maps as `seat-not-read`, and exited 1.
+
+**Exit 2.** The binding does not load, or it is wrong on its own: it does not parse, names no
+layer, puts one subject class under two role classes, or has a `[[precedence]]` naming no layer of
+its own. A role or a norm that does not load is the same, and so is a subject or a layer whose
+corpus cannot be read.
+
+`check`, `run`, `collate`, `diff` and `--land` share one resolution, so each gives the same code.
+`check` reads every binding first, prints the report of those that resolved with `passed: false`,
+and names what is missing on stderr. A binding that does not load ends it with 2 instead. The
+others have no rows to report, so they print the message alone in both formats.
+
+The message is not a row in the report. `failures` holds a norm that could not be evaluated, and
+requires the `norm` and its `query`, which a binding that did not resolve has not reached.

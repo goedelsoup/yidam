@@ -1367,23 +1367,32 @@ fn intersection_names(root: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// Check the binding's maps against the role and the subject. Each failure here is a mistake
-/// in the binding, so a load error; what the binding leaves out is a gap, computed later.
+/// A binding that loads and names something its corpora do not hold. A rename or a deletion in
+/// one of them is enough to cause it, so it is a verdict on the repository and exits 1, where a
+/// binding that contradicts itself is a load error and exits 2 (RFC-0079, the amendment on
+/// missing names; #2596).
+fn names_missing(why: String) -> anyhow::Error {
+    crate::report::GateFailed::saying(why).into()
+}
+
+/// Check the binding's maps against the role and the subject. A name either does not declare
+/// is [`names_missing`]; a map that contradicts another is a load error; what the binding leaves
+/// out is a gap, computed later.
 fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Result<Layer> {
     let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
     for (role_class, subject_classes) in &decl.classes {
         if !role.file.classes.contains_key(role_class) {
-            bail!(
+            return Err(names_missing(format!(
                 "{file}: `{role_class}` is not a class of role `{}`",
                 role.name
-            );
+            )));
         }
         for sc in subject_classes {
             if subject.class(sc).is_none() {
-                bail!(
+                return Err(names_missing(format!(
                     "{file}: `{sc}` is not a class the subject `{}` declares",
                     subject.name
-                );
+                )));
             }
             if let Some(prev) = seen.insert(sc, role_class) {
                 if prev != role_class {
@@ -1398,10 +1407,10 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
 
     for (role_class, by_subject) in &decl.properties {
         let Some(class_decl) = role.file.classes.get(role_class) else {
-            bail!(
+            return Err(names_missing(format!(
                 "{file}: `{role_class}` is not a class of role `{}`",
                 role.name
-            );
+            )));
         };
         for (sc, props) in by_subject {
             if !decl
@@ -1416,23 +1425,23 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
             }
             for (role_prop, subject_prop) in props {
                 let Some(prop_decl) = class_decl.properties.get(role_prop) else {
-                    bail!(
+                    return Err(names_missing(format!(
                         "{file}: `{role_class}.{role_prop}` is not a property role `{}` declares",
                         role.name
-                    );
+                    )));
                 };
                 let Some(subject_type) = subject.property_type(sc, subject_prop) else {
-                    bail!(
+                    return Err(names_missing(format!(
                         "{file}: `{sc}.{subject_prop}` is not a property the subject `{}` declares",
                         subject.name
-                    );
+                    )));
                 };
                 if subject_type != prop_decl.r#type {
-                    bail!(
+                    return Err(names_missing(format!(
                         "{file}: `{role_class}.{role_prop}` is a `{}` and `{sc}.{subject_prop}` \
                          is a `{subject_type}`; a bound property keeps the role's type",
                         prop_decl.r#type
-                    );
+                    )));
                 }
             }
         }
@@ -1440,10 +1449,10 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
 
     for (role_rel, binding) in &decl.relationships {
         let Some(rel_decl) = role.file.relationships.get(role_rel) else {
-            bail!(
+            return Err(names_missing(format!(
                 "{file}: `{role_rel}` is not a relationship of role `{}`",
                 role.name
-            );
+            )));
         };
         // The subject edge is written by the class on this end, and the query checker
         // licenses a hop from the authoring class's `edges:` — so every subject class on the
@@ -1462,7 +1471,7 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
                 })
             });
             if !declared {
-                bail!(
+                return Err(names_missing(format!(
                     "{file}: `{role_rel}` is bound to `{}` {}, and subject class `{sc}` under \
                      `{author}` declares no `{}` edge to a class under `{other}`",
                     binding.relationship,
@@ -1471,7 +1480,7 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
                         Direction::Reversed => "reversed",
                     },
                     binding.relationship
-                );
+                )));
             }
         }
     }
@@ -2356,7 +2365,7 @@ fn role_and_layer(
 fn role_in(file: &str, rules: &Opened, name: &str) -> Result<Role> {
     let mut roles = load_roles(rules)?;
     let Some(at) = roles.iter().position(|r| r.name == name) else {
-        bail!(
+        return Err(names_missing(format!(
             "{file}: `{}` carries no role `{name}`{}",
             rules.name,
             match roles.is_empty() {
@@ -2370,7 +2379,7 @@ fn role_in(file: &str, rules: &Opened, name: &str) -> Result<Role> {
                         .join(", ")
                 ),
             }
-        );
+        )));
     };
     Ok(roles.swap_remove(at))
 }
@@ -2738,8 +2747,8 @@ impl Precedence {
 }
 
 /// Each entry's sides must name a layer of this binding, or a norm in one, and two different
-/// layers; its `because` must be a node in the host's own corpus. Each failure is a load
-/// error, because it is a mistake in the binding.
+/// layers; its `because` must be a node in the host's own corpus. A norm or a node that is not
+/// there is [`names_missing`]; the rest are load errors, because the binding alone shows them.
 fn resolve_precedence(
     file: &str,
     decls: &[PrecedenceDecl],
@@ -2767,11 +2776,11 @@ fn resolve_precedence(
             };
             if let Some(norm) = &side.norm {
                 if !layer.basis.norms.contains_key(norm) {
-                    bail!(
+                    return Err(names_missing(format!(
                         "{file}: [[precedence]] {key} = \"{text}\": layer `{}` has no norm \
                          `{norm}`",
                         side.layer
-                    );
+                    )));
                 }
             }
             sides.push(side);
@@ -2789,12 +2798,12 @@ fn resolve_precedence(
             );
         }
         if !host_nodes.contains(&decl.because) {
-            bail!(
+            return Err(names_missing(format!(
                 "{file}: [[precedence]] because = \"{}\" is not a node in this repository's \
                  corpus; the host's reason for following one layer over another is a node of \
                  its own",
                 decl.because
-            );
+            )));
         }
         resolved.push(Precedence {
             over,
@@ -2934,28 +2943,59 @@ fn check_command(root: &Path, name: Option<&str>, format: Format) -> Result<()> 
             )
         }
     };
-    let intersections = names
-        .iter()
-        .map(|n| evaluate_binding(root, n).map(|(report, _)| report))
-        .collect::<Result<Vec<_>>>()?;
-    let collations = collations
-        .iter()
-        .map(|n| collate::evaluate(root, n))
-        .collect::<Result<Vec<_>>>()?;
+    // Every binding is read before one that names something missing fails the check, so a load
+    // error in any of them is not hidden behind it.
+    let mut missing = Vec::new();
+    let intersections = resolved(
+        names
+            .iter()
+            .map(|n| evaluate_binding(root, n).map(|(report, _)| report)),
+        &mut missing,
+    )?;
+    let collations = resolved(
+        collations.iter().map(|n| collate::evaluate(root, n)),
+        &mut missing,
+    )?;
     let passed = roles.iter().all(|r: &RoleRow| r.failures.is_empty())
         && intersections
             .iter()
             .all(|r| r.failures.is_empty() && r.gaps.is_empty())
         && collations
             .iter()
-            .all(|c| c.failures.is_empty() && c.gaps.is_empty());
+            .all(|c| c.failures.is_empty() && c.gaps.is_empty())
+        && missing.is_empty();
     let report = CheckReport {
         roles,
         intersections,
         collations,
         passed,
     };
-    crate::report::gate(root, format, report, passed, print_check)
+    if missing.is_empty() {
+        return crate::report::gate(root, format, report, passed, print_check);
+    }
+    crate::report::finish(root, format, report, |r| {
+        // With nothing else read, the text would say this repository has no bindings.
+        if !r.is_empty() {
+            print_check(r);
+        }
+    })?;
+    Err(names_missing(missing.join("\n")))
+}
+
+/// The reports among `read`, with what each binding [`names_missing`] added to `missing`. Any
+/// other error ends the check.
+fn resolved<R>(read: impl Iterator<Item = Result<R>>, missing: &mut Vec<String>) -> Result<Vec<R>> {
+    let mut reports = Vec::new();
+    for r in read {
+        match r {
+            Ok(report) => reports.push(report),
+            Err(e) if e.downcast_ref::<crate::report::GateFailed>().is_some() => {
+                missing.push(format!("{e:#}"))
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(reports)
 }
 
 // ── text ──────────────────────────────────────────────────────────────────────
@@ -3134,8 +3174,14 @@ fn print_run(report: &RunReport) {
     print_failures(&report.failures);
 }
 
+impl CheckReport {
+    fn is_empty(&self) -> bool {
+        self.roles.is_empty() && self.intersections.is_empty() && self.collations.is_empty()
+    }
+}
+
 fn print_check(report: &CheckReport) {
-    if report.roles.is_empty() && report.intersections.is_empty() && report.collations.is_empty() {
+    if report.is_empty() {
         println!("No roles under .yidam/roles/ and no bindings under .yidam/intersections/.");
         return;
     }

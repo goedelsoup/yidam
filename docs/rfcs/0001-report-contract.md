@@ -2,6 +2,9 @@
 
 - **Status:** Implemented
 - **Track:** I1
+- **Amended 2026-12-24 (#2596):** no `exit.toml` was ever written. The exit codes are one table for
+  every command, in [the CLI reference](../cli-reference.md#exit-codes), and a test reads it. See
+  *Exit codes are part of the contract*, below.
 - **Relates to:** RFC-0002 (node model the reports run on), RFC-0003 (a light binary to
   generate goldens from), RFC-0005 (the MCP `open_questions` tool shares this predicate)
 - **Versioning layers touched:** SDK + parity (`yidam/sdks/parity/VERSION`)
@@ -74,7 +77,7 @@ visible" (RFC-0004) is meaningless without a way to test conformance.
 Add a **`reports/` fixture family** under `yidam/sdks/parity/fixtures/reports/`, a sibling of the
 per-function fixtures, and make `mise run parity` diff every re-implementer's report output against
 it — exactly as the eight function fixtures are diffed today
-([`yidam/sdks/parity/README.md:349`](../../yidam/sdks/parity/README.md#L349): *"`mise run parity` runs the fixture check
+([`yidam/sdks/parity/README.md:347`](../../yidam/sdks/parity/README.md#L347): *"`mise run parity` runs the fixture check
 before any SDK tests"*; Rust runner `yidam/sdks/rust/tests/parity.rs:11-76`, Python `.../python/tests/parity/test_parity.py:9-42`).
 
 Because a report takes a *corpus tree* rather than one string, each fixture is a **directory**, not
@@ -134,6 +137,15 @@ corpus_index  = 0     # pure render
 open_questions = 0    # pure render
 ```
 
+> **Amended 2026-12-24 (#2596): the file does not exist and will not.** No case under `reports/`
+> ever carried an `expected/exit.toml`, though this RFC read `Implemented`. A code per case would
+> also have frozen too little: 1 meant both "the gate failed" and "the command could not run".
+>
+> RFC-0099 decision D7 splits the two. A gate the repository failed exits 1. A command that could
+> not run exits 2. The table is written once, in
+> [the CLI reference](../cli-reference.md#exit-codes). `yidam/cli/tests/suite/exit_codes.rs` reads
+> it and runs a command per row. The codes in the block above still hold for the four reports.
+
 **Extend the harness.** Add a `reports-check` mise task that asserts every `reports/<case>/` has an
 `input/` and a complete `expected/`, and fold it into `mise run parity` (`mise.toml:139-147`)
 alongside the existing `parity-check` (`mise.toml:125-137`). Each SDK's parity runner grows a
@@ -149,7 +161,7 @@ output shape (a new `kind`, a reordered column, a different open predicate) requ
 change *and* a `VERSION` bump *and* a same-PR update to every SDK implementation, exactly as a
 function-contract change does (`VERSIONING.md:68-73`). This is the precedent already set for the
 `embed_config` fixtures, which live under `fixtures/` and are versioned with parity but run by a
-dedicated task ([`yidam/sdks/parity/README.md:486`](../../yidam/sdks/parity/README.md#L486): *"These fixtures are run by
+dedicated task ([`yidam/sdks/parity/README.md:484`](../../yidam/sdks/parity/README.md#L484): *"These fixtures are run by
 `mise run embed-parity`, not the default `parity` task"*); `reports/` follows the same pattern.
 
 ## Dependency on RFC-0002
@@ -218,7 +230,7 @@ obligation only for implementers claiming report parity.
   graph semantics; a re-implementer that *generates* its corpus (BOSC does) cannot match it without
   byte-identical YAML. Leaning toward marking it **advisory/excluded** from the portable diff,
   mirroring how byte spans are excluded from the function fixtures
-  ([`yidam/sdks/parity/README.md:241`](../../yidam/sdks/parity/README.md#L241): *"Span fields (`span`, byte offsets) are
+  ([`yidam/sdks/parity/README.md:240`](../../yidam/sdks/parity/README.md#L240): *"Span fields (`span`, byte offsets) are
   intentionally excluded from fixtures."*).
 - **Which lint variants to freeze.** `default` / `--warn` / `--suggest` differ only in exit code and
   the extra `→ suggestion` line (`lint.rs:190-198`). Freeze all three, or freeze `default` plus a

@@ -6496,7 +6496,7 @@
     },
     "ok": {
       "type": "boolean",
-      "description": "`policy check` only. Whether every rule compiled and named only builtins this build carries. **Not a verdict about the repository** — that is `policy gate`'s `allow`, and `check` exits zero whatever it finds. NOT `passed`, which this contract gives one meaning across `graph-check`, `regen --check`, `index-verify` and `doctor`."
+      "description": "`policy check` only. Whether every rule compiled and named only builtins this build carries. **Not a verdict about the repository** — that is `policy gate`'s `allow` — but `check` exits 1 when this is false, in either format. NOT `passed`, which this contract gives one meaning across `graph-check`, `regen --check`, `index-verify` and `doctor`."
     },
     "decision": {
       "type": "string",
