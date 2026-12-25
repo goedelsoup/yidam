@@ -205,6 +205,14 @@ impl Removal {
         section == "report" && any(then, &removed) && !any(here, &emits)
     }
 
+    /// The name as a note lists it. A command or a flag is written as it is typed.
+    fn as_listed(&self) -> String {
+        match self.surface.as_str() {
+            "commands" | "flags" => format!("yidam {}", self.name),
+            _ => self.name.clone(),
+        }
+    }
+
     fn holds(&self, roster: &Roster) -> bool {
         roster
             .get(&self.surface)
@@ -330,33 +338,49 @@ fn pending(released: Version, ledger: &[Removal]) -> impl Iterator<Item = &Remov
         .filter(move |line| version(&line.release).is_some_and(|v| v > released))
 }
 
-/// The removals since `released` that no note names (#2754).
+/// What a note's list of removed names starts with.
+const REMOVED: &str = "Removed:";
+
+/// The removals since `released` that no note lists (#2754).
 ///
-/// Asked of the ledger and not of the rosters, so a note owes what its line does: one that names
+/// Asked of the ledger and not of the rosters, so a note owes what its line does: one that lists
 /// a command answers for its flags and its report. A name that is gone with no line at all is
-/// [`problems`]'s to refuse. This reads that a note has the name, and not what it says of it.
+/// [`problems`]'s to refuse.
 fn unnoted(released: Version, ledger: &[Removal], notes: &str) -> Vec<String> {
-    // A code span of several words may be wrapped.
-    let notes = notes.split_whitespace().collect::<Vec<_>>().join(" ");
+    let listed = removed_in(notes);
     pending(released, ledger)
-        .filter(|line| {
-            let name = line.name.as_str();
-            let named = match line.surface.as_str() {
-                "checks" => is_named(name, &notes),
-                "commands" | "flags" => {
-                    is_quoted(name, &notes) || is_quoted(&format!("yidam {name}"), &notes)
-                }
-                _ => is_quoted(name, &notes),
-            };
-            !named
-        })
+        .filter(|line| !is_quoted(&line.as_listed(), &listed))
         .map(|line| {
             format!(
-                "{}: `{}` leaves, and no upgrade note names it",
-                line.surface, line.name
+                "{}: no upgrade note has a paragraph that starts `{REMOVED}` and lists `{}`",
+                line.surface,
+                line.as_listed()
             )
         })
         .collect()
+}
+
+/// The paragraphs of `notes` that start with [`REMOVED`], a line each.
+///
+/// Only there does a name say that it left. Notes name commands for every other reason: one about
+/// speed says `yidam query`, and one about `intersect` says "`intersect check`, `run` and `diff`".
+fn removed_in(notes: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for text in notes.lines().map(str::trim) {
+        if text.is_empty() || text.starts_with('#') {
+            inside = false;
+        } else if text.starts_with(REMOVED) {
+            inside = true;
+            out.push('\n');
+        }
+        if inside {
+            // A code span of several words may be wrapped.
+            out.push_str(text);
+            out.push(' ');
+        }
+    }
+    out
 }
 
 fn is_quoted(name: &str, notes: &str) -> bool {
@@ -489,6 +513,7 @@ fn notes_since(root: &Path, released: Version) -> String {
     for file in tracked_under(root, STAGED) {
         if file.ends_with(".md") && !file.ends_with("/README.md") {
             out.push_str(&read(root, &file));
+            out.push('\n');
         }
     }
     out
@@ -586,8 +611,8 @@ fn no_public_name_left_since_the_last_release_without_a_note() {
     assert!(
         found.is_empty(),
         "{LEDGER} says these left since {tag}, and nobody who upgrades is told:\n  {}\n\nName \
-         each one in a note under {STAGED}/, in backticks and as the ledger writes it. A command \
-         or a flag may have `yidam` in front of it.",
+         each one in a note under {STAGED}/, in a paragraph that starts `{REMOVED}`, in \
+         backticks and as it is written here.",
         found.join("\n  ")
     );
 }
@@ -1168,7 +1193,9 @@ fn a_binding_key_leaves_as_a_config_key_does() {
                     stable,
                     leaves: None,
                 };
-                then.get_mut(section).unwrap().insert(name.clone(), mark);
+                then.get_mut(section)
+                    .unwrap()
+                    .insert(name.to_string(), mark);
                 problems(minor, &then, &gone, recorded)
             };
             assert_eq!(
@@ -1563,34 +1590,46 @@ fn a_removal_has_to_be_named_in_a_note() {
         ("environment", "YIDAM_V_<NAME>_ARN"),
         ("report", "lab: rows"),
         ("checks", "doctor:path"),
+        ("checks", "lint:edge-cycle"),
     ] {
-        let note = format!("### Gone\n\nThere is no `{name}` now.");
+        let typed = ["commands", "flags"].contains(&surface);
+        let listed = format!("{}{name}", if typed { "yidam " } else { "" });
+        let note = format!("### Gone\n\nWhy.\n\nRemoved: `other`, `{listed}`.\n");
         assert!(asked(surface, name, &note), "{name}");
-        for silent in ["", "Something else left.", &note.replace('`', "")] {
+        let in_passing = note.replace("Removed:", "Faster:");
+        for silent in ["", &in_passing, &note.replace('`', "")] {
             assert_eq!(
                 unnoted(RELEASED, &[line(surface, name, next)], silent),
                 [format!(
-                    "{surface}: `{name}` leaves, and no upgrade note names it"
+                    "{surface}: no upgrade note has a paragraph that starts `Removed:` and lists \
+                     `{listed}`"
                 )]
             );
         }
     }
-    // As somebody types it, and wrapped.
-    assert!(asked("commands", "lab mix", "`yidam lab mix` is gone."));
-    assert!(asked(
-        "flags",
-        "lab mix --deep",
-        "No more `yidam lab\nmix --deep`."
-    ));
-    assert!(!asked("config", "lab", "`yidam lab` is gone."));
-    // Part of another name, and a word that is only sometimes a check.
+    // A command as somebody types it, so not the key or the word that is spelled the same.
+    assert!(!asked("commands", "lab", "Removed: `lab`."));
+    assert!(!asked("config", "lab", "Removed: `yidam lab`."));
+    // Wrapped, in a longer list, and part of another name.
+    let wrapped = "Text.\n\nRemoved: `yidam lab`, `yidam lab\nmix --deep`.\n\n`mode`";
+    assert!(asked("commands", "lab", wrapped));
+    assert!(asked("flags", "lab mix --deep", wrapped));
+    assert!(!asked("commands", "lab mix", wrapped));
+    // The paragraph ends at a blank line, and at the next note's heading.
+    assert!(!asked("config", "mode", wrapped));
     assert!(!asked(
-        "commands",
-        "lab",
-        "`laboratory` and `lab mix` are gone."
+        "config",
+        "mode",
+        "Removed: `x`\n### About `mode`\n`mode`"
     ));
-    assert!(!asked("checks", "doctor:path", "A `path` is gone."));
-    assert!(asked("checks", "lint:edge-cycle", "`edge-cycle` is gone."));
+    assert!(!asked("config", "mode", "The word Removed: `mode`."));
+    // Two notes staged for `cli/v0.37.0`, about other things.
+    let faster = "A one-hop `yidam query` over 64,000 generated nodes takes 3 seconds.";
+    let circle = "Now `intersect check`, `run` and `diff` exit 2 and name the entries.";
+    for (name, note) in [("query", faster), ("run", circle), ("diff", circle)] {
+        assert!(!asked("commands", name, note), "{name}");
+        assert!(!asked("config", name, note), "{name}");
+    }
     // A line for a release that shipped had its note then.
     for (shipped, owed) in [("cli/v0.36.0", 0), ("cli/v0.37.0", 0), ("cli/v0.37.1", 1)] {
         let recorded = [line("commands", "lab", shipped)];

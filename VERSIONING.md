@@ -389,13 +389,16 @@ Three more things bind with them:
 - **A demotion takes the notice a removal does** (#2753). An experimental name may leave in any
   minor, so making a stable one experimental is a removal in two steps. It needs a major, and a final
   release before it that shipped the name `deprecated` with that major or an earlier one. Mark it
-  `experimental`, and drop the notice, in the pull request that moves the manifest to that major or
-  in a later one. A demotion has no line in the ledger to say which release it is for.
+  `experimental`, and drop the notice, once the manifest says that major or a candidate for it. Do it
+  at the latest in the pull request that sets the final version. From there
+  `yidam/cli/tests/gates/surface_tiers.rs` refuses the notice while the name is still here. A
+  demotion has no line in the ledger to say which release it is for. The notice has one wording, so
+  before that major stderr says that the name leaves in it, and to use a replacement.
 - **A release candidate is not a release** (#2752). A notice that only `cli/v2.0.0-rc.1` carried is
   no notice in `cli/v2.0.0`. A notice names a final release, and a candidate for that release may
   already be without the name.
 
-**Every removal is named in an upgrade note**, before 1.0 too (#2754). The ledger is for maintainers,
+**Every removal is listed in an upgrade note**, before 1.0 too (#2754). The ledger is for maintainers,
 and the note is what a user reads. One note answers for whatever its ledger line covers.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
@@ -432,9 +435,15 @@ a file that sets both. A `serde` alias fails that test, because a schema derive 
 that left, with the release and the reason. A golden regenerates, so on its own the roster
 cannot refuse a removal. `yidam/cli/tests/gates/surface_roster.rs` does that, by comparing it
 with the roster the last final `cli/v*` release carried: a name that is gone and has no line fails.
-So does a line for the next release that no upgrade note names. The note has the name in backticks,
-as the ledger writes it, and a command or a flag may have `yidam` in front. The gate reads that the
-name is there, and not what the note says of it.
+So does a line for the next release that no upgrade note lists. The note lists it in a paragraph that
+starts `Removed:`, in backticks. A command or a flag has `yidam` in front, and every other name is as
+the ledger writes it:
+
+```text
+Removed: `yidam catalog fetch`, `yidam lint --range`, `vaults.*.url`, `status: index_present`.
+```
+
+A name anywhere else in a note does not count, since notes name commands for other reasons.
 
 A tag with a hyphen, such as `cli/v1.0.0-rc.1`, is a candidate, and the gate never compares with
 one. It sorts before its own release and after every earlier one, and two candidates of one release
@@ -443,10 +452,13 @@ are not told apart. So a name that only a candidate had may go without a line.
 Each entry carries its tier, and the release it leaves in where it is deprecated. In a release
 after `cli/v1.0.0` the gate also fails a `stable` name that leaves below a major, or that the last
 release did not ship as deprecated, and a name that leaves before the release its notice gave. It
-fails a `stable` name that becomes `experimental` on the same three grounds. A report path, a check id and one value of a closed set cannot
-be marked deprecated, so a stable one needs the line and the major.
-`cli/v0.36.0` carried none, so the comparison starts with the release after it, and until then
-the gate reports itself skipped.
+fails a `stable` name that becomes `experimental` on the same three grounds. A report path, a check
+id and one value of a closed set cannot be marked deprecated, so a stable one needs the line and the
+major.
+`cli/v0.36.0` carried none, so the comparison starts once a **final** release after it is out, and
+until then the gate reports itself skipped. A candidate that carries a roster does not start it. So
+if `cli/v1.0.0` were the first final release with one, nothing would have been compared for it. A
+final `cli/v0.37.0` avoids that.
 
 A field at the top of a report is listed once for each command that emits it, as
 `status: index_present`, so it cannot leave `status` unnoticed while `index status` still has
