@@ -6,9 +6,11 @@ line to stderr, waits a moment and tries again. A client that connects meanwhile
 and is answered once a descriptor is free. A client that leaves before it is accepted ends nothing
 either.
 
-The line starts `yidam: could not accept a connection:`. It is written once for each burst of the
-same error, not once for each failure.
+The line starts `yidam: could not accept a connection:` and names the error. It is written when an
+error starts, and again every five minutes while it goes on. It is not written for each failure, and
+nothing is written when the error stops.
 
 **What to do.** Look for that line if a supervisor restarted the server for you. The process no
-longer exits, so there is no restart to alert on. A server that writes it needs a higher descriptor
-limit. The server still exits 2 if the listener itself is gone.
+longer exits, so there is no restart to alert on. If the line says `Too many open files`, raise the
+descriptor limit. Other errors have other causes, such as a client that left early. The server still
+exits 2 if the listener itself is gone.
