@@ -38,6 +38,10 @@ pub(crate) use log_line;
 /// this size, one filling and one being written. A full one is over a thousand refused tokens.
 const HELD: usize = 64 * 1024;
 
+/// The most a [`Queue`] takes of one line, in bytes. The rest is cut off, and the line says so. So
+/// an empty queue has room for any line, and one is dropped only because others are waiting.
+const LONGEST: usize = HELD / 2;
+
 /// The longest that [`Queue::flush`] waits for a reader.
 const LAST_WAIT: Duration = Duration::from_secs(2);
 
@@ -77,6 +81,15 @@ pub fn say_last(line: Arguments<'_>) {
         Some(queue) => queue.push_last(line, LAST_WAIT),
         None => eprintln!("{line}"),
     }
+}
+
+/// As much of the start of `text` as `at_most` bytes hold, in whole characters.
+pub(crate) fn start_of(text: &str, at_most: usize) -> &str {
+    let mut end = text.len().min(at_most);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// One line, to a writer that a test can break.
@@ -193,7 +206,7 @@ impl Shared {
 
 /// What stands where lines were dropped.
 fn missing(dropped: u64) -> String {
-    format!("yidam: {dropped} line(s) were dropped here, because stderr was not being read")
+    format!("yidam: {dropped} line(s) were dropped here, because stderr did not take them in time")
 }
 
 impl Queue {
@@ -212,13 +225,17 @@ impl Queue {
         Ok(Self { shared })
     }
 
-    /// Put a line in, or count it if it does not fit.
+    /// Put a line in, or count it if it does not fit. One past [`LONGEST`] is cut to it.
     ///
     /// After one is dropped, so is every later one until the thread takes the buffer, however
     /// short. So the lines that are missing are together, and one notice stands in their place.
     fn push(&self, line: Arguments<'_>) {
         // Written out before the lock: a `Display` may do anything, and may itself log.
-        let line = line.to_string();
+        let mut line = line.to_string();
+        if line.len() > LONGEST {
+            let start = start_of(&line, LONGEST);
+            line = format!("{start}… (cut short: {} bytes in all)", line.len());
+        }
         let mut state = self.shared.state();
         if state.dropped > 0 || state.lines.len() + line.len() >= HELD {
             state.dropped += 1;
@@ -229,7 +246,7 @@ impl Queue {
         self.shared.changed.notify_all();
     }
 
-    /// Put a line in whether it fits or not, after the notice for any dropped before it.
+    /// Put a line in whole, whether it fits or not, after the notice for any dropped before it.
     fn push_always(&self, line: Arguments<'_>) {
         let line = line.to_string();
         let mut state = self.shared.state();
@@ -363,12 +380,38 @@ mod tests {
     #[test]
     fn a_line_that_is_always_kept_comes_after_the_notice_for_those_before_it() {
         let (queue, go, heard) = stuck();
-        queue.push(format_args!("{}", "x".repeat(HELD)));
+        let long = "x".repeat(LONGEST);
+        queue.push(format_args!("{long}"));
+        queue.push(format_args!("{long}"));
         queue.push_always(format_args!("address"));
         queue.push(format_args!("next"));
         drop(go);
         assert!(queue.flush(SOON));
-        assert_eq!(lines(&heard), ["first", &missing(1), "address", "next"]);
+        assert_eq!(
+            lines(&heard),
+            ["first", &long, &missing(1), "address", "next"]
+        );
+    }
+
+    /// Nothing was waiting and somebody was reading, so nothing is missing but the line's end.
+    #[test]
+    fn a_line_too_long_for_the_queue_is_cut_and_not_dropped() {
+        let (queue, go, heard) = stuck();
+        drop(go);
+        assert!(queue.flush(SOON));
+        let whole = "x".repeat(LONGEST);
+        // Two bytes to a character, and the limit falls inside one.
+        let long = format!("x{}", "é".repeat(HELD));
+        for line in [&whole, &long] {
+            queue.push(format_args!("{line}"));
+            assert!(queue.flush(SOON));
+        }
+        let cut = format!(
+            "x{}… (cut short: {} bytes in all)",
+            "é".repeat(LONGEST / 2 - 1),
+            long.len()
+        );
+        assert!(lines(&heard) == ["first", &whole, &cut]);
     }
 
     #[test]

@@ -294,6 +294,19 @@ fn reject<T>(why: impl Into<String>) -> Result<T, Rejected> {
     Err(Rejected(why.into()))
 }
 
+/// The most of a token's own words that a refusal repeats, in bytes. A header can be hundreds of
+/// kilobytes, and nobody has vouched for it yet.
+const REPEATED: usize = 128;
+
+/// What a token says, quoted for the operator, and cut at [`REPEATED`].
+fn quoted(said: &str) -> String {
+    let start = crate::stderr::start_of(said, REPEATED);
+    if start.len() == said.len() {
+        return format!("{said:?}");
+    }
+    format!("{start:?}… ({} bytes in all)", said.len())
+}
+
 /// A token's header, decoded, and enough of it to decide which key to ask.
 fn header(token: &str) -> Option<Value> {
     let head = token.split('.').next()?;
@@ -437,16 +450,19 @@ fn verify(
     // never used to pick how to verify.
     let alg_name = header["alg"].as_str().unwrap_or("");
     let Some(alg) = Alg::from_header(alg_name).filter(|a| settings.algorithms.contains(a)) else {
-        return reject(format!("`alg` {alg_name:?} is not accepted"));
+        return reject(format!("`alg` {} is not accepted", quoted(alg_name)));
     };
     let Some(kid) = header["kid"].as_str() else {
         return reject("the header names no `kid`");
     };
     let Some(key) = keys.get(kid) else {
-        return reject(format!("`kid` {kid:?} is not in the issuer's key set"));
+        return reject(format!(
+            "`kid` {} is not in the issuer's key set",
+            quoted(kid)
+        ));
     };
     if !key.alg_matches(alg) {
-        return reject(format!("`kid` {kid:?} is not a {alg:?} key"));
+        return reject(format!("`kid` {} is not a {alg:?} key", quoted(kid)));
     }
     let Ok(signature) = URL_SAFE_NO_PAD.decode(sig) else {
         return reject("the signature is not base64url");
@@ -599,6 +615,14 @@ pub(crate) mod tests {
         Verifier::with_keys(settings(), keys, unused_client()).unwrap()
     }
 
+    /// A verifier that panics when it is asked about a token, because its keys are borrowed for
+    /// good. That is how a test has a request panic with nothing in the server put there for it.
+    pub(crate) fn verifier_that_panics() -> Verifier {
+        let v = verifier(&Signer::new("k1"));
+        std::mem::forget(v.keys.borrow_mut());
+        v
+    }
+
     /// The client of a verifier whose test never fetches.
     fn unused_client() -> reqwest::Client {
         crate::outbound::client(crate::outbound::Options {
@@ -630,6 +654,35 @@ pub(crate) mod tests {
         // `aud` as an array names this resource among others.
         let list = with(&[("aud", json!(["https://other.example", RESOURCE]))]);
         assert_eq!(v.verify(&s.sign(&list), NOW), Ok("00u1".into()));
+    }
+
+    /// The operator is told what a token names, and not all 400 KB of it.
+    #[test]
+    fn a_refusal_repeats_only_the_start_of_what_a_token_says() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let why = |alg: &str, kid: &str| {
+            let token = s.sign_with(&json!({"alg": alg, "kid": kid}), &good_claims());
+            v.verify(&token, NOW).unwrap_err().0
+        };
+        assert_eq!(
+            why("ES256", "k2"),
+            "`kid` \"k2\" is not in the issuer's key set"
+        );
+        let long = "k".repeat(400_000);
+        let start = format!("\"{}\"… (400000 bytes in all)", "k".repeat(REPEATED));
+        assert_eq!(
+            why("ES256", &long),
+            format!("`kid` {start} is not in the issuer's key set")
+        );
+        assert_eq!(why(&long, "k1"), format!("`alg` {start} is not accepted"));
+        // A key of the issuer's own, with a long name and the other algorithm.
+        let v = verifier(&Signer::new(&long));
+        let token = s.sign_with(&json!({"alg": "RS256", "kid": long}), &good_claims());
+        assert_eq!(
+            v.verify(&token, NOW).unwrap_err().0,
+            format!("`kid` {start} is not a RS256 key")
+        );
     }
 
     /// Every claim the spec makes the server responsible for, each refused on its own.

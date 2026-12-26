@@ -307,14 +307,18 @@ fn why_the_server_ended_is_heard_by_whoever_reads() {
 }
 
 /// The same end with nobody reading, on a pipe that was full before the server started. It
-/// waits for a reader, and not for ever.
+/// waits for a reader, twice and for 2 seconds each time: once with its port, and once with why
+/// it ended. The limit leaves the rest for a machine that is busy.
 #[test]
 fn a_server_nobody_reads_still_ends() {
     let repo = broken_repo();
     let (reader, writer) = std::io::pipe().unwrap();
     let full = Full::keep(writer.try_clone().unwrap());
+    let started = Instant::now();
     let mut server = Serving::start(repo.path(), &[], writer);
     assert_eq!(server.ended().code(), Some(2));
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(20), "it took {took:?} to end");
     drop(full);
     drop(reader);
 }

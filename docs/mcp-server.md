@@ -661,10 +661,10 @@ Tool calls run one at a time, and both probes answer while one runs.
 supervisor may read the port from the startup lines and then stop reading.
 
 The server holds up to 64 KiB of lines for a reader that is behind. A line that does not fit is
-dropped. Once the reader is back, one line says how many are missing, in the place where they were:
+dropped. One line longer than 32 KiB is cut short, and says so. Once the reader is back, one line says how many are missing, in the place where they were:
 
 ```text
-yidam: 4661 line(s) were dropped here, because stderr was not being read
+yidam: 4661 line(s) were dropped here, because stderr did not take them in time
 ```
 
 If you see that line, read stderr all the time, or send it to a file. A client can cause a line
