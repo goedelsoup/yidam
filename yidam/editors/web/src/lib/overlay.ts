@@ -175,6 +175,8 @@ interface Corpus {
 
 /** Three starts inside this window is a binary that cannot run here. */
 const START_BUDGET = 3
+/** What a request gets whose child was let go, or died, before the buffer could be sent. */
+const LET_GO = 'yidam serve --lsp was stopped before it judged this text'
 const START_WINDOW_MS = 60_000
 
 export class OverlayBridge {
@@ -301,6 +303,11 @@ export class OverlayBridge {
       const leaving = this.client
       this.client = null
       this.state = 'idle'
+      // As on an exit: a new child says nothing about a clean buffer, so what is here would stand.
+      this.diagnostics.clear()
+      // Its start may still be in the handshake or the replay, and the next page needs a child
+      // of its own: this one goes on answering until `exit`.
+      this.starting = null
       void leaving.shutdown()
     }
   }
@@ -349,10 +356,12 @@ export class OverlayBridge {
       return Promise.resolve(this.detail)
     }
 
-    this.starting = this.start().finally(() => {
-      this.starting = null
+    const starting: Promise<LspClient | string> = this.start().finally(() => {
+      // A start that was let go can end after its successor began.
+      if (this.starting === starting) this.starting = null
     })
-    return this.starting
+    this.starting = starting
+    return starting
   }
 
   private async start(): Promise<LspClient | string> {
@@ -391,6 +400,7 @@ export class OverlayBridge {
       // was waiting on the start.
       return e instanceof LspExited ? e.message : String(e)
     }
+    if (this.client !== client) return LET_GO
     this.unsavedInstances = readUnsavedInstances(handshake)
     this.state = 'ready'
     this.detail = null
@@ -434,6 +444,8 @@ export class OverlayBridge {
   private async sync(client: LspClient, doc: string): Promise<number | string> {
     const entry = this.docs.get(doc)
     if (entry === undefined) return this.seq
+    // A child that was let go still answers, and nothing it says about this text is listened to.
+    if (this.client !== client) return LET_GO
     const uri = this.uriOf(doc)
     entry.sent = ++this.seq
     if (entry.opened) {

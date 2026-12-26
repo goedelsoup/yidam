@@ -627,6 +627,72 @@ test('an old child’s late findings are not the new child’s', async () => {
   second.close()
 })
 
+/** Reload the page, have the new one edit, and hold it to the findings on a running child. */
+async function reloadAndEdit(server, bridge, first) {
+  first.close()
+  const second = page(bridge)
+  const result = await bridge.change(second.client, 'gage/a.yml', 'findings')
+  assert.equal(result.ok, true, result.error)
+  // Every verdict, not only the last: the child let go answers for a text whose findings are
+  // dropped, which reads as clean until the new child corrects it.
+  const verdicts = second.events.filter((e) => e.event === 'verdict')
+  assert.ok(verdicts.length > 0)
+  for (const e of verdicts) assert.deepEqual(e.data.diagnostics, DANGLING)
+  assert.equal(bridge.isRunning, true)
+  // The child let go was told nothing on this page's behalf, so the new one is asked to open.
+  const told = server.last().received.find((m) => m.method.startsWith('textDocument/'))
+  assert.equal(told.method, 'textDocument/didOpen')
+  second.close()
+}
+
+const findings = (_uri, text) => (text === 'findings' ? DANGLING : [])
+
+test('a reload during the handshake puts the new page on a new child', async () => {
+  const server = scriptedServer({ judge: findings, delay: () => 5 })
+  const bridge = bridgeWith(server)
+  const first = page(bridge)
+  while (!server.last()?.received.some((m) => m.method === 'initialize')) await sleep(1)
+  await reloadAndEdit(server, bridge, first)
+})
+
+test('a reload during a replay puts the new page on a new child', async () => {
+  let slow = 0
+  const server = scriptedServer({ judge: findings, delay: () => slow })
+  const bridge = bridgeWith(server)
+  const first = page(bridge)
+  await first.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(first.client, 'gage/a.yml', 'x')
+  server.last().die(1, null)
+  await first.next((e) => e.event === 'status' && e.data.state === 'exited')
+  slow = 5
+  const restart = bridge.change(first.client, 'gage/a.yml', 'y')
+  while (!server.children[1]?.received.some((m) => m.method === '$/yidam/barrier')) await sleep(1)
+  await reloadAndEdit(server, bridge, first)
+  await restart
+})
+
+test('findings that arrive after a buffer is released do not outlive the child', async () => {
+  const server = scriptedServer({ judge: findings })
+  const bridge = bridgeWith(server)
+  const first = page(bridge)
+  await first.next((e) => e.event === 'status' && e.data.state === 'ready')
+  const child = server.last()
+  child.held = []
+  const inFlight = bridge.change(first.client, 'gage/a.yml', 'findings')
+  await settle()
+  const early = Buffer.concat(child.held)
+  child.held = []
+  bridge.release(first.client, 'gage/a.yml')
+  await settle()
+  child.stdout.write(early)
+  await inFlight
+  first.close()
+  const second = page(bridge)
+  await bridge.change(second.client, 'gage/a.yml', 'clean')
+  assert.deepEqual(second.events.at(-1).data.diagnostics, [])
+  second.close()
+})
+
 test('a buffer edited while the answer is in flight is not told the earlier one', async () => {
   let slow = 0
   const { bridge, a, b } = await twoRefused({ delay: () => slow })
@@ -903,4 +969,184 @@ test('sseEvent is one event name and one data line', () => {
   // A message with a newline in it stays on one line: JSON escapes it.
   const text = sseEvent({ event: 'verdict', data: { doc: 'a/b.yml', diagnostics: [{ message: 'x\ny' }], seq: 4 } })
   assert.equal(text.split('\n').length, 4)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Random interleavings. Every ordering bug this bridge has had needed messages to cross in a way
+// nobody wrote a test for, so these cross them by seed.
+
+/** How many seeds. A failure names its seed. */
+const RUNS = 400
+
+const random = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+/** A finding that names its text, so a verdict says which text it is about. */
+const findingsOf = (text) => (text.startsWith('clean') ? [] : [{ ...DANGLING[0], message: text }])
+
+/**
+ * `lsp.rs` with the scheduling taken out: it judges everything it holds on every open, change and
+ * close, publishes only when no check panicked, and goes on answering after `shutdown` until
+ * `exit`. Nothing is read or written until the test calls `read` or `write`.
+ */
+function steppedServer() {
+  const children = []
+  const spawn = () => {
+    const child = new EventEmitter()
+    child.stdin = new PassThrough()
+    child.stdout = new PassThrough()
+    child.stderr = new PassThrough()
+    child.alive = true
+    child.inbox = []
+    child.outbox = Buffer.alloc(0)
+    child.texts = new Map()
+    const published = new Set()
+    const framer = new Framer()
+    let unjudged = false
+    const send = (message) => {
+      child.outbox = Buffer.concat([child.outbox, frame({ jsonrpc: '2.0', ...message })])
+    }
+    const judge = () => {
+      unjudged = [...child.texts.values()].some((text) => text.startsWith('panic'))
+      if (unjudged) return
+      const found = new Map([...child.texts].filter(([, text]) => findingsOf(text).length > 0))
+      for (const uri of new Set([...published, ...found.keys()])) {
+        const diagnostics = found.has(uri) ? findingsOf(found.get(uri)) : []
+        send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } })
+      }
+      published.clear()
+      for (const uri of found.keys()) published.add(uri)
+    }
+    child.stdin.on('data', (chunk) => child.inbox.push(...framer.feed(chunk)))
+    child.read = () => {
+      const m = child.inbox.shift()
+      const uri = m.params?.textDocument?.uri
+      if (m.method === 'initialize') {
+        send({ id: m.id, result: { capabilities: {} } })
+      } else if (m.method === 'textDocument/didOpen' || m.method === 'textDocument/didChange') {
+        child.texts.set(uri, m.params.textDocument.text ?? m.params.contentChanges[0].text)
+        judge()
+      } else if (m.method === 'textDocument/didClose') {
+        child.texts.delete(uri)
+        judge()
+      } else if (m.method === 'exit') {
+        child.die()
+      } else if (m.id !== undefined) {
+        const error = { code: -32603, message: 'the last change was not judged' }
+        send(m.method === '$/yidam/barrier' && unjudged ? { id: m.id, error } : { id: m.id, result: null })
+      }
+    }
+    child.write = (bytes) => {
+      const chunk = child.outbox.subarray(0, bytes)
+      child.outbox = child.outbox.subarray(bytes)
+      child.stdout.write(chunk)
+    }
+    child.die = () => {
+      if (!child.alive) return
+      child.alive = false
+      child.inbox = []
+      setImmediate(() => child.emit('exit', 1, null))
+    }
+    child.kill = () => child.die()
+    children.push(child)
+    return child
+  }
+  return { spawn, children }
+}
+
+async function interleave(seed) {
+  const next = random(seed)
+  const below = (n) => Math.floor(next() * n)
+  const pick = (list) => list[below(list.length)]
+  const server = steppedServer()
+  let clock = 0
+  // Far enough apart that the restart budget never ends a run.
+  const bridge = bridgeWith(server, { now: () => (clock += 60_000) })
+  const pages = []
+  const latest = new Map()
+  const asked = []
+  let texts = 0
+  let unanswered = 0
+
+  const busy = () => server.children.filter((c) => c.alive && (c.inbox.length > 0 || c.outbox.length > 0))
+  const step = () => {
+    const live = busy()
+    const roll = next()
+    if (roll < 0.62 && live.length > 0) {
+      const child = pick(live)
+      // Reads come in runs and writes in pieces, so answers are batched, split and late.
+      if (child.inbox.length > 0 && (child.outbox.length === 0 || next() < 0.6)) child.read()
+      else child.write(next() < 0.6 ? child.outbox.length : 1 + below(child.outbox.length))
+    } else if (roll < 0.82 && pages.length > 0) {
+      const p = pick(pages)
+      const doc = pick(['gage/a.yml', 'gage/b.yml'])
+      const kind = next()
+      const text = `${kind < 0.15 ? 'panic' : kind < 0.3 ? 'clean' : 'finding'}${(texts += 1)}`
+      latest.set(doc, text)
+      p.docs.add(doc)
+      unanswered += 1
+      asked.push(bridge.change(p.client, doc, text).finally(() => (unanswered -= 1)))
+    } else if (roll < 0.87 && pages.length > 0) {
+      const p = pick(pages)
+      const doc = [...p.docs][0]
+      if (doc !== undefined) {
+        p.docs.delete(doc)
+        bridge.release(p.client, doc)
+      }
+    } else if (roll < 0.91 && pages.length > 0) {
+      pages.splice(below(pages.length), 1)[0].close()
+    } else if (roll < 0.97 && pages.length < 2) {
+      pages.push({ ...page(bridge), docs: new Set() })
+    } else if (roll >= 0.97 && live.length > 0) {
+      const child = pick(live)
+      if (child.outbox.length > 0) child.write(below(child.outbox.length + 1))
+      child.die()
+    }
+  }
+
+  for (let i = 0; i < 150; i += 1) {
+    step()
+    await settle(1 + below(3))
+  }
+  for (let i = 0; i < 2000; i += 1) {
+    for (const child of busy()) {
+      while (child.alive && child.inbox.length > 0) child.read()
+      if (child.alive && child.outbox.length > 0) child.write(child.outbox.length)
+    }
+    await settle(3)
+    if (busy().length === 0 && unanswered === 0) break
+  }
+  assert.equal(unanswered, 0, `seed ${seed}: a request was never answered`)
+  await Promise.all(asked)
+
+  const running = bridge.isRunning
+  const child = server.children.at(-1)
+  for (const p of pages) {
+    if (!running) {
+      const state = p.events.filter((e) => e.event === 'status').at(-1).data.state
+      assert.ok(['exited', 'unavailable'].includes(state), `seed ${seed}: no child, and the page was told ${state}`)
+      continue
+    }
+    for (const doc of p.docs) {
+      const text = latest.get(doc)
+      const last = p.events.filter((e) => e.event !== 'status' && e.data.doc === doc).at(-1)
+      assert.ok(last, `seed ${seed}: ${doc} was never answered for`)
+      if (last.event === 'verdict') {
+        assert.deepEqual(last.data.diagnostics, findingsOf(text), `seed ${seed}: ${doc} holds ${text}`)
+      } else {
+        const panics = [...child.texts.values()].some((t) => t.startsWith('panic'))
+        assert.ok(panics, `seed ${seed}: ${doc} is left unjudged and nothing panics`)
+      }
+    }
+  }
+  for (const p of pages) p.close()
+  for (const c of server.children) c.die()
+}
+
+test(`${RUNS} seeded interleavings leave no stale verdict and no page on a dead child`, async () => {
+  for (let seed = 1; seed <= RUNS; seed += 1) await interleave(seed)
 })
