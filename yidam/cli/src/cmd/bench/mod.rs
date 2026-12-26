@@ -186,7 +186,7 @@ pub struct GoalSet {
 /// Parse a goal set, rejecting the shapes that would make a result meaningless.
 ///
 /// The validation is deliberately narrow. It does not check that `expect` names nodes that
-/// exist — that is the corpus's business and `lint`'s — but it does refuse a goal with an
+/// exist (a run names each that does not, in [`GoalReport::expect_missing`]) but it does refuse a goal with an
 /// empty `expect`, because recall against an empty set is either 0/0 or 1 depending on which
 /// arm you ask, and a benchmark that silently scores it is publishing an artifact.
 ///
@@ -197,6 +197,17 @@ pub struct GoalSet {
 pub fn parse_goals(text: &str) -> Result<GoalSet> {
     let set: GoalSet = yidam_core::yaml::from_str(text)?;
     crate::tiers::warn_keys(crate::tiers::Kind::Goals, text);
+    hold(set)
+}
+
+/// [`parse_goals`] with no word about an experimental key, for a command that edits the set and
+/// scores nothing.
+pub(crate) fn read_goals(text: &str) -> Result<GoalSet> {
+    hold(yidam_core::yaml::from_str(text)?)
+}
+
+/// `set`, held to the rules [`parse_goals`] states.
+fn hold(set: GoalSet) -> Result<GoalSet> {
     if set.version != GOALS_VERSION {
         bail!(
             "goal set declares version {} and this build reads {GOALS_VERSION} — refusing \
@@ -568,6 +579,9 @@ pub struct GoalReport {
     /// another file to find out why the goal is in the set.
     pub why: String,
     pub expect: Vec<String>,
+    /// Those of `expect` the corpus does not have (#2718). No arm can return one, so each lowers
+    /// every arm's recall, and the score says nothing about the arm.
+    pub expect_missing: Vec<String>,
     /// The absence a negative goal expects, `None` on a goal with an answer set.
     pub expect_absent: Option<String>,
     pub counts_toward_ratio: bool,
@@ -977,6 +991,11 @@ pub fn run(root: &std::path::Path, budget: usize, keyword: bool) -> Result<Bench
                 counts_toward_ratio: goal.counts_toward_ratio(),
                 added_after: goal.added_after.clone(),
                 expect_absent: goal.expect_absent.clone(),
+                expect_missing: expect
+                    .iter()
+                    .filter(|e| !all_ids.contains(e))
+                    .cloned()
+                    .collect(),
                 expect,
                 flat,
                 full_scan,
@@ -1118,6 +1137,14 @@ pub fn render(report: &BenchReport) -> String {
                 None => String::new(),
             }
         );
+        if !goal.expect_missing.is_empty() {
+            let _ = writeln!(
+                out,
+                "    expects {}, which this corpus does not have — correct the goal; until then \
+                 no arm can score full recall",
+                goal.expect_missing.join(", ")
+            );
+        }
         let negative = goal.expect_absent.is_some();
         out.push_str(&render_arm(&goal.flat, negative));
         out.push_str(&render_arm(&goal.full_scan, negative));
@@ -1612,6 +1639,7 @@ goals:
             expect: vec!["a/one.yml".to_string()],
             counts_toward_ratio: counts,
             added_after: None,
+            expect_missing: vec![],
             expect_absent: None,
             flat: ArmReport {
                 arm: "flat",

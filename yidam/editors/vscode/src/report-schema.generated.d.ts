@@ -4270,6 +4270,10 @@ export interface YidamReportEnvelope {
      */
     expect: string[];
     /**
+     * Those of `expect` the corpus does not have. No arm can return one, so each lowers every arm's recall. Empty where the corpus has them all.
+     */
+    expect_missing: string[];
+    /**
      * The absence code a negative goal expects, or null on a goal with an answer.
      */
     expect_absent: string | null;

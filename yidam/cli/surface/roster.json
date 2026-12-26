@@ -642,6 +642,7 @@
     {"name":"bench: goals[].counts_toward_ratio","tier":"stable"},
     {"name":"bench: goals[].expect","tier":"stable"},
     {"name":"bench: goals[].expect_absent","tier":"stable"},
+    {"name":"bench: goals[].expect_missing","tier":"stable"},
     {"name":"bench: goals[].flat","tier":"stable"},
     {"name":"bench: goals[].flat.absence","tier":"stable"},
     {"name":"bench: goals[].flat.arm","tier":"stable"},

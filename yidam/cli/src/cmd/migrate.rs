@@ -837,7 +837,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         Operation::Pins => super::migrate_pins::plan(root, &mut report),
         Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
     }
-    plan_question_set(root, op, &mut report);
+    plan_bench_sets(root, op, &mut report);
     if report.blocked.is_empty() {
         // A reference lift's unit of work is a reference and not an edit: only the tags it
         // collapses are edits, so counting those would report a third of what it did.
@@ -936,12 +936,13 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
     report
 }
 
-/// Follow every node this moves into the question set, which cites nodes by id (#2670).
+/// Follow every node this moves into the question set and the goal set, which name nodes by id
+/// (#2670, #2718).
 ///
 /// Read off the planned moves and not asked of each operation, so an operation that starts
 /// moving nodes is covered without being named here. Today those are a class rename, a split
 /// and a merge.
-fn plan_question_set(root: &Path, op: &Operation, report: &mut MigrateReport) {
+fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
     let node = |path: &str| {
         crate::corpus::id::NodeId::of_rel(path)
             .filter(|_| !path.ends_with(".ont.yml"))
@@ -955,25 +956,36 @@ fn plan_question_set(root: &Path, op: &Operation, report: &mut MigrateReport) {
     if ids.is_empty() || !report.blocked.is_empty() {
         return;
     }
-    match rename_questions::respell(root, |id| ids.get(id).cloned()) {
-        rename_questions::Outcome::Untouched => {}
-        rename_questions::Outcome::Unreadable(set) => report.unhandled.push(set),
-        rename_questions::Outcome::Edited { edits, was, now } => {
-            report.edits.extend(edits);
-            if op.restructures() {
-                report.changes.push(super::migrate_restructure::FileChange {
-                    file: rename_questions::FILE.to_string(),
-                    was: Some(was),
-                    now: Some(now),
-                });
+    let change = rename_questions::Change {
+        ids: &|id| ids.get(id).cloned(),
+        class: match op {
+            Operation::ClassRename { old, new } => Some((old, new)),
+            _ => None,
+        },
+    };
+    let mut refused = vec![];
+    for set in rename_questions::SETS {
+        match rename_questions::respell(root, set, &change) {
+            rename_questions::Outcome::Untouched => {}
+            rename_questions::Outcome::Unreadable(left) => report.unhandled.push(left),
+            rename_questions::Outcome::Edited { edits, was, now } => {
+                report.edits.extend(edits);
+                if op.restructures() {
+                    report.changes.push(super::migrate_restructure::FileChange {
+                        file: set.file.to_string(),
+                        was: Some(was),
+                        now: Some(now),
+                    });
+                }
             }
+            rename_questions::Outcome::Refused(why) => refused.extend(why),
         }
-        rename_questions::Outcome::Refused(why) => {
-            report.blocked.extend(why);
-            report.edits.clear();
-            report.moves.clear();
-            report.moved_from.clear();
-        }
+    }
+    if !refused.is_empty() {
+        report.blocked.extend(refused);
+        report.edits.clear();
+        report.moves.clear();
+        report.moved_from.clear();
     }
 }
 
@@ -2090,8 +2102,8 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
     for (file, edits) in &by_file {
         let path = root.join(file);
         let text = std::fs::read_to_string(&path)?;
-        if *file == rename_questions::FILE {
-            let (out, missed) = rename_questions::apply(&text, edits);
+        if let Some(set) = rename_questions::set_at(file) {
+            let (out, missed) = rename_questions::apply(set, &text, edits);
             skipped.extend(missed.into_iter().map(super::rename::unplaced));
             written.push((path, out));
             continue;
@@ -2371,8 +2383,8 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
             let _ = writeln!(out, "  {}: {}", v.node, v.detail);
         }
     }
-    let (set, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(set));
+    let (left, prose) = rename_questions::apart(&r.unhandled);
+    out.push_str(&rename_questions::render_unread(&left));
     if !prose.is_empty() {
         let _ = write!(
             out,

@@ -5,9 +5,9 @@
 //! only holds while the file stays *true*: a goal whose expected answer names a node that no
 //! longer exists scores zero recall for both arms and looks like a finding about traversal.
 //!
-//! `yidam rename` moves a node and rewrites every edge into it. It does not know about this
-//! file. Nor does deleting a node. So the drift is silent, it is in the direction of "the
-//! benchmark got worse", and nothing else would catch it.
+//! `yidam rename` and the migrations that move a node rewrite this file with it (#2718). Deleting
+//! a node does not, so `bench` names each expected node the corpus does not have. Both are held
+//! below.
 //!
 //! The flat arm over a vector index is not exercised here. It needs `--features index` and
 //! a model download, and PR CI runs neither. What *is* exercised is the refusal — without
@@ -18,6 +18,8 @@
 use crate::common;
 
 use crate::common::yidam;
+use crate::migrate::Corpus;
+use crate::migrate_move::runs;
 use std::path::{Path, PathBuf};
 
 use common::{repo_root, tracked_under};
@@ -279,6 +281,8 @@ fn every_bench_report_carries_what_the_contract_declares() {
             "expect_absent: no-match",
         );
     std::fs::write(&goals, text).unwrap();
+    // And a node that one goal expects, deleted.
+    std::fs::remove_file(dir.path().join(".yidam/corpus/reach/tailwater.yml")).unwrap();
     let out = bench(dir.path(), &["--keyword", "--format", "json"]);
     let missed = serde_json::from_slice(&out.stdout).expect("a JSON report");
     let docs = [docs, vec![missed]].concat();
@@ -407,4 +411,132 @@ fn lint_reads_the_question_set_of_every_example_that_ships_one() {
         read += 1;
     }
     assert!(read > 1, "only {read} example(s) ship a question set");
+}
+
+// ── a node that moves ─────────────────────────────────────────────────────────
+
+const GOALS: &str = ".yidam/bench/goals.yml";
+
+/// Each goal's id with what every arm scored on it, and the goals that expect a missing node.
+fn scores(c: &Corpus) -> (Vec<String>, Vec<String>) {
+    let out = bench(c.path(), &["--keyword", "--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let goals = json["goals"].as_array().expect("goals");
+    let row = |g: &serde_json::Value| {
+        let arm = |name: &str| {
+            let a = &g[name];
+            let fields = ["ran", "precision", "recall", "negative"];
+            format!("{name} {:?}", fields.map(|f| a[f].to_string()))
+        };
+        let arms = ["flat", "full_scan", "anchored"].map(arm);
+        format!("{}: {}", g["id"], arms.join("; "))
+    };
+    let missing = |g: &serde_json::Value| {
+        let of = g["expect_missing"].as_array()?;
+        (!of.is_empty()).then(|| format!("{}: {}", g["id"], g["expect_missing"]))
+    };
+    let missing = goals.iter().filter_map(missing).collect();
+    (goals.iter().map(row).collect(), missing)
+}
+
+/// `rows` without the flat arm, which searches the text of the nodes.
+///
+/// A class rename changes that text: each instance states its class. Keyword search then ranks the
+/// nodes differently, which is a new measurement and not a stale goal. The other two arms read ids
+/// and edges.
+fn but_flat(rows: &[String]) -> Vec<String> {
+    let arms = |r: &String| r.split_once("; ").unwrap().1.to_string();
+    rows.iter().map(arms).collect()
+}
+
+/// A goal expects nodes by id, and names classes in its query. A command that changes either
+/// changes the goal with it, so the corpus scores what it scored (#2718).
+#[test]
+fn a_goal_scores_the_same_after_its_node_or_its_class_is_renamed() {
+    let c = Corpus::with_questions();
+    let (before, goals) = (scores(&c), c.read(GOALS));
+    assert!(before.1.is_empty(), "{:?}", before.1);
+
+    let text = runs(&c, &["rename", "reach/tailwater", "reach/below"]);
+    let renamed = goals.replace("- reach/tailwater.yml", "- reach/below.yml");
+    assert_ne!(renamed, goals);
+    assert_eq!(c.read(GOALS), renamed, "{text}");
+    assert_eq!(scores(&c), before, "{text}");
+
+    let text = runs(&c, &["migrate", "class", "gage", "station"]);
+    // The class where a query names it and where an id does, and none of the prose that says
+    // `gage` around them.
+    let renamed = renamed
+        .replace("- gage/", "- station/")
+        .replace("-measured-by-> gage", "-measured-by-> station")
+        .replace("<-sources-from- gage", "<-sources-from- station")
+        .replace("'gage~", "'station~")
+        .replace("'gage[", "'station[");
+    assert_eq!(c.read(GOALS), renamed, "{text}");
+    let after = scores(&c);
+    assert!(after.1.is_empty(), "{:?}", after.1);
+    assert_eq!(but_flat(&after.0), but_flat(&before.0), "{text}");
+}
+
+/// A split moves a node to one new id and never to two, and a merge moves it back.
+#[test]
+fn a_split_and_a_merge_carry_their_nodes_into_the_goal_set() {
+    let c = Corpus::with_questions();
+    let file = c.path().join(GOALS);
+    let text = c.read(GOALS).replacen(
+        "      - reach/tailwater.yml\n",
+        "      - reach/tailwater.yml\n      - reach/lower-canyon   # the reach below it\n",
+        1,
+    );
+    std::fs::write(&file, &text).unwrap();
+    c.git(&["commit", "-qam", "sketch: a goal with two answers"]);
+    let before = scores(&c);
+
+    runs(&c, &["migrate", "split", "reach", "canyon", "lower-canyon"]);
+    let moved = "- canyon/lower-canyon   # the reach below it";
+    assert_eq!(
+        c.read(GOALS),
+        text.replace("- reach/lower-canyon   # the reach below it", moved)
+    );
+    // What each query asks of `reach` is no longer asked of the node that left it, so only the
+    // full scan has to score as it did.
+    let (after, missing) = scores(&c);
+    assert!(missing.is_empty(), "{missing:?}");
+    let scan = |rows: &[String]| -> Vec<String> {
+        let arm = |r: &String| r.split("; ").nth(1).unwrap().to_string();
+        rows.iter().map(arm).collect()
+    };
+    assert_eq!(scan(&after), scan(&before.0));
+
+    runs(&c, &["migrate", "merge", "canyon", "reach"]);
+    assert_eq!(c.read(GOALS), text);
+    assert_eq!(scores(&c), before);
+}
+
+/// A deleted node has no new id to write, so `bench` says that the score is about the goal.
+#[test]
+fn a_goal_that_expects_a_missing_node_is_named() {
+    let c = Corpus::with_questions();
+    let out = bench(c.path(), &["--keyword"]);
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(!text.contains("does not have"), "{text}");
+
+    std::fs::remove_file(c.path().join(".yidam/corpus/reach/tailwater.yml")).unwrap();
+    let out = bench(c.path(), &["--keyword"]);
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success());
+    let named =
+        "  reaches-behind-the-low-flow-statistic\n    expects reach/tailwater.yml, which this \
+                 corpus does not have";
+    assert_eq!(text.matches("does not have").count(), 1, "{text}");
+    assert!(text.contains(named), "{text}");
+    assert_eq!(
+        scores(&c).1,
+        ["\"reaches-behind-the-low-flow-statistic\": [\"reach/tailwater.yml\"]"]
+    );
 }
