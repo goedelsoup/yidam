@@ -47,7 +47,8 @@ mise run yidam-vendor-update
 ```
 
 It takes the newest `cli/v*` release and rewrites `.yidam/.vendor/prelude/` and `.yidam.toml`;
-`corpus/` and the domain's own files stay. `YIDAM_REF=<tag>` names another release. A repository
+`corpus/` and the domain's own files stay. `YIDAM_REF=<tag>` names another release. An older one
+is taken, and the task prints a line that starts `note:`. A repository
 pinned ahead of the newest release (with `YIDAM_REF=HEAD`) is refused a silent step backwards;
 the message names both ways out. The task does not commit. It prints the `git add` and a subject
 whose verb is `vendor:`.
