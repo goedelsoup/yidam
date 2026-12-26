@@ -12445,7 +12445,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed."
+          "description": "Tracked files that differ from `HEAD`, where a stale block was found over them. Or, where none does, untracked files that change what `regen` writes. Nothing was refreshed."
         }
       },
       "description": "`phase settle` only. What it did about the REGEN blocks, and what it could not do."

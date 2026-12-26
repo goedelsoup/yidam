@@ -2165,8 +2165,9 @@ The REGEN step is `regen --check`, then `regen`, then `regen --check` again. A s
 refreshed and staged. `--merge` writes them into the merge. The printed sequence opens with the
 `regen:` commit instead, because `git merge --no-ff` refuses a dirty index. A block still stale after the refresh, or one no
 generator writes, is *not ready*, with the remedy `regen --check` prints. Nothing is refreshed
-from a checkout that differs from `HEAD`. A block generated from that tree would not hold
-against the commit. `settle` names the files and the sync instead.
+from a checkout that differs from `HEAD`, or that holds an untracked file a block would count. A
+block generated from that tree would not hold against the commit. `settle` names the files and what
+to do about them instead.
 
 `settle` also asks one question of the template. Did the phase add files outside the laid-out
 directories, and cite no issue on the template's tracker? Then it drafts a `from:derived-repo`

@@ -2119,7 +2119,21 @@ fn refuses_to_merge(f: &Fixture, rel: &str) -> String {
     assert!(stderr.contains(rel), "{stderr}");
     assert!(stderr.contains("Nothing was merged"), "{stderr}");
     assert_eq!(refs(f), before, "a refusal moved a ref");
+    assert_no_scratch(f);
     stderr
+}
+
+/// The checkout `settle` generates blocks in is gone, and so is git's record of it.
+#[track_caller]
+fn assert_no_scratch(f: &Fixture) {
+    let left: Vec<_> = std::fs::read_dir(f.root().join(".git"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("yidam-"))
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+    let listed = git(&f.root(), &["worktree", "list"]);
+    assert_eq!(listed.lines().count(), 1, "{listed}");
 }
 
 fn put_and_add(f: &Fixture, rel: &str, text: &str) {
@@ -2171,6 +2185,72 @@ fn settle_merge_takes_a_staged_refresh_of_two_blocks() {
     let report = f.json(&["phase", "settle", "--merge"]);
     assert!(report["merged"].is_object(), "{report}");
     assert_eq!(git(&f.root(), &["show", "main:README.md"]), readme.trim());
+    assert_no_scratch(&f);
+}
+
+/// An untracked node changes what `regen` writes here and not what it writes from the commit. So
+/// nothing is refreshed, the node is named, and committing it is the way out.
+#[test]
+fn settle_names_an_untracked_file_that_a_block_would_count() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    let f = with_current_block();
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put(&f, NODE, "class: concept\nname: extra\n");
+    put(&f, "notes.md", "Mine.\n");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], false, "{report}");
+    assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
+    // The note no block reads is not named beside it.
+    assert_eq!(
+        report["regen"]["dirty"],
+        serde_json::json!([NODE]),
+        "{report}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("README.md")).unwrap(),
+        readme,
+        "a count that includes an untracked node was written"
+    );
+    assert_eq!(git(&f.root(), &["diff", "--cached", "--name-only"]), "");
+    let stderr = refuses_to_merge(&f, NODE);
+    assert!(stderr.contains("not committed"), "{stderr}");
+    assert!(!stderr.contains("git reset --hard"), "{stderr}");
+
+    // Refreshed and staged by hand, the block is refused with the same cause.
+    f.ok(&["regen"]);
+    git(&f.root(), &["add", "README.md"]);
+    let stderr = refuses_to_merge(&f, "README.md");
+    assert!(stderr.contains(NODE), "{stderr}");
+    git(&f.root(), &["reset", "-q", "--hard", "HEAD"]);
+
+    git(&f.root(), &["add", NODE]);
+    git(&f.root(), &["commit", "-q", "-m", "establish: extra"]);
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert!(report["merged"].is_object(), "{report}");
+}
+
+/// An untracked file no block reads stops nothing.
+#[test]
+fn settle_refreshes_beside_an_untracked_file_no_block_reads() {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    put(&f, "notes.md", "Mine.\n");
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["regen"]["staged"], serde_json::json!(["README.md"]));
+    assert!(report["merged"].is_object(), "{report}");
+    assert_no_scratch(&f);
+}
+
+/// What a killed run left is removed by the next one that needs a checkout.
+#[test]
+fn settle_sweeps_the_checkout_a_killed_run_left() {
+    let f = with_current_block();
+    let left = f.root().join(format!(".git/yidam-fold-{}-0", u32::MAX));
+    let left = left.to_str().unwrap();
+    git(&f.root(), &["worktree", "add", "-q", "--detach", left]);
+    stale_again(&f, "status");
+    f.json(&["phase", "settle", "--merge"]);
+    assert_no_scratch(&f);
 }
 
 /// An edit inside a block makes it stale over a checkout that is not the commit, so the phase is

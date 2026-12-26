@@ -4846,7 +4846,7 @@ export interface YidamReportEnvelope {
      */
     staged: string[];
     /**
-     * Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed.
+     * Tracked files that differ from `HEAD`, where a stale block was found over them. Or, where none does, untracked files that change what `regen` writes. Nothing was refreshed.
      */
     dirty: string[];
   };

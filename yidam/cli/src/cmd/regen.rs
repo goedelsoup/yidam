@@ -606,7 +606,8 @@ pub(crate) fn fold_for(
         return Ok(Some(Fold::default()));
     }
 
-    in_checkout_of(root, parent, |tree| generate_fold(tree, landing)).map(Some)
+    let scratch = crate::staged::Scratch::checkout(root, parent)?;
+    generate_fold(scratch.path(), landing).map(Some)
 }
 
 /// The tree a commit built on `parent` holds when all it changes is what `regen` writes: every
@@ -615,53 +616,31 @@ pub(crate) fn fold_for(
 /// What `phase settle --merge` holds its index to (#2843). Asking which files hold a block says
 /// where a refresh may land and not what it is, so text typed beside a block passed as one.
 ///
+/// `beside` are files of `root` copied in first, to ask what `regen` writes where they are there
+/// and not committed. They are in the tree too.
+///
 /// The object is written into the repository and nothing refers to it.
-pub(crate) fn refreshed_tree(root: &std::path::Path, parent: &str) -> Result<String> {
-    in_checkout_of(root, parent, |tree| {
-        refresh_quietly(tree)?;
-        // The checkout's own index. An entry `regen` added or removed is staged with the rest.
-        crate::git::Git::new(tree)
-            .args(["add", "--all"])
-            .run()
-            .context("staging the refreshed blocks in the scratch checkout")?;
-        crate::git::Git::new(tree).arg("write-tree").run()
-    })
-}
-
-/// Run `f` in a detached checkout of `parent` that is removed before this returns.
-fn in_checkout_of<T>(
+pub(crate) fn refreshed_tree(
     root: &std::path::Path,
     parent: &str,
-    f: impl FnOnce(&std::path::Path) -> Result<T>,
-) -> Result<T> {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let git_dir = crate::git::Git::new(root)
-        .args(["rev-parse", "--absolute-git-dir"])
+    beside: &[&str],
+) -> Result<String> {
+    let scratch = crate::staged::Scratch::checkout(root, parent)?;
+    let tree = scratch.path();
+    for rel in beside {
+        let to = tree.join(rel);
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        std::fs::copy(root.join(rel), &to).with_context(|| format!("copying {rel}"))?;
+    }
+    refresh_quietly(tree)?;
+    // The checkout's own index. An entry `regen` added or removed is staged with the rest.
+    crate::git::Git::new(tree)
+        .args(["add", "--all"])
         .run()
-        .context(
-            "finding the git directory for the scratch checkout REGEN blocks are generated in",
-        )?;
-    let tree =
-        std::path::Path::new(git_dir.trim()).join(format!("yidam-fold-{}-{n}", std::process::id()));
-    let tree_arg = tree.to_string_lossy().to_string();
-    // A leftover from an interrupted run would make `worktree add` refuse the path.
-    let _ = crate::git::Git::new(root)
-        .args(["worktree", "remove", "--force", &tree_arg])
-        .run();
-    let _ = std::fs::remove_dir_all(&tree);
-    crate::git::Git::new(root)
-        // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
-        .config("core.hooksPath", "/dev/null")
-        .args(["worktree", "add", "--detach", "--quiet", &tree_arg, parent])
-        .run()
-        .context("checking out the commit's parent to generate its REGEN blocks")?;
-    let outcome = f(&tree);
-    let _ = crate::git::Git::new(root)
-        .args(["worktree", "remove", "--force", &tree_arg])
-        .run();
-    let _ = crate::git::Git::new(root).args(["worktree", "prune"]).run();
-    outcome
+        .context("staging the refreshed blocks in the scratch checkout")?;
+    crate::git::Git::new(tree).arg("write-tree").run()
 }
 
 /// [`fold_for`]'s half that runs inside the scratch checkout.
