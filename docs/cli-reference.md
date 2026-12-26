@@ -2094,7 +2094,7 @@ yidam phase settle
 ```
 
 **`start`** opens `phase/<name>` and commits the snapshot to `.yidam/phases/<name>.yml`. The
-snapshot is the baseline commit, the digests of `.yidam/capabilities.toml` and
+snapshot is the baseline's name and commit, the digests of `.yidam/capabilities.toml` and
 `.yidam/config.toml`, and the kuten revision. Each is read from that commit, never from your
 checkout. Where one of those files differs in the working tree, `start` names it in one `note:` line
 on stderr. The declared `--type` is checked against the phase types the **vendored** kuten
@@ -2134,6 +2134,15 @@ mechanical consequence of a finding.* So `settle` validates and hands back the c
 commit comes before it. Then it switches to the baseline
 and deletes the phase branch. `--summary "<text>"` replaces the drafted tally in the subject.
 Nothing is pushed.
+
+**The baseline is the one the phase was opened from.** The record names it: `main`, or an elector's
+`ma/<name>`. `settle` reads it there, and `yidam phases` and `yidam status` compare the phase with
+it. A phase opened from `ma/<name>` never moves `main`.
+
+A record can name none. An older yidam wrote it, or the phase was opened from a branch that is no
+baseline. With no `ma/*` branch in the repository, that phase settles onto `main`. With one, `settle`
+refuses and asks for `--baseline <branch>`. It asks the same where the recorded branch has been
+renamed or deleted. `--baseline` never overrules a record whose branch still exists.
 
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
 The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not

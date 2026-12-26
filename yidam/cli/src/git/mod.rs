@@ -393,7 +393,11 @@ pub(crate) struct Baseline {
 impl Baseline {
     /// Read the baseline and its ancestry, or an empty one where there is no baseline.
     pub fn read(root: &Path) -> Self {
-        let name = base_branch(root);
+        Self::at(root, base_branch(root))
+    }
+
+    /// The same, of the branch `name`: an elector's position is a baseline too.
+    fn at(root: &Path, name: Option<String>) -> Self {
         let merged = name
             .as_deref()
             .and_then(|b| {
@@ -419,12 +423,12 @@ impl Baseline {
     /// Only where that pays: the pass is [`CHERRY_BATCH_PROCESSES`] processes whatever the
     /// count, and a `cherry` each is one. Below that a ref still asks on its own, and so does
     /// every ref when the pass cannot answer (no common ancestor, a ref that does not resolve).
-    pub fn read_cherries(&mut self, root: &Path, refs: &[PhaseRef]) {
+    pub fn read_cherries<'a>(&mut self, root: &Path, refs: impl IntoIterator<Item = &'a PhaseRef>) {
         let Some(base) = self.name.clone() else {
             return;
         };
         let asking: Vec<&str> = refs
-            .iter()
+            .into_iter()
             .filter(|r| r.kind.settles() && !self.is_settled(&r.git_ref) && r.git_ref != base)
             .map(|r| r.git_ref.as_str())
             .collect();
@@ -447,6 +451,70 @@ impl Baseline {
     /// [`is_rewritten`] is the second question, asked only when this one says no.
     fn is_settled(&self, git_ref: &str) -> bool {
         self.name.as_deref().is_some_and(|b| b != git_ref) && self.merged.contains(git_ref)
+    }
+}
+
+/// The baseline of each inquiry ref: the one its phase record names, or the repository's (#2840).
+///
+/// In a collective repository a phase begins from an elector's `ma/<name>` and settles back onto
+/// it, so one comparison with `main` reads a phase that landed where it should as still active.
+#[derive(Debug, Default)]
+pub(crate) struct Baselines {
+    /// [`base_branch`]'s, for every ref whose record names no position.
+    default: Baseline,
+    /// Every other baseline a record names, by the ref it is read from.
+    positions: std::collections::HashMap<String, Baseline>,
+    /// A phase's ref to the position's, for those that have one.
+    of: std::collections::HashMap<String, String>,
+}
+
+impl Baselines {
+    /// Read the baseline of every ref of `refs`, where `recorded` maps a ref to the baseline its
+    /// record names.
+    ///
+    /// A fixed number of processes for each distinct baseline, whatever the number of refs. The
+    /// position is read where [`phase_refs`] found it, so a fresh clone that holds it only as
+    /// `origin/ma/<name>` answers as the elector's own clone does. One that is nowhere, because
+    /// it was renamed or deleted, leaves the repository's own baseline to compare with.
+    pub fn read(
+        root: &Path,
+        refs: &[PhaseRef],
+        recorded: &std::collections::HashMap<String, String>,
+    ) -> Self {
+        let of: std::collections::HashMap<String, String> = recorded
+            .iter()
+            .filter_map(|(phase, name)| {
+                let position = refs
+                    .iter()
+                    .find(|r| r.kind == RefKind::Position && r.name == *name)?;
+                Some((phase.clone(), position.git_ref.clone()))
+            })
+            .collect();
+        let mut default = Baseline::read(root);
+        default.read_cherries(root, refs.iter().filter(|r| !of.contains_key(&r.git_ref)));
+        let mut positions = std::collections::HashMap::new();
+        for name in of.values() {
+            if positions.contains_key(name) {
+                continue;
+            }
+            let mut base = Baseline::at(root, Some(name.clone()));
+            let onto = |r: &&PhaseRef| of.get(&r.git_ref) == Some(name);
+            base.read_cherries(root, refs.iter().filter(onto));
+            positions.insert(name.clone(), base);
+        }
+        Self {
+            default,
+            positions,
+            of,
+        }
+    }
+
+    /// The baseline `git_ref` settles onto.
+    pub fn of(&self, git_ref: &str) -> &Baseline {
+        self.of
+            .get(git_ref)
+            .and_then(|name| self.positions.get(name))
+            .unwrap_or(&self.default)
     }
 }
 
@@ -765,17 +833,17 @@ pub(crate) fn ref_state(root: &Path, r: &PhaseRef, base: &Baseline) -> &'static 
     }
 }
 
-/// Classify every tracked ref against the baseline.
+/// Classify every tracked ref against its baseline, from the same reading `yidam phases` makes.
 ///
 /// This replaced a plain `phase_refs(root).len()`, which counted all three namespaces as
 /// active phases while reading none of `phase/*`. See [`RefKind`] for what that cost.
-pub fn phase_tally(root: &Path) -> PhaseTally {
-    let mut base = Baseline::read(root);
-    let refs = phase_refs(root);
-    base.read_cherries(root, &refs);
+///
+/// `refs` and `base` are the caller's: which baseline a ref settles onto is in its phase record,
+/// and reading one belongs to the command layer.
+pub(crate) fn phase_tally(root: &Path, refs: &[PhaseRef], base: &Baselines) -> PhaseTally {
     let mut tally = PhaseTally::default();
     for r in refs {
-        match ref_state(root, &r, &base) {
+        match ref_state(root, r, base.of(&r.git_ref)) {
             "position" => tally.positions += 1,
             "settled" => tally.settled += 1,
             "rewritten" => tally.rewritten += 1,
@@ -1262,7 +1330,9 @@ mod tests {
         rebase_merge(root, "phase/rebase");
         squash_merge(root, "phase/squash", "phase: squash");
         git(root, &["branch", "ma/auditor", "main"]);
-        let t = phase_tally(root);
+        let refs = phase_refs(root);
+        let base = Baselines::read(root, &refs, &std::collections::HashMap::new());
+        let t = phase_tally(root, &refs, &base);
         assert_eq!(t.settled, 1, "{t:?}");
         assert_eq!(t.rewritten, 2, "{t:?}");
         assert_eq!(t.positions, 1, "{t:?}");

@@ -12207,9 +12207,13 @@
           "type": "string",
           "description": "The baseline commit the phase branched from."
         },
+        "baseline": {
+          "type": "string",
+          "description": "The baseline's name: `main`, `master` or an elector's `ma/<name>`. It is what `phase settle` settles onto. Absent where the phase began on a branch that is not a baseline."
+        },
         "manifest_sha256": {
           "type": "string",
-          "description": "The digest of `.yidam/capabilities.toml`, or of nothing where there is none."
+          "description": "The digest of `.yidam/capabilities.toml` at `commit`, or of nothing where there is none."
         },
         "config_sha256": {
           "type": "string",
@@ -12343,7 +12347,7 @@
         "phase settle"
       ],
       "type": "string",
-      "description": "`phase settle` only. The branch the phase settles onto: `main`, or `master` where that is its name."
+      "description": "`phase settle` only. The branch the phase settles onto, which is the one it was opened from: `main`, `master` or an elector's `ma/<name>`."
     },
     "commits": {
       "x-commands": [
