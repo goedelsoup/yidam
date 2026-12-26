@@ -100,7 +100,12 @@ struct Fixable {
 /// Invalid UTF-8 yields `None` rather than a lossy path. A `file:` URI is required to be
 /// UTF-8, every caller already handles `None`, and the alternative is what this function used
 /// to do: hand back a plausible path naming a different file.
+///
+/// **A `%` with no two hex digits after it is a literal `%`.** The digits are read as bytes: a
+/// slice of the text there can end inside a character, and it panicked on one (#2793).
 pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    assert_ne!(uri, PANICS, "a panic a test asked for");
     let rest = uri.strip_prefix("file://")?;
     // A network share, `file://host/share/a`: only Windows has a path for it.
     let share = match cfg!(windows) && !rest.starts_with('/') {
@@ -108,22 +113,38 @@ pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
         false => String::new(),
     };
     let rest = if share.is_empty() { rest } else { &share };
-    let bytes = rest.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&rest[i + 1..i + 3], 16) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
+    let mut out: Vec<u8> = Vec::with_capacity(rest.len());
+    let mut left = rest.as_bytes();
+    while let [first, after @ ..] = left {
+        let escaped = match (first, after) {
+            (b'%', [high, low, after @ ..]) => hex(*high)
+                .zip(hex(*low))
+                .map(|(high, low)| (high << 4 | low, after)),
+            _ => None,
+        };
+        let (byte, after) = escaped.unwrap_or((*first, after));
+        out.push(byte);
+        left = after;
     }
     let decoded = String::from_utf8(out).ok()?;
     Some(PathBuf::from(crate::paths::from_url_path(&decoded)))
+}
+
+/// The URI that panics [`uri_to_path`] in a debug build, and names no file in a release.
+///
+/// `tests/suite/serve_lsp.rs` holds the real process to what a panic costs (#2781), so it needs
+/// one it can cause. A defect it borrows is gone once that is fixed, as #2793 was.
+#[cfg(debug_assertions)]
+const PANICS: &str = "yidam-test:panic";
+
+/// The value of one hex digit. Not `from_str_radix`, which takes a sign and so read `%+1`.
+fn hex(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    }
 }
 
 /// `/a/b c.yml` → `file:///a/b%20c.yml`.
@@ -1519,6 +1540,61 @@ mod tests {
         assert_eq!(uri_to_path("yidam://corpus/concept/x"), None);
         assert_eq!(uri_to_path("https://example.com/x.yml"), None);
         assert_eq!(uri_to_path("file:///bad/%FF%FE/x.yml"), None);
+    }
+
+    /// A `%` that heads no escape is a `%`, whatever stands after it. The multi-byte rows
+    /// panicked (#2793), and the signed ones were read as an escape.
+    #[test]
+    fn a_percent_that_heads_no_escape_is_a_percent() {
+        for tail in [
+            "%", "%4", "%zz", "%4z", "%z4", "%+1", "%-1", "%é", "%aé", "%éa", "%🎉", "%a🎉", "%%",
+            "a%b",
+        ] {
+            assert_eq!(
+                uri_to_path(&format!("file:///{tail}")),
+                Some(PathBuf::from(format!("/{tail}"))),
+                "{tail}"
+            );
+        }
+        // An escape is still read where it ends the text, in either case, and after a `%`.
+        for (tail, read) in [
+            ("%41", "A"),
+            ("%c3%A9", "é"),
+            ("%%41", "%A"),
+            ("%2541", "%41"),
+        ] {
+            assert_eq!(
+                uri_to_path(&format!("file:///{tail}")),
+                Some(PathBuf::from(format!("/{read}"))),
+                "{tail}"
+            );
+        }
+    }
+
+    /// Escapes that decode to no text: a byte that starts nothing, a character cut short by the
+    /// end or by a literal, and a surrogate.
+    #[test]
+    fn escapes_that_are_not_utf8_name_no_path() {
+        for tail in ["%FF", "%C3", "%C3x", "%C3é", "%ED%A0%80"] {
+            assert_eq!(uri_to_path(&format!("file:///{tail}")), None, "{tail}");
+        }
+    }
+
+    /// The way back, over every byte a Unix name can hold that is text, beside a `%`.
+    #[cfg(unix)]
+    #[test]
+    fn every_character_beside_a_percent_survives_the_round_trip() {
+        for c in (1..=0x7f_u8).map(char::from).chain(['é', '€', '🎉']) {
+            for p in [
+                format!("/%{c}"),
+                format!("/%a{c}"),
+                format!("/{c}%"),
+                format!("/{c}41"),
+            ] {
+                let path = PathBuf::from(p);
+                assert_eq!(uri_to_path(&path_to_uri(&path)), Some(path));
+            }
+        }
     }
 
     fn fixture() -> (TempDir, PathBuf) {
