@@ -483,6 +483,48 @@ fn a_goal_scores_the_same_after_its_node_or_its_class_is_renamed() {
     assert_eq!(but_flat(&after.0), but_flat(&before.0), "{text}");
 }
 
+/// A class with no instances moves no id, and a negative goal over it still names it. `bench` refuses
+/// a query over a class the corpus does not have.
+#[test]
+fn a_goal_over_an_empty_class_follows_its_rename() {
+    let c = Corpus::with_questions();
+    let write = |file: &str, text: String| std::fs::write(c.path().join(file), text).unwrap();
+    write(
+        ".yidam/corpus/weir.ont.yml",
+        "class: weir\nlabel: Weir\ndescription: A low dam that measures flow.\n".into(),
+    );
+    let goal = "\n  - id: no-weir\n    question: Which weirs are there?\n    kind: negative\n    \
+                hops: 0\n    anchored: weir\n    flat: weir\n    expect_absent: class-unpopulated\n    \
+                why: Nobody has written one.\n";
+    write(GOALS, format!("{}{goal}", c.read(GOALS)));
+    let (before, goals) = (scores(&c), c.read(GOALS));
+
+    let text = runs(&c, &["migrate", "class", "weir", "dam"]);
+    let renamed = goals.replace("anchored: weir", "anchored: dam");
+    assert_eq!(c.read(GOALS), renamed, "{text}");
+    assert_eq!(scores(&c), before, "{text}");
+}
+
+/// An id that cannot be edited in place stops the whole command, with nothing written.
+#[test]
+fn a_goal_that_cannot_be_rewritten_stops_the_move() {
+    let c = Corpus::with_questions();
+    let goals = c.read(GOALS);
+    let escaped = goals.replace("- reach/tailwater.yml", "- \"reach/t\\x61ilwater.yml\"");
+    assert_ne!(escaped, goals);
+    std::fs::write(c.path().join(GOALS), escaped).unwrap();
+    c.git(&["commit", "-qam", "sketch: an escape in a goal"]);
+    for args in [
+        &["rename", "reach/tailwater", "reach/below"][..],
+        &["migrate", "class", "reach", "stretch"],
+        &["migrate", "split", "reach", "canyon", "tailwater"],
+    ] {
+        let (ok, text) = c.run(args);
+        assert!(!ok && text.contains("goals.yml"), "{args:?}: {text}");
+        assert!(!c.dirty(), "{args:?} wrote something: {text}");
+    }
+}
+
 /// A split moves a node to one new id and never to two, and a merge moves it back.
 #[test]
 fn a_split_and_a_merge_carry_their_nodes_into_the_goal_set() {

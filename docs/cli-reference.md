@@ -3280,7 +3280,8 @@ count includes them.
 
 `migrate class` also renames the class in a goal's `anchored` query. No other migration edits a
 query. After a `split` or a `merge`, read the queries that name either class. `bench` says so where
-one names a class that is gone.
+one names a class that is gone. After `property` or `value`, read the queries that filter on what
+changed.
 
 A set that cannot be read is left alone, and the report names it. An id or a query
 with an escape in it cannot be edited in place. It refuses the whole command. So does a goal that

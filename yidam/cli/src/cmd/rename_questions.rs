@@ -10,9 +10,10 @@
 //! # Edited as text
 //!
 //! A set is written by hand and most of its lines are comments, so it is never re-emitted.
-//! [`Set::citations`] finds where each id is written, and only those bytes change. As in [`super::rename::respell`], the scan is held to the parse: the edited
-//! text has to read as the set with exactly those ids changed. One that does not is refused
-//! before anything is written, because the alternative is a citation left behind.
+//! [`Set::citations`] finds where each id is written, and only those bytes change. As in
+//! [`super::rename::respell`], the scan is held to the parse: the edited text has to read as the set
+//! with exactly those ids changed. One that does not is refused before anything is written, because
+//! the alternative is a citation left behind.
 //!
 //! # A goal's query
 //!

@@ -953,15 +953,17 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
         .iter()
         .filter_map(|m| Some((node(&m.from)?, node(&m.to)?)))
         .collect();
-    if ids.is_empty() || !report.blocked.is_empty() {
+    let class = match op {
+        Operation::ClassRename { old, new } => Some((old.as_str(), new.as_str())),
+        _ => None,
+    };
+    // A class with no instances moves no node, and a goal's query can still name it.
+    if (ids.is_empty() && class.is_none()) || !report.blocked.is_empty() {
         return;
     }
     let change = rename_questions::Change {
         ids: &|id| ids.get(id).cloned(),
-        class: match op {
-            Operation::ClassRename { old, new } => Some((old, new)),
-            _ => None,
-        },
+        class,
     };
     let mut refused = vec![];
     for set in rename_questions::SETS {
