@@ -658,7 +658,7 @@ Tool calls run one at a time, and both probes answer while one runs.
 ### Its stderr, and who reads it
 
 `serve --http` writes its diagnostics to stderr. It never waits for someone to read them. A
-supervisor may read the port from the first line and then stop reading.
+supervisor may read the port from the startup lines and then stop reading.
 
 The server holds up to 64 KiB of lines for a reader that is behind. A line that does not fit is
 dropped. Once the reader is back, one line says how many are missing, in the place where they were:
