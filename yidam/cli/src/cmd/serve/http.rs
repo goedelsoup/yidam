@@ -41,7 +41,6 @@
 
 use std::cell::OnceCell;
 use std::convert::Infallible;
-use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,6 +61,7 @@ use super::oauth::{self, Verifier};
 use super::transport::{Refusal, Route, Success, ENDPOINT, HEALTHZ, READYZ};
 use super::{Caller, ServerState};
 use crate::env::{Env, SERVE_TOKEN};
+use crate::stderr::log_line;
 
 /// How much of a refused request's body is read before closing, so the close is a FIN and not
 /// an RST. 64 KiB — larger than any legitimate JSON-RPC call this server takes, and small
@@ -355,7 +355,7 @@ impl Auth {
                 match gate.verifier.verify(token, oauth::now()) {
                     Ok(sub) => Some(Caller::Subject(sub)),
                     Err(oauth::Rejected(why)) => {
-                        eprintln!("oauth: refused a bearer token: {why}");
+                        log_line!("oauth: refused a bearer token: {why}");
                         None
                     }
                 }
@@ -857,16 +857,13 @@ pub(crate) fn serve(
 
         // No `http://` in this line: the address line below is the one that says the MCP
         // endpoint is served, and it is not yet.
-        eprintln!("yidam: bound {bound}, loading the corpus; {HEALTHZ} answers now");
+        log_line!("yidam: bound {bound}, loading the corpus; {HEALTHZ} answers now");
 
         let slots = Rc::new(());
         let mut loading = tokio::task::spawn_blocking(load);
         let mut announce = Some(announce);
         let mut accepting = Accepting::default();
-        // The result is dropped for the reason given at the connection error below.
-        let say = |line: String| {
-            let _ = writeln!(std::io::stderr(), "yidam: {line}");
-        };
+        let say = |line: String| log_line!("yidam: {line}");
         loop {
             tokio::select! {
                 loaded = &mut loading, if state.get().is_none() => {
@@ -880,9 +877,9 @@ pub(crate) fn serve(
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote
                     // client cannot see at all.
-                    eprintln!("yidam MCP over HTTP on http://{bound}{ENDPOINT}");
+                    log_line!("yidam MCP over HTTP on http://{bound}{ENDPOINT}");
                     if policy.origins.is_empty() {
-                        eprintln!(
+                        log_line!(
                             "  no --allow-origin: a request carrying an Origin header will be \
                              refused, which is every browser and no server-to-server client"
                         );
@@ -912,19 +909,13 @@ pub(crate) fn serve(
                         // A connection that fails is that client's problem, not the server's:
                         // report it and keep serving, or one malformed request ends the
                         // process.
-                        //
-                        // `writeln!` and not `eprintln!`, and the result deliberately dropped.
-                        // A client can provoke this line, and `eprintln!` PANICS if the write
-                        // fails — so with stderr closed or a full pipe, a request from outside
-                        // could take the server down through its logging. A server whose log
-                        // can kill it is worse than one that loses a log line.
                         if let Err(e) = hyper::server::conn::http1::Builder::new()
                             .timer(TokioTimer::new())
                             .header_read_timeout(HEAD_TIMEOUT)
                             .serve_connection(TokioIo::new(stream), service)
                             .await
                         {
-                            let _ = writeln!(std::io::stderr(), "connection error: {e}");
+                            log_line!("connection error: {e}");
                         }
                     });
                 }

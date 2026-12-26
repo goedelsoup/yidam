@@ -37,6 +37,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd::cluster::VaultArgs;
 use crate::cmd::run::exec::Scratch;
+use crate::stderr::log_line;
 use crate::vault::ContentHash;
 
 /// A bundle unpacked into scratch, and what its manifest says it is.
@@ -113,10 +114,10 @@ pub(crate) fn unpack(arg: &str, vault: Option<&VaultArgs>, drafts: bool) -> Resu
             std::fs::remove_file(&config)
         }
         .context("discarding the bundle's config.toml")?;
-        eprintln!("[warn] the bundle carries a config.toml, which is ignored: a served bundle is configured by its flags");
+        log_line!("[warn] the bundle carries a config.toml, which is ignored: a served bundle is configured by its flags");
     }
     if let Some(reason) = unreadable {
-        eprintln!("[warn] the bundle's manifest.yml did not decode ({reason}); serving it without a commit or a domain");
+        log_line!("[warn] the bundle's manifest.yml did not decode ({reason}); serving it without a commit or a domain");
     }
     // Named for its domain, which is what a corpus with no genesis commit is called; a
     // domain that is not one plain path component keeps the neutral name.
