@@ -52,7 +52,7 @@ are the design.
 #266 says a cited foreign node "must exist at the pinned commit". No such resolution is
 available. A `.yiz` bundle is a **tarball**, not a repository — `manifest.yml`, `corpus/`,
 `skills/`, `decisions/`, `index/`
-([`add_bytes`](../../yidam/cli/src/cmd/bundle.rs#L152-L163)) — so there is no history to
+([`add_bytes`](../../yidam/cli/src/cmd/bundle.rs#L182-L206)) — so there is no history to
 resolve against and no object store to ask.
 
 What exists is one string. `manifest.yml` carries `commit`, and that field is

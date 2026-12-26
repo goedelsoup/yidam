@@ -838,7 +838,7 @@ an installed copy that is not the one `tonpa.lock` pins is refused, and so is on
 
 **The bundle.** A new archive entry is an addition, by the format's own rule:
 *"Consumers MUST ignore unknown fields and unknown archive paths."*
-([`bundle.rs:67`](../../yidam/cli/src/cmd/bundle.rs#L67)). An older CLI unpacks the corpus and
+([`bundle.rs:106`](../../yidam/cli/src/cmd/bundle.rs#L106)). An older CLI unpacks the corpus and
 skips the role. The conduct norms' evidence page lists what a bundle carries, and Phase 7
 edits that sentence.
 
