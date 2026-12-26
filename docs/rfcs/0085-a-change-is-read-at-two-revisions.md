@@ -349,7 +349,11 @@ fourth is a quantity's: a `measures` script may select a node and return no row 
 
 **Gaps.** RFC-0079's five gap kinds are computed at each state. A gap is the same gap when
 its kind, layer, term and subject class are the same, and its node is the same node where it
-names one. The report lists the gaps `opened` and `closed`, and counts the ones `carried`.
+names one. An `empty-norm` or `unaligned-norm` gap is about one norm, so its norm must be the
+same too: each such norm is its own gap, and its row's `norms` holds that norm alone. A norm is
+known by its name, as in `norms`, so one renamed between the states closes a gap and opens
+another. For the other kinds `norms` is what the gap costs, and a gap whose `norms` differ is
+carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`.
 
 In the example:
 
@@ -525,7 +529,8 @@ This is the report the CLI suite asserts for the reference case, row for row, an
 §6 requires of every row, and says why its other side is empty.
 
 The text rendering prints the same parts in the same order: the seats, each layer's change,
-each norm's transitions, then the gaps. A norm with nothing to report prints one line.
+each norm's transitions, then the gaps. A norm with nothing to report prints one line. An
+`empty-norm` or `unaligned-norm` gap ends with its norm in parentheses.
 
 **Exit status.** `intersect diff` exits non-zero on a load error at either state, on a
 refused seat, and on a rule failure at either state, because the report is then incomplete.
