@@ -320,8 +320,8 @@ fn branch_exists(root: &Path, branch: &str) -> bool {
 /// so the person says. `--from` moves nothing: a baseline checked out in another worktree cannot
 /// be checked out here, and does not have to be (#2563).
 ///
-/// A named baseline must stand at HEAD. The snapshot digests the files in this checkout, and a
-/// phase whose record described one commit and whose parent was another would be neither.
+/// A named baseline must stand at HEAD. The record states what HEAD's commit holds and the phase
+/// branches from it, so a baseline standing elsewhere would not be what the phase began from.
 fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Result<String> {
     let Some(named) = named else {
         if let Some(branch) = current_branch(root) {
@@ -352,8 +352,8 @@ fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Res
     let (at, short) = head(root)?;
     if tip != at {
         bail!(
-            "this checkout is at {short}, and {named} is at {}. The phase would record these \
-             files as {named}'s.\n  \
+            "this checkout is at {short}, and {named} is at {}. The phase would begin from \
+             {short}, which is not {named}.\n  \
              Move this checkout there first, which moves no branch:\n\n    \
              git switch --detach {named}\n    \
              yidam phase start {slug} --type {kind} --from {named}",
@@ -575,16 +575,32 @@ impl<'a> AtCommit<'a> {
             .paths([rel])
             .run()?;
         // `<mode> <type> <object>\t<path>`, or nothing.
-        let committed = entry.split_whitespace().nth(2).map(str::to_string);
-        // Through git rather than by comparing bytes: a checkout with converted line endings
-        // holds other bytes and the same file.
-        let on_disk = self.root.join(rel).exists().then(|| {
-            crate::git::Git::new(self.root)
-                .arg("hash-object")
+        let mut fields = entry.split_whitespace();
+        let linked = fields.next() == Some("120000");
+        let committed = match fields.nth(1) {
+            Some(_) if linked => self.link_target(rel)?,
+            blob => blob.map(str::to_string),
+        };
+        let exists = self.root.join(rel).exists();
+        let differs = match &committed {
+            None => exists,
+            // git compares a link by its name, so what the link reaches is hashed instead.
+            Some(blob) if linked => {
+                let on_disk = crate::git::Git::new(self.root)
+                    .arg("hash-object")
+                    .paths([rel])
+                    .try_run();
+                on_disk.as_ref() != Some(blob)
+            }
+            // git's own answer rather than a comparison of bytes: a checkout with converted
+            // line endings holds other bytes and the same file.
+            Some(_) => !crate::git::Git::new(self.root)
+                .args(["diff", "--quiet", "--no-ext-diff"])
+                .rev(self.commit)
                 .paths([rel])
-                .try_run()
-        });
-        if on_disk != committed.clone().map(Some) {
+                .succeeded(),
+        };
+        if differs {
             self.differs.push(rel.to_string());
         }
         let Some(blob) = committed else {
@@ -602,6 +618,21 @@ impl<'a> AtCommit<'a> {
             );
         }
         Ok(Some(out.stdout))
+    }
+
+    /// The blob the committed symlink `rel` reaches, or `None` where it leads to nothing the
+    /// commit holds: a missing file, or one outside the repository.
+    fn link_target(&self, rel: &str) -> Result<Option<String>> {
+        let said = crate::git::Git::new(self.root)
+            .args(["cat-file", "--batch-check", "--follow-symlinks"])
+            .stdin(format!("{}:./{rel}\n", self.commit))
+            .run()?;
+        // `<object> blob <size>`; anything else is a word for why the link led nowhere.
+        let mut fields = said.split_whitespace();
+        let object = fields.next();
+        Ok(object
+            .filter(|_| fields.next() == Some("blob"))
+            .map(str::to_string))
     }
 
     /// The digest of `rel`, or of nothing where the commit holds none.

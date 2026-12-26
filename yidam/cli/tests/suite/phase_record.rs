@@ -494,6 +494,65 @@ fn start_digests_the_commit_and_names_what_the_working_tree_changed() {
     assert_eq!(f.record("deleted")["input"], f.record("committed")["input"]);
 }
 
+/// A file git calls unmodified is not one the note names, though its bytes are not the blob's:
+/// a blob committed with CRLF, read under `core.autocrlf` set later.
+#[test]
+fn start_says_nothing_of_a_file_git_calls_unmodified() {
+    let f = corpus();
+    git(&f.root(), &["config", "core.autocrlf", "false"]);
+    put(&f, CONFIG, "# one\r\n# two\r\n");
+    commit_all(&f, "scaffold: a config");
+    git(&f.root(), &["config", "core.autocrlf", "true"]);
+    let stderr = start_records_its_commit(&f, "converted");
+    assert!(!stderr.contains("note: "), "{stderr}");
+}
+
+/// A symlinked config is digested as the file it reaches at the commit, not as the link's text.
+#[cfg(unix)]
+#[test]
+fn start_follows_a_committed_symlink_within_the_commit() {
+    const TARGET: &str = ".yidam/shared.toml";
+    let config_sha = |f: &Fixture, slug: &str| {
+        f.record(slug)["input"]["config_sha256"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let start = |f: &Fixture, slug: &str| {
+        let (_, stderr, ok) = f.run(&["phase", "start", slug, "--type", "Investigation"]);
+        assert!(ok, "{stderr}");
+        stderr
+    };
+    let f = corpus();
+    put(&f, TARGET, "# shared\n");
+    std::os::unix::fs::symlink("shared.toml", f.root().join(CONFIG)).unwrap();
+    commit_all(&f, "scaffold: a shared config");
+
+    let stderr = start(&f, "linked");
+    assert!(!stderr.contains("note: "), "{stderr}");
+    let held = digest_at(&f, "HEAD", TARGET);
+    assert_eq!(config_sha(&f, "linked"), held);
+
+    // An edit to what the link reaches is an edit to the config.
+    put(&f, TARGET, "# edited\n");
+    let stderr = start(&f, "retargeted");
+    assert!(
+        stderr.contains("note: ") && stderr.contains(CONFIG),
+        "{stderr}"
+    );
+    assert_eq!(config_sha(&f, "retargeted"), held);
+
+    // A link to nothing the commit holds is a config the commit does not hold.
+    std::fs::remove_file(f.root().join(TARGET)).unwrap();
+    commit_all(&f, "scaffold: a dangling config");
+    let stderr = start(&f, "dangling");
+    assert!(!stderr.contains("note: "), "{stderr}");
+    assert_eq!(
+        config_sha(&f, "dangling"),
+        digest_at(&f, "HEAD", "no/such/file")
+    );
+}
+
 /// The kuten is an input too: the revision recorded, and the list the type is checked against,
 /// are the commit's and not an uncommitted adoption's.
 #[test]
