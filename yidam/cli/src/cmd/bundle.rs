@@ -53,14 +53,6 @@ fn quoted_or_null(text: Option<&str>) -> String {
     text.map_or_else(|| "null".to_string(), quoted)
 }
 
-/// The directories of `.yidam/` a bundle copies files from.
-const COPIED_DIRS: [&str; 4] = [
-    ".yidam/corpus",
-    ".yidam/skills",
-    ".yidam/decisions",
-    ".yidam/roles",
-];
-
 /// Every file a bundle copies, by its path in the archive. The same path below `.yidam/` is
 /// where it was read.
 fn copied(model: &DomainModel) -> Vec<(String, &[u8])> {
@@ -113,17 +105,36 @@ fn copies(path: &str) -> bool {
     }
 }
 
+/// Whether a bundle may copy a file from below `dir`, which has no `/` after it.
+fn copies_below(dir: &str) -> bool {
+    matches!(
+        dir,
+        ".yidam" | ".yidam/corpus" | ".yidam/skills" | ".yidam/decisions" | ".yidam/roles"
+    ) || copies(&format!("{dir}/x.yml"))
+}
+
 /// The files of a bundle of `root` that the commit its manifest names does not hold as the
 /// bundle has them (#2853). None where there is no commit to name.
 ///
 /// Not the vector index, which is built from the corpus and which a repository normally ignores.
+///
+/// It is git's answer, and git compares a file with the index as well as with `HEAD`. So an edit
+/// staged and then undone on disk is here, as are a change of mode alone and a file untracked with
+/// `rm --cached`, though the bundle holds the bytes `HEAD` does. A repository inside this one is
+/// here whole. `not_in_head` says what git does not see.
 fn uncommitted(root: &std::path::Path, model: &DomainModel) -> Result<Vec<String>> {
     if model.provenance.commit == crate::git::UNKNOWN_COMMIT {
         return Ok(Vec::new());
     }
-    let changed = super::operational::not_in_head(root, &COPIED_DIRS)
+    let changed = super::operational::not_in_head(root, &[".yidam"])
         .context("asking git whether the files to bundle are committed")?;
-    Ok(changed.into_iter().filter(|path| copies(path)).collect())
+    Ok(changed
+        .into_iter()
+        .filter(|path| match path.strip_suffix('/') {
+            Some(dir) => copies_below(dir),
+            None => copies(path),
+        })
+        .collect())
 }
 
 /// Whether a bundle of `root` holds anything its commit does not, said on stderr where it does.
@@ -631,12 +642,10 @@ mod tests {
 
         let mut packed: Vec<String> = archive_entries(&render_bundle(&model, false).unwrap())
             .into_iter()
+            // What a bundle writes rather than copies. Everything else has to be a file `copies`
+            // names, so a directory newly packed fails here until it is one.
+            .filter(|(path, _)| path != "manifest.yml" && !path.starts_with("index/"))
             .map(|(path, _)| format!(".yidam/{path}"))
-            .filter(|path| {
-                COPIED_DIRS
-                    .iter()
-                    .any(|dir| path.starts_with(&format!("{dir}/")))
-            })
             .collect();
         packed.sort();
         let mut named: Vec<String> = staged.into_iter().filter(|path| copies(path)).collect();
@@ -702,6 +711,52 @@ mod tests {
                 ],
                 "never committed, {below:?}"
             );
+        }
+    }
+
+    /// Git names a repository inside this one by its directory and lists no file of it. It counts
+    /// where a bundle copies from below that directory, whether this one tracks it or not.
+    #[test]
+    fn a_repository_inside_the_corpus_is_uncommitted_when_git_says_so() {
+        use crate::git::fixture::git_out;
+        let commit = |at: &std::path::Path| {
+            git_out(at, &["add", "-A"]);
+            git_out(at, &["commit", "-q", "-m", "genesis: x"]);
+        };
+        // The repository inside, and the file of it that is edited.
+        for (inner, file, counts) in [
+            (".yidam", "corpus/note/a.yml", true),
+            (".yidam/corpus", "note/a.yml", true),
+            (".yidam/corpus/note", "a.yml", true),
+            (".yidam/corpus/note/deep", "a.yml", true),
+            (".yidam/roles", "critic/role.toml", true),
+            (".yidam/roles/critic", "role.toml", true),
+            (".yidam/skills", "s.md", true),
+            (".yidam/skills/deep", "s.md", false),
+            (".yidam/catalog", "c.md", false),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            crate::git::fixture::init(root);
+            std::fs::create_dir_all(root.join(".yidam/corpus")).unwrap();
+            std::fs::write(root.join("README.md"), "x\n").unwrap();
+            commit(root);
+            let found = || uncommitted(root, &load_domain_model(root).unwrap()).unwrap();
+            let want: Vec<String> = counts.then(|| format!("{inner}/")).into_iter().collect();
+
+            let at = root.join(inner).join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, "label: x\n").unwrap();
+            crate::git::fixture::init(&root.join(inner));
+            commit(&root.join(inner));
+            assert_eq!(found(), want, "untracked {inner}");
+
+            commit(root);
+            assert_eq!(found(), Vec::<String>::new(), "tracked {inner}, clean");
+            // What a person may have set, and what would hide the edit.
+            git_out(root, &["config", "diff.ignoreSubmodules", "all"]);
+            std::fs::write(&at, "label: y\n").unwrap();
+            assert_eq!(found(), want, "tracked {inner}, edited");
         }
     }
 

@@ -50,7 +50,17 @@ instance, skill, decision or role file with an edit that is not committed. A fil
 committed counts, and so does one that was removed. `bundle` and `export` print a warning that
 names the files, and `tonpa` prints one when it installs the bundle. Neither refuses. A bundle of a
 clean tree does not have the field. Neither does one built before `cli/v0.37.0`, so its absence is
-no promise. The vector index is not compared.
+no promise.
+
+The field is what git reports, and that has limits.
+
+- **Not seen:** an edit behind a symlinked `.yidam` or `.yidam/corpus`, or in a file marked
+  `assume-unchanged` or `skip-worktree`. An uncommitted change to `public_base` is copied to the
+  manifest and does not set the field. The vector index is not compared.
+- **Seen, though `commit` holds the same bytes:** an edit that was staged and then undone on disk, a
+  change of file mode alone, and a file removed with `git rm --cached` that is still there.
+- **Seen whole:** a submodule or another repository inside the corpus. Any edit in it sets the field,
+  and the warning names its directory.
 
 Each string is in double quotes, and escaped as JSON escapes one. So `domain` reads back as the
 genesis subject has it. A `yidam` before `cli/v0.37.0` escaped nothing. Where the subject held a
