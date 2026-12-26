@@ -207,9 +207,14 @@ pub(crate) fn baselines(
     phases: &[crate::git::PhaseRef],
     records: &HashMap<String, Record>,
 ) -> crate::git::Baselines {
-    let recorded = records
+    // Only a phase: `rigpa/q2` can carry the record of `phase/q2`, and settles onto `main`.
+    let recorded = phases
         .iter()
-        .filter_map(|(r, rec)| Some((r.clone(), rec.input.baseline.clone()?)))
+        .filter(|p| p.kind == crate::git::RefKind::Phase)
+        .filter_map(|p| {
+            let baseline = records.get(&p.git_ref)?.input.baseline.clone()?;
+            Some((p.git_ref.clone(), baseline))
+        })
         .collect();
     crate::git::Baselines::read(root, phases, &recorded)
 }
