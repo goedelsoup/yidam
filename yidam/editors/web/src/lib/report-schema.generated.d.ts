@@ -4800,11 +4800,11 @@ export interface YidamReportEnvelope {
    */
   commits?: number;
   /**
-   * `phase settle` only. Repository-relative paths the phase changed against the baseline.
+   * `phase settle` only. Repository-relative paths the phase changed against the baseline. Its own record is not one, and neither is a file whose only change is inside its REGEN blocks: `regen.staged` lists what this run refreshed.
    */
   outputs?: string[];
   /**
-   * `phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge.
+   * `phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge. It can be true with no `outputs`, where the record holds a step that ran and changed no file.
    */
   ready?: boolean;
   /**

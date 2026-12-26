@@ -72,12 +72,12 @@ completes rather than restarts — and until every step is recorded, `yidam phas
 phase as **interrupted** rather than active. That is the state nothing could say before: a
 phase whose run died and a phase opened this morning were the same row.
 
-`settle` refreshes the REGEN blocks and stages them, checks the phase produced outputs and
-drafts the merge subject. A block still stale after that, or one no generator writes, is not
-ready: closing a phase over it is a merge that fails its first build. It merges only
-under `--merge` — see the next section.
+`settle` refreshes the REGEN blocks and stages them, checks the phase produced outputs
+beyond its own record and drafts the merge subject. A block still stale after that, or one no
+generator writes, is not ready: closing over it is a merge that fails its first build. It merges
+only under `--merge` (see the next section).
 
-A phase without a record is listed exactly as it always was, with its state read from the ref
+A phase without a record is listed as it always was, with its state read from the ref
 and the table saying how many rows are an inference.
 
 ## Phase discipline

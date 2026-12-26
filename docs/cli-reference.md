@@ -2144,6 +2144,12 @@ baseline. With no `ma/*` branch in the repository, that phase settles onto `main
 refuses and asks for `--baseline <branch>`. It asks the same where the recorded branch has been
 renamed or deleted. `--baseline` never overrules a record whose branch still exists.
 
+**A phase in which nothing happened is not ready.** The record `phase start` commits is not an
+output. Neither is a file whose only change is a refreshed REGEN block. A phase that looked and found
+nothing says so in a question node, and that node is an output. A step that *ran* is work too, though
+it reproduced the bytes already committed. `settle` then says that no file changed. A step that was
+*skipped* is not.
+
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
 The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not
 be checked out in another worktree. There, `settle` prints the commands that merge in that

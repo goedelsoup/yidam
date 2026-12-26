@@ -193,6 +193,26 @@ pub fn strip_markers(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// `text`, the content of `rel`, with every REGEN block emptied: what a refresh does not write.
+///
+/// The tags stay, so a block added, removed or renamed is a difference. It is somebody's: `regen`
+/// writes only between tags that are there.
+pub(crate) fn outside_blocks(rel: &str, text: &str) -> String {
+    let spans = if is_node_file(rel) {
+        inline_spans(text)
+    } else {
+        yidam_core::markers::scan_markers(text).regen
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for span in spans {
+        out.push_str(&text[cursor..span.body]);
+        cursor = span.close;
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
 const CLOSE: &str = "<!-- /REGEN -->";
 
 /// What a node file's block readers scan: code masked, and the finding records with it.

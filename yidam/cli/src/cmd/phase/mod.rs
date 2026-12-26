@@ -1160,8 +1160,13 @@ struct SettleReport {
     /// Commits unique to the branch. `PHASES.md`: *a phase that never produces commits is an
     /// open inquiry thread, not a settled phase.*
     commits: usize,
-    /// Repository-relative paths the phase changed against the baseline.
+    /// Repository-relative paths the phase changed against the baseline, without its own record
+    /// and without a file whose only change is a refreshed REGEN block: [`start`] writes the one
+    /// and `settle` the other, so neither says that the phase did anything (#2852).
     outputs: Vec<String>,
+    /// Steps the record says were invoked, which are work whether or not they changed a file.
+    #[serde(skip)]
+    ran: usize,
     /// Steps the phase's plan has not got through. A phase settled over these settles work
     /// that did not finish, which is why they are reported rather than assumed absent.
     remaining: Vec<String>,
@@ -1431,36 +1436,24 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
     .ok()
     .and_then(|s| s.trim().parse::<usize>().ok())
     .unwrap_or(0);
-    let outputs: Vec<String> = git(
-        &root,
-        None,
-        &["diff", "--name-only", &format!("{baseline}...{branch}")],
-        None,
-    )
-    .unwrap_or_default()
-    .lines()
-    .map(str::trim)
-    .filter(|l| !l.is_empty())
-    .map(str::to_string)
-    .collect();
+    let outputs = outputs(&root, &baseline, &branch, &slug);
 
     let regen = settle_regen(&root)?;
     // By hand, the merge carries the `regen:` commit the sequence opens with, so the tally
     // counts it — the draft describes the merge a person is about to write, not the branch as
     // it stood before this step staged anything. `--merge` writes the refresh into the merge
-    // itself (RFC-0054 §2.1), so there is no such commit to count. The outputs count the
-    // refreshed files either way: the merge holds them.
+    // itself (RFC-0054 §2.1), so there is no such commit to count. The refreshed files are in
+    // `regen.staged` and not in the outputs, either way.
     let commits = commits + usize::from(merge.is_none() && !regen.staged.is_empty());
-    let mut outputs = outputs;
-    for file in &regen.staged {
-        if !outputs.contains(file) {
-            outputs.push(file.clone());
-        }
-    }
 
     let remaining = rec.remaining();
-    let ready = commits > 0 && !outputs.is_empty() && remaining.is_empty() && regen.passed;
-    let subject = merge_subject(&slug, commits, outputs.len());
+    // A step that was invoked is work the phase did, although it reproduced the committed bytes
+    // or landed its result on a `propose/*` branch, and the record is where that is held. A
+    // skipped one was not invoked: its result stood before the phase opened.
+    let ran = rec.completed.iter().filter(|s| s.outcome == "ran").count();
+    let worked = !outputs.is_empty() || ran > 0;
+    let ready = commits > 0 && worked && remaining.is_empty() && regen.passed;
+    let subject = merge_subject(&slug, commits, outputs.len(), ran);
     // The subject this drafts carries `phase`, which GRAPH.md closes and `lint --commits`
     // reads. Checked here rather than assumed, because a drafted subject a person pastes is
     // one this tool is answerable for — the same reason `cmd/run` builds its subject from a
@@ -1484,6 +1477,7 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
         baseline,
         commits,
         outputs,
+        ran,
         remaining,
         ready,
         subject,
@@ -1503,6 +1497,56 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
         report.merged = Some(write_merge(&root, &report, summary.as_deref())?);
     }
     crate::report::finish(&root, format, report, |r| println!("{}", render_settle(r)))
+}
+
+/// The paths `branch` changed since `baseline` that are the phase's own (#2852).
+///
+/// Not its record, which `start` commits before anything has happened. Not a file that differs
+/// only inside its REGEN blocks, or a native skill entry `regen` wrote, because those follow from
+/// the tree and `settle` refreshes them itself. That is asked of the content, not of who
+/// committed it: by hand the refresh is a commit on the phase branch, and so is `regen --commit`.
+fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String> {
+    let record = record::path(slug);
+    let changed: Vec<String> = paths(git(
+        root,
+        None,
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            &format!("{baseline}...{branch}"),
+        ],
+        None,
+    ))
+    .into_iter()
+    .filter(|p| *p != record)
+    .collect();
+    let Ok(base) = git(root, None, &["merge-base", baseline, branch], None) else {
+        return changed;
+    };
+    let specs: Vec<String> = changed
+        .iter()
+        .filter(|p| crate::regen::reads_regen(p))
+        .flat_map(|p| [format!("{base}:{p}"), format!("{branch}:{p}")])
+        .collect();
+    let blobs = crate::cmd::lint::history::read_blobs(root, &specs);
+    changed
+        .into_iter()
+        .filter(|p| {
+            let before = blobs.get(&format!("{base}:{p}"));
+            let after = blobs.get(&format!("{branch}:{p}"));
+            let generated = |text: &String| crate::cmd::native_skills::wrote(p, text);
+            let derived = match (before, after) {
+                (Some(before), Some(after)) => {
+                    let outside = |text| crate::regen::outside_blocks(p, text);
+                    generated(before) && generated(after) || outside(before) == outside(after)
+                }
+                (Some(one), None) | (None, Some(one)) => generated(one),
+                (None, None) => false,
+            };
+            !derived
+        })
+        .collect()
 }
 
 /// `settle --merge`: write the merge `render_settle` would otherwise print (#1452).
@@ -1729,7 +1773,15 @@ fn regen_subject(slug: &str) -> String {
     format!("regen: REGEN blocks refreshed to settle {slug}")
 }
 
-fn merge_subject(slug: &str, commits: usize, files: usize) -> String {
+/// The drafted subject. `ran` is how many steps were invoked, which is what a phase that changed
+/// no file has to say for itself.
+fn merge_subject(slug: &str, commits: usize, files: usize, ran: usize) -> String {
+    if files == 0 && ran > 0 {
+        return format!(
+            "phase: {slug} — {ran} step{} run, no file changed",
+            if ran == 1 { "" } else { "s" }
+        );
+    }
     format!(
         "phase: {slug} — {commits} commit{} across {files} file{}",
         if commits == 1 { "" } else { "s" },
@@ -1768,11 +1820,18 @@ fn render_settle(r: &SettleReport) -> String {
     let mut out = format!("{} — {} phase\n\n", r.branch, r.r#type);
     let _ = writeln!(
         out,
-        "  {} commit(s) ahead of {}, touching {} file(s)",
+        "  {} commit(s) ahead of {}, touching {} file(s) besides its own record",
         r.commits,
         r.baseline,
         r.outputs.len()
     );
+    if r.outputs.is_empty() && r.ran > 0 {
+        let _ = writeln!(
+            out,
+            "  {} step(s) ran and changed no file here, which its record holds",
+            r.ran
+        );
+    }
     if !r.remaining.is_empty() {
         let _ = writeln!(
             out,
@@ -1804,7 +1863,15 @@ fn render_settle(r: &SettleReport) -> String {
         if !r.regen.passed {
             out.push_str(&render_regen_refusal(&r.regen));
         }
-        if r.commits == 0 || r.outputs.is_empty() || !r.remaining.is_empty() {
+        let idle = r.outputs.is_empty() && r.ran == 0;
+        if idle {
+            out.push_str(
+                "\n  Nothing here is this phase's own work. All it changed is the record `yidam phase\n  \
+                 start` committed, and any REGEN block refreshed since. A phase that looked and found\n  \
+                 nothing says so in a question node, and that node is an output.\n",
+            );
+        }
+        if idle || r.commits == 0 || !r.remaining.is_empty() {
             let _ = write!(
                 out,
                 "\n  \
