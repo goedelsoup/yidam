@@ -205,19 +205,25 @@ struct Held {
     types: Option<Vec<String>>,
 }
 
+impl Held {
+    fn of(decl: crate::kuten::Declaration, profile: Option<&crate::kuten::Profile>) -> Self {
+        Self {
+            types: profile
+                .and_then(|p| p.phases.as_ref())
+                .map(|p| p.types.clone()),
+            name: Some(decl.name),
+            revision: Some(decl.revision),
+        }
+    }
+}
+
+/// The kuten this checkout holds, which `run` and `settle` compare a record's against.
 fn held_kuten(root: &Path) -> Result<Held> {
     let Some(decl) = crate::kuten::read_declaration(root)? else {
         return Ok(Held::default());
     };
     let profile = crate::kuten::read_profile(root, &decl.name)?;
-    Ok(Held {
-        types: profile
-            .as_ref()
-            .and_then(|p| p.phases.as_ref())
-            .map(|p| p.types.clone()),
-        name: Some(decl.name),
-        revision: Some(decl.revision),
-    })
+    Ok(Held::of(decl, profile.as_ref()))
 }
 
 impl Held {
@@ -384,17 +390,20 @@ pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Resu
         );
     }
 
-    let held = held_kuten(&root)?;
-    held.validate(kind)?;
+    let (parent, short_parent) = head(&root)?;
+    let mut at = AtCommit::new(&root, &parent);
+    let held = at.kuten()?;
+    // A type the working tree's list has and the commit's lacks is refused, and the note is why.
+    held.validate(kind)
+        .inspect_err(|_| at.note(&short_parent))?;
 
     let from = baseline_for(&root, from, slug, kind)?;
     let still_on = current_branch(&root);
-    let (parent, short_parent) = head(&root)?;
 
     let input = Input {
         commit: parent.clone(),
-        manifest_sha256: digest_of(&root, MANIFEST),
-        config_sha256: digest_of(&root, ".yidam/config.toml"),
+        manifest_sha256: at.digest(MANIFEST)?,
+        config_sha256: at.digest(".yidam/config.toml")?,
         kuten: held.name.clone(),
         kuten_revision: held.revision,
     };
@@ -402,6 +411,7 @@ pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Resu
     let subject = format!("scaffold: phase {slug} — {kind} opened at {short_parent}");
     let message = start_message(&subject, &rec, &from, still_on.as_deref() == Some(&from));
     let sha = land(&root, &branch, &parent, None, &rec, &message)?;
+    at.note(&short_parent);
 
     let report = StartReport {
         phase: slug.to_string(),
@@ -520,14 +530,109 @@ fn current_phase(root: &Path) -> Result<(String, String, Record)> {
     Ok((branch, slug, rec))
 }
 
-/// The digest of a repository file, or of nothing where there is none.
+/// The files a phase's input state is read from, as one commit holds them (#2851).
 ///
-/// `cmd/run`'s, restated rather than shared because that one is private to the executor and
-/// the two answer for different files: a corpus with no `.yidam/config.toml` has a real input
-/// state rather than an unknown one, and the digest of the empty string says so without a
-/// second representation for absence.
-fn digest_of(root: &Path, rel: &str) -> String {
-    sha256(&std::fs::read(root.join(rel)).unwrap_or_default())
+/// Never the checkout. A digest of an uncommitted file beside a commit that does not hold it
+/// describes a state nobody can get back to, and the equality check the record exists for would
+/// compare something the commit cannot answer. The steps do run against the checkout, so each
+/// file read here is compared with it, and `start` says which differ.
+struct AtCommit<'a> {
+    root: &'a Path,
+    commit: &'a str,
+    /// The files read so far whose working-tree copy is not the commit's, in the order read.
+    differs: Vec<String>,
+}
+
+impl<'a> AtCommit<'a> {
+    fn new(root: &'a Path, commit: &'a str) -> Self {
+        Self {
+            root,
+            commit,
+            differs: Vec::new(),
+        }
+    }
+
+    /// Say which files read so far differ in the working tree, where any does.
+    ///
+    /// On stderr, so that a reader of `--format json` is told too.
+    fn note(&self, short: &str) {
+        if !self.differs.is_empty() {
+            crate::stderr::log_line!(
+                "note: the working tree differs from {short} in {}. A phase records what that \
+                 commit holds.",
+                self.differs.join(", ")
+            );
+        }
+    }
+
+    /// The bytes of `rel` at the commit, or `None` where it holds no such file.
+    ///
+    /// Absence is asked of the tree, not read off a failure: a blob this clone lacks is an
+    /// error, and recording it as absent would be a digest of the wrong thing.
+    fn read(&mut self, rel: &str) -> Result<Option<Vec<u8>>> {
+        let entry = crate::git::Git::new(self.root)
+            .args(["ls-tree", self.commit])
+            .paths([rel])
+            .run()?;
+        // `<mode> <type> <object>\t<path>`, or nothing.
+        let committed = entry.split_whitespace().nth(2).map(str::to_string);
+        // Through git rather than by comparing bytes: a checkout with converted line endings
+        // holds other bytes and the same file.
+        let on_disk = self.root.join(rel).exists().then(|| {
+            crate::git::Git::new(self.root)
+                .arg("hash-object")
+                .paths([rel])
+                .try_run()
+        });
+        if on_disk != committed.clone().map(Some) {
+            self.differs.push(rel.to_string());
+        }
+        let Some(blob) = committed else {
+            return Ok(None);
+        };
+        let out = crate::git::Git::new(self.root)
+            .args(["cat-file", "blob"])
+            .rev(&blob)
+            .output()?;
+        if !out.status.success() {
+            bail!(
+                "reading {rel} at {}: {}",
+                self.commit,
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(Some(out.stdout))
+    }
+
+    /// The digest of `rel`, or of nothing where the commit holds none.
+    ///
+    /// `cmd/run`'s form for the same two files: a corpus with no `.yidam/config.toml` has a
+    /// real input state rather than an unknown one, and the digest of the empty string says so
+    /// without a second representation for absence.
+    fn digest(&mut self, rel: &str) -> Result<String> {
+        Ok(sha256(&self.read(rel)?.unwrap_or_default()))
+    }
+
+    /// [`held_kuten`], at the commit.
+    fn kuten(&mut self) -> Result<Held> {
+        let Some(decl) = self.text(crate::kuten::DECISION_PATH)? else {
+            return Ok(Held::default());
+        };
+        let decl = crate::kuten::parse_declaration(&decl, &crate::kuten::DECISION_PATH)?;
+        let rel = format!("{}/{}/kuten.yml", crate::kuten::VENDORED_DIR, decl.name);
+        let profile = match self.text(&rel)? {
+            Some(text) => Some(crate::kuten::parse_profile(&text, &rel)?),
+            None => None,
+        };
+        Ok(Held::of(decl, profile.as_ref()))
+    }
+
+    fn text(&mut self, rel: &str) -> Result<Option<String>> {
+        self.read(rel)?
+            .map(String::from_utf8)
+            .transpose()
+            .with_context(|| format!("{rel} is not UTF-8 at {}", self.commit))
+    }
 }
 
 /// Land the record as one commit on `branch`, and move the ref.

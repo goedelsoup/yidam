@@ -393,6 +393,150 @@ fn a_repository_holding_no_kuten_records_the_type_and_validates_it_against_nothi
     assert!(rec["input"]["kuten"].is_null(), "{rec:?}");
 }
 
+// ── the snapshot is of the commit, not of the checkout (#2851) ─────────────────
+
+const CONFIG: &str = ".yidam/config.toml";
+const CAPABILITIES: &str = ".yidam/capabilities.toml";
+
+fn put(f: &Fixture, rel: &str, text: &str) {
+    let path = f.root().join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn commit_all(f: &Fixture, subject: &str) {
+    git(&f.root(), &["add", "-A"]);
+    git(&f.root(), &["commit", "-q", "-m", subject]);
+}
+
+/// The sha256 of `rel` as `commit` holds it, or of nothing where it holds no such file.
+fn digest_at(f: &Fixture, commit: &str, rel: &str) -> String {
+    use sha2::Digest as _;
+    let held = common::git::raw(&f.root(), &["cat-file", "blob", &format!("{commit}:{rel}")]);
+    let bytes = if held.status.success() {
+        held.stdout
+    } else {
+        Vec::new()
+    };
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+/// Open `slug`, hold its record's digests to `input.commit`, and return what stderr said.
+#[track_caller]
+fn start_records_its_commit(f: &Fixture, slug: &str) -> String {
+    let (_, stderr, ok) = f.run(&["phase", "start", slug, "--type", "Investigation"]);
+    assert!(ok, "{stderr}");
+    let input = f.record(slug)["input"].clone();
+    let commit = input["commit"].as_str().unwrap();
+    for (key, rel) in [("manifest_sha256", CAPABILITIES), ("config_sha256", CONFIG)] {
+        assert_eq!(
+            input[key].as_str().unwrap(),
+            digest_at(f, commit, rel),
+            "{key} is not the digest of {rel} at {commit}"
+        );
+    }
+    stderr
+}
+
+/// An edit that is in the checkout and not in the commit is not what the phase began from,
+/// whichever of git's three places it is in. The command says which file differs, in one line.
+#[test]
+fn start_digests_the_commit_and_names_what_the_working_tree_changed() {
+    let f = corpus();
+    let differs = |stderr: &str| -> Vec<String> {
+        stderr
+            .lines()
+            .filter(|l| l.starts_with("note: "))
+            .map(str::to_string)
+            .collect()
+    };
+
+    // A clean checkout with no config at all: the digest of nothing, and nothing to say.
+    let stderr = start_records_its_commit(&f, "clean");
+    assert!(differs(&stderr).is_empty(), "{stderr}");
+
+    // Untracked: the commit has no such file, so the record says absent as it always has.
+    put(&f, CONFIG, "# untracked\n");
+    let stderr = start_records_its_commit(&f, "untracked");
+    assert_eq!(differs(&stderr).len(), 1, "{stderr}");
+    assert!(differs(&stderr)[0].contains(CONFIG), "{stderr}");
+    assert!(!stderr.contains(CAPABILITIES), "{stderr}");
+    let of_nothing = f.record("clean")["input"]["config_sha256"].clone();
+    assert_eq!(f.record("untracked")["input"]["config_sha256"], of_nothing);
+
+    // Staged and not committed is still not in the commit.
+    git(&f.root(), &["add", CONFIG]);
+    let stderr = start_records_its_commit(&f, "staged");
+    assert!(differs(&stderr)[0].contains(CONFIG), "{stderr}");
+
+    // Committed, and the digest is of the file; then edited, and it stays the commit's.
+    commit_all(&f, "scaffold: a config");
+    let stderr = start_records_its_commit(&f, "committed");
+    assert!(differs(&stderr).is_empty(), "{stderr}");
+    assert_ne!(f.record("committed")["input"]["config_sha256"], of_nothing);
+    put(&f, CONFIG, "# edited\n");
+    let manifest = std::fs::read_to_string(f.root().join(CAPABILITIES)).unwrap();
+    put(&f, CAPABILITIES, &format!("{manifest}\n# edited\n"));
+    let stderr = start_records_its_commit(&f, "edited");
+    let said = differs(&stderr);
+    assert_eq!(said.len(), 1, "one line, however many files: {stderr}");
+    assert!(
+        said[0].contains(CONFIG) && said[0].contains(CAPABILITIES),
+        "{stderr}"
+    );
+    assert_eq!(f.record("edited")["input"], f.record("committed")["input"]);
+
+    // Deleted from the checkout, and the commit still holds it.
+    f.resync();
+    std::fs::remove_file(f.root().join(CONFIG)).unwrap();
+    let stderr = start_records_its_commit(&f, "deleted");
+    assert!(differs(&stderr)[0].contains(CONFIG), "{stderr}");
+    assert_eq!(f.record("deleted")["input"], f.record("committed")["input"]);
+}
+
+/// The kuten is an input too: the revision recorded, and the list the type is checked against,
+/// are the commit's and not an uncommitted adoption's.
+#[test]
+fn start_reads_the_kuten_at_the_commit_it_records() {
+    const DECISION: &str = ".yidam/decisions/kuten.yml";
+    const PROFILE: &str = ".yidam/.vendor/prelude/kuten/inquiry/kuten.yml";
+    let profile = |types: &str| {
+        format!(
+            "kuten: inquiry\nrevision: 2\nphases:\n  types: [{types}]\n  \
+             commit_share: {{low: 0.12, high: 0.27}}\n"
+        )
+    };
+    let start =
+        |f: &Fixture, slug: &str, kind: &str| f.run(&["phase", "start", slug, "--type", kind]);
+    let f = corpus();
+    put(&f, DECISION, "kuten: inquiry\nrevision: 2\n");
+    put(&f, PROFILE, &profile("Investigation"));
+
+    // Adopted in the working tree only: the commit holds no kuten.
+    let (_, stderr, ok) = start(&f, "unadopted", "Extraction");
+    assert!(ok, "{stderr}");
+    assert!(stderr.contains(DECISION), "{stderr}");
+    assert!(f.record("unadopted")["input"]["kuten"].is_null());
+
+    commit_all(&f, "decide: adopt the inquiry kuten");
+    put(&f, DECISION, "kuten: inquiry\nrevision: 3\n");
+    put(&f, PROFILE, &profile("Extraction"));
+    let (_, stderr, ok) = start(&f, "widened", "Extraction");
+    assert!(!ok, "an uncommitted list admitted the type");
+    assert!(stderr.contains(PROFILE), "the refusal says why: {stderr}");
+    assert!(
+        stderr.contains("inquiry declares: Investigation"),
+        "{stderr}"
+    );
+    let (_, stderr, ok) = start(&f, "held", "Investigation");
+    assert!(ok, "{stderr}");
+    assert!(
+        stderr.contains(DECISION) && stderr.contains(PROFILE),
+        "{stderr}"
+    );
+    assert_eq!(f.record("held")["input"]["kuten_revision"], 2);
+}
+
 // ── the run record, and resumption ────────────────────────────────────────────
 
 fn open_and_switch(f: &Fixture) {

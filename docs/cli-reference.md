@@ -2095,7 +2095,9 @@ yidam phase settle
 
 **`start`** opens `phase/<name>` and commits the snapshot to `.yidam/phases/<name>.yml`. The
 snapshot is the baseline commit, the digests of `.yidam/capabilities.toml` and
-`.yidam/config.toml`, and the kuten revision. The declared `--type` is checked against the phase types the **vendored** kuten
+`.yidam/config.toml`, and the kuten revision. Each is read from that commit, never from your
+checkout. Where one of those files differs in the working tree, `start` names it in one `note:` line
+on stderr. The declared `--type` is checked against the phase types the **vendored** kuten
 declares. `--from <branch>` names the baseline where the checkout is on none, as in
 [a detached worktree](#working-in-a-codex-worktree). A repository holding no kuten records the type and validates it against nothing.
 There is no default list, and inventing one would put a phase-type roster in this binary
