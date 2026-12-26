@@ -42,10 +42,13 @@ struct Editor {
 
 impl Editor {
     fn new(root: &Path) -> Self {
-        Self {
+        let mut editor = Self {
             server: Server::new(root.to_path_buf()),
             out: Vec::new(),
-        }
+        };
+        editor.send(initialize());
+        editor.out.clear();
+        editor
     }
 
     fn uri(&self, rel: &str) -> String {

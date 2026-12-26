@@ -143,7 +143,7 @@ pub mod s3vectors;
 pub mod sources;
 /// `--staged` on the corpus gates (RFC-0070). Public because `main.rs` dispatches to it.
 pub mod staged;
-/// A line on stderr that a failed write cannot turn into a panic (#2779).
+/// A line on stderr that neither fails its caller (#2779) nor holds up a server (#2797).
 mod stderr;
 mod table;
 /// Which public names are experimental or deprecated (#2536). Public because `main.rs` marks its
@@ -313,3 +313,6 @@ pub use cmd::declared_checks;
 #[doc(hidden)]
 pub use paths::{running_binary_note, warn_if_shadowed};
 pub use report::Format;
+/// How `main` says why a command failed, before it exits.
+#[doc(hidden)]
+pub use stderr::say_last;
