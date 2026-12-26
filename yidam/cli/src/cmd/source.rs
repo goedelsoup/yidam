@@ -393,8 +393,8 @@ fn render_list(r: &ListReport) {
         if let Some(b) = &n.blocked {
             println!("  blocked        {b}");
         }
-        if !p.ready {
-            println!("  not ready: a request to this publisher would be refused here");
+        if let Some(why) = n.unmet() {
+            println!("  not ready: a request to this publisher would be refused here: {why}");
         }
         println!();
     }

@@ -16,9 +16,10 @@ auth = [{ env = "TRACKER_TOKEN", header = "Authorization", host = "acme.example.
 
 Where several tenants take one credential, write one entry for each `host`.
 
-If you fetched an identifier you did not write through such a pack, replace the credential.
+Replace the credential if an identifier you did not write was fetched, added or resolved through
+such a pack. That includes one an MCP client passed to `resolve_source`.
 
 **A credential that names its `host` could leak too.** That took a pack whose host comes from the
 identifier, and a `pattern` that admits a backslash, as `\S+` does. An identifier such as
-`evil.example\@acme.example.net/…` sent the credential to `evil.example`. That is fixed. If you
-fetched an identifier you did not write through such a pack, replace its credential as well.
+`evil.example\@acme.example.net/…` sent the credential to `evil.example`. That is fixed.
+Replace such a pack's credential on the same terms.

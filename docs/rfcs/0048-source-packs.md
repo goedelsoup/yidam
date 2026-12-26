@@ -359,10 +359,11 @@ A credentialed request follows redirects only on its own host.
 A credential also says which host it goes to. `courts` pairs a CourtListener token with
 static.case.law, which takes none, and a pack-wide credential would send the token there. So an
 entry takes `host`, and is read and sent only on a request to that host. Without one it goes to
-the one host the pack's addresses name. A pack whose addresses reach more than one host must scope every
-credential, and `source check` refuses a `host` none of them reach. So must a pack that binds a
-host from the identifier, or the identifier would choose who receives the credential. A fetch
-holds a pack to both rules itself, since nothing makes `source check` run first (decision 17).
+the one host the pack's addresses name. A pack whose addresses reach more than one host must scope
+every credential. So must a pack that binds a host from the identifier, or the identifier would
+choose who receives the credential. A fetch holds a pack to both of those itself, since nothing
+makes `source check` run first (decision 17). A `host` that none of the addresses reach is refused
+by `source check` alone.
 An unset scoped variable does not make the pack unready; the request to its host is refused with
 the variable's name.
 

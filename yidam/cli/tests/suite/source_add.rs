@@ -174,6 +174,23 @@ fn list_names_each_need_and_whether_it_is_met_and_never_a_value() {
     );
 }
 
+/// A set variable is not a reason, so the text says what is.
+#[test]
+fn list_says_why_a_pack_is_not_ready() {
+    let dir = corpus(&GOOD.replace(", host = \"api.crossref.org\"", ""));
+    let env = [
+        ("YIDAM_CONTACT", "me@example.org"),
+        ("CROSSREF_TOKEN", "s3cret-token"),
+    ];
+    let said = yidam(dir.path(), &["list"], &env).said();
+    assert!(said.contains("CROSSREF_TOKEN is set"), "{said}");
+    assert!(
+        said.contains("does not say which host `CROSSREF_TOKEN` is for"),
+        "{said}"
+    );
+    assert!(!said.contains("s3cret-token"), "{said}");
+}
+
 /// A `[licence]` table, as `legislation-uk` writes one (#1682).
 const LICENCE: &str = r#"
 [licence]

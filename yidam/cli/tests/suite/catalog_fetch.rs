@@ -745,7 +745,8 @@ fn a_host_an_identifier_names_is_not_sent_another_hosts_credential() {
                 &format!("127.0.0.1:{port}{after}/rec-1"),
                 &format!("{{ env = \"LB_TOKEN\", {form}, host = \"{host}\" }}"),
             );
-            s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]);
+            // Before the join: a fetch that refused would leave the listener waiting for good.
+            s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]).ok();
             let seen = server.join().unwrap().remove(0);
             assert!(!seen.contains("s3cret"), "{form} {after}:\n{seen}");
         }
