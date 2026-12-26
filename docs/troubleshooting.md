@@ -436,6 +436,10 @@ it with the origin's newest. A `YIDAM_REF` older than your pin moves the reposit
 takes it and prints a `note:` line, naming the old pin and the new one. A task vendored before
 `cli/v0.37.0` prints nothing.
 
+`yidam-vendor-status` compares your pin with the commit that `YIDAM_REF` names. A tag stands for
+its commit. A tag wins over a branch of the same name, except the default branch. A name the
+origin does not have fails the task.
+
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
 This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. It does not touch domain
