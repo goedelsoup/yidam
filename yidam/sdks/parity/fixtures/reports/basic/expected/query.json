@@ -1,0 +1,74 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "kind": "query",
+  "query": "*[datum=navd88]",
+  "scope": "local",
+  "steps": [
+    {
+      "class": "*",
+      "anchor": null,
+      "predicates": [
+        "datum=navd88"
+      ],
+      "classes": [
+        "concept"
+      ],
+      "hop": null
+    }
+  ],
+  "rejected": null,
+  "anchor": null,
+  "absence": null,
+  "at": {
+    "rev": "HEAD",
+    "commit": "ddeb411e27cb3538707b1eb12268f0717aac70e5",
+    "date": "2026-01-01T00:00:00Z"
+  },
+  "diagnostics": [
+    {
+      "level": "info",
+      "step": 0,
+      "code": "narrowed",
+      "message": "`*` narrowed to the classes `datum=navd88` can be asked of; skipped `gauge`"
+    }
+  ],
+  "results": [
+    {
+      "body": "class: concept\nlabel: \"? Does the mixing zone reach the bridge at design low flow\"\ndescription: >-\n  Open by its label rather than by a tag. The predicate has two arms and a corpus\n  implementing either one alone answers identically on a fixture that uses only the other —\n  which is the defect the MCP cases were split to expose.\n# Carried: the `required: true` declaration must report on one instance, not on every\n# concept, and its satisfied arm belongs in a golden too. See the README.\nproperties:\n  datum: navd88\n# An edge tagged `open` is an open question in its own right, listed beside the node ones and\n# not folded into the node that authors it (#857). This node is already open by its label, so\n# the golden shows the two entries side by side and proves they are counted separately.\nlinks:\n  - target: ../concept/low-flow.yml\n    relationship: relates-to\n    claim_tag: \"[open]\"\n",
+      "class": "concept",
+      "description": "Open by its label rather than by a tag. The predicate has two arms and a corpus implementing either one alone answers identically on a fixture that uses only the other — which is the defect the MCP cases were split to expose.",
+      "label": "? Does the mixing zone reach the bridge at design low flow",
+      "node": "concept/mixing-zone.yml",
+      "origin": null,
+      "properties.datum": "navd88"
+    },
+    {
+      "body": "class: concept\nlabel: Tailwater\ndescription: >-\n  Water downstream of a structure. [inference] The control node — it trips nothing, including when it\n  names the vocabulary rather than using it: no claim here is `[open]`, and nobody has\n  written `[verified]` against this node. Both are mentions because the sentences negate and\n  report them, not because they are in code — the backticks decide nothing, and the counted\n  claim on [the gauge](../gauge/riffle-station.yml) is backticked too. It draws on\n  [the stage–discharge relation](../../catalog/stage-discharge.md).\n# Carried: this is the control node, and a `required: true` it omitted would make it gate.\nproperties:\n  datum: navd88\nlinks:\n  - target: ../concept/low-flow.yml\n    relationship: relates-to\n    # A stand-in for a renamed entry: the catalog holds `stage-discharge`, not this.\n    source: stage-discharge-curve\n  - target: ../concept/mixing-zone.yml\n    relationship: relates-to\n",
+      "class": "concept",
+      "description": "Water downstream of a structure. [inference] The control node — it trips nothing, including when it names the vocabulary rather than using it: no claim here is `[open]`, and nobody has written `[verified]` against this node. Both are mentions because the sentences negate and report them, not because they are in code — the backticks decide nothing, and the counted claim on [the gauge](../gauge/riffle-station.yml) is backticked too. It draws on [the stage–discharge relation](../../catalog/stage-discharge.md).",
+      "label": "Tailwater",
+      "node": "concept/tailwater.yml",
+      "origin": null,
+      "properties.datum": "navd88"
+    }
+  ],
+  "matched": 2,
+  "returned": 2,
+  "cost": {
+    "steps": 1,
+    "edges_walked": 0,
+    "nodes_read": 3,
+    "chars": 2939,
+    "tokens": 734,
+    "corpus_nodes": 4
+  },
+  "unschematised": false
+}

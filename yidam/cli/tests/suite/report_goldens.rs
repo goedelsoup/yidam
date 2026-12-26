@@ -390,9 +390,7 @@ const COMMANDS: &[(&str, &[&str])] = &[
     ("open-questions", &["open-questions"]),
     ("corpus-index", &["corpus-index"]),
     ("catalog-audit", &["catalog", "audit"]),
-    // A query expression, unlike the other three query-shaped commands in NO_REPORT. Those
-    // project rows, and a row golden over this fixture would pin the projection; `count`
-    // returns one integer, which is stable for a fixture whose corpus does not move.
+    // A query expression. `query`, `estimate` and `pack` below ask the same language.
     ("count", &["count", "concept"]),
     // The refused arm, as a second golden rather than as an `UNREACHED` excuse. Every other
     // entry on that roster is unreachable because reaching it would mean *moving the fixture*
@@ -401,6 +399,45 @@ const COMMANDS: &[(&str, &[&str])] = &[
     // the ontology does not declare is a different argument, not a different corpus. So the
     // `rejected` family is held to the schema the same way every other field is.
     ("count-refused", &["count", "nosuchclass"]),
+    // `query` is three reports under one name, and each has its goldens (#2747). `--at HEAD` reads
+    // the last commit rather than the tree, so `at` is an object, and `*` with a predicate only
+    // one class can be asked of says so in `diagnostics`.
+    (
+        "query",
+        &[
+            "query",
+            "*[datum=navd88]",
+            "--select",
+            "node,class,label,description,body,properties.datum",
+            "--at",
+            "HEAD",
+        ],
+    ),
+    ("query-refused", &["query", "nosuchclass"]),
+    // Nothing reaches the end of this one, so `absence` says where the walk ran out.
+    ("query-absent", &["query", "gauge -depends-on-> concept"]),
+    (
+        "query-between",
+        &[
+            "query",
+            "*[datum=navd88]",
+            "--select",
+            "node,class,label,description,body,properties.datum",
+            "--between",
+            "HEAD~2..HEAD",
+        ],
+    ),
+    (
+        "query-paths",
+        &[
+            "query",
+            "--paths",
+            "gauge/riffle-station",
+            "concept/low-flow",
+        ],
+    ),
+    ("estimate", &["estimate", "concept", "--budget", "400"]),
+    ("pack", &["pack", "concept", "--budget", "90"]),
     ("phases", &["phases"]),
     // `--every 0` so the golden holds every row: a sampled golden would pin the sampler
     // rather than the series, and would move whenever the fixture gained a commit.
@@ -592,12 +629,31 @@ const LIVE: &[(&str, &[&str])] = &[
     // asserted against histories built for the purpose in `score_range.rs`; what is checked
     // here is the envelope, and that a read-only report is read-only.
     ("score", &["score", "HEAD~1..HEAD"]),
+    // Not goldens, and for the build's reason: how an anchor was resolved, and the repair it
+    // names, depend on what this build can read.
+    ("query-anchored", &["query", "concept~\"low flow\""]),
+    ("pack-anchored", &["pack", "concept~\"low flow\""]),
     // Not a golden, and for the build's reason rather than the calendar's: `transforms_run` is
     // true under `source-transforms` and false without it, and CI runs this suite both ways.
     // The fixture holds no pack, so the list is empty; `source_add.rs` stages one and holds
     // every emitted path to the schema.
     ("source-list", &["source", "list"]),
 ];
+
+/// Where the fields a command on [`NO_REPORT`] prints are declared.
+#[derive(Clone, Copy, Debug)]
+enum Declared {
+    /// `report.schema.json`: some field's `x-commands` names the command. Its own suite then holds
+    /// the report, which is [`HELD_ELSEWHERE`]'s to require.
+    Schema,
+    /// The MCP contract: the command prints the answer of this tool in `mcp/tools.json`.
+    Tool(&'static str),
+    /// No fields: its `--format` offers no `json`.
+    NotAReport,
+}
+
+/// A command, where its fields are declared, and why no report of it can be made here.
+type Exemption = (&'static str, Declared, &'static str);
 
 /// Commands carrying a `--format` flag that this file cannot exercise, and why.
 ///
@@ -607,55 +663,73 @@ const LIVE: &[(&str, &[&str])] = &[
 /// and fails [`every_reporting_command_has_its_fields_checked`] until somebody decides which
 /// bucket it belongs in.
 ///
+/// **The second column says where the command's fields are declared** (#2747). It was missing, and
+/// nineteen commands sat here with a good reason for having no golden while no document said
+/// what they print. [`every_exemption_says_where_the_fields_are_declared`] holds each claim.
+///
 /// The reasons are load-bearing. `export`'s `--format` is not the report contract's at all —
 /// it names the export format — and it is here so that fact is written down rather than
 /// rediscovered.
-const NO_REPORT: &[(&str, &str)] = &[
+const NO_REPORT: &[Exemption] = &[
     (
         "source search",
+        Declared::Schema,
         "asks a pack's search endpoint, and this fixture holds no pack. `--offline` answers \
          from a pack's fixtures, so `source_add.rs` runs it without a network, against a pack \
          staged for it, and holds every emitted path to this schema",
     ),
     (
         "source add",
+        Declared::Schema,
         "commits a catalog entry — the fixture every golden here reads must not be mutated by \
          one of them — and resolves through a pack this fixture does not hold. Exercised end \
          to end in `source_add.rs`, which asserts the envelope and each draft's fields",
     ),
     (
         "source import",
+        Declared::Schema,
         "writes a `catalog:` commit onto a proposal branch of the repository it reads, and \
          this fixture holds no bibliography. `source_import.rs` runs it over invented BibTeX \
          and CSL-JSON files and holds every emitted path to this schema",
     ),
     (
         "import notes",
+        Declared::Schema,
         "writes a `migrate:` commit onto a proposal branch of the repository it reads, and \
          this fixture holds no folder of notes. `notes_import.rs` runs it over an invented \
          vault and holds every emitted path to this schema",
     ),
     (
         "export",
+        Declared::NotAReport,
         "its `--format` names the export format (bundle, rdf, …), not the report contract",
     ),
     (
         "gates run",
+        Declared::NotAReport,
         "its `--format` is `text` or `github`: it runs four commands, and JSON from each would be \
          four documents. Each gate's own `--format json` is checked here",
     ),
     (
         "bench",
+        Declared::Schema,
         "refuses to run without a committed goal set, and inventing one would measure whoever \
          wrote the fallback",
     ),
     (
         "index verify",
+        Declared::Schema,
         "requires a built index, and the `index` feature to build one",
     ),
-    ("migrate", "a subcommand group, and every migration writes"),
+    (
+        "migrate",
+        Declared::Schema,
+        "a subcommand group, and each operation fills a different part of the report over a \
+         corpus staged for it. `migrate_report.rs` runs them all with `--dry-run`",
+    ),
     (
         "run",
+        Declared::Schema,
         "needs a corpus declaring a capability, and lands a commit when it finds one — the \
          fixture every golden here reads must not be mutated by one of them. Exercised \
          end-to-end against a materialized example in `capability_run.rs`, which asserts the \
@@ -663,6 +737,7 @@ const NO_REPORT: &[(&str, &str)] = &[
     ),
     (
         "phase start",
+        Declared::Schema,
         "opens a branch and lands a `scaffold:` commit carrying the phase record — the fixture \
          every golden here reads must not be mutated by one of them. Exercised end to end \
          against a corpus built for it in `phase_record.rs`, which asserts the envelope and \
@@ -670,44 +745,52 @@ const NO_REPORT: &[(&str, &str)] = &[
     ),
     (
         "phase run",
+        Declared::Schema,
         "invokes the capability manifest and commits, for `run`'s reason and `phase start`'s \
          — and there is no phase to run in a fixture no phase was started in",
     ),
     (
         "phase settle",
+        Declared::Schema,
         "reads a phase record, which only `phase start` writes. It authors nothing, so the \
          objection is not that it writes: it has nothing to answer about here. Covered in \
          `phase_record.rs` beside the two above",
     ),
     (
         "cohort",
+        Declared::Schema,
         "requires paths to derived repositories, which no fixture here holds and which are \
          private on the machines that do — exercised against materialized examples in \
          `cohort.rs`, which asserts the envelope and that the report names no repository",
     ),
     (
         "intersect run",
+        Declared::Schema,
         "needs a role in a rule corpus and a binding naming it, and this fixture holds \
          neither: staging them would put a second corpus under every golden here. \
          `intersect.rs` stages both and holds every emitted path to this schema",
     ),
     (
         "intersect check",
+        Declared::Schema,
         "reads every role and binding, and this fixture holds none — see `intersect run`",
     ),
     (
         "intersect diff",
+        Declared::Schema,
         "reads a binding at two commits, and this fixture holds none — see `intersect run`. \
          `intersect_diff.rs` commits a host twice and holds every emitted path to this schema",
     ),
     (
         "intersect collate",
+        Declared::Schema,
         "reads a collation, a role and the corpora that fill it, and this fixture holds none — \
          see `intersect run`. `intersect_collate.rs` stages seats and holds every emitted path \
          to this schema",
     ),
     (
         "covers",
+        Declared::Tool("covers"),
         "emits the MCP contract's own `covers` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches, and declaring it again in \
          report.schema.json would be a second freeze of one shape. Where it IS checked: \
@@ -717,6 +800,7 @@ const NO_REPORT: &[(&str, &str)] = &[
     ),
     (
         "show",
+        Declared::Tool("get_node"),
         "emits the MCP contract's own `get_node` response shape, or a projection of it under \
          `--select` — dispatched through the same `tools::call` an agent reaches, and declaring \
          it again in report.schema.json would be a second freeze of one shape. Where it IS \
@@ -725,6 +809,7 @@ const NO_REPORT: &[(&str, &str)] = &[
     ),
     (
         "claims",
+        Declared::Tool("claims"),
         "emits the MCP contract's own `claims` response shape — dispatched through the same \
          `tools::call` an agent reaches, and declaring it again in report.schema.json would be \
          a second freeze of one shape. Where it IS checked: `yidam/sdks/parity/mcp/` pins the \
@@ -733,69 +818,74 @@ const NO_REPORT: &[(&str, &str)] = &[
     ),
     (
         "retrieve",
+        Declared::Tool("retrieve"),
         "emits the MCP contract's own `retrieve` response shape — one shape for one answer, \
          dispatched through the same `tools::call` an agent reaches. Declaring it a second time \
-         in report.schema.json would be a second freeze of one shape, under names \
-         (`results`, `scope`, `rejected`, `absence`) that `query`, `pack` and `estimate` also \
-         emit and that this contract deliberately does not declare. Where it IS checked: \
+         in report.schema.json would be a second freeze of one shape. Where it IS checked: \
          `yidam/sdks/parity/mcp/cases/retrieve/` pins the fields and their values for every \
          server, and `tests/suite/retrieve_cli.rs` holds this command's own rendering of them",
     ),
     (
         "cluster pin",
+        Declared::Schema,
         "reads a remote and writes a bundle to a vault: the pin of a cluster run, which has \
          no meaning in a fixture with neither. Exercised against a bare remote and a `file://` \
          vault built for it in `cluster_run.rs`, which asserts the envelope and the record",
     ),
     (
         "cluster step",
+        Declared::Schema,
         "invokes a capability against a bundle from a vault and puts what it built back — \
          `run`'s reason, in a pod's shape. Covered in `cluster_run.rs` beside `cluster pin`",
     ),
     (
         "cluster land",
+        Declared::Schema,
         "moves a ref on a remote, which is the one write the whole cluster design exists to \
          confine to one place. Covered in `cluster_run.rs`, including the attempt that must \
          fail",
     ),
     (
         "cluster admit",
+        Declared::Schema,
         "reads `due`'s clocks over a clone of a remote and counts its proposal branches — \
          `due`'s reason for being live, plus a remote no fixture here holds. Covered in \
          `cluster_run.rs`",
     ),
     (
         "cluster survey",
+        Declared::Schema,
         "plans a gather at a pin read from a vault, over a `tonpa.lock` whose peers are \
          bundles in that vault — the pin's reason. Covered in `cluster_run.rs`, which runs the \
          survey, ask and gather pods end to end and reads each record out of its envelope",
     ),
     (
         "cluster ask",
+        Declared::Schema,
         "asks one peer from a bundle in a vault, or fetched from its lock url, and puts its \
          record back — `cluster step`'s reason. Covered in `cluster_run.rs` beside `cluster \
          survey`",
     ),
     (
         "cluster gather",
+        Declared::Schema,
         "settles the askers' records, which live in a vault, into commits on a pin that lives \
          there too. Covered in `cluster_run.rs` beside `cluster survey`, through the land",
     ),
     (
         "dispatch",
+        Declared::Schema,
         "requires `ma/*` seats, their registry rows and a declared elector, which the fixture \
          holds none of, and lands a branch when it has them. Exercised end to end in \
          `dispatch.rs`, which asserts the envelope, each seat's outcome and the exit code",
     ),
     (
         "gather",
+        Declared::Schema,
         "requires `.yidam/gathers/<name>.toml` and installed peers, which the fixture holds \
          neither of, and lands a branch when it has them. Exercised end to end in `gather.rs`, \
          which asserts the envelope and every peer's outcome",
     ),
-    ("query", "requires a query expression"),
-    ("pack", "requires a query expression"),
-    ("estimate", "requires a query expression"),
 ];
 
 /// `--help` for a command or group.
@@ -950,7 +1040,7 @@ fn uncovered_against(
     population: &BTreeSet<String>,
     commands: &[(&str, &[&str])],
     live_cmds: &[(&str, &[&str])],
-    exemptions: &[(&str, &str)],
+    exemptions: &[Exemption],
 ) -> Vec<String> {
     let golden: BTreeSet<String> = commands
         .iter()
@@ -960,7 +1050,7 @@ fn uncovered_against(
         .iter()
         .map(|(_, args)| path_of(args, population))
         .collect();
-    let exempt: BTreeSet<&str> = exemptions.iter().map(|(name, _)| *name).collect();
+    let exempt: BTreeSet<&str> = exemptions.iter().map(|(name, ..)| *name).collect();
 
     population
         .iter()
@@ -1017,9 +1107,9 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
     }
 
     // And an exemption is load-bearing the same way: `run` is covered by nothing else.
-    let holed: Vec<(&str, &str)> = NO_REPORT
+    let holed: Vec<Exemption> = NO_REPORT
         .iter()
-        .filter(|(name, _)| *name != "run")
+        .filter(|(name, ..)| *name != "run")
         .copied()
         .collect();
     assert!(
@@ -1061,7 +1151,7 @@ fn every_reporting_command_has_its_fields_checked() {
     // this check.
     let stale: Vec<&str> = NO_REPORT
         .iter()
-        .map(|(name, _)| *name)
+        .map(|(name, ..)| *name)
         .filter(|n| !population.contains(*n))
         .collect();
     assert!(
@@ -1069,6 +1159,110 @@ fn every_reporting_command_has_its_fields_checked() {
         "NO_REPORT names {stale:?}, which no longer emit a report. An exemption is a licence \
          to go unchecked; delete the ones nothing needs."
     );
+}
+
+/// What is wrong with where `exemption` says its command's fields are declared, or `None`.
+///
+/// Each of the three claims is asked of the document it names, and never taken on its word.
+fn undeclared(
+    (command, declared, _): &Exemption,
+    schema: &serde_json::Value,
+    tools: &serde_json::Value,
+) -> Option<String> {
+    match declared {
+        Declared::Schema => {
+            let named = schema["properties"].as_object()?.values().any(|field| {
+                let commands = field["x-commands"].as_array();
+                commands.is_some_and(|c| c.iter().any(|c| c == command))
+            });
+            (!named).then(|| {
+                format!("`{command}`: no field of report.schema.json names it in `x-commands`")
+            })
+        }
+        Declared::Tool(tool) => {
+            let held = tools["tools"].as_array()?.iter().any(|t| {
+                t["name"] == *tool
+                    && t["outputSchema"]["properties"]
+                        .as_object()
+                        .is_some_and(|p| !p.is_empty())
+            });
+            (!held).then(|| {
+                format!("`{command}`: mcp/tools.json declares no output for a tool `{tool}`")
+            })
+        }
+        Declared::NotAReport => {
+            let words: Vec<&str> = command.split(' ').collect();
+            let help = yidam().args(&words).arg("--help").output().unwrap();
+            let help = String::from_utf8_lossy(&help.stdout);
+            let formats = help.split_once("--format").map_or("", |(_, after)| after);
+            let formats = formats.split("\n      --").next().unwrap_or_default();
+            let values = formats.split_once("Possible values:");
+            let json = values.is_none_or(|(_, v)| {
+                v.lines().any(|l| {
+                    l.trim()
+                        .strip_prefix("- json")
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+                })
+            });
+            json.then(|| format!("`{command}`: its `--format` prints JSON, so it has fields"))
+        }
+    }
+}
+
+/// The MCP contract's tools, whose answers four commands print as they are.
+fn mcp_tools() -> serde_json::Value {
+    let path = common::repo_root().join("yidam/sdks/parity/mcp/tools.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"))
+}
+
+/// A reason for having no golden is not a reason for having no declaration (#2747).
+///
+/// Nineteen commands were on [`NO_REPORT`] with a true sentence about the fixture, and a suite of
+/// their own that asserted a field or two, and a consumer had no document to read their reports
+/// against. Nothing was red, because nothing asked where the fields were written down.
+#[test]
+fn every_exemption_says_where_the_fields_are_declared() {
+    let (schema, tools) = (schema(), mcp_tools());
+    let wrong: Vec<String> = NO_REPORT
+        .iter()
+        .filter_map(|exemption| undeclared(exemption, &schema, &tools))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "NO_REPORT excuses these from a golden, and their fields are declared nowhere:\n  \
+         {}\n\nDeclare every field the command prints in report.schema.json with the command in \
+         its `x-commands`, and hold the report in the command's own suite.",
+        wrong.join("\n  ")
+    );
+}
+
+/// The check above, watched failing: each claim, made of a command it is not true of.
+#[test]
+fn an_exemption_that_names_nowhere_is_refused() {
+    let (schema, tools) = (schema(), mcp_tools());
+    let refused = |e: Exemption| undeclared(&e, &schema, &tools);
+    assert!(refused(("run", Declared::Schema, "")).is_none());
+    assert!(refused(("show", Declared::Tool("get_node"), "")).is_none());
+    assert!(refused(("export", Declared::NotAReport, "")).is_none());
+
+    // `run` before #2747: nothing in the schema names it.
+    let mut before = schema.clone();
+    for field in before["properties"].as_object_mut().unwrap().values_mut() {
+        if let Some(commands) = field["x-commands"].as_array_mut() {
+            commands.retain(|c| c != "run");
+        }
+    }
+    let run = ("run", Declared::Schema, "");
+    assert!(undeclared(&run, &before, &tools).is_some());
+
+    for lie in [
+        ("show", Declared::Schema, ""),
+        ("show", Declared::Tool("show"), ""),
+        ("run", Declared::NotAReport, ""),
+    ] {
+        assert!(refused(lie).is_some(), "{lie:?} was believed");
+    }
 }
 
 #[test]
@@ -1742,6 +1936,22 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("source add", &[], "source_add.rs"),
     ("source import", &[], "source_import.rs"),
     ("source search", &[], "source_add.rs"),
+    ("bench", &[], "bench.rs"),
+    ("cluster admit", &[], "cluster_run/report.rs"),
+    ("cluster ask", &[], "cluster_run/report.rs"),
+    ("cluster gather", &[], "cluster_run/report.rs"),
+    ("cluster land", &[], "cluster_run/report.rs"),
+    ("cluster pin", &[], "cluster_run/report.rs"),
+    ("cluster step", &[], "cluster_run/report.rs"),
+    ("cluster survey", &[], "cluster_run/report.rs"),
+    ("cohort", &[], "cohort.rs"),
+    ("dispatch", &[], "dispatch.rs"),
+    ("gather", &[], "gather.rs"),
+    ("migrate", &[], "migrate_report.rs"),
+    ("phase run", &[], "phase_record.rs"),
+    ("phase settle", &[], "phase_record.rs"),
+    ("phase start", &[], "phase_record.rs"),
+    ("run", &[], "capability_run.rs"),
 ];
 
 /// The fields every `assert_emits` call for `command` in `text` excuses, or `None` where there is
@@ -1847,7 +2057,73 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
             unheld.is_empty(),
             "{file} is said to hold {unheld:?} of `{command}`, and every call there excuses it"
         );
+        let wrong = nested_unheld(&text, command, UNSHAPED);
+        assert!(wrong.is_none(), "{file}: {}", wrong.unwrap_or_default());
     }
+    for (command, _) in UNSHAPED {
+        assert!(
+            HELD_ELSEWHERE.iter().any(|(c, ..)| c == command),
+            "UNSHAPED names `{command}`, which HELD_ELSEWHERE does not"
+        );
+    }
+}
+
+/// The commands of [`HELD_ELSEWHERE`] whose suite holds what they print to the schema, and not the
+/// schema to what they print, and why. Each still calls [`common::assert_declared`], so a field
+/// below the top cannot be printed and left undeclared.
+const UNSHAPED: &[(&str, &str)] = &[
+    ("cycle", IN_GOLDENS),
+    ("neighbors", IN_GOLDENS),
+    ("record", IN_GOLDENS),
+    ("intersect check", BY_ITS_OWN_LIST),
+    ("intersect run", BY_ITS_OWN_LIST),
+    ("intersect collate", SHARES_ROWS),
+    ("intersect diff", SHARES_ROWS),
+];
+const IN_GOLDENS: &str = "its report is a golden or a live report of this file, and the suite \
+     holds only the fields that fixture cannot make";
+const BY_ITS_OWN_LIST: &str = "`intersect.rs` lists every declared path nothing there reaches, \
+     and what a measure prints depends on the build's features";
+const SHARES_ROWS: &str = "its rows share definitions with `intersect run`, whose suite reaches \
+     them, and what a measure prints depends on the build's features";
+
+/// Why the suite `text` does not hold the paths below the top of `command`'s report, or `None`
+/// where it does (#2747). [`common::assert_emits`] reads top-level fields only, so on its own it
+/// lets a nested one be printed and never declared.
+fn nested_unheld(text: &str, command: &str, unshaped: &[(&str, &str)]) -> Option<String> {
+    let calls = |check: &str| {
+        let mut calls = text.split(check).skip(1);
+        calls.any(|call| call.trim_start().starts_with(&format!("\"{command}\"")))
+    };
+    let excused = unshaped
+        .iter()
+        .any(|(c, why)| *c == command && !why.trim().is_empty());
+    match (calls("assert_shape("), calls("assert_declared("), excused) {
+        (true, _, false) | (false, true, true) => None,
+        (true, _, true) => Some(format!(
+            "`{command}` has a line in UNSHAPED, and `assert_shape` holds it"
+        )),
+        (false, true, false) => Some(format!(
+            "`{command}` is held by `assert_declared` alone. Call `assert_shape`, or say in \
+             UNSHAPED why not"
+        )),
+        (false, false, _) => Some(format!(
+            "nothing holds the paths below the top of `{command}`'s report. Call `assert_shape`"
+        )),
+    }
+}
+
+#[test]
+fn a_command_held_only_at_the_top_is_refused() {
+    let top = r#"assert_emits("a b", [&x], &[]);"#;
+    let declared = format!("{top} common::assert_declared(\"a b\", [&x]);");
+    let shaped = format!("{top} common::assert_shape(\n \"a b\", [&x], &[]);");
+    let why: &[(&str, &str)] = &[("a b", "a reason")];
+    let refused = |text: &str, unshaped| nested_unheld(text, "a b", unshaped).is_some();
+    assert!(refused(top, &[]) && refused(top, why));
+    assert!(refused(&declared, &[]) && refused(&declared, &[("a b", " ")]));
+    assert!(refused(&shaped, why));
+    assert!(!refused(&declared, why) && !refused(&shaped, &[]));
 }
 
 /// The `skipped` verdict, against the contract that declares it.
@@ -2710,6 +2986,17 @@ fn declarations(
     }
 }
 
+/// Why [`UNREACHED`] holds a shape of a field that commands here emit in another shape: the command
+/// whose shape it is cannot run here, and its own suite reaches every path of it.
+const BENCH_ONLY: &str = "`bench` only, which needs a goal set: see NO_REPORT. `bench.rs` holds \
+     every path of its reports with `assert_shape` (#2747)";
+const MIGRATE_ONLY: &str = "`migrate` only, whose operations need a corpus each: see NO_REPORT. \
+     `migrate_report.rs` holds every path of its report with `assert_shape` (#2747)";
+const RUN_ONLY: &str = "`run` only, which needs a capability and commits: see NO_REPORT. \
+     `capability_run.rs` holds every path of its report with `assert_shape` (#2747)";
+const MAPPING: &str = "a selected property that holds a mapping or a list of them, which no node \
+     here does. `query_history.rs` writes one and holds every emitted path to this schema (#2747)";
+
 /// Declarations this fixture cannot reach, and why — by path prefix, one entry per family.
 ///
 /// **An inverted roster, for `NO_REPORT`'s reason.** A list of what *is* covered stops covering
@@ -2724,6 +3011,45 @@ fn declarations(
 /// `stage.toml` says why the followable catalog arm and the held kuten arm are covered end-to-end
 /// instead of here, and `NO_REPORT` says why `index-verify` cannot run at all.
 const UNREACHED: &[(&str, &str)] = &[
+    ("corpus.ceiling_reaches_claim", BENCH_ONLY),
+    ("corpus.classes", BENCH_ONLY),
+    ("corpus.narrowing_ceiling", BENCH_ONLY),
+    ("corpus.nodes", BENCH_ONLY),
+    ("corpus.smallest_class", BENCH_ONLY),
+    ("corpus.smallest_class_size", BENCH_ONLY),
+    ("decision.drafted", MIGRATE_ONLY),
+    ("decision.file", MIGRATE_ONLY),
+    ("decision.id", MIGRATE_ONLY),
+    ("findings[].id", MIGRATE_ONLY),
+    ("findings[].line", MIGRATE_ONLY),
+    ("findings[].node", MIGRATE_ONLY),
+    ("moved_from[]", MIGRATE_ONLY),
+    ("steps[].after", RUN_ONLY),
+    ("steps[].because", RUN_ONLY),
+    ("steps[].committed", RUN_ONLY),
+    ("steps[].freshness", RUN_ONLY),
+    ("steps[].input_commit", RUN_ONLY),
+    ("steps[].inputs", RUN_ONLY),
+    ("steps[].kind", RUN_ONLY),
+    ("steps[].noted", RUN_ONLY),
+    ("steps[].outcome", RUN_ONLY),
+    ("steps[].outputs", RUN_ONLY),
+    ("steps[].receipt", RUN_ONLY),
+    ("steps[].route", RUN_ONLY),
+    ("steps[].step", RUN_ONLY),
+    ("steps[].step_stderr", RUN_ONLY),
+    ("steps[].unchanged_outputs", RUN_ONLY),
+    ("steps[].verb", RUN_ONLY),
+    ("results[].*.*", MAPPING),
+    ("results[].*[].*", MAPPING),
+    ("series[].results[].*.*", MAPPING),
+    ("series[].results[].*[].*", MAPPING),
+    (
+        "series[].rejected",
+        "a commit whose ontology lacks a class the query names, and every commit here has both \
+         classes. `query_history.rs` adds one late and holds every emitted path to this schema \
+         (#2747)",
+    ),
     (
         "classes[].edges[].cardinality",
         "`graph` emits it only for an edge that declares `cardinality:`, and this fixture's \
@@ -2956,24 +3282,6 @@ const UNREACHED: &[(&str, &str)] = &[
          checks a collation and holds every emitted path to this schema",
     ),
     (
-        "search",
-        "`source search` is on NO_REPORT: it needs a pack, and this fixture holds none",
-    ),
-    (
-        "drafts",
-        "`source add` is on NO_REPORT: it commits, and needs a pack this fixture does not hold",
-    ),
-    (
-        "import",
-        "`source import` is on NO_REPORT: it commits, and needs a bibliography this fixture \
-         does not hold",
-    ),
-    (
-        "notes",
-        "`import notes` is on NO_REPORT: it commits, and needs a folder of notes this fixture \
-         does not hold",
-    ),
-    (
         "blessed",
         "`lint --bless` rewrites the baseline, and every invocation in this file is read-only \
          against a fixture the next test reads",
@@ -3103,18 +3411,6 @@ const UNREACHED: &[(&str, &str)] = &[
          asserts the serialized item's keys and its `freshness` spelling against these names",
     ),
     (
-        "index",
-        "`index-verify` only, which needs a built index and the `vector-read` feature to build one \
-         (see NO_REPORT)",
-    ),
-    ("max_drift", "`index-verify` only — see `index`"),
-    ("model_id", "`index-verify` only — see `index`"),
-    ("probe", "`index-verify` only — see `index`"),
-    ("problems", "`index-verify` only — see `index`"),
-    ("runtime", "`index-verify` only — see `index`"),
-    ("tolerance", "`index-verify` only — see `index`"),
-    ("verdict", "`index-verify` only — see `index`"),
-    (
         "disallowed_builtins",
         "`policy check`'s unhealthy arm needs a committed `.yidam/policy/` calling a builtin \
          this build does not carry. The fixture has none on purpose — `policy-check`'s golden \
@@ -3232,6 +3528,40 @@ fn owner(path: &str) -> Option<usize> {
     })
 }
 
+/// The fields no command but those of [`HELD_ELSEWHERE`] emits, where each of those suites holds
+/// the whole shape with [`common::assert_shape`].
+///
+/// That call asks the question below of the suite's own reports: every path the contract declares
+/// for the command is carried by one of them, or is excused there by name. So these need no
+/// [`UNREACHED`] entry, which would only say what the call checks (#2747). A field that a command
+/// here emits too is not among them, and neither is one with a suite that never makes the call.
+fn held_by_their_own_suites(schema: &serde_json::Value) -> BTreeSet<String> {
+    let suite = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/suite");
+    let shaped: BTreeSet<&str> = HELD_ELSEWHERE
+        .iter()
+        .filter(|(command, fields, file)| {
+            let text = std::fs::read_to_string(suite.join(file)).expect(file);
+            let named = format!("\"{command}\"");
+            fields.is_empty()
+                && text
+                    .split("assert_shape(")
+                    .skip(1)
+                    .any(|call| call.trim_start().starts_with(&named))
+        })
+        .map(|(command, ..)| *command)
+        .collect();
+    schema["properties"]
+        .as_object()
+        .expect("the contract's fields")
+        .iter()
+        .filter(|(_, field)| {
+            let commands = field["x-commands"].as_array();
+            commands.is_some_and(|c| c.iter().all(|c| shaped.contains(c.as_str().unwrap_or(""))))
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
 /// The converse of the two checks above: **every declaration is reached by something.**
 ///
 /// Reached means a document produced a value at that path — a golden's, or a live run's. The two
@@ -3292,7 +3622,11 @@ fn every_declaration_is_reached_by_something() {
         );
     }
 
-    let unreached: Vec<&String> = declared.difference(&reached).collect();
+    let held = held_by_their_own_suites(&schema);
+    let unreached: Vec<&String> = declared
+        .difference(&reached)
+        .filter(|path| !held.contains(path.split(['.', '[']).next().unwrap_or_default()))
+        .collect();
     let stray: Vec<&&String> = unreached.iter().filter(|p| owner(p).is_none()).collect();
     assert!(
         stray.is_empty(),

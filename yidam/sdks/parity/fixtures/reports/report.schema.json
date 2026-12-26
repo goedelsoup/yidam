@@ -1618,6 +1618,1588 @@
           }
         }
       }
+    },
+    "query_diagnostic": {
+      "type": "object",
+      "description": "A note about a query step that ran anyway.",
+      "required": [
+        "level",
+        "step",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "warn",
+            "info"
+          ],
+          "description": "`warn`: something is probably wrong and the step ran anyway. `info`: something was decided that the caller could not otherwise see. An error is not a diagnostic; it is `rejected`."
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The step it is about, zero-based."
+        },
+        "code": {
+          "type": "string",
+          "description": "The diagnostic's stable identifier, such as `narrowed` or `undeclared-relationship`. A plain string for the reason `rejected.code` is one: `mcp/tools.json` freezes that vocabulary."
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "query_cost": {
+      "type": "object",
+      "description": "What a query cost the binary that ran it.",
+      "required": [
+        "steps",
+        "edges_walked",
+        "nodes_read",
+        "chars",
+        "tokens",
+        "corpus_nodes"
+      ],
+      "properties": {
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The length of the path asked for."
+        },
+        "edges_walked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodes_read": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Nodes the walk evaluated, and not the ones it loaded."
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The serialized length of the rows, so the cost of the answer and not of the walk."
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "`chars` over 4."
+        },
+        "corpus_nodes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many nodes the corpora asked hold."
+        }
+      }
+    },
+    "query_row": {
+      "type": "object",
+      "required": [
+        "origin"
+      ],
+      "description": "One matched node, holding the fields `--select` named: `node`, `class` and `label` unless it named others. A field the node does not have is null.",
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "The node's id, corpus-relative. Qualified as `<package>::<id>` when a dependency holds it."
+        },
+        "origin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null for this repository's own node, and the package's name for a dependency's. On every row, whatever was selected."
+        },
+        "class": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "The node's file, whole, as of the commit the query read."
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "array",
+          "object",
+          "null"
+        ],
+        "description": "`properties.<name>`, for each property selected. Scalars are one string, a list of them joined with `, `. A value that holds a mapping, such as a `quotation`, is carried as written.",
+        "items": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "array",
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "null"
+            ],
+            "description": "A key of the corpus's own."
+          }
+        },
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "array",
+            "object",
+            "null"
+          ],
+          "description": "A key of the corpus's own."
+        }
+      }
+    },
+    "query_step": {
+      "type": "object",
+      "description": "`query` only. One step of the path, parsed.",
+      "required": [
+        "class",
+        "anchor",
+        "predicates",
+        "classes",
+        "hop"
+      ],
+      "properties": {
+        "class": {
+          "type": "string",
+          "description": "As written, `*` included."
+        },
+        "anchor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The text after `~`, or null."
+        },
+        "predicates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each predicate, spelled back."
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The classes the step may match, once `*` has been narrowed."
+        },
+        "hop": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The hop that leaves this step, or null on the last.",
+          "required": [
+            "relationship",
+            "direction"
+          ],
+          "properties": {
+            "relationship": {
+              "type": "string"
+            },
+            "direction": {
+              "enum": [
+                "out",
+                "in"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "run_step": {
+      "type": "object",
+      "description": "`run` only. One step of the plan, and what was done about it.",
+      "required": [
+        "step",
+        "kind",
+        "verb",
+        "route",
+        "after",
+        "freshness",
+        "because",
+        "outcome",
+        "input_commit",
+        "inputs",
+        "outputs",
+        "receipt",
+        "committed",
+        "noted",
+        "unchanged_outputs",
+        "step_stderr"
+      ],
+      "properties": {
+        "step": {
+          "type": "string",
+          "description": "The capability's name in `.yidam/capabilities.toml`."
+        },
+        "kind": {
+          "enum": [
+            "connector",
+            "calculator",
+            "featurizer"
+          ]
+        },
+        "verb": {
+          "type": "string",
+          "description": "The verb its commits lead with."
+        },
+        "route": {
+          "enum": [
+            "branch",
+            "proposal"
+          ],
+          "description": "Where its commits go, decided by its verb: the invoking branch, or `propose/<head>`."
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The steps it declares it waits for."
+        },
+        "freshness": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ],
+          "description": "Whether its committed result stands. `unknown` only under `--dry-run`, for a step whose inputs an earlier step would write."
+        },
+        "because": {
+          "type": "string",
+          "description": "Why it has that freshness."
+        },
+        "outcome": {
+          "enum": [
+            "ran",
+            "skipped",
+            "planned"
+          ],
+          "description": "`planned` only under `--dry-run`."
+        },
+        "input_commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit its inputs were read from. Null for a step `--dry-run` could not give a tree."
+        },
+        "inputs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many files its `reads` resolved to."
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What it produced, as repository-relative paths."
+        },
+        "receipt": {
+          "type": "string",
+          "description": "Repository-relative path of its receipt."
+        },
+        "committed": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The commit it landed, or null when it changed nothing.",
+          "required": [
+            "branch",
+            "commit",
+            "subject"
+          ],
+          "properties": {
+            "branch": {
+              "type": "string",
+              "description": "The ref that moved."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            }
+          }
+        },
+        "noted": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The note written in place of a commit, where it reproduced its committed receipt (RFC-0052). Null otherwise.",
+          "required": [
+            "notes_ref",
+            "receipt_blob",
+            "commit"
+          ],
+          "properties": {
+            "notes_ref": {
+              "type": "string",
+              "description": "Always `refs/notes/yidam-runs`."
+            },
+            "receipt_blob": {
+              "type": "string",
+              "description": "The receipt the note is on, abbreviated."
+            },
+            "commit": {
+              "type": "string",
+              "description": "The notes commit, abbreviated."
+            }
+          }
+        },
+        "unchanged_outputs": {
+          "type": "boolean",
+          "description": "Whether it ran and produced the bytes already committed."
+        },
+        "step_stderr": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the step wrote on stderr, or null."
+        }
+      }
+    },
+    "query_series_row": {
+      "type": "object",
+      "description": "`query --between` only. The answer at one commit.",
+      "required": [
+        "commit",
+        "date",
+        "rejected",
+        "diagnostics",
+        "results",
+        "matched",
+        "returned",
+        "cost",
+        "unschematised",
+        "changed"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "The committer's date, ISO-8601."
+        },
+        "rejected": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Why the query could not run at this commit, or null when it ran. The shape of `rejected` at the top of the report.",
+          "required": [
+            "step",
+            "code",
+            "message"
+          ],
+          "properties": {
+            "step": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/query_diagnostic"
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/query_row"
+          }
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost": {
+          "$ref": "#/$defs/query_cost"
+        },
+        "unschematised": {
+          "type": "boolean",
+          "description": "As `unschematised` at the top of a `query` report, for this commit."
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "Whether the matched set differs from the row before. Read from the whole set, so one node lost and another gained is a change."
+        }
+      }
+    },
+    "query_withheld": {
+      "type": "object",
+      "description": "`query --paths` only. A class path that was found and could not be offered.",
+      "required": [
+        "query",
+        "chains",
+        "code",
+        "reason"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "The path as it would be written. It does not run as it is."
+        },
+        "chains": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`rejected.code` when `query` refused the path. Null when it ran and missed the target, which is a defect in the command."
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "pack_budget": {
+      "type": "object",
+      "description": "`pack` only. What the pack cost, and what it was allowed to.",
+      "required": [
+        "tokens",
+        "used",
+        "chars",
+        "basis",
+        "over_budget"
+      ],
+      "properties": {
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "What was asked for. Null when the pack was unbounded."
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What the pack runs to."
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "basis": {
+          "type": "string",
+          "description": "How both figures were computed."
+        },
+        "over_budget": {
+          "type": "boolean",
+          "description": "True when `used` exceeds `tokens`, which happens only where the budget cannot hold the pack's own account of what it left out."
+        }
+      }
+    },
+    "bench_shape": {
+      "type": "object",
+      "description": "`bench` only. What a corpus can show, whatever the arms did.",
+      "required": [
+        "nodes",
+        "classes",
+        "smallest_class",
+        "smallest_class_size",
+        "narrowing_ceiling",
+        "ceiling_reaches_claim"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "classes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "smallest_class": {
+          "type": "string"
+        },
+        "smallest_class_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "narrowing_ceiling": {
+          "type": "number",
+          "description": "`nodes` over `smallest_class_size`: the most a class predicate alone could narrow this corpus."
+        },
+        "ceiling_reaches_claim": {
+          "type": "boolean",
+          "description": "Whether that ceiling reaches the low end of the range the paper claims."
+        }
+      }
+    },
+    "bench_arm": {
+      "type": "object",
+      "description": "`bench` only. One arm's result, on one goal or as the mean of a size.",
+      "required": [
+        "arm",
+        "ran",
+        "unavailable_reason",
+        "returned",
+        "hits",
+        "candidates",
+        "precision",
+        "recall",
+        "nodes_read",
+        "tokens",
+        "traversal_nodes_read"
+      ],
+      "properties": {
+        "arm": {
+          "type": "string",
+          "description": "The arm's name: `flat`, `full-scan`, `focused-scan` or `anchored`."
+        },
+        "ran": {
+          "type": "boolean"
+        },
+        "unavailable_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the arm did not run, or null when it did."
+        },
+        "returned": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node ids it returned, in rank order, capped. `candidates` is never capped."
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The expected nodes among them."
+        },
+        "candidates": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "How many nodes the agent had to consider: precision's denominator."
+        },
+        "precision": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "recall": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nodes_read": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Nodes an agent would have to read to use the answer."
+        },
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Those nodes' text, at 4 characters to a token."
+        },
+        "traversal_nodes_read": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Nodes the engine touched to find the answer. Null for an arm where that is what the agent read."
+        },
+        "absence": {
+          "type": "string",
+          "description": "The code the arm's engine gave for an empty answer. Absent when it gave none."
+        },
+        "negative": {
+          "enum": [
+            "pass",
+            "fail",
+            "not-applicable"
+          ],
+          "description": "How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run."
+        },
+        "negative_reason": {
+          "type": "string",
+          "description": "Why the verdict is `not-applicable`. Absent otherwise."
+        }
+      }
+    },
+    "bench_summary": {
+      "type": "object",
+      "description": "`bench` only. The means over the goals. A mean is null where its arm ran on none.",
+      "required": [
+        "compared",
+        "reported_only",
+        "added_after",
+        "flat_mean_precision",
+        "flat_mean_recall",
+        "full_scan_mean_precision",
+        "full_scan_mean_recall",
+        "anchored_mean_precision",
+        "anchored_mean_recall",
+        "negative"
+      ],
+      "properties": {
+        "compared": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Goals both arms could express, which carry the comparison."
+        },
+        "reported_only": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Goals one arm could not express."
+        },
+        "added_after": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Goals that were not registered beforehand. Counted, and not left out of the means."
+        },
+        "flat_mean_precision": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flat_mean_recall": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "full_scan_mean_precision": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "full_scan_mean_recall": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "anchored_mean_precision": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "anchored_mean_recall": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "negative": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The negative goals, which are in none of the means. Null when the goal set has none.",
+          "required": [
+            "goals",
+            "anchored_passed",
+            "flat_passed",
+            "flat_not_applicable"
+          ],
+          "properties": {
+            "goals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "anchored_passed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "flat_passed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "flat_not_applicable": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Goals where the flat arm had no verdict."
+            }
+          }
+        }
+      }
+    },
+    "cohort_skipped": {
+      "type": "object",
+      "description": "`cohort` only. A path given that is not a derived repository.",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The path as given. Only with `--paths`, and absent otherwise."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it is not a derived repository. A path in it is redacted without `--paths`."
+        }
+      }
+    },
+    "cohort_norm": {
+      "type": "object",
+      "description": "`cohort` only. How one norm stands across the members.",
+      "required": [
+        "norm",
+        "document",
+        "reads",
+        "held",
+        "lost",
+        "vintage",
+        "unmeasurable"
+      ],
+      "properties": {
+        "norm": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string",
+          "description": "The prelude document that states it, relative to `yidam/prelude/`."
+        },
+        "reads": {
+          "type": "string",
+          "description": "What is measured, in one line."
+        },
+        "held": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lost": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vintage": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members whose prelude could not have produced the rule. Never counted in `lost`."
+        },
+        "unmeasurable": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members the question could not be asked of."
+        }
+      }
+    },
+    "dispatch_seat": {
+      "type": "object",
+      "description": "`dispatch` only. One seat, and what became of the run asked of it. An optional field is absent where the run did not get that far.",
+      "required": [
+        "seat",
+        "branch",
+        "outcome"
+      ],
+      "properties": {
+        "seat": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string",
+          "description": "The seat's own branch, `ma/<seat>`."
+        },
+        "outcome": {
+          "enum": [
+            "proposed",
+            "unchanged",
+            "dry-run",
+            "refused",
+            "failed"
+          ],
+          "description": "`proposed`: its position is on a proposal branch. `unchanged`: that branch, or the seat, already holds exactly this. `dry-run`: it ran and nothing was written. `refused`: it was not run. `failed`: it ran, and exited nonzero, wrote outside its declaration, or wrote no position."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it was refused or failed."
+        },
+        "tip": {
+          "type": "string",
+          "description": "The seat's tip the run was read from, abbreviated."
+        },
+        "model": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "config": {
+          "type": "string",
+          "description": "The digest of the argv and configuration files it ran under."
+        },
+        "verb": {
+          "type": "string",
+          "description": "`open`, or `revise` where the seat already held a position on the question."
+        },
+        "position": {
+          "type": "string",
+          "description": "Where the position was written, repository-relative."
+        },
+        "proposal": {
+          "type": "string",
+          "description": "The proposal branch, where one was written or already held this."
+        },
+        "commit": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string",
+          "description": "What the elector wrote on stderr, where it wrote anything."
+        }
+      }
+    },
+    "gather_cite": {
+      "type": "object",
+      "description": "One citation into a peer, in RFC-0019's shape. It has no tag: a peer's standing is the peer's to record.",
+      "required": [
+        "package",
+        "node",
+        "commit",
+        "span"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string",
+          "description": "The commit the peer's bundle was built from."
+        },
+        "span": {
+          "type": "string",
+          "description": "The words quoted from the node."
+        }
+      }
+    },
+    "gather_outcome": {
+      "enum": [
+        "answered",
+        "empty",
+        "unaligned",
+        "refused",
+        "missing",
+        "undeclared"
+      ],
+      "description": "`answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named."
+    },
+    "gather_peer": {
+      "type": "object",
+      "description": "`gather` and `cluster survey`. One peer, and how asking it went.",
+      "required": [
+        "package",
+        "outcome",
+        "matched",
+        "cited",
+        "unquotable"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/gather_outcome"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, where the outcome does not say it all."
+        },
+        "pin": {
+          "type": "string",
+          "description": "The commit every citation into this peer carries."
+        },
+        "asked": {
+          "type": "string",
+          "description": "The query as the peer was asked it, in the peer's names."
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cited": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unquotable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Matched nodes whose answer could not be quoted word for word, and so were not cited."
+        }
+      }
+    },
+    "gather_landed": {
+      "type": "object",
+      "description": "`gather` only. What was committed, and where.",
+      "required": [
+        "branch",
+        "commits",
+        "nodes",
+        "receipts",
+        "unchanged"
+      ],
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Short shas, oldest first. Empty when `unchanged`."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Repository-relative paths of the question nodes."
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Repository-relative paths of the receipts, one for each peer that answered or said nothing."
+        },
+        "unchanged": {
+          "type": "boolean",
+          "description": "The branch or HEAD already held exactly this, so nothing was written."
+        }
+      }
+    },
+    "migrate_violation": {
+      "type": "object",
+      "description": "`migrate` only. One instance, and what the migration left in it.",
+      "required": [
+        "node",
+        "detail"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Repository-relative path of the instance."
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "migrate_decision": {
+      "type": "object",
+      "description": "`migrate` only. The decision record a class change belongs to.",
+      "required": [
+        "id",
+        "file",
+        "drafted"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "description": "Repository-relative."
+        },
+        "drafted": {
+          "type": "boolean",
+          "description": "Whether this migration writes it. False for one that already exists."
+        }
+      }
+    },
+    "migrate_finding": {
+      "type": "object",
+      "description": "`migrate findings` only. One `propose` paragraph lifted into a record.",
+      "required": [
+        "node",
+        "line",
+        "check",
+        "id"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Repository-relative path of the node or catalog entry."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The line the paragraph started on."
+        },
+        "check": {
+          "type": "string",
+          "description": "The check it carried."
+        },
+        "id": {
+          "type": "string",
+          "description": "The id of the record written."
+        }
+      }
+    },
+    "cluster_pin": {
+      "type": "object",
+      "description": "`cluster pin`, and `next` in `cluster land`. The corpus a step reads: a branch, its tip, and where the bytes are.",
+      "required": [
+        "format_version",
+        "branch",
+        "sha",
+        "bundle"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "branch": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string",
+          "description": "The branch's tip."
+        },
+        "bundle": {
+          "type": "string",
+          "description": "The vault digest of a git bundle whose `refs/heads/<branch>` is `sha`."
+        }
+      }
+    },
+    "cluster_step": {
+      "type": "object",
+      "description": "`cluster step` and `cluster gather`. What a pod built, for the lander.",
+      "required": [
+        "format_version",
+        "step",
+        "outcome",
+        "sha",
+        "class",
+        "verb",
+        "receipt",
+        "input",
+        "bundle"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "step": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "ran",
+            "fresh",
+            "unchanged"
+          ],
+          "description": "`ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked. `unchanged`: it ran and built the tree already there."
+        },
+        "sha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit built. Null unless `outcome` is `ran`."
+        },
+        "class": {
+          "$ref": "#/$defs/commit_kind"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "receipt": {
+          "type": "string",
+          "description": "Where the receipt is in that commit's tree."
+        },
+        "input": {
+          "type": "string",
+          "description": "The pinned commit it ran against, which is the commit's parent."
+        },
+        "bundle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The vault digest of a bundle that carries the commit. Null unless `outcome` is `ran`."
+        }
+      }
+    },
+    "cluster_column": {
+      "type": "object",
+      "description": "`cluster step --seat` only. One seat of a collation, read on its own.",
+      "required": [
+        "format_version",
+        "step",
+        "seat",
+        "input",
+        "column"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "step": {
+          "type": "string",
+          "description": "`intersect/<collation>`."
+        },
+        "seat": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string",
+          "description": "The pinned commit the seat was read at."
+        },
+        "column": {
+          "type": "string",
+          "description": "The vault digest of the seat's column."
+        }
+      }
+    },
+    "cluster_landing": {
+      "type": "object",
+      "description": "`cluster land` only. What moved, and the pin the next step reads.",
+      "required": [
+        "format_version",
+        "step",
+        "landed",
+        "target",
+        "class",
+        "reparented",
+        "attempts",
+        "next"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "step": {
+          "type": "string"
+        },
+        "landed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit that landed: the step's, or its copy on the moved tip. Null when nothing did."
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The ref it landed on: the branch for an operational commit, `propose/<input>` for an epistemic one. Null when nothing landed."
+        },
+        "class": {
+          "$ref": "#/$defs/commit_kind"
+        },
+        "reparented": {
+          "type": "boolean",
+          "description": "Whether the ref had moved, so the commit was rebuilt on its tip."
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many tries the ref write took."
+        },
+        "next": {
+          "$ref": "#/$defs/cluster_pin"
+        }
+      }
+    },
+    "cluster_sweep": {
+      "type": "object",
+      "description": "`cluster land --drafts` only. What became of each draft a server left in the vault.",
+      "required": [
+        "format_version",
+        "settled",
+        "left",
+        "fault"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "settled": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "format_version",
+              "draft",
+              "outcome",
+              "target",
+              "commit",
+              "reason"
+            ],
+            "properties": {
+              "format_version": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The version of this record, which is not the envelope's `format_version`."
+              },
+              "draft": {
+                "type": "string",
+                "description": "The draft's id."
+              },
+              "outcome": {
+                "enum": [
+                  "landed",
+                  "refused"
+                ]
+              },
+              "target": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The branch it stands on. Null where it was refused."
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why it was refused. Null where it landed."
+              }
+            }
+          },
+          "description": "Drafts decided."
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "draft",
+              "because",
+              "fault"
+            ],
+            "properties": {
+              "draft": {
+                "type": "string"
+              },
+              "because": {
+                "type": "string"
+              },
+              "fault": {
+                "type": "boolean",
+                "description": "Whether something failed, as opposed to the draft waiting its turn."
+              }
+            }
+          },
+          "description": "Drafts nothing was decided about."
+        },
+        "fault": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What stopped the whole sweep, or null."
+        }
+      }
+    },
+    "cluster_admission": {
+      "type": "object",
+      "description": "`cluster admit` only. Whether a run may start, and what decided it.",
+      "required": [
+        "format_version",
+        "admitted",
+        "because",
+        "owed",
+        "stale",
+        "open_proposals",
+        "max_open_proposals"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "admitted": {
+          "type": "boolean"
+        },
+        "because": {
+          "type": "string"
+        },
+        "owed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`due` clocks past their interval, by id."
+        },
+        "stale": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Steps whose committed receipt does not match the input state."
+        },
+        "open_proposals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_open_proposals": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "`[cluster] max_open_proposals`, or null where the corpus sets none."
+        }
+      }
+    },
+    "cluster_survey": {
+      "type": "object",
+      "description": "`cluster survey` only. Who a gather will ask, and in what words.",
+      "required": [
+        "format_version",
+        "gather",
+        "input",
+        "bundle",
+        "asking",
+        "asks",
+        "peers"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "gather": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string",
+          "description": "The pinned commit the plan was read from."
+        },
+        "bundle": {
+          "type": "string",
+          "description": "The vault digest of the pin's bundle."
+        },
+        "asking": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many entries `asks` holds."
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "gather",
+              "peer",
+              "pin",
+              "query",
+              "class",
+              "answer"
+            ],
+            "properties": {
+              "gather": {
+                "type": "string"
+              },
+              "peer": {
+                "type": "string"
+              },
+              "pin": {
+                "type": "string",
+                "description": "The commit every citation into the peer carries."
+              },
+              "lock": {
+                "type": "object",
+                "description": "Where the peer's bundle is, and what it must hash to. Absent for a peer with no lock entry.",
+                "required": [
+                  "url",
+                  "sha256"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  }
+                }
+              },
+              "query": {
+                "type": "string",
+                "description": "The query, in the peer's own names."
+              },
+              "class": {
+                "type": "string",
+                "description": "The class it lands on."
+              },
+              "answer": {
+                "type": "string",
+                "description": "The property its answer is read from."
+              },
+              "key": {
+                "type": "string",
+                "description": "The property its key is read from. Absent where the gather names none."
+              },
+              "also": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "query",
+                    "class",
+                    "answer"
+                  ],
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "The query, in the peer's own names."
+                    },
+                    "class": {
+                      "type": "string",
+                      "description": "The class it lands on."
+                    },
+                    "answer": {
+                      "type": "string",
+                      "description": "The property its answer is read from."
+                    },
+                    "key": {
+                      "type": "string",
+                      "description": "The property its key is read from. Absent where the gather names none."
+                    }
+                  }
+                },
+                "description": "More queries for the same peer, where a class of the query maps to several of the peer's. Absent when there are none."
+              }
+            }
+          },
+          "description": "One for each peer to ask."
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gather_peer"
+          },
+          "description": "Peers decided without asking."
+        }
+      }
+    },
+    "cluster_answer": {
+      "type": "object",
+      "description": "`cluster ask` only. How asking one peer went.",
+      "required": [
+        "format_version",
+        "gather",
+        "peer",
+        "outcome",
+        "record"
+      ],
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The version of this record, which is not the envelope's `format_version`."
+        },
+        "gather": {
+          "type": "string"
+        },
+        "peer": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/gather_outcome"
+        },
+        "record": {
+          "type": "string",
+          "description": "The vault digest of the full record, which `cluster gather` reads."
+        },
+        "source": {
+          "enum": [
+            "vault",
+            "fetched"
+          ],
+          "description": "Where the peer's bundle came from. Absent when the ask was refused before one was needed."
+        }
+      }
     }
   },
   "properties": {
@@ -2011,9 +3593,14 @@
       "description": "`doctor` only. Checks that are actionable and a normal state to be in \u2014 a light build with no vector index, a pin from last season. They gate only under `--strict`, because a doctor that goes red on the normal state of a normal install is one people learn to pass `|| true`."
     },
     "branch": {
-      "x-commands": ["propose"],
+      "x-commands": [
+        "phase run",
+        "phase settle",
+        "phase start",
+        "propose"
+      ],
       "type": "string",
-      "description": "`propose` only. The `propose/<head>` ref the proposals are written to. Reported whether or not the run wrote \u2014 on `--dry-run` it is where they would have gone."
+      "description": "`propose`: the `propose/<head>` ref the proposals are written to. Reported whether or not the run wrote \u2014 on `--dry-run` it is where they would have gone. `phase start`, `phase run` and `phase settle`: the phase's own branch, `phase/<slug>`."
     },
     "head": {
       "x-commands": ["intersect diff", "propose"],
@@ -2071,53 +3658,83 @@
       }
     },
     "skipped": {
-      "x-commands": ["propose"],
-      "type": "array",
-      "description": "`propose` only. Findings this run could not draft a proposal for, with the reason. Reported rather than swallowed: a finding silently not proposed about is the exact failure the command exists to remove.",
-      "items": {
-        "type": "object",
-        "required": [
-          "check",
-          "node",
-          "reason"
-        ],
-        "properties": {
-          "check": {
-            "type": "string"
-          },
-          "node": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why no proposal could be drafted \u2014 a `description:` that is not a block scalar, an entry with no closing frontmatter fence, or a message that would not carry its finding."
-          }
-        }
-      }
-    },
-    "written": {
-      "x-commands": ["propose"],
-      "type": [
-        "object",
-        "null"
+      "x-commands": [
+        "cohort",
+        "propose",
+        "run"
       ],
-      "description": "`propose` only. What reached the repository. Null on `--dry-run` and on a run with nothing to propose \u2014 the two states a consumer must not read as a write.",
-      "required": [
-        "branch",
-        "commits"
-      ],
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "commits": {
+      "oneOf": [
+        {
           "type": "array",
           "items": {
-            "type": "string"
-          },
-          "description": "Short shas, oldest first \u2014 the order `git log --reverse` prints them in."
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "check",
+                  "node",
+                  "reason"
+                ],
+                "properties": {
+                  "check": {
+                    "type": "string"
+                  },
+                  "node": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why no proposal could be drafted \u2014 a `description:` that is not a block scalar, an entry with no closing frontmatter fence, or a message that would not carry its finding."
+                  }
+                }
+              },
+              {
+                "$ref": "#/$defs/cohort_skipped"
+              }
+            ]
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": 0
         }
-      }
+      ],
+      "description": "Three commands, two shapes. An array in `propose`: findings this run could not draft a proposal for, with the reason, reported rather than swallowed, because a finding silently not proposed about is the exact failure the command exists to remove. An array in `cohort`: the paths given that are not derived repositories. An integer in `run`: how many steps were not invoked because their committed result stands."
+    },
+    "written": {
+      "x-commands": [
+        "pack",
+        "propose"
+      ],
+      "oneOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "branch",
+            "commits"
+          ],
+          "properties": {
+            "branch": {
+              "type": "string"
+            },
+            "commits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Short shas, oldest first \u2014 the order `git log --reverse` prints them in."
+            }
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": 0
+        }
+      ],
+      "description": "Two commands, two shapes. `propose`: what reached the repository. Null on `--dry-run` and on a run with nothing to propose \u2014 the two states a consumer must not read as a write. `pack`: how many reachable nodes `text` holds a section for, in full or by label alone."
     },
     "revise_class_after": {
       "x-commands": ["propose"],
@@ -2240,36 +3857,46 @@
       }
     },
     "withheld": {
-      "x-commands": ["propose"],
+      "x-commands": [
+        "propose",
+        "query"
+      ],
       "type": "array",
-      "description": "`propose` only. Drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096).",
       "items": {
-        "type": "object",
-        "required": [
-          "check",
-          "node",
-          "declined",
-          "record"
-        ],
-        "properties": {
-          "check": {
-            "type": "string",
-            "description": "The lint check whose finding the draft would have carried, or the `fit` row a class change would have been drafted from."
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "check",
+              "node",
+              "declined",
+              "record"
+            ],
+            "properties": {
+              "check": {
+                "type": "string",
+                "description": "The lint check whose finding the draft would have carried, or the `fit` row a class change would have been drafted from."
+              },
+              "node": {
+                "type": "string",
+                "description": "Repo-relative path of the node the finding is on, or of the class file."
+              },
+              "declined": {
+                "type": "string",
+                "description": "What was declined, as the record spells it: `finding: <check>`, `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`."
+              },
+              "record": {
+                "type": "string",
+                "description": "Repo-relative path of the decision record."
+              }
+            }
           },
-          "node": {
-            "type": "string",
-            "description": "Repo-relative path of the node the finding is on, or of the class file."
-          },
-          "declined": {
-            "type": "string",
-            "description": "What was declined, as the record spells it: `finding: <check>`, `edge: <relationship>`, `values: <property>` or `edge_policy: characteristic`."
-          },
-          "record": {
-            "type": "string",
-            "description": "Repo-relative path of the decision record."
+          {
+            "$ref": "#/$defs/query_withheld"
           }
-        }
-      }
+        ]
+      },
+      "description": "Two commands, two shapes, told apart by their required fields. `propose`: drafts a decision record declined under `declines:`, so nothing was drafted for them. A decline stands until another record supersedes the one named here (RFC-0020, RFC-0096). `query --paths`: class paths that were found and could not be offered."
     },
     "withdraw_uncited_after": {
       "x-commands": ["propose"],
@@ -3029,9 +4656,14 @@
       "description": "`diff` only."
     },
     "range": {
-      "x-commands": ["check-diff", "diff", "log"],
+      "x-commands": [
+        "check-diff",
+        "diff",
+        "log",
+        "query"
+      ],
       "type": "string",
-      "description": "`diff`, `check-diff`, `log` and `log-epistemic`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to \u2014 the merge-base with the default branch \u2014 rather than a blank."
+      "description": "`diff`, `check-diff`, `log`, `log-epistemic` and `query --between`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to \u2014 the merge-base with the default branch \u2014 rather than a blank."
     },
     "vocabulary": {
       "x-commands": ["check-diff"],
@@ -3049,74 +4681,84 @@
       "description": "`check-diff` only. How many of `introduced` match a declared name, kebab-cased. A count and never a finding: one row per correctly implemented concept would be a permanently non-empty report, which is where a real finding gets lost."
     },
     "findings": {
-      "x-commands": ["check-diff"],
+      "x-commands": [
+        "check-diff",
+        "migrate"
+      ],
       "type": "array",
-      "description": "`check-diff` only. Types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 \u2014 a description of a shape is not a declaration of it, and nothing could check the difference.",
       "items": {
-        "type": "object",
-        "required": [
-          "check",
-          "severity",
-          "concept",
-          "name",
-          "file",
-          "span",
-          "question"
-        ],
-        "properties": {
-          "check": {
-            "type": "string",
-            "description": "Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose."
-          },
-          "severity": {
-            "enum": [
-              "warn",
-              "info"
-            ],
-            "description": "`info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate."
-          },
-          "concept": {
-            "type": "string",
-            "description": "As written in the code: `AgendaItem`."
-          },
-          "name": {
-            "type": "string",
-            "description": "What the ontology would have to name for this to match: `agenda-item`."
-          },
-          "nearest": {
+        "oneOf": [
+          {
             "type": "object",
-            "description": "A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found \u2014 so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.",
             "required": [
+              "check",
+              "severity",
+              "concept",
               "name",
-              "shared"
+              "file",
+              "span",
+              "question"
             ],
             "properties": {
+              "check": {
+                "type": "string",
+                "description": "Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose."
+              },
+              "severity": {
+                "enum": [
+                  "warn",
+                  "info"
+                ],
+                "description": "`info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate."
+              },
+              "concept": {
+                "type": "string",
+                "description": "As written in the code: `AgendaItem`."
+              },
               "name": {
                 "type": "string",
-                "description": "The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`."
+                "description": "What the ontology would have to name for this to match: `agenda-item`."
               },
-              "shared": {
+              "nearest": {
+                "type": "object",
+                "description": "A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found \u2014 so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.",
+                "required": [
+                  "name",
+                  "shared"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`."
+                  },
+                  "shared": {
+                    "type": "string",
+                    "description": "The root the two names have in common: `sponsor`. Evidence, not a score."
+                  }
+                }
+              },
+              "file": {
+                "type": "string"
+              },
+              "span": {
+                "$ref": "#/$defs/span"
+              },
+              "question": {
                 "type": "string",
-                "description": "The root the two names have in common: `sponsor`. Evidence, not a score."
+                "description": "Phrased as a question, deliberately \u2014 the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could."
+              },
+              "region": {
+                "type": "string",
+                "description": "Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region."
               }
             }
           },
-          "file": {
-            "type": "string"
-          },
-          "span": {
-            "$ref": "#/$defs/span"
-          },
-          "question": {
-            "type": "string",
-            "description": "Phrased as a question, deliberately \u2014 the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could."
-          },
-          "region": {
-            "type": "string",
-            "description": "Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region."
+          {
+            "$ref": "#/$defs/migrate_finding"
           }
-        }
-      }
+        ]
+      },
+      "description": "Two commands, two shapes, told apart by their required fields. `check-diff`: types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 \u2014 a description of a shape is not a declaration of it, and nothing could check the difference. `migrate findings`: the paragraphs lifted into records, and absent when there are none."
     },
     "blessed": {
       "x-commands": ["lint"],
@@ -3550,9 +5192,12 @@
       }
     },
     "source": {
-      "x-commands": ["vocabulary"],
+      "x-commands": [
+        "bench",
+        "vocabulary"
+      ],
       "type": "string",
-      "description": "`vocabulary` only. Repository-relative path of the GRAPH.md the **When** prose came from \u2014 the vendored copy if present, otherwise `yidam/prelude/`. Empty when neither exists, which costs the prose and nothing else."
+      "description": "`vocabulary`: repository-relative path of the GRAPH.md the **When** prose came from \u2014 the vendored copy if present, otherwise `yidam/prelude/`. Empty when neither exists, which costs the prose and nothing else. `bench --scaling --write`: where the parameters of the generated corpora came from."
     },
     "verbs": {
       "x-commands": ["vocabulary"],
@@ -3588,8 +5233,11 @@
       "description": "`vocabulary` only. Disagreements between GRAPH.md's tables and the certified lists. Empty is the expected state; non-empty means the document and the predicate that gates on it have come apart, and the document is the half that is wrong. Three SDKs carry a comment saying the constants are 'kept in sync with prelude/GRAPH.md' and nothing verified it until this field existed."
     },
     "subject": {
-      "x-commands": ["intersect run", "vocabulary"],
-      "description": "Two commands, two shapes, told apart by their required fields: `vocabulary --check`'s subject line has `text` and no `corpus`, and `intersect run`'s subject corpus has `corpus` and no `text`.",
+      "x-commands": [
+        "intersect run",
+        "phase settle",
+        "vocabulary"
+      ],
       "oneOf": [
         {
           "type": "object",
@@ -3667,8 +5315,12 @@
               "description": "`local` for the repository's own corpus, `unpinned` for a path dependency or for a fetched one with no lock entry, otherwise the locked commit or sha256."
             }
           }
+        },
+        {
+          "type": "string"
         }
-      ]
+      ],
+      "description": "Three commands, three shapes. `vocabulary --check`'s subject line is an object with `text` and no `corpus`, and `intersect run`'s subject corpus is one with `corpus` and no `text`. `phase settle`'s is a string: the subject of the `--no-ff` merge it drafts."
     },
     "intersection": {
       "x-commands": ["intersect diff", "intersect run"],
@@ -3690,7 +5342,11 @@
       "description": "`intersect diff` only. The commit `base` resolved to."
     },
     "seats": {
-      "x-commands": ["intersect collate", "intersect diff"],
+      "x-commands": [
+        "dispatch",
+        "intersect collate",
+        "intersect diff"
+      ],
       "type": "array",
       "items": {
         "oneOf": [
@@ -3699,10 +5355,13 @@
           },
           {
             "$ref": "#/$defs/intersect_collate_seat"
+          },
+          {
+            "$ref": "#/$defs/dispatch_seat"
           }
         ]
       },
-      "description": "Two commands, two shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, and `intersect collate`'s carries `status`."
+      "description": "Three commands, three shapes, told apart by their required fields: `intersect diff`'s seat carries `moved`, `intersect collate`'s carries `status`, and `dispatch`'s carries `outcome`."
     },
     "layers": {
       "x-commands": ["intersect diff", "intersect run"],
@@ -3720,7 +5379,12 @@
       "description": "Two commands, two shapes, told apart by their required fields: `intersect run`'s layer carries `corpus`, `role`, `pin` and `files`, and `intersect diff`'s carries `nodes`."
     },
     "norms": {
-      "x-commands": ["intersect collate", "intersect diff", "intersect run"],
+      "x-commands": [
+        "cohort",
+        "intersect collate",
+        "intersect diff",
+        "intersect run"
+      ],
       "type": "array",
       "items": {
         "oneOf": [
@@ -3732,10 +5396,13 @@
           },
           {
             "$ref": "#/$defs/intersect_collate_norm"
+          },
+          {
+            "$ref": "#/$defs/cohort_norm"
           }
         ]
       },
-      "description": "Three commands, three shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, and `intersect collate`'s carries `cells`."
+      "description": "Four commands, four shapes, told apart by their required fields: `intersect run`'s norm carries `alignment` and `applies_to`, `intersect diff`'s carries `applies`, `intersect collate`'s carries `cells`, and `cohort`'s carries `held` and `lost`."
     },
     "gaps": {
       "x-commands": ["intersect collate", "intersect diff", "intersect run"],
@@ -3786,34 +5453,59 @@
       "description": "`intersect run` only. Nodes selected by norms of more than one layer, with no `[[precedence]]` between them. Listed, never judged, and never affects the exit status of either command."
     },
     "violations": {
-      "x-commands": ["intersect run"],
+      "x-commands": [
+        "intersect run",
+        "migrate"
+      ],
       "type": "array",
       "items": {
-        "$ref": "#/$defs/intersect_violation"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/intersect_violation"
+          },
+          {
+            "$ref": "#/$defs/migrate_violation"
+          }
+        ]
       },
-      "description": "`intersect run` only, and only where the binding named by `intersection` sets `fail_on_violated = true`. The `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in."
+      "description": "Two commands, two shapes, told apart by their required fields. `intersect run`, and only where the binding named by `intersection` sets `fail_on_violated = true`: the `violated` verdicts that are not `preempted_by` another. Non-empty fails the command with exit 1. Absent from a binding that did not opt in. `migrate`: instances the change leaves in a state `lint` will reject. Reported, never silently fixed, and always present."
     },
     "landed": {
-      "x-commands": ["intersect collate", "intersect run"],
-      "type": "object",
-      "required": [
-        "path",
-        "commit"
+      "x-commands": [
+        "gather",
+        "intersect collate",
+        "intersect run"
       ],
-      "description": "`intersect run --land` and `intersect collate --land` only. The record the rows were committed as. Absent from a run that was not asked to land.",
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`."
-        },
-        "commit": {
-          "type": [
-            "string",
-            "null"
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "path",
+            "commit"
           ],
-          "description": "The commit that holds the record, abbreviated. `null` when the committed record already held these rows, so nothing was committed."
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The commit that holds the record, abbreviated. `null` when the committed record already held these rows, so nothing was committed."
+            }
+          },
+          "description": "`intersect run --land` and `intersect collate --land` only. The record the rows were committed as."
+        },
+        {
+          "$ref": "#/$defs/gather_landed"
+        },
+        {
+          "type": "null"
         }
-      }
+      ],
+      "description": "Three commands, two shapes. `intersect run --land` and `intersect collate --land`: the record the rows were committed as, and absent from a run that was not asked to land. `gather`: what was committed, or null on `--dry-run` and when no peer answered."
     },
     "roles": {
       "x-commands": ["intersect check"],
@@ -4229,9 +5921,16 @@
       }
     },
     "corpus_dir": {
-      "x-commands": ["corpus-index", "fit", "graph", "neighbors", "rename"],
+      "x-commands": [
+        "corpus-index",
+        "fit",
+        "graph",
+        "migrate",
+        "neighbors",
+        "rename"
+      ],
       "type": "string",
-      "description": "`corpus-index`, `fit`, `graph`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."
+      "description": "`corpus-index`, `fit`, `graph`, `migrate`, `neighbors` and `rename`. Repository-relative corpus root; every `node` path in the same report is relative to it. Emitted so a consumer never hardcodes `.yidam/corpus` \u2014 the one path in this contract a repository could plausibly move. On a `rename` of a catalog entry it is `.yidam`, and `from` and `to` are `catalog/<name>.md`: the moved file is always `corpus_dir/to`."
     },
     "classes": {
       "x-commands": ["fit", "graph"],
@@ -4853,24 +6552,36 @@
       }
     },
     "from": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "phase start",
+        "query",
+        "rename"
+      ],
       "type": "string",
-      "description": "`rename` only. Source, relative to `corpus_dir`: `<class>/<name>.yml` for a node, `catalog/<name>.md` for a catalog entry."
+      "description": "`rename`: the source, relative to `corpus_dir`, which is `<class>/<name>.yml` for a node and `catalog/<name>.md` for a catalog entry. `query --paths`: the source node's id, or the argument as written when it named no node. `phase start`: the branch the phase begins from."
     },
     "to": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "query",
+        "rename"
+      ],
       "type": "string",
-      "description": "`rename` only. Destination, relative to `corpus_dir`; may name a different class. A catalog entry stays in the catalog."
+      "description": "`rename`: the destination, relative to `corpus_dir`; may name a different class. A catalog entry stays in the catalog. `query --paths`: the target node's id, or the argument as written when it named no node."
     },
     "applied": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "boolean",
-      "description": "`rename` only. Whether anything was written. False for `--dry-run`, and false whenever `blocked` is non-empty. A client rendering a preview MUST check this before claiming the rename happened."
+      "description": "`rename` and `migrate`. Whether anything was written. False for `--dry-run`, and false whenever `blocked` is non-empty. A client rendering a preview MUST check this before claiming the change happened."
     },
     "moves": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "array",
-      "description": "`rename` only. The file move \u2014 one entry, or none when blocked.",
       "items": {
         "type": "object",
         "required": [
@@ -4895,12 +6606,15 @@
             "type": "string"
           }
         }
-      }
+      },
+      "description": "`rename`: the file move \u2014 one entry, or none when blocked. `migrate`: one for each instance a class rename or a restructuring moves, and empty for every other operation."
     },
     "edits": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "array",
-      "description": "`rename` only. Every `target:` rewrite, located \u2014 or, for a catalog entry, every edge `source:` rewrite in the spelling its author used (stem or path) and every markdown link under `.yidam/` that resolved to the entry. Covers inbound edges AND the moved node's own outgoing links, which need re-relativizing when it changes class \u2014 a same-directory target survives a rename inside one class and breaks the moment the node leaves it.",
       "items": {
         "type": "object",
         "required": [
@@ -4925,39 +6639,78 @@
             "type": "string"
           }
         }
-      }
+      },
+      "description": "`rename`: every `target:` rewrite, located \u2014 or, for a catalog entry, every edge `source:` rewrite in the spelling its author used (stem or path) and every markdown link under `.yidam/` that resolved to the entry. Covers inbound edges AND the moved node's own outgoing links, which need re-relativizing when it changes class \u2014 a same-directory target survives a rename inside one class and breaks the moment the node leaves it. `migrate`: every line the operation rewrites, under the file's path after it."
     },
     "moved_from": {
-      "x-commands": ["rename"],
-      "type": "object",
-      "description": "`rename` only, and only for a corpus node. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent for a catalog entry and when blocked.",
-      "required": [
-        "file",
-        "line",
-        "from",
-        "to"
+      "x-commands": [
+        "migrate",
+        "rename"
       ],
-      "properties": {
-        "file": {
-          "type": "string",
-          "description": "Repository-relative."
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "file",
+            "line",
+            "from",
+            "to"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "Repository-relative."
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "description": "The `moved-from:` line written into one moved node."
         },
-        "line": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "from": {
-          "type": "string"
-        },
-        "to": {
-          "type": "string"
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "line",
+              "from",
+              "to"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "Repository-relative."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          }
         }
-      }
+      ],
+      "description": "`rename` gives one object and `migrate` an array of them, one for each instance a class rename moves. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent from `rename` for a catalog entry and when blocked, and from `migrate` where nothing moved."
     },
     "unhandled": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "array",
-      "description": "`rename` only. Markdown references to the old path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.",
       "items": {
         "type": "object",
         "required": [
@@ -4977,20 +6730,27 @@
             "description": "The line, trimmed."
           }
         }
-      }
+      },
+      "description": "`rename` and `migrate`. Markdown references to a renamed path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told."
     },
     "blocked": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "`rename` only. Why this cannot proceed. Non-empty means NOTHING was touched and the process exits nonzero."
+      "description": "`rename` and `migrate`. Why this cannot proceed. Non-empty means NOTHING was touched and the process exits nonzero."
     },
     "commit_subject": {
-      "x-commands": ["rename"],
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
       "type": "string",
-      "description": "`rename` only. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` \u2014 RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic."
+      "description": "`rename` and `migrate`. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` \u2014 RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic."
     },
     "stale": {
       "x-commands": ["regen"],
@@ -5005,7 +6765,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "description": "Repository-relative path of the file holding the block."
+            "description": "The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative."
           },
           "generator": {
             "type": "string",
@@ -6678,9 +8438,20 @@
       "description": "`policy check` only. Whether every rule compiled and named only builtins this build carries. **Not a verdict about the repository** — that is `policy gate`'s `allow` — but `check` exits 1 when this is false, in either format. NOT `passed`, which this contract gives one meaning across `graph-check`, `regen --check`, `index-verify` and `doctor`."
     },
     "decision": {
-      "x-commands": ["policy eval", "policy gate"],
-      "type": "string",
-      "description": "`policy eval` and `policy gate`. The decision that was asked, echoed as `family/name`, so a verdict read out of a log says which question produced it."
+      "x-commands": [
+        "migrate",
+        "policy eval",
+        "policy gate"
+      ],
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/migrate_decision"
+        }
+      ],
+      "description": "Three commands, two shapes. `policy eval` and `policy gate`: the decision that was asked, echoed as `family/name`, so a verdict read out of a log says which question produced it. `migrate`: the decision record the change belongs to, and absent for an operation that changes no class."
     },
     "allow": {
       "x-commands": ["policy eval", "policy gate"],
@@ -6763,34 +8534,62 @@
       "description": "`policy test` only. Tests that failed against a rule `.yidam/policy/` replaced. A strict subset of the failures and **not** part of `failed`, so the two never double-count: `failed` is what is broken, this is what the corpus changed on purpose."
     },
     "query": {
-      "x-commands": ["count"],
+      "x-commands": [
+        "count",
+        "estimate",
+        "gather",
+        "pack",
+        "query"
+      ],
       "type": "string",
-      "description": "`count` only. The query as it was given, echoed. A number is only readable against the question it answers, and the consumer holding it — a REGEN block, a report on disk — is rarely the caller that chose the argument."
+      "description": "`count`, `estimate`, `pack` and `query`: the query as it was given, echoed. A number is only readable against the question it answers, and the consumer holding it \u2014 a REGEN block, a report on disk \u2014 is rarely the caller that chose the argument. `gather`: the query its file declares, in this corpus's own names. Absent from `query --paths`, which takes two nodes and no query."
     },
     "matched": {
-      "x-commands": ["count"],
-      "type": ["integer", "null"],
-      "description": "`count` only. How many nodes satisfied the query's final step — the whole traversal, not a projected page: `--limit` bounds what is shown and never what is counted. **Null, never 0, when `rejected` is present.** A query that could not run has not counted zero of anything, and a consumer that cannot tell a diagnosis from a measurement would publish the diagnosis as a figure."
+      "x-commands": [
+        "count",
+        "estimate",
+        "query"
+      ],
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "`count`, `query` and `estimate`. How many nodes satisfied the query's final step \u2014 the whole traversal, not a projected page: `--limit` bounds what is shown and never what is counted. **On `count`, null and never 0 when `rejected` is present.** A query that could not run has not counted zero of anything, and a consumer that cannot tell a diagnosis from a measurement would publish the diagnosis as a figure. `query` and `estimate` print 0 there, so read `rejected` first."
     },
     "rejected": {
-      "x-commands": ["count", "neighbors"],
-      "type": ["object", "null"],
-      "description": "`count` and `neighbors`. On `count`, why the query could not typecheck against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`.",
-      "required": ["code", "message"],
+      "x-commands": [
+        "count",
+        "estimate",
+        "neighbors",
+        "pack",
+        "query"
+      ],
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "code",
+        "message"
+      ],
       "properties": {
         "step": {
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "description": "Which step of the path the rejection is about, zero-based; null for a rejection about the query as a whole rather than one of its steps."
         },
         "code": {
           "type": "string",
-          "description": "The rejection's stable identifier — `unknown-class`, `parse`, `unlicensed-hop` and the rest. A plain string rather than an enum on purpose: that vocabulary is frozen in `mcp/tools.json`, and a copy here would be a fourth place to forget."
+          "description": "The rejection's stable identifier \u2014 `unknown-class`, `parse`, `unlicensed-hop` and the rest. A plain string rather than an enum on purpose: that vocabulary is frozen in `mcp/tools.json`, and a copy here would be a fourth place to forget."
         },
         "message": {
           "type": "string",
           "description": "The diagnosis in prose, naming what was wrong and, where the corpus affords one, the nearest name it does declare."
         }
-      }
+      },
+      "description": "On `count`, `query`, `estimate` and `pack`, why the query could not run against this corpus, or null when it ran. Present-and-null rather than absent, so a consumer testing for the key cannot read `accepted` off a binary too old to say. `query --between` carries here only a rejection that holds at every commit, and `query --paths` one about its two nodes. On `neighbors`, why the walk was refused, and absent otherwise: a `--rel` no class declares and no followed link carries, where every class's `edge_policy` is `exhaustive`."
     },
     "derive_paths": {
       "x-commands": ["derive check"],
@@ -7362,9 +9161,19 @@
       }
     },
     "corpus": {
-      "x-commands": ["cluster status"],
-      "type": "string",
-      "description": "`cluster status` only. The corpus slug whose runs are reported: the `yidam.dev/corpus` label, and the `CronWorkflow` named `yidam-<corpus>`."
+      "x-commands": [
+        "bench",
+        "cluster status"
+      ],
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/bench_shape"
+        }
+      ],
+      "description": "Two commands, two shapes. `cluster status`: the corpus slug whose runs are reported, which is the `yidam.dev/corpus` label, and the `CronWorkflow` named `yidam-<corpus>`. `bench`: the shape of the corpus the goals were asked of; absent under `--scaling`, whose rows each carry their own."
     },
     "runs": {
       "x-commands": ["cluster status"],
@@ -8487,6 +10296,1973 @@
           "description": "The branch already held exactly these nodes, so nothing moved."
         }
       }
+    },
+    "kind": {
+      "x-commands": [
+        "dispatch",
+        "gather",
+        "query"
+      ],
+      "enum": [
+        "query",
+        "series",
+        "paths",
+        "gather",
+        "dispatch"
+      ],
+      "description": "Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command."
+    },
+    "scope": {
+      "x-commands": [
+        "estimate",
+        "pack",
+        "query"
+      ],
+      "enum": [
+        "local",
+        "across"
+      ],
+      "description": "`query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives."
+    },
+    "absence": {
+      "x-commands": [
+        "estimate",
+        "pack",
+        "query"
+      ],
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "step",
+        "code",
+        "message",
+        "instances",
+        "elsewhere"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The step where the answer became empty; 0 is the entry."
+        },
+        "code": {
+          "type": "string",
+          "description": "The reason's stable identifier: `class-unpopulated`, `predicate-unsatisfied`, `no-edge-from-here` and the rest. Frozen in `mcp/tools.json`, as `rejected.code` is."
+        },
+        "message": {
+          "type": "string"
+        },
+        "instances": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The denominator the message is about: the instances of an entry step's classes, or the nodes that reached the step before a hop."
+        },
+        "elsewhere": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Installed packages that hold what this corpus does not, and could answer with `--across`. Empty when none does."
+        }
+      },
+      "description": "`query`, `estimate` and `pack`. Why the answer is empty. Null when it is not, and null when `rejected` says the query never ran."
+    },
+    "diagnostics": {
+      "x-commands": [
+        "estimate",
+        "pack",
+        "query"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/query_diagnostic"
+      },
+      "description": "`query`, `estimate` and `pack`. Notes about steps that ran anyway. Never affects the exit status."
+    },
+    "cost": {
+      "x-commands": [
+        "estimate",
+        "pack",
+        "query"
+      ],
+      "$ref": "#/$defs/query_cost",
+      "description": "`query`, `estimate` and `pack`. What the traversal cost the binary, which is not what the caller pays to read the answer: `estimate`'s `projections` and `pack`'s `budget` say that."
+    },
+    "anchor": {
+      "x-commands": [
+        "pack",
+        "query"
+      ],
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "step",
+        "text",
+        "k",
+        "k_per",
+        "degraded",
+        "degraded_reason",
+        "repair",
+        "entries"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The step that anchored. Always 0: an anchor is an entry."
+        },
+        "text": {
+          "type": "string",
+          "description": "The text after `~`."
+        },
+        "k": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most entries each corpus contributes."
+        },
+        "k_per": {
+          "const": "corpus",
+          "description": "What `k` counts, so `entries` can hold more than `k` on a query that spans corpora."
+        },
+        "degraded": {
+          "type": "boolean",
+          "description": "Whether the anchor was resolved some other way than by the index asked for."
+        },
+        "degraded_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null exactly when `degraded` is false."
+        },
+        "repair": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What to do about it. Null exactly when `degraded` is false."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "origin",
+              "score"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "description": "Qualified as `<package>::<id>` when a dependency holds it."
+              },
+              "origin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Null for this repository, and the package's name for a dependency."
+              },
+              "score": {
+                "type": "number"
+              }
+            }
+          },
+          "description": "The nodes the walk entered at: this repository's first, then each dependency's, each corpus's best first."
+        }
+      },
+      "description": "`query` and `pack`. What a `~` anchor did, or null when the query has none."
+    },
+    "steps": {
+      "x-commands": [
+        "query",
+        "run"
+      ],
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/query_step"
+          },
+          {
+            "$ref": "#/$defs/run_step"
+          }
+        ]
+      },
+      "description": "Two commands, two shapes, told apart by their required fields: a step of `query`'s path has `class`, and a step of `run`'s plan has `step`. `query --between` and `--paths` have none."
+    },
+    "at": {
+      "x-commands": [
+        "query"
+      ],
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "rev",
+        "commit",
+        "date"
+      ],
+      "properties": {
+        "rev": {
+          "type": "string",
+          "description": "The revision as given: `HEAD~5`, `v0.2.0`, a sha."
+        },
+        "commit": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "The committer's date, ISO-8601."
+        }
+      },
+      "description": "`query` only. The commit `--at` asked about, or null for the working tree."
+    },
+    "results": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/query_row"
+      },
+      "description": "`query` only. The nodes that satisfied the final step, capped by `--limit`. Empty when `rejected` is present."
+    },
+    "returned": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`query` only. How many entries of `results`, or under `--paths` of `paths`, came back."
+    },
+    "unschematised": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "boolean",
+      "description": "`query` only. True when the corpus declares no class, so the class names in the query were not checked."
+    },
+    "series": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/query_series_row"
+      },
+      "description": "`query --between` only. One row for each commit in `range` that touched the corpus, oldest first."
+    },
+    "max_hops": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`query --paths` only. The bound the search ran under."
+    },
+    "paths": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "query",
+          "hops",
+          "chains",
+          "evidence",
+          "matched"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The path in the query language, runnable as it is."
+          },
+          "hops": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chains": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many chains of nodes within the bound follow this path."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Up to three of those chains, as node ids from the source to the target."
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many nodes `query` returns for this path. One near the class's population says something about the ontology and little about the two nodes."
+          }
+        }
+      },
+      "description": "`query --paths` only. Class paths that run and return the target, fewest hops first, capped by `--limit`."
+    },
+    "found": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`query --paths` only. Class paths found within the bound, runnable or not."
+    },
+    "unchecked": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`query --paths` only. Class paths past `--limit`. They were not run, so nothing says whether they would."
+    },
+    "complete": {
+      "x-commands": [
+        "query"
+      ],
+      "type": "boolean",
+      "description": "`query --paths` only. Whether every simple chain within `max_hops` was enumerated."
+    },
+    "nearest": {
+      "x-commands": [
+        "query"
+      ],
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "`query --paths` only. Hops on the shortest connection at any depth, or null when the two nodes are not connected."
+    },
+    "limit": {
+      "x-commands": [
+        "estimate"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`estimate` only. The `--limit` every entry of `projections` was priced at. The pack ignores it."
+    },
+    "projections": {
+      "x-commands": [
+        "estimate"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "select",
+          "rows",
+          "chars",
+          "tokens",
+          "fits"
+        ],
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "The `--select` it priced."
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Rows that would come back: `matched`, capped at `limit`."
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact serialized length of those rows."
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fits": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it fits `budget`. Null when no budget was given."
+          }
+        }
+      },
+      "description": "`estimate` only. What `query` would cost its caller, once for each of several `--select`s, cheapest first."
+    },
+    "pack": {
+      "x-commands": [
+        "estimate"
+      ],
+      "type": "object",
+      "required": [
+        "nodes",
+        "chars",
+        "tokens",
+        "fits"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The whole match set: a pack has no `--limit`."
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fits": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether it fits `budget`. Null when no budget was given."
+        }
+      },
+      "description": "`estimate` only. What `pack` would run to over the same query, with no budget."
+    },
+    "basis": {
+      "x-commands": [
+        "estimate"
+      ],
+      "type": "string",
+      "description": "`estimate` only. How every `tokens` in this report was computed."
+    },
+    "budget": {
+      "x-commands": [
+        "bench",
+        "estimate",
+        "pack"
+      ],
+      "oneOf": [
+        {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        {
+          "$ref": "#/$defs/pack_budget"
+        }
+      ],
+      "description": "Two shapes. An integer in `bench`, the token budget its flat arm was given, and in `estimate`, the budget each quote was priced against, null when none was given. An object in `pack`."
+    },
+    "reachable": {
+      "x-commands": [
+        "pack"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`pack` only. Nodes the query matched, before any budget. `written` and `omitted` sum to it."
+    },
+    "elided": {
+      "x-commands": [
+        "pack"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`pack` only. Written nodes whose description was dropped to fit."
+    },
+    "omitted": {
+      "x-commands": [
+        "pack"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`pack` only. Reachable nodes with no section at all."
+    },
+    "omitted_by_class": {
+      "x-commands": [
+        "pack"
+      ],
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "`pack` only. `omitted`, by class name. It says what kind of node was dropped, which the total does not."
+    },
+    "text": {
+      "x-commands": [
+        "pack"
+      ],
+      "type": "string",
+      "description": "`pack` only. The pack itself, to hand to a model. Its layout is not part of this contract. Empty on a rejection."
+    },
+    "goal_set": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "string",
+      "description": "`bench` only. The goal set's own name for the corpus it was written against. Absent under `--scaling`."
+    },
+    "retrieval": {
+      "x-commands": [
+        "bench"
+      ],
+      "enum": [
+        "index",
+        "keyword"
+      ],
+      "description": "`bench` only. What answered every arm that resolves text. `keyword` only under `--keyword`, and never comparable with an `index` run. Absent under `--scaling`."
+    },
+    "standing": {
+      "x-commands": [
+        "bench"
+      ],
+      "enum": [
+        "regression-guard",
+        "baseline"
+      ],
+      "description": "`bench` only. What the run is worth: `regression-guard` for one corpus and its goal set, `baseline` for `--scaling`. Neither is evidence for the claim measured. Absent under `--write`."
+    },
+    "standing_reason": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "string",
+      "description": "`bench` only. Why it is worth that."
+    },
+    "goals": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "kind",
+          "hops",
+          "why",
+          "expect",
+          "expect_absent",
+          "counts_toward_ratio",
+          "added_after",
+          "flat",
+          "full_scan",
+          "anchored"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "As the goal set writes it. An open vocabulary."
+          },
+          "hops": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The path length the goal set declares, or null where no path expresses the goal."
+          },
+          "why": {
+            "type": "string",
+            "description": "The goal set's own argument for the goal."
+          },
+          "expect": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The node ids that answer it."
+          },
+          "expect_absent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The absence code a negative goal expects, or null on a goal with an answer."
+          },
+          "counts_toward_ratio": {
+            "type": "boolean"
+          },
+          "added_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal set's own note that the goal was not registered beforehand, or null."
+          },
+          "flat": {
+            "$ref": "#/$defs/bench_arm"
+          },
+          "full_scan": {
+            "$ref": "#/$defs/bench_arm"
+          },
+          "anchored": {
+            "$ref": "#/$defs/bench_arm"
+          }
+        }
+      },
+      "description": "`bench` only. Each goal, and what every arm did with it. Absent under `--scaling`."
+    },
+    "summary": {
+      "x-commands": [
+        "bench",
+        "migrate"
+      ],
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/bench_summary"
+        }
+      ],
+      "description": "Two commands, two shapes. `migrate`: one line naming the change. `bench`: the means over the goals; absent under `--scaling`."
+    },
+    "config": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "object",
+      "required": [
+        "version",
+        "source",
+        "mean_out_degree",
+        "node_chars",
+        "class_shares",
+        "sizes",
+        "goals_per_size",
+        "max_hops",
+        "seed"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the parameters came from."
+        },
+        "mean_out_degree": {
+          "type": "number"
+        },
+        "node_chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "class_shares": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "goals_per_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "`bench --scaling` only. The parameters the synthetic corpora were generated from."
+    },
+    "flat_excluded_because": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "string",
+      "description": "`bench --scaling` only. Why the flat arm is not in `rows`."
+    },
+    "rows": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "corpus",
+          "goals",
+          "mean_expected",
+          "mean_hops",
+          "full_scan",
+          "focused_scan",
+          "anchored"
+        ],
+        "properties": {
+          "corpus": {
+            "$ref": "#/$defs/bench_shape"
+          },
+          "goals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mean_expected": {
+            "type": "number",
+            "description": "Mean size of an expected answer."
+          },
+          "mean_hops": {
+            "type": "number",
+            "description": "Mean length of a generated path."
+          },
+          "full_scan": {
+            "$ref": "#/$defs/bench_arm"
+          },
+          "focused_scan": {
+            "$ref": "#/$defs/bench_arm"
+          },
+          "anchored": {
+            "$ref": "#/$defs/bench_arm"
+          }
+        }
+      },
+      "description": "`bench --scaling` only. One row for each corpus size."
+    },
+    "mean_out_degree": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "number",
+      "description": "`bench --scaling --write` only. The mean number of edges a generated node declares."
+    },
+    "seed": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`bench --scaling --write` only. The seed every corpus was generated from."
+    },
+    "corpora": {
+      "x-commands": [
+        "bench"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "set",
+          "name",
+          "nodes",
+          "classes",
+          "edges_per_class",
+          "relationships",
+          "sources",
+          "node_chars",
+          "commits",
+          "dir",
+          "edges",
+          "mean_node_chars",
+          "query",
+          "query_results",
+          "node"
+        ],
+        "properties": {
+          "set": {
+            "type": "string",
+            "description": "What the corpus is for: `table`, `schema`, `size`, `history`, `check` or `journey`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "classes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edges_per_class": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Edges a class may declare. It declares those its nodes use."
+          },
+          "relationships": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sources": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "node_chars": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The least a node file holds."
+          },
+          "commits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dir": {
+            "type": "string",
+            "description": "The directory it was written to."
+          },
+          "edges": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mean_node_chars": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "query": {
+            "type": "string",
+            "description": "A one-hop query to measure `query` with."
+          },
+          "query_results": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many nodes that query must return."
+          },
+          "node": {
+            "type": "string",
+            "description": "A node to measure `show` with."
+          }
+        }
+      },
+      "description": "`bench --scaling --write` only. The corpora written, each with the arguments to measure a command over it."
+    },
+    "read": {
+      "x-commands": [
+        "cohort"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`cohort` only. How many of the paths given were read as derived repositories."
+    },
+    "members": {
+      "x-commands": [
+        "cohort"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "letter",
+          "authored",
+          "nodes",
+          "open_questions",
+          "vintage",
+          "series",
+          "declaring_classes_met",
+          "upstream",
+          "readings"
+        ],
+        "properties": {
+          "letter": {
+            "type": "string",
+            "description": "`A`, `B` and on, by length of history. Never a name."
+          },
+          "path": {
+            "type": "string",
+            "description": "The path as given. Only with `--paths`, and absent otherwise."
+          },
+          "authored": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Authored commits: the maturity every other figure is read against."
+          },
+          "nodes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "open_questions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "vintage": {
+            "type": "object",
+            "description": "What the member's own prelude can be held to.",
+            "required": [
+              "has_phase_verb",
+              "vocabulary_is_closed",
+              "graph_present"
+            ],
+            "properties": {
+              "has_phase_verb": {
+                "type": "boolean",
+                "description": "Whether the vendored vocabulary carries the `phase` verb."
+              },
+              "vocabulary_is_closed": {
+                "type": "boolean",
+                "description": "Whether the vendored vocabulary says it is closed."
+              },
+              "graph_present": {
+                "type": "boolean",
+                "description": "Whether a vendored `GRAPH.md` was found."
+              }
+            }
+          },
+          "series": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The ends of its health series, as `replay` reads it. Null when there is none.",
+            "required": [
+              "rows",
+              "first_date",
+              "first_nodes",
+              "first_orphans",
+              "last_date",
+              "last_nodes",
+              "last_orphans"
+            ],
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_date": {
+                "type": "string"
+              },
+              "first_nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_orphans": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "last_date": {
+                "type": "string"
+              },
+              "last_nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "last_orphans": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "declaring_classes_met": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Two counts at the last corpus commit: classes that behave as they declare, then classes that declare. A measurement and never a verdict."
+          },
+          "upstream": {
+            "type": "object",
+            "required": [
+              "citing_commits",
+              "issues"
+            ],
+            "properties": {
+              "citing_commits": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Commits that cite the template's tracker."
+              },
+              "issues": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Distinct issues they cite."
+              }
+            }
+          },
+          "readings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "norm",
+                "verdict",
+                "evidence"
+              ],
+              "properties": {
+                "norm": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "conforming",
+                    "divergent",
+                    "vintage",
+                    "unmeasurable"
+                  ]
+                },
+                "evidence": {
+                  "type": "string",
+                  "description": "The count behind the verdict, in the norm's own units."
+                }
+              }
+            },
+            "description": "One for each entry of `norms`."
+          }
+        }
+      },
+      "description": "`cohort` only. One row for each repository read."
+    },
+    "accretion": {
+      "x-commands": [
+        "cohort"
+      ],
+      "type": "object",
+      "required": [
+        "fitted_from",
+        "excluded",
+        "ages",
+        "candidates"
+      ],
+      "properties": {
+        "fitted_from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The members whose heads the bands were fitted from, by letter."
+        },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "letter",
+              "reason"
+            ],
+            "properties": {
+              "letter": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Members left out of the fit."
+        },
+        "ages": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The youngest and the oldest head, in authored commits: the range each history is read over. Null when none was fitted."
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "reads",
+              "fit",
+              "unfitted",
+              "band",
+              "replay",
+              "survives"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reads": {
+                "type": "string"
+              },
+              "fit": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "letter",
+                    "value"
+                  ],
+                  "properties": {
+                    "letter": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "description": "Each fitted member's value at its head."
+              },
+              "unfitted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Members it could not be measured on at their heads."
+              },
+              "band": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The least and the greatest of `fit`, rounded outward to two places. Null when fewer than two members were fitted."
+              },
+              "replay": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "letter",
+                    "read",
+                    "outside",
+                    "first_exit",
+                    "rho"
+                  ],
+                  "properties": {
+                    "letter": {
+                      "type": "string"
+                    },
+                    "read": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Points in the age range it could be measured at."
+                    },
+                    "outside": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "first_exit": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "The first point outside the band: authored commits, then the value. Null when there is none."
+                    },
+                    "rho": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Spearman's rank correlation of age and value. Null under three points, or when either is constant."
+                    }
+                  }
+                },
+                "description": "Every member's history read back through the band."
+              },
+              "survives": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True when no member left the band. Null when there was no band."
+              }
+            }
+          }
+        }
+      },
+      "description": "`cohort` only. Statistics that might not move with a repository's age, fitted from these members and replayed over their histories. A measurement and never a norm."
+    },
+    "question": {
+      "x-commands": [
+        "dispatch",
+        "gather"
+      ],
+      "type": "string",
+      "description": "`dispatch`: the question the seats were asked, by the name of its resolution. `gather`: the question its file states."
+    },
+    "independence": {
+      "x-commands": [
+        "dispatch"
+      ],
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "value",
+        "because"
+      ],
+      "properties": {
+        "value": {
+          "enum": [
+            "distinct-seats",
+            "shared-configuration",
+            "unrecorded"
+          ]
+        },
+        "because": {
+          "type": "string"
+        }
+      },
+      "description": "`dispatch` only. `independence:` over the seats that ran, as `lint` would derive it from their rows. Null when no seat ran."
+    },
+    "dry_run": {
+      "x-commands": [
+        "dispatch",
+        "gather",
+        "phase run",
+        "run"
+      ],
+      "type": "boolean",
+      "description": "`dispatch`, `gather`, `run` and `phase run`. Whether `--dry-run` was given, and so nothing was written."
+    },
+    "gather": {
+      "x-commands": [
+        "gather"
+      ],
+      "type": "string",
+      "description": "`gather` only. The name of the file under `.yidam/gathers/`."
+    },
+    "peers": {
+      "x-commands": [
+        "gather"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/gather_peer"
+      },
+      "description": "`gather` only. Every peer named or installed, and how asking it went."
+    },
+    "cites": {
+      "x-commands": [
+        "gather"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/gather_cite"
+      },
+      "description": "`gather` only. The citations gathered, from every peer that answered."
+    },
+    "disagreements": {
+      "x-commands": [
+        "gather"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "answers"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key the peers answered under."
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/gather_cite"
+            },
+            "description": "Every cited answer under that key."
+          }
+        }
+      },
+      "description": "`gather` only. Keys that peers answered differently."
+    },
+    "operation": {
+      "x-commands": [
+        "migrate"
+      ],
+      "enum": [
+        "class-rename",
+        "property-rename",
+        "property-retype",
+        "value-rename",
+        "edge-retarget",
+        "promote",
+        "move-property",
+        "move-edge",
+        "remove-property",
+        "remove-edge",
+        "split",
+        "merge",
+        "retire",
+        "references",
+        "findings",
+        "routes",
+        "scaffold",
+        "locations",
+        "pins",
+        "used-by"
+      ],
+      "description": "`migrate` only. The operation, named as its subcommand is and as its migration record names it."
+    },
+    "created": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "`migrate` only. Repository-relative paths of the files it creates: the nodes a promotion writes and the class it drafts, or a decision record. Absent when it creates none."
+    },
+    "removed": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "`migrate` only. What it deletes and writes nowhere else, by the file it came from. Each item is the source text, comments and spelling included. Absent when it deletes nothing."
+    },
+    "kept": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/migrate_violation"
+      },
+      "description": "`migrate move-property --keep` only. Instances that kept their value, and why each had nowhere to send it. Absent when none did."
+    },
+    "lifted": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node",
+          "line",
+          "reference",
+          "detail_cleared"
+        ],
+        "properties": {
+          "node": {
+            "type": "string",
+            "description": "Repository-relative."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line of the tag it came out of."
+          },
+          "reference": {
+            "type": "string",
+            "description": "As written into `references:`."
+          },
+          "detail_cleared": {
+            "type": "boolean",
+            "description": "Whether the reference was the tag's whole detail, so the tag was cut to its bare standing."
+          }
+        }
+      },
+      "description": "`migrate references` only. References lifted out of evidence tags. Absent when there are none."
+    },
+    "prose_details": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`migrate references` only. How many evidence-tag details name nothing addressable. A count and not a list, because most are correct as they are. Absent when it is 0."
+    },
+    "prose_findings": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`migrate findings` only. How many paragraphs an author has reworded past recognition. Absent when it is 0."
+    },
+    "routes": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "object",
+      "required": [
+        "file",
+        "line",
+        "lines",
+        "replaced",
+        "block",
+        "already"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Always `AGENTS.md`."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The first line of the list it replaces, 1-based. 0 when it replaces none."
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many lines that list spans."
+        },
+        "replaced": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each bullet replaced, its continuation lines joined to it."
+        },
+        "block": {
+          "type": "string",
+          "description": "The block, markers included: what is written, or what to paste where it was refused."
+        },
+        "already": {
+          "type": "boolean",
+          "description": "The file already carries the block, so there is nothing to do."
+        }
+      },
+      "description": "`migrate routes` only. The reading list it replaces and the block it writes."
+    },
+    "scaffold": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "object",
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "already",
+              "absent",
+              "owned",
+              "wrapped"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "Repository-relative."
+              },
+              "already": {
+                "type": "boolean",
+                "description": "It already carries its region."
+              },
+              "absent": {
+                "type": "boolean",
+                "description": "It does not exist."
+              },
+              "owned": {
+                "type": "boolean",
+                "description": "It holds none of the template's content, so none of it is the re-vendor's."
+              },
+              "wrapped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What goes inside the new region: job names, or headings."
+              }
+            }
+          }
+        }
+      },
+      "description": "`migrate scaffold` only. The files it marks, and what goes inside each region."
+    },
+    "claimed": {
+      "x-commands": [
+        "migrate"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry",
+          "names"
+        ],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "description": "Repository-relative path of the catalog entry."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What its deleted list named that does not cite it."
+          }
+        }
+      },
+      "description": "`migrate used-by` only. Names a deleted `used-by` list claimed and nothing cites. Absent when there are none."
+    },
+    "phase": {
+      "x-commands": [
+        "phase run",
+        "phase settle",
+        "phase start"
+      ],
+      "type": "string",
+      "description": "`phase start`, `phase run` and `phase settle`. The phase's slug: the last segment of its ref, and the stem of its record."
+    },
+    "type": {
+      "x-commands": [
+        "phase run",
+        "phase settle",
+        "phase start"
+      ],
+      "type": "string",
+      "description": "`phase start`, `phase run` and `phase settle`. The type declared when the phase opened. One of the kuten's where the repository holds one, and free text where it holds none."
+    },
+    "commit": {
+      "x-commands": [
+        "phase start"
+      ],
+      "type": "string",
+      "description": "`phase start` only. The `scaffold:` commit that carries the phase record."
+    },
+    "input": {
+      "x-commands": [
+        "phase start"
+      ],
+      "type": "object",
+      "required": [
+        "commit",
+        "manifest_sha256",
+        "config_sha256"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "The baseline commit the phase branched from."
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "description": "The digest of `.yidam/capabilities.toml`, or of nothing where there is none."
+        },
+        "config_sha256": {
+          "type": "string",
+          "description": "The digest of `.yidam/config.toml`, or of nothing where there is none."
+        },
+        "kuten": {
+          "type": "string",
+          "description": "The kuten the repository declared. Absent where it declared none."
+        },
+        "kuten_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "That kuten's revision."
+        }
+      },
+      "description": "`phase start` only. The state the phase's inputs were recorded at."
+    },
+    "plan": {
+      "x-commands": [
+        "phase run"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "`phase run` only. The steps it resolved, in order."
+    },
+    "completed": {
+      "x-commands": [
+        "phase run"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "step",
+          "outcome"
+        ],
+        "properties": {
+          "step": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "ran",
+              "skipped"
+            ],
+            "description": "As `run` reports it."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit the step landed. Absent where it changed nothing."
+          }
+        }
+      },
+      "description": "`phase run` only. Steps this invocation recorded, and none that an earlier one had."
+    },
+    "remaining": {
+      "x-commands": [
+        "phase run",
+        "phase settle"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "`phase run` and `phase settle`. Steps of the plan the phase has not got through. In `phase run`, non-empty only under `--dry-run`: a step that fails stops the command with no report."
+    },
+    "resumed": {
+      "x-commands": [
+        "phase run"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`phase run` only. Steps an earlier invocation had recorded, which this one did not start its plan at."
+    },
+    "refused": {
+      "x-commands": [
+        "phase run"
+      ],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "step",
+          "because"
+        ],
+        "properties": {
+          "step": {
+            "type": "string"
+          },
+          "because": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "`phase run` only. Steps the manifest declares that this plan leaves out. `[]` when there are none."
+    },
+    "revision_skew": {
+      "x-commands": [
+        "phase run",
+        "phase settle"
+      ],
+      "type": "object",
+      "required": [
+        "recorded",
+        "held"
+      ],
+      "properties": {
+        "recorded": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The kuten's revision when the phase opened."
+        },
+        "held": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Its revision now."
+        }
+      },
+      "description": "`phase run` and `phase settle`. The kuten moved under this phase. Absent where it did not."
+    },
+    "baseline": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "string",
+      "description": "`phase settle` only. The branch the phase settles onto: `main`, or `master` where that is its name."
+    },
+    "commits": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`phase settle` only. How many commits are on the phase's branch and not on the baseline."
+    },
+    "outputs": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "`phase settle` only. Repository-relative paths the phase changed against the baseline."
+    },
+    "ready": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "boolean",
+      "description": "`phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge."
+    },
+    "regen": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "object",
+      "required": [
+        "passed",
+        "stale",
+        "unclaimed",
+        "staged",
+        "dirty"
+      ],
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "description": "Every block is current and has a generator, after what this step refreshed. `ready` needs it."
+        },
+        "stale": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "generator"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "The file holding the block. As its generator opened it, so it follows how `--root` was spelled: `README.md` from inside the repository, `../other/README.md` from outside it. `unclaimed[].file` is always repository-relative."
+              },
+              "generator": {
+                "type": "string",
+                "description": "The generator its marker names."
+              }
+            }
+          },
+          "description": "Blocks still stale. Non-empty with `dirty` empty means a refresh ran and did not clear them."
+        },
+        "unclaimed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "generator"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "Repository-relative path of the file holding the block."
+              },
+              "generator": {
+                "type": "string",
+                "description": "The generator its marker names."
+              }
+            }
+          },
+          "description": "Blocks no generator writes, so no refresh can clear them."
+        },
+        "staged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files whose refreshed blocks are staged and not yet committed."
+        },
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed."
+        }
+      },
+      "description": "`phase settle` only. What it did about the REGEN blocks, and what it could not do."
+    },
+    "upstream": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "object",
+      "required": [
+        "repository",
+        "unlaid",
+        "cited"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "The template's `owner/repo`."
+        },
+        "unlaid": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files the phase added outside every directory `directories.md` lays out."
+        },
+        "cited": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Upstream issues the phase's commits cite, by number."
+        },
+        "draft": {
+          "type": "string",
+          "description": "An issue body to file. Absent unless `unlaid` holds something and `cited` nothing."
+        }
+      },
+      "description": "`phase settle` only. Whether the phase built around a gap in the template, and whether it said so. `ready` does not read it."
+    },
+    "merged": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "object",
+      "required": [
+        "regen",
+        "merge",
+        "subject",
+        "switched",
+        "deleted"
+      ],
+      "properties": {
+        "regen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Always null. The merge carries the refreshed blocks, so no commit comes before it."
+        },
+        "merge": {
+          "type": "string",
+          "description": "The merge commit, now the tip of the baseline."
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject it carries."
+        },
+        "switched": {
+          "type": "boolean",
+          "description": "Whether the checkout was moved to the baseline."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Whether the phase's branch was deleted."
+        }
+      },
+      "description": "`phase settle --merge` only. What was written. Absent otherwise."
+    },
+    "requested": {
+      "x-commands": [
+        "run"
+      ],
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "`run` only. The step that was asked for, or null where the whole manifest was."
+    },
+    "input_commit": {
+      "x-commands": [
+        "run"
+      ],
+      "type": "string",
+      "description": "`run` only. The commit the plan was resolved against, before any step ran."
+    },
+    "ran": {
+      "x-commands": [
+        "run"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`run` only. How many steps were invoked."
+    },
+    "committed": {
+      "x-commands": [
+        "run"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`run` only. How many steps landed a commit. Fewer than `ran` where a step reproduced what was already there."
+    },
+    "record": {
+      "x-commands": [
+        "cluster admit",
+        "cluster ask",
+        "cluster gather",
+        "cluster land",
+        "cluster pin",
+        "cluster step",
+        "cluster survey",
+        "migrate",
+        "phase start"
+      ],
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/cluster_pin"
+        },
+        {
+          "$ref": "#/$defs/cluster_step"
+        },
+        {
+          "$ref": "#/$defs/cluster_column"
+        },
+        {
+          "$ref": "#/$defs/cluster_landing"
+        },
+        {
+          "$ref": "#/$defs/cluster_sweep"
+        },
+        {
+          "$ref": "#/$defs/cluster_admission"
+        },
+        {
+          "$ref": "#/$defs/cluster_survey"
+        },
+        {
+          "$ref": "#/$defs/cluster_answer"
+        }
+      ],
+      "description": "In `migrate` and `phase start`, a string: the repository-relative path of the record written, which `migrate` leaves empty until it applies. In a `cluster` command, the object it hands to the next pod. That object is not flattened into the envelope, because it has a `format_version` of its own."
     }
   }
 }

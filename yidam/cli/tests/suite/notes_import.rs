@@ -395,6 +395,11 @@ fn every_emitted_field_is_declared_in_the_schema() {
     let (_held, at) = folder("notes", &[("---.md", "No name.\n"), ("Ok.md", "Fine.\n")]);
     let refused = envelope(refused_dir.path(), &at);
     common::assert_emits("import notes", [&clean, &refused], &[]);
+    common::assert_shape(
+        "import notes",
+        [&clean, &refused],
+        &["notes.refused[].line"],
+    );
     let mut emitted = std::collections::BTreeSet::new();
     for report in [&clean, &refused] {
         common::paths_of(report, "", &mut emitted);

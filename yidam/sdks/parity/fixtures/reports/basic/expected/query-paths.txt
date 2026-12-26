@@ -1,0 +1,7 @@
+gauge -calibrated-against-> concept
+  1 hop(s); returns 1 node(s) when run; 1 chain(s) realise it, e.g.
+    gauge/riffle-station.yml → concept/low-flow.yml
+gauge -measured-by-> concept
+  1 hop(s); returns 1 node(s) when run; 1 chain(s) realise it, e.g.
+    gauge/riffle-station.yml → concept/low-flow.yml
+2 of 2 path(s) within 4 hop(s) shown

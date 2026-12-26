@@ -1,0 +1,1 @@
+rejected (unknown-class) at step 1: `nosuchclass` is not a class this corpus declares — declared classes: concept, gauge

@@ -11,7 +11,7 @@ const TAILWATER: &str = ".yidam/corpus/reach/tailwater.yml";
 const DRAFT: &str = ".yidam/decisions/promote-reach-ratings-rating-nodes.yml";
 const RECORD: &str = ".yidam/migrations/promote-reach-ratings-rating-nodes.yml";
 
-const LOWER_LIST: &str = "  ratings:
+pub(crate) const LOWER_LIST: &str = "  ratings:
     # surveyed twice
     - name: low-stage coefficient
       symbol: C_0
@@ -24,7 +24,7 @@ const LOWER_LIST: &str = "  ratings:
       standing: inference
       source:
 ";
-const TAILWATER_LIST: &str = "  ratings:
+pub(crate) const TAILWATER_LIST: &str = "  ratings:
     - name: tailwater coefficient
       symbol: C_0
       value: 3
@@ -44,7 +44,7 @@ fn with_list(c: &Corpus, file: &str, list: &str) {
 }
 
 /// The example corpus, with the list three corpora outgrew: `reach.ratings`, untyped.
-fn listed(lower: &str, tailwater: &str) -> Corpus {
+pub(crate) fn listed(lower: &str, tailwater: &str) -> Corpus {
     let c = Corpus::new();
     with_list(
         &c,
@@ -57,7 +57,7 @@ fn listed(lower: &str, tailwater: &str) -> Corpus {
     c
 }
 
-const PROMOTE: [&str; 11] = [
+pub(crate) const PROMOTE: [&str; 11] = [
     "migrate",
     "promote",
     "reach",

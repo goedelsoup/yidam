@@ -818,9 +818,9 @@ fn the_suggested_commit_subject_uses_a_recognized_verb() {
 ///
 /// Written literally rather than drafted: #712 deleted the machinery that composed these, so no
 /// version of this tree can produce one to migrate.
-const NODE: &str = ".yidam/corpus/gage/canyon-outlet.yml";
+pub(crate) const NODE: &str = ".yidam/corpus/gage/canyon-outlet.yml";
 
-fn carrying_a_legacy_paragraph(c: &Corpus) -> String {
+pub(crate) fn carrying_a_legacy_paragraph(c: &Corpus) -> String {
     let before = c.read(NODE);
     let text = before.replace(
         "properties:",
@@ -926,7 +926,7 @@ fn a_corpus_with_no_paragraphs_says_there_is_nothing_to_lift() {
 
 /// `AGENTS.md` as a derivation made before RFC-0039 carries it: the whole-file list, a wrapped
 /// bullet, prose on both sides, and an owner's section after.
-const OLD_AGENTS: &str = "\
+pub(crate) const OLD_AGENTS: &str = "\
 # AGENTS.md
 
 ## Before taking substantive action
@@ -948,7 +948,7 @@ An owner's section, edited by hand.
 
 /// The example corpus with an old `AGENTS.md` and, unless `vendored` is false, the routes the
 /// template ships vendored beside it.
-fn with_old_agents(c: &Corpus, agents: &str, vendored: bool) {
+pub(crate) fn with_old_agents(c: &Corpus, agents: &str, vendored: bool) {
     std::fs::write(c.path().join("AGENTS.md"), agents).unwrap();
     if vendored {
         let to = c.path().join(".yidam/.vendor/prelude/routes.yml");
@@ -1100,7 +1100,7 @@ fn migrate_routes_before_a_revendor_refuses() {
 /// The scaffold's own `ci.yml` and the template `CLAUDE.md` as a derivation made before #1054
 /// carries them: the markers stripped, and an owner's job and section added outside where they
 /// would go. The `CLAUDE.md` is a fixture, because the scaffold's own now holds only an import.
-fn with_old_scaffold(c: &Corpus) -> (String, String) {
+pub(crate) fn with_old_scaffold(c: &Corpus) -> (String, String) {
     let unmark = |text: String| -> String {
         text.lines()
             .filter(|l| !l.contains("<!-- YIDAM:") && !l.contains("<!-- /YIDAM:"))

@@ -1,0 +1,49 @@
+{
+  "format_version": "1",
+  "yidam": {
+    "version": "<VERSION>",
+    "commit": "<COMMIT>",
+    "features": [
+      "<FEATURES>"
+    ]
+  },
+  "root": "<ROOT>",
+  "kind": "paths",
+  "from": "gauge/riffle-station.yml",
+  "to": "concept/low-flow.yml",
+  "scope": "local",
+  "rejected": null,
+  "max_hops": 4,
+  "paths": [
+    {
+      "query": "gauge -calibrated-against-> concept",
+      "hops": 1,
+      "chains": 1,
+      "evidence": [
+        [
+          "gauge/riffle-station.yml",
+          "concept/low-flow.yml"
+        ]
+      ],
+      "matched": 1
+    },
+    {
+      "query": "gauge -measured-by-> concept",
+      "hops": 1,
+      "chains": 1,
+      "evidence": [
+        [
+          "gauge/riffle-station.yml",
+          "concept/low-flow.yml"
+        ]
+      ],
+      "matched": 1
+    }
+  ],
+  "found": 2,
+  "returned": 2,
+  "unchecked": 0,
+  "withheld": [],
+  "complete": true,
+  "nearest": 1
+}

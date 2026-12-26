@@ -1,0 +1,41 @@
+2 result(s) at ddeb411e (2026-01-01T00:00:00Z)
+  ? Does the mixing zone reach the bridge at design low flow  (concept/mixing-zone.yml)  body=class: concept
+label: "? Does the mixing zone reach the bridge at design low flow"
+description: >-
+  Open by its label rather than by a tag. The predicate has two arms and a corpus
+  implementing either one alone answers identically on a fixture that uses only the other —
+  which is the defect the MCP cases were split to expose.
+# Carried: the `required: true` declaration must report on one instance, not on every
+# concept, and its satisfied arm belongs in a golden too. See the README.
+properties:
+  datum: navd88
+# An edge tagged `open` is an open question in its own right, listed beside the node ones and
+# not folded into the node that authors it (#857). This node is already open by its label, so
+# the golden shows the two entries side by side and proves they are counted separately.
+links:
+  - target: ../concept/low-flow.yml
+    relationship: relates-to
+    claim_tag: "[open]"
+  description=Open by its label rather than by a tag. The predicate has two arms and a corpus implementing either one alone answers identically on a fixture that uses only the other — which is the defect the MCP cases were split to expose.  properties.datum=navd88
+  Tailwater  (concept/tailwater.yml)  body=class: concept
+label: Tailwater
+description: >-
+  Water downstream of a structure. [inference] The control node — it trips nothing, including when it
+  names the vocabulary rather than using it: no claim here is `[open]`, and nobody has
+  written `[verified]` against this node. Both are mentions because the sentences negate and
+  report them, not because they are in code — the backticks decide nothing, and the counted
+  claim on [the gauge](../gauge/riffle-station.yml) is backticked too. It draws on
+  [the stage–discharge relation](../../catalog/stage-discharge.md).
+# Carried: this is the control node, and a `required: true` it omitted would make it gate.
+properties:
+  datum: navd88
+links:
+  - target: ../concept/low-flow.yml
+    relationship: relates-to
+    # A stand-in for a renamed entry: the catalog holds `stage-discharge`, not this.
+    source: stage-discharge-curve
+  - target: ../concept/mixing-zone.yml
+    relationship: relates-to
+  description=Water downstream of a structure. [inference] The control node — it trips nothing, including when it names the vocabulary rather than using it: no claim here is `[open]`, and nobody has written `[verified]` against this node. Both are mentions because the sentences negate and report them, not because they are in code — the backticks decide nothing, and the counted claim on [the gauge](../gauge/riffle-station.yml) is backticked too. It draws on [the stage–discharge relation](../../catalog/stage-discharge.md).  properties.datum=navd88
+  [info] step 1: `*` narrowed to the classes `datum=navd88` can be asked of; skipped `gauge`
+1 step(s), 0 edge(s) walked, 3 of 4 node(s) read, ~734 token(s)

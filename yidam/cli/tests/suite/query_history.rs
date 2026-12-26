@@ -233,6 +233,38 @@ fn a_series_has_a_row_per_commit_that_touched_the_corpus() {
     assert_eq!(run.code, 0, "{}", run.stdout);
 }
 
+/// What `report_goldens.rs`'s fixture cannot make `query` say, held to `report.schema.json` (#2747):
+/// a commit the query could not run at, and a selected property that holds a mapping.
+#[test]
+fn what_only_this_history_reports_is_declared() {
+    let repo = history();
+    let dir = repo.path();
+    let quoted = "class: concept\nlabel: Ramping\nproperties:\n  cited: {of: permit, span: in \
+                  writing}\n  clauses:\n    - {of: permit, step: 4, binding: true}\n";
+    write(dir, ".yidam/corpus/concept/ramping.yml", quoted);
+    git(dir, &["add", "-A"]);
+    git(
+        dir,
+        &["commit", "-qm", "feat: a node that quotes its permit"],
+    );
+
+    let select = ["--select", "node,properties.cited,properties.clauses"];
+    let now = json(dir, &[&["concept"], &select[..]].concat());
+    assert!(
+        now["results"].as_array().unwrap().iter().any(|r| {
+            r["properties.cited"]["of"] == "permit" && r["properties.clauses"][0]["step"] == 4
+        }),
+        "{now}"
+    );
+    let range = ["concept", "--between", "HEAD~2..HEAD"];
+    let series = json(dir, &[&range, &select[..]].concat());
+    let refused = json(dir, &["concept", "--at", "HEAD~3"]);
+    let all = ["concept", "--between", "HEAD~3..HEAD"];
+    let since = json(dir, &[&all, &select[..]].concat());
+    assert_eq!(since["series"][0]["rejected"]["code"], "unknown-class");
+    common::assert_declared("query", [&now, &series, &refused, &since]);
+}
+
 /// A commit that changed nothing under `.yidam/corpus` gets no row. A series is read by
 /// scanning for the commit where the answer moved, and rows that cannot have moved it are
 /// what makes that scan fail.

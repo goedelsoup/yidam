@@ -1,0 +1,3 @@
+0 result(s)
+  [absent] step 2: `depends-on` is authored in this corpus, by `concept`, and none of the 1 node(s) that reached the previous step has one leaving it. The relationship is in use; it is not in use here. (no-edge-from-here)
+2 step(s), 0 edge(s) walked, 1 of 4 node(s) read, ~0 token(s)

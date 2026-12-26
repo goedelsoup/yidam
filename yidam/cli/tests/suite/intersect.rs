@@ -2277,8 +2277,10 @@ fn every_emitted_field_is_declared_in_the_schema() {
         mine.map(|(_, report)| *report)
     };
     crate::common::assert_emits("intersect run", of("intersect run"), &[]);
+    crate::common::assert_declared("intersect run", of("intersect run"));
     // `collations` needs a collation, and `intersect_collate.rs` holds it.
     crate::common::assert_emits("intersect check", of("intersect check"), &["collations"]);
+    crate::common::assert_declared("intersect check", of("intersect check"));
 
     // A failure under a binding carries no fixture, and one under a role no layer. A judge's
     // failure under a binding is reached above; the fields only a role's check writes are not.
@@ -2311,6 +2313,20 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "norms[].cells".to_string(),
         "gaps[].seat".to_string(),
         "failures[].seat".to_string(),
+        // `cohort`'s norm, `migrate`'s violation and `gather`'s landing, which their own suites
+        // hold to this schema (#2747).
+        "norms[].document".to_string(),
+        "norms[].reads".to_string(),
+        "norms[].held".to_string(),
+        "norms[].lost".to_string(),
+        "norms[].vintage".to_string(),
+        "norms[].unmeasurable".to_string(),
+        "violations[].detail".to_string(),
+        "landed.branch".to_string(),
+        "landed.commits".to_string(),
+        "landed.nodes".to_string(),
+        "landed.receipts".to_string(),
+        "landed.unchanged".to_string(),
     ];
     // Each build writes one side of a measure and cannot reach the other.
     let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {

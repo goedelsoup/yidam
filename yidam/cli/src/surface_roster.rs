@@ -18,10 +18,10 @@
 //!   unnoticed while `corpus-index` still has it. `tests/suite/report_goldens.rs` holds the
 //!   schema, `x-commands` included, to what the binary emits. The schema is kept by hand, so a
 //!   path that test exempts can stop being emitted while the roster still lists it, and a field
-//!   emitted only in a state no test reaches is not noticed at all. The reports of nineteen
-//!   commands, such as `query`, are not in the schema and have no entry (#2747). A command that
-//!   is renamed and keeps its old name as an alias reads as every one of its fields removed,
-//!   because `x-commands` holds one name for it.
+//!   emitted only in a state no test reaches is not noticed at all. `claims`, `covers`,
+//!   `retrieve` and `show` print an MCP tool's answer, which `mcp/tools.json` declares, and have
+//!   no entry (#2747). A command that is renamed and keeps its old name as an alias reads as
+//!   every one of its fields removed, because `x-commands` holds one name for it.
 //! - `checks`: every id a `check` field can carry, through [`yidam::declared_checks`].
 //! - `config`: every path `sadhana/config.schema.json` declares, with the values an `enum` or
 //!   `const` allows there. A unit test of the library derives it from the config types. Where a config type and this file both change, that

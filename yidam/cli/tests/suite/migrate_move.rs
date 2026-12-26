@@ -52,7 +52,7 @@ pub(crate) fn leaves_the_pair(c: &Corpus, name: &str) {
 }
 
 /// Two gages on one reach, so nothing says which of them a value belongs to.
-fn forked() -> Corpus {
+pub(crate) fn forked() -> Corpus {
     let c = Corpus::new();
     edit(
         &c,
