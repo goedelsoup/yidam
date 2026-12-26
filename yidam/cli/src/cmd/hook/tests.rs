@@ -598,3 +598,36 @@ fn a_nested_repository_is_not_the_corpus_around_it() {
         nested.join("examples/c")
     );
 }
+
+/// The stand-down's walk (#2782): up from the event's directory to its repository's top, and a
+/// hook counts only as a `SessionStart` command.
+#[test]
+fn the_repositorys_hook_is_found_up_to_the_repositorys_top() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("repo");
+    let below = root.join("a/b");
+    std::fs::create_dir_all(&below).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
+    let wired =
+        |dir: &Path| repository_runs_it(&json!({ "cwd": dir }), &crate::env::Env::default(), AG);
+    let write = |dir: &Path, text: &str| std::fs::write(dir.join(".agents/hooks.json"), text);
+    let hook = |event: &str| {
+        format!(r#"{{"y":{{"{event}":[{{"command":"yidam hook session-start"}}]}}}}"#)
+    };
+
+    assert!(!wired(&below), "no file");
+    write(&root, &hook("SessionStart")).unwrap();
+    assert!(wired(&below));
+    assert!(wired(&root));
+
+    write(&root, &hook("Stop")).unwrap();
+    assert!(!wired(&below), "another event's command");
+    write(&root, r#"{"note":"yidam hook session-start"}"#).unwrap();
+    assert!(!wired(&below), "a mention");
+
+    // A repository checked out inside a wired one is not wired by it.
+    write(&root, &hook("SessionStart")).unwrap();
+    std::fs::create_dir_all(below.join(".git")).unwrap();
+    assert!(!wired(&below));
+}

@@ -195,11 +195,23 @@ fn corpus(root: &Path) {
 /// conversation's directory on stdin and no `yidam` on `PATH`.
 #[cfg(unix)]
 fn run_hook(input: &Value, bin: Option<&Path>) -> String {
+    run_hook_on(input.to_string(), bin)
+}
+
+/// [`run_hook`], with the event's bytes as they are.
+#[cfg(unix)]
+fn run_hook_on(input: impl AsRef<[u8]>, bin: Option<&Path>) -> String {
+    run_hook_in(&canonical_repo_root().join(PLUGIN), input.as_ref(), bin)
+}
+
+/// [`run_hook_on`], for a plugin installed at `plugin`.
+#[cfg(unix)]
+fn run_hook_in(plugin: &Path, input: &[u8], bin: Option<&Path>) -> String {
     use std::io::Write as _;
 
     let mut cmd = common::cleared("sh");
     cmd.args(["-c", &hook_command()])
-        .current_dir(canonical_repo_root().join(PLUGIN))
+        .current_dir(plugin)
         .env("PATH", "/usr/bin:/bin")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped());
@@ -211,7 +223,7 @@ fn run_hook(input: &Value, bin: Option<&Path>) -> String {
         .stdin
         .take()
         .expect("stdin")
-        .write_all(input.to_string().as_bytes())
+        .write_all(input)
         .expect("write the input");
     let out = child.wait_with_output().expect("the hook finishes");
     assert!(out.status.success(), "a hook that fails: {out:?}");
@@ -267,6 +279,13 @@ fn the_plugin_hook_briefs_the_corpus_the_conversation_is_in() {
     stub(&older, "echo 'unexpected argument' >&2\nexit 2");
     assert_eq!(run_hook(&input, Some(&older)), "{}\n", "an older binary");
 
+    // An event larger than a pipe holds is read to its end whether or not anything wants it, so
+    // the harness's write does not fail.
+    let large = serde_json::json!({ "cwd": root, "padding": "x".repeat(1 << 20) }).to_string();
+    for bin in [None, Some(older.as_path())] {
+        assert_eq!(run_hook_on(&large, bin), "{}\n", "a large event, {bin:?}");
+    }
+
     // An installed plugin fires in every folder that is opened, so nothing in one is run.
     stub(&root.join(".yidam/bin/yidam"), "echo '{\"ran\":true}'");
     assert_eq!(run_hook(&input, None), "{}\n", "the workspace's binary ran");
@@ -298,4 +317,107 @@ fn the_plugin_hook_stands_down_for_the_repositorys_own() {
     );
     assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
     assert_eq!(run_hook(&input, Some(&built)), "{}\n");
+}
+
+/// The stand-down reads the event as JSON (#2782): each of these once handed out a second brief,
+/// or could, to a reader that matched the text instead.
+#[cfg(unix)]
+#[test]
+fn the_plugin_hook_stands_down_however_the_event_is_written() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let built = tmp.path().join("built");
+    common::install_pin(&built);
+    let built = built.join(".yidam/bin/yidam");
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(other.join(".git")).expect("a repository with no corpus");
+
+    // A quote, a backslash and a newline are each escaped inside a JSON string.
+    for name in ["plain", "a \"quoted\" one", "back\\slash", "two\nlines"] {
+        let root = tmp.path().join(name);
+        corpus(&root);
+        let root_json = serde_json::json!(root).to_string();
+        let other_json = serde_json::json!(other).to_string();
+        let inputs = [
+            // A plain `cwd`, and whitespace a compact writer would not put there.
+            format!("{{\"cwd\":{root_json}}}"),
+            format!("\r\n {{\n\t\"cwd\"\n:\n\t{root_json}\n}} \n"),
+            // Keys in another order, and the same key again in a nested object.
+            format!("{{\"tool\":{{\"cwd\":{other_json}}},\"cwd\":{root_json}}}"),
+            format!("{{\"cwd\":{root_json},\"tool\":{{\"cwd\":{other_json}}}}}"),
+            // No `cwd`, and the corpus second in `workspacePaths`.
+            format!("{{\"workspacePaths\":[{other_json},{root_json}]}}"),
+            format!("{{\"workspacePaths\":[{other_json},{root_json}],\"cwd\":\"\"}}"),
+        ];
+
+        // Unwired, every one of them reaches the corpus, so `{}` below is the stand-down.
+        for input in &inputs {
+            let out = run_hook_on(input, Some(&built));
+            assert!(carries_the_brief(&out), "{name}: {input}: {out}");
+        }
+        std::fs::create_dir_all(root.join(".agents")).expect(".agents");
+        std::fs::write(
+            root.join(".agents/hooks.json"),
+            "{\"yidam\":{\"SessionStart\":[{\"command\":\"yidam hook session-start\"}]}}\n",
+        )
+        .expect("the repository's hook");
+        for input in &inputs {
+            assert_eq!(run_hook_on(input, Some(&built)), "{}\n", "{name}: {input}");
+        }
+    }
+
+    for input in [
+        &b""[..],
+        b"not JSON",
+        b"{\"cwd\":",
+        b"null",
+        b"[]",
+        b"{\"cwd\":7}",
+        b"{\"cwd\":\"\xff\xfe\"}",
+    ] {
+        assert_eq!(run_hook_on(input, Some(&built)), "{}\n", "{input:?}");
+    }
+}
+
+/// The plugin folder is what the hook runs in, not where the conversation is: a hooks file at or
+/// above it silences nothing once the event names a directory.
+#[cfg(unix)]
+#[test]
+fn the_plugin_folder_is_asked_only_when_the_event_names_no_directory() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let built = tmp.path().join("built");
+    common::install_pin(&built);
+    let built = built.join(".yidam/bin/yidam");
+
+    // A plugin run in place from inside a wired corpus.
+    let wired = tmp.path().join("wired");
+    corpus(&wired);
+    let wrote = common::run(
+        &wired,
+        &["migrate", "scaffold", "--entry", "antigravity-hooks"],
+    );
+    assert_eq!(wrote.code, 0, "{}{}", wrote.stdout, wrote.stderr);
+    let plugin = wired.join("plugin");
+    std::fs::create_dir_all(plugin.join("scripts")).expect("a plugin folder");
+    let script = "scripts/antigravity-hook.sh";
+    std::fs::copy(
+        canonical_repo_root().join(PLUGIN).join(script),
+        plugin.join(script),
+    )
+    .expect("copy the script");
+
+    let other = tmp.path().join("unwired");
+    corpus(&other);
+    let input = serde_json::json!({ "cwd": other }).to_string();
+    let out = run_hook_in(&plugin, input.as_bytes(), Some(&built));
+    assert!(carries_the_brief(&out), "another corpus: {out}");
+    assert_eq!(run_hook_in(&plugin, b"{}", Some(&built)), "{}\n");
+
+    // A conversation outside any corpus is not briefed on the one around the plugin, wired or not.
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir_all(empty.join(".git")).expect("a repository with no corpus");
+    let input = serde_json::json!({ "cwd": empty }).to_string();
+    let run = || run_hook_in(&plugin, input.as_bytes(), Some(&built));
+    assert_eq!(run(), "{}\n", "wired around the plugin");
+    std::fs::remove_file(wired.join(".agents/hooks.json")).expect("unwire");
+    assert_eq!(run(), "{}\n", "unwired around the plugin");
 }

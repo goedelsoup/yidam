@@ -228,6 +228,55 @@ fn corpus_holding(dir: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Whether the repository's own hook will hand this conversation its brief (#2782): its
+/// `.agents/hooks.json` runs `yidam hook session-start`, at or above a directory the event names
+/// and no higher than that directory's git repository.
+///
+/// Every such place is asked, not only the one the corpus is found from: the repository's hook is
+/// handed this same input, so wherever it is wired it reaches the same corpus. The working
+/// directory, which for a plugin is its own folder, is asked only when the event names none. An
+/// entry switched off with `"enabled": false` still counts.
+fn repository_runs_it(input: &serde_json::Value, env: &crate::env::Env, harness: Harness) -> bool {
+    let mut places = harness.places(input, env);
+    if places.iter().any(Option::is_some) {
+        places.retain(Option::is_some);
+    }
+    places.into_iter().any(|place| {
+        let Ok(dir) = std::path::absolute(place.unwrap_or_else(|| ".".into())) else {
+            return false;
+        };
+        for d in dir.ancestors() {
+            if std::fs::read_to_string(d.join(super::migrate_scaffold::ANTIGRAVITY_HOOKS))
+                .is_ok_and(|text| super::migrate_scaffold::antigravity_has_hook(&text))
+            {
+                return true;
+            }
+            if d.join(".git").exists() {
+                break;
+            }
+        }
+        false
+    })
+}
+
+/// Whether the only corpus left for a plugin's hook is the one around its own folder: the event
+/// names directories, none of them is in a corpus, and nobody named a root.
+///
+/// [`hook_root`] would fall back to the working directory there, which the repository's own hook
+/// needs: it runs at the repository's top, above a conversation in a nested checkout.
+fn names_no_corpus(
+    explicit: Option<&Path>,
+    input: &serde_json::Value,
+    env: &crate::env::Env,
+    harness: Harness,
+) -> bool {
+    if explicit.is_some() || env.path(&crate::env::ROOT).is_some() {
+        return false;
+    }
+    let named: Vec<PathBuf> = harness.places(input, env).into_iter().flatten().collect();
+    !named.is_empty() && named.iter().all(|dir| corpus_holding(dir).is_none())
+}
+
 /// Lines of the delta a stop shows before counting the rest. A `systemMessage` is read in
 /// passing; the full delta is `yidam cycle --since-last`.
 const STOP_LINES: usize = 5;
@@ -237,6 +286,7 @@ pub(crate) fn hook(
     root: Option<&Path>,
     event: HookEvent,
     named: Option<Harness>,
+    unless_wired: bool,
 ) -> anyhow::Result<()> {
     let input = read_input();
     let env = crate::env::Env::process();
@@ -247,6 +297,13 @@ pub(crate) fn hook(
             event(&root, harness, &input, &env)
         };
     let out = match event {
+        HookEvent::SessionStart
+            if unless_wired
+                && (repository_runs_it(&input, &env, harness)
+                    || names_no_corpus(root, &input, &env, harness)) =>
+        {
+            None
+        }
         HookEvent::SessionStart => session(|root, harness, input, env| {
             let today = crate::dates::today_days();
             session_start(
@@ -405,12 +462,21 @@ pub struct HookArgs {
     /// The agent harness running the hook; read from the hook's input when not given.
     #[arg(long, value_enum)]
     harness: Option<Harness>,
+    /// For a plugin's `session-start`: say nothing where the repository's `.agents/hooks.json`
+    /// already runs it.
+    #[arg(long)]
+    unless_wired: bool,
 }
 
 impl HookArgs {
     /// Run `yidam hook` as these arguments ask.
     pub fn run(self) -> anyhow::Result<()> {
-        hook(self.root.as_deref(), self.event, self.harness)
+        hook(
+            self.root.as_deref(),
+            self.event,
+            self.harness,
+            self.unless_wired,
+        )
     }
 }
 
@@ -449,6 +515,8 @@ mod args_tests {
                  a file is edited: tell the agent what lint finds in it)] — Which hook is firing",
                 "--harness <HARNESS> [possible: claude-code | antigravity] — The agent harness \
                  running the hook; read from the hook's input when not given",
+                "--unless-wired [default: false] — For a plugin's `session-start`: say nothing where the \
+                 repository's `.agents/hooks.json` already runs it",
             ]
         );
     }
