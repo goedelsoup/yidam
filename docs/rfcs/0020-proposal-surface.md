@@ -545,6 +545,9 @@ The last row follows from what a draft is. An `open:` carries a failing finding 
 it, so a rule that refused on any red gate would refuse most of what `propose` writes. A warning
 that has escalated counts as reported before: the clock moved it, and any commit would have.
 
+*Added 2026-12-26 (#2844):* findings are counted by check and node, as the ratchet counts them. A second
+one on a node that had one is a finding the gate did not report before.
+
 An elector's position is refused. It is held on `ma/<seat>` by whoever answers for the seat.
 
 **Refuse a draft.** A deleted branch is no record. Reproduced at `db7ea7e1`: a draft whose branch was
