@@ -128,13 +128,54 @@ UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates fe
 
 A test whose behaviour changes through a `cfg!` in its body is not selected. Neither is the
 `reports` build, whose tests fail on purpose. **The rest of the full-feature test run is on
-`main` and weekly, not on PRs.** When a merge queue is on, each queue entry runs it too. A
-failure there does not hold the entry back, because those jobs are not required checks.
+`main` and weekly, not on PRs.** Each merge queue entry runs it too, and `ci (cli · full
+features)` is a required check, so a failure there holds the entry back. See [The merge
+queue](#the-merge-queue).
 
 So run `mise run check-features` and both `test-features-*` tasks before you push a change
 behind a feature, `vector-read` included. Its `#[cfg(not(...))]` arms compile only there now.
 Prefer taking gated facts as arguments, so the logic around them stays testable from every
 build.
+
+## The merge queue
+
+A pull request's checks run against `main` as it was when they started. Two green pull requests
+that each add a line to one hand-kept list, or one that shifts a line another cites, can merge
+to a red `main`. The merge queue closes that: an entry is a temporary branch holding `main` plus
+the pull request, `ci.yml` runs on it through its `merge_group` trigger, and `main` only moves
+to a commit that passed.
+
+The queue is a repository setting, and it is part of the ruleset `Main`. It needs:
+
+| Setting | Value |
+|---|---|
+| Required status checks | `ci (cli)`, `ci (quality report)`, `ci (cli · full features)` |
+| Merge method | Merge commit, as `main`'s history already is |
+| Maximum entries to build | 5 |
+| Minimum / maximum entries to merge | 1 / 1 |
+| Status check timeout | 60 minutes |
+
+A group of 1 tests each entry on its own: a bigger group is faster per merge, and when it fails
+it takes the whole group down with it to find which pull request was at fault.
+
+What each required check does on each event:
+
+- `ci (cli)` has no condition and reports on both.
+- `ci (quality report)` is `always()` and reports on both. It waits for the full-feature jobs,
+  so on a queue entry it reports last.
+- `ci (cli · full features)` is skipped on a pull request and runs on a queue entry. GitHub
+  counts a skipped job as passing its required check, so a pull request is not held for it.
+  The entry is. That is the point: it is the job that reads the whole gated suite, and it
+  failed on `main` after green pull requests before the queue existed.
+
+`merge_group` takes no path filter, so every entry runs the whole workflow. The queue does not
+replace running `mise run ci` before you push: it keeps a red tree off `main`, and a failed
+entry costs a full run to learn what a local run would have said.
+
+Two gates in `yidam/cli/tests/gates/ci_reporting.rs` hold the workflow side:
+`the_workflow_runs_for_a_merge_queue` and `every_required_check_reports_on_a_merge_queue_entry`.
+`REQUIRED_CHECKS` in that file is a hand copy of the ruleset's list, so a check added to the
+ruleset is added there in the same change.
 
 ## What a change needs
 
