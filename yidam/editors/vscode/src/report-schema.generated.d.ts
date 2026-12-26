@@ -555,7 +555,7 @@ export interface YidamReportEnvelope {
   nodes?:
     | {
         /**
-         * Corpus-relative path. A node's identity throughout, in every report that names one. `diff` writes it below `.yidam/`, so with `corpus/` in front.
+         * Corpus-relative path. A node's identity throughout, in every report that names one. `diff` writes the path git gives, less a leading `.yidam/`: with `corpus/` in front where the corpus is at the root of its git repository.
          */
         node: string;
         class?: string;
@@ -886,7 +886,7 @@ export interface YidamReportEnvelope {
      */
     status: "added" | "removed" | "modified";
     /**
-     * The label of the node that declares the edge.
+     * The label of the node that declares the edge, and its file name without the extension where it has none.
      */
     from: string;
     /**
