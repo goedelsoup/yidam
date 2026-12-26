@@ -61,7 +61,7 @@ use super::oauth::{self, Verifier};
 use super::transport::{Refusal, Route, Success, ENDPOINT, HEALTHZ, READYZ};
 use super::{Caller, ServerState};
 use crate::env::{Env, SERVE_TOKEN};
-use crate::stderr::log_line;
+use crate::stderr::{log_always, log_line};
 
 /// How much of a refused request's body is read before closing, so the close is a FIN and not
 /// an RST. 64 KiB — larger than any legitimate JSON-RPC call this server takes, and small
@@ -858,6 +858,8 @@ pub(crate) fn serve(
         // No `http://` in this line: the address line below is the one that says the MCP
         // endpoint is served, and it is not yet.
         log_line!("yidam: bound {bound}, loading the corpus; {HEALTHZ} answers now");
+        // Written, and not only queued, before anyone is served: a supervisor reads the port here.
+        crate::stderr::flush();
 
         let slots = Rc::new(());
         let mut loading = tokio::task::spawn_blocking(load);
@@ -877,7 +879,9 @@ pub(crate) fn serve(
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote
                     // client cannot see at all.
-                    log_line!("yidam MCP over HTTP on http://{bound}{ENDPOINT}");
+                    //
+                    // Kept though the queue is full: a supervisor may be waiting for it.
+                    log_always(format_args!("yidam MCP over HTTP on http://{bound}{ENDPOINT}"));
                     if policy.origins.is_empty() {
                         log_line!(
                             "  no --allow-origin: a request carrying an Origin header will be \
@@ -1893,6 +1897,121 @@ mod tests {
             .filter(|line| !line.trim_start().starts_with("//") && line.contains("\"/"))
             .collect();
         assert!(spelled.is_empty(), "{spelled:?}");
+    }
+
+    // ── a panic while nobody reads stderr (#2797) ─────────────────────────────
+
+    /// The longest any one wait below may be.
+    const SOON: Duration = Duration::from_secs(60);
+
+    /// A request that panics does it on the accepting thread, where the standard hook would wait
+    /// for whoever reads stderr. In a child, because the hook and the queue are the process's,
+    /// and with `--nocapture`, because the harness would otherwise keep what that hook writes.
+    #[test]
+    fn a_request_that_panics_stops_no_answer_while_stderr_is_full() {
+        use std::io::{Read, Write};
+        use std::process::{Child, Command, Stdio};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        struct Killed(Child);
+        impl Drop for Killed {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--ignored", "--nocapture"])
+            .arg("cmd::serve::http::tests::serves_requests_that_panic")
+            .env_remove("RUST_BACKTRACE")
+            .stdout(Stdio::null())
+            .stderr(writer.try_clone().unwrap())
+            .spawn()
+            .unwrap();
+        let _child = Killed(child);
+
+        // A read for each time the test asks, so the pipe fills while it does not.
+        let (tell, told) = std::sync::mpsc::sync_channel(0);
+        std::thread::spawn(move || {
+            let mut bytes = [0; 4096];
+            while let Ok(n @ 1..) = reader.read(&mut bytes) {
+                if tell.send(bytes[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let hear = |what: &str| {
+            let mut heard = String::new();
+            while !heard.contains(what) {
+                let more = told.recv_timeout(SOON);
+                let more = more.unwrap_or_else(|_| panic!("never said {what:?}: {heard}"));
+                heard.push_str(&String::from_utf8_lossy(&more));
+            }
+            heard
+        };
+        let heard = hear(", loading the corpus");
+        let (_, addr) = heard.split_once("yidam: bound ").unwrap();
+        let addr: SocketAddr = addr.split(',').next().unwrap().parse().unwrap();
+
+        // Keep the pipe full: write until a write waits, and go on trying.
+        let written = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&written);
+        std::thread::spawn(move || {
+            while writer.write_all(b"\n").is_ok() {
+                count.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        let mut before = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = written.load(Ordering::Relaxed);
+            if now == before && now > 0 {
+                break;
+            }
+            before = now;
+        }
+
+        let ask = |request: String| {
+            let mut stream = std::net::TcpStream::connect_timeout(&addr, SOON).unwrap();
+            stream.set_read_timeout(Some(SOON)).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).map(|_| response)
+        };
+        for _ in 0..3 {
+            // Its connection ends with the panic. How a client sees that is the platform's.
+            let ended = ask(format!(
+                "POST {ENDPOINT} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer a.b.c\r\n\
+                 Content-Length: 0\r\n\r\n"
+            ));
+            assert!(ended.as_ref().map_or(true, String::is_empty), "{ended:?}");
+            let healthy = ask(format!(
+                "GET {HEALTHZ} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            ))
+            .expect("/healthz answers while stderr is full");
+            assert!(healthy.starts_with("HTTP/1.1 200 "), "{healthy}");
+        }
+        let heard = hear("mutably borrowed");
+        assert!(heard.contains(" panicked at "), "{heard}");
+    }
+
+    #[test]
+    #[ignore = "`a_request_that_panics_stops_no_answer_while_stderr_is_full` runs it in a child"]
+    fn serves_requests_that_panic() {
+        let _heard = crate::stderr::never_wait().unwrap();
+        let verifier = oauth::tests::verifier_that_panics();
+        let policy = Policy {
+            origins: vec![],
+            auth: Auth::Provider(Box::new(OAuthGate::new(verifier).unwrap())),
+        };
+        // Loading for as long as the test needs it, and then done, should nobody kill it.
+        let load = || {
+            std::thread::sleep(SOON * 5);
+            anyhow::bail!("nothing to serve")
+        };
+        let _ = serve(IpAddr::from([127, 0, 0, 1]), 0, policy, load, |_| ());
     }
 
     // ── the seam ──────────────────────────────────────────────────────────────

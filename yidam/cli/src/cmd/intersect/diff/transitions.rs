@@ -135,7 +135,8 @@ impl Reason {
 }
 
 /// The gaps opened, closed and carried. A gap is the same gap when its kind, layer, term and
-/// subject class are, and its node is the same node where it names one.
+/// subject class are, its node is the same node where it names one, and its norm is the same
+/// where it is about one ([`about_a_norm`]).
 #[derive(Debug, Default, Serialize)]
 pub struct GapChange {
     pub opened: Vec<GapRow>,
@@ -155,7 +156,8 @@ pub struct GapRow {
     pub node: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
-    /// The norms the gap affects at the state it is listed from.
+    /// The norms the gap affects at the state it is listed from. Where [`about_a_norm`], the
+    /// one norm it is about.
     pub norms: Vec<String>,
 }
 
@@ -465,14 +467,22 @@ fn class(id: &str) -> &str {
     id.split_once('/').map_or(id, |(c, _)| c)
 }
 
-/// A gap's identity, in `head`'s names: `(kind, layer, term, subject class, node)`. A node
-/// at `base` with no counterpart at `head` is kept apart from every `head` name.
+/// Whether a gap of `kind` is a fact about one norm, which its `norms` then holds alone. Of the
+/// other kinds `norms` is what the gap costs, and two gaps never differ in that only.
+fn about_a_norm(kind: &str) -> bool {
+    matches!(kind, "unaligned-norm" | "empty-norm")
+}
+
+/// A gap's identity, in `head`'s names: `(kind, layer, term, subject class, node, norms)`. A
+/// node at `base` with no counterpart at `head` is kept apart from every `head` name. The norms
+/// are empty unless [`about_a_norm`], since what a gap costs may change while it is carried.
 type GapKey = (
     &'static str,
     String,
     Option<String>,
     Option<String>,
     Option<(bool, String)>,
+    Vec<String>,
 );
 
 /// The gaps at both states, joined.
@@ -487,6 +497,10 @@ pub(crate) fn gaps(
     let explode = |gaps: &[Gap], at_base: bool| -> Rows {
         let mut rows = Rows::new();
         for g in gaps {
+            let about = match about_a_norm(g.kind) {
+                true => g.norms.clone(),
+                false => Vec::new(),
+            };
             let sc = g.subject_class.as_ref().map(|c| match at_base {
                 true => renames.get(c).unwrap_or(c).clone(),
                 false => c.clone(),
@@ -519,6 +533,7 @@ pub(crate) fn gaps(
                         g.term.clone(),
                         sc.clone(),
                         node_key,
+                        about.clone(),
                     ),
                     (b, h, g.norms.clone()),
                 );
@@ -654,6 +669,9 @@ pub(crate) fn render(
             }
             if let Some(node) = &g.node {
                 let _ = write!(line, " {}", spell(node, &g.was));
+            }
+            if about_a_norm(g.kind) {
+                let _ = write!(line, "  ({})", g.norms.join(", "));
             }
             let _ = writeln!(out, "{line}");
         }
