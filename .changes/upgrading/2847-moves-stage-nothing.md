@@ -16,4 +16,6 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
   now is.
 - `--format json` prints what it printed before. Its `edits` and `moves` name the files.
 
-`git log --follow` still finds a moved node's history once the change is committed.
+`git log --follow` finds a moved node's history where the two versions are at least 50% alike. A
+short node can fall below that. So can one whose links are mostly to its own class, when the class is
+renamed. Yidam's own ages do not depend on it.
