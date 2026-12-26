@@ -1205,11 +1205,9 @@ fn today_iso() -> String {
 /// One place, so `--bless` and `--init-baseline` cannot come to disagree about what a
 /// blessing preserves — and what it preserves is the part that constrains it.
 fn bless(root: &Path, all: &[Check]) -> Result<baseline::Baseline> {
-    let previous = baseline::Baseline::load(root)?;
-    let head = history::corpus_commits(root)
-        .last()
-        .cloned()
-        .unwrap_or_default();
+    let commits = history::corpus_commits(root);
+    let previous = baseline::Baseline::load(root)?.oldest_first(&commits);
+    let head = commits.last().cloned().unwrap_or_default();
     let b = baseline::Baseline::from_checks(all, &previous, &head, &unasked(all));
     b.write(root)?;
     Ok(b)

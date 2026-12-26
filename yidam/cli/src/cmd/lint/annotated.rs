@@ -5,7 +5,7 @@
 //! disagree about a severity, a line or what the baseline forgives. The rendering is
 //! [`crate::annotate`]'s.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
 use anyhow::{bail, Result};
@@ -107,16 +107,24 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
 /// A violation about history names a commit or a branch, and one about a deleted file names a
 /// path that is not here. Neither has a place, and [`Placer::place`] says so for both.
 fn found(report: &json::LintReport, placer: &Placer) -> Vec<Finding> {
-    let expired: HashMap<(&str, &str), usize> = report
-        .gate
-        .expired_baseline_entries
-        .iter()
-        .map(|e| ((e.check.as_str(), e.node.as_str()), e.commits))
-        .collect();
+    // One entry each, taken as the gate takes them: a node's oldest entry goes to its first
+    // finding. A map to one age would mark every finding on the node as out of time.
+    let mut expired: HashMap<(&str, &str), VecDeque<usize>> = HashMap::new();
+    for e in &report.gate.expired_baseline_entries {
+        expired
+            .entry((e.check.as_str(), e.node.as_str()))
+            .or_default()
+            .push_back(e.commits);
+    }
     let mut out = Vec::new();
     for check in &report.checks {
         for v in &check.violations {
-            let expired = expired.get(&(check.id, v.node.as_str()));
+            let expired = match v.in_baseline {
+                true => expired
+                    .get_mut(&(check.id, v.node.as_str()))
+                    .and_then(VecDeque::pop_front),
+                false => None,
+            };
             let baselined = v.in_baseline && expired.is_none();
             out.push(Finding {
                 rule: check.id,

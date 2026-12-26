@@ -44,6 +44,7 @@
 //! The caller draws the line by passing only ids it knows and did not ask; `diff` never
 //! guesses which of the two an unfamiliar id is.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -357,7 +358,8 @@ impl Baseline {
             // them — or, for a check whose base severity is Error, all of them.
             //
             // `inherited` is drained as it matches, so a node tripping one check twice
-            // takes two distinct stamps rather than both taking the first one's.
+            // takes two distinct stamps rather than both taking the first one's. Oldest first,
+            // where the caller asked [`Self::oldest_first`] for that.
             let mut inherited: Vec<&Entry> = previous
                 .violations
                 .get(check.id)
@@ -401,6 +403,26 @@ impl Baseline {
             kept_unmatched: previous.kept_unmatched.clone(),
         }
     }
+
+    /// This baseline with each node's entries oldest first, as [`compare`] consumes them.
+    ///
+    /// [`Self::from_checks`] carries entries forward in the order it is given. A blessing that
+    /// kept the first in the file could drop an entry that ran out and keep a newer one, and
+    /// that clears an expiry by blessing (#2846). The file can be in any order: `--resolve`
+    /// writes the order the findings came in.
+    pub fn oldest_first(mut self, corpus_commits: &[String]) -> Self {
+        for entries in self.violations.values_mut() {
+            entries.sort_by_cached_key(|e| (e.node.clone(), Reverse(age(e, corpus_commits))));
+        }
+        self
+    }
+}
+
+/// How many corpus-touching commits `entry` has stood for. `None` where its clock cannot be
+/// read, which [`Reverse`] orders as the newest: such an entry never expires, so taking it
+/// first would let it stand in for one that has.
+fn age(entry: &Entry, corpus_commits: &[String]) -> Option<usize> {
+    super::history::commits_since(corpus_commits, entry.since.as_deref()?)
 }
 
 /// One baseline entry that has outlived the expiry the corpus declared.
@@ -642,28 +664,15 @@ fn compare(
 ) -> Diff {
     let mut out = Diff::default();
 
-    // Which entries have run out of time. Computed up front so that the matching below can
-    // simply decline to consume them: an expired entry is still *listed*, so it must not
-    // also be reported as stale for the violation it does still describe.
-    let expired: std::collections::HashSet<(&str, &str)> = match baseline.expire_after {
-        None => Default::default(),
-        Some(limit) => baseline
-            .violations
-            .iter()
-            .flat_map(|(id, entries)| entries.iter().map(move |e| (id.as_str(), e)))
-            .filter_map(|(id, e)| {
-                let age = super::history::commits_since(corpus_commits, e.since.as_deref()?)?;
-                (age >= limit).then_some((id, e.node.as_str()))
-            })
-            .collect(),
-    };
-
     // Multiset accounting: for each check, walk the run's violations and consume a
     // matching baseline entry per occurrence. Whatever is left on either side is a
     // disagreement. A plain set would hide a node that starts tripping the same check
     // twice, which is precisely the regression the ratchet is for.
     //
-    // By node, each node's entries in the file's order: a violation takes the first left.
+    // By node, each node's entries oldest first: a violation takes the oldest left. Nothing in
+    // a finding says which entry is its own, so with fewer findings than entries the choice
+    // decides what expires. The oldest is the debt that has stood longest, and taking it first
+    // means no newer entry can hide that it ran out (#2846).
     let mut remaining: BTreeMap<&str, BTreeMap<&str, VecDeque<&Entry>>> = baseline
         .violations
         .iter()
@@ -671,6 +680,11 @@ fn compare(
             let mut by_node: BTreeMap<&str, VecDeque<&Entry>> = BTreeMap::new();
             for e in entries {
                 by_node.entry(&e.node).or_default().push_back(e);
+            }
+            for entries in by_node.values_mut() {
+                entries
+                    .make_contiguous()
+                    .sort_by_cached_key(|e| Reverse(age(e, corpus_commits)));
             }
             (id.as_str(), by_node)
         })
@@ -685,14 +699,13 @@ fn compare(
                 out.introduced.push((check.id.to_string(), v.node.clone()));
                 continue;
             };
-            if !expired.contains(&(check.id, v.node.as_str())) {
+            // On this entry's own clock, and no other entry's on the node.
+            let Some(commits) = baseline
+                .expire_after
+                .and_then(|limit| age(entry, corpus_commits).filter(|age| *age >= limit))
+            else {
                 continue;
-            }
-            let commits = entry
-                .since
-                .as_deref()
-                .and_then(|sha| super::history::commits_since(corpus_commits, sha))
-                .unwrap_or_default();
+            };
             out.expired.push(Expired {
                 check: check.id.to_string(),
                 node: v.node.clone(),
@@ -1019,6 +1032,79 @@ mod tests {
         let mut b = baseline_of(&[("dangling-edge", "a.yml")]);
         b.expire_after = Some(1);
         assert!(diff(&checks, &b, &commits(), &[]).is_clean());
+    }
+
+    /// A baseline whose entries all list `a.yml` under `dangling-edge`, one per clock.
+    fn clocks(expire_after: Option<usize>, since: &[Option<&str>]) -> Baseline {
+        let mut b = baseline_of(&vec![("dangling-edge", "a.yml"); since.len()]);
+        b.expire_after = expire_after;
+        for (e, s) in b
+            .violations
+            .get_mut("dangling-edge")
+            .unwrap()
+            .iter_mut()
+            .zip(since)
+        {
+            e.since = s.map(str::to_string);
+        }
+        b
+    }
+
+    fn ages(d: &Diff) -> Vec<usize> {
+        d.expired.iter().map(|e| e.commits).collect()
+    }
+
+    /// Each entry has its own clock, so one that ran out does not take a newer one on the same
+    /// node with it (#2846).
+    #[test]
+    fn an_expired_entry_leaves_a_newer_one_on_its_node_standing() {
+        let checks = [err_check("dangling-edge", &["a.yml", "a.yml"])];
+        for file_order in [[Some("c1"), Some("c5")], [Some("c5"), Some("c1")]] {
+            let d = diff(&checks, &clocks(Some(6), &file_order), &commits(), &[]);
+            assert_eq!(ages(&d), [6], "{file_order:?}: {d:?}");
+            assert!(d.introduced.is_empty() && d.resolved.is_empty(), "{d:?}");
+        }
+    }
+
+    /// Fewer findings than entries: the oldest entries are the ones still owed, whatever order
+    /// the file lists them in. An entry with no readable clock is taken last, so it cannot
+    /// stand in for one that ran out.
+    #[test]
+    fn the_oldest_entries_on_a_node_are_consumed_first() {
+        let run = |findings: usize, since: &[Option<&str>]| {
+            let checks = [err_check("dangling-edge", &vec!["a.yml"; findings])];
+            diff(&checks, &clocks(Some(4), since), &commits(), &[])
+        };
+        for file_order in [
+            [Some("c1"), Some("c3"), Some("c6")],
+            [Some("c6"), Some("c3"), Some("c1")],
+            [Some("c3"), Some("c6"), Some("c1")],
+        ] {
+            let d = run(2, &file_order);
+            assert_eq!(ages(&d), [6, 4], "{file_order:?}");
+            assert_eq!(d.resolved.len(), 1, "{file_order:?}: {d:?}");
+        }
+        for unread in [None, Some("rebased-away")] {
+            let d = run(1, &[unread, Some("c1")]);
+            assert_eq!(ages(&d), [6], "{unread:?}: {d:?}");
+        }
+    }
+
+    /// A blessing keeps the entries the gate consumed. Were it to keep the newest instead,
+    /// fixing one of two findings and blessing would clear the expiry of the other.
+    #[test]
+    fn a_bless_keeps_the_oldest_clocks_on_a_node() {
+        let checks = [err_check("dangling-edge", &["a.yml"])];
+        for file_order in [[Some("c1"), Some("c6")], [Some("c6"), Some("c1")]] {
+            let previous = clocks(Some(6), &file_order).oldest_first(&commits());
+            let b = Baseline::from_checks(&checks, &previous, "c6", &[]);
+            let kept: Vec<_> = b.violations["dangling-edge"]
+                .iter()
+                .map(|e| e.since.as_deref())
+                .collect();
+            assert_eq!(kept, [Some("c1")], "{file_order:?}");
+            assert_eq!(ages(&diff(&checks, &b, &commits(), &[])), [6]);
+        }
     }
 
     // ── what a blessing preserves ─────────────────────────────────────────────

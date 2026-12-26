@@ -175,6 +175,87 @@ fn a_stale_baseline_entry_is_annotated_on_the_baseline() {
     );
 }
 
+/// Two findings on one node, blessed one commit apart, with the first out of time (#2846).
+///
+/// Every report has to say the same of them, and blessing after one is repaired must not keep
+/// the newer entry and drop the older one's clock.
+#[test]
+fn one_expired_entry_does_not_expire_the_other_on_its_node() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let broken = |targets: &[&str]| {
+        node(root, "broken.yml", targets[0]);
+        let path = root.join(".yidam/corpus/concept/broken.yml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let more: String = targets[1..]
+            .iter()
+            .map(|t| format!("  - relationship: refines\n    target: \"{t}\"\n"))
+            .collect();
+        std::fs::write(path, text + &more).unwrap();
+    };
+    let commit = |message: &str| {
+        common::git::git(root, &["add", "-A"]);
+        common::git::git(root, &["commit", "-q", "-m", message]);
+    };
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    let bless = || {
+        common::run(root, &["lint", "--bless"]).ok();
+    };
+    // One commit for the node, then its blessing, which is stamped with that commit.
+    let _ = std::fs::remove_file(&baseline);
+    broken(&["gone-a.yml"]);
+    commit("establish: a node with one broken edge");
+    bless();
+    broken(&["gone-a.yml", "gone-b.yml"]);
+    commit("establish: a second broken edge");
+    bless();
+    let text = std::fs::read_to_string(&baseline).unwrap();
+    std::fs::write(
+        &baseline,
+        text.replacen("violations:", "expire_after: 2\nviolations:", 1),
+    )
+    .unwrap();
+
+    // The fixture has inherited debt of its own, so only this node's lines are read.
+    let ours = "[dangling-edge] .yidam/corpus/concept/broken.yml";
+    let lint = |under: &str| {
+        let r = common::run(root, &["lint"]);
+        assert_eq!(r.code, 1, "{}", r.said());
+        let (_, listed) = r.stderr.split_once(under).unwrap_or_default();
+        let listed = listed.split("\n\n").next().unwrap_or_default();
+        let ours = listed.lines().filter(|l| l.contains(ours));
+        ours.map(|l| l.trim().to_string()).collect::<Vec<_>>()
+    };
+    let oldest = [format!("{ours} — baselined 2 commit(s) ago")];
+    assert_eq!(lint("out of time"), oldest);
+    let r = common::run(root, &["lint", "--format", "github"]);
+    let marked: Vec<&str> = r
+        .stdout
+        .lines()
+        .filter(|l| l.starts_with("::error ") && l.contains("gone-"))
+        .collect();
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert!(
+        marked[0].contains("(baselined 2 commit(s) ago, and out of time)"),
+        "{marked:?}"
+    );
+
+    // The newer entry goes first in the file, as `--resolve` can leave it.
+    let mut b: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&std::fs::read_to_string(&baseline).unwrap()).unwrap();
+    b["violations"]["dangling-edge"]
+        .as_sequence_mut()
+        .unwrap()
+        .reverse();
+    std::fs::write(&baseline, yidam_core::yaml::to_string(&b).unwrap()).unwrap();
+    broken(&["gone-b.yml"]);
+    assert_eq!(lint("out of time"), oldest);
+    assert_eq!(lint("the baseline is stale"), [ours]);
+    bless();
+    assert_eq!(lint("out of time"), oldest);
+    assert!(lint("the baseline is stale").is_empty());
+}
+
 /// A corpus below the top of its repository, asked from a directory inside the corpus. GitHub
 /// reads a path from the top.
 #[test]
