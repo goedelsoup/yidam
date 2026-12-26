@@ -234,6 +234,8 @@ held buffer replayed — and abandoned after three starts in a minute. A child t
 announced on the stream, and the page says *verdicts stopped* rather than showing a clean node
 it has no judge for. A child that stays up and cannot judge one text is announced the same way.
 The page says that text was *not judged*, and marks any earlier verdict as about an earlier text.
+The server judges every held buffer at once, so the other pages' buffers are refused with it; once
+one change or close is judged, the bridge sends each of those its verdict too.
 
 A buffer for a file that is not on disk is linted at all only by a CLI that declares
 `experimental.yidam.unsavedInstances` (after 0.13.0). On an older binary no check sees it — a
