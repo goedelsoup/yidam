@@ -1720,8 +1720,12 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 | A conflict | Aborts, and names the files. It also names an earlier draft on the same file that you left out |
 | A finding the drafts bring to the gate | Puts the branch back, and prints the finding |
 | A gate that was already red | Takes the drafts, and lists what still fails |
+| A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless` |
+| An `expire_record` that does not argue `expire_after` | Takes the drafts and says so, unless a draft caused it |
 
-The last row is deliberate. An `open:` draft records a failing finding and does not fix it.
+It says `The gate passes` only where `yidam lint` exits 0 on the same tree.
+
+A red gate is not refused, and that is deliberate. An `open:` draft records a failing finding and does not fix it.
 
 Findings are counted, as `lint` counts them. A second finding of one check on one node is a failure the
 drafts bring. A draft that fixes one and adds another of the same check on that node brings none.
