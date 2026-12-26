@@ -338,3 +338,28 @@ fn settling_a_phase_carries_the_entries() {
     );
     assert!(!tracked.contains(ENTRY), "{tracked}");
 }
+
+/// An entry `regen` wrote is not a phase's work: one that holds nothing else is not ready (#2852).
+#[test]
+fn a_phase_that_only_refreshed_an_entry_is_not_ready() {
+    let c = Corpus::new();
+    write(&c, ".yidam/skills/triage.md", &skill("triage", "built"));
+    ok(&c, &ASK);
+    commit(&c);
+    c.git(&["branch", "-M", "main"]);
+    ok(
+        &c,
+        &["phase", "start", "sorting", "--type", "Investigation"],
+    );
+    c.git(&["switch", "-q", "phase/sorting"]);
+    ok(&c, &REGEN);
+    commit(&c);
+    let changed = common::git::out(c.path(), &["diff", "--name-only", "main", "HEAD"]);
+    assert!(changed.contains(ENTRY), "{changed}");
+    let said = ok(&c, &["phase", "settle"]);
+    assert!(said.contains("touching 0 file(s)"), "{said}");
+    assert!(
+        said.contains("Nothing here is this phase's own work"),
+        "{said}"
+    );
+}

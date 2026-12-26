@@ -127,8 +127,8 @@ fn the_drafted_subject_counts_in_the_plural_it_means() {
     assert!(merge_subject("x", 1, 1, 0).contains("1 commit across 1 file"));
     assert!(merge_subject("x", 2, 3, 2).contains("2 commits across 3 files"));
     // A phase whose steps changed no file says what they did, not "across 0 files".
-    assert!(merge_subject("x", 3, 0, 1).ends_with("1 step run, no file changed"));
-    assert!(merge_subject("x", 3, 0, 2).ends_with("2 steps run, no file changed"));
+    assert!(merge_subject("x", 3, 0, 1).ends_with("1 step run, no file changed on the branch"));
+    assert!(merge_subject("x", 3, 0, 2).ends_with("2 steps run, no file changed on the branch"));
 }
 
 // ── the plan a phase records ──────────────────────────────────────────────────

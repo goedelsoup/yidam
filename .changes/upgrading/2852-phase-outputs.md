@@ -7,12 +7,12 @@ REGEN block. A phase holding nothing else is *not ready*, and `--merge` refuses 
 | What the phase holds | Before | Now |
 |---|---|---|
 | Its record, or refreshed blocks | Ready | Not ready |
-| A step that ran and changed no file | Ready | Ready. The drafted subject says that no file changed |
+| A step that ran and changed no file | Ready | Ready. The drafted subject says that no file changed on the branch |
 | Only steps that were skipped | Ready | Not ready |
 | A file of its own | Ready | Ready |
 
 **What to do.** Where a phase looked and found nothing, commit a question node that says so. To
-drop the phase, delete its branch.
+drop the phase, delete its branch with `git branch -D phase/<name>`.
 
 In `yidam phase settle --format json`, `outputs` leaves out the record and the refreshed files.
 `regen.staged` still lists the files this run refreshed. The file count in the drafted subject falls
