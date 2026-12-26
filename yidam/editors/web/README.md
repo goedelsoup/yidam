@@ -230,7 +230,9 @@ Neovim — because the overlay is reachable through nothing else. `src/lib/lsp.t
 (Content-Length framing, id correlation, a polite shutdown with a kill behind it) and
 `src/lib/overlay.ts` is the supervisor: one child per process, started by the first page to
 subscribe, stopped by the last to leave, restarted on the next change after it dies — with every
-held buffer replayed — and abandoned after three starts in a minute. A child that dies is
+held buffer replayed — and abandoned after three starts in a minute that did not stay up. A child
+stopped because the last page left is not one of those, so reloading while the server runs is not
+counted. One that crashed still is, however the page is reloaded. A child that dies is
 announced on the stream, and the page says *verdicts stopped* rather than showing a clean node
 it has no judge for. A child that stays up and cannot judge one text is announced the same way.
 The page says that text was *not judged*, and marks any earlier verdict as about an earlier text.

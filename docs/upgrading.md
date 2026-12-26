@@ -11,8 +11,8 @@ A change belongs here when a configuration that works today stops working, or st
 working differently, without the person having changed it. A new feature does not; a bug fix
 usually does not; a fix that makes a previously-quiet misconfiguration loud does.
 
-**A note's commands date from its release.** A `YIDAM_REF` older than your pin moves you back
-without a warning. A pin older than `cli/v0.19.0` takes unreleased `main` from a bare
+**A note's commands date from its release.** A `YIDAM_REF` older than your pin moves you back. A
+task vendored before `cli/v0.37.0` says nothing when it does. A pin older than `cli/v0.19.0` takes unreleased `main` from a bare
 `mise run yidam-vendor-update`. In either case, set `YIDAM_REF` to the newest `cli/v*` tag.
 
 ## How this reaches a release

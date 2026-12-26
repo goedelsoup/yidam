@@ -541,13 +541,59 @@ newest_release() {
   ' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 | cut -d' ' -f2,3
 }
 # NEWEST-RELEASE END
+# The commit yidam-vendor-update's `git checkout <ref>` would give, read from one `git ls-remote`
+# listing (#2742). Refs are matched by full name: a pattern given to ls-remote matches any path
+# suffix, so `v0.26.0` was answered by `cli/v0.26.0`. An annotated tag's own line names the tag
+# object and its `^{}` line the commit. A tag beats a branch of the same name, except the default
+# branch, which a clone holds locally. Prints nothing for any other name; fails when the origin
+# does not answer.
+remote_commit() {
+  listing=$(git ls-remote --symref "$1" 2>/dev/null) || return 1
+  printf '%s\\n' "$listing" | awk -v want="$2" '
+    $1 == "ref:" && $3 == "HEAD" { trunk = $2; next }
+    { sha[$2] = $1 }
+    END {
+      if (want == "HEAD" || substr(want, 1, 5) == "refs/") name = want
+      else if (trunk == "refs/heads/" want) name = trunk
+      else if (("refs/tags/" want) in sha) name = "refs/tags/" want
+      else name = "refs/heads/" want
+      if ((name "^{}") in sha) print sha[name "^{}"]
+      else if (name in sha) print sha[name]
+    }'
+}
+# A clone of the origin in $tmp/y, made once and only when the listing is not enough.
+cloned=""
+clone_origin() {
+  [ -z "$cloned" ] || return 0
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  if shallow_local "$origin" || ! git clone --quiet --filter=blob:none --no-checkout "$origin" "$tmp/y" 2>/dev/null; then
+    return 1
+  fi
+  cloned=1
+}
+unreachable() {
+  echo "remote    unreachable — cannot compare"
+  exit 0
+}
 if [ -n "${YIDAM_REF:-}" ]; then
   ref="$YIDAM_REF"
-  # `head -n1`: `git ls-remote <url> HEAD` can match more than one ref — HEAD itself and
-  # a refs/remotes/origin/HEAD the origin happens to carry — and every extra line went
-  # into $remote, so the equality test below could never be true. This task reported
-  # "origin has moved" unconditionally, including when the pin was exactly current.
-  remote=$(git ls-remote "$origin" "$ref" 2>/dev/null | cut -f1 | head -n1)
+  remote=$(remote_commit "$origin" "$ref") || unreachable
+  if [ -z "$remote" ] && [ "$ref" = "$commit" ]; then
+    remote=$commit
+  elif [ -z "$remote" ]; then
+    # Not a ref name: a commit sha or an expression such as `<tag>~1`, which only history answers.
+    if ! clone_origin; then
+      echo "remote    could not fetch $origin to resolve $ref — cannot compare"
+      exit 0
+    fi
+    remote=$(git -C "$tmp/y" rev-parse --verify --quiet "$ref^{commit}") \\
+      || remote=$(git -C "$tmp/y" rev-parse --verify --quiet "refs/remotes/origin/$ref^{commit}") \\
+      || {
+        echo "ERROR: $origin has no branch, tag or commit named $ref." >&2
+        exit 1
+      }
+  fi
 else
   release=$(newest_release "$origin")
   ref="${release%% *}"
@@ -555,13 +601,10 @@ else
   if [ -z "$release" ]; then
     # An origin with no release at all — a fork, say — has only HEAD to offer.
     ref=HEAD
-    remote=$(git ls-remote "$origin" HEAD 2>/dev/null | cut -f1 | head -n1)
+    remote=$(remote_commit "$origin" HEAD) || unreachable
   fi
 fi
-if [ -z "$remote" ]; then
-  echo "remote    unreachable — cannot compare"
-  exit 0
-fi
+[ -n "$remote" ] || unreachable
 echo "$ref  $remote"
 if [ "$remote" = "$commit" ]; then
   echo
@@ -573,11 +616,9 @@ fi
 # changed, because that is what this repository has already written history against
 # and history cannot be rewritten to match a verb.
 #
-# The clone happens only on this branch: the ls-remote above answers the common case
-# for free, and nobody pays for a fetch to be told they are current.
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-if shallow_local "$origin" || ! git clone --quiet --filter=blob:none --no-checkout "$origin" "$tmp/y" 2>/dev/null; then
+# The clone happens only here and for a ref that is not a name: the ls-remote above answers
+# the common case for free, and nobody pays for a fetch to be told they are current.
+if ! clone_origin; then
   echo
   echo "$ref is not the pin — run 'mise run yidam-vendor-update' to adopt it"
   echo "(could not fetch $origin for detail)"
@@ -710,12 +751,14 @@ fi
 # The pin being replaced, captured before .yidam.toml is overwritten below. It is what
 # makes the vocabulary report at the end possible.
 previous=""
+previous_release=""
 # `[build] features` is the repository's, not yidam's, and this task overwrites .yidam.toml
 # wholesale. Read it out before that happens and write it back below, or a re-vendor would
 # silently delete the declaration that keeps the download path honest.
 required=""
 if [ -f .yidam.toml ]; then
   previous=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
+  previous_release=$(sed -n 's/^ *release *= *"\\(.*\\)"/\\1/p' .yidam.toml)
   required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
 fi
 tmp=$(mktemp -d)
@@ -1101,6 +1144,19 @@ EOF
 fi
 echo
 echo "re-vendored to $commit ($release)"
+# PIN-DIRECTION BEGIN
+# A ref named by YIDAM_REF may be older than the pin, or on another line of history. It is taken
+# as asked, and this says so (#2791): a notice, not a refusal. The shell already holds this whole
+# script, so replacing mise.yidam.toml above does not change what runs here.
+if [ -n "$previous" ] && [ "$previous" != "$commit" ]; then
+  was="$previous (${previous_release:-release unrecorded})"
+  if ! git -C "$tmp/yidam" cat-file -e "$previous^{commit}" 2>/dev/null; then
+    echo "note: this repository was on $was and is now on $commit ($release). Could not tell whether the new pin contains the old one: the clone of $origin does not hold it."
+  elif ! git -C "$tmp/yidam" merge-base --is-ancestor "$previous" "$commit"; then
+    echo "note: this repository was on $was and is now on $commit ($release), which does not contain the old pin."
+  fi
+fi
+# PIN-DIRECTION END
 
 # ── the [tools] entry, derived from the same pin ──────────────────────
 #

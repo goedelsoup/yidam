@@ -1678,6 +1678,237 @@ fn a_re_vendor_refuses_to_roll_back_by_default() {
     );
 }
 
+/// A re-vendor that leaves the old pin behind says so, and still succeeds (#2791).
+///
+/// The whole task is run, not a fragment: it replaces `mise.yidam.toml` partway through, and the
+/// line has to survive that. An older tag, a branch beside the pin, a pin with no `release` key
+/// and a pin the clone does not hold each print one `note:` line. Moving forward prints none.
+#[test]
+fn a_re_vendor_says_when_the_new_pin_leaves_the_old_one_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |text: &str| -> String {
+        std::fs::write(origin.join("yidam/prelude/GRAPH.md"), text).unwrap();
+        std::fs::write(origin.join("mise.yidam.toml"), format!("# {text}\n")).unwrap();
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "--quiet", "-m", text]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let old = commit("one");
+    git(&origin, &["tag", "cli/v0.9.0"]);
+    let new = commit("two");
+    git(&origin, &["tag", "-a", "-m", "r", "cli/v0.10.0"]);
+    git(&origin, &["checkout", "--quiet", "-b", "side", &old]);
+    let side = commit("side");
+    git(&origin, &["checkout", "--quiet", "main"]);
+
+    let run = parse("mise.yidam.toml")["yidam-vendor-update"]["run"]
+        .as_str()
+        .expect("yidam-vendor-update.run")
+        .to_string();
+    let origin_url = origin.display().to_string().replace('\\', "/");
+    let vendor = |name: &str, pin: &str, release: Option<&str>, yidam_ref: &str| -> Vec<String> {
+        let repo = dir.path().join(name);
+        std::fs::create_dir(&repo).unwrap();
+        let release = release.map_or(String::new(), |r| format!("release = \"{r}\"\n"));
+        std::fs::write(
+            repo.join(".yidam.toml"),
+            format!("[yidam]\norigin = \"{origin_url}\"\ncommit = \"{pin}\"\n{release}"),
+        )
+        .unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&run)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("YIDAM_REF", yidam_ref)
+            .output()
+            .expect("sh");
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(
+            out.status.success(),
+            "{name}: the re-vendor failed: {}\n{stdout}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            std::fs::read_to_string(repo.join("mise.yidam.toml")).is_ok(),
+            "{name}: the task file was not replaced, so this proves nothing about replacing it"
+        );
+        stdout
+            .lines()
+            .filter(|l| l.starts_with("note: "))
+            .map(str::to_string)
+            .collect()
+    };
+
+    assert_eq!(
+        vendor("back", &new, Some("cli/v0.10.0"), "cli/v0.9.0"),
+        [format!(
+            "note: this repository was on {new} (cli/v0.10.0) and is now on {old} (cli/v0.9.0), \
+             which does not contain the old pin."
+        )]
+    );
+    assert_eq!(
+        vendor("unrecorded", &new, None, "cli/v0.9.0"),
+        [format!(
+            "note: this repository was on {new} (release unrecorded) and is now on {old} \
+             (cli/v0.9.0), which does not contain the old pin."
+        )]
+    );
+    assert_eq!(
+        vendor("sideways", &new, Some("cli/v0.10.0"), "side"),
+        [format!(
+            "note: this repository was on {new} (cli/v0.10.0) and is now on {side} \
+             (cli/v0.9.0+1), which does not contain the old pin."
+        )]
+    );
+    let absent = "0123456789abcdef0123456789abcdef01234567";
+    for (name, pin) in [("absent", absent), ("unknown", "unknown")] {
+        assert_eq!(
+            vendor(name, pin, None, "cli/v0.9.0"),
+            [format!(
+                "note: this repository was on {pin} (release unrecorded) and is now on {old} \
+                 (cli/v0.9.0). Could not tell whether the new pin contains the old one: the clone \
+                 of {origin_url} does not hold it."
+            )]
+        );
+    }
+    let none: [String; 0] = [];
+    assert_eq!(
+        vendor("forward", &old, Some("cli/v0.9.0"), "cli/v0.10.0"),
+        none
+    );
+    assert_eq!(
+        vendor("same", &new, Some("cli/v0.10.0"), "cli/v0.10.0"),
+        none
+    );
+}
+
+/// `yidam-vendor-status` compares the pin with the commit `yidam-vendor-update` would take (#2742).
+///
+/// `git ls-remote <origin> <name>` matches any path suffix, and an annotated tag's line names the
+/// tag object. So a tag was answered by another layer's, and a current pin read as ahead. The
+/// whole task runs; for each name the commit it prints is the one a clone checks out.
+#[test]
+fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir(&origin).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |m: &str| -> String {
+        git(&origin, &["commit", "--quiet", "--allow-empty", "-m", m]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let [c1, c2, c3] = [commit("c1"), commit("c2"), commit("c3")];
+    let tag = |name: &str, at: &str| git(&origin, &["tag", name, at]);
+    let annotated = |name: &str, at: &str| git(&origin, &["tag", "-a", "-m", "r", name, at]);
+    tag("light", &c1);
+    annotated("cli/v0.9.0", &c2);
+    // A suffix of another tag's name, in both directions; the longer one sorts first.
+    tag("cli/v1.0.0", &c1);
+    annotated("v1.0.0", &c2);
+    tag("cli/only", &c1);
+    git(&origin, &["branch", "work", &c2]);
+    tag("both", &c1);
+    git(&origin, &["branch", "both", &c2]);
+    // The default branch's name, as a tag too.
+    tag("main", &c1);
+
+    let run = parse("mise.yidam.toml")["yidam-vendor-status"]["run"]
+        .as_str()
+        .expect("yidam-vendor-status.run")
+        .to_string();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let status = |from: &std::path::Path, pin: &str, yidam_ref: &str| -> (bool, String, String) {
+        let url = from.display().to_string().replace('\\', "/");
+        std::fs::write(
+            repo.join(".yidam.toml"),
+            format!("[yidam]\norigin = \"{url}\"\ncommit = \"{pin}\"\n"),
+        )
+        .unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&run)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("YIDAM_REF", yidam_ref)
+            .output()
+            .expect("sh");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+
+    let checked_out = |name: &str| -> String {
+        let clone = dir.path().join("clone");
+        let _ = std::fs::remove_dir_all(&clone);
+        git(
+            dir.path(),
+            &["clone", "--quiet", "origin", &clone.display().to_string()],
+        );
+        if name != "HEAD" {
+            git(&clone, &["checkout", "--quiet", name]);
+        }
+        git(&clone, &["rev-parse", "HEAD"])
+    };
+
+    let short = &c2[..12];
+    for (name, expected) in [
+        ("light", &c1),
+        ("cli/v0.9.0", &c2),
+        ("cli/v1.0.0", &c1),
+        ("v1.0.0", &c2),
+        ("work", &c2),
+        ("HEAD", &c3),
+        ("both", &c1),
+        ("main", &c3),
+        ("refs/tags/cli/v0.9.0", &c2),
+        ("refs/tags/both", &c1),
+        ("v1.0.0~1", &c1),
+        (c2.as_str(), &c2),
+        (short, &c2),
+    ] {
+        assert_eq!(&checked_out(name), expected, "{name}: git checkout");
+        let (ok, stdout, stderr) = status(&origin, expected, name);
+        assert!(ok, "{name}: {stderr}");
+        assert!(
+            stdout.contains(&format!("\n{name}  {expected}\n")) && stdout.ends_with("up to date\n"),
+            "{name} at its own commit must read up to date:\n{stdout}"
+        );
+    }
+    // A full branch ref resolves, though a fresh clone has no local branch to check out.
+    let (_, stdout, _) = status(&origin, &c2, "refs/heads/work");
+    assert!(stdout.ends_with("up to date\n"), "{stdout}");
+
+    let (_, stdout, _) = status(&origin, &c1, "cli/v0.9.0");
+    assert!(
+        stdout.contains("cli/v0.9.0 is newer than the pin"),
+        "{stdout}"
+    );
+
+    let absent = "0123456789abcdef0123456789abcdef01234567";
+    for name in ["nope", "only", "v0.9.0", "refs/tags/nope", absent] {
+        let (ok, stdout, stderr) = status(&origin, &c3, name);
+        assert!(!ok, "{name} names nothing and must fail:\n{stdout}");
+        assert!(
+            stderr.contains(&format!("has no branch, tag or commit named {name}.")),
+            "{name}: {stderr}"
+        );
+        assert!(!stdout.contains("than the pin"), "{name}:\n{stdout}");
+    }
+
+    let (ok, stdout, _) = status(&dir.path().join("gone"), &c3, "light");
+    assert!(
+        ok && stdout.ends_with("unreachable — cannot compare\n"),
+        "{stdout}"
+    );
+}
+
 /// The scaffolded CI staleness report measures against the same release the re-vendor adopts.
 ///
 /// It measured against origin/HEAD, so once the re-vendor defaulted to the newest release
