@@ -427,6 +427,10 @@ mise run yidam-vendor-update           # re-vendor and re-pin to the newest cli/
 YIDAM_REF=<tag> mise run yidam-vendor-update      # target a tag or branch
 ```
 
+A pin older than `cli/v0.19.0` holds an older task, which takes unreleased `main` when you name no
+ref. There, set `YIDAM_REF` to the newest `cli/v*` tag. A `.yidam.toml` with no `release` may be that
+old, so treat it the same.
+
 `release` in `.yidam.toml` is the release you are on, and `mise run yidam-vendor-status` compares
 it with the origin's newest. A `YIDAM_REF` older than your pin moves the repository back, and the
 task does not warn you.

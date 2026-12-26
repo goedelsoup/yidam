@@ -100,6 +100,9 @@ YIDAM_REF=<tag> mise run yidam-vendor-update      # a tag or branch; an older on
 mise run yidam-vendor-status                     # is there a newer release?
 ```
 
+A pin older than `cli/v0.19.0` takes unreleased `main` from the first command, so name the release
+there.
+
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
 This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. Domain content is

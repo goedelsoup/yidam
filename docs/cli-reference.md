@@ -798,13 +798,15 @@ The bootstrap writes the decision record at genesis. A repository older than the
 none. Re-vendor the prelude first, build the CLI it pins, then adopt:
 
 ```sh
-mise run yidam-vendor-update
+YIDAM_REF=<tag> mise run yidam-vendor-update
 mise run yidam-build
 yidam kuten adopt inquiry
 ```
 
-The first command takes the newest `cli/v*` release, so you name no version. It refuses a corpus
-[pinned ahead of that release](troubleshooting.md#the-update-refuses-because-the-pin-is-ahead).
+`<tag>` is the newest [`cli/v*` release](https://github.com/goedelsoup/yidam/releases). Name it: a pin
+older than `cli/v0.19.0` holds an older task, which takes unreleased `main` when you name no ref.
+The task does not refuse a named ref, so a pin
+[ahead of that release](troubleshooting.md#the-update-refuses-because-the-pin-is-ahead) moves back.
 
 `adopt` copies the revision from the vendored profile. Typing it by hand is the error the
 revision exists to survive.
