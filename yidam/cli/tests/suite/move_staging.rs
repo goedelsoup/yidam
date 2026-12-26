@@ -46,13 +46,13 @@ fn index(c: &Corpus) -> String {
     common::git::out(c.path(), &["ls-files", "--stage"])
 }
 
-/// The arguments of the `git …` command a run printed after `stage: `.
+/// The arguments of the `git …` command a run printed after `stage: `. None here holds a space.
 fn stage_line(text: &str) -> Vec<&str> {
     let line = text
         .lines()
         .find_map(|l| l.strip_prefix("stage: git "))
         .unwrap_or_else(|| panic!("no `stage:` line in {text}"));
-    line.split(' ').collect()
+    line.split(' ').map(|w| w.trim_matches('\'')).collect()
 }
 
 fn subject(text: &str) -> &str {
@@ -220,4 +220,37 @@ fn a_second_move_before_a_commit_stages_the_first_one_too() {
     c.git(&["commit", "-qm", subject(&text)]);
     assert!(!c.dirty(), "{text}");
     assert!(!index(&c).contains("low-flow"), "{}", index(&c));
+}
+
+/// Two nodes moved between two commits, which one file links to. Staging the second move alone
+/// takes that file in with its link to the first node's new path, which is not in the index.
+#[test]
+fn a_move_after_another_nodes_move_stages_both() {
+    let c = Corpus::with_questions();
+    runs(&c, &RENAME);
+    let text = runs(&c, &["rename", "concept/hydropeaking", "concept/ramping"]);
+    c.git(&stage_line(&text));
+    both_trees_pass(&c, "two nodes moved, staged");
+    assert_eq!(stage_line(&text), ["add", "-A", ".yidam"]);
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty(), "{text}");
+}
+
+/// Git reads `[1]` in a path as a pattern, which `flow1.yml` matches and `flow[1].yml` need not.
+#[test]
+fn a_name_git_would_read_as_a_pattern_stages_that_file_alone() {
+    for below in ["", ".yidam/corpus"] {
+        let c = Corpus::with_questions();
+        let other = ".yidam/corpus/concept/flow1.yml";
+        // A node that does not link to the one that moves, so the move has no reason to write it.
+        let node = c.read(".yidam/corpus/concept/base-flow-separation.yml");
+        std::fs::write(c.path().join(other), node).unwrap();
+        let dir = c.path().join(below);
+        let to = ["rename", "concept/low-flow", "concept/flow[1]"];
+        let run = common::Run::of(common::yidam().current_dir(&dir).args(to));
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        common::git::git(&dir, &stage_line(&run.stdout));
+        assert!(index(&c).contains("concept/flow[1].yml"), "{}", run.stdout);
+        assert!(!index(&c).contains("concept/flow1.yml"), "{}", run.stdout);
+    }
 }
