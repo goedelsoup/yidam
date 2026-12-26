@@ -640,6 +640,115 @@ const LIVE: &[(&str, &[&str])] = &[
     ("source-list", &["source", "list"]),
 ];
 
+/// The reports that need a repository no other test reads, because making one writes: the two
+/// `blessed` ones, and a `diff` whose range changes nodes and edges (#2790).
+fn on_their_own_stage() -> Vec<(&'static str, serde_json::Value)> {
+    let tmp = stage();
+    let json = |args: &[&str]| run(tmp.path(), &[args, &["--format", "json"]].concat()).json();
+    vec![
+        ("lint", json(&["lint", "--bless"])),
+        ("lint", json(&["lint", "--init-baseline"])),
+        ("diff", changed_diff()),
+    ]
+}
+
+/// A `diff` over a commit that adds a node, removes one, and changes a third: its own claim, and
+/// one edge of its two each way.
+fn changed_diff() -> serde_json::Value {
+    let tmp = stage();
+    let concepts = tmp.path().join(".yidam/corpus/concept");
+    let tailwater = concepts.join("tailwater.yml");
+    let mut text = std::fs::read_to_string(&tailwater).unwrap();
+    for (from, to) in [
+        ("structure. [inference]", "structure. [verified]"),
+        ("../concept/low-flow.yml\n", "../gauge/riffle-station.yml\n"),
+        (
+            "../concept/mixing-zone.yml\n",
+            "../concept/mixing-zone.yml\n    claim_tag: \"[open]\"\n",
+        ),
+    ] {
+        assert!(text.contains(from), "the fixture has no {from:?}: {text}");
+        text = text.replace(from, to);
+    }
+    std::fs::write(&tailwater, text).unwrap();
+    std::fs::remove_file(concepts.join("mixing-zone.yml")).unwrap();
+    std::fs::write(
+        concepts.join("backwater.yml"),
+        "class: concept\nlabel: Backwater\ndescription: A reach.\n",
+    )
+    .unwrap();
+    common::git::git(tmp.path(), &["add", "-A"]);
+    common::git::git(
+        tmp.path(),
+        &["commit", "-q", "-m", "revise: three nodes change"],
+    );
+    run(tmp.path(), &["diff", "HEAD~1..HEAD", "--format", "json"]).json()
+}
+
+/// The two reports whose nested fields were printed and not declared, because the `diff` golden's
+/// range changes nothing and `lint --bless` writes (#2790).
+#[test]
+fn the_fields_below_diff_and_blessed_are_printed_and_declared() {
+    const QUESTION: &str = "? Does the mixing zone reach the bridge at design low flow";
+    let diff = changed_diff();
+    let node = |name: &str, status: &str, label: &str, claims: u64| {
+        serde_json::json!({
+            "node": format!("corpus/concept/{name}.yml"),
+            "status": status,
+            "label": label,
+            "claims_changed": claims,
+        })
+    };
+    assert_eq!(
+        diff["nodes"],
+        serde_json::json!([
+            node("backwater", "added", "Backwater", 0),
+            node("mixing-zone", "removed", QUESTION, 0),
+            node("tailwater", "modified", "Tailwater", 1),
+        ])
+    );
+    let edge = |status: &str, to: &str, claims: u64| {
+        serde_json::json!({
+            "status": status,
+            "from": "Tailwater",
+            "relationship": "relates-to",
+            "to": to,
+            "claims_changed": claims,
+        })
+    };
+    let edges = diff["edges"].as_array().expect("edges");
+    for one in [
+        edge("added", "../gauge/riffle-station.yml", 0),
+        edge("removed", "../concept/low-flow.yml", 0),
+        edge("modified", "../concept/mixing-zone.yml", 1),
+    ] {
+        assert!(edges.contains(&one), "{one} is not in {edges:#?}");
+    }
+    common::assert_printed("diff", [&diff], &[]);
+
+    let mut blessed: Vec<_> = on_their_own_stage();
+    blessed.retain(|(command, _)| *command == "lint");
+    let blessed: Vec<_> = blessed.iter().map(|(_, doc)| doc).collect();
+    let wrote: Vec<_> = blessed.iter().map(|d| &d["blessed"]["wrote"]).collect();
+    assert_eq!(wrote, [true, false]);
+    common::assert_declared("lint", blessed.iter().copied());
+    common::assert_field_printed("lint", "blessed", blessed, &[]);
+}
+
+/// An array whose elements the contract does not describe is a hole, and not a declaration: that
+/// is how `diff`'s `edges` went unseen beside its `nodes` (#2790).
+#[test]
+fn elements_of_an_array_with_no_items_are_undeclared() {
+    let schema = serde_json::json!({
+        "properties": { "rows": { "type": "array" }, "held": { "items": { "type": "string" } } }
+    });
+    let doc = serde_json::json!({ "rows": [{ "id": 1 }], "held": ["a"] });
+    let found = common::undeclared_paths(&schema, "a", &doc);
+    assert_eq!(found, BTreeSet::from(["rows[]".to_string()]));
+    let empty = serde_json::json!({ "rows": [], "held": [] });
+    assert!(common::undeclared_paths(&schema, "a", &empty).is_empty());
+}
+
 /// Where the fields a command on [`NO_REPORT`] prints are declared.
 #[derive(Clone, Copy, Debug)]
 enum Declared {
@@ -1990,10 +2099,6 @@ fn a_field_is_held_where_some_call_does_not_excuse_it() {
 /// another command's has. Each is `<command>: <path>`, as the roster writes it.
 const PRINTED_BY_ANOTHER: &[(&str, &str)] = &[
     (
-        "diff: nodes[]",
-        "the golden's range changes no node, and `diff` names each one that a range does change",
-    ),
-    (
         "estimate: absence",
         "the golden's query has rows, and `estimate` says why a query has none as `query` does",
     ),
@@ -2053,10 +2158,13 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
         let doc = run(tmp.path(), &a).json();
         reports.entry(path_of(args, &listed)).or_default().push(doc);
     }
-    // `--bless` writes, so it has a stage of its own.
-    let blessed = run(stage().path(), &["lint", "--bless", "--format", "json"]).json();
-    reports.entry("lint".to_string()).or_default().push(blessed);
+    for (command, doc) in on_their_own_stage() {
+        reports.entry(command.to_string()).or_default().push(doc);
+    }
     for (command, docs) in &reports {
+        // Each is read below the top too, so a nested field that is printed and not declared is
+        // red whichever command prints it (#2790).
+        common::assert_declared(command, docs);
         let absent = HELD_ELSEWHERE
             .iter()
             .find(|(c, ..)| c == command)
@@ -3386,11 +3494,6 @@ const UNREACHED: &[(&str, &str)] = &[
          checks a collation and holds every emitted path to this schema",
     ),
     (
-        "blessed",
-        "`lint --bless` rewrites the baseline, and every invocation in this file is read-only \
-         against a fixture the next test reads",
-    ),
-    (
         "classes_with_issues",
         "`graph-check`: needs a class file whose bytes do not parse; this fixture's ontology is read by twenty \
          other goldens, so breaking one would move all of them to reach two declarations",
@@ -3715,6 +3818,9 @@ fn every_declaration_is_reached_by_something() {
         let doc: serde_json::Value = serde_json::from_str(&r.stdout)
             .unwrap_or_else(|e| panic!("`yidam {}` did not emit JSON: {e}", a.join(" ")));
         reached.extend(contract_problems(&schema, name, &doc).resolved);
+    }
+    for (command, doc) in on_their_own_stage() {
+        reached.extend(contract_problems(&schema, command, &doc).resolved);
     }
     // The walk has to have descended, or everything below the envelope reads as unreached and
     // the roster would be asked to grow to three hundred entries.

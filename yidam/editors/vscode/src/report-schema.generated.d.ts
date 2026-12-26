@@ -555,11 +555,19 @@ export interface YidamReportEnvelope {
   nodes?:
     | {
         /**
-         * Corpus-relative path. A node's identity throughout, in every report that names one.
+         * Corpus-relative path. A node's identity throughout, in every report that names one. `diff` writes it below `.yidam/`, so with `corpus/` in front.
          */
         node: string;
         class?: string;
         label?: string;
+        /**
+         * `diff` only. What the range did to the node. A moved file is one node removed and one added.
+         */
+        status?: "added" | "removed" | "modified";
+        /**
+         * `diff` only. Claims added, removed or retagged, so a reworded claim counts twice. 0 for an added or removed node.
+         */
+        claims_changed?: number;
         /**
          * `graph` only.
          */
@@ -870,9 +878,30 @@ export interface YidamReportEnvelope {
     commits: number;
   }[];
   /**
-   * `diff` only.
+   * `diff` only. Every edge the range changed, in the order of the nodes that declare them.
    */
-  edges?: unknown[];
+  edges?: {
+    /**
+     * `modified` when the target and the relationship held and the edge's `claim_tag` did not.
+     */
+    status: "added" | "removed" | "modified";
+    /**
+     * The label of the node that declares the edge.
+     */
+    from: string;
+    /**
+     * `link` where the edge names none.
+     */
+    relationship: string;
+    /**
+     * The target as the node's file writes it, and `?` where the edge has none.
+     */
+    to: string;
+    /**
+     * Claims of the edge added, removed or retagged. 0 for an added or removed edge.
+     */
+    claims_changed: number;
+  }[];
   /**
    * `diff`, `check-diff`, `log`, `log-epistemic` and `query --between`. The git range reported on, unnormalised, so what was compared is what the report says. Usually exactly as the caller gave it; `check-diff` may be run with no range, and then this is the default it resolved to — the merge-base with the default branch — rather than a blank.
    */
@@ -937,9 +966,22 @@ export interface YidamReportEnvelope {
     | MigrateFinding
   )[];
   /**
-   * `lint --bless` only. No gate ran, so no `gate` block is emitted.
+   * `lint --bless` and `lint --init-baseline` only. No gate ran, so no `gate` block is emitted.
    */
-  blessed?: {};
+  blessed?: {
+    /**
+     * Absolute path of the baseline file.
+     */
+    path: string;
+    /**
+     * How many violations the baseline now holds. 0 where nothing was written.
+     */
+    recorded_violations: number;
+    /**
+     * Whether the baseline was written. False where `--init-baseline` found one already there.
+     */
+    wrote: boolean;
+  };
   /**
    * `status` and `index-status`. Whether `.yidam/index/` exists. `index-status` also counts the main worktree's index when a linked worktree reads it (RFC-0069); `status` counts only this checkout's.
    */
