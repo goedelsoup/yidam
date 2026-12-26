@@ -2017,6 +2017,25 @@ fn a_phase_whose_only_change_is_bookkeeping_is_not_ready() {
     );
 }
 
+/// A moved file is one output, at its new path.
+#[test]
+fn a_moved_file_is_one_output() {
+    let f = corpus();
+    commit_on_phase(&f, &["docs/before.md"], "docs: a page");
+    open_and_switch(&f);
+    git(&f.root(), &["mv", "docs/before.md", "docs/after.md"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: the page moves"]);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["outputs"], serde_json::json!(["docs/after.md"]));
+    assert!(
+        report["subject"]
+            .as_str()
+            .unwrap()
+            .ends_with("across 1 file"),
+        "{report}"
+    );
+}
+
 /// Text outside a block is the phase's, in a file that also holds one.
 #[test]
 fn prose_beside_a_block_is_an_output() {
@@ -2072,7 +2091,10 @@ fn a_phase_whose_steps_ran_and_changed_nothing_is_ready_and_one_that_skipped_the
         text.contains("1 step(s) ran and changed no file here"),
         "{text}"
     );
-    assert!(text.contains("1 step run, no file changed"), "{text}");
+    assert!(
+        text.contains("1 step run, no file changed on the branch"),
+        "{text}"
+    );
 }
 
 // ── the cost of reading the table (#2261) ─────────────────────────────────────

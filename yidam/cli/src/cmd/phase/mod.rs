@@ -81,6 +81,7 @@
 
 pub mod record;
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -1511,15 +1512,12 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
 /// committed it: by hand the refresh is a commit on the phase branch, and so is `regen --commit`.
 fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String> {
     let record = record::path(slug);
+    let range = format!("{baseline}...{branch}");
+    let moved = moved_from(root, &range);
     let changed: Vec<String> = paths(git(
         root,
         None,
-        &[
-            "diff",
-            "--name-only",
-            "--no-renames",
-            &format!("{baseline}...{branch}"),
-        ],
+        &["diff", "--name-only", "--no-renames", &range],
         None,
     ))
     .into_iter()
@@ -1534,7 +1532,7 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
         .flat_map(|p| [format!("{base}:{p}"), format!("{branch}:{p}")])
         .collect();
     let blobs = crate::cmd::lint::history::read_blobs(root, &specs);
-    changed
+    let own: Vec<String> = changed
         .into_iter()
         .filter(|p| {
             let before = blobs.get(&format!("{base}:{p}"));
@@ -1550,6 +1548,30 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
             };
             !derived
         })
+        .collect();
+    // A moved file is one output, at its new path. Only where that path is one: a file deleted
+    // as `regen` wrote one like it is a deletion, and it is listed.
+    own.iter()
+        .filter(|p| !moved.get(*p).is_some_and(|to| own.contains(to)))
+        .cloned()
+        .collect()
+}
+
+/// The files `range` moved, from the old path to the new.
+fn moved_from(root: &Path, range: &str) -> HashMap<String, String> {
+    let args = ["diff", "--name-status", "-z", "--find-renames"];
+    let listing = git(
+        root,
+        None,
+        &[&args[..], &["--diff-filter=R", range]].concat(),
+        None,
+    );
+    // `R<score>`, the old path and the new, each ended by a NUL.
+    let listing = listing.unwrap_or_default();
+    let fields: Vec<&str> = listing.split('\0').collect();
+    fields
+        .chunks_exact(3)
+        .map(|f| (f[1].to_string(), f[2].to_string()))
         .collect()
 }
 
@@ -1782,7 +1804,7 @@ fn regen_subject(slug: &str) -> String {
 fn merge_subject(slug: &str, commits: usize, files: usize, ran: usize) -> String {
     if files == 0 && ran > 0 {
         return format!(
-            "phase: {slug} — {ran} step{} run, no file changed",
+            "phase: {slug} — {ran} step{} run, no file changed on the branch",
             if ran == 1 { "" } else { "s" }
         );
     }
@@ -1832,7 +1854,7 @@ fn render_settle(r: &SettleReport) -> String {
     if r.outputs.is_empty() && r.ran > 0 {
         let _ = writeln!(
             out,
-            "  {} step(s) ran and changed no file here, which its record holds",
+            "  {} step(s) ran and changed no file here, on its record's word",
             r.ran
         );
     }
@@ -1870,9 +1892,9 @@ fn render_settle(r: &SettleReport) -> String {
         let idle = r.outputs.is_empty() && r.ran == 0;
         if idle {
             out.push_str(
-                "\n  Nothing here is this phase's own work. All it changed is the record `yidam phase\n  \
-                 start` committed, and any REGEN block refreshed since. A phase that looked and found\n  \
-                 nothing says so in a question node, and that node is an output.\n",
+                "\n  Nothing here is this phase's own work. It leaves the baseline as it was, but for\n  \
+                 the record `yidam phase start` committed and any REGEN block refreshed since. A phase\n  \
+                 that looked and found nothing says so in a question node, and that node is an output.\n",
             );
         }
         if idle || r.commits == 0 || !r.remaining.is_empty() {
