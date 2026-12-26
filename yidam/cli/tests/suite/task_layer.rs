@@ -1678,6 +1678,114 @@ fn a_re_vendor_refuses_to_roll_back_by_default() {
     );
 }
 
+/// A re-vendor that leaves the old pin behind says so, and still succeeds (#2791).
+///
+/// The whole task is run, not a fragment: it replaces `mise.yidam.toml` partway through, and the
+/// line has to survive that. An older tag, a branch beside the pin, a pin with no `release` key
+/// and a pin the clone does not hold each print one `note:` line. Moving forward prints none.
+#[test]
+fn a_re_vendor_says_when_the_new_pin_leaves_the_old_one_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |text: &str| -> String {
+        std::fs::write(origin.join("yidam/prelude/GRAPH.md"), text).unwrap();
+        std::fs::write(origin.join("mise.yidam.toml"), format!("# {text}\n")).unwrap();
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "--quiet", "-m", text]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let old = commit("one");
+    git(&origin, &["tag", "cli/v0.9.0"]);
+    let new = commit("two");
+    git(&origin, &["tag", "-a", "-m", "r", "cli/v0.10.0"]);
+    git(&origin, &["checkout", "--quiet", "-b", "side", &old]);
+    let side = commit("side");
+    git(&origin, &["checkout", "--quiet", "main"]);
+
+    let run = parse("mise.yidam.toml")["yidam-vendor-update"]["run"]
+        .as_str()
+        .expect("yidam-vendor-update.run")
+        .to_string();
+    let origin_url = origin.display().to_string().replace('\\', "/");
+    let vendor = |name: &str, pin: &str, release: Option<&str>, yidam_ref: &str| -> Vec<String> {
+        let repo = dir.path().join(name);
+        std::fs::create_dir(&repo).unwrap();
+        let release = release.map_or(String::new(), |r| format!("release = \"{r}\"\n"));
+        std::fs::write(
+            repo.join(".yidam.toml"),
+            format!("[yidam]\norigin = \"{origin_url}\"\ncommit = \"{pin}\"\n{release}"),
+        )
+        .unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&run)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("YIDAM_REF", yidam_ref)
+            .output()
+            .expect("sh");
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(
+            out.status.success(),
+            "{name}: the re-vendor failed: {}\n{stdout}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            std::fs::read_to_string(repo.join("mise.yidam.toml")).is_ok(),
+            "{name}: the task file was not replaced, so this proves nothing about replacing it"
+        );
+        stdout
+            .lines()
+            .filter(|l| l.starts_with("note: "))
+            .map(str::to_string)
+            .collect()
+    };
+
+    assert_eq!(
+        vendor("back", &new, Some("cli/v0.10.0"), "cli/v0.9.0"),
+        [format!(
+            "note: this repository was on {new} (cli/v0.10.0) and is now on {old} (cli/v0.9.0), \
+             which does not contain the old pin."
+        )]
+    );
+    assert_eq!(
+        vendor("unrecorded", &new, None, "cli/v0.9.0"),
+        [format!(
+            "note: this repository was on {new} (release unrecorded) and is now on {old} \
+             (cli/v0.9.0), which does not contain the old pin."
+        )]
+    );
+    assert_eq!(
+        vendor("sideways", &new, Some("cli/v0.10.0"), "side"),
+        [format!(
+            "note: this repository was on {new} (cli/v0.10.0) and is now on {side} \
+             (cli/v0.9.0+1), which does not contain the old pin."
+        )]
+    );
+    let absent = "0123456789abcdef0123456789abcdef01234567";
+    for (name, pin) in [("absent", absent), ("unknown", "unknown")] {
+        assert_eq!(
+            vendor(name, pin, None, "cli/v0.9.0"),
+            [format!(
+                "note: this repository was on {pin} (release unrecorded) and is now on {old} \
+                 (cli/v0.9.0). Could not tell whether the new pin contains the old one: the clone \
+                 of {origin_url} does not hold it."
+            )]
+        );
+    }
+    let none: [String; 0] = [];
+    assert_eq!(
+        vendor("forward", &old, Some("cli/v0.9.0"), "cli/v0.10.0"),
+        none
+    );
+    assert_eq!(
+        vendor("same", &new, Some("cli/v0.10.0"), "cli/v0.10.0"),
+        none
+    );
+}
+
 /// The scaffolded CI staleness report measures against the same release the re-vendor adopts.
 ///
 /// It measured against origin/HEAD, so once the re-vendor defaulted to the newest release

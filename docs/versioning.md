@@ -96,7 +96,7 @@ in the file.
 ```sh
 mise run yidam-vendor-update                     # re-vendor at the newest cli/v* release
 YIDAM_REF=HEAD mise run yidam-vendor-update      # unreleased main (yidam-build compiles it)
-YIDAM_REF=<tag> mise run yidam-vendor-update      # a tag or branch; an older one moves you back
+YIDAM_REF=<tag> mise run yidam-vendor-update      # a tag or branch; an older one moves you back, with a note
 mise run yidam-vendor-status                     # is there a newer release?
 ```
 
