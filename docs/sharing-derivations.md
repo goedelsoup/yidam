@@ -57,8 +57,8 @@ The field is what git reports, and that has limits.
 - **Not seen:** an edit behind a symlinked `.yidam` or `.yidam/corpus`, or in a file marked
   `assume-unchanged` or `skip-worktree`. An uncommitted change to `public_base` is copied to the
   manifest and does not set the field. The vector index is not compared.
-- **Seen, though `commit` holds the same bytes:** an edit that was staged and then undone on disk, a
-  change of file mode alone, and a file removed with `git rm --cached` that is still there.
+- **Seen, though `commit` holds the same bytes:** an edit staged and then undone on disk. So is a
+  change of file mode alone. So is a file still there after `git rm --cached`.
 - **Seen whole:** a submodule or another repository inside the corpus. Any edit in it sets the field,
   and the warning names its directory.
 
