@@ -56,9 +56,7 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
     const published = new Set()
     const reply = (id, result) => answer({ jsonrpc: '2.0', id, result })
     const publish = (uri, diagnostics) => {
-      child.stdout.write(
-        frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } }),
-      )
+      answer({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } })
     }
     const framer = new Framer()
     const handle = (m) => {
@@ -519,6 +517,114 @@ test('after a restart a buffer once refused is told once, by its own replay', as
   assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
   a.close()
   b.close()
+})
+
+test('an answer and a later refusal for one buffer, read in one chunk, leave it unjudged', async () => {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad' })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const b = page(bridge)
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'x')
+  await bridge.change(b.client, 'gage/a.yml', 'x')
+  const before = [said(a).length, said(b).length]
+  server.last().held = []
+  const good = bridge.change(a.client, 'gage/a.yml', 'y')
+  await settle()
+  const bad = bridge.change(a.client, 'gage/a.yml', 'bad')
+  await settle()
+  server.last().flush()
+  assert.equal((await good).ok, true)
+  assert.equal((await bad).status, 503)
+  for (const [i, p] of [a, b].entries()) {
+    assert.deepEqual(said(p).slice(before[i]), [
+      ['verdict', 'gage/a.yml'],
+      ['unjudged', 'gage/a.yml'],
+    ])
+    p.close()
+  }
+})
+
+test('the replay’s answer and an edit’s refusal, read in one chunk, leave it unjudged', async () => {
+  let slow = 0
+  const server = scriptedServer({ unjudged: (text) => text === 'bad', delay: () => slow })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const c = page(bridge)
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'x')
+  await bridge.change(c.client, 'gage/c.yml', 'x')
+  server.last().die(1, null)
+  await a.next((e) => e.event === 'status' && e.data.state === 'exited')
+
+  const before = said(a).length
+  slow = 5
+  const restart = bridge.change(c.client, 'gage/c.yml', 'y')
+  while (!server.children[1]?.received.some((m) => m.method === '$/yidam/barrier')) await sleep(1)
+  server.last().held = []
+  const edit = bridge.change(a.client, 'gage/a.yml', 'bad')
+  await sleep(50)
+  server.last().flush()
+  assert.equal((await edit).status, 503)
+  await restart
+  assert.deepEqual(said(a).slice(before, before + 2), [
+    ['verdict', 'gage/a.yml'],
+    ['unjudged', 'gage/a.yml'],
+  ])
+  assert.equal(said(a).at(-1)[0], 'unjudged', JSON.stringify(said(a)))
+  a.close()
+  c.close()
+})
+
+/**
+ * The last page leaves with a change in flight, and a new one edits a buffer of the same name on
+ * a new child. Returns that page, and `late` to have the old child answer.
+ */
+async function oldChildAnswersLate({ old, judge }) {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad', judge })
+  const bridge = bridgeWith(server)
+  const first = page(bridge)
+  await first.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(first.client, 'gage/a.yml', 'x')
+  const child = server.last()
+  child.held = []
+  const inFlight = bridge.change(first.client, 'gage/a.yml', old)
+  await settle()
+  first.close()
+  const second = page(bridge)
+  await second.next((e) => e.event === 'status' && e.data.state === 'ready')
+  assert.equal(server.children.length, 2)
+  const late = async () => {
+    child.flush()
+    await inFlight
+    await settle()
+  }
+  return { bridge, second, late }
+}
+
+test('an old child’s late answer says nothing about a new page’s buffer', async () => {
+  for (const [old, then, event] of [
+    ['y', 'bad', 'unjudged'],
+    ['bad', 'y', 'verdict'],
+    ['y', 'z', 'verdict'],
+  ]) {
+    const { bridge, second, late } = await oldChildAnswersLate({ old })
+    await bridge.change(second.client, 'gage/a.yml', then)
+    await late()
+    assert.deepEqual(said(second), [[event, 'gage/a.yml']], `old ${old}, then ${then}`)
+    second.close()
+  }
+})
+
+test('an old child’s late findings are not the new child’s', async () => {
+  const { bridge, second, late } = await oldChildAnswersLate({
+    old: 'y',
+    judge: (_uri, text) => (text === 'y' ? DANGLING : []),
+  })
+  await late()
+  await bridge.change(second.client, 'gage/a.yml', 'z')
+  assert.deepEqual(second.events.at(-1).data.diagnostics, [])
+  second.close()
 })
 
 test('a buffer edited while the answer is in flight is not told the earlier one', async () => {

@@ -236,14 +236,13 @@ export class OverlayBridge {
     const ready = await this.ensure()
     if (typeof ready === 'string') return { ok: false, status: 503, error: ready }
     try {
-      const error = await this.sync(ready, doc)
-      if (error !== null) return { ok: false, status: 503, error }
+      const answer = await this.sync(ready, doc)
+      return typeof answer === 'number' ? { ok: true, seq: answer } : { ok: false, status: 503, error: answer }
     } catch (e) {
       // The child went while this change was in flight, and the exit handler has already told
       // every subscriber; this answers the one request that was waiting on it.
       return { ok: false, status: 503, error: e instanceof Error ? e.message : String(e) }
     }
-    return { ok: true, seq: this.publish(doc) }
   }
 
   /**
@@ -378,7 +377,10 @@ export class OverlayBridge {
       this.hooked = true
       this.deps.onProcessExit(() => this.kill())
     }
-    client.onNotification((method, params) => this.onNotification(method, params))
+    // A child being shut down can still publish, and its findings are about texts now gone.
+    client.onNotification((method, params) => {
+      if (this.client === client) this.onNotification(method, params)
+    })
     client.onExit((exit) => this.onExit(client, exit))
 
     let handshake: Record<string, unknown>
@@ -404,7 +406,7 @@ export class OverlayBridge {
     this.broadcast()
     for (const doc of held) {
       try {
-        if ((await this.sync(client, doc)) === null) this.publish(doc)
+        await this.sync(client, doc)
       } catch (e) {
         // The child went. A text it could not judge is `sync`'s answer and not a throw.
         return e instanceof Error ? e.message : String(e)
@@ -426,12 +428,12 @@ export class OverlayBridge {
   }
 
   /**
-   * Tell the child about a buffer, then wait until it has judged everything sent so far.
-   * Returns why it could not, once the buffer's holders have been told, and `null` otherwise.
+   * Tell the child about a buffer, then wait until it has judged everything sent so far and
+   * the buffer's holders have been told. Returns as `barrier` does.
    */
-  private async sync(client: LspClient, doc: string): Promise<string | null> {
+  private async sync(client: LspClient, doc: string): Promise<number | string> {
     const entry = this.docs.get(doc)
-    if (entry === undefined) return null
+    if (entry === undefined) return this.seq
     const uri = this.uriOf(doc)
     entry.sent = ++this.seq
     if (entry.opened) {
@@ -450,23 +452,28 @@ export class OverlayBridge {
 
   /**
    * Wait until the child has judged everything sent so far, then send the verdict owed to each
-   * refused buffer. `asking` is the caller's own buffer, which the caller publishes.
+   * refused buffer, and `asking`'s answer: the `seq` its verdict went out as, or why there is
+   * none.
+   *
+   * Every answer is acted on here, as it is read. Two can be read in one chunk, and an earlier
+   * one acted on any later would land on top of the one after it.
    */
-  private async barrier(client: LspClient, asking?: string): Promise<string | null> {
+  private async barrier(client: LspClient, asking?: string): Promise<number | string> {
     // The answer covers what was sent before the question, and nothing sent while it waits.
     const mark = this.seq
+    // An old child can answer after the buffer was let go and another opened by its name.
+    const entry = asking === undefined ? undefined : this.docs.get(asking)
+    const current = () => asking !== undefined && this.docs.get(asking) === entry
     try {
       await client.request('$/yidam/barrier', {})
     } catch (e) {
       if (asking === undefined || e instanceof LspExited) throw e
-      // Marked here, before a later barrier's answer is acted on: the two can be read in one
-      // chunk, and that one owes this buffer the verdict.
-      return this.unjudged(client, asking, e)
+      return current() ? this.unjudged(client, asking, e) : String(e)
     }
-    for (const [doc, entry] of this.docs) {
-      if (doc !== asking && entry.refused && entry.sent !== null && entry.sent <= mark) this.publish(doc)
+    for (const [doc, held] of this.docs) {
+      if (doc !== asking && held.refused && held.sent !== null && held.sent <= mark) this.publish(doc)
     }
-    return null
+    return current() ? this.publish(asking as string) : this.seq
   }
 
   /** Send the doc's current verdict to everyone holding it. Returns the seq it went out as. */
