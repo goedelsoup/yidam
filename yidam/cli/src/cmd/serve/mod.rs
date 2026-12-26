@@ -18,6 +18,8 @@
 //! one command a collaborator cannot install.
 
 mod absence;
+#[cfg(feature = "serve-http")]
+mod accept;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;

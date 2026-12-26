@@ -18,6 +18,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
@@ -72,6 +73,8 @@ pub(crate) struct Server {
     /// Every stderr line before the address, which is everything said before the endpoint
     /// served: the bound line, the corpus banner, and the bind warning when there is one.
     pub(crate) banner: String,
+    /// Every stderr line after it, as they arrive.
+    said: Arc<Mutex<String>>,
     stderr: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -111,6 +114,11 @@ pub(crate) fn start_with_env(
         None => command.env_remove(TOKEN_VAR),
     };
     command.envs(env.iter().copied());
+    start_command(command, repo, extra)
+}
+
+/// [`start`], over a command that ends in the binary: `serve` and its flags are added here.
+fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
     let mut child = command
         .current_dir(repo)
         .args(["serve", "--mcp", "--http", "--port", "0"])
@@ -147,15 +155,21 @@ pub(crate) fn start_with_env(
     });
 
     // Keep reading, and keep the pipe open. See the note on `Server::stderr`.
+    let said = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&said);
     let stderr = std::thread::spawn(move || {
-        let mut sink = String::new();
-        let _ = reader.read_to_string(&mut sink);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            sink.lock().unwrap().push_str(&line);
+            line.clear();
+        }
     });
 
     Server {
         child,
         addr,
         banner,
+        said,
         stderr: Some(stderr),
     }
 }
@@ -1434,6 +1448,58 @@ fn a_body_past_the_limit_is_refused_and_the_server_serves_on() {
         json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
     );
     assert_eq!(status, 200);
+}
+
+/// A server out of descriptors stays up, says so once, and answers once they are free (#2778).
+///
+/// The shortage is real: the shell lowers the limit, then becomes the binary. A connection the
+/// server cannot accept still opens, since the kernel queues it, so the clients here learn
+/// nothing from connecting and the test waits for the server's own line.
+#[cfg(unix)]
+#[test]
+fn a_server_out_of_descriptors_serves_on_once_they_are_free() {
+    use std::time::{Duration, Instant};
+
+    let repo = fixture_repo();
+    let mut command = common::cleared("sh");
+    command
+        .args(["-c", "ulimit -n 40 && exec \"$0\" \"$@\""])
+        .arg(common::yidam().get_program());
+    let mut server = start_command(command, repo.path(), &[]);
+
+    let idle: Vec<TcpStream> = (0..45)
+        .map(|_| TcpStream::connect(&server.addr).unwrap())
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !server.said.lock().unwrap().contains("could not accept") {
+        assert!(
+            Instant::now() < deadline,
+            "45 connections never ran the server out of 40 descriptors, or it said nothing"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Long enough for the loop to fail again, several times over.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        server.child.try_wait().unwrap().is_none(),
+        "the shortage ended the server"
+    );
+    drop(idle);
+
+    let mut stream = TcpStream::connect(&server.addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    stream
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert_eq!(status_of(&response), 200, "{response}");
+
+    // By its code: a client dropped from the queue above may be a failure of its own.
+    let said = server.said.lock().unwrap();
+    assert_eq!(said.matches("(os error 24)").count(), 1, "{said}");
 }
 
 // ── Declared-private material (#2541) ────────────────────────────────────────────────────────
