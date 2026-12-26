@@ -1016,6 +1016,53 @@ mod tests {
             );
         }
 
+        /// A redirect to another host is returned and not followed, so neither form of
+        /// credential reaches it.
+        #[test]
+        fn a_credentialed_request_does_not_follow_a_redirect_to_another_host() {
+            for place in [
+                Place::Header {
+                    name: "X-Api-Key".into(),
+                    prefix: String::new(),
+                },
+                Place::Query {
+                    param: "key".into(),
+                },
+            ] {
+                let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                other.set_nonblocking(true).unwrap();
+                let to = other.local_addr().unwrap().port();
+                let (port, server) = serve(vec![format!(
+                    "HTTP/1.1 302 Found\r\nlocation: http://localhost:{to}/x\r\n\
+                     content-length: 0\r\nconnection: close\r\n\r\n"
+                )]);
+                let dir = tempfile::tempdir().unwrap();
+                let policy = Policy {
+                    credentials: vec![Credential {
+                        var: "K".into(),
+                        value: "s3cret".into(),
+                        place,
+                    }],
+                    ..Policy::default()
+                };
+                let got = Session::within(MAX_BODY)
+                    .get(
+                        &format!("http://127.0.0.1:{port}/x"),
+                        &policy,
+                        &dir.path().join("staged"),
+                    )
+                    .unwrap();
+                assert_eq!(got.unwrap_err().status, 302);
+                assert!(server.join().unwrap()[0].contains("s3cret"));
+                let asked = other.accept().map(|_| ());
+                assert_eq!(
+                    asked.unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock,
+                    "the other host was asked"
+                );
+            }
+        }
+
         /// A 403 is the publisher's answer. It comes back as data, nothing is written, and it
         /// is asked once: the listener answers one request and would hang a retry.
         #[test]
