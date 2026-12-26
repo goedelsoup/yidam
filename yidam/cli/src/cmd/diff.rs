@@ -74,12 +74,16 @@ pub fn diff_corpus(
     // paths, which no arm below reads, and a moved node vanished from the report (#2337).
     // Path is a node's identity, so a move is a removal and an addition. It also overrides a
     // `diff.renames = copies` in the user's config, which would send `C<score>` lines.
+    //
+    // `--relative` because git names a path from the top of the repository, and a corpus may
+    // sit below it (#2818). With it every path here is named from `root`.
     let diff_text = crate::git::Git::new(&root)
-        .args(["diff", "--name-status", "--no-renames"])
+        .args(["diff", "--name-status", "--no-renames", "--relative"])
         .rev(&git_range)
         .paths([".yidam/corpus/"])
         .run()?;
 
+    let blobs = Blobs::new(&root);
     let mut node_lines: Vec<String> = Vec::new();
     let mut edge_lines: Vec<String> = Vec::new();
     // Accumulated in the same arms as the display lines, so the two renderings cannot
@@ -97,16 +101,15 @@ pub fn diff_corpus(
         if raw_path.ends_with(".ont.yml") || !raw_path.ends_with(".yml") {
             continue;
         }
-        if !raw_path.contains(".yidam/corpus/") {
-            continue;
-        }
 
-        // Display path strips the leading `.yidam/` for brevity
-        let display = raw_path.strip_prefix(".yidam/").unwrap_or(raw_path);
+        // Named from `root`, so the pathspec leaves nothing without this prefix.
+        let Some(display) = raw_path.strip_prefix(".yidam/") else {
+            continue;
+        };
 
         match status {
             "A" => {
-                let new_yaml = git_show(&root, &after_ref, path).unwrap_or_default();
+                let new_yaml = blobs.show(&after_ref, path).unwrap_or_default();
                 let inst = parse_inst(&new_yaml);
                 let label = inst_label(&inst, path);
                 node_lines.push(format!("+ node  {display:<55} [added]"));
@@ -122,7 +125,7 @@ pub fn diff_corpus(
                 }
             }
             "D" => {
-                let old_yaml = git_show(&root, &before_ref, path).unwrap_or_default();
+                let old_yaml = blobs.show(&before_ref, path).unwrap_or_default();
                 let inst = parse_inst(&old_yaml);
                 let label = inst_label(&inst, path);
                 node_lines.push(format!("- node  {display:<55} [removed]"));
@@ -139,14 +142,14 @@ pub fn diff_corpus(
             }
             // A type change (`T`, a file become a symlink) is still that node, changed.
             "M" | "T" => {
-                let old_yaml = git_show(&root, &before_ref, path).unwrap_or_default();
-                let new_yaml = git_show(&root, &after_ref, path).unwrap_or_default();
+                let old_yaml = blobs.show(&before_ref, path).unwrap_or_default();
+                let new_yaml = blobs.show(&after_ref, path).unwrap_or_default();
                 let old_inst = parse_inst(&old_yaml);
                 let new_inst = parse_inst(&new_yaml);
                 let label = inst_label(&new_inst, path);
 
-                let old_fields = claim_fields_at(&root, &before_ref, &old_inst, path);
-                let new_fields = claim_fields_at(&root, &after_ref, &new_inst, path);
+                let old_fields = claim_fields_at(&blobs, &before_ref, &old_inst, path);
+                let new_fields = claim_fields_at(&blobs, &after_ref, &new_inst, path);
                 let claim_delta =
                     count_claim_changes(&old_yaml, &old_fields, &new_yaml, &new_fields);
                 let note = modified_note(claim_delta);
@@ -254,18 +257,39 @@ pub(crate) fn parse_range(range: &str) -> (String, String) {
     }
 }
 
-fn git_show(root: &Path, git_ref: &str, path: &Path) -> Option<String> {
-    let spec = format!("{git_ref}:{}", path.display());
-    // `.output()`, not `.run()`: this is file content, and a trimmed file is not the file.
-    let out = crate::git::Git::new(root)
-        .arg("show")
-        .rev(&spec)
-        .output()
-        .ok()?;
-    if out.status.success() {
-        String::from_utf8(out.stdout).ok()
-    } else {
-        None
+/// Files as past revisions of the repository hold them, each named from the corpus root.
+struct Blobs<'a> {
+    root: &'a Path,
+    /// The root's place in its repository: `sub/`, and empty at the top.
+    prefix: String,
+}
+
+impl<'a> Blobs<'a> {
+    /// Git reads `<rev>:<path>` from the top of the repository. The prefix is put in front, and
+    /// not a `./`, because git takes no relative path in a bare repository (#2818).
+    fn new(root: &'a Path) -> Self {
+        // `.lines()`, not `.run()`: a directory name may start with a space.
+        let prefix = crate::git::Git::new(root)
+            .args(["rev-parse", "--show-prefix"])
+            .lines()
+            .and_then(|lines| lines.into_iter().next())
+            .unwrap_or_default();
+        Self { root, prefix }
+    }
+
+    fn show(&self, git_ref: &str, path: &Path) -> Option<String> {
+        let spec = format!("{git_ref}:{}{}", self.prefix, path.display());
+        // `.output()`, not `.run()`: this is file content, and a trimmed file is not the file.
+        let out = crate::git::Git::new(self.root)
+            .arg("show")
+            .rev(&spec)
+            .output()
+            .ok()?;
+        if out.status.success() {
+            String::from_utf8(out.stdout).ok()
+        } else {
+            None
+        }
     }
 }
 
@@ -337,13 +361,18 @@ fn edge_line(sigil: char, source: &str, link: &CorpusLink, tag: &str) -> String 
 /// it (`read_open`). Each side reads its own revision's ontology, so a class that declared a
 /// `type: claim` property between the two refs is read as each side declared it. A class file
 /// that is absent at that ref declares nothing, the degrade [`parse_inst`] already documents.
-fn claim_fields_at(root: &Path, git_ref: &str, inst: &CorpusInstance, path: &Path) -> Vec<String> {
+fn claim_fields_at(
+    blobs: &Blobs,
+    git_ref: &str,
+    inst: &CorpusInstance,
+    path: &Path,
+) -> Vec<String> {
     let class = inst
         .class
         .clone()
         .unwrap_or_else(|| crate::paths::class_of_path(path));
     let rel = format!(".yidam/corpus/{class}.ont.yml");
-    let Some(text) = git_show(root, git_ref, Path::new(&rel)) else {
+    let Some(text) = blobs.show(git_ref, Path::new(&rel)) else {
         return Vec::new();
     };
     let parsed = crate::corpus::Class::parse(rel, text);

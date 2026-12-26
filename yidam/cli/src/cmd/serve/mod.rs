@@ -1192,6 +1192,9 @@ pub fn serve_mcp_http(
     drafts: bool,
     profile: ProfileRequest<'_>,
 ) -> Result<()> {
+    // First, so nothing a server does waits for whoever reads its stderr (#2797).
+    let _heard = crate::stderr::never_wait()
+        .map_err(|e| anyhow::anyhow!("could not start the thread that writes stderr: {e}"))?;
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;

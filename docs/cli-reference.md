@@ -92,7 +92,7 @@ Some codes depend on what the command was asked:
   With `--land` the record is committed before that exit. `intersect run x --land && git push`
   then never pushes it.
 - `serve --lsp` exits 1 where its client sends `exit` with no `shutdown` first, as the LSP
-  specification asks. It exits 2 on
+  specification asks. A `shutdown` it refused does not count. It exits 2 on
   [input it cannot read on from](editor-setup.md#what-a-client-gets-for-input-it-got-wrong).
 - `show` and `signal` exit 2 on a name they do not know, because they print no report.
   `neighbors` prints one that says it refused, and exits 1.
@@ -3120,7 +3120,7 @@ a `serve --mcp --http` that others can reach refuse the same way. See
 | Command | What it does |
 |---|---|
 | `serve --mcp` | MCP over stdio — the agent surface. See [Connecting an agent](mcp-server.md) |
-| `serve --mcp --http` | The same server over HTTP, for a client that takes a URL rather than spawning a process. `--bind` (loopback by default; an address off loopback with no token prints a startup warning naming every tool it serves), `--port`, `--allow-origin`, `--token-file` (or `YIDAM_SERVE_TOKEN`) to require a bearer token, or `--oauth <file>` to accept an identity provider's access tokens instead and serve `/.well-known/oauth-protected-resource`. `--bundle` serves a `.yiz`, or the git bundle `cluster pin` made, read-only. `--drafts` leaves what `propose` would write in `--vault-url`'s vault, for [`cluster land --drafts`](cluster-runs.md#land-what-a-server-drafted); it needs `--oauth`. `/healthz` and `/readyz` need no token |
+| `serve --mcp --http` | The same server over HTTP, for a client that takes a URL rather than spawning a process. `--bind` (loopback by default; an address off loopback with no token prints a startup warning naming every tool it serves), `--port`, `--allow-origin`, `--token-file` (or `YIDAM_SERVE_TOKEN`) to require a bearer token, or `--oauth <file>` to accept an identity provider's access tokens instead and serve `/.well-known/oauth-protected-resource`. `--bundle` serves a `.yiz`, or the git bundle `cluster pin` made, read-only. `--drafts` leaves what `propose` would write in `--vault-url`'s vault, for [`cluster land --drafts`](cluster-runs.md#land-what-a-server-drafted); it needs `--oauth`. `/healthz` and `/readyz` need no token. It [never waits for its stderr to be read](mcp-server.md#its-stderr-and-who-reads-it) |
 | `serve --mcp --profile openai` | `search` and `fetch` in place of the canonical tools, for ChatGPT deep research. Renders `retrieve` and `get_node`; every canonical tool refuses with `not-in-profile`. Needs `--public-base <url>` or a top-level `public_base`. Read-only. See [Connecting an agent](mcp-server.md#as-two-tools-for-chatgpt-deep-research) |
 | `serve --mcp --tools <names>` | Only the named canonical tools, comma-separated; every other refuses with `not-in-profile`. Overrides `[serve] tools`. Not with `--profile`. See [Connecting an agent](mcp-server.md#serving-fewer-tools) |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
