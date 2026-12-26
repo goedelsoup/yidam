@@ -74,10 +74,7 @@ pub(crate) fn flush() {
 /// `eprintln!`, panic and all, which is #2796.
 pub fn say_last(line: Arguments<'_>) {
     match QUEUE.get() {
-        Some(queue) => {
-            queue.push_always(line);
-            queue.flush(LAST_WAIT);
-        }
+        Some(queue) => queue.push_last(line, LAST_WAIT),
         None => eprintln!("{line}"),
     }
 }
@@ -245,6 +242,12 @@ impl Queue {
         self.shared.changed.notify_all();
     }
 
+    /// Put the last line in, and wait for it as [`Queue::flush`] does.
+    fn push_last(&self, line: Arguments<'_>, longest: Duration) {
+        self.push_always(line);
+        self.flush(longest);
+    }
+
     /// Wait until no line is waiting to be written, or for `longest`. Says which it was.
     fn flush(&self, longest: Duration) -> bool {
         let (state, _) = self
@@ -372,5 +375,41 @@ mod tests {
         let (queue, _go, heard) = stuck();
         assert!(!queue.flush(Duration::from_millis(20)));
         assert!(lines(&heard).is_empty());
+    }
+
+    /// The reader comes back after the line was said, and before the wait for it is over.
+    #[test]
+    fn the_last_line_is_waited_for() {
+        let (queue, go, heard) = stuck();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(go);
+        });
+        queue.push_last(format_args!("why"), SOON);
+        assert_eq!(lines(&heard), ["first", "why"]);
+        reader.join().unwrap();
+    }
+
+    /// A panic reaches stderr through the queue. The harness keeps what the standard hook says
+    /// for its own report, on stdout, so the message is on stderr only if [`never_wait`]'s hook
+    /// put it there. In a child, because the hook and the queue are the whole process's.
+    #[test]
+    fn a_panic_is_said_through_the_queue_and_heard() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "stderr::tests::panics_once_it_never_waits"])
+            .arg("--ignored")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains(" panicked at "), "{said}");
+        assert!(said.contains("the reason"), "{said}");
+    }
+
+    #[test]
+    #[ignore = "`a_panic_is_said_through_the_queue_and_heard` runs it in a child"]
+    #[should_panic(expected = "the reason")]
+    fn panics_once_it_never_waits() {
+        let _heard = never_wait().unwrap();
+        panic!("the reason");
     }
 }
