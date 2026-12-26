@@ -1636,15 +1636,30 @@ fn undeclared(
             undeclared(schema, n, command, child, &here, out);
         }
     }
+    let of: Vec<_> = nodes
+        .iter()
+        .map(|n| &n["items"])
+        .filter(|n| n.is_object() && gives(n, command))
+        .collect();
     for item in value.as_array().into_iter().flatten() {
-        for n in nodes
-            .iter()
-            .map(|n| &n["items"])
-            .filter(|n| n.is_object() && gives(n, command))
-        {
+        if of.is_empty() {
+            out.insert(format!("{path}[]"));
+        }
+        for n in &of {
             undeclared(schema, n, command, item, &format!("{path}[]"), out);
         }
     }
+}
+
+/// Every path of `command`'s `doc` that `schema` does not declare for it.
+pub fn undeclared_paths(
+    schema: &serde_json::Value,
+    command: &str,
+    doc: &serde_json::Value,
+) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    undeclared(schema, schema, command, doc, "", &mut paths);
+    paths.iter().map(|p| p[1..].to_string()).collect()
 }
 
 /// Hold `command`'s reports to the contract: each validates, and each path in it is declared
@@ -1661,12 +1676,10 @@ pub fn assert_declared<'a>(command: &str, docs: impl IntoIterator<Item = &'a ser
         for e in validator.iter_errors(doc) {
             wrong.insert(format!("at `{}`: {e}", e.instance_path()));
         }
-        let mut paths = std::collections::BTreeSet::new();
-        undeclared(&schema, &schema, command, doc, "", &mut paths);
         wrong.extend(
-            paths
+            undeclared_paths(&schema, command, doc)
                 .iter()
-                .map(|p| format!("`{}` is not declared", &p[1..])),
+                .map(|p| format!("`{p}` is not declared")),
         );
     }
     assert!(

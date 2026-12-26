@@ -4227,14 +4227,14 @@
       "items": {
         "x-commands": ["corpus-index", "diff", "graph"],
         "type": "object",
-        "description": "A flat union across the emitting commands, for the reason `checks` above is one: `graph` carries `description` and `links`, `corpus-index` carries the counts and `lines`, and `required` therefore names only what both carry. `diff`'s shape is unexercised \u2014 its array is empty in the fixture \u2014 so nothing here is invented for it.",
+        "description": "A flat union across the emitting commands, for the reason `checks` above is one: `graph` carries `description` and `links`, `corpus-index` carries the counts and `lines`, and `required` therefore names only what both carry. `diff` carries `status` and `claims_changed`.",
         "required": [
           "node"
         ],
         "properties": {
           "node": {
             "type": "string",
-            "description": "Corpus-relative path. A node's identity throughout, in every report that names one."
+            "description": "Corpus-relative path. A node's identity throughout, in every report that names one. `diff` writes the path git gives, less a leading `.yidam/`: with `corpus/` in front where the corpus is at the root of its git repository."
           },
           "class": {
             "x-commands": ["corpus-index", "graph"],
@@ -4242,6 +4242,18 @@
           },
           "label": {
             "type": "string"
+          },
+          "status": {
+            "x-commands": ["diff"],
+            "type": "string",
+            "enum": ["added", "removed", "modified"],
+            "description": "`diff` only. What the range did to the node. A moved file is one node removed and one added."
+          },
+          "claims_changed": {
+            "x-commands": ["diff"],
+            "type": "integer",
+            "minimum": 0,
+            "description": "`diff` only. Claims added, removed or retagged, so a reworded claim counts twice. 0 for an added or removed node."
           },
           "description": {
             "x-commands": ["graph"],
@@ -4765,7 +4777,35 @@
     "edges": {
       "x-commands": ["diff"],
       "type": "array",
-      "description": "`diff` only."
+      "description": "`diff` only. Every edge the range changed, in the order of the nodes that declare them.",
+      "items": {
+        "type": "object",
+        "required": ["status", "from", "relationship", "to", "claims_changed"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["added", "removed", "modified"],
+            "description": "`modified` when the target and the relationship held and the edge's `claim_tag` did not."
+          },
+          "from": {
+            "type": "string",
+            "description": "The label of the node that declares the edge, and its file name without the extension where it has none."
+          },
+          "relationship": {
+            "type": "string",
+            "description": "`link` where the edge names none."
+          },
+          "to": {
+            "type": "string",
+            "description": "The target as the node's file writes it, and `?` where the edge has none."
+          },
+          "claims_changed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Claims of the edge added, removed or retagged. 0 for an added or removed edge."
+          }
+        }
+      }
     },
     "range": {
       "x-commands": [
@@ -4877,7 +4917,23 @@
     "blessed": {
       "x-commands": ["lint"],
       "type": "object",
-      "description": "`lint --bless` only. No gate ran, so no `gate` block is emitted."
+      "description": "`lint --bless` and `lint --init-baseline` only. No gate ran, so no `gate` block is emitted.",
+      "required": ["path", "recorded_violations", "wrote"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the baseline file."
+        },
+        "recorded_violations": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many violations the baseline now holds. 0 where nothing was written."
+        },
+        "wrote": {
+          "type": "boolean",
+          "description": "Whether the baseline was written. False where `--init-baseline` found one already there."
+        }
+      }
     },
     "index_present": {
       "x-commands": ["index status", "status"],

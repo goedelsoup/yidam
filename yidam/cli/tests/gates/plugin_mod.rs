@@ -17,8 +17,7 @@
 //! The module keeps every `yidam` invocation it can make in one table, `COMMANDS` in
 //! `hooks/yidam.ts`, written to be read as text ([`common::plugin_commands`]). From it:
 //!
-//! - every field a row reads is one `report.schema.json` declares, or is on [`UNDECLARED`]
-//!   with the reason the schema is silent;
+//! - every field a row reads is one `report.schema.json` declares;
 //! - where a golden exists for the row's command and carries rows at that depth, the field is
 //!   in the golden, which is what the binary wrote;
 //! - `hooks/yidam.ts` is the one file that starts a process, and it starts the binary on one
@@ -30,8 +29,8 @@
 //!
 //! Gates start no process. Whether each command still exists, still answers `--format json`,
 //! and is run with the flag that keeps a writer from writing is asked of the built binary, in
-//! `tests/suite/claude_plugin.rs`. The same file runs `diff` over a corpus that changes, for
-//! the fields [`UNDECLARED`] excuses here.
+//! `tests/suite/claude_plugin.rs`. The same file runs `diff` over a corpus that changes, because
+//! the golden of `diff` has no rows.
 //!
 //! Neither half runs the module. `claude plugin test yidam/plugin` does, with the module's own
 //! tests, and no CI job has a Claude Code to run it with.
@@ -44,26 +43,6 @@ use crate::common::repo_root;
 const PLUGIN: &str = "yidam/plugin";
 const SCHEMA: &str = "yidam/sdks/parity/fixtures/reports/report.schema.json";
 const GOLDENS: &str = "yidam/sdks/parity/fixtures/reports/basic/expected";
-
-/// Read paths the report schema does not declare, and why it does not.
-///
-/// The schema's own note on `nodes` says `diff`'s shape is unexercised, its array being empty
-/// in the fixture, "so nothing here is invented for it". These are the `diff` row's fields
-/// under that note. They are held to the binary instead, by
-/// `the_diff_fields_the_schema_leaves_undeclared_are_ones_the_binary_writes` in
-/// `tests/suite/claude_plugin.rs`.
-///
-/// The list may only shrink: an entry the table no longer reads, or one the schema has come
-/// to declare, fails [`every_excused_field_is_still_read_and_still_undeclared`].
-const UNDECLARED: &[(&str, &str)] = &[
-    ("diff", "nodes[].status"),
-    ("diff", "nodes[].claims_changed"),
-    ("diff", "edges[].status"),
-    ("diff", "edges[].from"),
-    ("diff", "edges[].relationship"),
-    ("diff", "edges[].to"),
-    ("diff", "edges[].claims_changed"),
-];
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("reading {rel}: {e}"))
@@ -155,9 +134,6 @@ fn every_field_the_module_reads_is_one_the_report_schema_declares() {
     let mut checked = 0;
     for row in common::plugin_commands() {
         for path in &row.reads {
-            if UNDECLARED.contains(&(row.id.as_str(), path.as_str())) {
-                continue;
-            }
             checked += 1;
             if !common::declares(&schema, path) {
                 undeclared.push(format!("{}: {path}", row.id));
@@ -166,8 +142,7 @@ fn every_field_the_module_reads_is_one_the_report_schema_declares() {
     }
     assert!(
         checked >= 30,
-        "only {checked} read path(s) were held to the schema; the table shrank or the excuse \
-         list swallowed it"
+        "only {checked} read path(s) were held to the schema; the table shrank"
     );
     assert!(
         undeclared.is_empty(),
@@ -178,26 +153,6 @@ fn every_field_the_module_reads_is_one_the_report_schema_declares() {
         common::PLUGIN_COMMAND_TABLE,
         undeclared.join("\n  ")
     );
-}
-
-#[test]
-fn every_excused_field_is_still_read_and_still_undeclared() {
-    let schema = json(SCHEMA);
-    let rows = common::plugin_commands();
-    for (id, path) in UNDECLARED {
-        let read_by_the_table = rows
-            .iter()
-            .any(|row| row.id == *id && row.reads.iter().any(|r| r == path));
-        assert!(
-            read_by_the_table,
-            "UNDECLARED excuses `{id}: {path}`, which the table no longer reads. Remove it."
-        );
-        assert!(
-            !common::declares(&schema, path),
-            "UNDECLARED excuses `{id}: {path}`, and {SCHEMA} now declares it. Remove the \
-             entry, so the schema holds the field like any other."
-        );
-    }
 }
 
 /// The golden is what the binary wrote over the fixture, byte for byte, so a field found in it
