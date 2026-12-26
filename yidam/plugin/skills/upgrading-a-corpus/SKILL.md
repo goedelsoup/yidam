@@ -38,6 +38,10 @@ Tell the person what the notes ask before acting. Most releases ask nothing.
 
 ## Re-vendor, then commit it alone
 
+A pin older than `cli/v0.19.0` holds an older task: the bare command below takes unreleased main
+and refuses nothing. There, run `YIDAM_REF=<tag> mise run yidam-vendor-update` with the newest
+`cli/v*` tag. A `.yidam.toml` with no release key may be that old, so treat it the same.
+
 ```
 mise run yidam-vendor-update
 ```
