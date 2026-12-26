@@ -232,7 +232,8 @@ Neovim — because the overlay is reachable through nothing else. `src/lib/lsp.t
 subscribe, stopped by the last to leave, restarted on the next change after it dies — with every
 held buffer replayed — and abandoned after three starts in a minute. A child that dies is
 announced on the stream, and the page says *verdicts stopped* rather than showing a clean node
-it has no judge for.
+it has no judge for. A child that stays up and cannot judge one text is announced the same way.
+The page says that text was *not judged*, and marks any earlier verdict as about an earlier text.
 
 A buffer for a file that is not on disk is linted at all only by a CLI that declares
 `experimental.yidam.unsavedInstances` (after 0.13.0). On an older binary no check sees it — a
