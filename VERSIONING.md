@@ -460,7 +460,7 @@ since a key does not say which file it is in:
 
 ```text
 Removed: `yidam catalog fetch`, `yidam lint --range`, `YIDAM_ROOT`, config key `vaults.*.url`,
-binding key `subject`, report field `status: index_present`.
+binding key `subject`, report field `status: index_present`, report field `graph: nodes[].label`.
 ```
 
 The list is the names, with a comma or an "and" between two. The first other word ends it, so the
@@ -485,25 +485,39 @@ until then the gate reports itself skipped. A candidate that carries a roster do
 if `cli/v1.0.0` were the first final release with one, nothing would have been compared for it. A
 final `cli/v0.37.0` avoids that.
 
-A field at the top of a report is listed once for each command that emits it, as
-`status: index_present`, so it cannot leave `status` unnoticed while `index status` still has
-it. The commands come from `x-commands` in `report.schema.json`, and tests compare that list
+Every path of a report is listed once for each command that emits it, as `status: index_present`
+or `graph: nodes[].label`. So it cannot leave `graph` unnoticed while `corpus-index` still has it
+([#2789](https://github.com/goedelsoup/yidam/issues/2789)). Each value of a closed set is listed the
+same way: `query: kind` has the three values that `query` prints, and not `gather`'s. Only the
+envelope's own fields have no command, since every report has them.
+
+The commands come from `x-commands` in `report.schema.json`, and tests compare that list
 with the reports they read from each command it names. A field added to one of those reports
 fails them until it is listed, and regenerating the roster then picks it up. A new command that
 prints a report fails them too, until its fields are listed. `NO_REPORT` in `report_goldens.rs`
 excuses a command that file cannot run, and says where its fields are declared all the same.
 
-Each of those entries has its command's tier. A path below the top level is `experimental` only
-where every command that emits the field above it is, since one stable command promises it. So
-after `cli/v1.0.0` an experimental command may drop a field in a minor, with a line in the ledger,
-and a path it shares with a stable command still waits for a major.
+Where commands use one name for several shapes, such as `record`, each shape in the schema has an
+`x-commands` of its own. A test fails where one is missing, or names a command the field does not.
+Where one report has a definition in several places, and only some of them have a path, the
+definition is split.
+
+Each of those entries has its command's tier. So after `cli/v1.0.0` an experimental command may drop
+a path in a minor, with a line in the ledger, and the same path of a stable command still waits for
+a major. One line for a command covers every path of its reports, and no other command's.
+
+`cli/v0.37.0` is the first release with a roster. From then on a change to how it writes a name is a
+change to every name written that way, and the gate would read each as removed. Such a change has to
+translate the last release's roster too.
 
 Three things about reports are not on the roster, or not fully held:
 
-- A path below the top level is listed once, without a command. `nodes[].label` could leave
-  `graph` unnoticed while `corpus-index` still has it.
-- The schema is kept by hand. A path that `report_goldens.rs` exempts, because its fixture
-  cannot reach it, can stop being emitted while the schema still has it.
+- The schema is kept by hand. A test fails where the roster lists a path of a command and no report
+  it reads has it, in that place. But a path the test excuses, because its fixture cannot make it,
+  can stop being emitted while the schema still has it. So can every path below that one. A build
+  without an optional feature excuses what that feature prints.
+- The values of a closed set are not compared with the ones each command prints
+  ([#2809](https://github.com/goedelsoup/yidam/issues/2809) has both).
 - `claims`, `covers`, `retrieve` and `show` print the answer of an MCP tool. Their fields are
   declared in `yidam/sdks/parity/mcp/tools.json`, and have no entry here.
 

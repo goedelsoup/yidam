@@ -2277,20 +2277,30 @@ fn every_emitted_field_is_declared_in_the_schema() {
         mine.map(|(_, report)| *report)
     };
     crate::common::assert_emits("intersect run", of("intersect run"), &[]);
-    crate::common::assert_declared("intersect run", of("intersect run"));
+    // Each build writes one side of a measure and cannot reach the other.
+    let gluon = cfg!(feature = "calculators-gluon");
+    let of_a_run: &[&str] = match gluon {
+        true => &["norms[].declined"],
+        false => &["norms[].quantities", "norms[].summary"],
+    };
+    crate::common::assert_printed("intersect run", of("intersect run"), of_a_run);
     // `collations` needs a collation, and `intersect_collate.rs` holds it.
     crate::common::assert_emits("intersect check", of("intersect check"), &["collations"]);
-    crate::common::assert_declared("intersect check", of("intersect check"));
+    let of_a_check: &[&str] = match gluon {
+        true => &[
+            "intersections[].norms[].declined",
+            "roles[].norms[].fixtures[].declined",
+        ],
+        false => &[
+            "intersections[].norms[].quantities",
+            "intersections[].norms[].summary",
+            "roles[].norms[].fixtures[].quantities",
+            "roles[].norms[].fixtures[].summary",
+        ],
+    };
+    crate::common::assert_printed("intersect check", of("intersect check"), of_a_check);
 
-    // A failure under a binding carries no fixture, and one under a role no layer. A judge's
-    // failure under a binding is reached above; the fields only a role's check writes are not.
     let mut unreached = vec![
-        "failures[].fixture".to_string(),
-        "intersections[].failures[].fixture".to_string(),
-        "roles[].failures[].layer".to_string(),
-        // A role's fixture is read through no binding, so through no precedence.
-        "roles[].norms[].fixtures[].verdicts[].preempted_by".to_string(),
-        "roles[].norms[].fixtures[].quantities[].preempted_by".to_string(),
         // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
         "layers[].nodes".to_string(),
         "layers[].links".to_string(),
@@ -2328,8 +2338,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "landed.receipts".to_string(),
         "landed.unchanged".to_string(),
     ];
-    // Each build writes one side of a measure and cannot reach the other.
-    let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
+    let other_build: &[&str] = match gluon {
         true => &["declined"],
         false => &["quantities", "summary"],
     };

@@ -1048,6 +1048,42 @@ fn check_passes_a_collation_whose_seats_leave_no_gap() {
 
 // ── the report contract ──────────────────────────────────────────────────────
 
+/// The host gains a norm that measures each paper and holds a parameter.
+fn counted(host: &Path) {
+    let rewrite = |rel: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(host.join(rel)).unwrap();
+        assert!(text.contains(from), "{rel}: {text}");
+        write(host, rel, &text.replace(from, to));
+    };
+    rewrite(
+        ".yidam/corpus/standard.ont.yml",
+        "edge_policy:",
+        "  - name: measures\n    type: string\n  - name: ceiling\n    type: number\nedge_policy:",
+    );
+    rewrite(
+        ".yidam/roles/submission/role.toml",
+        "judges = \"judges\"\n",
+        "judges = \"judges\"\nmeasures = \"measures\"\n",
+    );
+    rewrite(
+        ".yidam/roles/submission/role.toml",
+        "[classes.paper]\n",
+        "[norms.parameters.ceiling]\ntype = \"number\"\ndescription = \"The most reviews. A count.\"\n\n\
+         [classes.paper]\n",
+    );
+    write(
+        host,
+        ".yidam/corpus/standard/counted.yml",
+        "class: standard\nlabel: counted\ndescription: counted\nproperties:\n  selects: 'paper'\n  \
+         measures: support.glu\n  ceiling: 3\n",
+    );
+    write(
+        host,
+        ".yidam/roles/submission/support.glu",
+        crate::intersect::SUPPORT,
+    );
+}
+
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
 /// report emits is held to report.schema.json here, both ways.
 #[test]
@@ -1084,17 +1120,55 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
         "package norm\nviolated := [1]\nsatisfied := set()\n",
     );
     let ruled = collate(&root, "reviewing").failed().json();
+    let ruled_checked = intersect(&root, &["check", "--format", "json"])
+        .failed()
+        .json();
+    counted(&root);
+    // A rule that reads the order it is handed nodes in, which the law refuses.
+    write(
+        &root,
+        ".yidam/roles/submission/recorded.rego",
+        crate::intersect::READS_FIRST,
+    );
+    let measured = collate(&root, "reviewing").failed().json();
+    let measured_checked = intersect(&root, &["check", "--format", "json"])
+        .failed()
+        .json();
     // `landed` needs `--land`, and the landing test holds it.
-    crate::common::assert_emits("intersect collate", [&full, &ruled], &["landed"]);
-    crate::common::assert_declared("intersect collate", [&full, &ruled]);
-    crate::common::assert_emits("intersect check", [&checked], &[]);
-    crate::common::assert_declared("intersect check", [&checked]);
+    let docs = [&full, &ruled, &measured];
+    crate::common::assert_emits("intersect collate", docs, &["landed"]);
+    // Each build writes one side of a measure and cannot reach the other.
+    let gluon = cfg!(feature = "calculators-gluon");
+    let of_a_cell: &[&str] = match gluon {
+        true => &["norms[].cells[].declined"],
+        false => &["norms[].cells[].quantities", "norms[].cells[].summary"],
+    };
+    crate::common::assert_printed("intersect collate", docs, of_a_cell);
+    let docs = [&checked, &ruled_checked, &measured_checked];
+    crate::common::assert_emits("intersect check", docs, &[]);
+    // `intersect.rs` holds what is not a collation.
+    let of_a_check: &[&str] = match gluon {
+        true => &[
+            "collations[].norms[].cells[].declined",
+            "intersections",
+            "roles",
+        ],
+        false => &[
+            "collations[].norms[].cells[].quantities",
+            "collations[].norms[].cells[].summary",
+            "intersections",
+            "roles",
+        ],
+    };
+    crate::common::assert_printed("intersect check", docs, of_a_check);
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
         ("intersect collate", &full),
         ("intersect check", &checked),
         ("intersect collate", &ruled),
+        ("intersect collate", &measured),
+        ("intersect check", &measured_checked),
     ] {
         let mut mine = std::collections::BTreeSet::new();
         crate::common::paths_of(report, "", &mut mine);
@@ -1274,6 +1348,7 @@ fn a_collation_lands_a_row_per_cell_and_derive_check_holds_each() {
     assert_eq!(report["landed"]["path"], LANDED, "{report:#}");
     crate::common::assert_emits("intersect collate", [&report], &[]);
     crate::common::assert_declared("intersect collate", [&report]);
+    crate::common::assert_field_printed("intersect collate", "landed", [&report], &[]);
     let landed = report["landed"]["commit"].as_str().expect("a commit");
     assert!(head(&root).starts_with(landed), "{report:#}");
     assert_eq!(

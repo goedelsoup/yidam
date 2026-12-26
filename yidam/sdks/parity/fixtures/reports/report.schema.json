@@ -135,7 +135,7 @@
         }
       }
     },
-    "intersect_failure": {
+    "intersect_norm_failure": {
       "type": "object",
       "required": [
         "norm",
@@ -145,10 +145,6 @@
       ],
       "description": "A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 \u00a76 to \u00a78). A failure fails both commands.",
       "properties": {
-        "layer": {
-          "type": "string",
-          "description": "The layer's name. Absent on a failure under `roles[]`, which has no subject."
-        },
         "norm": {
           "type": "string",
           "description": "The norm node's id in the rule corpus."
@@ -163,10 +159,6 @@
         },
         "message": {
           "type": "string"
-        },
-        "fixture": {
-          "type": "string",
-          "description": "Under `roles[]`: the fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise."
         },
         "rule": {
           "type": "string",
@@ -183,6 +175,36 @@
         "row": {
           "type": "string",
           "description": "`intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did."
+        }
+      }
+    },
+    "intersect_failure": {
+      "type": "object",
+      "description": "A failure under a binding, which names the layer it is in.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_norm_failure"
+        }
+      ],
+      "properties": {
+        "layer": {
+          "type": "string",
+          "description": "The layer's name."
+        }
+      }
+    },
+    "intersect_role_failure": {
+      "type": "object",
+      "description": "A failure of a role's own check. It has no layer, since a role is checked against no subject.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_norm_failure"
+        }
+      ],
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "description": "The fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise."
         }
       }
     },
@@ -205,13 +227,24 @@
             "undetermined"
           ],
           "description": "`violated` is a finding about the subject. It fails a command in one case: `intersect run`, where the binding sets `fail_on_violated` and the verdict is not `preempted_by` another. `violations` then lists it."
-        },
+        }
+      }
+    },
+    "intersect_norm_verdict": {
+      "type": "object",
+      "description": "A verdict of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_verdict"
+        }
+      ],
+      "properties": {
         "preempted_by": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/intersect_preemption"
           },
-          "description": "`intersect run` only, under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it."
+          "description": "Only under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it."
         }
       }
     },
@@ -240,13 +273,24 @@
             "boolean"
           ],
           "description": "Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names."
-        },
+        }
+      }
+    },
+    "intersect_norm_quantity": {
+      "type": "object",
+      "description": "A quantity of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/intersect_quantity"
+        }
+      ],
+      "properties": {
         "preempted_by": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/intersect_preemption"
           },
-          "description": "`intersect run` only, under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 \u00a75). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it."
+          "description": "Only under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 \u00a75). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it."
         }
       }
     },
@@ -532,14 +576,14 @@
         "verdicts": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_verdict"
+            "$ref": "#/$defs/intersect_norm_verdict"
           },
           "description": "One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`."
         },
         "quantities": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_quantity"
+            "$ref": "#/$defs/intersect_norm_quantity"
           },
           "description": "Sorted by node and then name, where the norm names a `measures` script and it obeyed the law. A selected node the script said nothing of has no row. Absent on a norm with no `measures` script, on one whose script failed (that norm is under `failures`), and on one this binary declined."
         },
@@ -713,7 +757,7 @@
         "failures": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_failure"
+            "$ref": "#/$defs/intersect_role_failure"
           }
         }
       }
@@ -2266,7 +2310,40 @@
           ],
           "minimum": 0,
           "description": "Nodes the engine touched to find the answer. Null for an arm where that is what the agent read."
+        }
+      }
+    },
+    "bench_anchored_arm": {
+      "type": "object",
+      "description": "The anchored arm of a goal, which can report an absence. Where it ran, it has a verdict on every negative goal.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/bench_arm"
+        }
+      ],
+      "properties": {
+        "absence": {
+          "type": "string",
+          "description": "The code the arm's engine gave for an empty answer. Absent when it gave none."
         },
+        "negative": {
+          "enum": [
+            "pass",
+            "fail"
+          ],
+          "description": "How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run."
+        }
+      }
+    },
+    "bench_flat_arm": {
+      "type": "object",
+      "description": "The flat arm of a goal. It is judged as the anchored arm is, and may have no verdict to give.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/bench_arm"
+        }
+      ],
+      "properties": {
         "absence": {
           "type": "string",
           "description": "The code the arm's engine gave for an empty answer. Absent when it gave none."
@@ -2549,7 +2626,7 @@
       ],
       "description": "`answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named."
     },
-    "gather_peer": {
+    "gather_peer_outcome": {
       "type": "object",
       "description": "`gather` and `cluster survey`. One peer, and how asking it went.",
       "required": [
@@ -2570,14 +2647,6 @@
           "type": "string",
           "description": "Why, where the outcome does not say it all."
         },
-        "pin": {
-          "type": "string",
-          "description": "The commit every citation into this peer carries."
-        },
-        "asked": {
-          "type": "string",
-          "description": "The query as the peer was asked it, in the peer's names."
-        },
         "matched": {
           "type": "integer",
           "minimum": 0
@@ -2592,6 +2661,25 @@
             "type": "string"
           },
           "description": "Matched nodes whose answer could not be quoted word for word, and so were not cited."
+        }
+      }
+    },
+    "gather_peer": {
+      "type": "object",
+      "description": "A peer of a gather that ran, with the pin and the query of one that was asked.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/gather_peer_outcome"
+        }
+      ],
+      "properties": {
+        "pin": {
+          "type": "string",
+          "description": "The commit every citation into this peer carries."
+        },
+        "asked": {
+          "type": "string",
+          "description": "The query as the peer was asked it, in the peer's names."
         }
       }
     },
@@ -3157,7 +3245,7 @@
         "peers": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/gather_peer"
+            "$ref": "#/$defs/gather_peer_outcome"
           },
           "description": "Peers decided without asking."
         }
@@ -3366,6 +3454,7 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["lint"],
             "title": "a lint check",
             "type": "object",
             "required": [
@@ -3500,6 +3589,7 @@
             }
           },
           {
+            "x-commands": ["doctor"],
             "title": "a doctor check",
             "type": "object",
             "required": [
@@ -3665,10 +3755,12 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["cohort", "propose"],
           "type": "array",
           "items": {
             "anyOf": [
               {
+                "x-commands": ["propose"],
                 "type": "object",
                 "required": [
                   "check",
@@ -3689,12 +3781,14 @@
                 }
               },
               {
+                "x-commands": ["cohort"],
                 "$ref": "#/$defs/cohort_skipped"
               }
             ]
           }
         },
         {
+          "x-commands": ["run"],
           "type": "integer",
           "minimum": 0
         }
@@ -3708,6 +3802,7 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["propose"],
           "type": [
             "object",
             "null"
@@ -3730,6 +3825,7 @@
           }
         },
         {
+          "x-commands": ["pack"],
           "type": "integer",
           "minimum": 0
         }
@@ -3865,6 +3961,7 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["propose"],
             "type": "object",
             "required": [
               "check",
@@ -3892,6 +3989,7 @@
             }
           },
           {
+            "x-commands": ["query"],
             "$ref": "#/$defs/query_withheld"
           }
         ]
@@ -4127,6 +4225,7 @@
       ],
       "description": "An array in `corpus-index` (index rows), `graph` (nodes with their resolved edges) and `diff` (changed nodes); an integer in `status` (how many there are). Two shapes under one name, which the field-presence check could not see until #650 gave this file a validating reader \u2014 the hazard this description named while nothing enforced it.",
       "items": {
+        "x-commands": ["corpus-index", "diff", "graph"],
         "type": "object",
         "description": "A flat union across the emitting commands, for the reason `checks` above is one: `graph` carries `description` and `links`, `corpus-index` carries the counts and `lines`, and `required` therefore names only what both carry. `diff`'s shape is unexercised \u2014 its array is empty in the fixture \u2014 so nothing here is invented for it.",
         "required": [
@@ -4138,16 +4237,19 @@
             "description": "Corpus-relative path. A node's identity throughout, in every report that names one."
           },
           "class": {
+            "x-commands": ["corpus-index", "graph"],
             "type": "string"
           },
           "label": {
             "type": "string"
           },
           "description": {
+            "x-commands": ["graph"],
             "type": "string",
             "description": "`graph` only."
           },
           "links": {
+            "x-commands": ["graph"],
             "type": "array",
             "description": "`graph` only. Every edge this node declares, already resolved.",
             "items": {
@@ -4178,6 +4280,7 @@
             }
           },
           "aliases": {
+            "x-commands": ["graph"],
             "type": "array",
             "description": "`graph` only. The other names the node goes by (RFC-0076): its `aliases:`, then the values of the properties its class names in `alias_properties:`, in that order. Only the entries `lint` keeps: one that cannot be read, or that repeats the label or an earlier alias, is a finding there and no name here. Emitted only when there is at least one, so a node without aliases is the row it was before the key existed.",
             "items": {
@@ -4202,34 +4305,42 @@
             }
           },
           "links_out": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only. How many edges the node declares."
           },
           "claims_verified": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only."
           },
           "claims_inference": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only."
           },
           "claims_open": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only."
           },
           "edge_claims_verified": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
           },
           "edge_claims_inference": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
           },
           "edge_claims_open": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only. The same three over the node's **edges** — its links' `claim_tag` (#857). BESIDE the node counts and never folded into them: a node's claims are measured over its text, an edge is in no node's text and belongs to two nodes at once, so one merged figure would answer about a denominator nobody chose. A consumer wanting the corpus-wide total adds the two. NOT required: a CLI released before this field emits a measurement without it, and its output must still validate."
           },
           "lines": {
+            "x-commands": ["corpus-index"],
             "type": "integer",
             "description": "`corpus-index` only. Length of the node file."
           }
@@ -4244,6 +4355,7 @@
       ],
       "description": "An array in `open-questions` (the nodes carrying one); an integer in `status` (how many there are). Two shapes under one name, the same hazard `nodes` above records \u2014 and the same one that went unseen while this contract was checked by field presence alone.",
       "items": {
+        "x-commands": ["open-questions"],
         "type": "object",
         "required": [
           "node",
@@ -4689,6 +4801,7 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["check-diff"],
             "type": "object",
             "required": [
               "check",
@@ -4754,6 +4867,7 @@
             }
           },
           {
+            "x-commands": ["migrate"],
             "$ref": "#/$defs/migrate_finding"
           }
         ]
@@ -5109,6 +5223,7 @@
       ],
       "description": "An array in `sangha` (files in `positions/`, attributed by the `<elector>-<question>` naming convention); an integer in `status` (standing `ma/*` elector positions, which are neither active work nor drift \u2014 divergence from the baseline is what a position is for). This key was declared TWICE in this object until #650, once per shape. Every JSON parser keeps the last, so the `status` declaration and its description were dead text that read as coverage. `items` below therefore applies to the `sangha` shape only.",
       "items": {
+        "x-commands": ["sangha"],
         "type": "object",
         "required": [
           "file",
@@ -5240,6 +5355,7 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["vocabulary"],
           "type": "object",
           "description": "`vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one \u2014 but before the commit exists. Absent when `--check` was not given.",
           "required": [
@@ -5298,6 +5414,7 @@
           "title": "a vocabulary --check subject line"
         },
         {
+          "x-commands": ["intersect run"],
           "title": "an intersect subject corpus",
           "type": "object",
           "required": [
@@ -5317,6 +5434,7 @@
           }
         },
         {
+          "x-commands": ["phase settle"],
           "type": "string"
         }
       ],
@@ -5351,12 +5469,15 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["intersect diff"],
             "$ref": "#/$defs/intersect_diff_seat"
           },
           {
+            "x-commands": ["intersect collate"],
             "$ref": "#/$defs/intersect_collate_seat"
           },
           {
+            "x-commands": ["dispatch"],
             "$ref": "#/$defs/dispatch_seat"
           }
         ]
@@ -5369,9 +5490,11 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["intersect run"],
             "$ref": "#/$defs/intersect_layer"
           },
           {
+            "x-commands": ["intersect diff"],
             "$ref": "#/$defs/intersect_diff_layer"
           }
         ]
@@ -5389,15 +5512,19 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["intersect run"],
             "$ref": "#/$defs/intersect_norm"
           },
           {
+            "x-commands": ["intersect diff"],
             "$ref": "#/$defs/intersect_diff_norm"
           },
           {
+            "x-commands": ["intersect collate"],
             "$ref": "#/$defs/intersect_collate_norm"
           },
           {
+            "x-commands": ["cohort"],
             "$ref": "#/$defs/cohort_norm"
           }
         ]
@@ -5408,19 +5535,23 @@
       "x-commands": ["intersect collate", "intersect diff", "intersect run"],
       "oneOf": [
         {
+          "x-commands": ["intersect collate", "intersect run"],
           "type": "array",
           "items": {
             "oneOf": [
               {
+                "x-commands": ["intersect run"],
                 "$ref": "#/$defs/intersect_gap"
               },
               {
+                "x-commands": ["intersect collate"],
                 "$ref": "#/$defs/intersect_collate_gap"
               }
             ]
           }
         },
         {
+          "x-commands": ["intersect diff"],
           "$ref": "#/$defs/intersect_diff_gaps"
         }
       ],
@@ -5432,12 +5563,15 @@
       "items": {
         "anyOf": [
           {
+            "x-commands": ["intersect run"],
             "$ref": "#/$defs/intersect_failure"
           },
           {
+            "x-commands": ["intersect diff"],
             "$ref": "#/$defs/intersect_diff_failure"
           },
           {
+            "x-commands": ["intersect collate"],
             "$ref": "#/$defs/intersect_collate_failure"
           }
         ]
@@ -5461,9 +5595,11 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["intersect run"],
             "$ref": "#/$defs/intersect_violation"
           },
           {
+            "x-commands": ["migrate"],
             "$ref": "#/$defs/migrate_violation"
           }
         ]
@@ -5478,6 +5614,7 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["intersect collate", "intersect run"],
           "type": "object",
           "required": [
             "path",
@@ -5499,6 +5636,7 @@
           "description": "`intersect run --land` and `intersect collate --land` only. The record the rows were committed as."
         },
         {
+          "x-commands": ["gather"],
           "$ref": "#/$defs/gather_landed"
         },
         {
@@ -5939,6 +6077,7 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["graph"],
             "type": "object",
             "required": [
               "class",
@@ -6148,6 +6287,7 @@
             }
           },
           {
+            "x-commands": ["fit"],
             "type": "object",
             "description": "`fit` only. One class the corpus owns, and where its declarations and its instances have parted (RFC-0080 §2). Told from `graph`'s class by its required fields: this one has `instances` and no `label`. Nothing here is a finding. A relationship under `undeclared` is licensed wherever `edge_policy` is `characteristic`, and the report says how many there are and for how long.",
             "required": [
@@ -6649,6 +6789,7 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["rename"],
           "type": "object",
           "required": [
             "file",
@@ -6675,6 +6816,7 @@
           "description": "The `moved-from:` line written into one moved node."
         },
         {
+          "x-commands": ["migrate"],
           "type": "array",
           "items": {
             "type": "object",
@@ -8445,9 +8587,11 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["policy eval", "policy gate"],
           "type": "string"
         },
         {
+          "x-commands": ["migrate"],
           "$ref": "#/$defs/migrate_decision"
         }
       ],
@@ -9167,9 +9311,11 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["cluster status"],
           "type": "string"
         },
         {
+          "x-commands": ["bench"],
           "$ref": "#/$defs/bench_shape"
         }
       ],
@@ -10303,12 +10449,19 @@
         "gather",
         "query"
       ],
-      "enum": [
-        "query",
-        "series",
-        "paths",
-        "gather",
-        "dispatch"
+      "oneOf": [
+        {
+          "x-commands": ["query"],
+          "enum": ["query", "series", "paths"]
+        },
+        {
+          "x-commands": ["gather"],
+          "const": "gather"
+        },
+        {
+          "x-commands": ["dispatch"],
+          "const": "dispatch"
+        }
       ],
       "description": "Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command."
     },
@@ -10318,9 +10471,15 @@
         "pack",
         "query"
       ],
-      "enum": [
-        "local",
-        "across"
+      "anyOf": [
+        {
+          "x-commands": ["query"],
+          "enum": ["local", "across"]
+        },
+        {
+          "x-commands": ["estimate", "pack"],
+          "const": "local"
+        }
       ],
       "description": "`query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives."
     },
@@ -10486,9 +10645,11 @@
       "items": {
         "oneOf": [
           {
+            "x-commands": ["query"],
             "$ref": "#/$defs/query_step"
           },
           {
+            "x-commands": ["run"],
             "$ref": "#/$defs/run_step"
           }
         ]
@@ -10749,6 +10910,7 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["bench", "estimate"],
           "type": [
             "integer",
             "null"
@@ -10756,6 +10918,7 @@
           "minimum": 0
         },
         {
+          "x-commands": ["pack"],
           "$ref": "#/$defs/pack_budget"
         }
       ],
@@ -10906,13 +11069,13 @@
             "description": "The goal set's own note that the goal was not registered beforehand, or null."
           },
           "flat": {
-            "$ref": "#/$defs/bench_arm"
+            "$ref": "#/$defs/bench_flat_arm"
           },
           "full_scan": {
             "$ref": "#/$defs/bench_arm"
           },
           "anchored": {
-            "$ref": "#/$defs/bench_arm"
+            "$ref": "#/$defs/bench_anchored_arm"
           }
         }
       },
@@ -10925,9 +11088,11 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["migrate"],
           "type": "string"
         },
         {
+          "x-commands": ["bench"],
           "$ref": "#/$defs/bench_summary"
         }
       ],
@@ -12235,30 +12400,39 @@
       ],
       "oneOf": [
         {
+          "x-commands": ["migrate", "phase start"],
           "type": "string"
         },
         {
+          "x-commands": ["cluster pin"],
           "$ref": "#/$defs/cluster_pin"
         },
         {
+          "x-commands": ["cluster gather", "cluster step"],
           "$ref": "#/$defs/cluster_step"
         },
         {
+          "x-commands": ["cluster step"],
           "$ref": "#/$defs/cluster_column"
         },
         {
+          "x-commands": ["cluster land"],
           "$ref": "#/$defs/cluster_landing"
         },
         {
+          "x-commands": ["cluster land"],
           "$ref": "#/$defs/cluster_sweep"
         },
         {
+          "x-commands": ["cluster admit"],
           "$ref": "#/$defs/cluster_admission"
         },
         {
+          "x-commands": ["cluster survey"],
           "$ref": "#/$defs/cluster_survey"
         },
         {
+          "x-commands": ["cluster ask"],
           "$ref": "#/$defs/cluster_answer"
         }
       ],

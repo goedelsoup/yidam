@@ -27,6 +27,42 @@ export type ActKind = "tool" | "person";
  */
 export type CommitKind = "epistemic" | "operational";
 /**
+ * A verdict of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_norm_verdict".
+ */
+export type IntersectNormVerdict = IntersectVerdict & {
+  /**
+   * Only under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it.
+   */
+  preempted_by?: IntersectPreemption[];
+};
+/**
+ * A quantity of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_norm_quantity".
+ */
+export type IntersectNormQuantity = IntersectQuantity & {
+  /**
+   * Only under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 §5). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it.
+   */
+  preempted_by?: IntersectPreemption[];
+};
+/**
+ * A failure under a binding, which names the layer it is in.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_failure".
+ */
+export type IntersectFailure = IntersectNormFailure & {
+  /**
+   * The layer's name.
+   */
+  layer?: string;
+};
+/**
  * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -37,6 +73,70 @@ export type IntersectDiffFailure = IntersectFailure & {
    * The commit the failure happened at.
    */
   state: "base" | "head";
+};
+/**
+ * A failure of a role's own check. It has no layer, since a role is checked against no subject.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_role_failure".
+ */
+export type IntersectRoleFailure = IntersectNormFailure & {
+  /**
+   * The fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise.
+   */
+  fixture?: string;
+};
+/**
+ * The flat arm of a goal. It is judged as the anchored arm is, and may have no verdict to give.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "bench_flat_arm".
+ */
+export type BenchFlatArm = BenchArm & {
+  /**
+   * The code the arm's engine gave for an empty answer. Absent when it gave none.
+   */
+  absence?: string;
+  /**
+   * How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run.
+   */
+  negative?: "pass" | "fail" | "not-applicable";
+  /**
+   * Why the verdict is `not-applicable`. Absent otherwise.
+   */
+  negative_reason?: string;
+};
+/**
+ * The anchored arm of a goal, which can report an absence. Where it ran, it has a verdict on every negative goal.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "bench_anchored_arm".
+ */
+export type BenchAnchoredArm = BenchArm & {
+  /**
+   * The code the arm's engine gave for an empty answer. Absent when it gave none.
+   */
+  absence?: string;
+  /**
+   * How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run.
+   */
+  negative?: "pass" | "fail";
+};
+/**
+ * A peer of a gather that ran, with the pin and the query of one that was asked.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "gather_peer".
+ */
+export type GatherPeer = GatherPeerOutcome & {
+  /**
+   * The commit every citation into this peer carries.
+   */
+  pin?: string;
+  /**
+   * The query as the peer was asked it, in the peer's names.
+   */
+  asked?: string;
 };
 /**
  * `answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named.
@@ -3864,11 +3964,11 @@ export interface YidamReportEnvelope {
   /**
    * Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command.
    */
-  kind?: "query" | "series" | "paths" | "gather" | "dispatch";
+  kind?: ("query" | "series" | "paths") | "gather" | "dispatch";
   /**
    * `query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives.
    */
-  scope?: "local" | "across";
+  scope?: ("local" | "across") | "local";
   /**
    * `query`, `estimate` and `pack`. Why the answer is empty. Null when it is not, and null when `rejected` says the query never ran.
    */
@@ -4137,9 +4237,9 @@ export interface YidamReportEnvelope {
      * The goal set's own note that the goal was not registered beforehand, or null.
      */
     added_after: string | null;
-    flat: BenchArm;
+    flat: BenchFlatArm;
     full_scan: BenchArm;
-    anchored: BenchArm;
+    anchored: BenchAnchoredArm;
   }[];
   /**
    * Two commands, two shapes. `migrate`: one line naming the change. `bench`: the means over the goals; absent under `--scaling`.
@@ -5401,11 +5501,11 @@ export interface IntersectNorm {
   /**
    * One row per node in `applies_to`, sorted, where the norm names a `judges` module and it obeyed the law. Absent on a norm with no `judges` module, and on one whose module failed: that norm is under `failures`.
    */
-  verdicts?: IntersectVerdict[];
+  verdicts?: IntersectNormVerdict[];
   /**
    * Sorted by node and then name, where the norm names a `measures` script and it obeyed the law. A selected node the script said nothing of has no row. Absent on a norm with no `measures` script, on one whose script failed (that norm is under `failures`), and on one this binary declined.
    */
-  quantities?: IntersectQuantity[];
+  quantities?: IntersectNormQuantity[];
   /**
    * The script's own summary, sorted by name. Absent when it is empty.
    */
@@ -5446,10 +5546,6 @@ export interface IntersectVerdict {
    * `violated` is a finding about the subject. It fails a command in one case: `intersect run`, where the binding sets `fail_on_violated` and the verdict is not `preempted_by` another. `violations` then lists it.
    */
   verdict: "satisfied" | "violated" | "undetermined";
-  /**
-   * `intersect run` only, under a binding with `[[precedence]]`: the verdicts on this node the host follows over this one. This row still stands; precedence changes no verdict. Absent when nothing preempts it.
-   */
-  preempted_by?: IntersectPreemption[];
 }
 /**
  * A verdict, or a quantity, the host follows over this one: the `by` side of a `[[precedence]]` entry, judging, or measuring, the same node.
@@ -5490,10 +5586,6 @@ export interface IntersectQuantity {
    * Text, an integer, a number or a flag. A text that named a node is written as that node's id, in the subject's own names.
    */
   value: string | number | boolean;
-  /**
-   * `intersect run` only, under a binding with `[[precedence]]`: the norms whose quantities on this node the host follows over this one (RFC-0087 §5). Matched by node, not by name, and only against another quantity: a verdict preempts no quantity. This row still stands; precedence changes no value. Absent when nothing preempts it.
-   */
-  preempted_by?: IntersectPreemption[];
 }
 /**
  * One entry of a `measures` script's summary: about the norm's whole selection and no one node.
@@ -5807,13 +5899,9 @@ export interface IntersectDiffGap {
  * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 §6 to §8). A failure fails both commands.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_failure".
+ * via the `definition` "intersect_norm_failure".
  */
-export interface IntersectFailure {
-  /**
-   * The layer's name. Absent on a failure under `roles[]`, which has no subject.
-   */
-  layer?: string;
+export interface IntersectNormFailure {
   /**
    * The norm node's id in the rule corpus.
    */
@@ -5827,10 +5915,6 @@ export interface IntersectFailure {
    */
   code: string;
   message: string;
-  /**
-   * Under `roles[]`: the fixture the role's check was reading when the norm's judge or measure failed. Absent otherwise.
-   */
-  fixture?: string;
   /**
    * The rule that failed: `data.norm.violated` or `data.norm.satisfied`, or the path of the test that failed. Absent where no one rule did.
    */
@@ -6009,7 +6093,7 @@ export interface IntersectRole {
       declined?: string;
     }[];
   }[];
-  failures: IntersectFailure[];
+  failures: IntersectRoleFailure[];
 }
 /**
  * One binding evaluated: the shape `intersect run` emits at the top level, and each item of `intersect check`'s `intersections`.
@@ -6531,18 +6615,6 @@ export interface BenchArm {
    * Nodes the engine touched to find the answer. Null for an arm where that is what the agent read.
    */
   traversal_nodes_read: number | null;
-  /**
-   * The code the arm's engine gave for an empty answer. Absent when it gave none.
-   */
-  absence?: string;
-  /**
-   * How the arm did on a goal whose answer is that the corpus has nothing. Absent on every other goal, and from an arm that did not run.
-   */
-  negative?: "pass" | "fail" | "not-applicable";
-  /**
-   * Why the verdict is `not-applicable`. Absent otherwise.
-   */
-  negative_reason?: string;
 }
 /**
  * `bench` only. The means over the goals. A mean is null where its arm ran on none.
@@ -6586,23 +6658,15 @@ export interface BenchSummary {
  * `gather` and `cluster survey`. One peer, and how asking it went.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_peer".
+ * via the `definition` "gather_peer_outcome".
  */
-export interface GatherPeer {
+export interface GatherPeerOutcome {
   package: string;
   outcome: GatherOutcome;
   /**
    * Why, where the outcome does not say it all.
    */
   reason?: string;
-  /**
-   * The commit every citation into this peer carries.
-   */
-  pin?: string;
-  /**
-   * The query as the peer was asked it, in the peer's names.
-   */
-  asked?: string;
   matched: number;
   cited: number;
   /**
@@ -6899,7 +6963,7 @@ export interface ClusterSurvey {
   /**
    * Peers decided without asking.
    */
-  peers: GatherPeer[];
+  peers: GatherPeerOutcome[];
 }
 /**
  * `cluster ask` only. How asking one peer went.

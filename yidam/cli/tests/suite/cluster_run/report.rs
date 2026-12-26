@@ -90,11 +90,7 @@ fn every_cluster_report_carries_what_the_contract_declares() {
     assert_emits("cluster step", &of("cluster step"), &[]);
     assert_shape("cluster step", &of("cluster step"), &[]);
     assert_emits("cluster survey", &of("cluster survey"), &[]);
-    // A survey lists the peers it decided not to ask, so none was asked and none matched.
-    let never = [
-        "gather_peer.asked",
-        "gather_peer.pin",
-        "gather_peer.unquotable[]",
-    ];
+    // A survey lists the peers it decided not to ask, so none matched and could not be quoted.
+    let never = ["gather_peer_outcome.unquotable[]"];
     assert_shape("cluster survey", &of("cluster survey"), &never);
 }

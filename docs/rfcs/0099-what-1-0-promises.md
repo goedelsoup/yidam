@@ -164,6 +164,12 @@ field of a stable command's report is stable, and D2 holds it.
 > A command whose report the schema does not declare is not listed, so it holds no path
 > ([#2747](https://github.com/goedelsoup/yidam/issues/2747)).
 
+> **Amended 2026-12-25 (#2789): a path below a field has its own command too.** This replaces the
+> second point above, by the owner's decision to "key nested paths by command". The roster lists
+> `graph: nodes[].label` once for each command that prints it, with that command's tier. So an
+> experimental command's report is experimental whole, apart from the envelope. A stable command's
+> path stays held when another command prints the same one.
+
 **Touches.** One table, of a kind, a name, a tier and an optional deprecation. `--help` marks
 a listed command, `--help-all` groups by tier, and using a deprecated surface prints one line
 on stderr. `docs/cli-reference.md` marks the same names. One paragraph goes into Layer 4 of

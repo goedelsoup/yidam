@@ -17,7 +17,7 @@
 //! needs only its line. A `stable` one also needs a higher major than the last release, and to
 //! have been `deprecated` in that release's roster. What the tier table cannot mark (a report
 //! path, a check id, or one value of a closed set) cannot have been deprecated, and a stable one
-//! needs the line and the major. A report path has the tier the roster takes from its commands.
+//! needs the line and the major. A report path has the tier of the command it is written with.
 //! A name of either tier that was deprecated stays until the release its notice gave (#2751), and
 //! the notice may move to a later release and not to an earlier one. A stable name becomes
 //! experimental only at a major, after a notice of its own, since that is a removal in two steps
@@ -171,50 +171,21 @@ fn ledger(text: &str) -> Vec<Removal> {
 
 impl Removal {
     /// Whether this line accounts for `name` leaving `section`: the name itself, or what it was
-    /// part of. A command takes its subcommands, their flags and the fields of their reports
-    /// with it, and a path all below it.
+    /// part of. A command takes its subcommands, their flags and every path of their reports with
+    /// it, and a path takes all below it.
+    ///
+    /// A report path is written `<command>: <path>` (#2789), so a line speaks for one command's
+    /// and never for the same path in another's.
     fn covers(&self, section: &str, name: &str) -> bool {
         let below: &[&str] = match (self.surface.as_str(), section) {
             ("commands", "commands" | "flags") => &[" "],
-            ("commands", "report") => return self.emitted(name).is_some(),
+            ("commands", "report") => &[" ", ": "],
             (own, _) if own != section => return false,
             (own, _) if own == "report" || is_keys(own) => &[".", "[]", " = "],
             _ => &[],
         };
         name.strip_prefix(self.name.as_str())
             .is_some_and(|rest| rest.is_empty() || below.iter().any(|b| rest.starts_with(b)))
-    }
-
-    /// The field `name` keys to what this line removes: to this line's command or one under it,
-    /// or to this line's own `command: field`.
-    fn emitted<'a>(&self, name: &'a str) -> Option<&'a str> {
-        let (command, field) = name.split_once(": ")?;
-        let gone = match self.surface.as_str() {
-            "commands" => command
-                .strip_prefix(self.name.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')),
-            "report" => name == self.name,
-            _ => false,
-        };
-        gone.then_some(field)
-    }
-
-    /// Whether `name` is a path below a top-level report field this line removes from `then`.
-    ///
-    /// A path below is not keyed by command, so it goes with the field only where no command in
-    /// `here` still emits one of that name. Where one does, the path was lost from a report that
-    /// is still there, and needs a line of its own.
-    fn covers_below(&self, section: &str, name: &str, then: &Roster, here: &Roster) -> bool {
-        let below = |field: &str| {
-            name.strip_prefix(field)
-                .is_some_and(|rest| [".", "[]"].iter().any(|b| rest.starts_with(b)))
-        };
-        let removed = |n: &String| self.emitted(n).is_some_and(below);
-        let emits = |n: &String| n.split_once(": ").is_some_and(|(_, field)| below(field));
-        let any = |roster: &Roster, is: &dyn Fn(&String) -> bool| {
-            roster.get("report").is_some_and(|n| n.keys().any(is))
-        };
-        section == "report" && any(then, &removed) && !any(here, &emits)
     }
 
     /// The name as a note lists it, backticks included.
@@ -389,9 +360,7 @@ fn problems(
                 out.extend(wrong.map(|why| format!("{section}: `{name}` {why}")));
                 continue;
             }
-            let line = speaking.iter().find(|line| {
-                line.covers(section, name) || line.covers_below(section, name, then, here)
-            });
+            let line = speaking.iter().find(|line| line.covers(section, name));
             if line.is_none() {
                 out.push(format!("{section}: `{name}` is gone and has no line"));
             }
@@ -1006,14 +975,15 @@ fn a_line_covers_what_was_below_it_and_no_neighbour() {
     );
 }
 
-/// `status: nodes` leaving is a removal while `graph: nodes` stays. The paths below the field are
-/// shared, so they go with the last command that has it and not before.
+/// A field of one command's report leaves with all below it, on one line, while the same field of
+/// another command stays. Each is refused without a line of its own.
 #[test]
 fn a_report_field_leaves_one_command_at_a_time() {
     let then = roster(
         r#"{"report": [
-            {"name": "graph: nodes"}, {"name": "status: nodes"},
-            {"name": "nodes[].id"}, {"name": "nodes_total"}
+            {"name": "graph: nodes"}, {"name": "graph: nodes[].id"},
+            {"name": "status: nodes"}, {"name": "status: nodes[].id"},
+            {"name": "status: nodes_total"}
         ]}"#,
     );
     let gone = |names: &[&str]| {
@@ -1024,62 +994,104 @@ fn a_report_field_leaves_one_command_at_a_time() {
             .for_each(|n| assert!(report.remove(*n).is_some(), "{n}"));
         here
     };
-    let status = line("report", "status: nodes", "cli/v0.38.0");
-    let graph = line("report", "graph: nodes", "cli/v0.38.0");
+    let of = |name: &str| [line("report", name, "cli/v0.38.0")];
+    let status = gone(&["status: nodes", "status: nodes[].id"]);
     assert_eq!(
-        problems(EARLY, &then, &gone(&["status: nodes"]), &[]),
-        ["report: `status: nodes` is gone and has no line"]
+        problems(EARLY, &then, &status, &[]),
+        [
+            "report: `status: nodes` is gone and has no line",
+            "report: `status: nodes[].id` is gone and has no line",
+        ]
     );
-    let shared = gone(&["status: nodes", "nodes[].id"]);
     assert_eq!(
-        problems(EARLY, &then, &shared, &[status]),
-        ["report: `nodes[].id` is gone and has no line"]
+        problems(EARLY, &then, &status, &of("status: nodes")),
+        [""; 0]
     );
-    let status = line("report", "status: nodes", "cli/v0.38.0");
-    let all = gone(&["status: nodes", "graph: nodes", "nodes[].id", "nodes_total"]);
+    let all = gone(&[
+        "graph: nodes",
+        "graph: nodes[].id",
+        "status: nodes",
+        "status: nodes[].id",
+        "status: nodes_total",
+    ]);
     assert_eq!(
-        problems(EARLY, &then, &all, &[status, graph]),
-        ["report: `nodes_total` is gone and has no line"]
+        problems(EARLY, &then, &all, &of("status: nodes")),
+        [
+            "report: `graph: nodes` is gone and has no line",
+            "report: `graph: nodes[].id` is gone and has no line",
+            "report: `status: nodes_total` is gone and has no line",
+        ]
     );
 }
 
-/// A command's line takes the fields of its reports, and of its subcommands', and the paths
-/// below them that no other command has. A command that only starts with the same letters keeps
-/// its own.
+/// The promises one command used to hide for another (#2789): a path, and a value, leaves the
+/// first and stays in the second.
+#[test]
+fn a_shared_path_does_not_leave_one_command_behind_another() {
+    let then = roster(
+        r#"{"report": [
+            {"name": "cohort: skipped[].reason"}, {"name": "propose: skipped[].reason"},
+            {"name": "check-diff: findings[].check"}, {"name": "migrate: findings[].check"},
+            {"name": "intersect run: violations[].node"}, {"name": "migrate: violations[].node"},
+            {"name": "dispatch: seats[].seat"}, {"name": "intersect diff: seats[].seat"},
+            {"name": "cohort: norms[].norm"}, {"name": "intersect run: norms[].norm"},
+            {"name": "graph: checks[].level", "values": ["high", "low"]},
+            {"name": "lint: checks[].level", "values": ["high", "low"]}
+        ]}"#,
+    );
+    let names: Vec<&String> = then["report"].keys().collect();
+    for name in names.iter().filter(|n| !n.ends_with(".level")) {
+        let mut here = then.clone();
+        here.get_mut("report").unwrap().remove(*name);
+        let (_, path) = name.split_once(": ").unwrap();
+        let kept = |n: &&String| n.ends_with(&format!(": {path}"));
+        assert!(here["report"].keys().any(|n| kept(&n)), "{name}");
+        let missing = [format!("report: `{name}` is gone and has no line")];
+        assert_eq!(problems(EARLY, &then, &here, &[]), missing);
+        // A line for the path without its command, or for the other's, says nothing of this one.
+        let other = names.iter().find(|n| **n != *name && kept(n)).unwrap();
+        for wrong in [path, other.as_str()] {
+            let recorded = [line("report", wrong, "cli/v0.38.0")];
+            let found = problems(EARLY, &then, &here, &recorded);
+            assert!(found.contains(&missing[0]), "{wrong}: {found:?}");
+        }
+        let own = [line("report", name, "cli/v0.38.0")];
+        assert_eq!(problems(EARLY, &then, &here, &own), [""; 0]);
+    }
+}
+
+/// A command's line takes the paths of its reports, and of its subcommands', and no other
+/// command's: not one that shares the path, and not one whose name starts with the same letters.
 #[test]
 fn a_command_takes_its_report_fields_with_it() {
     let then = roster(
         r#"{
           "commands": [{"name": "log"}, {"name": "log show"}, {"name": "logs"}],
           "report": [
-            {"name": "log: rows"}, {"name": "log show: kind", "values": ["x"]},
-            {"name": "logs: rows"}, {"name": "log: only"},
-            {"name": "only.deep"}, {"name": "rows[].id"}
+            {"name": "log: rows"}, {"name": "log: rows[].id"},
+            {"name": "log show: kind", "values": ["x"]}, {"name": "log show: kind.deep"},
+            {"name": "logs: rows"}, {"name": "logs: rows[].id"},
+            {"name": "root"}
         ]}"#,
     );
     let mut here = then.clone();
     here.get_mut("commands").unwrap().retain(|n, _| n == "logs");
     let report = here.get_mut("report").unwrap();
-    report.retain(|n, _| ["logs: rows", "rows[].id"].contains(&n.as_str()));
+    report.retain(|n, _| n.starts_with("logs: ") || n == "root");
     let recorded = || [line("commands", "log", "cli/v0.38.0")];
     assert_eq!(
         problems(EARLY, &then, &here, &recorded()),
         [""; 0],
         "one line for the command"
     );
-    let mut more = here.clone();
-    more.get_mut("report").unwrap().clear();
+    here.get_mut("report").unwrap().clear();
     assert_eq!(
-        problems(EARLY, &then, &more, &recorded()),
-        ["report: `logs: rows` is gone and has no line"],
-        "`rows[].id` went with the last command that had `rows`, and `logs` is another command"
-    );
-    let mut lost = here;
-    lost.get_mut("report").unwrap().remove("rows[].id");
-    assert_eq!(
-        problems(EARLY, &then, &lost, &recorded()),
-        ["report: `rows[].id` is gone and has no line"],
-        "`logs` still has `rows`"
+        problems(EARLY, &then, &here, &recorded()),
+        [
+            "report: `logs: rows` is gone and has no line",
+            "report: `logs: rows[].id` is gone and has no line",
+            "report: `root` is gone and has no line",
+        ]
     );
 }
 
@@ -1090,7 +1102,7 @@ fn one_line_takes_a_deprecated_command_and_its_report_at_a_major_only() {
     let then = roster(
         r#"{
           "commands": [{"name": "log", "tier": "stable", "deprecated": "cli/v1.3.0"}],
-          "report": [{"name": "log: rows"}, {"name": "rows[].id"}]
+          "report": [{"name": "log: rows"}, {"name": "log: rows[].id"}]
         }"#,
     );
     let v = |tag: &str| version(tag).unwrap();
@@ -1109,8 +1121,8 @@ fn one_line_takes_a_deprecated_command_and_its_report_at_a_major_only() {
     assert!(refused.iter().all(|r| r.contains("only at a major")));
 }
 
-/// After 1.0 an experimental command may drop a field in a minor, or leave with its report. What
-/// a stable command emits too still waits for a major, and each removal needs its line.
+/// After 1.0 an experimental command may drop a path in a minor, or leave with its report. The
+/// same path of a stable command still waits for a major, and each removal needs its line.
 #[test]
 fn an_experimental_report_may_shrink_in_a_minor() {
     let then = roster(
@@ -1120,10 +1132,10 @@ fn an_experimental_report_may_shrink_in_a_minor() {
           ],
           "report": [
             {"name": "graph: rows", "tier": "stable"},
+            {"name": "graph: rows[].id", "tier": "stable"},
             {"name": "lab: own", "values": ["x"], "tier": "experimental"},
             {"name": "lab: rows", "tier": "experimental"},
-            {"name": "own.id", "tier": "experimental"},
-            {"name": "rows[].id", "tier": "stable"}
+            {"name": "lab: rows[].id", "tier": "experimental"}
           ]
         }"#,
     );
@@ -1137,7 +1149,7 @@ fn an_experimental_report_may_shrink_in_a_minor() {
         }
         problems(minor, &then, &here, recorded)
     };
-    for name in ["lab: rows", "lab: own = x", "own.id"] {
+    for name in ["lab: rows[].id", "lab: own = x"] {
         let gone = [("report", name)];
         assert_eq!(left(&gone, &[line("report", name, "cli/v1.5.0")]), [""; 0]);
         assert_eq!(
@@ -1145,7 +1157,7 @@ fn an_experimental_report_may_shrink_in_a_minor() {
             [format!("report: `{name}` is gone and has no line")]
         );
     }
-    for name in ["graph: rows", "rows[].id"] {
+    for name in ["graph: rows", "graph: rows[].id"] {
         let recorded = [line("report", name, "cli/v1.5.0")];
         assert_eq!(
             left(&[("report", name)], &recorded),
@@ -1159,7 +1171,7 @@ fn an_experimental_report_may_shrink_in_a_minor() {
         ("report", "lab: own"),
         ("report", "lab: own = x"),
         ("report", "lab: rows"),
-        ("report", "own.id"),
+        ("report", "lab: rows[].id"),
     ];
     let recorded = [line("commands", "lab", "cli/v1.5.0")];
     assert_eq!(left(&whole, &recorded), [""; 0]);
@@ -1725,7 +1737,7 @@ fn a_demotion_has_to_be_listed_in_a_note() {
               ],
               "flags": [{{"name": "lab mix --deep", "tier": "{tier}"}}],
               "report": [
-                {{"name": "lab: rows", "tier": "{tier}"}}, {{"name": "rows[].id", "tier": "{tier}"}}
+                {{"name": "lab: rows", "tier": "{tier}"}}, {{"name": "lab: rows[].id", "tier": "{tier}"}}
               ],
               "config": [
                 {{"name": "serve", "tier": "{tier}", "values": ["a"]}},
@@ -1987,7 +1999,7 @@ fn a_removal_has_to_be_named_in_a_note() {
         ("config", "mode = b", "config key `mode = b`"),
         ("environment", "YIDAM_V_<NAME>_ARN", "`YIDAM_V_<NAME>_ARN`"),
         ("report", "lab: rows", "report field `lab: rows`"),
-        ("report", "rows[].id", "report field `rows[].id`"),
+        ("report", "lab: rows[].id", "report field `lab: rows[].id`"),
         ("checks", "doctor:path", "`doctor:path`"),
         ("checks", "lint:edge-cycle", "`lint:edge-cycle`"),
     ] {
