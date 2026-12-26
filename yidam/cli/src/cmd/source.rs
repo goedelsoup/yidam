@@ -513,7 +513,7 @@ pub(crate) fn search(
             pack: format!("{}@{}", m.pack.name, m.pack.version),
             scheme: s.scheme.clone(),
             url: url.clone(),
-            transport: m.transport.clone(),
+            transport: m.transport(),
         };
         let label = format!("{} [search]", p.name);
         ask_publisher(

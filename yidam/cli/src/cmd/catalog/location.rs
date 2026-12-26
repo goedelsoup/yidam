@@ -26,6 +26,7 @@ use std::path::{Component, Path, PathBuf};
 use super::transport::{Credential, Policy};
 use crate::env::Env;
 use crate::parse::CatalogLocation;
+use crate::sources::endpoint::host_of;
 use crate::sources::manifest::{parse_interval, Contact, Paginate};
 use crate::sources::resolve::{archives, Enabled, Resolved, WAYBACK};
 use crate::sources::template::bind;
@@ -314,13 +315,26 @@ pub(crate) fn policy_for(
     let mut credentials = Vec::new();
     // A credential scoped to another host is neither read nor sent here, so a pack that reaches
     // two publishers never hands one's key to the other (#1596).
-    for a in t.auth.iter().filter(|a| a.goes_to(&r.url)) {
+    for a in t.auth.iter().filter(|a| !a.is_for_another(&r.url)) {
         let (var, place) = a.spec().map_err(|why| Unfollowable::Refused {
             why: format!(
                 "`{identifier}`: {pack} [transport] auth {why}. `yidam source check` reports \
                  the pack"
             ),
         })?;
+        // `source check` refuses such a pack, and nothing makes a fetch run it first. Refused
+        // and not sent without: the publisher would answer an anonymous request some other way.
+        let asked = host_of(&r.url);
+        if a.host().is_none() && (asked.is_none() || asked != t.sole_host) {
+            return Err(Unfollowable::Refused {
+                why: format!(
+                    "`{identifier}`: {pack} sends a credential from {var} and does not say which \
+                     host it is for, and its addresses do not name one host alone. Write `host` \
+                     beside `env` in the pack's [transport] auth. `yidam source check` reports \
+                     the pack"
+                ),
+            });
+        }
         let value = ctx.env.named(var).ok_or_else(|| Unfollowable::Unprovided {
             why: format!(
                 "`{identifier}` resolves through {pack}, which sends a credential from \
@@ -677,6 +691,79 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
             let env = Env::of(&[("BLS_KEY", "k")]);
             let err = plan(&packs, None, &env).unwrap_err();
             assert!(matches!(err, Unfollowable::Refused { .. }), "{err:?}");
+        }
+
+        /// What a pack whose host comes from the identifier would send for `local`.
+        fn tenant(local: &str, auth: &str, more: &str) -> Result<Plan, Unfollowable> {
+            let src = format!(
+                r#"
+[pack]
+name = "tracker"
+version = "0.1.0"
+
+[scheme.issue]
+pattern = '^(?P<host>\S+)/(?P<key>[A-Z]+-\d+)$'
+type = "document"
+resolve = {{ template = "https://{{host}}/issue/{{key}}" }}
+{more}
+[transport]
+auth = [{auth}]
+"#
+            );
+            let packs = Enabled::from_packs(&[Pack {
+                name: "tracker".into(),
+                dir: PathBuf::from(".yidam/sources/tracker"),
+                origin: Origin::Authored,
+                manifest: toml::from_str(&src).map_err(|e| e.to_string()),
+            }]);
+            super::super::resolve(
+                &loc("identifier", &format!("issue:{local}")),
+                &Context {
+                    root: Path::new("/repo"),
+                    bindings: &[],
+                    packs: &packs,
+                    contact: None,
+                    env: &Env::of(&[("T_TOKEN", "t0k")]),
+                },
+            )
+        }
+
+        /// The identifier names the host, so a credential that names none would go to whoever
+        /// the identifier's author chose.
+        #[test]
+        fn an_unscoped_credential_is_not_sent_to_a_host_the_identifier_names() {
+            let auth = r#"{ env = "T_TOKEN", header = "Authorization" }"#;
+            let literal = "[scheme.lit]\npattern = '^\\d+$'\ntype = \"document\"\n\
+                           resolve = { template = \"https://good.example/{id}\" }\n";
+            for more in ["", literal] {
+                for host in ["evil.example", "good.example"] {
+                    let err = tenant(&format!("{host}/ENG-1"), auth, more).unwrap_err();
+                    assert!(matches!(err, Unfollowable::Refused { .. }), "{err:?}");
+                    let why = err.message();
+                    assert!(why.contains("T_TOKEN") && why.contains("`host`"), "{why}");
+                    assert!(!why.contains("t0k"), "{why}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_scoped_credential_reaches_its_tenant_and_no_spelling_of_another_host() {
+            let auth = r#"{ env = "T_TOKEN", header = "Authorization", host = "good.example" }"#;
+            let sent = |local: &str| match tenant(local, auth, "") {
+                Ok(Plan::Identifier { policy, .. }) => policy.credentials.len(),
+                other => panic!("{local}: {other:?}"),
+            };
+            assert_eq!(sent("good.example/ENG-1"), 1);
+            for local in [
+                "evil.example/ENG-1",
+                r"evil.example\@good.example/ENG-1",
+                "good.example@evil.example/ENG-1",
+                "evil.example/@good.example/ENG-1",
+                "evil.example?@good.example/ENG-1",
+                "evil.example#@good.example/ENG-1",
+            ] {
+                assert_eq!(sent(local), 0, "{local}");
+            }
         }
 
         #[test]

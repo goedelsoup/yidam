@@ -613,10 +613,17 @@ fn hold_source_add_reports() {
     .into_bytes();
     answer.extend_from_slice(body);
     let (port, served) = crate::catalog_fetch::serve_bytes(vec![answer]);
-    let asked = corpus(&GOOD.replace("contact      = \"required\"\n", "").replace(
-        "https://api.crossref.org",
-        &format!("http://127.0.0.1:{port}"),
-    ));
+    // GOOD names two hosts, so the credential it sends says which one it is for.
+    let scoped = "prefix = \"Bearer \", host = \"127.0.0.1\" }";
+    let asked = corpus(
+        &GOOD
+            .replace("contact      = \"required\"\n", "")
+            .replace("prefix = \"Bearer \" }", scoped)
+            .replace(
+                "https://api.crossref.org",
+                &format!("http://127.0.0.1:{port}"),
+            ),
+    );
     let network = json(
         asked.path(),
         &["search", "scholarly", "retinal imaging"],
