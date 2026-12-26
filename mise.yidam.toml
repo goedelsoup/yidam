@@ -710,12 +710,14 @@ fi
 # The pin being replaced, captured before .yidam.toml is overwritten below. It is what
 # makes the vocabulary report at the end possible.
 previous=""
+previous_release=""
 # `[build] features` is the repository's, not yidam's, and this task overwrites .yidam.toml
 # wholesale. Read it out before that happens and write it back below, or a re-vendor would
 # silently delete the declaration that keeps the download path honest.
 required=""
 if [ -f .yidam.toml ]; then
   previous=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
+  previous_release=$(sed -n 's/^ *release *= *"\\(.*\\)"/\\1/p' .yidam.toml)
   required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
 fi
 tmp=$(mktemp -d)
@@ -1101,6 +1103,19 @@ EOF
 fi
 echo
 echo "re-vendored to $commit ($release)"
+# PIN-DIRECTION BEGIN
+# A ref named by YIDAM_REF may be older than the pin, or on another line of history. It is taken
+# as asked, and this says so (#2791): a notice, not a refusal. The shell already holds this whole
+# script, so replacing mise.yidam.toml above does not change what runs here.
+if [ -n "$previous" ] && [ "$previous" != "$commit" ]; then
+  was="$previous (${previous_release:-release unrecorded})"
+  if ! git -C "$tmp/yidam" cat-file -e "$previous^{commit}" 2>/dev/null; then
+    echo "note: this repository was on $was and is now on $commit ($release). Could not tell whether the new pin contains the old one: the clone of $origin does not hold it."
+  elif ! git -C "$tmp/yidam" merge-base --is-ancestor "$previous" "$commit"; then
+    echo "note: this repository was on $was and is now on $commit ($release), which does not contain the old pin."
+  fi
+fi
+# PIN-DIRECTION END
 
 # ── the [tools] entry, derived from the same pin ──────────────────────
 #

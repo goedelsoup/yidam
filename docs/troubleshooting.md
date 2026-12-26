@@ -432,8 +432,9 @@ ref. There, set `YIDAM_REF` to the newest `cli/v*` tag. A `.yidam.toml` with no 
 old, so treat it the same.
 
 `release` in `.yidam.toml` is the release you are on, and `mise run yidam-vendor-status` compares
-it with the origin's newest. A `YIDAM_REF` older than your pin moves the repository back, and the
-task does not warn you.
+it with the origin's newest. A `YIDAM_REF` older than your pin moves the repository back. The task
+takes it and prints a `note:` line, naming the old pin and the new one. A task vendored before
+`cli/v0.37.0` prints nothing.
 
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
@@ -455,7 +456,7 @@ ERROR: this repository is pinned at <commit>, which <release> (<commit>) does no
 ```
 
 Pick one. The first keeps you on unreleased `main`, and builds the binary from source. The second
-moves back to the release because you named it. `yidam-vendor-status` says the same thing more
+moves back to the release because you named it, and a `note:` line says so. `yidam-vendor-status` says the same thing more
 quietly: `pinned ahead of <release> — nothing to adopt until a newer release`.
 
 ## `commit` fails
