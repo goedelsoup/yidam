@@ -216,3 +216,13 @@ fn with_no_root_named_diff_reads_the_root_status_reads() {
     assert_eq!(changes(&diff), json!({ "nodes": [], "edges": [] }));
     assert_eq!(stdout(&sub, &["diff", "HEAD~1..HEAD"], &[]), NOTHING);
 }
+
+/// A bare repository has no working tree, so git takes no `<rev>:./<path>` in it. Its own
+/// directory is the unnamed root, as in a hook on a server.
+#[test]
+fn a_bare_repository_is_reported_as_its_clone_is() {
+    let repo = repository(&[""], "");
+    let bare = repo.path().join("bare.git");
+    git(repo.path(), &["clone", "-q", "--bare", ".", "bare.git"]);
+    assert_eq!(changes(&report(&bare, &[], &[])), expected());
+}
