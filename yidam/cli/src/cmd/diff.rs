@@ -74,8 +74,11 @@ pub fn diff_corpus(
     // paths, which no arm below reads, and a moved node vanished from the report (#2337).
     // Path is a node's identity, so a move is a removal and an addition. It also overrides a
     // `diff.renames = copies` in the user's config, which would send `C<score>` lines.
+    //
+    // `--relative` because git names a path from the top of the repository, and a corpus may
+    // sit below it (#2818). With it every path here is named from `root`.
     let diff_text = crate::git::Git::new(&root)
-        .args(["diff", "--name-status", "--no-renames"])
+        .args(["diff", "--name-status", "--no-renames", "--relative"])
         .rev(&git_range)
         .paths([".yidam/corpus/"])
         .run()?;
@@ -97,12 +100,11 @@ pub fn diff_corpus(
         if raw_path.ends_with(".ont.yml") || !raw_path.ends_with(".yml") {
             continue;
         }
-        if !raw_path.contains(".yidam/corpus/") {
-            continue;
-        }
 
-        // Display path strips the leading `.yidam/` for brevity
-        let display = raw_path.strip_prefix(".yidam/").unwrap_or(raw_path);
+        // Named from `root`, so the pathspec leaves nothing without this prefix.
+        let Some(display) = raw_path.strip_prefix(".yidam/") else {
+            continue;
+        };
 
         match status {
             "A" => {
@@ -254,8 +256,10 @@ pub(crate) fn parse_range(range: &str) -> (String, String) {
     }
 }
 
+/// The file at `path`, named from `root`, as `git_ref` holds it. The `./` says so to git, which
+/// reads a bare `<rev>:<path>` from the top of the repository.
 fn git_show(root: &Path, git_ref: &str, path: &Path) -> Option<String> {
-    let spec = format!("{git_ref}:{}", path.display());
+    let spec = format!("{git_ref}:./{}", path.display());
     // `.output()`, not `.run()`: this is file content, and a trimmed file is not the file.
     let out = crate::git::Git::new(root)
         .arg("show")

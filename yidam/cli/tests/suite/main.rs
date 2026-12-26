@@ -72,6 +72,7 @@ mod derived_ci_binary;
 mod derived_repo_smoke;
 mod design_lint;
 mod detached_worktree;
+mod diff_subdirectory;
 mod dispatch;
 mod doctor;
 mod domain_articles;
