@@ -376,7 +376,7 @@ most expensive thing in the document. The original said so, about this design, a
 That bridge is now the plan. [`Overlay`](../../yidam/cli/src/corpus/overlay.rs#L15) is a
 `pub struct` in the lint module, and
 [`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L176) is the entry point the language
-server calls on every change ([`lsp.rs:436`](../../yidam/cli/src/cmd/lsp.rs#L436): *"run_checks_with"*) — but it is
+server calls on every change ([`lsp.rs:452`](../../yidam/cli/src/cmd/lsp.rs#L452): *"run_checks_with"*) — but it is
 reachable only through `serve --lsp`. `yidam lint` has no overlay flag, and the extension is no
 prior art here: it carries no LSP client and no dependencies at all, running `lint --format json`
 against the tree and building diagnostics itself.
@@ -471,19 +471,20 @@ being built:
   [`Overlay::unsaved_instances`](../../yidam/cli/src/corpus/overlay.rs#L64) adds the buffers
   the walker would have accepted, and the server declares it —
   `experimental.yidam.unsavedInstances` in the `initialize` result
-  ([`lsp.rs:649`](../../yidam/cli/src/cmd/lsp.rs#L649): *"unsavedInstances": true*) — so a bridge on an older binary can say
+  ([`lsp.rs:687`](../../yidam/cli/src/cmd/lsp.rs#L687): *"unsavedInstances": true*) — so a bridge on an older binary can say
   *saved nodes only* rather than show a clean verdict it did not earn.
 - **The barrier is an unknown request.** `publishDiagnostics` is a notification, and a clean
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1830)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1876)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
   ([`overlay.ts:486`](../../yidam/editors/web/src/lib/overlay.ts#L486): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
   and nothing in the server knows the bridge exists. *Amended 2026-12-25 (#2781):* an unknown
   request is now refused with `-32601`, and `$/yidam/barrier` is a method the server names and
-  answers with `null`, or with an error where judging the change panicked.
+  answers with `null`, or with an error where judging the change panicked. *Amended 2026-12-26 (#2794):* it
+  is refused before `initialize` and after `shutdown`, as every request is. The bridge sends it at neither.
 - **The three failure modes are three tests, and a budget.** One
   [`LspClient`](../../yidam/editors/web/src/lib/lsp.ts#L168) frames `Content-Length` over
   stdio and correlates ids; one [`OverlayBridge`](../../yidam/editors/web/src/lib/overlay.ts#L183)

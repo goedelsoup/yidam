@@ -70,8 +70,13 @@ struct Server {
     /// about the text it holds. Set before a change is applied, cleared once one is judged: a
     /// panic between the two leaves it set (#2781).
     unjudged: bool,
+    /// `initialize` was answered. Until it is, nothing else is.
+    initialized: bool,
     shutdown: bool,
 }
+
+/// The code and the message a request is refused with.
+type Refusal = (i32, String);
 
 /// A published finding and the repair its check attached, which is the one `lint --fix` makes.
 struct Fixable {
@@ -252,6 +257,16 @@ pub(crate) fn frame(value: &Value) -> String {
     format!("Content-Length: {}\r\n\r\n{body}", body.len())
 }
 
+/// Answer `id` with a result.
+fn reply(out: &mut dyn Write, id: &Value, result: &Value) {
+    let _ = write!(
+        out,
+        "{}",
+        frame(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    );
+    let _ = out.flush();
+}
+
 /// Answer `id` with an error.
 fn refuse(out: &mut dyn Write, id: &Value, code: i32, message: &str) {
     let _ = write!(
@@ -369,6 +384,7 @@ impl Server {
             baseline_error: None,
             fixable: Vec::new(),
             unjudged: false,
+            initialized: false,
             shutdown: false,
         }
     }
@@ -515,21 +531,55 @@ impl Server {
         let _ = out.flush();
     }
 
+    /// Act on one message, and say whether the session goes on.
+    ///
+    /// A message with an `id` is a request and is answered; one without is a notification and
+    /// never is (JSON-RPC 2.0 §4.1). A method is one or the other, so a request method sent with
+    /// no id is a notification nobody defined, and is ignored: `shutdown` with no id shuts
+    /// nothing down. `exit` is the exception. It ends the session at any time and in either
+    /// form, because a server that will not stop is worse than a client that is out of order.
     fn handle(&mut self, message: &Value, out: &mut dyn Write) -> bool {
         let method = message["method"].as_str().unwrap_or("");
-        let id = message.get("id").cloned();
         let params = &message["params"];
+        match message.get("id") {
+            _ if method == "exit" => return false,
+            Some(id) => {
+                let answer = match self.untimely(method) {
+                    Some(refusal) => Err(refusal),
+                    None => self.answer(method, params),
+                };
+                match answer {
+                    Ok(result) => reply(out, id, &result),
+                    Err((code, why)) => refuse(out, id, code, &why),
+                }
+            }
+            // LSP 3.17 drops one that comes before `initialize`, and allows a client none but
+            // `exit` after `shutdown`.
+            None if self.initialized && !self.shutdown => self.notice(method, params, out),
+            None => {}
+        }
+        true
+    }
 
-        let reply = |out: &mut dyn Write, id: Value, result: Value| {
-            let _ = write!(
-                out,
-                "{}",
-                frame(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
-            );
-            let _ = out.flush();
+    /// Why a request cannot be answered at this point in the session, whatever it asks. LSP 3.17,
+    /// *Server lifecycle*. The `$/` methods are not excepted: a barrier before `initialize` or
+    /// after `shutdown` has no judged change to speak for (#2794).
+    fn untimely(&self, method: &str) -> Option<Refusal> {
+        let (code, why) = match (method, self.initialized) {
+            _ if self.shutdown => (-32600, "the server was shut down, and takes only `exit`"),
+            ("initialize", true) => (-32600, "the server is already initialized"),
+            ("initialize", false) | (_, true) => return None,
+            (_, false) => (
+                -32002,
+                "the server is not initialized: send `initialize` first",
+            ),
         };
+        Some((code, why.to_string()))
+    }
 
-        match method {
+    /// The result of a request that came in time.
+    fn answer(&mut self, method: &str, params: &Value) -> Result<Value, Refusal> {
+        Ok(match method {
             "initialize" => {
                 if let Some(root) = params["rootUri"].as_str().and_then(uri_to_path) {
                     // The client's workspace wins over the cwd: an editor opened elsewhere
@@ -538,13 +588,41 @@ impl Server {
                         *self = Self::new(root);
                     }
                 }
-                reply(out, id.unwrap_or(Value::Null), self.capabilities());
+                // Here, and not at `initialized`: the web editor's bridge can send a change and
+                // its barrier straight after this request, before it has read the answer.
+                self.initialized = true;
+                self.capabilities()
             }
             "shutdown" => {
                 self.shutdown = true;
-                reply(out, id.unwrap_or(Value::Null), Value::Null);
+                Value::Null
             }
-            "exit" => return false,
+            "textDocument/definition" => self.definition(params),
+            "textDocument/hover" => self.hover(params),
+            "textDocument/references" => self.references(params),
+            "textDocument/completion" => self.completion(params),
+            "textDocument/codeAction" => self.code_actions(params),
+            "textDocument/prepareRename" => self.prepare_rename(params),
+            // A refusal is an error, not an empty edit: an editor that showed "renamed" and
+            // changed nothing would be the worst outcome available.
+            "textDocument/rename" => self.rename(params).map_err(|why| (-32803, why))?,
+            // The web editor's marker (#607), sent after a change to learn that the change has
+            // been judged. `null` says it has, and that editor then shows what was published, or
+            // a clean node where nothing was. So where judging panicked this is an error, which
+            // it reports as no verdict.
+            "$/yidam/barrier" if self.unjudged => {
+                let why = "the last change was not judged: see the server's stderr";
+                return Err((-32603, why.to_string()));
+            }
+            "$/yidam/barrier" => Value::Null,
+            _ => return Err((-32601, format!("method not found: {method}"))),
+        })
+    }
+
+    /// Act on a notification. One this server does not know is ignored, and so is `initialized`,
+    /// which it does not wait for: a request is answered as soon as `initialize` has been.
+    fn notice(&mut self, method: &str, params: &Value, out: &mut dyn Write) {
+        match method {
             "textDocument/didOpen" | "textDocument/didChange" => {
                 let uri = params["textDocument"]["uri"]
                     .as_str()
@@ -556,7 +634,7 @@ impl Server {
                     say(&format!(
                         "ignored a `{method}` with no whole text for `{uri}`"
                     ));
-                    return true;
+                    return;
                 };
                 self.unjudged = true;
                 if let Some(path) = uri_to_path(&uri) {
@@ -581,48 +659,8 @@ impl Server {
                 self.docs.remove(&uri);
                 self.judge(out);
             }
-            "textDocument/definition" => {
-                reply(out, id.unwrap_or(Value::Null), self.definition(params));
-            }
-            "textDocument/hover" => {
-                reply(out, id.unwrap_or(Value::Null), self.hover(params));
-            }
-            "textDocument/references" => {
-                reply(out, id.unwrap_or(Value::Null), self.references(params));
-            }
-            "textDocument/completion" => {
-                reply(out, id.unwrap_or(Value::Null), self.completion(params));
-            }
-            "textDocument/codeAction" => {
-                reply(out, id.unwrap_or(Value::Null), self.code_actions(params));
-            }
-            "textDocument/prepareRename" => {
-                reply(out, id.unwrap_or(Value::Null), self.prepare_rename(params));
-            }
-            "textDocument/rename" => match self.rename(params) {
-                Ok(edit) => reply(out, id.unwrap_or(Value::Null), edit),
-                // A refusal is an error, not an empty edit: an editor that showed "renamed" and
-                // changed nothing would be the worst outcome available.
-                Err(message) => refuse(out, &id.unwrap_or(Value::Null), -32803, &message),
-            },
-            // The web editor's marker (#607), sent after a change to learn that the change has
-            // been judged. `null` says it has, and that editor then shows what was published, or
-            // a clean node where nothing was. So where judging panicked this is an error, which
-            // it reports as no verdict.
-            "$/yidam/barrier" if self.unjudged => refuse(
-                out,
-                &id.unwrap_or(Value::Null),
-                -32603,
-                "the last change was not judged: see the server's stderr",
-            ),
-            "$/yidam/barrier" => reply(out, id.unwrap_or(Value::Null), Value::Null),
-            _ => {
-                if let Some(id) = id {
-                    refuse(out, &id, -32601, &format!("method not found: {method}"));
-                }
-            }
+            _ => {}
         }
-        true
     }
 
     fn capabilities(&self) -> Value {
@@ -1620,8 +1658,16 @@ mod tests {
         (tmp, root)
     }
 
-    /// Drive the server the way an editor does: framed messages in, framed messages out.
-    fn exchange(root: &Path, messages: Vec<Value>) -> Vec<Value> {
+    fn initialize() -> Value {
+        json!({"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {}})
+    }
+
+    /// Drive the server the way an editor does: framed messages in, framed messages out. The
+    /// handshake goes first where `messages` does not open with one of its own.
+    fn exchange(root: &Path, mut messages: Vec<Value>) -> Vec<Value> {
+        if messages.first().is_none_or(|m| m["method"] != "initialize") {
+            messages.insert(0, initialize());
+        }
         let mut input = String::new();
         for m in &messages {
             input.push_str(&frame(m));
@@ -2632,7 +2678,7 @@ mod tests {
             vec![
                 json!({"jsonrpc": "2.0", "id": 9, "method": "shutdown"}),
                 json!({"jsonrpc": "2.0", "method": "exit"}),
-                json!({"jsonrpc": "2.0", "id": 10, "method": "initialize", "params": {}}),
+                json!({"jsonrpc": "2.0", "id": 10, "method": "shutdown"}),
             ],
         );
         assert!(out.iter().any(|m| m["id"] == 9));

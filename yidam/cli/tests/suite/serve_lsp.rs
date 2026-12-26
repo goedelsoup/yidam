@@ -117,7 +117,8 @@ impl Editor {
         }
     }
 
-    /// A request answered with the capabilities: the session is alive and still serving.
+    /// The handshake, answered with the capabilities: the session is alive and serving. Once in a
+    /// session, as `initialize` is.
     #[track_caller]
     fn is_serving(&mut self) {
         let root = self.uri("");
@@ -329,6 +330,7 @@ fn json_that_is_not_a_request_is_an_invalid_request() {
         assert_eq!(refused["error"]["code"], -32600, "{body}: {refused}");
         assert_eq!(refused.get("id"), Some(&id), "{body}: {refused}");
     }
+    editor.is_serving();
     editor.body(br#"{"jsonrpc": "2.0", "id": 3, "result": null}"#);
     editor.request(4, "$/yidam/barrier", json!({}));
     assert_eq!(editor.next()["id"], 4, "a reply is not answered");
@@ -339,6 +341,7 @@ fn json_that_is_not_a_request_is_an_invalid_request() {
 #[test]
 fn an_unknown_request_is_not_found_and_an_unknown_notification_is_ignored() {
     let mut editor = Editor::start();
+    editor.is_serving();
     editor.notify("$/nothing", json!({}));
     editor.request(1, "textDocument/nothing", json!({}));
     let refused = editor.next();
@@ -391,15 +394,20 @@ fn a_handler_that_panics_costs_its_own_request_and_no_more() {
             false => Editor::start(),
             true => Editor::unheard(),
         };
-        let at = json!({
-            "textDocument": {"uri": PANICS, "text": ""},
-            "position": {"line": 0, "character": 0},
-        });
-        editor.notify("textDocument/didOpen", at.clone());
-        editor.request(1, "textDocument/hover", at);
-        let (refused, _) = editor.answer(1);
-        assert_eq!(refused["error"]["code"], -32603, "{refused}");
         editor.is_serving();
+        let at = |uri| {
+            json!({
+                "textDocument": {"uri": uri, "text": ""},
+                "position": {"line": 0, "character": 0},
+            })
+        };
+        editor.notify("textDocument/didOpen", at(PANICS));
+        editor.request(2, "textDocument/hover", at(PANICS));
+        let (refused, _) = editor.answer(2);
+        assert_eq!(refused["error"]["code"], -32603, "{refused}");
+        editor.request(3, "textDocument/hover", at("file:///nothing-here"));
+        let served = json!({"jsonrpc": "2.0", "id": 3, "result": null});
+        assert_eq!(editor.next(), served, "the session goes on");
 
         editor.raw(b"Content-Length: 99999999999999999\r\n\r\n");
         assert_eq!(editor.code(), Some(2), "stderr closed: {silent}");
@@ -433,4 +441,201 @@ fn a_change_that_was_not_judged_is_not_reported_as_judged() {
     let (judged, _) = editor.answer(12);
     assert_eq!(judged, json!({"jsonrpc": "2.0", "id": 12, "result": null}));
     editor.ends_cleanly();
+}
+
+// ── the lifecycle ────────────────────────────────────────────────────────────
+
+/// Requests of every kind: the standard's, this server's own, and one nobody has.
+const REQUESTS: [&str; 5] = [
+    "textDocument/hover",
+    "shutdown",
+    "$/yidam/barrier",
+    "$/nothing",
+    "textDocument/nothing",
+];
+
+impl Editor {
+    /// `method` with no id, whatever it is: a notification.
+    fn unanswered(&mut self, method: &str) {
+        let root = self.uri("");
+        self.notify(method, json!({"rootUri": root}));
+    }
+
+    /// The next message refuses `method` with `code`, so nothing was said before it either.
+    #[track_caller]
+    fn refuses(&mut self, id: i64, method: &str, code: i64) {
+        let root = self.uri("");
+        self.request(id, method, json!({"rootUri": root}));
+        let refused = self.next();
+        assert_eq!(refused["id"], id, "{method}: {refused}");
+        assert_eq!(refused["error"]["code"], code, "{method}: {refused}");
+    }
+
+    /// Put `text` in the buffer of [`NODE`].
+    fn open(&mut self, text: &str) {
+        let uri = self.uri(NODE);
+        self.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "text": text}}),
+        );
+    }
+}
+
+/// #2794. LSP 3.17, *Server lifecycle*: before `initialize`, a request is `-32002` and a
+/// notification is dropped. Dropped and not kept: the buffer is not there afterwards either.
+#[test]
+fn nothing_is_served_before_initialize() {
+    let mut editor = Editor::start();
+    editor.open("");
+    // With no id it is a notification like the others, and begins nothing.
+    editor.unanswered("initialize");
+    editor.unanswered("initialized");
+    for (id, method) in (10..).zip(REQUESTS) {
+        editor.refuses(id, method, -32002);
+    }
+    editor.is_serving();
+    editor.request(20, "$/yidam/barrier", json!({}));
+    assert_eq!(editor.next()["id"], 20, "the early buffer was judged");
+    editor.notify("textDocument/didSave", json!({}));
+    editor.request(21, "$/yidam/barrier", json!({}));
+    let (_, before) = editor.answer(21);
+    let mine = findings(&before, &editor.uri(NODE));
+    assert!(mine.is_empty(), "the early buffer was kept: {mine:#?}");
+    editor.ends_cleanly();
+}
+
+/// A message sent straight after `initialize`, with its answer unread and no `initialized` yet, is
+/// in the session. The web editor's bridge sends an edit made during the handshake this way.
+#[test]
+fn a_change_sent_behind_initialize_is_judged() {
+    let mut editor = Editor::start();
+    let root = editor.uri("");
+    editor.request(1, "initialize", json!({"rootUri": root}));
+    editor.open("");
+    editor.request(2, "$/yidam/barrier", json!({}));
+    let (answer, _) = editor.answer(1);
+    assert_eq!(answer["result"]["serverInfo"]["name"], "yidam", "{answer}");
+    let (barrier, before) = editor.answer(2);
+    assert_eq!(barrier, json!({"jsonrpc": "2.0", "id": 2, "result": null}));
+    let mine = findings(&before, &editor.uri(NODE));
+    assert!(!mine.is_empty(), "{before:#?}");
+    editor.ends_cleanly();
+}
+
+/// A null id is an id: JSON-RPC 2.0 §4.1 makes a notification of a message with no `id` member.
+/// So it is answered, under the null it was sent with.
+#[test]
+fn a_request_with_a_null_id_is_answered() {
+    let barrier = br#"{"jsonrpc": "2.0", "id": null, "method": "$/yidam/barrier"}"#;
+    let mut editor = Editor::start();
+    editor.body(barrier);
+    let refused = editor.next();
+    assert_eq!(refused["error"]["code"], -32002, "{refused}");
+    assert_eq!(refused.get("id"), Some(&Value::Null), "{refused}");
+    editor.is_serving();
+    editor.body(barrier);
+    let served = json!({"jsonrpc": "2.0", "id": null, "result": null});
+    assert_eq!(editor.next(), served);
+    editor.ends_cleanly();
+}
+
+/// `exit` is taken at any time. With no session there was no `shutdown`, and one that was refused
+/// is not one: 1.
+#[test]
+fn exit_before_initialize_is_code_one() {
+    let mut editor = Editor::start();
+    editor.notify("exit", Value::Null);
+    assert_eq!(editor.code(), Some(1));
+
+    let mut editor = Editor::start();
+    editor.refuses(1, "shutdown", -32002);
+    editor.notify("exit", Value::Null);
+    assert_eq!(editor.code(), Some(1));
+}
+
+/// #2794. LSP 3.17, *Shutdown Request*: a request after it is `-32600`. The web editor's
+/// `initialized` can arrive after its `shutdown`, where the last page left during the handshake.
+#[test]
+fn nothing_is_served_after_shutdown() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    editor.request(2, "shutdown", Value::Null);
+    let shut = json!({"jsonrpc": "2.0", "id": 2, "result": null});
+    assert_eq!(editor.next(), shut);
+    editor.unanswered("initialized");
+    editor.open("");
+    for (id, method) in (10..).zip(REQUESTS.into_iter().chain(["initialize"])) {
+        editor.refuses(id, method, -32600);
+    }
+    editor.notify("exit", Value::Null);
+    assert_eq!(editor.code(), Some(0));
+}
+
+/// A second `initialize` would start the server over and lose what it has published, and a
+/// finding fixed after that would stay on screen. LSP 3.17: it "may only be sent once".
+#[test]
+fn a_second_initialize_is_refused_and_the_session_is_kept() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    let uri = editor.uri(NODE);
+    editor.open("");
+    editor.request(2, "$/yidam/barrier", json!({}));
+    let (_, before) = editor.answer(2);
+    assert!(!findings(&before, &uri).is_empty(), "{before:#?}");
+
+    editor.refuses(3, "initialize", -32600);
+
+    let text = std::fs::read_to_string(editor.example.path().join(NODE)).unwrap();
+    editor.open(&text);
+    editor.request(4, "$/yidam/barrier", json!({}));
+    let (_, before) = editor.answer(4);
+    let name = NODE.rsplit('/').next().unwrap();
+    let cleared = before
+        .iter()
+        .filter(|m| {
+            m["params"]["uri"]
+                .as_str()
+                .is_some_and(|u| u.ends_with(name))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cleared.len(), 1, "the finding is cleared: {before:#?}");
+    assert_eq!(cleared[0]["params"]["diagnostics"], json!([]));
+    editor.ends_cleanly();
+}
+
+/// #2794. JSON-RPC 2.0 §4.1: a message with no id is not answered. It was, under a null id.
+/// Nor does it do anything, so a `shutdown` with no id leaves `exit` its code 1.
+#[test]
+fn a_request_with_no_id_is_neither_answered_nor_acted_on() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    for method in REQUESTS
+        .into_iter()
+        .chain(["initialize", "textDocument/rename"])
+    {
+        editor.unanswered(method);
+    }
+    editor.request(2, "$/yidam/barrier", json!({}));
+    let served = json!({"jsonrpc": "2.0", "id": 2, "result": null});
+    assert_eq!(editor.next(), served);
+    editor.notify("exit", Value::Null);
+    assert_eq!(editor.code(), Some(1));
+}
+
+/// The other way round: a notification sent with an id asks for an answer, and got none. It is a
+/// request for a method there is none of. `exit` alone is taken in either form.
+#[test]
+fn a_notification_with_an_id_is_an_unknown_request() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    let uri = editor.uri(NODE);
+    let empty = json!({"textDocument": {"uri": uri, "text": ""}});
+    editor.request(2, "textDocument/didOpen", empty);
+    let refused = editor.next();
+    assert_eq!(refused["id"], 2, "{refused}");
+    assert_eq!(refused["error"]["code"], -32601, "{refused}");
+    editor.request(3, "shutdown", Value::Null);
+    editor.answer(3);
+    editor.request(4, "exit", Value::Null);
+    assert_eq!(editor.code(), Some(0));
 }
