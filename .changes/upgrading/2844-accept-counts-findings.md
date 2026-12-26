@@ -8,8 +8,9 @@ It also refuses a draft that removes a finding's entry from the baseline, or tha
 error. A warning that aged into an error is still taken.
 
 There are two exceptions. A draft that lowers `[lint] escalate_after` can make a warning an error and
-still be taken. A draft that lowers the baseline's `expire_after`, and so expires an entry, is taken too. The run
-lists the finding, and says that these drafts did not bring it.
+still be taken. A draft that lowers the baseline's `expire_after`, and so expires an entry, is taken too.
+The run lists the finding, and says that these drafts did not bring it. Lowering `expire_after` is still
+refused where it makes the decision record that `expire_record` names disagree.
 
 Where the gate is red, the message now reads `The gate is red on N finding(s) these drafts did not
 bring`. It read `The gate is still red on N finding(s) reported before these drafts`. `N` counts each

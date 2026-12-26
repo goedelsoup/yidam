@@ -1704,9 +1704,11 @@ you edited, the run says so. Removing it is then yours.
 | What became of the finding | What the commit says |
 |---|---|
 | No check reports it | The finding is gone |
-| `lint` reports only a different finding of that check there | The finding is gone, and `lint` reports another |
+| `lint` reports that check there only in other words | `lint` no longer reports it in these words. What it reports may be the same finding changed |
 | `lint --bless` put it in the baseline | The baseline now forgives it. `lint` still reports it |
 | It is no longer an error | It no longer fails the gate. `lint` still reports it |
+
+Many findings name or count other nodes, so an edit elsewhere can change their words.
 
 Blessing a finding is this corpus answering for it, so its question closes. If the entry expires, the
 finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does

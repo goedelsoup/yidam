@@ -531,7 +531,10 @@ fn flat(text: &str) -> String {
 pub enum Closed {
     /// No check reports it.
     Gone,
-    /// It is not reported, and another finding of its check on the node is.
+    /// Its words are not reported, and other words of its check on the node are.
+    ///
+    /// That is a different finding, or this one changed: many findings name or count other
+    /// nodes. Nothing here can tell which, so the commit says neither.
     Another,
     /// It is reported as an error, and the baseline holds it.
     Forgiven,
@@ -576,8 +579,9 @@ impl Closed {
 
     fn subject(self, node: &str, check: &str) -> String {
         let said = match self {
-            Self::Gone | Self::Another => {
-                format!("the [{check}] finding this question carried is gone")
+            Self::Gone => format!("the [{check}] finding this question carried is gone"),
+            Self::Another => {
+                format!("lint no longer reports this [{check}] finding in these words")
             }
             Self::Forgiven => format!("the baseline now forgives this [{check}] finding"),
             Self::Quiet => format!("this [{check}] finding no longer fails the gate"),
@@ -589,14 +593,14 @@ impl Closed {
         let still = format!(
             "`yidam lint` still reports the [{check}] finding this question carried at `{node}`"
         );
-        let gone = format!(
-            "The [{check}] finding this question carried is no longer reported at `{node}`."
-        );
         match self {
-            Self::Gone => gone,
+            Self::Gone => format!(
+                "The [{check}] finding this question carried is no longer reported at `{node}`."
+            ),
             Self::Another => format!(
-                "{gone} `yidam lint` reports another [{check}] finding there, in other words, \
-                 which does not fail the gate."
+                "`yidam lint` no longer reports the [{check}] finding at `{node}` in the words \
+                 this question carried. It reports a [{check}] finding there in other words, \
+                 which may be the same one changed. No [{check}] finding there fails the gate."
             ),
             Self::Forgiven => format!(
                 "{still}, and `.yidam/lint-baseline.yml` now forgives it. If its entry expires, \

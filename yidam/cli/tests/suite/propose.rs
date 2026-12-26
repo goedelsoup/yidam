@@ -590,13 +590,53 @@ fn a_close_does_not_say_a_fixed_finding_is_forgiven_because_another_is() {
     let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(message.starts_with("close: cited — "), "{message}");
     assert!(message.contains("gone-b"), "{message}");
-    assert!(
-        message.contains("this question carried is gone"),
-        "{message}"
-    );
-    assert!(message.contains("is no longer reported"), "{message}");
+    assert!(message.contains(IN_THESE_WORDS), "{message}");
     assert!(!message.contains("forgives"), "{message}");
     assert!(!message.contains("still reports the"), "{message}");
+}
+
+/// The subject of a close whose finding `lint` no longer words as the question does.
+const IN_THESE_WORDS: &str = "finding in these words";
+
+/// Many findings name other nodes, or count them, so their words change with an edit elsewhere.
+/// A close cannot tell that from another finding, and says neither (#2735).
+#[test]
+fn a_close_does_not_say_a_finding_is_gone_where_its_words_changed() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    let class = root.join(".yidam/corpus/concept.ont.yml");
+    let text = std::fs::read_to_string(&class).unwrap();
+    let bound = "    direction: out\n    cardinality: zero-or-one\n";
+    std::fs::write(&class, text.replace("    direction: out\n", bound)).unwrap();
+    for name in ["second", "third"] {
+        node(root, "concept", name, "One more. [verified]", &[]);
+    }
+    dangle(root, "lonely");
+    dangle(root, "second");
+    commit(root, "establish: cited refines two, where one is the bound");
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+
+    let path = root.join(CITED);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let edge = |to: &str| format!("  - target: ./{to}.yml\n    relationship: refines\n");
+    let more = text.replace(&edge("second"), &(edge("second") + &edge("third")));
+    assert_ne!(more, text);
+    std::fs::write(&path, more).unwrap();
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(lint.code, 0, "{}", lint.said());
+    assert!(lint.stdout.contains("links to 3 by it"), "{}", lint.said());
+
+    assert!(propose(root, &[]).success());
+    let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+    let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(message.contains("links to 2 by it"), "{message}");
+    assert!(message.contains(IN_THESE_WORDS), "{message}");
+    assert!(message.contains("may be the same one changed"), "{message}");
+    assert!(!message.contains("is gone"), "{message}");
 }
 
 /// The paragraph an earlier release wrote says the same of a blessed finding as a record does.

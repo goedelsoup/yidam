@@ -4,8 +4,15 @@
 gate, and blessing the finding does that. The commit said that the finding `is gone`, while `yidam lint`
 still reported it.
 
-The commit now says which of three things happened. The finding is gone, the baseline now forgives it,
-or it is no longer an error. When it closes a question has not changed.
+The commit now says which of these happened. When it closes a question has not changed.
 
-A script that matches the subject of a `close:` commit will see two new wordings:
-`the baseline now forgives this [<check>] finding` and `this [<check>] finding no longer fails the gate`.
+- The finding is gone.
+- The baseline now forgives it.
+- It is no longer an error.
+- `lint` reports the check there only in other words. That may be the same finding changed, or another.
+
+A script that matches the subject of a `close:` commit will see three new wordings:
+
+- `the baseline now forgives this [<check>] finding`
+- `this [<check>] finding no longer fails the gate`
+- `lint no longer reports this [<check>] finding in these words`
