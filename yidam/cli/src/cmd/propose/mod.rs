@@ -82,7 +82,8 @@ pub enum ProposeCommand {
     /// Either every named draft lands or the branch is left where it was, and a non-zero exit
     /// always means the second. A conflict aborts. A finding the drafts bring to the gate
     /// undoes them. A gate that was already red does not: the drafts land, and the findings
-    /// still failing are listed.
+    /// still failing are listed. A draft that fixes a finding the baseline holds lands too, and
+    /// the run says to bless.
     ///
     /// Refuses while `.yidam/` is uncommitted or anything is staged. An unstaged edit
     /// elsewhere is left alone. Nothing is pushed, and the proposal branch is not touched.

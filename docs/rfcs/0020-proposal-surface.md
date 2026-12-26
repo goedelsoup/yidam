@@ -548,6 +548,9 @@ that has escalated counts as reported before: the clock moved it, and any commit
 *Added 2026-12-26 (#2844):* findings are counted by check and node, as the ratchet counts them. A second
 one on a node that had one is a finding the gate did not report before.
 
+*Added 2026-12-26 (#2845):* the run says the gate passes only where `lint` does. A draft that fixes a
+baselined finding leaves its entry stale. It is taken, and the run says to bless.
+
 An elector's position is refused. It is held on `ma/<seat>` by whoever answers for the seat.
 
 **Refuse a draft.** A deleted branch is no record. Reproduced at `db7ea7e1`: a draft whose branch was
