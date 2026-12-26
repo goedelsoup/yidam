@@ -37,7 +37,7 @@ use common::git::git;
 /// Copied rather than shared because the two files ask different questions of it — that one
 /// runs the conformance cases, this one runs the transport — and a helper crate for six lines
 /// of `cp` would couple them for no benefit.
-fn fixture_repo() -> tempfile::TempDir {
+pub(crate) fn fixture_repo() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let from = contract_dir().join("corpus");
@@ -63,8 +63,8 @@ fn fixture_repo() -> tempfile::TempDir {
 ///
 /// `stderr` is the reason this struct exists rather than a tuple. The banner is read from the
 /// child's stderr to learn the port, and the thread then keeps the pipe open and drained for as
-/// long as the server is alive, so what it says later can be asserted on. A pipe left open and
-/// unread would fill and stop the server (#2797). [`unheard`] is a server nobody is reading.
+/// long as the server is alive, so what it says later can be asserted on. [`unheard`] is a server
+/// whose stderr is closed, and `serve_unread_stderr` has one whose stderr is open and full.
 pub(crate) struct Server {
     child: Child,
     pub(crate) addr: String,
