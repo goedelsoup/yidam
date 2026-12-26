@@ -5911,7 +5911,7 @@ export interface IntersectCollateGap {
   nodes?: string[];
 }
 /**
- * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one (RFC-0085 §6).
+ * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6).
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_gaps".
@@ -5951,7 +5951,7 @@ export interface IntersectDiffGap {
    */
   was?: string;
   /**
-   * The norms the gap affects, at the commit the row is listed from.
+   * The norms the gap affects, at the commit the row is listed from. For `empty-norm` and `unaligned-norm`, the one norm the gap is about.
    */
   norms: string[];
 }
