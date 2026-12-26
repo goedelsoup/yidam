@@ -3344,7 +3344,10 @@ class to a corpus that exists, write its `.ont.yml` beside the others.
 carries them, so no clone of the template is needed (#2271). It needs a repository with no
 commits, and it commits the corpus, because an example's domain is known. An example with a
 `history.toml` gets that history, dates included. The rest get one `genesis:` commit. Only the
-example's own files are staged. An unknown name is refused with the names the binary carries.
+example's own files are staged. It refuses, before writing anything, an index that already
+holds a file, and names the first ten (#2850). `git rm --cached <file>` takes one out and keeps
+it on disk. Each commit names its own paths, so a file staged while it runs stays staged. An
+unknown name is refused with the names the binary carries.
 
 `clone` copies everything except the top-level paths `NOT_INHERITED` names in `cmd/clone.rs`.
 Two of them are `docs/` and `examples/`. The documentation here describes yidam itself. An example

@@ -706,6 +706,82 @@ fn ok(body: &str) -> String {
     )
 }
 
+/// [`stage_pack`], with the host taken from the identifier and the entry citing `local`.
+fn stage_bound(local: &str, auth: &str) -> Staged {
+    let s = stage();
+    let pack = s.root().join(".yidam/sources/loopback");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("pack.toml"),
+        format!(
+            "[pack]\nname = \"loopback\"\nversion = \"0.1.0\"\n\n\
+             [scheme.lb]\npattern = '^(?P<host>\\S+)/(?P<rec>rec-\\d+)$'\ntype = \"dataset\"\n\
+             resolve = {{ template = \"http://{{host}}/records/{{rec}}.csv\" }}\n\n\
+             [transport]\nauth = [{auth}]\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        s.root().join(".yidam/catalog/loopback-paper.md"),
+        PAPER.replace("lb:rec-1", &format!("lb:{local}")),
+    )
+    .unwrap();
+    git(s.root(), &["add", "-A"]);
+    git(s.root(), &["commit", "-q", "-m", "scaffold: a bound pack"]);
+    s
+}
+
+const FETCH_BOUND: &[&str] = &["catalog", "fetch", "loopback-paper", "--format", "json"];
+
+/// Over the wire: a host the identifier names is asked, and is not handed a credential that is
+/// for another. The second spelling reads as `good.example` to anyone who does not end a host
+/// at a backslash, and is sent to loopback.
+#[test]
+fn a_host_an_identifier_names_is_not_sent_another_hosts_credential() {
+    for form in ["header = \"X-Api-Key\"", "query = \"key\""] {
+        for (after, host) in [("", "good.example"), ("\\@good.example", "good.example")] {
+            let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
+            let s = stage_bound(
+                &format!("127.0.0.1:{port}{after}/rec-1"),
+                &format!("{{ env = \"LB_TOKEN\", {form}, host = \"{host}\" }}"),
+            );
+            // Before the join: a fetch that refused would leave the listener waiting for good.
+            s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]).ok();
+            let seen = server.join().unwrap().remove(0);
+            assert!(!seen.contains("s3cret"), "{form} {after}:\n{seen}");
+        }
+        // The control: the same pack hands it to the host it is for.
+        let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
+        let s = stage_bound(
+            &format!("127.0.0.1:{port}/rec-1"),
+            &format!("{{ env = \"LB_TOKEN\", {form}, host = \"127.0.0.1\" }}"),
+        );
+        s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]).ok();
+        assert!(server.join().unwrap().remove(0).contains("s3cret"));
+    }
+}
+
+/// With no `host` on the credential, the host the identifier names is not asked at all.
+#[test]
+fn a_bound_host_is_not_asked_for_a_pack_that_scopes_nothing() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let s = stage_bound(
+        &format!("127.0.0.1:{port}/rec-1"),
+        "{ env = \"LB_TOKEN\", header = \"X-Api-Key\" }",
+    );
+    let before = s.commit_count();
+    s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]);
+    let asked = listener.accept().map(|_| ());
+    assert_eq!(
+        asked.unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the host was asked"
+    );
+    assert_eq!(s.commit_count(), before, "nothing is recorded");
+}
+
 /// The identifier resolves through the authored pack, the request names the contact and sends
 /// the pack's credential, and the record and the `refresh:` commit follow as for any location.
 #[test]

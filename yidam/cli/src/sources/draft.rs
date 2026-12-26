@@ -86,6 +86,10 @@ pub struct Needs {
     pub auth: Vec<AuthVar>,
     /// Why the publisher cannot be fetched from at all, as the pack says.
     pub blocked: Option<String>,
+    /// Whether every address in the pack names one host, so a credential with no `host` has
+    /// somewhere to go. Not serialized, as [`AuthVar::host`] is not.
+    #[serde(skip)]
+    pub one_host: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +124,7 @@ impl Needs {
                 })
                 .collect(),
             blocked: m.transport.blocked.clone(),
+            one_host: m.hosts().sole().is_some(),
         }
     }
 
@@ -137,6 +142,18 @@ impl Needs {
             return Some(format!(
                 "the pack requires a contact, and `{CONTACT}` is not set; set it to an address \
                  the publisher can reach you at"
+            ));
+        }
+        // Set or not, no request sends it: `policy_for` refuses each one.
+        if let Some(a) = self
+            .auth
+            .iter()
+            .find(|a| a.host.is_none() && !self.one_host)
+        {
+            return Some(format!(
+                "the pack does not say which host `{}` is for, and its addresses do not name one \
+                 host alone; write `host` beside `env` in its [transport] auth",
+                a.var
             ));
         }
         let missing: Vec<&str> = self
@@ -520,6 +537,24 @@ mod tests {
         .unwrap()
     }
 
+    /// [`manifest`], with a scheme at each address.
+    fn reaching(templates: &[&str], transport: &str) -> Manifest {
+        let schemes: String = templates
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                format!(
+                    "[scheme.s{i}]\npattern = '^(?P<host>.+)$'\ntype = \"document\"\n\
+                     resolve = {{ template = \"{t}\" }}\n"
+                )
+            })
+            .collect();
+        toml::from_str(&format!(
+            "[pack]\nname = \"p\"\nversion = \"0.1.0\"\n{schemes}[transport]\n{transport}\n"
+        ))
+        .unwrap()
+    }
+
     fn env(vars: &[(&str, &str)]) -> Env {
         Env::of(vars)
     }
@@ -536,7 +571,8 @@ mod tests {
 
     #[test]
     fn auth_names_each_missing_variable_and_never_a_value() {
-        let m = manifest(
+        let m = reaching(
+            &["https://a.example/{id}"],
             "auth = [{ env = \"A_TOKEN\", query = \"a\" }, { env = \"B_TOKEN\", query = \"b\" }]",
         );
         let n = Needs::of(&m, &env(&[("A_TOKEN", "secret-value")]));
@@ -546,6 +582,23 @@ mod tests {
             "{why}"
         );
         assert!(!format!("{n:?}").contains("secret-value"));
+    }
+
+    /// A pack every live request of which is refused is not ready, whatever is set.
+    #[test]
+    fn an_unscoped_credential_with_no_one_host_to_go_to_is_unmet() {
+        let auth = "auth = [{ env = \"A_TOKEN\", query = \"a\" }]";
+        for templates in [
+            &["https://a.example/{id}", "https://b.example/{id}"][..],
+            &["https://{host}/x"],
+        ] {
+            let m = reaching(templates, auth);
+            for vars in [&[("A_TOKEN", "secret-value")][..], &[]] {
+                let why = Needs::of(&m, &env(vars)).unmet().unwrap();
+                assert!(why.contains("which host `A_TOKEN` is for"), "{why}");
+                assert!(!why.contains("secret-value"), "{why}");
+            }
+        }
     }
 
     /// A credential scoped to one host is that host's need, refused by the request to it. The

@@ -78,7 +78,7 @@ resolve = { template = "https://www.ebi.ac.uk/europepmc/webservices/rest/{id}/fu
 [transport]
 contact      = "required"
 min_interval = "100ms"
-auth         = [{ env = "CROSSREF_TOKEN", header = "Crossref-Plus-API-Token", prefix = "Bearer " }]
+auth         = [{ env = "CROSSREF_TOKEN", header = "Crossref-Plus-API-Token", prefix = "Bearer ", host = "api.crossref.org" }]
 
 [defaults]
 ttl_days = 365
@@ -172,6 +172,23 @@ fn list_names_each_need_and_whether_it_is_met_and_never_a_value() {
         "{}",
         text.said()
     );
+}
+
+/// A set variable is not a reason, so the text says what is.
+#[test]
+fn list_says_why_a_pack_is_not_ready() {
+    let dir = corpus(&GOOD.replace(", host = \"api.crossref.org\"", ""));
+    let env = [
+        ("YIDAM_CONTACT", "me@example.org"),
+        ("CROSSREF_TOKEN", "s3cret-token"),
+    ];
+    let said = yidam(dir.path(), &["list"], &env).said();
+    assert!(said.contains("CROSSREF_TOKEN is set"), "{said}");
+    assert!(
+        said.contains("does not say which host `CROSSREF_TOKEN` is for"),
+        "{said}"
+    );
+    assert!(!said.contains("s3cret-token"), "{said}");
 }
 
 /// A `[licence]` table, as `legislation-uk` writes one (#1682).
@@ -613,10 +630,15 @@ fn hold_source_add_reports() {
     .into_bytes();
     answer.extend_from_slice(body);
     let (port, served) = crate::catalog_fetch::serve_bytes(vec![answer]);
-    let asked = corpus(&GOOD.replace("contact      = \"required\"\n", "").replace(
-        "https://api.crossref.org",
-        &format!("http://127.0.0.1:{port}"),
-    ));
+    let asked = corpus(
+        &GOOD
+            .replace("contact      = \"required\"\n", "")
+            .replace("host = \"api.crossref.org\"", "host = \"127.0.0.1\"")
+            .replace(
+                "https://api.crossref.org",
+                &format!("http://127.0.0.1:{port}"),
+            ),
+    );
     let network = json(
         asked.path(),
         &["search", "scholarly", "retinal imaging"],

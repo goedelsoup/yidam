@@ -16,9 +16,10 @@
 //! order the example's `history.toml` gives, with its dates. `walkthrough_transcripts.rs`
 //! holds what this writes equal to what that builds.
 //!
-//! Only the example's own files are staged. A repository with no commits can still hold
+//! Only the example's own files are committed. A repository with no commits can still hold
 //! files, and sweeping them into a commit titled after somebody else's corpus would be the
-//! command doing something it did not say.
+//! command doing something it did not say. An untracked file stays untracked. A staged one is
+//! refused, and each commit names its paths so one staged mid-run stays staged (#2850).
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -138,6 +139,9 @@ pub(super) struct WrittenExample {
     pub missing_dependencies: Vec<String>,
 }
 
+/// How many staged paths the refusal names before it counts the rest.
+const STAGED_SHOWN: usize = 10;
+
 /// Refuse a repository that already has a commit.
 ///
 /// An example is written as a history of its own. Replayed on top of somebody's commits it
@@ -160,6 +164,43 @@ fn require_no_commits(root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Refuse an index that already holds a file (#2850).
+///
+/// With no commit yet, every entry is something somebody staged. `ls-files` rather than
+/// `diff --cached`, which does not list an intent-to-add entry, and `:/` because the index is
+/// the whole repository's wherever `root` sits in it.
+fn require_empty_index(root: &Path, name: &str) -> Result<()> {
+    let listed = crate::git::Git::new(root)
+        .args(["ls-files", "--cached", "--full-name", "-z"])
+        .paths([":/"])
+        .run()?;
+    let mut staged: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
+    // An unmerged path is listed once per stage.
+    staged.dedup();
+    if staged.is_empty() {
+        return Ok(());
+    }
+    let mut shown: Vec<String> = staged
+        .iter()
+        .take(STAGED_SHOWN)
+        .map(|p| format!("      {p}\n"))
+        .collect();
+    if let Some(more) = staged.len().checked_sub(STAGED_SHOWN).filter(|n| *n > 0) {
+        shown.push(format!("      and {more} more\n"));
+    }
+    let shown = shown.concat();
+    bail!(
+        "{} has {} file(s) already staged, which the {name} example would commit \
+         as its own\n{shown}  \
+         Take each one out of the index, which leaves it on disk:\n      \
+         git rm --cached <file>\n  \
+         or write the example into an empty repository:\n      \
+         git init -q {name} && cd {name} && yidam init --example {name}",
+        root.display(),
+        staged.len()
+    );
+}
+
 fn stage(root: &Path, rels: &[&str]) -> Result<()> {
     crate::git::Git::new(root)
         .arg("add")
@@ -177,7 +218,17 @@ struct Stamp<'a> {
 }
 
 /// Run a git verb that makes a commit (`commit`, `merge`) under `stamp`.
-fn commit(root: &Path, verb: &[&str], rev: Option<&str>, stamp: &Stamp) -> Result<()> {
+///
+/// `paths` keeps a `commit` to what the example wrote: given none, it takes the whole index,
+/// and whatever was staged since [`require_empty_index`] with it. A `merge` takes no paths,
+/// and git refuses one over a staged file.
+fn commit(
+    root: &Path,
+    verb: &[&str],
+    rev: Option<&str>,
+    paths: &[&str],
+    stamp: &Stamp,
+) -> Result<()> {
     let mut git = crate::git::Git::new(root).args(verb);
     if let Some((name, email)) = stamp.author.and_then(|a| a.split_once(" <")) {
         let email = email.trim_end_matches('>');
@@ -197,7 +248,7 @@ fn commit(root: &Path, verb: &[&str], rev: Option<&str>, stamp: &Stamp) -> Resul
     if let Some(r) = rev {
         git = git.rev(r);
     }
-    git.run().map(|_| ()).with_context(|| {
+    git.paths(paths).run().map(|_| ()).with_context(|| {
         format!(
             "files are written and the commit `{}` was not made. If git asked who \
              you are, tell it and run the same command in a fresh directory:\n      \
@@ -280,6 +331,7 @@ fn replay(
                     root,
                     &["merge", "-q", "--no-ff", "--no-log"],
                     Some(&from),
+                    &[],
                     &stamp,
                 )?;
             }
@@ -298,9 +350,12 @@ fn replay(
                 if !rels.is_empty() {
                     stage(root, &rels)?;
                 }
-                if crate::git::Git::new(root)
-                    .args(["diff", "--cached", "--quiet"])
-                    .succeeded()
+                // Empty paths would ask about, and then commit, the whole index.
+                if rels.is_empty()
+                    || crate::git::Git::new(root)
+                        .args(["diff", "--cached", "--quiet"])
+                        .paths(&rels)
+                        .succeeded()
                 {
                     bail!(
                         "the {name} example's history entry {:?} adds no file; the binary \
@@ -308,7 +363,7 @@ fn replay(
                         c.message
                     );
                 }
-                commit(root, &["commit", "-q"], None, &stamp)?;
+                commit(root, &["commit", "-q"], None, &rels, &stamp)?;
                 committed.extend(rels);
             }
         }
@@ -325,17 +380,33 @@ fn replay(
         .collect();
     if !rest.is_empty() {
         write_files(root, &rest)?;
-        stage(root, &rest.iter().map(|(rel, _)| *rel).collect::<Vec<_>>())?;
+        let rels: Vec<&str> = rest.iter().map(|(rel, _)| *rel).collect();
+        stage(root, &rels)?;
         let message = "establish: the remainder of the corpus";
         let stamp = Stamp {
             message,
             date: None,
             author: history.author.as_deref(),
         };
-        commit(root, &["commit", "-q"], None, &stamp)?;
+        commit(root, &["commit", "-q"], None, &rels, &stamp)?;
         subjects.push(message.to_string());
     }
     Ok(subjects)
+}
+
+/// Write `corpus` and commit it as one `genesis:`, for an example with no history.
+fn genesis(root: &Path, name: &str, corpus: &[(&str, &[u8])]) -> Result<Vec<String>> {
+    write_files(root, corpus)?;
+    let all: Vec<&str> = corpus.iter().map(|(rel, _)| *rel).collect();
+    stage(root, &all)?;
+    let subject = genesis_subject(name);
+    let stamp = Stamp {
+        message: &subject,
+        date: None,
+        author: None,
+    };
+    commit(root, &["commit", "-q"], None, &all, &stamp)?;
+    Ok(vec![subject])
 }
 
 /// Write `name` into `root` and commit it. Split from [`init_example`] so a test can name the
@@ -359,23 +430,12 @@ pub(super) fn write_example(root: &Path, name: &str) -> Result<WrittenExample> {
             root.join(rel).display()
         );
     }
+    require_empty_index(root, name)?;
     let commits = history(name, files)?;
 
     let subjects = match commits {
         Some(history) => replay(root, name, &corpus, &history)?,
-        None => {
-            write_files(root, &corpus)?;
-            let all: Vec<&str> = corpus.iter().map(|(rel, _)| *rel).collect();
-            stage(root, &all)?;
-            let subject = genesis_subject(name);
-            let stamp = Stamp {
-                message: &subject,
-                date: None,
-                author: None,
-            };
-            commit(root, &["commit", "-q"], None, &stamp)?;
-            vec![subject]
-        }
+        None => genesis(root, name, &corpus)?,
     };
 
     let beside = root.parent().unwrap_or(root);
@@ -504,5 +564,112 @@ mod tests {
             !tmp.path().join(HISTORY).exists(),
             "the manifest was written"
         );
+    }
+
+    /// What `git ls-files` says is staged in a repository with no commits.
+    fn staged(root: &Path) -> String {
+        crate::git::fixture::git_out(root, &["ls-files", "--cached"])
+    }
+
+    /// The refusal for `root`, which must leave no corpus and no commit behind.
+    fn refused_for_the_index(root: &Path, name: &str) -> String {
+        let err = write_example(root, name).unwrap_err().to_string();
+        assert!(err.contains("already staged"), "{err}");
+        assert!(!root.join(".yidam").exists(), "something was written");
+        assert!(!crate::git::Git::new(root)
+            .args(["rev-parse", "--verify", "-q"])
+            .rev("HEAD")
+            .succeeded());
+        err
+    }
+
+    /// #2850: `commit` takes the whole index, so a staged file went into the example's
+    /// genesis commit, under the example's author or the reader's name.
+    #[test]
+    fn a_staged_file_is_refused_and_stays_staged() {
+        for name in ["rulebook", "streamflow"] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            crate::git::fixture::init(tmp.path());
+            crate::git::fixture::write(tmp.path(), "PRIVATE.txt", "private\n");
+            crate::git::fixture::write(tmp.path(), "notes.txt", "mine\n");
+            crate::git::fixture::git(tmp.path(), &["add", "PRIVATE.txt"]);
+            let err = refused_for_the_index(tmp.path(), name);
+            assert!(err.contains("\n      PRIVATE.txt\n"), "{err}");
+            assert!(!err.contains("notes.txt"), "untracked is not staged: {err}");
+            assert_eq!(staged(tmp.path()), "PRIVATE.txt");
+            assert!(tmp.path().join("notes.txt").exists());
+        }
+    }
+
+    /// An intent-to-add entry, and one whose file has since been deleted, are both in the
+    /// index, and `git diff --cached` does not list the first.
+    #[test]
+    fn an_intended_or_deleted_entry_is_staged_too() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        crate::git::fixture::write(tmp.path(), "intended.txt", "later\n");
+        crate::git::fixture::git(tmp.path(), &["add", "-N", "intended.txt"]);
+        crate::git::fixture::write(tmp.path(), "gone.txt", "gone\n");
+        crate::git::fixture::git(tmp.path(), &["add", "gone.txt"]);
+        std::fs::remove_file(tmp.path().join("gone.txt")).unwrap();
+        let err = refused_for_the_index(tmp.path(), "rulebook");
+        assert!(err.contains("intended.txt"), "{err}");
+        assert!(err.contains("gone.txt"), "{err}");
+    }
+
+    /// The index is read, so no exclude rule hides an entry from the refusal.
+    #[test]
+    fn a_staged_gitignore_under_another_excludes_file_is_refused() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        crate::git::fixture::write(tmp.path(), ".gitignore", "*.txt\n");
+        crate::git::fixture::write(tmp.path(), "excludes", "*\n");
+        crate::git::fixture::git(tmp.path(), &["config", "core.excludesFile", "excludes"]);
+        crate::git::fixture::git(tmp.path(), &["add", "-f", ".gitignore"]);
+        let err = refused_for_the_index(tmp.path(), "rulebook");
+        assert!(err.contains(".gitignore"), "{err}");
+    }
+
+    #[test]
+    fn a_long_list_of_staged_files_is_capped() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        for i in 0..STAGED_SHOWN + 3 {
+            crate::git::fixture::write(tmp.path(), &format!("f{i:02}"), "x\n");
+        }
+        crate::git::fixture::git(tmp.path(), &["add", "-A"]);
+        let err = refused_for_the_index(tmp.path(), "rulebook");
+        assert!(err.contains("and 3 more"), "{err}");
+        assert!(err.contains(&format!("f{:02}", STAGED_SHOWN - 1)), "{err}");
+        assert!(!err.contains(&format!("f{STAGED_SHOWN:02}")), "{err}");
+    }
+
+    /// A file staged after the refusal was asked stays out of the commits, with a history
+    /// and without one.
+    #[test]
+    fn a_commit_takes_only_the_paths_it_names() {
+        for name in ["streamflow", "property"] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            crate::git::fixture::init(tmp.path());
+            crate::git::fixture::write(tmp.path(), "PRIVATE.txt", "private\n");
+            crate::git::fixture::git(tmp.path(), &["add", "PRIVATE.txt"]);
+            let files = files_of(name).unwrap();
+            let corpus: Vec<(&str, &[u8])> = files
+                .iter()
+                .copied()
+                .filter(|(rel, _)| *rel != HISTORY)
+                .collect();
+            match history(name, files).unwrap() {
+                Some(h) => replay(tmp.path(), name, &corpus, &h).unwrap(),
+                None => genesis(tmp.path(), name, &corpus).unwrap(),
+            };
+            let tracked = crate::git::fixture::git_out(
+                tmp.path(),
+                &["log", "--all", "--format=", "--name-only"],
+            );
+            assert!(!tracked.contains("PRIVATE.txt"), "{name}: {tracked}");
+            let status = crate::git::fixture::git_out(tmp.path(), &["status", "--porcelain"]);
+            assert_eq!(status.trim(), "A  PRIVATE.txt", "{name}");
+        }
     }
 }
