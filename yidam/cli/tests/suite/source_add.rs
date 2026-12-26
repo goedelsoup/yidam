@@ -576,8 +576,7 @@ fn add_offline_reads_a_recorded_pin_and_writes_the_pinned_identifier() {
 
 /// `report_goldens` reaches none of these three: its fixture holds no pack, and `add` commits.
 /// So the paths each emits over a staged pack are held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_field_is_declared_in_the_schema() {
+fn hold_source_add_reports() {
     let schema: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(
             common::repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
@@ -596,8 +595,38 @@ fn every_emitted_field_is_declared_in_the_schema() {
         )
     ));
     let dir = corpus(GOOD);
+    // A pack that came with the template, and does not need a contact.
+    let vendored = corpus(GOOD);
+    let optional = GOOD.replace("\"required\"", "\"optional\"");
+    let from = vendored.path().join(".yidam/sources/scholarly");
+    let to = vendored.path().join(".yidam/.vendor/sources/scholarly");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(&from, &to).unwrap();
+    std::fs::write(to.join("pack.toml"), optional).unwrap();
+    // A publisher on this machine, so a search can ask one.
+    let body = SEARCH.as_bytes();
+    let mut answer = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    answer.extend_from_slice(body);
+    let (port, served) = crate::catalog_fetch::serve_bytes(vec![answer]);
+    let asked = corpus(&GOOD.replace("contact      = \"required\"\n", "").replace(
+        "https://api.crossref.org",
+        &format!("http://127.0.0.1:{port}"),
+    ));
+    let network = json(
+        asked.path(),
+        &["search", "scholarly", "retinal imaging"],
+        &[("CROSSREF_TOKEN", "t")],
+    );
+    served.join().unwrap();
     let reports = [
         ("source list", json(blocked.path(), &["list"], &[])),
+        ("source list", json(vendored.path(), &["list"], &[])),
+        ("source search", network),
         (
             "source search",
             json(
@@ -632,13 +661,17 @@ fn every_emitted_field_is_declared_in_the_schema() {
         mine.map(|(_, report)| report)
     };
     common::assert_emits("source list", of("source list"), &[]);
+    common::assert_declared("source list", of("source list"));
+    common::assert_field_printed("source list", "source_packs", of("source list"), &[]);
     common::assert_emits("source search", of("source search"), &[]);
     common::assert_shape("source search", of("source search"), &[]);
     common::assert_emits("source add", of("source add"), &[]);
+    // Only a transform fills a draft's date and description, and the pack's has neither to give.
+    // `catalog_fetch.rs` drafts from a publisher that answers.
     let mut unreached = vec![
         "drafts[].draft.date",
         "drafts[].draft.description",
-        "fetched[]",
+        "drafts[].answered = network",
     ];
     // A pack's transform fills a draft, and a build without them leaves it unanswered.
     if cfg!(not(feature = "source-transforms")) {
@@ -648,9 +681,12 @@ fn every_emitted_field_is_declared_in_the_schema() {
             "drafts[].draft.identifiers[]",
             "drafts[].draft.name",
             "drafts[].locations[].via",
+            "drafts[].answered = fixture",
         ]);
     }
-    common::assert_shape("source add", of("source add"), &unreached);
+    let fetches = crate::catalog_fetch::source_add_fetches();
+    let added = of("source add").chain(&fetches);
+    common::assert_shape("source add", added, &unreached);
     for key in ["source_packs", "drafts"] {
         let items = &schema["properties"][key]["items"]["properties"];
         for field in items.as_object().unwrap().keys() {
@@ -672,4 +708,18 @@ fn every_emitted_field_is_declared_in_the_schema() {
             "the schema declares `{path}` and nothing emits it"
         );
     }
+}
+
+#[test]
+#[cfg(not(feature = "source-transforms"))]
+fn every_emitted_field_is_declared_in_the_schema() {
+    hold_source_add_reports();
+}
+
+/// The same in a build with transforms. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "source-transforms")]
+fn every_field_a_build_with_transforms_emits_is_declared() {
+    hold_source_add_reports();
 }

@@ -187,6 +187,7 @@ fn a_refused_act_is_what_the_next_run_reads_first() {
     );
     assert!(first.contains("yidam index build"), "{text}");
     assert!(first.contains("no embedding model here"), "{text}");
+    common::assert_prints("cycle acts", [&report(root)], &["acts[].outcome = refused"]);
 }
 
 #[test]
@@ -666,6 +667,7 @@ fn the_report_is_the_one_the_schema_declares() {
     )
     .unwrap();
     let doc = report(root);
+    common::assert_field_printed("cycle acts", "acts", [&doc], &["acts[].outcome = refused"]);
     let errors: Vec<String> = jsonschema::validator_for(&schema)
         .unwrap()
         .iter_errors(&doc)

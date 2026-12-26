@@ -567,6 +567,7 @@ fn add_locks_the_node_count_the_graph_reads_not_the_class_files() {
     let r = run(&consumer, &["query", "--across", "*", "--format", "json"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    common::assert_prints("query", [&doc], &["scope = across"]);
     let queried = doc["results"]
         .as_array()
         .unwrap()

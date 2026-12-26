@@ -4,8 +4,8 @@
 //! The shared reports fixture holds no dependency, and giving it one would move `doctor`,
 //! `lint` and `status` for three SDK runners and the extension that grade against it. So
 //! `asks` is exempted from the golden matrix's reachability roster, and this is the one place
-//! its declaration is held against a real document. `report_goldens.rs`'s `UNREACHED` names
-//! this file.
+//! its declaration is held against a real document. `report_goldens.rs`'s `HELD_ELSEWHERE`
+//! names this file.
 
 use crate::common::yidam;
 use std::path::Path;
@@ -80,35 +80,8 @@ fn every_field_open_questions_emits_for_an_ask_is_declared_in_the_schema() {
         "an ask is listed beside the corpus's questions, never among them: {doc}"
     );
 
-    let mut emitted = std::collections::BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in &emitted {
-        assert!(
-            common::declares(&schema, path),
-            "`open-questions` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    for required in schema["properties"]["asks"]["items"]["required"]
-        .as_array()
-        .unwrap()
-    {
-        let key = required.as_str().unwrap();
-        assert!(asks.iter().all(|a| a.get(key).is_some()), "{key}: {doc}");
-    }
-    // The walk descended into the items, and the optional field was reached by the ask that
-    // names a node. Without this the loop above is satisfied by an empty array.
-    for witness in [
-        "asks[].ask",
-        "asks[].package",
-        "asks[].node",
-        "asks[].pin",
-        "asks[].title",
-    ] {
-        assert!(
-            emitted.contains(witness),
-            "never emitted `{witness}`: {emitted:?}"
-        );
-    }
+    common::assert_declared("open-questions", [&doc]);
+    common::assert_field_printed("open-questions", "asks", [&doc], &[]);
     assert!(
         !common::declares(&schema, "asks[].nonesuch"),
         "`declares` said yes to a field the schema does not carry, so the check above holds nothing"

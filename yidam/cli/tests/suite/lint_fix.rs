@@ -154,6 +154,8 @@ fn a_crlf_node_stays_crlf() {
     let tmp = repo();
     let crlf = |t: &str| node(t).replace('\n', "\r\n");
     put(tmp.path(), NODE, &crlf("  drainage: \"24\"\n"));
+    let doc = common::run(tmp.path(), &["lint", "--warn", "--format", "json"]).json();
+    common::assert_field_printed("lint", "checks[].violations[].fix", [&doc], &[]);
     repairs(tmp.path(), "property-type", NODE, &crlf("  drainage: 24\n"));
 }
 

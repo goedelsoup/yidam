@@ -4,7 +4,7 @@
 //! *wiring*: that `[object] paths` reaches both readers through a real binary over a real
 //! `git ls-files`, and that the populated `kuten.coupling` a report emits is the shape
 //! `report.schema.json` declares. The shared golden fixture declares no object, so this is the
-//! only place that shape is held against a document (see `UNREACHED` in `report_goldens.rs`).
+//! only place that shape is held against a document.
 //!
 //! # The shape is measured, not invented
 //!
@@ -294,6 +294,21 @@ fn every_emitted_field_is_declared_in_the_schema() {
 
     let tmp = stage(true);
     let doc = json(tmp.path(), &["kuten", "check"]);
+    common::assert_field_printed("kuten check", "kuten.coupling", [&doc], &[]);
+    common::assert_prints(
+        "kuten check",
+        [&doc],
+        &[
+            "kuten.findings[].declared",
+            "kuten.findings[].measured",
+            "kuten.findings[].metric",
+            "kuten.findings[].question",
+            "kuten.findings[].slot",
+            "kuten.findings[].verdict",
+            "kuten.findings[].verdict = divergent",
+            "kuten.findings[].verdict = vintage",
+        ],
+    );
     let mut emitted = std::collections::BTreeSet::new();
     paths_of(&doc, "", &mut emitted);
     for path in &emitted {

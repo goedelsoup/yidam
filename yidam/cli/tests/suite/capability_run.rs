@@ -412,8 +412,7 @@ fn the_json_report_carries_the_envelope_every_other_report_carries() {
 
 /// The whole of a run's report, held to `report.schema.json` (#2747): a run that committed, one
 /// that found everything fresh, and one that reproduced a receipt and wrote a note.
-#[test]
-fn a_run_reports_what_the_contract_declares() {
+fn hold_capability_run_reports() {
     let e = Example::materialize_runnable("streamflow");
     let json = |args: &[&str]| -> serde_json::Value {
         let (out, err, code) = e.run(&[args, &["--format", "json"]].concat());
@@ -426,15 +425,37 @@ fn a_run_reports_what_the_contract_declares() {
     with_ageing(&e, "travel-tier", 0);
     settle(&e);
     let noted = json(&["run", "travel-tier"]);
-    let docs = [&first, &fresh, &noted];
+    // Nothing is committed, so a dry run plans every step and cannot say how fresh the last is.
+    let staged = Example::materialize_runnable("streamflow");
+    let (planned, err, code) = staged.run(&["run", "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{planned}{err}");
+    let planned = serde_json::from_str(&planned).unwrap();
+    // A step nothing waits for, under an epistemic verb, whose result is a proposal.
+    with_verb(&e, "disclosure-envelope", "revise");
+    let proposed = json(&["run", "disclosure-envelope"]);
+    let docs = [&first, &fresh, &noted, &planned, &proposed];
     common::assert_emits("run", docs, &[]);
     // The typed step is the one here that writes to stderr, and only a build with Gluon runs it.
-    let unreached: &[&str] = if cfg!(feature = "calculators-gluon") {
-        &[]
-    } else {
-        &["run_step.step_stderr"]
+    // Every build prints the key, null where a step wrote nothing.
+    let unreached: &[&str] = match cfg!(feature = "calculators-gluon") {
+        true => &[],
+        false => &["run_step.step_stderr"],
     };
     common::assert_shape("run", docs, unreached);
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn a_run_reports_what_the_contract_declares() {
+    hold_capability_run_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn a_run_with_gluon_reports_what_the_contract_declares() {
+    hold_capability_run_reports();
 }
 
 /// A re-run against an unchanged corpus records that nothing happened by writing nothing.

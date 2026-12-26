@@ -263,6 +263,7 @@ fn what_only_this_history_reports_is_declared() {
     let since = json(dir, &[&all, &select[..]].concat());
     assert_eq!(since["series"][0]["rejected"]["code"], "unknown-class");
     common::assert_declared("query", [&now, &series, &refused, &since]);
+    common::assert_field_printed("query", "series[].rejected", [&since], &[]);
 }
 
 /// A commit that changed nothing under `.yidam/corpus` gets no row. A series is read by

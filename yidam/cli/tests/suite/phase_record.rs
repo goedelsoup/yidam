@@ -584,11 +584,35 @@ fn an_interrupted_phase_reads_interrupted_and_a_finished_one_reads_active() {
     assert_eq!(row["source"], "record");
     assert_eq!(row["type"], "Investigation");
 
+    let interrupted = rows;
     f.resync();
     f.second_fails(false);
     f.ok(&["phase", "run"]);
     let rows = f.json(&["phases"]);
     assert_eq!(rows["phases"][0]["state"], "active");
+    common::assert_prints(
+        "phases",
+        [&interrupted, &rows],
+        &[
+            "phases[].source = record",
+            "phases[].state = active",
+            "phases[].state = interrupted",
+            "phases[].type",
+        ],
+    );
+
+    // A phase whose commit the branch holds as another commit, as a rebase merge leaves it.
+    f.resync();
+    let root = f.root();
+    git(&root, &["switch", "-q", "main"]);
+    f.ok(&["phase", "start", "rebased", "--type", "Investigation"]);
+    git(&root, &["switch", "-q", "phase/rebased"]);
+    commit_on_phase(&f, &["mirror/a.yml"], "scaffold: a mirror");
+    git(&root, &["switch", "-q", "main"]);
+    commit_on_phase(&f, &["mirror/b.yml"], "scaffold: another");
+    git(&root, &["cherry-pick", "main..phase/rebased"]);
+    let rebased = f.json(&["phases"]);
+    common::assert_prints("phases", [&rebased], &["phases[].state = rewritten"]);
 }
 
 /// RFC-0028 §3's ranking, in the case that decides it: the record is authoritative only where
@@ -1226,7 +1250,12 @@ fn every_phase_report_carries_what_the_contract_declares() {
 
     common::assert_emits("phase start", [&start], &[]);
     common::assert_shape("phase start", [&start], &[]);
-    let runs = [&plan, &run];
+    // A second phase over the same input: every step's result still stands, so it runs none.
+    f.resync();
+    f.json(&["phase", "start", "second-axis", "--type", "Investigation"]);
+    git(&root, &["switch", "-q", "phase/second-axis"]);
+    let fresh = f.json(&["phase", "run"]);
+    let runs = [&plan, &run, &fresh];
     common::assert_emits("phase run", runs, &[]);
     common::assert_shape("phase run", runs, &[]);
     let settles = [&open, &asked, &dirty, &staged, &unclaimed, &merged];

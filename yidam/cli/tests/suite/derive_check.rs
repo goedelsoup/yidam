@@ -6,7 +6,7 @@
 //! the arm every repository is in — nothing declared, nothing read, a pass — and this stages the
 //! other two: an argument that holds, and one that routes around a declared refusal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::common;
 
@@ -271,96 +271,43 @@ fn a_mapping_with_no_records_fails() {
     assert!(r.stdout.contains("no `records` pointers"), "{}", r.stdout);
 }
 
-fn fixture_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports")
-}
+/// Each tier a claim can rest on, and a citation that names no node.
+const OPEN: &str = "\
+claim: The gate moves at night.
+reach: public
+cites:
+  - node: reach/headwater
+    span: Whether the gate moves at night
+";
+const UNRESOLVED: &str = "\
+claim: The gate moves.
+reach: public
+cites:
+  - node: reach/nowhere
+    span: the gate moves
+";
 
-/// Every path the report emits is declared in the committed schema, and the populated arm is
-/// what emits them. `report_goldens.rs`'s `UNREACHED` points here for `derivations`.
+/// The report's own fields, held to the committed schema both ways over the arm that has them. The
+/// goldens' fixture declares no `[derive] paths`.
 #[test]
-fn every_emitted_field_is_declared_in_the_schema() {
-    let schema: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(fixture_dir().join("report.schema.json")).unwrap(),
-    )
-    .unwrap();
+fn every_field_of_a_derivation_is_printed_and_declared() {
     let tmp = stage(
         &[
             ("dossier/weekly.yml", HOLDS),
             ("dossier/memo.md", ROUTES_AROUND),
+            ("dossier/night.yml", OPEN),
+            ("dossier/lost.yml", UNRESOLVED),
             ("packs/a.json", PACK),
+            (
+                ".yidam/corpus/reach/headwater.yml",
+                "class: reach\nlabel: Headwater\ndescription: |\n  Whether the gate moves at \
+                 night is not known [open]. The record does not say who opens it.\n",
+            ),
         ],
         true,
     );
     std::fs::write(tmp.path().join(".yidam/config.toml"), RECORDS).unwrap();
     let doc = json(tmp.path());
-    let mut emitted = std::collections::BTreeSet::new();
-    paths_of(&doc, "", &mut emitted);
-    for path in &emitted {
-        assert!(
-            declares(&schema, path),
-            "`derive check` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    for absent in ["nonesuch", "derivations[].nonesuch"] {
-        assert!(!declares(&schema, absent), "the walk declares `{absent}`");
-    }
-    for witness in [
-        "derive_paths",
-        "records",
-        "derivations[].record",
-        "derivations[].tier",
-        "derivations[].spans[].standing",
-        "derivations[].findings[].node",
-        "derivations[].findings[].severity",
-    ] {
-        assert!(
-            emitted.contains(witness),
-            "never emitted `{witness}`: {emitted:?}"
-        );
-    }
-}
-
-/// `regen_check.rs`'s walk: every path a document carries a value at.
-fn paths_of(node: &serde_json::Value, path: &str, out: &mut std::collections::BTreeSet<String>) {
-    match node {
-        serde_json::Value::Object(map) => {
-            for (key, child) in map {
-                let here = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                out.insert(here.clone());
-                paths_of(child, &here, out);
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                paths_of(item, &format!("{path}[]"), out);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// `regen_check.rs`'s schema lookup, in the same notation.
-fn declares(schema: &serde_json::Value, path: &str) -> bool {
-    let mut node = schema;
-    for segment in path.split('.') {
-        let (key, arrays) = match segment.split_once("[]") {
-            Some((key, rest)) => (key, rest.matches("[]").count() + 1),
-            None => (segment, 0),
-        };
-        node = match node.get("properties").and_then(|p| p.get(key)) {
-            Some(child) => child,
-            None => return false,
-        };
-        for _ in 0..arrays {
-            node = match node.get("items") {
-                Some(items) => items,
-                None => return false,
-            };
-        }
-    }
-    true
+    common::assert_declared("derive check", [&doc]);
+    common::assert_field_printed("derive check", "derivations", [&doc], &[]);
 }

@@ -1086,8 +1086,7 @@ fn counted(host: &Path) {
 
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
 /// report emits is held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_collate_field_is_declared_in_the_schema() {
+fn hold_intersect_collate_reports() {
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             crate::common::repo_root()
@@ -1134,33 +1133,52 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     let measured_checked = intersect(&root, &["check", "--format", "json"])
         .failed()
         .json();
+    // A rule that decides nothing, a norm no paper is under, and a class no binding names.
+    let bare_tmp = world();
+    let bare_root = bare_tmp.path().join("host");
+    standard(
+        &bare_root,
+        "withdrawn",
+        r#"paper[decision = "withdrawn"]"#,
+        None,
+    );
+    write(
+        &bare_root,
+        ".yidam/roles/submission/recorded.rego",
+        "package norm\nviolated := set()\nsatisfied := set()\n",
+    );
+    write(
+        &bare_tmp.path().join("harbor-2026"),
+        ".yidam/corpus/sponsor.ont.yml",
+        "class: sponsor\nlabel: Sponsor\ndescription: A sponsor.\n",
+    );
+    let bare = collate(&bare_root, "reviewing").json();
+    let bare_checked = intersect(&bare_root, &["check", "--format", "json"]).json();
     // `landed` needs `--land`, and the landing test holds it.
-    let docs = [&full, &ruled, &measured];
+    let docs = [&full, &ruled, &measured, &bare];
     crate::common::assert_emits("intersect collate", docs, &["landed"]);
-    // Each build writes one side of a measure and cannot reach the other.
-    let gluon = cfg!(feature = "calculators-gluon");
-    let of_a_cell: &[&str] = match gluon {
-        true => &["norms[].cells[].declined"],
-        false => &["norms[].cells[].quantities", "norms[].cells[].summary"],
+    let of_a_cell = |at: &str| -> Vec<String> {
+        let mut names = crate::common::unmeasured(&format!("{at}norms[].cells[]"), false);
+        // `intersect/judge.rs` breaks the binary to show it: no rule can see an unbound node.
+        names.push(format!("{at}failures[].variation = unbound-nodes"));
+        names
     };
-    crate::common::assert_printed("intersect collate", docs, of_a_cell);
-    let docs = [&checked, &ruled_checked, &measured_checked];
+    crate::common::assert_printed(
+        "intersect collate",
+        docs,
+        &crate::common::borrowed(&of_a_cell("")),
+    );
+    let docs = [&checked, &ruled_checked, &measured_checked, &bare_checked];
     crate::common::assert_emits("intersect check", docs, &[]);
     // `intersect.rs` holds what is not a collation.
-    let of_a_check: &[&str] = match gluon {
-        true => &[
-            "collations[].norms[].cells[].declined",
-            "intersections",
-            "roles",
-        ],
-        false => &[
-            "collations[].norms[].cells[].quantities",
-            "collations[].norms[].cells[].summary",
-            "intersections",
-            "roles",
-        ],
-    };
-    crate::common::assert_printed("intersect check", docs, of_a_check);
+    let of_a_check = of_a_cell("collations[].");
+    crate::common::assert_declared("intersect check", docs);
+    crate::common::assert_field_printed(
+        "intersect check",
+        "collations",
+        docs,
+        &crate::common::borrowed(&of_a_check),
+    );
 
     let mut emitted = std::collections::BTreeSet::new();
     for (command, report) in [
@@ -1233,6 +1251,20 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     expected.sort();
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
     assert!(missing.is_empty(), "not emitted: {missing:?}\n{full:#}");
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn every_emitted_collate_field_is_declared_in_the_schema() {
+    hold_intersect_collate_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn every_collate_field_a_build_with_gluon_emits_is_declared() {
+    hold_intersect_collate_reports();
 }
 
 // ── landing (RFC-0086, the Phase 6 amendment; #2355) ─────────────────────────

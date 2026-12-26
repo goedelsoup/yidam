@@ -447,6 +447,7 @@ fn a_worktree_reads_the_main_index_built_at_an_ancestor() {
         serde_json::from_str(&yidam_stdout(&wt, &["index", "status", "--format", "json"])).unwrap();
     assert_eq!(report["index_present"], true, "{report}");
     assert_eq!(report["index_source"], "shared", "{report}");
+    common::assert_prints("index status", [&report], &["index_source = shared"]);
     let path = PathBuf::from(report["index_path"].as_str().unwrap());
     assert_eq!(
         path.canonicalize().unwrap(),
@@ -461,6 +462,16 @@ fn a_worktree_reads_the_main_index_built_at_an_ancestor() {
     .unwrap();
     assert_eq!(report["index_source"], "local", "{report}");
 
+    common::assert_prints(
+        "index status",
+        [&report],
+        &[
+            "index_source = local",
+            "stale_dependencies[].name",
+            "stale_dependencies[].reason",
+            "stale_dependencies[].reason = not_indexed",
+        ],
+    );
     let doctor = yidam_stdout(&wt, &["doctor"]);
     assert!(doctor.contains("the main worktree's"), "{doctor}");
 }
@@ -2113,32 +2124,9 @@ fn a_recorded_session_is_reported_by_yidam_record() {
         );
     }
 
-    // Every emitted path is declared, which the golden cannot hold: the shared fixture keeps no
-    // record, so its rows are exempt there (`UNREACHED`) and held here.
-    let schema: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let mut emitted = BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in &emitted {
-        assert!(
-            common::declares(&schema, path),
-            "`record` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    // A walk that says yes to everything passes the loop above, and one that stopped at the
-    // envelope never reaches a row.
-    assert!(!common::declares(&schema, "consumption.tools[].nonesuch"));
-    for witness in ["consumption.tools[].p50_ms", "consumption.tools[].tier"] {
-        assert!(
-            emitted.contains(witness),
-            "never emitted `{witness}`: {emitted:?}"
-        );
-    }
+    // The shared fixture keeps no record, so no golden has a row of this.
+    common::assert_declared("record", [&doc]);
+    common::assert_field_printed("record", "consumption", [&doc], &[]);
 }
 
 /// A withdrawn node's reads are found again (#2303), through the digests a real server wrote.
@@ -2250,9 +2238,22 @@ fn a_recorded_session_names_the_calls_that_reached_a_node() {
             "`record --node` emits `{path}`, which report.schema.json does not declare"
         );
     }
-    common::assert_emits("record", [&doc], &["consumption", "fold"]);
-    common::assert_declared("record", [&doc]);
-    common::assert_field_printed("record", "node_calls", [&doc], &[]);
+    // Asked of the node after it is gone, which is recorded as an error, and then of a node that is
+    // there, one that never was, and one in a dependency this corpus does not have.
+    record.write_all(b"\n").unwrap();
+    {
+        let mut client = McpClient::spawn(root);
+        client.initialize();
+        client.tool_refusal("get_node", json!({"id": id}));
+    }
+    let ask = |node: &str| -> Value {
+        serde_json::from_str(&yidam(&["record", "--node", node, "--format", "json"])).unwrap()
+    };
+    let asked = [&id, &other, &format!("{id}x"), "nosuch::concept/a"].map(ask);
+    let docs = [&doc, &asked[0], &asked[1], &asked[2], &asked[3]];
+    common::assert_emits("record", docs, &["consumption", "fold"]);
+    common::assert_declared("record", docs);
+    common::assert_field_printed("record", "node_calls", docs, &[]);
     assert!(
         emitted.contains("node_calls.calls[].results"),
         "{emitted:?}"
@@ -2367,7 +2368,7 @@ fn a_fold_commits_the_record_and_loses_no_line() {
     );
 
     // Every path the fold emits is declared, which the golden cannot hold: its fixture writes
-    // no commits, so `fold` is exempt there (`UNREACHED`) and held here.
+    // no commits, so `fold` is held here.
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),

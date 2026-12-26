@@ -1695,8 +1695,7 @@ fn the_reference_change_counts_what_workloads_prod_now_holds() {
 
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
 /// report emits is held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_diff_field_is_declared_in_the_schema() {
+fn hold_intersect_diff_reports() {
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             crate::common::repo_root()
@@ -1766,19 +1765,120 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
     let (_measured_tmp, measured_root) = measured_diff_world();
     let measured = diff_json(&measured_root, "HEAD~1..HEAD");
+    // Each change that has a reason of its own, read forward and then as the change back.
+    let mut both = vec![diff(&lawless, "HEAD..HEAD~1", &["--format", "json"]).json()];
+    // `reply-31` has the lowest token of the nodes bound here under both seeds, so the rule that
+    // reads the first node answers alike until the order is reversed.
+    write(
+        &lawless,
+        ".yidam/corpus/filing/reply-31.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\n",
+    );
+    commit(
+        &lawless,
+        "feat: a filing whose token is the lowest under both seeds",
+    );
+    let order = diff(&lawless, "HEAD~1..HEAD", &["--format", "json"]).json();
+    crate::common::assert_prints(
+        "intersect diff",
+        [&order],
+        &["failures[].variation = order"],
+    );
+    both.push(order);
+    both.push(diff_json(&measured_root, "HEAD..HEAD~1"));
+    let (tmp, root) = judged_diff_world();
+    let mut step = |message: &str| {
+        commit(&root, message);
+        both.push(diff_json(&root, "HEAD~1..HEAD"));
+        both.push(diff_json(&root, "HEAD..HEAD~1"));
+    };
+    let filing = |name: &str, rest: &str| {
+        let text = format!("class: filing\nlabel: {name}\ndescription: A filing.\n{rest}");
+        write(&root, &format!(".yidam/corpus/filing/{name}.yml"), &text);
+    };
+    // Every norm selects something from here on. A gap's identity does not hold its norm, so one
+    // empty norm at both states would hide another that empties.
+    filing("brief", "properties:\n  status: disputed\n");
+    step("fix: the brief is disputed");
+    filing("motion", "properties:\n  status: settled\n");
+    step("fix: the motion cites nothing");
+    filing("reply", "moved-from: ../filing/never.yml\n");
+    std::fs::remove_file(root.join(".yidam/corpus/filing/motion.yml")).unwrap();
+    filing("first", "moved-from: ../filing/motion.yml\n");
+    filing("second", "moved-from: ../filing/motion.yml\n");
+    step("fix: a move from nowhere, and two from one filing");
+    write(&root, ".yidam/corpus/filing/motion.yml", MOTION_CITING);
+    commit(&root, "fix: the motion again");
+    unbind_rests_on(&root);
+    step("fix: the binding reads no rests-on");
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, text.replace("source = [\"exhibit\"]\n", "")).unwrap();
+    step("fix: the binding reads no exhibit");
+    let silent = "package norm\nviolated := set()\nsatisfied := set()\n";
+    let rules = tmp.path().join("rules");
+    judged(&rules, "claims", "claim", "claims.rego", silent);
+    repin(
+        &root,
+        &commit_rules_again(&rules, "feat: claims decides nothing"),
+    );
+    step("chore: the rule that decides nothing");
+
+    // The same changes under norms that measure: a build with Gluon says why a value is gone.
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    let measure = |script: &str| {
+        for (name, selects) in [
+            ("claims", "claim"),
+            ("sourced", "claim -rests-on-> source"),
+            ("settled", r#"claim[certainty = "settled"]"#),
+        ] {
+            crate::intersect::measured(&rules, name, selects, "support.glu", script);
+        }
+        repin(&root, &commit_rules_again(&rules, "feat: three measured"));
+        commit(&root, "chore: the rules that measure");
+    };
+    measure(crate::intersect::SUPPORT);
+    let disputed = MOTION_CITING.replace("settled", "disputed");
+    write(&root, ".yidam/corpus/filing/motion.yml", &disputed);
+    commit(&root, "fix: the motion is disputed");
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+    unbind_rests_on(&root);
+    commit(&root, "fix: the binding reads no rests-on");
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+    let nothing = crate::intersect::SUPPORT.replace("if selected node.id then", "if False then");
+    assert_ne!(nothing, crate::intersect::SUPPORT);
+    measure(&nothing);
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+
     let mut excused = vec![
         // The failure here is of the law, which names no one rule.
         "failures[].rule",
         // A moved node that leaves a norm, or whose gap opens as it moves.
         "norms[].applies.left[].was",
         "gaps.opened[].was",
+        // `intersect/judge.rs` breaks the binary to show it: no rule can see an unbound node.
+        "failures[].variation = unbound-nodes",
     ];
     // Only a build with Gluon has a quantity, and no node here moves and is measured differently.
-    excused.push(match cfg!(feature = "calculators-gluon") {
-        true => "norms[].quantities[].was",
-        false => "norms[].quantities",
+    excused.extend(match cfg!(feature = "calculators-gluon") {
+        true => &["norms[].quantities[].was"][..],
+        false => &[
+            "norms[].quantities",
+            "norms[].quantities[].after",
+            "norms[].quantities[].before",
+            "norms[].quantities[].name",
+            "norms[].quantities[].node",
+            "norms[].quantities[].reason",
+            "norms[].quantities[].reason = absent",
+            "norms[].quantities[].reason = no-value",
+            "norms[].quantities[].reason = not-evaluated",
+            "norms[].quantities[].reason = not-selected",
+            "norms[].quantities[].was",
+        ],
     });
-    let docs = [&nodes, &moved, &unaligned, &failed, &measured];
+    let mut docs = vec![&nodes, &moved, &unaligned, &failed, &measured];
+    docs.extend(&both);
     crate::common::assert_printed("intersect diff", docs, &excused);
     for path in &emitted {
         assert!(
@@ -1879,6 +1979,20 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         missing.is_empty(),
         "not emitted: {missing:?}\n{moved:#}\n{unaligned:#}\n{failed:#}"
     );
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn every_emitted_diff_field_is_declared_in_the_schema() {
+    hold_intersect_diff_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn every_diff_field_a_build_with_gluon_emits_is_declared() {
+    hold_intersect_diff_reports();
 }
 
 /// A binding at a past commit is compared with the pin at that commit, and not with the one

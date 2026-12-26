@@ -249,7 +249,7 @@ fn the_committed_negative_goal_passes_on_the_anchored_arm_and_stays_out_of_the_m
     );
 }
 
-/// The three reports `bench` prints, held to `report.schema.json` (#2747): over a goal set, over the
+/// The reports `bench` prints, held to `report.schema.json` (#2747): over a goal set, over the
 /// generated corpora of `--scaling`, and the manifest of one of them under `--write`.
 #[test]
 fn every_bench_report_carries_what_the_contract_declares() {
@@ -268,16 +268,30 @@ fn every_bench_report_carries_what_the_contract_declares() {
     })
     .collect();
     common::assert_emits("bench", &docs, &[]);
+    // The negative goal again, asked in words no node has, and naming another reason than the one
+    // the corpus gives.
+    let goals = dir.path().join(".yidam/bench/goals.yml");
+    let text = std::fs::read_to_string(&goals).unwrap();
+    let text = text
+        .replace("flat: cubic metres per second", "flat: zzqx")
+        .replace(
+            "expect_absent: predicate-unsatisfied",
+            "expect_absent: no-match",
+        );
+    std::fs::write(&goals, text).unwrap();
+    let out = bench(dir.path(), &["--keyword", "--format", "json"]);
+    let missed = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let docs = [docs, vec![missed]].concat();
     // The reason a flat arm's verdict is `not-applicable`, which only an index run gives: an index
     // always answers. No index is built here.
     common::assert_shape(
         "bench",
         &docs,
         &[
-            "bench_flat_arm.absence",
             "bench_flat_arm.negative_reason",
-            "goals[].flat.absence",
             "goals[].flat.negative_reason",
+            "goals[].flat.negative = not-applicable",
+            "retrieval = index",
         ],
     );
 }

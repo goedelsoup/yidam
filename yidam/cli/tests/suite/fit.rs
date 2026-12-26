@@ -425,23 +425,9 @@ fn a_recorded_corpus_says_what_was_asked_for_and_has_no_declaration() {
         }
     }
 
-    // Every path a populated report emits is declared. The golden fixture serves nothing.
-    let schema: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(basic().join("../report.schema.json")).unwrap(),
-    )
-    .unwrap();
-    let mut emitted = std::collections::BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in &emitted {
-        assert!(
-            common::declares(&schema, path),
-            "`fit` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    assert!(
-        emitted.contains("asked.read.gaps[].questions[].digest"),
-        "{emitted:?}"
-    );
+    // The golden fixture serves nothing, so this is the report with the whole of what was read.
+    common::assert_declared("fit", [&doc]);
+    common::assert_field_printed("fit", "asked.read", [&doc], &[]);
 
     // A class is one part of the corpus and a word nothing declares is in none of them.
     let one = fit(repo.path(), &["--class", "concept"]);

@@ -144,6 +144,20 @@ fn a_declined_offer_reads_declined_and_names_its_record() {
         "",
         &["checks[].offers[].record", "declined"],
     );
+    common::assert_prints(
+        "doctor",
+        [&doc],
+        &[
+            "checks[].offers[].record",
+            "checks[].offers[].state = declined",
+            "checks[].verdict = declined",
+        ],
+    );
+
+    // The record is gone, so the decline is not honoured.
+    std::fs::remove_file(root.join(".yidam/decisions/keep-our-agents.yml")).unwrap();
+    let doc = json(root, &["doctor"]);
+    common::assert_prints("doctor", [&doc], &["checks[].offers[].state = unhonoured"]);
 }
 
 /// A key naming no offer is reported, and is the one thing about declines `--strict` fails on.
@@ -204,6 +218,16 @@ fn an_expiry_its_record_states_is_argued() {
             "gate.expiry_record.record_states",
         ],
     );
+    common::assert_prints(
+        "lint",
+        [&doc],
+        &[
+            "gate.expiry_record",
+            "gate.expiry_record.record",
+            "gate.expiry_record.record_states",
+            "gate.expiry_record.state = argued",
+        ],
+    );
 }
 
 /// A raise made in the baseline alone disagrees with the record, and fails naming both numbers.
@@ -222,6 +246,7 @@ fn a_raise_the_record_does_not_state_fails_and_names_both_numbers() {
         stderr.contains("expire_after is 2 and baseline-expiry states 1"),
         "{stderr}"
     );
+    common::assert_prints("lint", [&doc], &["gate.expiry_record.state = disagrees"]);
 }
 
 /// A record that is not held fails the ratchet and names it.
@@ -243,6 +268,7 @@ fn an_expire_record_that_is_not_held_fails_and_names_it() {
         stderr.contains("expire_record names baseline-expiry"),
         "{stderr}"
     );
+    common::assert_prints("lint", [&doc], &["gate.expiry_record.state = not_held"]);
 }
 
 /// A set `escalate_after` opens the text report and sits in the JSON gate, so a failed build
@@ -267,6 +293,7 @@ fn a_set_escalate_after_is_named_by_the_report_and_the_gate() {
         first.starts_with("lint: `[lint] escalate_after = 7` in .yidam/config.toml"),
         "the report does not open with the threshold: {stdout}"
     );
+    common::assert_prints("lint", [&doc], &["gate.escalate_after"]);
 }
 
 /// Unset, neither surface says anything: absent is the state where nothing escalates, and a
@@ -342,5 +369,26 @@ fn a_dependency_the_index_does_not_hold_is_named_by_index_status() {
         "index-status",
         "stale_dependencies",
         &["stale_dependencies[].name", "stale_dependencies[].reason"],
+    );
+
+    // Edited since the build, beside one that was removed since; and an index older than the
+    // record of what it holds.
+    write(
+        root,
+        ".yidam/index/tonpa.json",
+        r#"{"sib": {"nodes": 1}, "gone": {"nodes": 1}}"#,
+    );
+    let moved = json(root, &["index", "status"]);
+    std::fs::remove_file(root.join(".yidam/index/tonpa.json")).unwrap();
+    write(root, ".yidam/index/tonpa.arrow", "");
+    let older = json(root, &["index", "status"]);
+    common::assert_prints(
+        "index status",
+        [&moved, &older],
+        &[
+            "stale_dependencies[].reason = behind",
+            "stale_dependencies[].reason = uninstalled",
+            "stale_dependencies[].reason = unrecorded",
+        ],
     );
 }

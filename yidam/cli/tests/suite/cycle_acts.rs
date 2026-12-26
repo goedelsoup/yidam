@@ -152,6 +152,17 @@ fn execute(report: &Value, argv: &[String]) -> std::process::Output {
 fn every_tool_act_cycle_names_runs_as_given() {
     let tmp = stage();
     let report = cycle(tmp.path());
+    common::assert_prints(
+        "cycle",
+        [&report],
+        &[
+            "stale_steps[].because",
+            "stale_steps[].step",
+            "stale_steps[].freshness",
+            "stale_steps[].freshness = stale",
+            "stale_steps[].freshness = unknown",
+        ],
+    );
     assert!(
         report["stale_steps_unread"].is_null(),
         "the staged manifest should plan: {}",
@@ -266,4 +277,5 @@ fn the_incidents_example_owes_a_person_act_as_committed() {
         "the asks clock moved: {}",
         clock("asks")
     );
+    common::assert_prints("cycle", [&report], &["owed[].state = ok"]);
 }

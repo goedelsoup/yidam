@@ -31,9 +31,17 @@ export type Verb = Row<'verbs'>
 
 // `subject` is shared with `intersect run`, whose subject is a corpus and not a line: the
 // schema declares both as a `oneOf`, and `vocabulary --check` only ever emits this branch.
-export type SubjectCheck = Extract<Exclude<YidamReportEnvelope['subject'], undefined>, { text: string }>
+type PrintedSubject = Extract<Exclude<YidamReportEnvelope['subject'], undefined>, { text: string }>
 
-export type SubjectViolation = SubjectCheck['violations'][number]
+/**
+ * The schema lists `warn` alone, which is all this CLI prints. A CLI of another version may print
+ * another severity, and it is shown as it says.
+ */
+export type SubjectViolation = Omit<PrintedSubject['violations'][number], 'severity'> & {
+  severity: 'error' | 'warn' | 'info'
+}
+
+export type SubjectCheck = Omit<PrintedSubject, 'violations'> & { violations: SubjectViolation[] }
 
 /** `vocabulary`, and `vocabulary --check`, which adds `subject`. */
 export type VocabularyReport = Envelope &

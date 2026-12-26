@@ -1082,10 +1082,19 @@
       "enum": [
         "absent",
         "not-selected",
+        "not-evaluated"
+      ],
+      "description": "Why the norm said nothing of the node at one side (RFC-0085 \u00a76). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there."
+    },
+    "intersect_diff_quantity_reason": {
+      "type": "string",
+      "enum": [
+        "absent",
+        "not-selected",
         "not-evaluated",
         "no-value"
       ],
-      "description": "Why one side of a row has no value (RFC-0085 \u00a76). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there. `no-value`: the norm applied to the node there and its `measures` script gave the quantity no value."
+      "description": "Why one side of a quantity has no value (RFC-0085 \u00a76): as `intersect_diff_reason`, or `no-value`, where the norm applied to the node there and its `measures` script gave the quantity no value."
     },
     "intersect_diff_applied": {
       "type": "object",
@@ -1241,7 +1250,7 @@
                 "description": "The value at `head`, or null where there is none."
               },
               "reason": {
-                "$ref": "#/$defs/intersect_diff_reason",
+                "$ref": "#/$defs/intersect_diff_quantity_reason",
                 "description": "Present where `before` or `after` is null: why that side has no value."
               }
             }
@@ -1468,20 +1477,20 @@
         "lost": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_diff_link"
+            "$ref": "#/$defs/intersect_diff_link_lost"
           },
           "description": "Kept at `base` and not at `head`, with both ends named as `base` names them."
         },
         "gained": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/intersect_diff_link"
+            "$ref": "#/$defs/intersect_diff_link_gained"
           },
           "description": "Kept at `head` and not at `base`, with both ends named as `head` names them."
         }
       }
     },
-    "intersect_diff_link": {
+    "intersect_diff_link_lost": {
       "type": "object",
       "required": [
         "relationship",
@@ -1507,12 +1516,41 @@
           "enum": [
             "endpoint-left",
             "link-removed",
-            "relationship-unbound",
+            "relationship-unbound"
+          ],
+          "description": "`endpoint-left`: an end is no longer bound. `link-removed`: both ends are bound at both commits and the `links:` entry is gone. `relationship-unbound`: the binding no longer binds the relationship."
+        }
+      }
+    },
+    "intersect_diff_link_gained": {
+      "type": "object",
+      "required": [
+        "relationship",
+        "from",
+        "to",
+        "reason"
+      ],
+      "properties": {
+        "relationship": {
+          "type": "string",
+          "description": "The role's name for the relationship."
+        },
+        "from": {
+          "type": "string",
+          "description": "`class/name` of the end the role writes the relationship on."
+        },
+        "to": {
+          "type": "string",
+          "description": "`class/name` of the other end."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
             "endpoint-entered",
             "link-added",
             "relationship-bound"
           ],
-          "description": "In `lost`: `endpoint-left` (an end is no longer bound), `link-removed` (both ends are bound at both commits and the `links:` entry is gone) or `relationship-unbound` (the binding no longer binds the relationship). In `gained`, the same three reversed: `endpoint-entered`, `link-added`, `relationship-bound`."
+          "description": "`endpoint-entered`: an end is newly bound. `link-added`: both ends are bound at both commits and the `links:` entry is new. `relationship-bound`: the binding now binds the relationship."
         }
       }
     },
@@ -1905,10 +1943,9 @@
         },
         "kind": {
           "enum": [
-            "connector",
-            "calculator",
-            "featurizer"
-          ]
+            "calculator"
+          ],
+          "description": "The capability's kind. `connector` and `featurizer` are kinds a manifest may declare and this binary does not invoke: a plan that holds one is refused before any step is reported, so no row has them."
         },
         "verb": {
           "type": "string",
@@ -2628,7 +2665,7 @@
     },
     "gather_peer_outcome": {
       "type": "object",
-      "description": "`gather` and `cluster survey`. One peer, and how asking it went.",
+      "description": "`gather` only. One peer, and how asking it went.",
       "required": [
         "package",
         "outcome",
@@ -2642,6 +2679,50 @@
         },
         "outcome": {
           "$ref": "#/$defs/gather_outcome"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, where the outcome does not say it all."
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cited": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unquotable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Matched nodes whose answer could not be quoted word for word, and so were not cited."
+        }
+      }
+    },
+    "cluster_survey_peer": {
+      "type": "object",
+      "description": "`cluster survey` only. One peer the plan does not ask, and why.",
+      "required": [
+        "package",
+        "outcome",
+        "matched",
+        "cited",
+        "unquotable"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "unaligned",
+            "refused",
+            "missing",
+            "undeclared"
+          ],
+          "description": "As `gather` says it of a peer it does not ask. `cluster ask` says how each of the rest went."
         },
         "reason": {
           "type": "string",
@@ -2844,12 +2925,24 @@
           "type": "string"
         },
         "outcome": {
-          "enum": [
-            "ran",
-            "fresh",
-            "unchanged"
+          "anyOf": [
+            {
+              "x-commands": ["cluster step"],
+              "enum": [
+                "ran",
+                "fresh",
+                "unchanged"
+              ]
+            },
+            {
+              "x-commands": ["cluster gather"],
+              "enum": [
+                "ran",
+                "unchanged"
+              ]
+            }
           ],
-          "description": "`ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked. `unchanged`: it ran and built the tree already there."
+          "description": "`ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked, which only `cluster step` says. `unchanged`: it ran and built the tree already there."
         },
         "sha": {
           "type": [
@@ -2859,7 +2952,17 @@
           "description": "The commit built. Null unless `outcome` is `ran`."
         },
         "class": {
-          "$ref": "#/$defs/commit_kind"
+          "anyOf": [
+            {
+              "x-commands": ["cluster step"],
+              "$ref": "#/$defs/commit_kind"
+            },
+            {
+              "x-commands": ["cluster gather"],
+              "const": "epistemic",
+              "description": "A gather lands as a proposal, so it is never `operational`."
+            }
+          ]
         },
         "verb": {
           "type": "string"
@@ -3245,7 +3348,7 @@
         "peers": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/gather_peer_outcome"
+            "$ref": "#/$defs/cluster_survey_peer"
           },
           "description": "Peers decided without asking."
         }
@@ -3274,7 +3377,13 @@
           "type": "string"
         },
         "outcome": {
-          "$ref": "#/$defs/gather_outcome"
+          "enum": [
+            "answered",
+            "empty",
+            "unaligned",
+            "refused"
+          ],
+          "description": "As `gather` says it of a peer it asks. A peer that is missing or not named is never handed to an asker: `cluster survey` says so."
         },
         "record": {
           "type": "string",
@@ -5457,7 +5566,7 @@
                     "description": "`scope-suffix` is separate from `unrecognized-verb` deliberately: it has a known cause and a known double cost, and saying so is the difference between a squiggle that teaches and one that scolds."
                   },
                   "severity": {
-                    "$ref": "#/$defs/severity",
+                    "enum": ["warn"],
                     "description": "Read from the `unrecognized-verb` lint check rather than restated \u2014 all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to."
                   },
                   "message": {
@@ -7663,6 +7772,9 @@
             "type": "array",
             "description": "`catalog-fetch --archive` only; empty without it. One row per identifier location whose pack declares `archive = \"wayback\"`, and with `--archive=url` per `kind: url` location, looked up through the Wayback availability API, which is a read: the run never asks the archive to capture anything.",
             "items": {
+              "x-commands": [
+                "catalog fetch"
+              ],
               "type": "object",
               "required": [
                 "location",
@@ -7723,6 +7835,9 @@
             "type": "array",
             "description": "Repo-relative paths of every corpus node citing this entry, when this run recorded a NEW VERSION of it \u2014 a digest from a location the entry already held a digest from (#1200). Empty on a first fetch, on a digest from a location nothing held yet, and on a run that recorded nothing. Every citing node rather than a subset, since the version did not exist until this run and nothing can yet have been read against it. `due`'s `superseded` clock carries the list after this report is gone.",
             "items": {
+              "x-commands": [
+                "catalog fetch"
+              ],
               "type": "string"
             }
           }
@@ -8903,7 +9018,7 @@
                   "description": "Stable id, one of the nine `derive-*` findings RFC-0045 §3.5 names."
                 },
                 "severity": {
-                  "$ref": "#/$defs/severity",
+                  "enum": ["error", "info"],
                   "description": "`error` for every finding but `derive-refusal-candidate`, which is `info` and proposes a `refuses:` declaration a person decides on."
                 },
                 "node": {
@@ -9532,9 +9647,7 @@
                 },
                 "outcome": {
                   "enum": [
-                    "landed",
                     "proposed",
-                    "fresh",
                     "unchanged",
                     "refused",
                     "failed",
@@ -9542,7 +9655,7 @@
                     "not-reached",
                     "unknown"
                   ],
-                  "description": "What became of it. `landed` is an operational commit on the branch and `proposed` an epistemic one on `propose/*`; `fresh` and `unchanged` landed nothing because there was nothing to land; `refused` is the lander declining, with its reason; `failed` is a pod that failed without a record; `unknown` is a node whose record is missing, never a guess."
+                  "description": "What became of it, as `steps[].outcome` says it. A gather lands on `propose/*` and has no receipt to be fresh against, so `landed` and `fresh` are a step's alone."
                 },
                 "target": {
                   "type": "string",
@@ -9703,7 +9816,7 @@
         ],
         "properties": {
           "severity": {
-            "$ref": "#/$defs/severity",
+            "enum": ["error", "info"],
             "description": "`error` fails the check. `info` does not, and is said for a vendored pack an authored one shadows. Never `warn`."
           },
           "pack": {
@@ -11745,9 +11858,9 @@
         "value": {
           "enum": [
             "distinct-seats",
-            "shared-configuration",
-            "unrecorded"
-          ]
+            "shared-configuration"
+          ],
+          "description": "Never `unrecorded`, which a record may say of its seats: a seat whose row leaves a column blank is refused here and does not run."
         },
         "because": {
           "type": "string"

@@ -152,8 +152,32 @@ fn the_report_names_every_peer_and_the_branch_it_landed() {
     ];
     git_at(root, &change, FIXTURE_DATE);
     let unquoted = json(root, &["gather", "peaks", "--dry-run", "--format", "json"]);
-    common::assert_emits("gather", [&v, &again, &unquoted], &[]);
-    common::assert_shape("gather", [&v, &again, &unquoted], &[]);
+
+    // One peer for each way of not answering: none of its nodes match, its maps leave the class
+    // out, its copy names no commit, and the gather does not name it.
+    let peaks = root.join(".yidam/gathers/peaks.toml");
+    let mut spec = std::fs::read_to_string(&peaks).unwrap();
+    for (name, class) in [("dry", "gage"), ("other", "well"), ("bare", "gage")] {
+        let _ = write!(
+            spec,
+            "\n[peers.{name}]\nclasses = {{ {class} = \"station\" }}\nproperties = {{ station = \
+             \"usgs_id\", peak_cfs = \"flood_peak\" }}\n"
+        );
+    }
+    std::fs::write(&peaks, spec).unwrap();
+    for name in ["dry", "other", "bare", "unnamed"] {
+        peer(root, name, "ccc3333", "1");
+    }
+    std::fs::remove_file(root.join(".yidam/tonpa/dry/corpus/station/lf.yml")).unwrap();
+    common::lock_bundle(root, "dry", "ccc3333");
+    write(root, ".yidam/tonpa/bare/manifest.yml", "{}\n");
+    git(root, &["add", "-A"]);
+    let change = ["commit", "-q", "-m", "vendor: four peers with no answer"];
+    git_at(root, &change, FIXTURE_DATE);
+    let silent = json(root, &["gather", "peaks", "--dry-run", "--format", "json"]);
+    let docs = [&v, &again, &unquoted, &silent];
+    common::assert_emits("gather", docs, &[]);
+    common::assert_shape("gather", docs, &[]);
 }
 
 /// **#2225.** A gather's head counts against `[cluster] max_open_proposals`, so a gather is held

@@ -485,6 +485,15 @@ fn a_range_inside_one_revision_is_scored_and_names_the_practice() {
     let mut want = criteria();
     want.sort();
     assert_eq!(got, want);
+    common::assert_prints(
+        "score",
+        [&report],
+        &[
+            "score.declared.name",
+            "score.declared.revision",
+            "score.source = kuten",
+        ],
+    );
 }
 
 /// **The case the field is in** (#695). A range ending before the adoption is correctly
@@ -512,6 +521,7 @@ fn a_range_predating_the_adoption_says_so_rather_than_denying_the_kuten() {
         "the repository holds `inquiry` — {text}"
     );
     assert!(text.contains("predates the `inquiry` kuten"), "{text}");
+    common::assert_prints("score", [&report], &["score.source = predates-adoption"]);
 }
 
 /// A declared kuten with no profile vendored for it — the state a prelude downgrade leaves,
@@ -544,6 +554,7 @@ fn a_declared_kuten_with_no_vendored_profile_warns_rather_than_falling_back_quie
         "the wording `doctor` gives for this state — {text}"
     );
     assert!(!text.contains("holds no kuten"), "{text}");
+    common::assert_prints("score", [&report], &["score.source = unreadable-profile"]);
 }
 
 /// A range is required, as `diff`'s is. A default range answers about a scope nobody chose.

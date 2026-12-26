@@ -5,7 +5,7 @@
 //! `status` and `open-questions` for three SDK runners and the extension that grade against
 //! it. So `open_questions[].unanswerable` and `open_questions[].reasons` are exempted from
 //! the golden matrix's reachability roster, and this is the one place their declaration is
-//! held against a real document. `report_goldens.rs`'s `UNREACHED` names this file.
+//! held against a real document.
 
 use crate::common::yidam;
 use std::path::Path;
@@ -96,20 +96,32 @@ fn every_field_a_marked_claim_emits_is_declared_in_the_schema() {
     let plain = entry(&doc, "Plain");
     assert!(plain.get("unanswerable").is_none() && plain.get("reasons").is_none());
 
-    let mut emitted = std::collections::BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in &emitted {
-        assert!(
-            common::declares(&schema, path),
-            "`open-questions` emits `{path}`, which report.schema.json does not declare"
-        );
+    // Each of the three reasons, alone and beside a claim that is still open.
+    for (at, reason) in ["not in the public record", "out of scope", "superseded"]
+        .iter()
+        .enumerate()
+    {
+        let marked = format!("[open — unanswerable: {reason}]");
+        for (kind, text) in [
+            ("wholly", format!("One is {marked}.")),
+            ("partly", format!("One is {marked}, and one is [open].")),
+        ] {
+            write(
+                tmp.path(),
+                &format!(".yidam/corpus/concept/{kind}-{at}.yml"),
+                &format!("class: concept\nlabel: {kind} {at}\ndescription: |\n  {text}\n"),
+            );
+        }
     }
-    for witness in ["open_questions[].unanswerable", "open_questions[].reasons"] {
-        assert!(
-            emitted.contains(witness),
-            "never emitted `{witness}`: {emitted:?}"
-        );
-    }
+    let doc = json(tmp.path(), &["open-questions"]);
+    common::assert_field_printed(
+        "open-questions",
+        "open_questions[].unanswerable",
+        [&doc],
+        &[],
+    );
+    common::assert_field_printed("open-questions", "open_questions[].reasons", [&doc], &[]);
+    common::assert_declared("open-questions", [&doc]);
     assert!(
         !common::declares(&schema, "open_questions[].nonesuch"),
         "`declares` said yes to a field the schema does not carry, so the check above holds nothing"

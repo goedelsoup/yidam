@@ -72,6 +72,7 @@ fn status_reports_the_mode_and_no_genesis_date() {
         body.get("genesis").is_some_and(|g| g.is_null()),
         "a projection's genesis date is the host's, so `status` reports none: {out:.600}"
     );
+    common::assert_prints("status", [&v], &["mode = projection"]);
 }
 
 #[test]

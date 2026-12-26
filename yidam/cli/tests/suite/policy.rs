@@ -104,6 +104,9 @@ fn check_refuses_a_policy_that_names_a_builtin_this_build_does_not_carry() {
     let r = run(tmp.path(), &["policy", "check"]);
     r.failed();
     assert!(r.said().contains("http.send"), "{}", r.said());
+    let v = run(tmp.path(), &["policy", "check", "--format", "json"]).json();
+    crate::common::assert_field_printed("policy check", "disallowed_builtins", [&v], &[]);
+    crate::common::assert_prints("policy check", [&v], &["decisions[].origin = local"]);
 }
 
 /// A comment naming a forbidden builtin is prose, not a call. The shipped policy contains

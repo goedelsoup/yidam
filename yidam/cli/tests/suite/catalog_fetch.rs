@@ -634,7 +634,7 @@ fn serve(answers: Vec<String>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
 }
 
 /// [`serve`], for answers whose body is not text: a compressed one.
-fn serve_bytes(answers: Vec<Vec<u8>>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+pub(crate) fn serve_bytes(answers: Vec<Vec<u8>>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -983,6 +983,9 @@ fn an_unpinned_identifier_is_skipped_with_how_to_pin_it() {
     let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
     assert!(out.contains("location 0 skipped"), "{out}");
     assert!(out.contains("source add --dry-run lb:rec"), "{out}");
+    let args = ["catalog", "fetch", "loopback-paper", "--format", "json"];
+    let report = serde_json::from_str(&s.run(&args).ok()).unwrap();
+    common::assert_field_printed("catalog fetch", "fetched[].skipped", [&report], &[]);
     assert_eq!(s.commit_count(), before, "nothing was recorded");
 }
 
@@ -1023,6 +1026,7 @@ fn source_add_reads_the_listing_and_writes_the_pin() {
         "{}",
         again.stderr
     );
+    common::assert_prints("source add", [&report], &["drafts[].answered = network"]);
 }
 
 // ── a paged service, read to its end (#1341) ──────────────────────────────────
@@ -1108,6 +1112,49 @@ fn a_two_page_answer_is_recorded_as_one_artifact() {
     assert!(s.head_body().contains(", in 2 pages)"), "{}", s.head_body());
     let entry = std::fs::read_to_string(s.root().join(".yidam/catalog/loopback-paper.md")).unwrap();
     assert_eq!(entry.matches("sha256:").count(), 1, "{entry}");
+    common::assert_prints(
+        "catalog fetch",
+        [&report],
+        &[
+            "fetched[].archived",
+            "fetched[].commit",
+            "fetched[].commit.sha",
+            "fetched[].commit.subject",
+            "fetched[].entry",
+            "fetched[].obtained",
+            "fetched[].skipped",
+            "fetched[].superseded",
+            "fetched[].refused",
+            "fetched[].obtained[].bytes",
+            "fetched[].obtained[].cached",
+            "fetched[].obtained[].declared",
+            "fetched[].obtained[].followed",
+            "fetched[].obtained[].location",
+            "fetched[].obtained[].media_type",
+            "fetched[].obtained[].pack",
+            "fetched[].obtained[].pages",
+            "fetched[].obtained[].route",
+            "fetched[].obtained[].sha256",
+        ],
+    );
+}
+
+/// A `source add --fetch` for each thing a fetch can do: a document in two pages, one its publisher
+/// cut short, and one the pack will not ask for without a contact.
+pub(crate) fn source_add_fetches() -> [serde_json::Value; 3] {
+    let add = |s: &Staged| -> serde_json::Value {
+        let args = ["source", "add", "lb:rec-2", "--fetch", "--format", "json"];
+        serde_json::from_str(&s.run_env(&args, &[]).stdout).unwrap()
+    };
+    let cut = r#"{"features":[{"id":1}],"exceededTransferLimit":true}"#;
+    let (port, server) = serve(vec![json_ok(cut), json_ok(r#"{"features":[{"id":2}]}"#)]);
+    let paged = add(&stage_paged(port, Some(ARCGIS)));
+    server.join().unwrap();
+    let (port, server) = serve(vec![json_ok(cut)]);
+    let refused = add(&stage_paged(port, None));
+    server.join().unwrap();
+    let skipped = add(&stage_pack(9, "contact = \"required\""));
+    [paged, refused, skipped]
 }
 
 /// Without `paginate`, a page that says it was cut short is refused: a finding on the entry,
@@ -1137,6 +1184,17 @@ fn a_truncated_page_is_refused_without_a_paginate_declaration() {
         .unwrap()
         .is_empty());
     assert_eq!(s.commit_count(), before, "nothing was recorded");
+    common::assert_prints(
+        "catalog fetch",
+        [&report],
+        &[
+            "fetched[].refused[].declared",
+            "fetched[].refused[].followed",
+            "fetched[].refused[].location",
+            "fetched[].refused[].status",
+            "fetched[].refused[].why",
+        ],
+    );
 }
 
 /// #1491 end to end: the bytes `catalog-fetch` caches are the universe `due` reads, by the
@@ -1179,6 +1237,11 @@ fn a_fetched_list_is_a_universe_due_can_measure() {
         subjects[0].as_str().unwrap().starts_with("VC-0004 — "),
         "{c}"
     );
+    let cycle = s.run(&["cycle", "--format", "json"]).ok();
+    let cycle = serde_json::from_str(&cycle).unwrap();
+
+    common::assert_prints("due", [&v], &["clocks[].subjects"]);
+    common::assert_prints("cycle", [&cycle], &["owed[].subjects"]);
 
     // And with the cache gone, the same declaration cannot be read — never a zero.
     std::fs::remove_dir_all(s.cache()).unwrap();
@@ -1191,6 +1254,10 @@ fn a_fetched_list_is_a_universe_due_can_measure() {
         .find(|c| c["id"] == "coverage")
         .unwrap();
     assert_eq!(c["state"], "unmeasurable", "{c}");
+    common::assert_prints("due", [&v], &["clocks[].state = unmeasurable"]);
+    let cycle = s.run(&["cycle", "--format", "json"]).ok();
+    let cycle = serde_json::from_str(&cycle).unwrap();
+    common::assert_prints("cycle", [&cycle], &["owed[].state = unmeasurable"]);
 }
 
 /// A body past `YIDAM_FETCH_MAX_BYTES` is refused by its declared length, by its bytes where it

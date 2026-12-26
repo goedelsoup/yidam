@@ -5,8 +5,8 @@
 //! The basic fixture's ontology declares neither, and declaring them there would move every
 //! golden graded against its commit — `log`, `replay` and the runners reading them — for
 //! fields only `graph` emits. So this file stages the fixture, adds them to one class, and
-//! holds every emitted path to the committed report schema. `report_goldens.rs` lists these
-//! fields in `UNREACHED` and names this file.
+//! holds every emitted path to the committed report schema, and every path the roster lists of
+//! these fields to the report.
 
 use std::path::{Path, PathBuf};
 
@@ -28,11 +28,6 @@ fn graph(root: &Path) -> serde_json::Value {
 
 fn basic() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sdks/parity/fixtures/reports/basic")
-}
-
-fn schema() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(basic().join("../report.schema.json")).unwrap())
-        .unwrap()
 }
 
 fn class<'a>(doc: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
@@ -98,27 +93,13 @@ fn a_class_s_metrics_and_bounds_reach_the_report_and_the_schema_declares_them() 
         "a class declaring neither key is what the golden pins"
     );
 
-    let schema = schema();
-    let mut emitted = std::collections::BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in emitted.iter().filter(|p| p.starts_with("classes")) {
-        assert!(
-            common::declares(&schema, path),
-            "`graph` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    for witness in [
-        "classes[].metrics[].name",
-        "classes[].metrics[].aggregate",
-        "classes[].metrics[].over",
-        "classes[].metrics[].by",
-        "classes[].metrics[].description",
-        "classes[].metrics[].unit",
-        "classes[].edges[].cardinality",
-        "classes[].edges[].acyclic",
-    ] {
-        assert!(emitted.contains(witness), "never emitted `{witness}`");
-    }
+    common::assert_declared("graph", [&doc]);
+    common::assert_field_printed("graph", "classes[].metrics", [&doc], &[]);
+    common::assert_prints(
+        "graph",
+        [&doc],
+        &["classes[].edges[].cardinality", "classes[].edges[].acyclic"],
+    );
 }
 
 /// `v` without any `review`: it names a commit the golden redacts, and is `report_goldens`'
@@ -147,13 +128,14 @@ fn a_node_s_and_a_class_s_aliases_reach_the_report_and_the_schema_declares_them(
     let gauge = root.join(".yidam/corpus/gauge.ont.yml");
     let mut text = std::fs::read_to_string(&gauge).unwrap();
     text.push_str(
-        "aliases:\n  - {name: stream gauge, kind: former}\nalias_properties: [station]\n",
+        "aliases:\n  - {name: stream gauge, kind: former}\n  - {name: SG, kind: abbreviation}\nalias_properties: [station]\n",
     );
     std::fs::write(&gauge, text).unwrap();
     let station = root.join(".yidam/corpus/gauge/riffle-station.yml");
     let text = std::fs::read_to_string(&station).unwrap().replace(
         "label: Riffle station\n",
-        "label: Riffle station\naliases:\n  - RS\n  - {name: Riffle gauge, kind: former}\n",
+        "label: Riffle station\naliases:\n  - RS\n  - {name: Riffle gauge, kind: former}\n  \
+         - {name: RG, kind: abbreviation}\n",
     );
     std::fs::write(&station, text).unwrap();
 
@@ -172,12 +154,16 @@ fn a_node_s_and_a_class_s_aliases_reach_the_report_and_the_schema_declares_them(
         serde_json::json!([
             {"name": "RS"},
             {"name": "Riffle gauge", "kind": "former"},
+            {"name": "RG", "kind": "abbreviation"},
             {"name": "03274000"},
         ]),
     );
     assert_eq!(
         class(&doc, "gauge")["aliases"],
-        serde_json::json!([{"name": "stream gauge", "kind": "former"}])
+        serde_json::json!([
+            {"name": "stream gauge", "kind": "former"},
+            {"name": "SG", "kind": "abbreviation"},
+        ])
     );
 
     let golden: serde_json::Value = serde_json::from_str(
@@ -200,24 +186,7 @@ fn a_node_s_and_a_class_s_aliases_reach_the_report_and_the_schema_declares_them(
         without_review(class(&golden, "concept").clone())
     );
 
-    let schema = schema();
-    let mut emitted = std::collections::BTreeSet::new();
-    common::paths_of(&doc, "", &mut emitted);
-    for path in emitted
-        .iter()
-        .filter(|p| p.starts_with("classes") || p.starts_with("nodes"))
-    {
-        assert!(
-            common::declares(&schema, path),
-            "`graph` emits `{path}`, which report.schema.json does not declare"
-        );
-    }
-    for witness in [
-        "nodes[].aliases[].name",
-        "nodes[].aliases[].kind",
-        "classes[].aliases[].name",
-        "classes[].aliases[].kind",
-    ] {
-        assert!(emitted.contains(witness), "never emitted `{witness}`");
-    }
+    common::assert_declared("graph", [&doc]);
+    common::assert_field_printed("graph", "nodes[].aliases", [&doc], &[]);
+    common::assert_field_printed("graph", "classes[].aliases", [&doc], &[]);
 }
