@@ -1114,10 +1114,16 @@ pub fn read_declaration(root: &Path) -> anyhow::Result<Option<Declaration>> {
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(Some(Declaration::parse(&text).map_err(|e| {
-        anyhow::anyhow!("{} is not a kuten decision record: {e}", path.display())
-    })?))
+    parse_declaration(&std::fs::read_to_string(&path)?, &path.display()).map(Some)
+}
+
+/// The decision record in `text`, which was read from `at`.
+pub(crate) fn parse_declaration(
+    text: &str,
+    at: &dyn std::fmt::Display,
+) -> anyhow::Result<Declaration> {
+    Declaration::parse(text)
+        .map_err(|e| anyhow::anyhow!("{at} is not a kuten decision record: {e}"))
 }
 
 /// Every kuten profile vendored in this repository, by directory name, sorted.
@@ -1147,10 +1153,12 @@ pub fn read_profile(root: &Path, name: &str) -> anyhow::Result<Option<Profile>> 
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(Some(Profile::parse(&text).map_err(|e| {
-        anyhow::anyhow!("{} is not a kuten profile: {e}", path.display())
-    })?))
+    parse_profile(&std::fs::read_to_string(&path)?, &path.display()).map(Some)
+}
+
+/// The profile in `text`, which was read from `at`.
+pub(crate) fn parse_profile(text: &str, at: &dyn std::fmt::Display) -> anyhow::Result<Profile> {
+    Profile::parse(text).map_err(|e| anyhow::anyhow!("{at} is not a kuten profile: {e}"))
 }
 
 /// Which way the held kuten says the arrow between corpus and object runs.

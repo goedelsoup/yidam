@@ -245,6 +245,50 @@ fn each_scheme_rule_is_held() {
     }
 }
 
+/// A host bound from the identifier is one the identifier's author chooses, so a credential in
+/// such a pack names its host, and may name one the address can be filled to read.
+#[test]
+fn a_pack_that_binds_its_host_scopes_its_credential() {
+    let bound = |auth: &str| {
+        GOOD.replace(
+            "https://api.crossref.org/works/{id}",
+            "https://{registrant}.example.net/works/{id}",
+        )
+        .replace(", host = \"api.crossref.org\" }]", auth)
+    };
+    assert_ne!(bound(" }]"), GOOD);
+
+    let dir = corpus();
+    let at = dir.path().join(".yidam/sources/scholarly");
+    pack(&at, &bound(" }]"));
+    assert_refused(
+        dir.path(),
+        "takes a host from the identifier (`{registrant}.example.net`)",
+    );
+
+    let dir = corpus();
+    let at = dir.path().join(".yidam/sources/scholarly");
+    pack(&at, &bound(", host = \"acme.example.org\" }]"));
+    assert_refused(dir.path(), "which no address in this pack reaches");
+
+    let dir = corpus();
+    let at = dir.path().join(".yidam/sources/scholarly");
+    pack(&at, &bound(", host = \"acme.example.net\" }]"));
+    let (code, said, _) = check(dir.path());
+    assert_eq!(code, 0, "{said}");
+
+    // One variable for two tenants is two entries.
+    let dir = corpus();
+    let at = dir.path().join(".yidam/sources/scholarly");
+    let second = "{ env = \"CROSSREF_TOKEN\", header = \"X-Key\", host = \"beta.example.net\" }";
+    pack(
+        &at,
+        &bound(&format!(", host = \"acme.example.net\" }}, {second}]")),
+    );
+    let (code, said, _) = check(dir.path());
+    assert_eq!(code, 0, "{said}");
+}
+
 /// GOOD's `pmc` scheme, paged as `paginate` says (#1341).
 fn paged(paginate: &str) -> String {
     let at = "/fullTextXML\" }\n";

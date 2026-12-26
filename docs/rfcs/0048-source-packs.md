@@ -26,6 +26,8 @@
   path, and USGS waits. Decision 15.
 - **Amended 2026-11-28 (#1682):** a pack may state its publisher's licence in `[licence]`, and
   §7 gains `legislation-uk`. Decision 16.
+- **Amended 2026-12-26:** a pack that binds a host from the identifier names the host each
+  credential is for, and the fetch refuses one that does not. Decision 17.
 
 ## Summary
 
@@ -356,10 +358,14 @@ A credentialed request follows redirects only on its own host.
 
 A credential also says which host it goes to. `courts` pairs a CourtListener token with
 static.case.law, which takes none, and a pack-wide credential would send the token there. So an
-entry takes `host`, and is read and sent only on a request to that host. Without one it goes on
-every request, as before. A pack whose addresses reach more than one host must scope every
-credential, and `source check` refuses a `host` none of them reach. An unset scoped variable
-does not make the pack unready; the request to its host is refused with the variable's name.
+entry takes `host`, and is read and sent only on a request to that host. Without one it goes to
+the one host the pack's addresses name. A pack whose addresses reach more than one host must scope
+every credential. So must a pack that binds a host from the identifier, or the identifier would
+choose who receives the credential. A fetch holds a pack to both of those itself, since nothing
+makes `source check` run first (decision 17). A `host` that none of the addresses reach is refused
+by `source check` alone.
+An unset scoped variable does not make the pack unready; the request to its host is refused with
+the variable's name.
 
 **No pack declares a bad TLS chain.** One publisher (dol.gov) serves a chain that does not verify
 (`UnknownIssuer`). A pack may not declare that chain trusted or turn verification off. Either is
@@ -630,6 +636,14 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     set `redistributable`. A licence field on each entry was the alternative; every entry from
     one publisher would repeat it. `legislation-uk` is the first pack to state one. Settled in
     #1682 (§3, §7).
+17. **An identifier never chooses who receives a credential.** A credential with no `host` is sent
+    only where every address in the pack names one host, written out. A pack that binds a host
+    from the identifier must scope each credential, and may name a host its bound address can be
+    filled to read. The fetch refuses an unscoped credential wherever `source check` does. Sending
+    that request without the credential was the alternative; the publisher's answer to an anonymous
+    request would be recorded as the source. A scoped credential is different: a request to a host
+    it does not name goes without it, as `courts` needs, so a `host` no address reaches is
+    `source check`'s finding alone. A host is matched without its port (§5).
 
 ## Open questions
 

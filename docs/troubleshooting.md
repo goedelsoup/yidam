@@ -391,12 +391,13 @@ Run `mise run tonpa-install` on its own — invoked directly it returns a real e
 read what it says about the dependency it could not get. A URL that has rotted is the common
 cause; the remedy is a `tonpa.toml` edit, not a re-run.
 
-Three other readings of the same check:
+Four other readings of the same check:
 
 | Line | What it means |
 |---|---|
 | `does not match tonpa.lock: <name>` | The bundle on disk is not the one this repository pinned. Re-run the install: it re-fetches at the locked hash. |
 | `declared but never pinned: <name>` | A `warn`. Normal between `tonpa add` and the first install — the dependency has no lock entry, so nothing can verify it. |
+| `<name>: the unpacked bundle's manifest.yml cannot be read (…)` | The install works and the pin has no commit. Run `yidam tonpa update <name>`, which fetches the bundle again and unpacks it over the copy. If the line stays, the bundle was built broken: its producer has to build it again. A `yidam` before `cli/v0.37.0` wrote such a bundle where the genesis subject held a `"` or a `\`. |
 | `N path` | Path dependencies, read from a sibling checkout. Nothing to fetch, and never graded. |
 
 It answers offline. It compares what is unpacked under `.yidam/tonpa/` against `tonpa.lock`,

@@ -665,7 +665,7 @@ enum Command {
 fn main() {
     if let Err(e) = run() {
         if !yidam::report::already_reported(&e) {
-            eprintln!("Error: {e:?}");
+            yidam::say_last(format_args!("Error: {e:?}"));
         }
         std::process::exit(yidam::report::exit_code(&e));
     }

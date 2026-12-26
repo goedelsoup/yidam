@@ -1155,6 +1155,189 @@ fn unbinding_a_listed_property_leaves_the_norm_partial_and_its_nodes_unasked() {
     assert!(!named.contains(&"norm/unlisted".into()), "{gap:#}");
 }
 
+/// `gaps.<key>` rows, each spelled `kind term (norms)`, with `-` for a null term.
+fn gaps(report: &Value, key: &str) -> Vec<String> {
+    report["gaps"][key]
+        .as_array()
+        .unwrap_or_else(|| panic!("no gaps.{key}: {report:#}"))
+        .iter()
+        .map(|g| {
+            let norms: Vec<&str> = g["norms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_str().unwrap())
+                .collect();
+            format!(
+                "{} {} ({})",
+                g["kind"].as_str().unwrap(),
+                g["term"].as_str().unwrap_or("-"),
+                norms.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// The gaps opened, closed and carried over `range`, and over the same range read backwards,
+/// where each opened gap is a closed one.
+#[track_caller]
+fn holds_gaps(root: &Path, range: (&str, &str), opened: &[&str], closed: &[&str], carried: u64) {
+    let (base, head) = range;
+    for (range, opened, closed) in [
+        (format!("{base}..{head}"), opened, closed),
+        (format!("{head}..{base}"), closed, opened),
+    ] {
+        let report = diff_json(root, &range);
+        assert_eq!(gaps(&report, "opened"), opened, "{range}: {report:#}");
+        assert_eq!(gaps(&report, "closed"), closed, "{range}: {report:#}");
+        assert_eq!(report["gaps"]["carried"], carried, "{range}: {report:#}");
+    }
+}
+
+/// `filing/<name>` with `status`, which `certainty` is bound to. It cites the deed, so that
+/// `sourced` always selects it.
+fn filed(root: &Path, name: &str, status: &str) {
+    let text = format!(
+        "class: filing\nlabel: {name}\ndescription: A filing.\nproperties:\n  status: {status}\n\
+         links:\n  - target: ../exhibit/deed.yml\n    relationship: cites\n"
+    );
+    write(root, &format!(".yidam/corpus/filing/{name}.yml"), &text);
+}
+
+/// A norm that empties opens its own gap, whatever other norm of the layer is empty (#2817).
+/// `disputed` selects nothing at genesis, where the other four gaps are the unbound `witness`,
+/// the norm it leaves unaligned, `filing/brief` with no status, and the unbound `memo`.
+#[test]
+fn a_norm_that_empties_opens_a_gap_while_another_is_empty_at_both_states() {
+    let (_tmp, root) = diff_world();
+    filed(&root, "motion", "pending");
+    commit(&root, "fix: the motion is pending");
+    let settled = ["empty-norm - (norm/settled)"];
+    holds_gaps(&root, ("HEAD~1", "HEAD"), &settled, &[], 5);
+    // Both are empty at both of these: carried, each once.
+    write(
+        &root,
+        ".yidam/corpus/memo/second.yml",
+        "class: memo\nlabel: Second\ndescription: A second note.\n",
+    );
+    commit(&root, "feat: a second memo");
+    holds_gaps(&root, ("HEAD~1", "HEAD"), &[], &[], 6);
+
+    // The text names the norm: without it two rows of one layer would read the same.
+    let text = diff(&root, "HEAD~2..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains("gaps:\n  opened  empty-norm rules  (norm/settled)\n  carried  5\n"),
+        "{text}"
+    );
+}
+
+/// Two norms that empty in one change are two rows, and one that empties as another fills is
+/// one opened and one closed.
+#[test]
+fn norms_that_empty_or_fill_in_one_change_are_a_row_each() {
+    let (_tmp, root) = diff_world();
+    filed(&root, "motion", "disputed");
+    commit(&root, "fix: the motion is disputed");
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &["empty-norm - (norm/settled)"],
+        &["empty-norm - (norm/disputed)"],
+        4,
+    );
+    filed(&root, "brief", "settled");
+    commit(&root, "fix: the brief is settled");
+    filed(&root, "motion", "pending");
+    filed(&root, "brief", "pending");
+    commit(&root, "fix: both are pending");
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &[
+            "empty-norm - (norm/disputed)",
+            "empty-norm - (norm/settled)",
+        ],
+        &[],
+        3,
+    );
+}
+
+/// A norm is known by its name, as in `norms`: renamed while it selects nothing, it closes one
+/// gap and opens another, and removed, it closes one.
+#[test]
+fn an_empty_norm_renamed_or_removed_closes_its_own_gap() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    let norm = |name: &str| rules.join(format!(".yidam/corpus/norm/{name}.yml"));
+    let pinned = |what: &str| {
+        repin(&root, &commit_rules_again(&rules, what));
+        commit(&root, what);
+    };
+    filed(&root, "motion", "pending");
+    commit(&root, "fix: the motion is pending");
+    std::fs::rename(norm("disputed"), norm("contested")).unwrap();
+    pinned("refactor: disputed is contested");
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &["empty-norm - (norm/contested)"],
+        &["empty-norm - (norm/disputed)"],
+        5,
+    );
+    std::fs::remove_file(norm("contested")).unwrap();
+    pinned("refactor: contested is gone");
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &[],
+        &["empty-norm - (norm/contested)"],
+        5,
+    );
+}
+
+/// Two norms that lack the same term are two `unaligned-norm` gaps, and one norm that lacks two
+/// terms is one, whose `term` is both.
+#[test]
+fn an_unaligned_norm_opens_a_gap_while_another_lacks_the_same_term() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    let seen = |selects: &str, what: &str| {
+        write(
+            &rules,
+            ".yidam/corpus/norm/seen.yml",
+            &format!(
+                "class: norm\nlabel: seen\ndescription: seen\nproperties:\n  selects: '{selects}'\n"
+            ),
+        );
+        repin(&root, &commit_rules_again(&rules, what));
+        commit(&root, what);
+    };
+    seen("witness", "feat: a second norm of a witness");
+    let one = ["unaligned-norm witness (norm/seen)"];
+    holds_gaps(&root, ("HEAD~1", "HEAD"), &one, &[], 5);
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains("  opened  unaligned-norm rules witness  (norm/seen)\n"),
+        "{text}"
+    );
+
+    // Two norms lose `rests-on` at once.
+    seen("claim -rests-on-> source", "revise: what was seen");
+    unbind_rests_on(&root);
+    commit(&root, "fix: the binding reads no rests-on");
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &[
+            "unbound-term rests-on (norm/seen, norm/sourced)",
+            "unaligned-norm rests-on (norm/seen)",
+            "unaligned-norm rests-on (norm/sourced)",
+        ],
+        &[],
+        5,
+    );
+}
+
 /// The pure rename: one node moved with `yidam rename`, and one bound class renamed with
 /// `yidam migrate` with the binding following. Everything is under `moved`, the binding seat
 /// moved, and nothing else is reported. The control deletes the `moved-from:` line from the
@@ -1796,8 +1979,6 @@ fn hold_intersect_diff_reports() {
         let text = format!("class: filing\nlabel: {name}\ndescription: A filing.\n{rest}");
         write(&root, &format!(".yidam/corpus/filing/{name}.yml"), &text);
     };
-    // Every norm selects something from here on. A gap's identity does not hold its norm, so one
-    // empty norm at both states would hide another that empties.
     filing("brief", "properties:\n  status: disputed\n");
     step("fix: the brief is disputed");
     filing("motion", "properties:\n  status: settled\n");

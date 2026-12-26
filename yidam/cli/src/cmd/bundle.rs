@@ -16,6 +16,43 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
     Ok(())
 }
 
+/// `text` as a double-quoted YAML scalar that reads back as `text` (#2848).
+///
+/// Not the YAML library's own writer, which leaves a plain word bare: a manifest is quoted
+/// throughout, and one that needs no escape keeps the bytes it always had. The escapes are the
+/// ones JSON and YAML share.
+fn quoted(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            // What YAML does not count as printable, and the line breaks YAML 1.1 folds.
+            c if c.is_control()
+                || matches!(
+                    c,
+                    '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
+                ) =>
+            {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// [`quoted`], and `null` for a field the manifest states it has no value for.
+fn quoted_or_null(text: Option<&str>) -> String {
+    text.map_or_else(|| "null".to_string(), quoted)
+}
+
 /// Serialize `model` into the `.yiz` bundle format and return the raw bytes.
 ///
 /// This function is **pure**: it reads no files and has no side effects.
@@ -59,6 +96,8 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// | `decisions`          | integer | Count of decision files                       |
 /// | `vector_index_model` | string? | Embedding model name, or `null` if no index   |
 ///
+/// Every string is double-quoted, with what YAML would misread escaped ([`quoted`]).
+///
 /// ## Versioning policy
 ///
 /// `bundle_version` is incremented **only on breaking changes**:
@@ -83,72 +122,58 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
 /// `roles/`, and their corpus is a subject only, never a rule layer.
 pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
     let p = &model.provenance;
-    let index_line = match &model.index {
-        Some(idx) => {
-            let name = idx.meta["model_name"].as_str().unwrap_or("unknown");
-            format!("vector_index_model: \"{name}\"\n")
-        }
-        None => "vector_index_model: null\n".to_string(),
-    };
+    let index_model = model
+        .index
+        .as_ref()
+        .map(|idx| idx.meta["model_name"].as_str().unwrap_or("unknown"));
 
     // `genesis` is a date, and two corpora created on one day share it — so it can order
-    // bundles and cannot identify them. This is the field that can: the first commit's full
-    // hash, fixed at genesis and unrenameable. `null` rather than a placeholder for a tree
-    // with no root commit; the versioning note above says why absence must stay absent.
-    let genesis_hash_line = match &p.genesis_hash {
-        Some(hash) => format!("genesis_hash: \"{hash}\"\n"),
-        None => "genesis_hash: null\n".to_string(),
-    };
-
+    // bundles and cannot identify them. `genesis_hash` is the field that can: the first
+    // commit's full hash, fixed at genesis and unrenameable. `null` rather than a placeholder
+    // for a tree with no root commit; the versioning note above says why absence must stay
+    // absent.
+    //
     // A projection has no genesis of its own: its root commit is the host repository's, which
     // every site the producer projects there shares (RFC-0064 §2.2). Both genesis fields are
     // `null` for one, and `corpus_id` is the field that names it. Written in both modes, so a
     // reader that has it never needs the fallback.
-    let projected = p.generated_by.is_some();
-    let genesis_line = if projected {
-        "genesis: null\n".to_string()
-    } else {
-        format!("genesis: \"{}\"\n", p.genesis)
-    };
-    let genesis_hash_line = if projected {
-        "genesis_hash: null\n".to_string()
-    } else {
-        genesis_hash_line
-    };
-    let corpus_id_line = match &p.corpus_id {
-        Some(id) => format!("corpus_id: \"{id}\"\n"),
-        None => "corpus_id: null\n".to_string(),
+    let (genesis, genesis_hash) = match &p.generated_by {
+        Some(_) => (None, None),
+        None => (Some(p.genesis.as_str()), p.genesis_hash.as_deref()),
     };
 
     // Written only where there is one, so a corpus that declares none has the manifest it had.
-    // `public_base::citable` admits nothing that needs escaping here.
     let public_base_line = match &p.public_base {
-        Some(base) => format!("public_base: \"{base}\"\n"),
+        Some(base) => format!("public_base: {}\n", quoted(base)),
         None => String::new(),
     };
 
     let manifest = format!(
-        "bundle_version: \"{}\"\n\
-         commit: \"{}\"\n\
-         {genesis_line}\
-         {genesis_hash_line}\
-         {corpus_id_line}\
+        "bundle_version: {}\n\
+         commit: {}\n\
+         genesis: {}\n\
+         genesis_hash: {}\n\
+         corpus_id: {}\n\
          {public_base_line}\
          generated_at: {}\n\
-         domain: \"{}\"\n\
+         domain: {}\n\
          classes: {}\n\
          instances: {}\n\
          skills: {}\n\
          decisions: {}\n\
-         {index_line}",
-        crate::deps::BUNDLE_VERSION,
-        p.commit,
+         vector_index_model: {}\n",
+        quoted(crate::deps::BUNDLE_VERSION),
+        quoted(&p.commit),
+        quoted_or_null(genesis),
+        quoted_or_null(genesis_hash),
+        quoted_or_null(p.corpus_id.as_deref()),
         p.generated_at,
-        p.domain,
+        quoted(&p.domain),
         model.classes.len(),
         model.instances.len(),
         model.skills.len(),
         model.decisions.len(),
+        quoted_or_null(index_model),
     );
 
     let gz = GzEncoder::new(Vec::new(), Compression::default());
@@ -471,7 +496,135 @@ mod tests {
         assert_eq!(crate::deps::parse_manifest(&manifest).genesis_hash, None);
     }
 
-    /// The manifest is hand-written YAML, so "it parses" is not a given for any field added
+    /// Text a string field of the manifest may hold, by what YAML would make of it (#2848).
+    fn awkward() -> Vec<String> {
+        let mut texts: Vec<String> = [
+            "the \"river\" survey",
+            r"a \q b",
+            r"ends in \",
+            "rivers: a survey",
+            "two\nlines\r\n\tand a tab",
+            "- item",
+            "# comment",
+            "a # comment",
+            "@home",
+            "trailing ",
+            " leading",
+            "",
+            "null",
+            "42",
+            "Überfluß — 川の調査 🏞",
+            "it's {a: [b, *c, &d]} %e `f` |g >h",
+            "\u{0}\u{1b}\u{7f}\u{80}\u{85}\u{9f}\u{a0}\u{2028}\u{2029}\u{feff}\u{fffe}\u{ffff}",
+            "\u{feff}first",
+        ]
+        .map(String::from)
+        .to_vec();
+        texts.push("a long \"subject\" ".repeat(20_000));
+        texts
+    }
+
+    /// #2848: every string field reads back as it was, whatever it holds. A genesis subject is
+    /// the producer's prose and cannot be changed afterwards.
+    #[test]
+    fn every_string_field_of_the_manifest_reads_back_as_written() {
+        for text in awkward() {
+            let shown: String = text.chars().take(60).collect();
+            let index = IndexData {
+                arrow_ipc: b"stub".to_vec(),
+                tonpa_ipc: None,
+                meta_raw: b"{}".to_vec(),
+                meta: serde_json::json!({ "model_name": text }),
+                source: crate::index_source::IndexSource::Local,
+                dir: std::path::PathBuf::new(),
+                embed_config: None,
+            };
+            let model = DomainModel {
+                provenance: Provenance {
+                    commit: text.clone(),
+                    genesis: text.clone(),
+                    domain: text.clone(),
+                    generated_at: 1,
+                    genesis_hash: Some(text.clone()),
+                    corpus_id: Some(text.clone()),
+                    generated_by: None,
+                    public_base: Some(text.clone()),
+                },
+                ..minimal_model(Some(index))
+            };
+            let (read, why) = crate::deps::parse_manifest_reporting(&manifest_of(&model));
+            assert_eq!(why, None, "{shown:?}");
+            for (field, value) in [
+                ("commit", read.commit),
+                ("genesis", read.genesis),
+                ("domain", read.domain),
+                ("genesis_hash", read.genesis_hash),
+                ("corpus_id", read.corpus_id),
+                ("public_base", read.public_base),
+                ("vector_index_model", read.vector_index_model),
+            ] {
+                assert!(value.as_ref() == Some(&text), "{field} of {shown:?}");
+            }
+            assert_eq!(read.instances, Some(0), "{shown:?}");
+        }
+    }
+
+    /// The bytes of an ordinary manifest, which #2848 did not move.
+    #[test]
+    fn an_ordinary_manifest_keeps_its_bytes() {
+        let index = IndexData {
+            arrow_ipc: b"stub".to_vec(),
+            tonpa_ipc: None,
+            meta_raw: b"{}".to_vec(),
+            meta: serde_json::json!({ "model_name": "BAAI/bge-small-en-v1.5" }),
+            source: crate::index_source::IndexSource::Local,
+            dir: std::path::PathBuf::new(),
+            embed_config: None,
+        };
+        let model = DomainModel {
+            provenance: Provenance {
+                domain: "Überfluß: it's a survey".into(),
+                genesis_hash: Some("da4eeb36530f".into()),
+                corpus_id: Some("da4eeb36530f".into()),
+                public_base: Some("https://c.example.org".into()),
+                ..crate::model::test_provenance()
+            },
+            ..minimal_model(Some(index))
+        };
+        assert_eq!(
+            manifest_of(&model),
+            "bundle_version: \"1\"\n\
+             commit: \"abc1234\"\n\
+             genesis: \"2026-01-01\"\n\
+             genesis_hash: \"da4eeb36530f\"\n\
+             corpus_id: \"da4eeb36530f\"\n\
+             public_base: \"https://c.example.org\"\n\
+             generated_at: 1780000000\n\
+             domain: \"Überfluß: it's a survey\"\n\
+             classes: 0\n\
+             instances: 0\n\
+             skills: 0\n\
+             decisions: 0\n\
+             vector_index_model: \"BAAI/bge-small-en-v1.5\"\n"
+        );
+        assert_eq!(
+            manifest_of(&minimal_model(None)),
+            "bundle_version: \"1\"\n\
+             commit: \"abc1234\"\n\
+             genesis: \"2026-01-01\"\n\
+             genesis_hash: null\n\
+             corpus_id: null\n\
+             generated_at: 1780000000\n\
+             domain: \"test-domain\"\n\
+             classes: 0\n\
+             instances: 0\n\
+             skills: 0\n\
+             decisions: 0\n\
+             vector_index_model: null\n"
+        );
+    }
+
+    /// The manifest is written line by line, so "it parses" is not a given for any field added
     /// to it. Both spellings of the new field, held to the whole document decoding.
     #[test]
     fn the_manifest_is_wellformed_yaml_either_way() {

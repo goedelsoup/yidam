@@ -309,7 +309,7 @@ export class OverlayBridge {
       // As on an exit: a new child says nothing about a clean buffer, so what is here would stand.
       this.diagnostics.clear()
       // Its start may still be in the handshake or the replay, and the next page needs a child
-      // of its own: this one goes on answering until `exit`.
+      // of its own: this one answers what it was already asked, and ends.
       this.starting = null
       // The newest start is this child's, and stopping it says nothing about whether it runs.
       this.startTimes.pop()
