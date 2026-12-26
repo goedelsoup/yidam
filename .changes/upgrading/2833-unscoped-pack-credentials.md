@@ -14,4 +14,11 @@ Before this, such a credential went to any host an identifier named.
 auth = [{ env = "TRACKER_TOKEN", header = "Authorization", host = "acme.example.net" }]
 ```
 
+Where several tenants take one credential, write one entry for each `host`.
+
 If you fetched an identifier you did not write through such a pack, replace the credential.
+
+**A credential that names its `host` could leak too.** That took a pack whose host comes from the
+identifier, and a `pattern` that admits a backslash, as `\S+` does. An identifier such as
+`evil.example\@acme.example.net/…` sent the credential to `evil.example`. That is fixed. If you
+fetched an identifier you did not write through such a pack, replace its credential as well.

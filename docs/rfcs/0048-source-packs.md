@@ -638,9 +638,11 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
 17. **An identifier never chooses who receives a credential.** A credential with no `host` is sent
     only where every address in the pack names one host, written out. A pack that binds a host
     from the identifier must scope each credential, and may name a host its bound address can be
-    filled to read. The fetch refuses what `source check` refuses. Sending the request without
-    the credential was the alternative; the publisher's answer to an anonymous request would be
-    recorded as the source (§5).
+    filled to read. The fetch refuses an unscoped credential wherever `source check` does. Sending
+    that request without the credential was the alternative; the publisher's answer to an anonymous
+    request would be recorded as the source. A scoped credential is different: a request to a host
+    it does not name goes without it, as `courts` needs, so a `host` no address reaches is
+    `source check`'s finding alone. A host is matched without its port (§5).
 
 ## Open questions
 

@@ -732,10 +732,16 @@ auth = [{auth}]
         /// the identifier's author chose.
         #[test]
         fn an_unscoped_credential_is_not_sent_to_a_host_the_identifier_names() {
-            let auth = r#"{ env = "T_TOKEN", header = "Authorization" }"#;
+            let header = r#"{ env = "T_TOKEN", header = "Authorization" }"#;
+            let query = r#"{ env = "T_TOKEN", query = "key" }"#;
             let literal = "[scheme.lit]\npattern = '^\\d+$'\ntype = \"document\"\n\
                            resolve = { template = \"https://good.example/{id}\" }\n";
-            for more in ["", literal] {
+            for (auth, more) in [
+                (header, ""),
+                (header, literal),
+                (query, ""),
+                (query, literal),
+            ] {
                 for host in ["evil.example", "good.example"] {
                     let err = tenant(&format!("{host}/ENG-1"), auth, more).unwrap_err();
                     assert!(matches!(err, Unfollowable::Refused { .. }), "{err:?}");
@@ -748,10 +754,15 @@ auth = [{auth}]
 
         #[test]
         fn a_scoped_credential_reaches_its_tenant_and_no_spelling_of_another_host() {
-            let auth = r#"{ env = "T_TOKEN", header = "Authorization", host = "good.example" }"#;
-            let sent = |local: &str| match tenant(local, auth, "") {
-                Ok(Plan::Identifier { policy, .. }) => policy.credentials.len(),
-                other => panic!("{local}: {other:?}"),
+            let header = r#"{ env = "T_TOKEN", header = "Authorization", host = "good.example" }"#;
+            let query = r#"{ env = "T_TOKEN", query = "key", host = "good.example" }"#;
+            let sent = |local: &str| {
+                let [h, q] = [header, query].map(|auth| match tenant(local, auth, "") {
+                    Ok(Plan::Identifier { policy, .. }) => policy.credentials.len(),
+                    other => panic!("{local}: {other:?}"),
+                });
+                assert_eq!(h, q, "{local}: both forms go to the same hosts");
+                h
             };
             assert_eq!(sent("good.example/ENG-1"), 1);
             for local in [

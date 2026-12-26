@@ -78,7 +78,7 @@ resolve = { template = "https://www.ebi.ac.uk/europepmc/webservices/rest/{id}/fu
 [transport]
 contact      = "required"
 min_interval = "100ms"
-auth         = [{ env = "CROSSREF_TOKEN", header = "Crossref-Plus-API-Token", prefix = "Bearer " }]
+auth         = [{ env = "CROSSREF_TOKEN", header = "Crossref-Plus-API-Token", prefix = "Bearer ", host = "api.crossref.org" }]
 
 [defaults]
 ttl_days = 365
@@ -613,12 +613,10 @@ fn hold_source_add_reports() {
     .into_bytes();
     answer.extend_from_slice(body);
     let (port, served) = crate::catalog_fetch::serve_bytes(vec![answer]);
-    // GOOD names two hosts, so the credential it sends says which one it is for.
-    let scoped = "prefix = \"Bearer \", host = \"127.0.0.1\" }";
     let asked = corpus(
         &GOOD
             .replace("contact      = \"required\"\n", "")
-            .replace("prefix = \"Bearer \" }", scoped)
+            .replace("host = \"api.crossref.org\"", "host = \"127.0.0.1\"")
             .replace(
                 "https://api.crossref.org",
                 &format!("http://127.0.0.1:{port}"),

@@ -276,6 +276,17 @@ fn a_pack_that_binds_its_host_scopes_its_credential() {
     pack(&at, &bound(", host = \"acme.example.net\" }]"));
     let (code, said, _) = check(dir.path());
     assert_eq!(code, 0, "{said}");
+
+    // One variable for two tenants is two entries.
+    let dir = corpus();
+    let at = dir.path().join(".yidam/sources/scholarly");
+    let second = "{ env = \"CROSSREF_TOKEN\", header = \"X-Key\", host = \"beta.example.net\" }";
+    pack(
+        &at,
+        &bound(&format!(", host = \"acme.example.net\" }}, {second}]")),
+    );
+    let (code, said, _) = check(dir.path());
+    assert_eq!(code, 0, "{said}");
 }
 
 /// GOOD's `pmc` scheme, paged as `paginate` says (#1341).

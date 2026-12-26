@@ -277,6 +277,9 @@ Otherwise one publisher's key would be sent to all of them.
 So must a pack that takes a host from the identifier, as `https://{host}/…` does.
 Otherwise the identifier would choose who receives the key.
 A fetch refuses such a pack too, and sends nothing.
+For a credential that several tenants or subdomains take, write one entry for each `host`.
+A `host` covers every port on it.
+A request to a host no entry names is sent without a credential.
 `source check` also refuses a `host` that none of the pack's addresses reach.
 An unset scoped variable leaves the pack ready, and only a request to its host is refused.
 
