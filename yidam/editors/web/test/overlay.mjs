@@ -873,16 +873,27 @@ test('reloading a page many times in a minute never uses up the restart budget',
   }
 })
 
+/** `server`, whose children keep their answers for `flush` while `holding()`. No timer to race. */
+const heldSpawn = (server, holding = () => true) => (...args) => {
+  const child = server.spawn(...args)
+  if (holding()) child.held = []
+  return child
+}
+
 test('reloading during the handshake many times never uses up the restart budget', async () => {
-  const server = scriptedServer({ judge: findings, delay: () => 5 })
-  const bridge = bridgeWith(server, { now: () => 1_000_000 })
+  const server = scriptedServer({ judge: findings })
+  let hold = true
+  const bridge = bridgeWith(server, { spawn: heldSpawn(server, () => hold), now: () => 1_000_000 })
   for (let i = 1; i <= 10; i += 1) {
     const p = page(bridge)
     await settle()
     assert.equal(server.children.length, i, `load ${i} started no child`)
-    assert.ok(!states(p).includes('ready'), 'the handshake was over before the reload')
+    assert.equal(states(p).at(-1), 'starting')
     p.close()
+    // The old child's handshake answer comes after the page left.
+    server.last().flush()
   }
+  hold = false
   const last = page(bridge)
   const result = await bridge.change(last.client, 'gage/a.yml', 'findings')
   assert.equal(result.ok, true, result.error)
@@ -919,9 +930,9 @@ test('a child that dies or is killed after it was let go is not a crash', async 
 })
 
 test('crashes reach the budget on their own count, whatever reloads come between them', async () => {
-  let slow = 0
-  const server = scriptedServer({ delay: () => slow })
-  const bridge = bridgeWith(server, { now: () => 1_000_000 })
+  let hold = false
+  const server = scriptedServer()
+  const bridge = bridgeWith(server, { spawn: heldSpawn(server, () => hold), now: () => 1_000_000 })
   let p = page(bridge)
   await settle()
   const reload = async (state = 'ready') => {
@@ -931,6 +942,8 @@ test('crashes reach the budget on their own count, whatever reloads come between
     assert.equal(states(p).at(-1), state, `after ${server.children.length} children`)
   }
   const crash = async (stderr) => {
+    // A second page comes and goes. The child was not let go, so its start still counts.
+    page(bridge).close()
     server.last().die(1, null, stderr)
     await settle()
     assert.equal(states(p).at(-1), 'exited')
@@ -944,10 +957,10 @@ test('crashes reach the budget on their own count, whatever reloads come between
   await reload()
   await reload()
   // The second is in the handshake.
-  slow = 5
+  hold = true
   await reload('starting')
   await crash('crash 2\n')
-  slow = 0
+  hold = false
   await reload()
   await reload()
   await crash('crash 3\n')
@@ -965,6 +978,32 @@ test('crashes reach the budget on their own count, whatever reloads come between
   assert.equal((await bridge.change(p.client, 'gage/a.yml', 'x')).status, 503)
   assert.equal(server.children.length, spawned)
   p.close()
+})
+
+test('a reload takes its own start off the budget, and not an older crash’s', async () => {
+  let now = 1_000_000
+  const server = scriptedServer()
+  const bridge = bridgeWith(server, { now: () => now })
+  const start = async (at) => {
+    now = 1_000_000 + at
+    const p = page(bridge)
+    await settle()
+    assert.equal(states(p).at(-1), 'ready', `at ${at} ms`)
+    return p
+  }
+  const crashAndLeave = async (p) => {
+    server.last().die(1, null)
+    await settle()
+    p.close()
+  }
+  await crashAndLeave(await start(0))
+  const reloaded = await start(50_000)
+  reloaded.close()
+  // The first crash is out of the window by now, and the reload was never in it.
+  await crashAndLeave(await start(61_000))
+  await crashAndLeave(await start(62_000))
+  const last = await start(63_000)
+  last.close()
 })
 
 test('the last page leaving stops the child; a shared buffer is closed only by its last holder', async () => {

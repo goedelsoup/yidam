@@ -497,7 +497,8 @@ being built:
   is sticky for the process, because a loop that retries every keystroke is the leak wearing a
   different coat. *Amended 2026-12-26 (#2821):* a start whose child was stopped because the last
   page left is not one of the three. Counting those turned the overlay off after three reloads in
-  a minute, with a healthy server.
+  a minute, with a healthy server. So reloads alone never reach the budget, even where the server
+  hangs: each reload starts another child, and the hung ones are killed after the two-second grace.
 - **The form's relationship picker carries the tier.** Declared out-edges first with their
   targets, then relationships the class's own instances use with the count, then what other
   classes use, then a free-text row — every option shows why it is offered
