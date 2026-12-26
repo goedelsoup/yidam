@@ -170,6 +170,7 @@ mod schema_ownership;
 mod score_range;
 mod serve_http;
 mod serve_lsp;
+mod serve_unread_stderr;
 mod session_journeys;
 mod show_cli;
 mod signal;

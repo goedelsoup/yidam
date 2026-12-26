@@ -655,6 +655,27 @@ them.
 
 Tool calls run one at a time, and both probes answer while one runs.
 
+### Its stderr, and who reads it
+
+`serve --http` writes its diagnostics to stderr. It never waits for someone to read them. A
+supervisor may read the port from the first line and then stop reading.
+
+The server holds up to 64 KiB of lines for a reader that is behind. A line that does not fit is
+dropped. Once the reader is back, one line says how many are missing, in the place where they were:
+
+```text
+yidam: 4661 line(s) were dropped here, because stderr was not being read
+```
+
+If you see that line, read stderr all the time, or send it to a file. A client can cause a line
+with no token, so an unread pipe can be filled from outside.
+
+A server that ends with an error waits up to 2 seconds for its last lines to be read. It waits as
+long before it serves its first client, if the pipe it was started on is already full.
+
+`serve --mcp` over stdio is different, and does wait. There the client that started the server holds
+its stderr, so drain it.
+
 ### Serving a bundle, read-only by construction
 
 A server need not run in a checkout. `--bundle` serves a `.yiz` that `yidam bundle` or a cluster

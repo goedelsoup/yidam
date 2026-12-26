@@ -1,36 +1,268 @@
-//! A line for the operator, which decides nothing else (#2779).
+//! A line for the operator, which decides nothing else (#2779, #2797).
 //!
-//! `eprintln!` panics when the write fails, and a write fails once nobody holds the other end of
-//! the pipe. What that costs is whatever the panic ends. In a connection's task it is that
-//! client's answer: a refused token got a closed connection instead of its 401. In a tool call it
-//! is the call's result, and while `serve` starts it is the server.
+//! `eprintln!` has two ways to cost more than the line.
 //!
-//! [`log_line!`] drops the failure instead. A caller nobody is reading loses the line, and that
-//! is all it loses.
+//! It **panics when the write fails**, and a write fails once nobody holds the other end of the
+//! pipe. What that costs is whatever the panic ends: a client's answer, a tool call's result, or
+//! the server while it starts. [`log_line!`] drops the failure instead.
+//!
+//! It **waits when the pipe is full**, and a pipe fills once nobody reads it. On the thread that
+//! accepts connections that is every client's answer. So `serve --http` calls [`never_wait`],
+//! and from there on a line is put in a [`Queue`], which a thread of its own writes. Nothing else
+//! in this program does: with no server there is nobody for a wait to hold up, and over stdio the
+//! one client holds both ends.
 //!
 //! `cmd/serve/`, `model.rs` and `tiers.rs` deny `clippy::print_stderr`, so an `eprintln!` in any
 //! of them fails clippy. The last two are there because loading a corpus runs them, which a
 //! server does while it answers probes and again after each write. A module that starts to run
 //! during a request has to be added by hand: the lint does not follow a call.
+#![cfg_attr(
+    not(feature = "serve-http"),
+    allow(dead_code, reason = "only `serve --http` starts the queue")
+)]
 
+use std::fmt::Arguments;
 use std::io::Write;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
-/// `eprintln!`, with a failed write dropped.
+/// `eprintln!`, with a failed write dropped, and with no wait under `serve --http`.
 macro_rules! log_line {
     ($($arg:tt)*) => {
-        $crate::stderr::write_line(&mut std::io::stderr(), format_args!($($arg)*))
+        $crate::stderr::log(format_args!($($arg)*))
     };
 }
 pub(crate) use log_line;
 
+/// The most a [`Queue`] holds for a reader who is behind, in bytes. It allocates two buffers of
+/// this size, one filling and one being written. A full one is over a thousand refused tokens.
+const HELD: usize = 64 * 1024;
+
+/// The longest that [`Queue::flush`] waits for a reader.
+const LAST_WAIT: Duration = Duration::from_secs(2);
+
+/// The queue in front of this process's stderr, once [`never_wait`] has made it.
+static QUEUE: OnceLock<Queue> = OnceLock::new();
+
+/// One line, through the queue if there is one.
+pub(crate) fn log(line: Arguments<'_>) {
+    match QUEUE.get() {
+        Some(queue) => queue.push(line),
+        None => write_line(&mut std::io::stderr(), line),
+    }
+}
+
+/// A line that is kept though the queue is full. For one that is said once and that someone may
+/// be waiting to read, never for one that a client can cause.
+pub(crate) fn log_always(line: Arguments<'_>) {
+    match QUEUE.get() {
+        Some(queue) => queue.push_always(line),
+        None => write_line(&mut std::io::stderr(), line),
+    }
+}
+
+/// Wait until no line is waiting to be written, for [`LAST_WAIT`] at most.
+pub(crate) fn flush() {
+    if let Some(queue) = QUEUE.get() {
+        queue.flush(LAST_WAIT);
+    }
+}
+
+/// The last line before this process exits. `main` calls it with why a command failed.
+///
+/// The queue's thread ends with the process, so this waits for it. With no queue this is
+/// `eprintln!`, panic and all, which is #2796.
+pub fn say_last(line: Arguments<'_>) {
+    match QUEUE.get() {
+        Some(queue) => {
+            queue.push_always(line);
+            queue.flush(LAST_WAIT);
+        }
+        None => eprintln!("{line}"),
+    }
+}
+
 /// One line, to a writer that a test can break.
-pub(crate) fn write_line(to: &mut impl Write, line: std::fmt::Arguments<'_>) {
+fn write_line(to: &mut impl Write, line: Arguments<'_>) {
     let _ = writeln!(to, "{line}");
+}
+
+/// From here on, no thread of this process waits for whoever reads its stderr.
+///
+/// That takes in a panic. The standard hook writes to stderr on the thread that panicked, which
+/// is the accepting thread when a connection's task does. The one set here queues the message,
+/// and the backtrace where `RUST_BACKTRACE` asks for one.
+/// Drop what this returns when the server is done, so a panic that ends the process is heard.
+pub(crate) fn never_wait() -> std::io::Result<HeardOnPanic> {
+    if QUEUE.get().is_none() {
+        let queue = Queue::start(std::io::stderr())?;
+        if QUEUE.set(queue).is_ok() {
+            std::panic::set_hook(Box::new(|panic| {
+                let thread = std::thread::current();
+                let name = thread.name().unwrap_or("<unnamed>");
+                let trace = std::backtrace::Backtrace::capture();
+                match trace.status() {
+                    std::backtrace::BacktraceStatus::Captured => {
+                        log(format_args!("thread '{name}' {panic}\n{trace}"));
+                    }
+                    _ => log(format_args!("thread '{name}' {panic}")),
+                }
+            }));
+        }
+    }
+    Ok(HeardOnPanic)
+}
+
+/// Waits for the queue when it is dropped by a panic. An error is [`say_last`]'s to wait for.
+pub(crate) struct HeardOnPanic;
+
+impl Drop for HeardOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            flush();
+        }
+    }
+}
+
+/// Lines waiting for a thread that writes them.
+///
+/// The lock is held to copy a line in or to take the buffer out, and never across a write, so
+/// pushing never waits for the reader. A line that does not fit is dropped and counted.
+struct Queue {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// Told of each push, and each time a buffer has been written.
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    /// Whole lines, each with its newline.
+    lines: Vec<u8>,
+    /// Lines dropped since the last one in `lines`.
+    dropped: u64,
+    /// Whether the thread holds a buffer it has not finished writing.
+    writing: bool,
+}
+
+impl State {
+    fn is_empty(&self) -> bool {
+        self.lines.is_empty() && self.dropped == 0
+    }
+
+    fn append(&mut self, line: &str) {
+        self.lines.extend_from_slice(line.as_bytes());
+        self.lines.push(b'\n');
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Write whatever is pushed, for as long as the process lasts.
+    fn write_all_of_it(&self, to: &mut impl Write) {
+        let mut lines = Vec::with_capacity(HELD);
+        loop {
+            let dropped = {
+                let mut state = self
+                    .changed
+                    .wait_while(self.state(), |s| s.is_empty())
+                    .unwrap_or_else(PoisonError::into_inner);
+                state.writing = true;
+                std::mem::swap(&mut state.lines, &mut lines);
+                std::mem::take(&mut state.dropped)
+            };
+            // One write for each line, which keeps it whole beside another process that writes
+            // to the same pipe. A write that fails loses its line, and the next is still tried.
+            for line in lines.split_inclusive(|b| *b == b'\n') {
+                let _ = to.write_all(line);
+            }
+            if dropped > 0 {
+                let _ = to.write_all(format!("{}\n", missing(dropped)).as_bytes());
+            }
+            let _ = to.flush();
+            lines.clear();
+            lines.shrink_to(HELD);
+            self.state().writing = false;
+            self.changed.notify_all();
+        }
+    }
+}
+
+/// What stands where lines were dropped.
+fn missing(dropped: u64) -> String {
+    format!("yidam: {dropped} line(s) were dropped here, because stderr was not being read")
+}
+
+impl Queue {
+    fn start(mut to: impl Write + Send + 'static) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                lines: Vec::with_capacity(HELD),
+                ..State::default()
+            }),
+            changed: Condvar::new(),
+        });
+        let writer = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("stderr".into())
+            .spawn(move || writer.write_all_of_it(&mut to))?;
+        Ok(Self { shared })
+    }
+
+    /// Put a line in, or count it if it does not fit.
+    ///
+    /// After one is dropped, so is every later one until the thread takes the buffer, however
+    /// short. So the lines that are missing are together, and one notice stands in their place.
+    fn push(&self, line: Arguments<'_>) {
+        // Written out before the lock: a `Display` may do anything, and may itself log.
+        let line = line.to_string();
+        let mut state = self.shared.state();
+        if state.dropped > 0 || state.lines.len() + line.len() >= HELD {
+            state.dropped += 1;
+        } else {
+            state.append(&line);
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Put a line in whether it fits or not, after the notice for any dropped before it.
+    fn push_always(&self, line: Arguments<'_>) {
+        let line = line.to_string();
+        let mut state = self.shared.state();
+        let dropped = std::mem::take(&mut state.dropped);
+        if dropped > 0 {
+            state.append(&missing(dropped));
+        }
+        state.append(&line);
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Wait until no line is waiting to be written, or for `longest`. Says which it was.
+    fn flush(&self, longest: Duration) -> bool {
+        let (state, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(self.shared.state(), longest, |s| s.writing || !s.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        !state.writing && state.is_empty()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{channel, Receiver, Sender};
+
+    /// The longest a test waits for what should happen at once.
+    const SOON: Duration = Duration::from_secs(60);
 
     struct Broken;
 
@@ -43,11 +275,102 @@ mod tests {
         }
     }
 
+    /// A pipe nobody reads until the test does: each write says it has begun, then waits until
+    /// `read` has a turn for it, or is gone.
+    struct Unread {
+        began: Sender<()>,
+        read: Receiver<()>,
+        heard: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl Write for Unread {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.began.send(());
+            let _ = self.read.recv();
+            self.heard.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A queue whose thread is stuck writing `first`, what lets it go, and what it has written.
+    fn stuck() -> (Queue, Sender<()>, Arc<Mutex<Vec<u8>>>) {
+        let (began, has_begun) = channel();
+        let (go, read) = channel();
+        let heard = Arc::<Mutex<Vec<u8>>>::default();
+        let queue = Queue::start(Unread {
+            began,
+            read,
+            heard: Arc::clone(&heard),
+        })
+        .unwrap();
+        queue.push(format_args!("first"));
+        has_begun.recv_timeout(SOON).unwrap();
+        (queue, go, heard)
+    }
+
+    fn lines(heard: &Mutex<Vec<u8>>) -> Vec<String> {
+        let heard = String::from_utf8(heard.lock().unwrap().clone()).unwrap();
+        heard.lines().map(str::to_string).collect()
+    }
+
     #[test]
     fn a_line_is_written_whole_and_a_failed_write_is_dropped() {
         let mut heard = Vec::new();
         write_line(&mut heard, format_args!("bound {}", 1));
         assert_eq!(heard, b"bound 1\n");
         write_line(&mut Broken, format_args!("bound {}", 2));
+    }
+
+    #[test]
+    fn a_queue_goes_on_after_a_write_that_fails() {
+        let queue = Queue::start(Broken).unwrap();
+        for n in 0..3 {
+            queue.push(format_args!("{n}"));
+            assert!(queue.flush(SOON), "line {n} is still waiting");
+        }
+    }
+
+    #[test]
+    fn what_does_not_fit_is_dropped_and_counted_where_it_is_missing() {
+        let (queue, go, heard) = stuck();
+        let line = "x".repeat(1023);
+        for _ in 0..HELD / 1024 + 7 {
+            queue.push(format_args!("{line}"));
+        }
+        // It would fit, and it was said after lines that did not.
+        queue.push(format_args!("short"));
+        assert!(queue.shared.state().lines.len() <= HELD);
+
+        drop(go);
+        assert!(queue.flush(SOON));
+        queue.push(format_args!("after"));
+        assert!(queue.flush(SOON));
+
+        let mut expected = vec!["first".to_string()];
+        expected.extend(std::iter::repeat_n(line, HELD / 1024));
+        expected.push(missing(8));
+        expected.push("after".into());
+        assert!(lines(&heard) == expected, "{:?}", lines(&heard));
+    }
+
+    #[test]
+    fn a_line_that_is_always_kept_comes_after_the_notice_for_those_before_it() {
+        let (queue, go, heard) = stuck();
+        queue.push(format_args!("{}", "x".repeat(HELD)));
+        queue.push_always(format_args!("address"));
+        queue.push(format_args!("next"));
+        drop(go);
+        assert!(queue.flush(SOON));
+        assert_eq!(lines(&heard), ["first", &missing(1), "address", "next"]);
+    }
+
+    #[test]
+    fn a_flush_gives_up_on_a_reader_who_never_reads() {
+        let (queue, _go, heard) = stuck();
+        assert!(!queue.flush(Duration::from_millis(20)));
+        assert!(lines(&heard).is_empty());
     }
 }

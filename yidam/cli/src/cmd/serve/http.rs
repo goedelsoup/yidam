@@ -61,7 +61,7 @@ use super::oauth::{self, Verifier};
 use super::transport::{Refusal, Route, Success, ENDPOINT, HEALTHZ, READYZ};
 use super::{Caller, ServerState};
 use crate::env::{Env, SERVE_TOKEN};
-use crate::stderr::log_line;
+use crate::stderr::{log_always, log_line};
 
 /// How much of a refused request's body is read before closing, so the close is a FIN and not
 /// an RST. 64 KiB — larger than any legitimate JSON-RPC call this server takes, and small
@@ -858,6 +858,8 @@ pub(crate) fn serve(
         // No `http://` in this line: the address line below is the one that says the MCP
         // endpoint is served, and it is not yet.
         log_line!("yidam: bound {bound}, loading the corpus; {HEALTHZ} answers now");
+        // Written, and not only queued, before anyone is served: a supervisor reads the port here.
+        crate::stderr::flush();
 
         let slots = Rc::new(());
         let mut loading = tokio::task::spawn_blocking(load);
@@ -877,7 +879,9 @@ pub(crate) fn serve(
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote
                     // client cannot see at all.
-                    log_line!("yidam MCP over HTTP on http://{bound}{ENDPOINT}");
+                    //
+                    // Kept though the queue is full: a supervisor may be waiting for it.
+                    log_always(format_args!("yidam MCP over HTTP on http://{bound}{ENDPOINT}"));
                     if policy.origins.is_empty() {
                         log_line!(
                             "  no --allow-origin: a request carrying an Origin header will be \
