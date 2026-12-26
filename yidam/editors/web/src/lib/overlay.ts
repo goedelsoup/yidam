@@ -32,7 +32,7 @@
  * the barrier refused for the others too, and the change or close that mends it judges them
  * all. The bridge marks a refused buffer and, after the next barrier that succeeds, sends its
  * verdict as well — where that barrier was sent after the buffer's latest text, and not before.
- * A close is followed by a barrier for that reason, while any buffer is marked.
+ * A close is followed by a barrier for that reason, while any buffer remains.
  *
  * # Degrading loudly
  *
@@ -236,13 +236,12 @@ export class OverlayBridge {
     const ready = await this.ensure()
     if (typeof ready === 'string') return { ok: false, status: 503, error: ready }
     try {
-      await this.sync(ready, doc)
+      const error = await this.sync(ready, doc)
+      if (error !== null) return { ok: false, status: 503, error }
     } catch (e) {
       // The child went while this change was in flight, and the exit handler has already told
-      // every subscriber; this answers the one request that was waiting on it. Or it is up and
-      // could not judge the text, which nobody has said yet.
-      const error = e instanceof LspExited ? e.message : this.unjudged(ready, doc, e)
-      return { ok: false, status: 503, error }
+      // every subscriber; this answers the one request that was waiting on it.
+      return { ok: false, status: 503, error: e instanceof Error ? e.message : String(e) }
     }
     return { ok: true, seq: this.publish(doc) }
   }
@@ -320,9 +319,12 @@ export class OverlayBridge {
     }
   }
 
-  /** The close may be what mends a buffer somebody else was refused over, so ask. */
+  /**
+   * The close may be what mends a buffer somebody else was refused over, so ask. That refusal
+   * may still be on its way, so whether a buffer is marked yet is no reason not to.
+   */
   private async afterClose(client: LspClient): Promise<void> {
-    if (this.subscribers.size === 0 || ![...this.docs.values()].some((entry) => entry.refused)) return
+    if (this.subscribers.size === 0 || this.docs.size === 0) return
     try {
       await this.barrier(client)
     } catch {
@@ -402,11 +404,10 @@ export class OverlayBridge {
     this.broadcast()
     for (const doc of held) {
       try {
-        await this.sync(client, doc)
-        this.publish(doc)
+        if ((await this.sync(client, doc)) === null) this.publish(doc)
       } catch (e) {
-        if (e instanceof LspExited) return e.message
-        this.unjudged(client, doc, e)
+        // The child went. A text it could not judge is `sync`'s answer and not a throw.
+        return e instanceof Error ? e.message : String(e)
       }
     }
     return client
@@ -424,10 +425,13 @@ export class OverlayBridge {
     return { command: binary.command, root, corpusDir: graph.report.corpus_dir }
   }
 
-  /** Tell the child about a buffer, then wait until it has judged everything sent so far. */
-  private async sync(client: LspClient, doc: string): Promise<void> {
+  /**
+   * Tell the child about a buffer, then wait until it has judged everything sent so far.
+   * Returns why it could not, once the buffer's holders have been told, and `null` otherwise.
+   */
+  private async sync(client: LspClient, doc: string): Promise<string | null> {
     const entry = this.docs.get(doc)
-    if (entry === undefined) return
+    if (entry === undefined) return null
     const uri = this.uriOf(doc)
     entry.sent = ++this.seq
     if (entry.opened) {
@@ -441,21 +445,28 @@ export class OverlayBridge {
         textDocument: { uri, languageId: 'yaml', version: entry.sent, text: entry.text },
       })
     }
-    await this.barrier(client, doc)
+    return this.barrier(client, doc)
   }
 
   /**
    * Wait until the child has judged everything sent so far, then send the verdict owed to each
    * refused buffer. `asking` is the caller's own buffer, which the caller publishes.
    */
-  private async barrier(client: LspClient, asking?: string): Promise<void> {
+  private async barrier(client: LspClient, asking?: string): Promise<string | null> {
     // The answer covers what was sent before the question, and nothing sent while it waits.
     const mark = this.seq
-    await client.request('$/yidam/barrier', {})
-    if (this.client !== client) return
+    try {
+      await client.request('$/yidam/barrier', {})
+    } catch (e) {
+      if (asking === undefined || e instanceof LspExited) throw e
+      // Marked here, before a later barrier's answer is acted on: the two can be read in one
+      // chunk, and that one owes this buffer the verdict.
+      return this.unjudged(client, asking, e)
+    }
     for (const [doc, entry] of this.docs) {
       if (doc !== asking && entry.refused && entry.sent !== null && entry.sent <= mark) this.publish(doc)
     }
+    return null
   }
 
   /** Send the doc's current verdict to everyone holding it. Returns the seq it went out as. */

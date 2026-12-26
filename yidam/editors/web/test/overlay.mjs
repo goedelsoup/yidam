@@ -40,9 +40,21 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
     child.args = args
     child.cwd = options.cwd
     child.received = []
+    /** While an array, the answers collect here, for `flush` to write as one chunk. */
+    child.held = null
+    child.flush = () => {
+      const chunk = Buffer.concat(child.held)
+      child.held = null
+      child.stdout.write(chunk)
+    }
+    const answer = (message) => {
+      const bytes = Buffer.from(frame(message))
+      if (child.held === null) child.stdout.write(bytes)
+      else child.held.push(bytes)
+    }
     const texts = new Map()
     const published = new Set()
-    const reply = (id, result) => child.stdout.write(frame({ jsonrpc: '2.0', id, result }))
+    const reply = (id, result) => answer({ jsonrpc: '2.0', id, result })
     const publish = (uri, diagnostics) => {
       child.stdout.write(
         frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } }),
@@ -76,7 +88,7 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
           // the child stays up.
           if (m.id !== undefined && [...texts.values()].some((text) => unjudged(text))) {
             const error = { code: -32603, message: 'the last change was not judged' }
-            child.stdout.write(frame({ jsonrpc: '2.0', id: m.id, error }))
+            answer({ jsonrpc: '2.0', id: m.id, error })
           } else if (m.id !== undefined) {
             // The barrier, or anything else unknown: publish what changed, then answer.
             for (const [uri, text] of texts) {
@@ -408,6 +420,102 @@ test('a close that leaves a panicking text behind sends no verdict', async () =>
   assert.equal(said(b).length, before)
   // Still owed, and paid when it is mended.
   await bridge.change(b.client, 'gage/b.yml', 'x')
+  assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
+  a.close()
+  b.close()
+})
+
+test('a close sent before the other page’s refusal arrives still judges that page', async () => {
+  for (const leave of [
+    ({ bridge, a }) => bridge.release(a.client, 'gage/a.yml'),
+    ({ a }) => a.close(),
+  ]) {
+    let slow = 0
+    const server = scriptedServer({ unjudged: (text) => text === 'bad', delay: () => slow })
+    const bridge = bridgeWith(server)
+    const a = page(bridge)
+    const b = page(bridge)
+    await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+    await bridge.change(b.client, 'gage/b.yml', 'x')
+    await bridge.change(a.client, 'gage/a.yml', 'bad')
+    const before = said(b).length
+    slow = 5
+    const edit = bridge.change(b.client, 'gage/b.yml', 'z')
+    await tick()
+    assert.equal(said(b).length, before, 'the refusal arrived before the close')
+    leave({ bridge, a })
+    assert.equal((await edit).status, 503)
+    await sleep(50)
+    assert.deepEqual(said(b).slice(before), [
+      ['unjudged', 'gage/b.yml'],
+      ['verdict', 'gage/b.yml'],
+    ])
+    a.close()
+    b.close()
+  }
+})
+
+test('a refusal and the answer that mends it, read in one chunk, leave the verdict last', async () => {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad' })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const b = page(bridge)
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'bad')
+  await bridge.change(b.client, 'gage/b.yml', 'x')
+  const before = said(b).length
+  server.last().held = []
+  const edit = bridge.change(b.client, 'gage/b.yml', 'z')
+  const mend = bridge.change(a.client, 'gage/a.yml', 'good')
+  await settle()
+  server.last().flush()
+  assert.equal((await edit).status, 503)
+  assert.equal((await mend).ok, true)
+  assert.deepEqual(said(b).slice(before), [
+    ['unjudged', 'gage/b.yml'],
+    ['verdict', 'gage/b.yml'],
+  ])
+  a.close()
+  b.close()
+})
+
+test('a buffer edited from inside the catch-up is not told the earlier answer', async () => {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad' })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const c = page(bridge)
+  const edits = []
+  let armed = false
+  const b = bridge.subscribe((e) => {
+    if (armed && e.event === 'verdict') {
+      armed = false
+      edits.push(bridge.change(c.client, 'gage/c.yml', 'bad'))
+    }
+  })
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'bad')
+  await bridge.change(b.client, 'gage/b.yml', 'x')
+  await bridge.change(c.client, 'gage/c.yml', 'x')
+  const before = said(c).length
+  armed = true
+  await bridge.change(a.client, 'gage/a.yml', 'good')
+  assert.equal(edits.length, 1, 'the catch-up told b nothing')
+  assert.equal((await edits[0]).status, 503)
+  assert.deepEqual(said(c).slice(before), [['unjudged', 'gage/c.yml']])
+  a.close()
+  b.close()
+  c.close()
+})
+
+test('after a restart a buffer once refused is told once, by its own replay', async () => {
+  const { server, bridge, a, b } = await twoRefused()
+  // `a` is replayed first, and `b` has not been sent to the new child when that is answered.
+  await bridge.change(a.client, 'gage/a.yml', 'bad')
+  server.last().die(1, null)
+  await a.next((e) => e.event === 'status' && e.data.state === 'exited')
+  const before = said(b).length
+  assert.equal((await bridge.change(a.client, 'gage/a.yml', 'good')).ok, true)
+  await settle()
   assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
   a.close()
   b.close()
