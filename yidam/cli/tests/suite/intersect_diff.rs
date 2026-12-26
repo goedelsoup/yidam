@@ -1766,19 +1766,105 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
     let (_measured_tmp, measured_root) = measured_diff_world();
     let measured = diff_json(&measured_root, "HEAD~1..HEAD");
+    // Each change that has a reason of its own, read forward and then as the change back.
+    let mut both = vec![diff(&lawless, "HEAD..HEAD~1", &["--format", "json"]).json()];
+    both.push(diff_json(&measured_root, "HEAD..HEAD~1"));
+    let (tmp, root) = judged_diff_world();
+    let mut step = |message: &str| {
+        commit(&root, message);
+        both.push(diff_json(&root, "HEAD~1..HEAD"));
+        both.push(diff_json(&root, "HEAD..HEAD~1"));
+    };
+    let filing = |name: &str, rest: &str| {
+        let text = format!("class: filing\nlabel: {name}\ndescription: A filing.\n{rest}");
+        write(&root, &format!(".yidam/corpus/filing/{name}.yml"), &text);
+    };
+    // Every norm selects something from here on. A gap's identity does not hold its norm, so one
+    // empty norm at both states would hide another that empties.
+    filing("brief", "properties:\n  status: disputed\n");
+    step("fix: the brief is disputed");
+    filing("motion", "properties:\n  status: settled\n");
+    step("fix: the motion cites nothing");
+    filing("reply", "moved-from: ../filing/never.yml\n");
+    std::fs::remove_file(root.join(".yidam/corpus/filing/motion.yml")).unwrap();
+    filing("first", "moved-from: ../filing/motion.yml\n");
+    filing("second", "moved-from: ../filing/motion.yml\n");
+    step("fix: a move from nowhere, and two from one filing");
+    write(&root, ".yidam/corpus/filing/motion.yml", MOTION_CITING);
+    commit(&root, "fix: the motion again");
+    unbind_rests_on(&root);
+    step("fix: the binding reads no rests-on");
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    let text = std::fs::read_to_string(&binding).unwrap();
+    std::fs::write(&binding, text.replace("source = [\"exhibit\"]\n", "")).unwrap();
+    step("fix: the binding reads no exhibit");
+    let silent = "package norm\nviolated := set()\nsatisfied := set()\n";
+    let rules = tmp.path().join("rules");
+    judged(&rules, "claims", "claim", "claims.rego", silent);
+    repin(
+        &root,
+        &commit_rules_again(&rules, "feat: claims decides nothing"),
+    );
+    step("chore: the rule that decides nothing");
+
+    // The same changes under norms that measure: a build with Gluon says why a value is gone.
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    let measure = |script: &str| {
+        for (name, selects) in [
+            ("claims", "claim"),
+            ("sourced", "claim -rests-on-> source"),
+            ("settled", r#"claim[certainty = "settled"]"#),
+        ] {
+            crate::intersect::measured(&rules, name, selects, "support.glu", script);
+        }
+        repin(&root, &commit_rules_again(&rules, "feat: three measured"));
+        commit(&root, "chore: the rules that measure");
+    };
+    measure(crate::intersect::SUPPORT);
+    let disputed = MOTION_CITING.replace("settled", "disputed");
+    write(&root, ".yidam/corpus/filing/motion.yml", &disputed);
+    commit(&root, "fix: the motion is disputed");
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+    unbind_rests_on(&root);
+    commit(&root, "fix: the binding reads no rests-on");
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+    let nothing = crate::intersect::SUPPORT.replace("if selected node.id then", "if False then");
+    assert_ne!(nothing, crate::intersect::SUPPORT);
+    measure(&nothing);
+    both.push(diff_json(&root, "HEAD~1..HEAD"));
+
     let mut excused = vec![
         // The failure here is of the law, which names no one rule.
         "failures[].rule",
         // A moved node that leaves a norm, or whose gap opens as it moves.
         "norms[].applies.left[].was",
         "gaps.opened[].was",
+        // `intersect/judge.rs` breaks the binary to show it: no rule can see an unbound node.
+        "failures[].variation = unbound-nodes",
+        // The rule here also breaks under the variation asked first. `intersect_collate.rs` prints
+        // this one, and one function judges for both.
+        "failures[].variation = order",
     ];
     // Only a build with Gluon has a quantity, and no node here moves and is measured differently.
-    excused.push(match cfg!(feature = "calculators-gluon") {
-        true => "norms[].quantities[].was",
-        false => "norms[].quantities",
+    excused.extend(match cfg!(feature = "calculators-gluon") {
+        true => &["norms[].quantities[].was"][..],
+        false => &[
+            "norms[].quantities",
+            "norms[].quantities[].after",
+            "norms[].quantities[].before",
+            "norms[].quantities[].name",
+            "norms[].quantities[].node",
+            "norms[].quantities[].reason",
+            "norms[].quantities[].reason = absent",
+            "norms[].quantities[].reason = no-value",
+            "norms[].quantities[].reason = not-evaluated",
+            "norms[].quantities[].reason = not-selected",
+            "norms[].quantities[].was",
+        ],
     });
-    let docs = [&nodes, &moved, &unaligned, &failed, &measured];
+    let mut docs = vec![&nodes, &moved, &unaligned, &failed, &measured];
+    docs.extend(&both);
     crate::common::assert_printed("intersect diff", docs, &excused);
     for path in &emitted {
         assert!(

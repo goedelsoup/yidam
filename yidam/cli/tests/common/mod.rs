@@ -1693,9 +1693,10 @@ pub fn assert_declared<'a>(command: &str, docs: impl IntoIterator<Item = &'a ser
 ///
 /// [`assert_emits`] holds the names at the top. This is the rest, for a command whose report no
 /// golden can hold: `docs` between them have to reach what the schema declares, so a declaration
-/// that names a field the type does not have is red here. `unreached` names the paths they do not
-/// reach, topmost only, and one that is reached is a stale excuse. A path inside a `$defs` entry
-/// is named from that entry, because reaching it at one place the contract uses it is reaching it.
+/// that names a field the type does not have is red here, and so is a value of a closed set that
+/// none of them holds. `unreached` names the ones they do not reach, each by itself, and one that
+/// is reached is a stale excuse. A path inside a `$defs` entry is named from that entry as well as
+/// from each place that uses it.
 ///
 /// Where a field is one name with several shapes, each shape `x-commands` gives this command is
 /// asked for, and no other command's is.
@@ -1707,29 +1708,9 @@ pub fn assert_shape<'a>(
 ) {
     let docs: Vec<&serde_json::Value> = docs.into_iter().collect();
     assert_declared(command, docs.iter().copied());
-    let missing = shape_of(command, &docs).missing;
-    // An excuse is a name [`shape_of`] gives, or a path of one place the shape is in.
-    let places = unprinted(command, &docs);
-    let owed: Vec<&String> = places
-        .iter()
-        .filter(|path| !unreached.iter().any(|e| is_within(path, e)))
-        .collect();
-    assert!(
-        owed.is_empty(),
-        "the roster promises these of `{command}`, and no report here prints them, though one may \
-         print the same shape in another place: {owed:#?}"
-    );
-    let expected: BTreeSet<String> = unreached
-        .iter()
-        .filter(|e| missing.contains(**e) || !places.iter().any(|path| is_within(path, e)))
-        .map(|e| e.to_string())
-        .collect();
-    assert_eq!(
-        missing, expected,
-        "report.schema.json gives `{command}` the paths on the left and no report here carries \
-         them; the ones on the right are excused. Reach the path, or take it out of the schema \
-         if the report has no such field. An excuse for a path that is reached is stale."
-    );
+    let mut names = shape_of(command, &docs).missing;
+    names.extend(unprinted(command, &docs));
+    assert_excused(command, &names, unreached);
 }
 
 /// The nested paths the contract gives a command, of the fields some report of it has.
@@ -2022,23 +2003,29 @@ pub fn plugin_commands() -> Vec<PluginCommand> {
     rows
 }
 
-/// Whether `doc` prints `path`, written as the roster writes it: `rows[].by_class.*.nodes`.
-fn prints(doc: &serde_json::Value, path: &str) -> bool {
+/// The values `doc` prints at `path`, written as the roster writes it: `rows[].by_class.*.nodes`.
+fn printed_at<'v>(doc: &'v serde_json::Value, path: &str, out: &mut Vec<&'v serde_json::Value>) {
     if path.is_empty() {
-        return true;
+        out.push(doc);
+        return;
     }
     if let Some(rest) = path.strip_prefix("[]") {
-        let rows = doc.as_array();
-        return rows.is_some_and(|rows| rows.iter().any(|row| prints(row, rest)));
+        for row in doc.as_array().into_iter().flatten() {
+            printed_at(row, rest, out);
+        }
+        return;
     }
     let path = path.strip_prefix('.').unwrap_or(path);
     let (key, rest) = path.split_at(path.find(['.', '[']).unwrap_or(path.len()));
     let Some(map) = doc.as_object() else {
-        return false;
+        return;
     };
     match key {
-        "*" => map.values().any(|value| prints(value, rest)),
-        _ => map.get(key).is_some_and(|value| prints(value, rest)),
+        "*" => map.values().for_each(|value| printed_at(value, rest, out)),
+        _ => map
+            .get(key)
+            .into_iter()
+            .for_each(|value| printed_at(value, rest, out)),
     }
 }
 
@@ -2048,41 +2035,128 @@ pub fn is_within(path: &str, above: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
 
-/// The paths the roster lists for `command` that none of `docs` prints.
-fn silent(command: &str, docs: &[&serde_json::Value]) -> BTreeSet<String> {
+/// What `promised` lists for `command` and none of `docs` prints: each path, and each value of a
+/// closed set, written `path = value` (#2809).
+///
+/// Every one by itself. A path below another that is not printed is listed beside it, so an excuse
+/// for the one above says nothing about it, and a path nobody has looked at cannot stand behind
+/// one that somebody has.
+pub fn silent(
+    roster: &serde_json::Value,
+    command: &str,
+    docs: &[&serde_json::Value],
+) -> BTreeSet<String> {
+    let names = roster["report"].as_array().expect("a report section");
+    let mut out = BTreeSet::new();
+    for entry in names {
+        let name = entry["name"].as_str().expect("a name");
+        let Some((_, path)) = name.split_once(": ").filter(|(of, _)| *of == command) else {
+            continue;
+        };
+        let mut printed = Vec::new();
+        for doc in docs {
+            printed_at(doc, path, &mut printed);
+        }
+        if printed.is_empty() {
+            out.insert(path.to_string());
+        }
+        // The roster writes a value that is no string as JSON: `null`.
+        let printed: BTreeSet<String> = printed
+            .iter()
+            .map(|v| v.as_str().map_or_else(|| v.to_string(), String::from))
+            .collect();
+        for value in entry["values"].as_array().into_iter().flatten() {
+            let value = value.as_str().expect("a value");
+            if !printed.contains(value) {
+                out.insert(format!("{path} = {value}"));
+            }
+        }
+    }
+    out
+}
+
+/// The committed public-name roster.
+pub fn roster() -> serde_json::Value {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("surface/roster.json");
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file:?}: {e}"));
-    let roster: serde_json::Value = serde_json::from_str(&text).expect("the roster is JSON");
-    let names = roster["report"].as_array().expect("a report section");
-    names
-        .iter()
-        .filter_map(|entry| entry["name"].as_str()?.split_once(": "))
-        .filter(|(of, path)| *of == command && !docs.iter().any(|doc| prints(doc, path)))
-        .map(|(_, path)| path.to_string())
-        .collect()
+    serde_json::from_str(&text).expect("the roster is JSON")
 }
 
-/// The paths of `silent` with no other of them above.
-fn topmost(silent: &BTreeSet<String>) -> BTreeSet<String> {
-    let top = |path: &String| !silent.iter().any(|s| s != path && is_within(path, s));
-    silent.iter().filter(|path| top(path)).cloned().collect()
-}
-
-/// The paths the roster lists for `command` that none of `docs` prints, topmost only, of the
-/// fields some report has. A field that no report has is `assert_emits`' to refuse, and where one
-/// call excuses it, [`assert_field_printed`] holds what is below it.
+/// [`silent`], of the committed roster and of the fields some report has. A field that no report
+/// has is `assert_emits`' to refuse, and where one call excuses it, [`assert_field_printed`] holds
+/// it and what is below it.
 ///
 /// [`shape_of`] knows a shape by its name in the schema, so one that is reached in one place is
 /// reached in every place that shares it. This reads each place by itself, so a path that only
 /// some of those places have cannot be promised for the others (#2789).
 pub fn unprinted(command: &str, docs: &[&serde_json::Value]) -> BTreeSet<String> {
-    let mut paths = topmost(&silent(command, docs));
-    paths.retain(|path| path.contains(['.', '[']));
-    paths
+    let mut names = silent(&roster(), command, docs);
+    let absent = |name: &String| {
+        let field = name.split(['.', '[', ' ']).next().unwrap_or_default();
+        docs.iter().all(|doc| doc.get(field).is_none())
+    };
+    names.retain(|name| !absent(name));
+    names
 }
 
-/// `docs` print the top-level `field` of `command`'s report and every path the roster lists below
-/// it, but those in `excused`. For a field that another call, or `report_goldens`, does not hold.
+/// What this build cannot print of a measured norm, whose object is at `at`: each path by name.
+///
+/// A build with the Gluon engine runs the measure and prints `quantities` and `summary`. One
+/// without it prints `declined` instead. So each build excuses the other's side exactly, and a path
+/// below `quantities` that no build prints is refused by both (#2809).
+///
+/// `preempted` where the shape at `at` can say that another norm outranks a quantity.
+pub fn unmeasured(at: &str, preempted: bool) -> Vec<String> {
+    let names: &[&str] = match cfg!(feature = "calculators-gluon") {
+        true => &["declined"],
+        false => &[
+            "quantities",
+            "quantities[].name",
+            "quantities[].node",
+            "quantities[].value",
+            "summary",
+            "summary[].name",
+            "summary[].value",
+            // What follows is `preempted`'s.
+            "quantities[].preempted_by",
+            "quantities[].preempted_by[].because",
+            "quantities[].preempted_by[].layer",
+            "quantities[].preempted_by[].norm",
+        ],
+    };
+    names
+        .iter()
+        .filter(|name| preempted || !name.contains("preempted_by"))
+        .map(|name| format!("{at}.{name}"))
+        .collect()
+}
+
+/// `names`, borrowed as the checks below take them.
+pub fn borrowed(names: &[String]) -> Vec<&str> {
+    names.iter().map(String::as_str).collect()
+}
+
+/// Hold `silent` to `excused`, each a path or a `path = value`, and each covering only itself.
+fn assert_excused(command: &str, silent: &BTreeSet<String>, excused: &[&str]) {
+    let excused = excused.iter().map(|name| name.to_string());
+    let excused: BTreeSet<String> = excused.collect();
+    let owed: Vec<&String> = silent.difference(&excused).collect();
+    assert!(
+        owed.is_empty(),
+        "the roster promises these of `{command}`, and no report here prints them. Print one, or \
+         take it out of report.schema.json if the command cannot print it. Failing both, excuse \
+         it by its own name and say why: {owed:#?}"
+    );
+    let stale: Vec<&String> = excused.difference(silent).collect();
+    assert!(
+        stale.is_empty(),
+        "`{command}` prints what these excuse, or the roster does not promise it: {stale:#?}"
+    );
+}
+
+/// `docs` print the top-level `field` of `command`'s report and every path and value the roster
+/// lists below it, but those in `excused`. For a field that another call, or `report_goldens`,
+/// does not hold.
 pub fn assert_field_printed<'a>(
     command: &str,
     field: &str,
@@ -2090,22 +2164,45 @@ pub fn assert_field_printed<'a>(
     excused: &[&str],
 ) {
     let docs: Vec<&serde_json::Value> = docs.into_iter().collect();
-    let mut silent = silent(command, &docs);
-    silent.retain(|path| is_within(path, field));
-    let expected: BTreeSet<String> = excused.iter().map(|path| path.to_string()).collect();
-    assert_eq!(
-        topmost(&silent),
-        expected,
-        "the roster promises `{command}` the paths on the left below `{field}`, and no report here \
-         prints them; the ones on the right are excused"
-    );
+    let mut silent = silent(&roster(), command, &docs);
+    silent.retain(|name| is_within(name.split(" = ").next().unwrap_or(name), field));
+    assert_excused(command, &silent, excused);
 }
 
-/// [`assert_declared`], and the converse place by place: `docs` print every path the roster lists
-/// for `command`, below the fields they have, but those in `excused` and what is below them.
+/// [`assert_declared`], and `docs` print each of `names`, written as the roster writes it for
+/// `command`: a path, or a `path = value` of a closed set.
 ///
-/// For a report whose definitions repeat in one document, and whose excuses are easier to read as
-/// paths than as the names of definitions, which is how [`assert_shape`] writes them.
+/// For a name `report_goldens` cannot print. It reads these calls, so one is what lets a name stay
+/// out of its list of excuses.
+pub fn assert_prints<'a>(
+    command: &str,
+    docs: impl IntoIterator<Item = &'a serde_json::Value>,
+    names: &[&str],
+) {
+    let docs: Vec<&serde_json::Value> = docs.into_iter().collect();
+    assert_declared(command, docs.iter().copied());
+    let roster = roster();
+    // With no report at all, every name the roster has is unprinted.
+    let promised = silent(&roster, command, &[]);
+    let unprinted = silent(&roster, command, &docs);
+    for name in names {
+        assert!(
+            promised.contains(*name),
+            "the roster does not promise `{name}` of `{command}`"
+        );
+        assert!(
+            !unprinted.contains(*name),
+            "no report of `{command}` here prints `{name}`"
+        );
+    }
+}
+
+/// [`assert_declared`], and the converse place by place: `docs` print every path and every value
+/// of a closed set that the roster lists for `command`, of the fields they have, but those in
+/// `excused`.
+///
+/// An excuse covers the one name it gives, so the path above it, the paths below it and the
+/// values it may hold are each asked for by themselves (#2809).
 pub fn assert_printed<'a>(
     command: &str,
     docs: impl IntoIterator<Item = &'a serde_json::Value>,
@@ -2113,22 +2210,5 @@ pub fn assert_printed<'a>(
 ) {
     let docs: Vec<&serde_json::Value> = docs.into_iter().collect();
     assert_declared(command, docs.iter().copied());
-    let unprinted = unprinted(command, &docs);
-    let owed: Vec<&String> = unprinted
-        .iter()
-        .filter(|path| !excused.iter().any(|e| is_within(path, e)))
-        .collect();
-    assert!(
-        owed.is_empty(),
-        "the roster promises these of `{command}`, and no report here prints them. Print one, or \
-         take it out of report.schema.json if the report has no such field there: {owed:#?}"
-    );
-    let stale: Vec<&&str> = excused
-        .iter()
-        .filter(|e| !unprinted.iter().any(|path| is_within(path, e)))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "`{command}` prints what these excuse: {stale:?}"
-    );
+    assert_excused(command, &unprinted(command, &docs), excused);
 }

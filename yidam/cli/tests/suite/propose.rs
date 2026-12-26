@@ -940,6 +940,7 @@ fn a_declined_withdrawal_does_not_come_back_as_a_question() {
     commit(root, "scaffold: withdraw");
     let v = json(root, &["--dry-run"]);
     assert_eq!(v["proposals"][0]["verb"], "withdraw", "{v}");
+    common::assert_prints("propose", [&v], &["proposals[].verb = withdraw"]);
 
     decline(
         root,
@@ -973,6 +974,11 @@ fn a_decline_that_matches_nothing_is_reported() {
         assert_eq!(row["check"], "declines");
         assert_eq!(row["node"], ".yidam/decisions/mistyped.yml");
     }
+    common::assert_prints(
+        "propose",
+        [&v],
+        &["skipped[].check", "skipped[].node", "skipped[].reason"],
+    );
 }
 
 /// The issue's first done-when line.
@@ -1028,6 +1034,7 @@ fn list_shows_what_every_open_proposal_would_change_and_whether_its_base_holds()
         assert_eq!(p["drafts"][1]["declined"], ".yidam/decisions/no.yml");
     }
     assert!(propose(root, &["list"]).stdout.contains("does NOT hold"));
+    common::assert_field_printed("propose list", "open", [&v], &[]);
 }
 
 /// A branch somebody named by hand is a proposal too, and says nothing about a base.

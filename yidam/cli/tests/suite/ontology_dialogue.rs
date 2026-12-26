@@ -202,6 +202,19 @@ fn every_undeclared_relationship_ends_declared_migrated_or_declined() {
     );
     declared(&report, &["withheld[].record", "revise_class_after"]);
     assert_eq!(report["withheld"][0]["declined"], "edge: near");
+    common::assert_prints(
+        "propose",
+        [&report],
+        &[
+            "proposals[].verb = revise",
+            "withheld[].check",
+            "withheld[].declined",
+            "withheld[].node",
+            "withheld[].record",
+            "written.branch",
+            "written.commits",
+        ],
+    );
     assert_eq!(
         report["withheld"][0]["record"],
         ".yidam/decisions/near-stays-a-coinage.yml"
@@ -300,6 +313,7 @@ fn a_set_an_instance_steps_outside_is_reported_and_not_drafted() {
         })
     );
 
+    common::assert_field_printed("fit", "classes[].prose_sets", [&fit], &[]);
     let report = json(root, &["propose", "--dry-run"]);
     assert!(!subjects(&report).iter().any(|s| s.contains("status")));
     let skipped = &report["skipped"][0];

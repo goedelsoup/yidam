@@ -39,8 +39,15 @@ fn every_migration_reports_what_the_contract_declares() {
         "edge reach measured-by concept",
         "remove-property reach regulated",
         "split reach canyon lower-canyon",
+        "remove-edge reach measured-by",
+        "locations",
+        "pins",
         // Refused, so `blocked` holds the reason and `applied` is false.
         "retype gage units date",
+        "merge gage reach",
+        "retire gage",
+        "move-edge reach measured-by gage",
+        "value reach claim_tag a b",
     ] {
         docs.push(plan(&c, &operation.split(' ').collect::<Vec<_>>()));
     }

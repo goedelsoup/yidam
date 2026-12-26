@@ -234,9 +234,20 @@ fn the_schema_gives_this_command_the_fields_it_emits() {
     )
     .ok()
     .json();
-    common::assert_emits("index verify", [&report], &[]);
-    // The index here matches its corpus, so there is no problem to list.
-    common::assert_shape("index verify", [&report], &["problems[]"]);
+    // The other three verdicts: a provider that is wrong, one that is right, and an index that
+    // carries nothing to hold one to.
+    let ask = |tmp: &tempfile::TempDir, vector: &[f32]| {
+        let cmd = provider(tmp.path(), "ask.sh", vector);
+        let index = index_arg(tmp.path());
+        let args = ["index", "verify", "--index", &index, "--provider", &cmd];
+        run(tmp.path(), &[&args[..], &["--format", "json"]].concat()).json()
+    };
+    let wrong = ask(&tmp, &[1.0, 0.0, 0.0, 0.0]);
+    let right = ask(&tmp, &unit4());
+    let bare = ask(&stage(&unit4(), false), &unit4());
+    let docs = [&report, &wrong, &right, &bare];
+    common::assert_emits("index verify", docs, &[]);
+    common::assert_shape("index verify", docs, &[]);
 }
 
 /// A provider that writes something other than a vector is a usage error, not a mismatch.

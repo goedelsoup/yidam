@@ -564,6 +564,8 @@ fn every_emitted_field_is_declared_in_the_schema() {
         .map(|f| f["severity"].as_str().unwrap())
         .collect();
     assert_eq!(severities, BTreeSet::from(["error", "info"]), "{report}");
+    common::assert_field_printed("source check", "packs", [&report], &[]);
+    common::assert_field_printed("source check", "pack_findings", [&report], &[]);
 
     let mut emitted = BTreeSet::new();
     common::paths_of(&report, "", &mut emitted);

@@ -697,6 +697,7 @@ fn a_block_naming_no_generator_is_reported_and_gates() {
     assert_eq!(doc["passed"], false);
     assert_eq!(doc["unclaimed"][0]["file"], "README.md");
     assert_eq!(doc["unclaimed"][0]["generator"], "statsu");
+    common::assert_field_printed("regen", "unclaimed", [&doc], &[]);
 
     // Satisfiable, by the remedy the gate prescribes.
     std::fs::write(

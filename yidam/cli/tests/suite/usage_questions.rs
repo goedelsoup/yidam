@@ -229,6 +229,8 @@ fn a_question_in_a_class_file_is_listed_until_the_gap_is_filled_and_then_closed(
     accept(root, &propose(root, &[]), "open");
     let (files, clock) = listed(root);
     assert_eq!(files, [CONCEPT, NOTE]);
+    let report = common::run(root, &["open-questions", "--format", "json"]).json();
+    common::assert_field_printed("open-questions", "class_questions", [&report], &[]);
     assert!(
         clock.starts_with(&format!("{} open question(s)", nodes + 2)),
         "{clock}"
@@ -254,6 +256,7 @@ fn a_question_in_a_class_file_is_listed_until_the_gap_is_filled_and_then_closed(
         [row(NOTE, "class-unpopulated/note", "2")],
         "{report:#}"
     );
+    common::assert_prints("propose", [&report], &["proposals[].verb = close"]);
     accept(root, &report, "close");
     assert_eq!(std::fs::read_to_string(root.join(NOTE)).unwrap(), before);
     assert_eq!(listed(root).0, [CONCEPT]);

@@ -279,6 +279,28 @@ fn an_expired_source_carries_the_nodes_citing_it() {
     let cycle = run(tmp.path(), &["cycle", "--format", "json"]);
     let v: serde_json::Value = serde_json::from_str(&cycle.stdout).expect("valid JSON");
     assert_eq!(clock(&v, "owed")["expired"], c["expired"], "{v}");
+    common::assert_prints(
+        "cycle",
+        [&v],
+        &[
+            "in_flight[].commits",
+            "in_flight[].name",
+            "in_flight[].owner",
+            "in_flight[].ref_name",
+            "in_flight[].started",
+            "next[].argv",
+            "next[].kind = tool",
+            "next[].source = in_flight",
+            "next[].source = owed",
+            "owed[].argv",
+            "owed[].expired[].cited_by",
+            "owed[].expired[].entry",
+            "owed[].expired[].overdue_days",
+            "owed[].expired",
+            "owed[].kind = tool",
+            "owed[].state = due",
+        ],
+    );
 }
 
 /// Two formats, one verdict. A report that gates differently depending on how it was asked
@@ -407,6 +429,24 @@ fn a_declined_clock_reaches_the_json_as_its_own_state_and_is_not_owed() {
         "{}",
         text.stdout
     );
+    common::assert_prints(
+        "due",
+        [&v],
+        &[
+            "clocks[].argv",
+            "clocks[].expired",
+            "clocks[].expired[].cited_by",
+            "clocks[].expired[].entry",
+            "clocks[].expired[].overdue_days",
+            "clocks[].kind = tool",
+            "clocks[].state = declined",
+            "clocks[].state = due",
+            "clocks[].state = ok",
+        ],
+    );
+    let cycle = run(root, &["cycle", "--format", "json"]).stdout;
+    let cycle = serde_json::from_str(&cycle).unwrap();
+    common::assert_prints("cycle", [&cycle], &["owed[].state = declined"]);
 }
 
 /// The dates clock end to end, on the real clock (RFC-0090, #2297).

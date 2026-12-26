@@ -294,6 +294,21 @@ fn every_emitted_field_is_declared_in_the_schema() {
 
     let tmp = stage(true);
     let doc = json(tmp.path(), &["kuten", "check"]);
+    common::assert_field_printed("kuten check", "kuten.coupling", [&doc], &[]);
+    common::assert_prints(
+        "kuten check",
+        [&doc],
+        &[
+            "kuten.findings[].declared",
+            "kuten.findings[].measured",
+            "kuten.findings[].metric",
+            "kuten.findings[].question",
+            "kuten.findings[].slot",
+            "kuten.findings[].verdict",
+            "kuten.findings[].verdict = divergent",
+            "kuten.findings[].verdict = vintage",
+        ],
+    );
     let mut emitted = std::collections::BTreeSet::new();
     paths_of(&doc, "", &mut emitted);
     for path in &emitted {

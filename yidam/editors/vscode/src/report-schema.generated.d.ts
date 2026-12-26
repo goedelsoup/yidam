@@ -154,12 +154,19 @@ export type GatherOutcome =
  */
 export type Severity = "error" | "warn" | "info";
 /**
- * Why one side of a row has no value (RFC-0085 §6). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there. `no-value`: the norm applied to the node there and its `measures` script gave the quantity no value.
+ * Why the norm said nothing of the node at one side (RFC-0085 §6). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_reason".
  */
-export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
+export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated";
+/**
+ * Why one side of a quantity has no value (RFC-0085 §6): as `intersect_diff_reason`, or `no-value`, where the norm applied to the node there and its `measures` script gave the quantity no value.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_quantity_reason".
+ */
+export type IntersectDiffQuantityReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
 
 /**
  * The machine-readable report contract (RFC-0016 Phase 0). Every `yidam <command> --format json` emits this envelope with the command's own fields flattened alongside. Consumers MUST ignore unknown fields: adding one is not a breaking change, and `format_version` is bumped only when a consumer that understood the previous version would mis-read this one. Every `enum` here may gain a value in a minor release: a consumer treats a value it does not know as unknown.
@@ -3080,7 +3087,7 @@ export interface YidamReportEnvelope {
       /**
        * `error` for every finding but `derive-refusal-candidate`, which is `info` and proposes a `refuses:` declaration a person decides on.
        */
-      severity: "error" | "warn" | "info";
+      severity: "error" | "info";
       /**
        * The cited node the finding is about, where it is about one.
        */
@@ -3440,18 +3447,10 @@ export interface YidamReportEnvelope {
        */
       step?: string;
       /**
-       * What became of it. `landed` is an operational commit on the branch and `proposed` an epistemic one on `propose/*`; `fresh` and `unchanged` landed nothing because there was nothing to land; `refused` is the lander declining, with its reason; `failed` is a pod that failed without a record; `unknown` is a node whose record is missing, never a guess.
+       * What became of it, as `steps[].outcome` says it. A gather lands on `propose/*` and has no receipt to be fresh against, so `landed` and `fresh` are a step's alone.
        */
       outcome:
-        | "landed"
-        | "proposed"
-        | "fresh"
-        | "unchanged"
-        | "refused"
-        | "failed"
-        | "running"
-        | "not-reached"
-        | "unknown";
+        "proposed" | "unchanged" | "refused" | "failed" | "running" | "not-reached" | "unknown";
       /**
        * The ref the commit landed on, `main` or `propose/<pin>`.
        */
@@ -3552,7 +3551,7 @@ export interface YidamReportEnvelope {
     /**
      * `error` fails the check. `info` does not, and is said for a vendored pack an authored one shadows. Never `warn`.
      */
-    severity: "error" | "warn" | "info";
+    severity: "error" | "info";
     /**
      * The pack, or the pin, the finding is about.
      */
@@ -4534,7 +4533,10 @@ export interface YidamReportEnvelope {
    * `dispatch` only. `independence:` over the seats that ran, as `lint` would derive it from their rows. Null when no seat ran.
    */
   independence?: {
-    value: "distinct-seats" | "shared-configuration" | "unrecorded";
+    /**
+     * Never `unrecorded`, which a record may say of its seats: a seat whose row leaves a column blank is refused here and does not run.
+     */
+    value: "distinct-seats" | "shared-configuration";
     because: string;
   } | null;
   /**
@@ -5178,7 +5180,7 @@ export interface AVocabularyCheckSubjectLine {
     /**
      * Read from the `unrecognized-verb` lint check rather than restated — all three rules are sub-cases of it. A consumer MUST render at this severity and not escalate: a squiggle stricter than the gate is an editor asserting a verdict nobody agreed to.
      */
-    severity: "error" | "warn" | "info";
+    severity: "warn";
     message: string;
   }[];
 }
@@ -5448,17 +5450,17 @@ export interface IntersectDiffLinks {
   /**
    * Kept at `base` and not at `head`, with both ends named as `base` names them.
    */
-  lost: IntersectDiffLink[];
+  lost: IntersectDiffLinkLost[];
   /**
    * Kept at `head` and not at `base`, with both ends named as `head` names them.
    */
-  gained: IntersectDiffLink[];
+  gained: IntersectDiffLinkGained[];
 }
 /**
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_link".
+ * via the `definition` "intersect_diff_link_lost".
  */
-export interface IntersectDiffLink {
+export interface IntersectDiffLinkLost {
   /**
    * The role's name for the relationship.
    */
@@ -5472,15 +5474,31 @@ export interface IntersectDiffLink {
    */
   to: string;
   /**
-   * In `lost`: `endpoint-left` (an end is no longer bound), `link-removed` (both ends are bound at both commits and the `links:` entry is gone) or `relationship-unbound` (the binding no longer binds the relationship). In `gained`, the same three reversed: `endpoint-entered`, `link-added`, `relationship-bound`.
+   * `endpoint-left`: an end is no longer bound. `link-removed`: both ends are bound at both commits and the `links:` entry is gone. `relationship-unbound`: the binding no longer binds the relationship.
    */
-  reason:
-    | "endpoint-left"
-    | "link-removed"
-    | "relationship-unbound"
-    | "endpoint-entered"
-    | "link-added"
-    | "relationship-bound";
+  reason: "endpoint-left" | "link-removed" | "relationship-unbound";
+}
+/**
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_link_gained".
+ */
+export interface IntersectDiffLinkGained {
+  /**
+   * The role's name for the relationship.
+   */
+  relationship: string;
+  /**
+   * `class/name` of the end the role writes the relationship on.
+   */
+  from: string;
+  /**
+   * `class/name` of the other end.
+   */
+  to: string;
+  /**
+   * `endpoint-entered`: an end is newly bound. `link-added`: both ends are bound at both commits and the `links:` entry is new. `relationship-bound`: the binding now binds the relationship.
+   */
+  reason: "endpoint-entered" | "link-added" | "relationship-bound";
 }
 /**
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
@@ -5688,7 +5706,7 @@ export interface IntersectDiffNorm {
     /**
      * Present where `from` or `to` is null: why that side has no verdict.
      */
-    reason?: "absent" | "not-selected" | "not-evaluated" | "no-value";
+    reason?: "absent" | "not-selected" | "not-evaluated";
   }[];
   /**
    * The nodes whose verdict is the same at both commits. Present with `verdicts`.
@@ -5747,7 +5765,7 @@ export interface IntersectDiffApplied {
   /**
    * Why the norm did not apply to the node at the other commit.
    */
-  reason: "absent" | "not-selected" | "not-evaluated" | "no-value";
+  reason: "absent" | "not-selected" | "not-evaluated";
 }
 /**
  * `intersect collate` only. One norm of the template, with a cell for every seat in the collation's order.
@@ -6400,7 +6418,10 @@ export interface RunStep {
    * The capability's name in `.yidam/capabilities.toml`.
    */
   step: string;
-  kind: "connector" | "calculator" | "featurizer";
+  /**
+   * The capability's kind. `connector` and `featurizer` are kinds a manifest may declare and this binary does not invoke: a plan that holds one is refused before any step is reported, so no row has them.
+   */
+  kind: "calculator";
   /**
    * The verb its commits lead with.
    */
@@ -6697,7 +6718,7 @@ export interface BenchSummary {
   } | null;
 }
 /**
- * `gather` and `cluster survey`. One peer, and how asking it went.
+ * `gather` only. One peer, and how asking it went.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "gather_peer_outcome".
@@ -6768,14 +6789,14 @@ export interface ClusterStep {
   format_version: number;
   step: string;
   /**
-   * `ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked. `unchanged`: it ran and built the tree already there.
+   * `ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked, which only `cluster step` says. `unchanged`: it ran and built the tree already there.
    */
-  outcome: "ran" | "fresh" | "unchanged";
+  outcome: ("ran" | "fresh" | "unchanged") | ("ran" | "unchanged");
   /**
    * The commit built. Null unless `outcome` is `ran`.
    */
   sha: string | null;
-  class: CommitKind;
+  class: CommitKind | "epistemic";
   verb: string;
   /**
    * Where the receipt is in that commit's tree.
@@ -7005,7 +7026,30 @@ export interface ClusterSurvey {
   /**
    * Peers decided without asking.
    */
-  peers: GatherPeerOutcome[];
+  peers: ClusterSurveyPeer[];
+}
+/**
+ * `cluster survey` only. One peer the plan does not ask, and why.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "cluster_survey_peer".
+ */
+export interface ClusterSurveyPeer {
+  package: string;
+  /**
+   * As `gather` says it of a peer it does not ask. `cluster ask` says how each of the rest went.
+   */
+  outcome: "unaligned" | "refused" | "missing" | "undeclared";
+  /**
+   * Why, where the outcome does not say it all.
+   */
+  reason?: string;
+  matched: number;
+  cited: number;
+  /**
+   * Matched nodes whose answer could not be quoted word for word, and so were not cited.
+   */
+  unquotable: string[];
 }
 /**
  * `cluster ask` only. How asking one peer went.
@@ -7020,7 +7064,10 @@ export interface ClusterAnswer {
   format_version: number;
   gather: string;
   peer: string;
-  outcome: GatherOutcome;
+  /**
+   * As `gather` says it of a peer it asks. A peer that is missing or not named is never handed to an asker: `cluster survey` says so.
+   */
+  outcome: "answered" | "empty" | "unaligned" | "refused";
   /**
    * The vault digest of the full record, which `cluster gather` reads.
    */

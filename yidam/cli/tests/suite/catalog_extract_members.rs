@@ -174,7 +174,7 @@ fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
     );
 
     let commits = s.commit_count();
-    let out = s.ok(&["catalog", "extract"]);
+    let out = s.ok(&["catalog", "extract", "--format", "json"]);
     assert_eq!(s.commit_count(), commits + 1, "{out}");
     assert_eq!(
         git(&s.root, &["log", "-1", "--format=%s"]),
@@ -200,6 +200,16 @@ fn a_member_of_a_fetched_zip_is_read_out_as_a_reading() {
     assert!(!Cache::at(s.cache())
         .path_of(&ContentHash::of_bytes(GEO.as_bytes()))
         .exists());
+
+    let report = serde_json::from_str(&out).unwrap();
+    common::assert_prints("catalog extract", [&report], &["extracted[].read[].member"]);
+    let audit = serde_json::from_str(&s.ok(&["catalog", "audit", "--format", "json"])).unwrap();
+    common::assert_field_printed(
+        "catalog audit",
+        "sources[].artifacts[].readings",
+        [&audit],
+        &[],
+    );
 
     // Run again: the record has the reading, so there is nothing to do and nothing to commit.
     let commits = s.commit_count();

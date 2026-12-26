@@ -2229,8 +2229,20 @@ fn every_emitted_field_is_declared_in_the_schema() {
         .failed()
         .json();
 
+    // What a role's own fixtures are said to be by a rule that refuses each, and by one that
+    // decides nothing.
+    let [refusing, silent] = ["{t | some t in input.selected}", "set()"].map(|violated| {
+        let tmp = world();
+        let rules = tmp.path().join("rules");
+        let module = format!("package norm\nviolated := {violated}\nsatisfied := set()\n");
+        judged(&rules, "claims", "claim", "planted.rego", &module);
+        intersect(&rules, &["check", "--format", "json"]).json()
+    });
+
     let mut emitted = std::collections::BTreeSet::new();
     let reports = [
+        ("intersect check", &refusing),
+        ("intersect check", &silent),
         ("intersect run", &enforced_run),
         ("intersect check", &enforced_checked),
         ("intersect run", &layered_run),
@@ -2277,28 +2289,34 @@ fn every_emitted_field_is_declared_in_the_schema() {
         mine.map(|(_, report)| *report)
     };
     crate::common::assert_emits("intersect run", of("intersect run"), &[]);
-    // Each build writes one side of a measure and cannot reach the other.
-    let gluon = cfg!(feature = "calculators-gluon");
-    let of_a_run: &[&str] = match gluon {
-        true => &["norms[].declined"],
-        false => &["norms[].quantities", "norms[].summary"],
+    // `unbound-nodes` holds this binary to the law, and no rule can see what it varies: `judge.rs`
+    // breaks the binary to show it. `intersect_collate.rs` has a rule that reads the order.
+    let varied = |at: &str, of: &[&str]| -> Vec<String> {
+        let one = |v: &&str| format!("{at}failures[].variation = {v}");
+        of.iter().map(one).collect()
     };
-    crate::common::assert_printed("intersect run", of("intersect run"), of_a_run);
+    let mut of_a_run = varied("", &["order", "unbound-nodes"]);
+    of_a_run.extend(crate::common::unmeasured("norms[]", true));
+    crate::common::assert_printed(
+        "intersect run",
+        of("intersect run"),
+        &crate::common::borrowed(&of_a_run),
+    );
     // `collations` needs a collation, and `intersect_collate.rs` holds it.
     crate::common::assert_emits("intersect check", of("intersect check"), &["collations"]);
-    let of_a_check: &[&str] = match gluon {
-        true => &[
-            "intersections[].norms[].declined",
-            "roles[].norms[].fixtures[].declined",
-        ],
-        false => &[
-            "intersections[].norms[].quantities",
-            "intersections[].norms[].summary",
-            "roles[].norms[].fixtures[].quantities",
-            "roles[].norms[].fixtures[].summary",
-        ],
-    };
-    crate::common::assert_printed("intersect check", of("intersect check"), of_a_check);
+    let mut of_a_check = varied("intersections[].", &["order", "unbound-nodes"]);
+    // `check_fails_both_planted_rules_that_read_the_encoding` has the rule that reads tokens.
+    of_a_check.extend(varied("roles[].", &["tokens", "unbound-nodes"]));
+    of_a_check.extend(crate::common::unmeasured("intersections[].norms[]", true));
+    of_a_check.extend(crate::common::unmeasured(
+        "roles[].norms[].fixtures[]",
+        false,
+    ));
+    crate::common::assert_printed(
+        "intersect check",
+        of("intersect check"),
+        &crate::common::borrowed(&of_a_check),
+    );
 
     let mut unreached = vec![
         // `intersect diff`'s layer, which `intersect_diff.rs` holds to this schema.
@@ -2338,7 +2356,7 @@ fn every_emitted_field_is_declared_in_the_schema() {
         "landed.receipts".to_string(),
         "landed.unchanged".to_string(),
     ];
-    let other_build: &[&str] = match gluon {
+    let other_build: &[&str] = match cfg!(feature = "calculators-gluon") {
         true => &["declined"],
         false => &["quantities", "summary"],
     };
@@ -3219,6 +3237,7 @@ fn many_claims() -> String {
 /// The test fails if either passes.
 #[test]
 fn check_fails_both_planted_rules_that_read_the_encoding() {
+    let mut docs = Vec::new();
     for (module, name) in [(SORTS_FIRST, "sorts-first"), (READS_FIRST, "reads-first")] {
         let tmp = world();
         let rules = tmp.path().join("rules");
@@ -3251,7 +3270,10 @@ fn check_fails_both_planted_rules_that_read_the_encoding() {
         for fixture in claims["fixtures"].as_array().unwrap() {
             assert!(fixture.get("verdicts").is_none(), "{name}: {out:#}");
         }
+        docs.push(out);
     }
+    let tokens = ["roles[].failures[].variation = tokens"];
+    crate::common::assert_prints("intersect check", &docs, &tokens);
 }
 
 /// A rule that reads position, on a fixture whose two tokens sort alike under both seeds: a new

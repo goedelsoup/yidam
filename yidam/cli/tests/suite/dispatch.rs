@@ -95,6 +95,19 @@ const ARGS: &[&str] = &[
     "dispatch", "budget", "--seat", "auditor", "--seat", "advocate", "--format", "json",
 ];
 
+/// What the person does with a refusal: record on each seat the digest that `refused` names.
+fn record_occupants(root: &Path, refused: &Value) {
+    let digest = refused["seats"][0]["config"].as_str().unwrap();
+    for name in ["auditor", "advocate"] {
+        git(root, &["switch", "-q", &format!("ma/{name}")]);
+        write(root, ".yidam/sangha/electors.md", &registry(&digest[..12]));
+        git(root, &["add", "-A"]);
+        let change = ["commit", "-q", "-m", "update: record the occupant"];
+        git_at(root, &change, FIXTURE_DATE);
+    }
+    git(root, &["switch", "-q", "main"]);
+}
+
 #[test]
 fn a_blank_row_is_refused_then_recorded_then_proposed() {
     // One that says something on stderr, which the report carries for the seat.
@@ -122,26 +135,31 @@ fn a_blank_row_is_refused_then_recorded_then_proposed() {
     assert!(out(root, &["branch", "--list", "propose/*"]).is_empty());
 
     // Registry first: the person records the digest on each seat, and only then does it run.
-    let digest = seats[0]["config"].as_str().unwrap().to_string();
-    for name in ["auditor", "advocate"] {
-        git(root, &["switch", "-q", &format!("ma/{name}")]);
-        write(root, ".yidam/sangha/electors.md", &registry(&digest[..12]));
-        git(root, &["add", "-A"]);
-        git_at(
-            root,
-            &["commit", "-q", "-m", "update: record the occupant"],
-            FIXTURE_DATE,
-        );
-    }
-    git(root, &["switch", "-q", "main"]);
+    record_occupants(root, &v);
     let auditor_tip = out(root, &["rev-parse", "ma/auditor"]);
 
     let (stdout, stderr, code) = yidam(root, ARGS);
     assert_eq!(code, 0, "{stdout}{stderr}");
     let refused = v;
     let v: Value = serde_json::from_str(&stdout).unwrap();
-    crate::common::assert_emits("dispatch", [&refused, &v], &[]);
-    crate::common::assert_shape("dispatch", [&refused, &v], &[]);
+    // The same again, which proposes nothing new. Then one seat alone and dry, two whose
+    // elector fails.
+    let more = |root: &Path, args: &[&str]| -> Value {
+        let (stdout, stderr, _) = yidam(root, args);
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}\n{stdout}{stderr}"))
+    };
+    let again = more(root, ARGS);
+    let alone = more(
+        root,
+        &[&ARGS[..4], &["--format", "json", "--dry-run"]].concat(),
+    );
+    let broken = repo_with("#!/bin/sh\nexit 3\n");
+    let blank = more(broken.path(), ARGS);
+    record_occupants(broken.path(), &blank);
+    let failed = more(broken.path(), ARGS);
+    let docs = [&refused, &v, &again, &alone, &failed];
+    crate::common::assert_emits("dispatch", docs, &[]);
+    crate::common::assert_shape("dispatch", docs, &[]);
     for s in v["seats"].as_array().unwrap() {
         assert_eq!(s["outcome"], "proposed", "{s}");
         assert_eq!(s["verb"], "open");

@@ -127,9 +127,9 @@ pub struct Blocked {
 /// `rename_all = "lowercase"`, which turns `InFlight` into `"inflight"`, while
 /// `report.schema.json` declares `"in_flight"` (the same spelling as the report's own `in_flight`
 /// half). So a validating consumer rejected every `cycle` report that had a phase in flight. No
-/// golden could see it, because the fixture has nothing in flight (see `UNREACHED` in
-/// `report_goldens.rs`). The tests here compared Rust variants, so they could not see it either.
-/// [`CYCLE_SOURCES`] is now the roster the schema is held to, in both directions.
+/// golden could see it, because the fixture has nothing in flight. The tests here compared Rust
+/// variants, so they could not see it either. [`CYCLE_SOURCES`] is now the roster
+/// the schema is held to, in both directions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Blocked,

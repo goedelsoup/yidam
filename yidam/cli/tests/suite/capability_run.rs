@@ -426,13 +426,21 @@ fn a_run_reports_what_the_contract_declares() {
     with_ageing(&e, "travel-tier", 0);
     settle(&e);
     let noted = json(&["run", "travel-tier"]);
-    let docs = [&first, &fresh, &noted];
+    // Nothing is committed, so a dry run plans every step and cannot say how fresh the last is.
+    let staged = Example::materialize_runnable("streamflow");
+    let (planned, err, code) = staged.run(&["run", "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{planned}{err}");
+    let planned = serde_json::from_str(&planned).unwrap();
+    // A step nothing waits for, under an epistemic verb, whose result is a proposal.
+    with_verb(&e, "disclosure-envelope", "revise");
+    let proposed = json(&["run", "disclosure-envelope"]);
+    let docs = [&first, &fresh, &noted, &planned, &proposed];
     common::assert_emits("run", docs, &[]);
     // The typed step is the one here that writes to stderr, and only a build with Gluon runs it.
-    let unreached: &[&str] = if cfg!(feature = "calculators-gluon") {
-        &[]
-    } else {
-        &["run_step.step_stderr"]
+    // Every build prints the key, null where a step wrote nothing.
+    let unreached: &[&str] = match cfg!(feature = "calculators-gluon") {
+        true => &[],
+        false => &["run_step.step_stderr"],
     };
     common::assert_shape("run", docs, unreached);
 }

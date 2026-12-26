@@ -246,8 +246,14 @@ fn a_pdf_quotation_is_checked_once_the_pdf_has_been_read() {
         "{dry}"
     );
     let commits = s.commit_count();
-    let out = s.ok(&["catalog", "extract"]);
+    let out = s.ok(&["catalog", "extract", "--format", "json"]);
     assert_eq!(s.commit_count(), commits + 1, "{out}");
+    let report = serde_json::from_str(&out).unwrap();
+    common::assert_prints(
+        "catalog extract",
+        [&report],
+        &["extracted[].commit.sha", "extracted[].commit.subject"],
+    );
     let subject = git(&s.root, &["log", "-1", "--format=%s"]);
     assert_eq!(
         subject,
@@ -280,6 +286,27 @@ fn a_pdf_quotation_is_checked_once_the_pdf_has_been_read() {
     assert_eq!(after[0].0, "quotation-span-drift");
     assert!(after[0].1.contains("public good"), "{}", after[0].1);
 
+    // An entry written before #1318 records the same reading as `text:`, and it is read still.
+    let by = rest
+        .lines()
+        .nth(1)
+        .unwrap()
+        .trim()
+        .trim_start_matches("by: ");
+    let reading = format!(
+        "    readings:\n      - sha256: {}\n        media_type: text/plain\n        by: {by}\n",
+        digest.as_str()
+    );
+    assert!(entry.contains(&reading), "{entry}");
+    let older = format!(
+        "    text:\n      sha256: {}\n      extractor: {by}\n",
+        digest.as_str()
+    );
+    std::fs::write(s.entry(), entry.replace(&reading, &older)).unwrap();
+    let audit = serde_json::from_str(&s.ok(&["catalog", "audit", "--format", "json"])).unwrap();
+    common::assert_field_printed("catalog audit", "sources[].artifacts[].text", [&audit], &[]);
+    std::fs::write(s.entry(), &entry).unwrap();
+
     // A second run finds the reading already taken, and commits nothing.
     let again = s.ok(&["catalog", "extract"]);
     assert_eq!(s.commit_count(), commits + 1, "{again}");
@@ -310,6 +337,14 @@ fn a_pdf_not_in_the_cache_is_reported_and_nothing_is_recorded() {
     assert!(!std::fs::read_to_string(s.entry())
         .unwrap()
         .contains("text:"));
+    common::assert_prints(
+        "catalog extract",
+        [&report],
+        &[
+            "extracted[].skipped[].artifact",
+            "extracted[].skipped[].why",
+        ],
+    );
 }
 
 /// Two PDFs that end the extractor's process rather than failing in it (#2544): a page that is

@@ -144,6 +144,8 @@ fn no_format_moves_an_exit_code() {
             assert!(seen.contains(&(gate.to_string(), code)), "{seen:?}");
         }
     }
+    let doc = common::run(unreadable.path(), &["lint", "--warn", "--format", "json"]).json();
+    common::assert_field_printed("lint", "gate.baseline_unreadable", [&doc], &[]);
 }
 
 #[test]
