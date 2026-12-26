@@ -1070,7 +1070,11 @@ fn accept_takes_the_named_drafts_and_reports_the_gate() {
 
     let run = propose(root, &["accept", &named[1]]);
     assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("still red on 2"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("The gate is red on 2"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(git(root, &["diff", "--name-only", "HEAD~1", "HEAD"]), OTHER);
     assert_eq!(
         git(root, &["log", "-1", "--format=%ae"]),
@@ -1106,8 +1110,7 @@ fn accept_says_the_gate_passes_when_it_does() {
     .unwrap();
     commit(root, "scaffold: withdraw");
     propose(root, &[]);
-    let run = propose(root, &["accept", &drafts(root)[0]]);
-    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    let run = accepted(root, &drafts(root)[0]);
     assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
     assert!(!root.join(LONELY).exists());
 }
@@ -1161,6 +1164,229 @@ fn accept_puts_the_branch_back_when_a_draft_brings_a_failure() {
     );
 }
 
+const CITED: &str = ".yidam/corpus/concept/cited.yml";
+
+/// One more edge on `cited`, to a file that is not there.
+fn dangle(root: &Path, target: &str) {
+    append(
+        root,
+        CITED,
+        &format!("  - target: ./{target}.yml\n    relationship: refines\n"),
+    );
+}
+
+/// [`fixture`] with an orphan that never fails, and one dangling edge on `cited`.
+fn one_dangling(blessed: bool) -> tempfile::TempDir {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    dangle(root, "gone-a");
+    commit(root, "establish: cited refines something missing");
+    if blessed {
+        common::run(root, &["lint", "--bless"]).ok();
+        commit(root, "refresh: baseline");
+    }
+    dir
+}
+
+/// The baseline forgives one finding of a check on a node, not two (#2844).
+#[test]
+fn accept_refuses_a_second_finding_of_a_check_the_node_already_had() {
+    for blessed in [true, false] {
+        let dir = one_dangling(blessed);
+        let root = dir.path();
+        assert_eq!(common::run(root, &["lint"]).code, i32::from(!blessed));
+        let bad = hand_drafted(root, "bad", |root| dangle(root, "gone-b"));
+        let before = state(root);
+
+        let run = propose(root, &["accept", &bad]);
+        run.refuted();
+        assert!(run.stderr.contains("gone-b.yml"), "{}", run.stderr);
+        assert!(!run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+        assert!(run.stderr.contains("was put back"), "{}", run.stderr);
+        assert_eq!(state(root), before);
+    }
+}
+
+/// A finding the baseline forgave, and stops forgiving because a draft took its entry out.
+#[test]
+fn accept_refuses_a_draft_that_takes_a_finding_out_of_the_baseline() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let bad = hand_drafted(root, "bad", |root| {
+        std::fs::write(root.join(".yidam/lint-baseline.yml"), "violations: {}\n").unwrap();
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A warning no clock moves, made an error by the draft itself.
+#[test]
+fn accept_refuses_a_draft_that_makes_a_warning_an_error() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    let class = root.join(".yidam/corpus/gage.ont.yml");
+    let text = std::fs::read_to_string(&class).unwrap();
+    let datum = "properties:\n  - name: datum\n    type: string\n    description: The datum.\n";
+    let warns = text.replacen("properties:\n", datum, 1);
+    std::fs::write(&class, &warns).unwrap();
+    commit(root, "scaffold: a datum");
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(lint.code, 0, "{}", lint.said());
+    assert!(lint.stdout.contains("`datum` is declared"), "a warning");
+    let bad = hand_drafted(root, "bad", |_| {
+        let required = format!("{datum}    required: true\n");
+        std::fs::write(&class, warns.replacen(datum, &required, 1)).unwrap();
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("[missing-property]"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A gate that was already red refuses no draft that adds nothing to it. A swap adds nothing:
+/// the ratchet tells two findings of one check on one node apart by nothing.
+#[test]
+fn accept_takes_a_draft_that_leaves_the_count_where_it_was() {
+    let swap = |root: &Path| {
+        let path = root.join(CITED);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, text.replace("gone-a", "gone-b")).unwrap();
+    };
+    let remark = |root: &Path| append(root, CITED, "# a remark\n");
+    let edits = [("swap", &swap as &dyn Fn(&Path)), ("remark", &remark)];
+    for (name, edit) in edits {
+        for blessed in [true, false] {
+            let dir = one_dangling(blessed);
+            let root = dir.path();
+            let draft = hand_drafted(root, name, edit);
+            let run = accepted(root, &draft);
+            let says = match blessed {
+                true => "The gate passes",
+                false => "The gate is red on 1 finding(s) these drafts did not bring",
+            };
+            assert!(run.stdout.contains(says), "{name}: {}", run.stdout);
+        }
+    }
+}
+
+/// `accept`, and the check that it says the gate passes exactly where `lint` does (#2845).
+fn accepted(root: &Path, draft: &str) -> common::Run {
+    let run = propose(root, &["accept", draft]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(
+        run.stdout.contains("The gate passes"),
+        lint.code == 0,
+        "{}\n{}",
+        run.stdout,
+        lint.said()
+    );
+    run
+}
+
+/// Fixing a finding the baseline holds leaves its entry stale, and `lint` fails on that.
+#[test]
+fn accept_says_to_bless_where_a_draft_fixed_a_baselined_finding() {
+    let fix = |root: &Path| {
+        let path = root.join(CITED);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let edge = "  - target: ./gone-a.yml\n    relationship: refines\n";
+        std::fs::write(path, text.replace(edge, "")).unwrap();
+    };
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let run = accepted(root, &hand_drafted(root, "fix", fix));
+    assert!(
+        run.stdout
+            .contains("red on 1 baseline entry(ies) that no longer occur"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains("Run `yidam lint --bless`"),
+        "{}",
+        run.stdout
+    );
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+    let remark = hand_drafted(root, "remark", |root| append(root, CITED, "# a remark\n"));
+    let run = accepted(root, &remark);
+    assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
+
+    // Beside a finding nobody accepted, a blessing would accept that too, and it says so.
+    let dir = one_dangling(true);
+    let root = dir.path();
+    node(
+        root,
+        "gage",
+        "adrift",
+        "It sources from nothing. [verified]",
+        &["../concept/no.yml"],
+    );
+    commit(root, "establish: a gage adrift");
+    let run = accepted(root, &hand_drafted(root, "fix", fix));
+    assert!(
+        run.stdout.contains("It also accepts each finding above"),
+        "{}",
+        run.stdout
+    );
+}
+
+/// An `expire_record` that does not argue `expire_after` fails `lint` with no finding at all.
+/// A draft made under one is taken, and a draft that causes one is not.
+#[test]
+fn accept_reads_what_the_expiry_record_says() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    let text = std::fs::read_to_string(&baseline).unwrap();
+    std::fs::write(
+        &baseline,
+        text.replacen(
+            "\nviolations:",
+            "\nexpire_after: 50\nexpire_record: clock\nviolations:",
+            1,
+        ),
+    )
+    .unwrap();
+    commit(root, "decide: a clock with no record");
+    let remark = |root: &Path| append(root, CITED, "# a remark\n");
+    let run = accepted(root, &hand_drafted(root, "remark", remark));
+    assert!(
+        run.stdout
+            .contains("red on the baseline's expiry: expire_record names clock"),
+        "{}",
+        run.stdout
+    );
+
+    let record = |n: usize| {
+        let dir = root.join(".yidam/decisions");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("clock.yml"),
+            format!("id: clock\nsummary: Fifty.\nrationale: Enough.\nexpire_after: {n}\n"),
+        )
+        .unwrap();
+    };
+    record(50);
+    commit(root, "decide: fifty commits");
+    let run = accepted(root, &hand_drafted(root, "again", remark));
+    assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
+
+    let raised = hand_drafted(root, "raised", |_| record(60));
+    let before = state(root);
+    let run = propose(root, &["accept", &raised]);
+    run.refuted();
+    assert!(run.stderr.contains("clock states 60"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
 /// The orphan was a warning, and this commit is the one that ages it into a failure. Any commit
 /// would have, so it is not the draft's.
 #[test]
@@ -1177,9 +1403,12 @@ fn accept_does_not_charge_a_draft_with_a_warning_its_commit_escalated() {
     let good = hand_drafted(root, "good", |root| {
         append(root, ".yidam/corpus/concept/cited.yml", "# a remark\n")
     });
-    let run = propose(root, &["accept", &good]);
-    assert!(run.success(), "{}", run.stderr);
-    assert!(run.stdout.contains("still red on 1"), "{}", run.stdout);
+    let run = accepted(root, &good);
+    assert!(
+        run.stdout.contains("The gate is red on 1"),
+        "{}",
+        run.stdout
+    );
     assert!(run.stdout.contains(LONELY), "{}", run.stdout);
 }
 

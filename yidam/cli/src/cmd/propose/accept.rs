@@ -10,16 +10,25 @@
 //! | A conflict | aborts the pick. Resolving one is a person's |
 //! | A failure the drafts bring | puts the branch back |
 //! | A failure that was already reported | takes the drafts and says the gate is still red |
+//! | A baseline entry the drafts made stale | takes the drafts and says to bless |
 //!
-//! The last row is not leniency. An `open:` draft records a finding that is failing the gate
+//! It says the gate passes only where [`baseline::Diff::is_clean`] does, which is what `lint`
+//! exits on (#2845). A stale entry is red there too, and refusing it would refuse a repair.
+//!
+//! The row before it is not leniency. An `open:` draft records a finding that is failing the gate
 //! and does not answer it, so refusing on any red gate would refuse most of what `propose`
 //! drafts. A finding that was a warning and has escalated counts as already reported: the
 //! clock moved it, and any commit would have.
 //!
+//! **Findings are counted, as the ratchet counts them (#2844).** A second finding of one check
+//! on one node is a failure the drafts bring, whatever the node already had. A draft that
+//! fixes one and adds another leaves the count where it was, and that is not one: `lint` tells
+//! two findings of a check on a node apart by nothing, so it does not report the swap either.
+//!
 //! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
 //! their branch throughout, so nothing this does can lose one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -28,6 +37,10 @@ use anyhow::{bail, Context, Result};
 use super::decline::Declines;
 use super::list::{open, OpenDraft, OpenProposal};
 use super::write::{current_branch, git, head, short_of};
+use crate::cmd::lint::baseline;
+
+/// What the ratchet identifies a finding by: `(check, node)`.
+type Key = (String, String);
 
 /// What landed.
 #[derive(Debug)]
@@ -36,8 +49,8 @@ pub(super) struct Accepted {
     before: String,
     after: String,
     drafts: Vec<OpenDraft>,
-    /// `(check, node)` still failing the gate, none of them brought by the drafts.
-    failing: Vec<(String, String)>,
+    /// The gate over them. Nothing failing in it was brought by the drafts.
+    gate: baseline::Diff,
 }
 
 pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
@@ -77,7 +90,7 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
         before: before_short,
         after: short_of(root, &tip),
         drafts,
-        failing: gate.failing.into_keys().collect(),
+        gate: gate.diff,
     })
 }
 
@@ -277,45 +290,99 @@ fn put_back(root: &Path, branch: &str, before: &str, tip: &str) -> Result<()> {
     Ok(())
 }
 
-/// The gate at one moment, by `(check, node)`.
+/// The gate at one moment.
 struct Gate {
-    /// What fails it, and the finding's words.
-    failing: BTreeMap<(String, String), String>,
-    /// Every finding, gating or not.
-    reported: BTreeSet<(String, String)>,
+    /// What `lint` gates on, read by the function it reads it with.
+    diff: baseline::Diff,
+    /// Dated findings that do not fail yet. Only these can fail later with nothing done.
+    waiting: Vec<Key>,
+    /// Every finding's words, and whether it is one the ratchet counts.
+    said: Vec<(Key, String, bool)>,
+}
+
+/// How many of `rows` are `key`.
+fn count(rows: &[Key], key: &Key) -> usize {
+    rows.iter().filter(|k| *k == key).count()
+}
+
+/// Each finding failing the gate: introduced, or in the baseline and out of time.
+fn failing(diff: &baseline::Diff) -> Vec<Key> {
+    let expired = diff.expired.iter();
+    let expired = expired.map(|e| (e.check.clone(), e.node.clone()));
+    let mut out: Vec<Key> = diff.introduced.iter().cloned().chain(expired).collect();
+    out.sort();
+    out
+}
+
+/// What `expire_record` says of the baseline's `expire_after`, where it fails the gate.
+fn unargued(diff: &baseline::Diff) -> Option<String> {
+    let line = diff.argument.line().filter(|_| diff.argument.fails())?;
+    Some(line.trim_start_matches("lint: ").to_string())
 }
 
 impl Gate {
     fn read(root: &Path) -> Result<Self> {
         let checks = super::checks(root)?;
-        let gating = super::gating(root, &checks)?;
-        let mut words: BTreeMap<(String, String), String> = BTreeMap::new();
+        let diff = baseline::gate(root, &checks)?.diff;
+        let mut waiting = Vec::new();
+        let mut said = Vec::new();
         for c in &checks {
             for v in &c.violations {
-                words
-                    .entry((c.id.to_string(), v.node.clone()))
-                    .or_insert_with(|| v.detail.clone());
+                let key = (c.id.to_string(), v.node.clone());
+                let gates = c.gates(v);
+                if v.age.is_some() && !gates {
+                    waiting.push(key.clone());
+                }
+                said.push((key, v.detail.clone(), gates));
             }
         }
         Ok(Self {
-            failing: gating
-                .into_iter()
-                .map(|k| {
-                    let said = words.get(&k).cloned().unwrap_or_default();
-                    (k, said)
-                })
-                .collect(),
-            reported: words.into_keys().collect(),
+            diff,
+            waiting,
+            said,
         })
     }
 
-    /// What fails now and was not reported at all `before`, one line each.
+    /// What fails now because of the drafts, one line each.
+    ///
+    /// By count: how many more findings of the pair the baseline does not hold, less those a
+    /// clock moved. Never more than the rise in what fails, so an entry that leaves the
+    /// baseline with its finding already failing is not charged a second time.
     fn brought(&self, before: &Self) -> Vec<String> {
-        self.failing
+        let mut out = Vec::new();
+        if unargued(&before.diff).is_none() {
+            out.extend(unargued(&self.diff).map(|said| format!("  {said}")));
+        }
+        let (now, then) = (failing(&self.diff), failing(&before.diff));
+        for key in self.diff.introduced.iter().collect::<BTreeSet<_>>() {
+            let rise = |now: &[Key], then: &[Key]| count(now, key).saturating_sub(count(then, key));
+            let escalated = rise(&before.waiting, &self.waiting);
+            let brought = rise(&self.diff.introduced, &before.diff.introduced)
+                .min(rise(&now, &then))
+                .saturating_sub(escalated);
+            let (check, node) = key;
+            let lines = self.words(key, before).into_iter().take(brought);
+            out.extend(lines.map(|said| format!("  [{check}] {node} — {said}")));
+        }
+        out
+    }
+
+    /// The words of `key`'s findings, the ones not said `before` first.
+    fn words(&self, key: &Key, before: &Self) -> Vec<&str> {
+        let mut then: Vec<&str> = before
+            .said
             .iter()
-            .filter(|(k, _)| !before.reported.contains(k))
-            .map(|((check, node), said)| format!("  [{check}] {node} — {said}"))
-            .collect()
+            .filter(|(k, ..)| k == key)
+            .map(|(_, said, _)| said.as_str())
+            .collect();
+        let now = self.said.iter().filter(|(k, _, gates)| *gates && k == key);
+        let (old, mut new): (Vec<&str>, Vec<&str>) =
+            now.map(|(_, said, _)| said.as_str()).partition(|said| {
+                let at = then.iter().position(|t| t == said);
+                at.map(|i| then.swap_remove(i)).is_some()
+            });
+        new.extend(old);
+        new
     }
 }
 
@@ -330,23 +397,55 @@ pub(super) fn render(a: &Accepted) -> String {
     for d in &a.drafts {
         let _ = writeln!(out, "  {}: {}", d.verb, d.subject);
     }
-    if a.failing.is_empty() {
-        out.push_str("\nThe gate passes. Nothing was pushed.\n");
-    } else {
-        let _ = writeln!(
-            out,
-            "\nThe gate is still red on {} finding(s) reported before these drafts:",
-            a.failing.len()
-        );
-        for (check, node) in &a.failing {
-            let _ = writeln!(out, "  [{check}] {node}");
-        }
-        out.push_str("Nothing was pushed.\n");
-    }
+    out.push_str(&gate_said(&a.gate));
+    out.push_str("Nothing was pushed.\n");
     let _ = write!(
         out,
         "`git reset --keep {}` undoes this. `yidam propose list` shows what is left.",
         a.before
     );
+    out
+}
+
+/// What the gate says after the drafts, one paragraph for each thing that fails it.
+fn gate_said(diff: &baseline::Diff) -> String {
+    if diff.is_clean() {
+        return "\nThe gate passes. ".to_string();
+    }
+    let mut out = String::new();
+    let failing = failing(diff);
+    let list = |out: &mut String, keys: &[Key]| {
+        for (check, node) in keys {
+            let _ = writeln!(out, "  [{check}] {node}");
+        }
+    };
+    if !failing.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe gate is red on {} finding(s) these drafts did not bring:",
+            failing.len()
+        );
+        list(&mut out, &failing);
+    }
+    if !diff.resolved.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe gate is red on {} baseline entry(ies) that no longer occur:",
+            diff.resolved.len()
+        );
+        list(&mut out, &diff.resolved);
+        out.push_str(match diff.introduced.is_empty() {
+            true => "Run `yidam lint --bless` to take them out, and commit the baseline.\n",
+            // A blessing takes the whole run, so it is not offered as if it did only this.
+            false => {
+                "`yidam lint --bless` takes them out. It also accepts each finding above that \
+                 the baseline does not hold.\n"
+            }
+        });
+    }
+    if let Some(said) = unargued(diff) {
+        let _ = writeln!(out, "\nThe gate is red on the baseline's expiry: {said}");
+    }
+    out.push('\n');
     out
 }

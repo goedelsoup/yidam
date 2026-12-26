@@ -1784,6 +1784,53 @@ fn fetched_added_as(name: &str) -> (tempfile::TempDir, std::path::PathBuf, Strin
     (tmp, consumer, lock)
 }
 
+/// #2848: a consumer pins the commit of a bundle whose genesis subject YAML would misread, and
+/// `doctor` has nothing to say about it.
+#[test]
+fn add_pins_a_bundle_whose_genesis_subject_holds_quotes_and_backslashes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let producer = tmp.path().join("producer");
+    std::fs::create_dir_all(producer.join(".yidam/corpus/site")).unwrap();
+    std::fs::write(
+        producer.join(".yidam/corpus/site/dam.yml"),
+        "class: site\nlabel: Dam\n",
+    )
+    .unwrap();
+    common::git::init(&producer, "t@example.org", "t");
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git(
+        &producer,
+        &[
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            r#"genesis: the "river" survey: a \q reach"#,
+        ],
+    );
+    let r = run(&producer, &["bundle"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    let url = serve_bundle(std::fs::read(producer.join(".yidam/bundle.yiz")).unwrap());
+
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    let r = run(&consumer, &["tonpa", "add", &url, "--name", "up"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!r.stderr.contains("does not parse"), "{}", r.stderr);
+
+    let sha = common::git::out(&producer, &["rev-parse", "--short", "HEAD"]);
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains(&format!("commit = \"{sha}\"")), "{lock}");
+    let read = yidam::deps::read_manifest(&consumer.join(".yidam/tonpa/up")).unwrap();
+    assert_eq!(
+        read.domain.as_deref(),
+        Some(r#"the "river" survey: a \q reach"#)
+    );
+    let r = run(&consumer, &["doctor"]);
+    assert!(!r.stdout.contains("cannot be read"), "{}", r.stdout);
+}
+
 /// `install` on a pinned path whose copy verifies corrects the count, and nothing else.
 #[test]
 fn install_corrects_a_pinned_paths_locked_node_count() {

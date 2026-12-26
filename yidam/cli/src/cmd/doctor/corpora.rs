@@ -27,6 +27,11 @@ use super::*;
 /// than reimplementing the generator list.
 pub(super) fn check_corpora(root: &Path) -> Answer {
     const REMEDY: &str = "mise run tonpa-install";
+    // Not `REMEDY`: `install` leaves a copy that matches the lock as it is, and a bundle built
+    // with a manifest that does not parse is the one the lock pins (#2848). `update` unpacks the
+    // bundle again, which mends a copy edited here.
+    const MANIFEST_REMEDY: &str = "yidam tonpa update <name>; if its manifest.yml still does not \
+         parse, the producer has to build the bundle again with a newer yidam";
     // A shadow is not fixed by installing anything — the unpacked copy is a *different*
     // corpus from the checkout being read under its name, so the repair is to stop one of
     // them answering to that name.
@@ -151,12 +156,14 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
 
     // A shadow outranks a missing install: one is the wrong corpus being read, the other is
     // no corpus being read, and the second is visible the moment anything asks for it. An
-    // unreadable manifest ranks with the reinstall cases rather than with the shadow: the
-    // repair is to fetch the bundle again, and `tonpa-install` is already the remedy printed.
+    // unreadable manifest comes after both: the corpus is there to be read, and a reinstall that
+    // is due anyway unpacks the manifest again.
     if !shadowed.is_empty() {
         Answer::fail(detail, Some(SHADOW_REMEDY))
-    } else if !missing.is_empty() || !corrupt.is_empty() || !unreadable.is_empty() {
+    } else if !missing.is_empty() || !corrupt.is_empty() {
         Answer::fail(detail, Some(REMEDY))
+    } else if !unreadable.is_empty() {
+        Answer::fail(detail, Some(MANIFEST_REMEDY))
     } else if !unlocked.is_empty() {
         Answer::warn(detail, Some(REMEDY))
     } else {
@@ -491,7 +498,10 @@ mod tests {
             "{}",
             c.detail
         );
-        assert_eq!(c.remedy.as_deref(), Some("mise run tonpa-install"));
+        // `install` leaves this copy as it is, so it is not the remedy (#2848).
+        let remedy = c.remedy.unwrap();
+        assert!(remedy.starts_with("yidam tonpa update"), "{remedy}");
+        assert!(remedy.contains("the producer has to build"), "{remedy}");
     }
 
     /// And a dependency with nothing unpacked keeps the sentence it had. The failure is
