@@ -177,8 +177,8 @@ fn a_stale_baseline_entry_is_annotated_on_the_baseline() {
 
 /// Two findings on one node, blessed one commit apart, with the first out of time (#2846).
 ///
-/// Every report has to say the same of them, and blessing after one is repaired must not keep
-/// the newer entry and drop the older one's clock.
+/// Every report has to say the same of them. Repairing the finding whose entry ran out clears
+/// the expiry, and repairing the other and blessing does not.
 #[test]
 fn one_expired_entry_does_not_expire_the_other_on_its_node() {
     let tmp = fixture();
@@ -236,7 +236,7 @@ fn one_expired_entry_does_not_expire_the_other_on_its_node() {
         .collect();
     assert_eq!(marked.len(), 1, "{marked:?}");
     assert!(
-        marked[0].contains("(baselined 2 commit(s) ago, and out of time)"),
+        marked[0].contains("gone-a.yml (baselined 2 commit(s) ago, and out of time)"),
         "{marked:?}"
     );
 
@@ -247,13 +247,76 @@ fn one_expired_entry_does_not_expire_the_other_on_its_node() {
         .as_sequence_mut()
         .unwrap()
         .reverse();
-    std::fs::write(&baseline, yidam_core::yaml::to_string(&b).unwrap()).unwrap();
-    broken(&["gone-b.yml"]);
+    let both = yidam_core::yaml::to_string(&b).unwrap();
+    std::fs::write(&baseline, &both).unwrap();
+    // Repairing the newer one leaves the older out of time, and blessing does not clear it.
+    broken(&["gone-a.yml"]);
     assert_eq!(lint("out of time"), oldest);
     assert_eq!(lint("the baseline is stale"), [ours]);
     bless();
     assert_eq!(lint("out of time"), oldest);
     assert!(lint("the baseline is stale").is_empty());
+
+    // Repairing the older one, with both still held, does clear it.
+    std::fs::write(&baseline, &both).unwrap();
+    broken(&["gone-b.yml"]);
+    assert!(lint("out of time").is_empty());
+    assert_eq!(lint("the baseline is stale"), [ours]);
+}
+
+/// A blessing with nothing changed changes nothing, whatever order a node's entries are in. Each
+/// finding keeps its own `since` and `note`.
+#[test]
+fn a_bless_with_nothing_changed_leaves_the_file_as_it_was() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let head = common::git::out(root, &["log", "-1", "--format=%H"]);
+    let said = |t: &str| format!("target does not exist: gone-{t}.yml");
+    let path = root.join(".yidam/corpus/concept/broken.yml");
+    let edges: String = ["b", "c"]
+        .iter()
+        .map(|t| format!("  - relationship: refines\n    target: \"gone-{t}.yml\"\n"))
+        .collect();
+    node(root, "broken.yml", "gone-a.yml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text + &edges).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git(
+        root,
+        &["commit", "-q", "-m", "establish: three broken edges"],
+    );
+    common::run(root, &["lint", "--bless"]).ok();
+    let newest = common::git::out(root, &["log", "-1", "--format=%H"]);
+    assert_ne!(head, newest);
+
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    let held = std::fs::read_to_string(&baseline).unwrap();
+    let lines: Vec<&str> = held.lines().collect();
+    let at = |t: &str| {
+        let i = lines.iter().position(|l| l.contains(&said(t))).unwrap();
+        i - 1
+    };
+    let (first, node_line) = (at("a"), lines[at("a")]);
+    let entry = |t: &str, since: &str, note: &str| {
+        format!(
+            "{node_line}\n    detail: \"{}\"\n    since: {since}\n{note}",
+            said(t)
+        )
+    };
+    let gone = "feed".repeat(10);
+    let (a, b, c) = (
+        entry("a", &newest, ""),
+        entry("b", &head, "    note: why b\n"),
+        entry("c", &gone, "    note: why c\n"),
+    );
+    for order in [[&a, &b, &c], [&c, &b, &a], [&b, &a, &c], [&c, &a, &b]] {
+        let mut text = lines[..first].join("\n") + "\n";
+        text.extend(order.map(String::as_str));
+        text += &(lines[first + 9..].join("\n") + "\n");
+        std::fs::write(&baseline, &text).unwrap();
+        common::run(root, &["lint", "--bless"]).ok();
+        assert_eq!(std::fs::read_to_string(&baseline).unwrap(), text);
+    }
 }
 
 /// A corpus below the top of its repository, asked from a directory inside the corpus. GitHub

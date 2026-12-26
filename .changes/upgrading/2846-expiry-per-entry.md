@@ -4,8 +4,11 @@
 expires on its own `since`. Before, one expired entry also expired every newer entry of the same check
 on the same node.
 
-Where a node has fewer findings than entries, the oldest entries are the ones still owed. The newest
-are reported as stale. An entry with no readable `since` counts as the newest.
+A finding takes the entry whose `detail` quotes it. If none does, it takes the oldest entry left on
+its node. So repairing the finding whose entry expired clears the expiry.
 
-`yidam lint --bless` keeps the same entries. Before, it kept the first ones in the file. A bless could
-then drop an expired entry and keep a newer one, which cleared the expiry.
+`yidam lint --bless` pairs them the same way. Each finding keeps its own `since` and `note`. Before, it
+went by the order of the file, and could give them to another finding on the node.
+
+In `--format json`, `in_baseline` is now true for the finding the baseline quotes. Where a node had a
+new finding and a baselined one, it could be true for the new one.
