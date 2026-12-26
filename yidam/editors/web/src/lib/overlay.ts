@@ -28,6 +28,12 @@
  * nobody judged the text. That is an `unjudged` event to every page holding the buffer. It is
  * never a verdict, because the map still holds the answer to an earlier text.
  *
+ * The server judges every buffer it holds on every change, so one text that panics a check has
+ * the barrier refused for the others too, and the change or close that mends it judges them
+ * all. The bridge marks a refused buffer and, after the next barrier that succeeds, sends its
+ * verdict as well — where that barrier was sent after the buffer's latest text, and not before.
+ * A close is followed by a barrier for that reason, while any buffer is marked.
+ *
  * # Degrading loudly
  *
  * A child that dies takes every verdict with it. The bridge says so — a `status` event with
@@ -155,6 +161,10 @@ interface Doc {
   holders: Set<string>
   /** Whether *this* child has been told about it. Reset when the child dies. */
   opened: boolean
+  /** The version the latest text went to the child as, or `null` while it has not gone. */
+  sent: number | null
+  /** The barrier after this buffer was refused, and no verdict has gone out since. */
+  refused: boolean
 }
 
 interface Corpus {
@@ -216,8 +226,9 @@ export class OverlayBridge {
     const invalid = docIdError(doc)
     if (invalid !== null) return { ok: false, status: 400, error: invalid }
 
-    const entry = this.docs.get(doc) ?? { text, holders: new Set<string>(), opened: false }
+    const entry = this.docs.get(doc) ?? { text, holders: new Set<string>(), opened: false, sent: null, refused: false }
     entry.text = text
+    entry.sent = null
     entry.holders.add(client)
     this.docs.set(doc, entry)
     subscriber.docs.add(doc)
@@ -305,6 +316,18 @@ export class OverlayBridge {
     this.diagnostics.delete(this.pathOf(doc))
     if (entry.opened && this.client?.isAlive) {
       this.client.notify('textDocument/didClose', { textDocument: { uri: this.uriOf(doc) } })
+      void this.afterClose(this.client)
+    }
+  }
+
+  /** The close may be what mends a buffer somebody else was refused over, so ask. */
+  private async afterClose(client: LspClient): Promise<void> {
+    if (this.subscribers.size === 0 || ![...this.docs.values()].some((entry) => entry.refused)) return
+    try {
+      await this.barrier(client)
+    } catch {
+      // Refused again, and they are already marked and told; or the child went, which
+      // `onExit` says and the replay answers.
     }
   }
 
@@ -406,18 +429,33 @@ export class OverlayBridge {
     const entry = this.docs.get(doc)
     if (entry === undefined) return
     const uri = this.uriOf(doc)
+    entry.sent = ++this.seq
     if (entry.opened) {
       client.notify('textDocument/didChange', {
-        textDocument: { uri, version: ++this.seq },
+        textDocument: { uri, version: entry.sent },
         contentChanges: [{ text: entry.text }],
       })
     } else {
       entry.opened = true
       client.notify('textDocument/didOpen', {
-        textDocument: { uri, languageId: 'yaml', version: ++this.seq, text: entry.text },
+        textDocument: { uri, languageId: 'yaml', version: entry.sent, text: entry.text },
       })
     }
+    await this.barrier(client, doc)
+  }
+
+  /**
+   * Wait until the child has judged everything sent so far, then send the verdict owed to each
+   * refused buffer. `asking` is the caller's own buffer, which the caller publishes.
+   */
+  private async barrier(client: LspClient, asking?: string): Promise<void> {
+    // The answer covers what was sent before the question, and nothing sent while it waits.
+    const mark = this.seq
     await client.request('$/yidam/barrier', {})
+    if (this.client !== client) return
+    for (const [doc, entry] of this.docs) {
+      if (doc !== asking && entry.refused && entry.sent !== null && entry.sent <= mark) this.publish(doc)
+    }
   }
 
   /** Send the doc's current verdict to everyone holding it. Returns the seq it went out as. */
@@ -425,6 +463,7 @@ export class OverlayBridge {
     const entry = this.docs.get(doc)
     const seq = ++this.seq
     if (entry === undefined) return seq
+    entry.refused = false
     const verdict: Verdict = { doc, diagnostics: this.diagnostics.get(this.pathOf(doc)) ?? [], seq }
     for (const holder of entry.holders) {
       this.subscribers.get(holder)?.send({ event: 'verdict', data: verdict })
@@ -438,7 +477,9 @@ export class OverlayBridge {
     const reason = e instanceof Error ? e.message : String(e)
     // The tail and not this failure's own lines: stderr is another pipe, with no ids on it.
     const error = said === '' ? reason : `${reason}\nThe end of that stderr, earlier failures included:\n${said}`
-    for (const holder of this.docs.get(doc)?.holders ?? []) {
+    const entry = this.docs.get(doc)
+    if (entry !== undefined) entry.refused = true
+    for (const holder of entry?.holders ?? []) {
       this.subscribers.get(holder)?.send({ event: 'unjudged', data: { doc, error } })
     }
     return error
@@ -462,7 +503,8 @@ export class OverlayBridge {
     this.state = 'exited'
     this.detail = describeExit(exit)
     this.diagnostics.clear()
-    for (const entry of this.docs.values()) entry.opened = false
+    // The replay judges every buffer afresh, so nothing is owed from this child.
+    for (const entry of this.docs.values()) Object.assign(entry, { opened: false, sent: null, refused: false })
     this.broadcast()
   }
 

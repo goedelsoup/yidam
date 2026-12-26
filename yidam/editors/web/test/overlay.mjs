@@ -50,7 +50,6 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
     }
     const framer = new Framer()
     const handle = (m) => {
-      child.latest = m.params?.textDocument?.text ?? m.params?.contentChanges?.[0].text ?? child.latest
       if (!child.alive || child.mute) return
       switch (m.method) {
         case 'initialize':
@@ -72,9 +71,10 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
           child.die(0, null)
           break
         default:
-          // `unjudged(text)` is a check that panics on the last text it was sent: the barrier
-          // is refused, and the child stays up.
-          if (m.id !== undefined && unjudged(child.latest)) {
+          // `unjudged(text)` is a check that panics on that text. The server judges every
+          // buffer it holds, so the barrier is refused while any of them is such a text, and
+          // the child stays up.
+          if (m.id !== undefined && [...texts.values()].some((text) => unjudged(text))) {
             const error = { code: -32603, message: 'the last change was not judged' }
             child.stdout.write(frame({ jsonrpc: '2.0', id: m.id, error }))
           } else if (m.id !== undefined) {
@@ -317,7 +317,7 @@ test('a first text the server cannot judge does not leave the page starting', as
   p.close()
 })
 
-test('a restart judges the other buffers when one cannot be judged', async () => {
+test('a restart replays every buffer when one cannot be judged', async () => {
   let panics = false
   const server = scriptedServer({ unjudged: (text) => panics && text === 'bad' })
   const bridge = bridgeWith(server)
@@ -330,15 +330,120 @@ test('a restart judges the other buffers when one cannot be judged', async () =>
 
   panics = true
   const before = said(p).length
-  assert.equal((await bridge.change(p.client, 'gage/c.yml', 'y')).ok, true)
+  assert.equal((await bridge.change(p.client, 'gage/c.yml', 'y')).status, 503)
   assert.equal(p.events.filter((e) => e.event === 'status').at(-1).data.state, 'ready')
   assert.deepEqual(said(p).slice(before), [
     ['unjudged', 'gage/a.yml'],
+    ['unjudged', 'gage/b.yml'],
+    ['unjudged', 'gage/c.yml'],
+    ['unjudged', 'gage/c.yml'],
+  ])
+
+  // Mending the one that panics judges them all, so each is owed its verdict.
+  const mended = said(p).length
+  assert.equal((await bridge.change(p.client, 'gage/a.yml', 'good')).ok, true)
+  assert.deepEqual(said(p).slice(mended).sort(), [
+    ['verdict', 'gage/a.yml'],
     ['verdict', 'gage/b.yml'],
-    ['verdict', 'gage/c.yml'],
     ['verdict', 'gage/c.yml'],
   ])
   p.close()
+})
+
+/** Two pages, a buffer each, both judged clean and then both refused over the first one's text. */
+async function twoRefused(options = {}) {
+  const server = scriptedServer({ unjudged: (text) => text === 'bad', ...options })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const b = page(bridge)
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'x')
+  await bridge.change(b.client, 'gage/b.yml', 'x')
+  assert.equal((await bridge.change(a.client, 'gage/a.yml', 'bad')).status, 503)
+  assert.equal((await bridge.change(b.client, 'gage/b.yml', 'z')).status, 503)
+  assert.deepEqual(said(b).at(-1), ['unjudged', 'gage/b.yml'])
+  return { server, bridge, a, b }
+}
+
+test('mending the buffer that panicked judges the other page’s buffer too', async () => {
+  const { bridge, a, b } = await twoRefused({ judge: (_uri, text) => (text === 'z' ? DANGLING : []) })
+  const before = said(b).length
+  assert.equal((await bridge.change(a.client, 'gage/a.yml', 'good')).ok, true)
+  assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
+  assert.deepEqual(b.events.at(-1).data.diagnostics, DANGLING)
+  assert.deepEqual(said(a).at(-1), ['verdict', 'gage/a.yml'])
+  // Owed once: the next change elsewhere says nothing more about it.
+  const told = said(b).length
+  await bridge.change(a.client, 'gage/a.yml', 'better')
+  assert.equal(said(b).length, told)
+  a.close()
+  b.close()
+})
+
+test('closing the buffer that panicked judges the other page’s buffer too', async () => {
+  for (const leave of [
+    ({ bridge, a }) => bridge.release(a.client, 'gage/a.yml'),
+    ({ a }) => a.close(),
+  ]) {
+    const held = await twoRefused()
+    const before = said(held.b).length
+    const told = said(held.a).length
+    leave(held)
+    await held.b.next((e) => e.event === 'verdict')
+    assert.deepEqual(said(held.b).slice(before), [['verdict', 'gage/b.yml']])
+    assert.equal(said(held.a).length, told, 'a page that let the buffer go was told about one')
+    held.a.close()
+    held.b.close()
+  }
+})
+
+test('a close that leaves a panicking text behind sends no verdict', async () => {
+  const { server, bridge, a, b } = await twoRefused()
+  // `b` panics as well now, so letting `a` go mends nothing.
+  await bridge.change(b.client, 'gage/b.yml', 'bad')
+  const before = said(b).length
+  bridge.release(a.client, 'gage/a.yml')
+  await settle()
+  assert.equal(server.last().received.at(-1).method, '$/yidam/barrier', 'the close was not asked about')
+  assert.equal(said(b).length, before)
+  // Still owed, and paid when it is mended.
+  await bridge.change(b.client, 'gage/b.yml', 'x')
+  assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
+  a.close()
+  b.close()
+})
+
+test('a buffer edited while the answer is in flight is not told the earlier one', async () => {
+  let slow = 0
+  const { bridge, a, b } = await twoRefused({ delay: () => slow })
+  slow = 5
+  const before = said(b).length
+  bridge.release(a.client, 'gage/a.yml')
+  // Sent after the close's barrier, and it panics: that barrier's answer is not about it.
+  const edit = await bridge.change(b.client, 'gage/b.yml', 'bad')
+  assert.equal(edit.status, 503)
+  assert.deepEqual(said(b).slice(before), [['unjudged', 'gage/b.yml']])
+  a.close()
+  b.close()
+})
+
+test('a child that dies before the close is answered owes nothing; the replay judges', async () => {
+  const { server, bridge, a, b } = await twoRefused()
+  const child = server.last()
+  child.mute = true
+  const before = said(b).length
+  bridge.release(a.client, 'gage/a.yml')
+  child.die(1, null)
+  await b.next((e) => e.event === 'status' && e.data.state === 'exited')
+  assert.equal(said(b).length, before)
+  const c = page(bridge)
+  await c.next((e) => e.event === 'status' && e.data.state === 'ready')
+  if (said(b).length === before) await b.next((e) => e.event === 'verdict')
+  assert.equal(server.children.length, 2)
+  assert.deepEqual(said(b).slice(before), [['verdict', 'gage/b.yml']])
+  a.close()
+  b.close()
+  c.close()
 })
 
 test('a verdict goes to the pages holding the buffer and to no other', async () => {
@@ -430,7 +535,7 @@ test('an edit answered while a restart replays the others is not overwritten by 
     assert.ok(!replaying('gage/c.yml'), 'the replay was over before the edit')
     const edit = await bridge.change(a.client, 'gage/a.yml', then)
     assert.equal(edit.ok, then === 'good')
-    assert.equal((await restart).ok, true)
+    assert.equal((await restart).ok, then === 'good')
     assert.deepEqual(said(a).at(-1), [last, 'gage/a.yml'], `${first}, then ${then}: ${JSON.stringify(said(a))}`)
     assert.equal(a.events.filter((e) => e.event === 'status').at(-1).data.state, 'ready')
     for (const p of pages) p.close()
