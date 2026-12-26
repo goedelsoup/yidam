@@ -2034,6 +2034,107 @@ fn a_phase_whose_steps_ran_and_changed_nothing_is_ready_and_one_that_skipped_the
     assert!(text.contains("1 step run, no file changed"), "{text}");
 }
 
+// ── a staged file is a refresh by its content (#2843) ─────────────────────────
+
+/// A phase with work of its own over a README whose block is current.
+fn with_current_block() -> Fixture {
+    let f = corpus();
+    with_block(&f, "status");
+    f.ok(&["regen", "--commit"]);
+    open_and_switch(&f);
+    commit_on_phase(&f, &["docs/found.md"], "docs: what the phase found");
+    f.ok(&["regen", "--commit"]);
+    f
+}
+
+/// `--merge` refuses, names `rel`, and moves no ref.
+#[track_caller]
+fn refuses_to_merge(f: &Fixture, rel: &str) -> String {
+    let before = refs(f);
+    let (stdout, stderr, ok) = f.run(&["phase", "settle", "--merge"]);
+    assert!(!ok, "somebody's text was merged as a refresh:\n{stdout}");
+    assert!(stderr.contains(rel), "{stderr}");
+    assert!(stderr.contains("Nothing was merged"), "{stderr}");
+    assert_eq!(refs(f), before, "a refusal moved a ref");
+    stderr
+}
+
+fn stage(f: &Fixture, rel: &str, text: &str) {
+    put(f, rel, text);
+    git(&f.root(), &["add", rel]);
+}
+
+/// Text staged beside a block is not a refresh of it, alone or with one.
+#[test]
+fn settle_merge_refuses_text_staged_beside_a_block() {
+    let f = with_current_block();
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    stage(&f, "README.md", &format!("{readme}Personal prose\n"));
+    refuses_to_merge(&f, "README.md");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
+
+    // Beside a refresh that is staged in the same file.
+    let f = with_current_block();
+    stale_again(&f, "status");
+    f.json(&["phase", "settle"]);
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    assert!(!readme.contains("_Run `yidam regen` to populate._"));
+    stage(&f, "README.md", &format!("{readme}Personal prose\n"));
+    refuses_to_merge(&f, "README.md");
+}
+
+/// The refresh alone merges, in a file with two blocks as in one with one.
+#[test]
+fn settle_merge_takes_a_staged_refresh_of_two_blocks() {
+    let f = with_current_block();
+    let two = "# fixture\n\n<!-- REGEN: yidam status -->\nstale\n<!-- /REGEN -->\n\nBetween.\n\n\
+               <!-- REGEN: yidam decisions-log -->\nstale\n<!-- /REGEN -->\n";
+    put(&f, "README.md", two);
+    put(&f, ".yidam/decisions/README.md", two);
+    commit_all(&f, "docs: two blocks in each");
+    let staged = f.json(&["phase", "settle"])["regen"]["staged"].clone();
+    assert!(!staged.as_array().unwrap().is_empty(), "{staged}");
+
+    // Text between the blocks is refused, and without it the same index merges.
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    stage(
+        &f,
+        "README.md",
+        &readme.replace("Between.", "Personal prose."),
+    );
+    refuses_to_merge(&f, "README.md");
+    stage(&f, "README.md", &readme);
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert!(report["merged"].is_object(), "{report}");
+    assert_eq!(git(&f.root(), &["show", "main:README.md"]), readme.trim());
+}
+
+/// An edit inside a block makes it stale over a checkout that is not the commit, so the phase is
+/// not ready: nothing overwrites the edit, and nothing merges it.
+#[test]
+fn settle_merge_refuses_an_edit_staged_inside_a_block() {
+    let f = with_current_block();
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    let edited = readme.replace("<!-- /REGEN -->", "Personal prose\n<!-- /REGEN -->");
+    stage(&f, "README.md", &edited);
+    let stderr = refuses_to_merge(&f, "README.md");
+    assert!(stderr.contains("nothing was refreshed"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("README.md")).unwrap(),
+        edited
+    );
+}
+
+/// A new file is somebody's, although it holds a block and the block is current.
+#[test]
+fn settle_merge_refuses_a_new_file_staged_with_a_block() {
+    let f = with_current_block();
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    stage(&f, "docs/new.md", &readme);
+    refuses_to_merge(&f, "docs/new.md");
+}
+
 // ── the cost of reading the table (#2261) ─────────────────────────────────────
 
 /// How many git processes `yidam phases` starts in a repository holding `settled` refs at the

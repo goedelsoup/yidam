@@ -2151,7 +2151,9 @@ it reproduced the bytes already committed. `settle` then says that no file chang
 *skipped* is not.
 
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
-The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not
+The checkout must be the commit, apart from the blocks `settle` staged. A staged file is a refreshed
+block only where it is exactly what `regen` writes from the commit. Text staged beside a block is
+refused, and so is a new file that holds one. The baseline must not
 be checked out in another worktree. There, `settle` prints the commands that merge in that
 worktree. Each refusal says *Nothing was merged.* It never merges a
 `propose/*` branch. [RFC-0026 §2](rfcs/0026-orchestrator-layer.md) and PHASES.md state the

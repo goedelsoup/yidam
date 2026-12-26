@@ -1567,7 +1567,9 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
 ///   just checked — and there is nothing to resolve. A baseline that moved on is refused rather than merged: bringing it into the
 ///   phase is a merge with conflicts a person may have to decide, and a git-generated one.
 /// - **The checkout must be the commit**, but for the REGEN blocks `settle` staged. Anything
-///   else staged or edited is somebody's work, and the switch at the end would carry it.
+///   else staged or edited is somebody's work, and the switch at the end would carry it. A
+///   staged file is one of those blocks only where it is what `regen` writes from the tip, byte
+///   for byte: text beside a block, in the same file, is somebody's work too (#2843).
 /// - **The baseline must not be checked out in another worktree.** Moving its ref would leave
 ///   that checkout looking as if somebody had reverted the phase.
 ///
@@ -1585,14 +1587,14 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
 
     // The checkout is the commit, but for the blocks `settle` staged.
     let unstaged = paths(git(root, None, &["diff", "--name-only"], None));
-    let foreign: Vec<String> = paths(git(root, None, &["diff", "--cached", "--name-only"], None))
+    let foreign: Vec<String> = staged_against(root, "HEAD")
         .into_iter()
         .filter(|p| !r.regen.staged.contains(p))
         .chain(unstaged)
         .collect();
     if !foreign.is_empty() {
         bail!(
-            "the checkout differs from HEAD in {} file(s) that are not refreshed REGEN blocks:\n{}\n  \
+            "the checkout differs from HEAD, by more than refreshed REGEN blocks, in {} file(s):\n{}\n  \
              If that is what `phase run` landed, `git reset --hard HEAD` syncs it; if it is work \
              in progress, commit or stash it. Nothing was merged.",
             foreign.len(),
@@ -1731,22 +1733,16 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
         }
     }
 
-    // What the index holds against `HEAD`, kept to the files that carry a block. The rest
-    // of the index is somebody's work in progress, and `phase run`'s record on a checkout
-    // it left behind; neither is this step's to describe.
-    // Without rename detection, which names a renamed entry's new path and drops the old.
-    let index = ["diff", "--cached", "--name-only", "--no-renames"];
-    let staged = paths(git(root, None, &index, None))
-        .into_iter()
-        .filter(|rel| {
-            // A removed native skill entry is read as `HEAD` had it.
-            let text = std::fs::read_to_string(root.join(rel))
-                .or_else(|_| git(root, None, &["show", &format!("HEAD:{rel}")], None));
-            text.is_ok_and(|text| {
-                text.contains("<!-- REGEN:") || crate::cmd::native_skills::wrote(rel, &text)
-            })
-        })
-        .collect();
+    // What the index holds against `HEAD`, kept to what a refresh of `HEAD` writes. The rest of
+    // the index is somebody's work in progress, and `phase run`'s record on a checkout it left
+    // behind; neither is this step's to describe. By content and not by file: text staged beside
+    // a block is somebody's, however current the block (#2843).
+    let mut staged = staged_against(root, "HEAD");
+    if !staged.is_empty() {
+        let refreshed = crate::cmd::refreshed_tree(root, "HEAD")?;
+        let other = staged_against(root, &refreshed);
+        staged.retain(|p| !other.contains(p));
+    }
 
     Ok(RegenSettle {
         passed: stale.is_empty() && unclaimed.is_empty(),
@@ -1755,6 +1751,14 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
         staged,
         dirty,
     })
+}
+
+/// The paths at which the index differs from `tree`.
+///
+/// Without rename detection, which names a renamed entry's new path and drops the old.
+fn staged_against(root: &Path, tree: &str) -> Vec<String> {
+    let index = ["diff", "--cached", "--name-only", "--no-renames", tree];
+    paths(git(root, None, &index, None))
 }
 
 /// The lines of a `--name-only` listing, or nothing where git refused.

@@ -4842,7 +4842,7 @@ export interface YidamReportEnvelope {
       generator: string;
     }[];
     /**
-     * Files whose refreshed blocks are staged and not yet committed.
+     * Files staged and not yet committed whose only difference from `HEAD` is what `regen` writes there. A file staged with any other change is not listed, and `--merge` refuses it.
      */
     staged: string[];
     /**

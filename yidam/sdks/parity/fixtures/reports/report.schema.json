@@ -12438,7 +12438,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Files whose refreshed blocks are staged and not yet committed."
+          "description": "Files staged and not yet committed whose only difference from `HEAD` is what `regen` writes there. A file staged with any other change is not listed, and `--merge` refuses it."
         },
         "dirty": {
           "type": "array",
