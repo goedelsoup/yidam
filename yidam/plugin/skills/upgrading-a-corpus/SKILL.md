@@ -67,8 +67,8 @@ yidam migrate <subcommand>
 
 `yidam migrate --help` lists the subcommands. Read the dry run: it prints each edit, and what it
 **refuses** or leaves alone, which is often the part the person has to decide. A migration does
-not commit either. It prints the subject, and the verb is `migrate:`. Commit each migration on its
-own.
+not stage or commit either. It prints a `git add` line and the subject, whose verb is `migrate:`.
+Run the first, then commit each migration on its own.
 
 Three traps:
 

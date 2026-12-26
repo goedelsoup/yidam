@@ -230,7 +230,7 @@ nothing. The fold gives the same reason:
 reading has two states and nothing between them. A node renamed twice inside the range
 carries only its latest move:
 *"The line replaces any earlier one, because each move names only the path it left."*
-([`rename.rs:34-35`](../../yidam/cli/src/cmd/rename.rs#L34-L35)) Its `moved-from:` names the
+([`rename.rs:35-36`](../../yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
 middle path, which is at neither state, so it fails rule 2. The first version does not walk
 the range to recover it (open question 2).
 

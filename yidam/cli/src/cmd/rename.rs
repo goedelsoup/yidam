@@ -23,8 +23,9 @@
 //! subject counted the other three (#920). `migrate` reached the same rule by its own route:
 //! a link changes when its target moved, never merely because its owner did.
 //!
-//! The third is the file itself, via `git mv` where there is a repository, so history follows
-//! the node rather than stopping at its old name.
+//! The third is the file itself. It is moved and not `git mv`d, so the index is left alone: a
+//! staged move beside unstaged links is a commit of broken ones (#2847). Git pairs the two halves
+//! by their content once both are staged.
 //!
 //! The fourth is one line in the moved node: `moved-from:`, naming the path it left the way a
 //! `target:` would. `git log --follow` pairs a move's two halves by similarity, and the age
@@ -45,7 +46,8 @@
 //! through the broken state the gate forbids. That property holds without committing: the
 //! gate reads the working tree, every edit lands together, and the working tree is never
 //! broken. Committing on a user's behalf — from an editor's F2, say — is a bigger surprise
-//! than printing the message and letting them.
+//! than printing the message and letting them. The `git add` that stages what it wrote is printed
+//! with it, in [`super::to_stage`].
 //!
 //! **It does not rewrite prose links.** RFC-0014 scopes the rewrite to the corpus walk, and a
 //! `[label](../concept/old.yml)` in a README is outside it. Those are *reported* rather than
@@ -91,6 +93,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::rename_questions;
+use super::to_stage::{self, ToStage};
 use crate::cmd::lint::checks::{line_links, prose_links, source_targets};
 use crate::corpus::{normalize, resolve_target};
 use crate::paths::yidam_corpus_dir;
@@ -155,6 +158,10 @@ pub struct RenameReport {
     /// moved", and GRAPH.md is explicit that reaching for the closest existing verb beats
     /// inventing one.
     pub commit_subject: String,
+    /// What to stage before that commit, once applied. The printed report's alone: JSON names
+    /// every file already, under `edits` and `moves`.
+    #[serde(skip)]
+    pub(crate) to_stage: Option<ToStage>,
 }
 
 impl RenameReport {
@@ -569,6 +576,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     let to = corpus_id(&corpus_dir, new);
     let mut report = RenameReport {
         commit_subject: String::new(),
+        to_stage: None,
         corpus_dir,
         from: from.clone(),
         to: to.clone(),
@@ -860,6 +868,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     let to = catalog_entry(new);
     let mut report = RenameReport {
         commit_subject: String::new(),
+        to_stage: None,
         corpus_dir: ".yidam".to_string(),
         from: from.clone(),
         to: to.clone(),
@@ -1015,15 +1024,6 @@ fn link_span(line: &str, target: &str) -> Option<(usize, usize)> {
         .find(|&(start, end)| masked[start..end] == *target)
 }
 
-/// `pub(crate)` for `migrate`, which moves a whole class directory one instance at a time
-/// and wants history to follow each node for the same reason a rename does.
-pub(crate) fn git_mv(root: &Path, from: &Path, to: &Path) -> bool {
-    crate::git::Git::new(root)
-        .arg("mv")
-        .paths([from, to])
-        .succeeded()
-}
-
 /// Apply the plan.
 ///
 /// Every edit is placed before anything is written, and one that cannot be placed blocks the
@@ -1031,8 +1031,8 @@ pub(crate) fn git_mv(root: &Path, from: &Path, to: &Path) -> bool {
 /// finishes, so the moved node's are read from the name it is leaving; the move then goes
 /// before the writes, which land at the names in the plan.
 ///
-/// Nothing observes a half-state either way: the gate reads the working tree, and the tree is
-/// only read once the command returns.
+/// Nothing observes a half-state. A gate that reads the working tree reads it once the command
+/// returns, and one that reads the index (`--staged`) finds it as it was: nothing here stages.
 fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
     let base = root.join(&report.corpus_dir);
     let old_path = base.join(&report.from);
@@ -1089,11 +1089,7 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
     if let Some(parent) = new_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if !git_mv(root, &old_path, &new_path) {
-        // Not a repository, or the file is untracked. Moving it is still the right outcome —
-        // `git mv` is for history, not for correctness.
-        std::fs::rename(&old_path, &new_path)?;
-    }
+    std::fs::rename(&old_path, &new_path)?;
     for (path, out) in written {
         std::fs::write(&path, out)?;
     }
@@ -1102,6 +1098,9 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         write_moved_from(&new_path, e)?;
     }
 
+    let left = slash(old_path.strip_prefix(root).unwrap_or(&old_path));
+    let files: Vec<String> = report.edits.iter().map(|e| e.file.clone()).collect();
+    report.to_stage = to_stage::to_stage(root, files.into_iter().chain([left, moved]));
     report.applied = true;
     Ok(())
 }
@@ -1166,7 +1165,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 

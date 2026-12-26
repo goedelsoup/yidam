@@ -88,7 +88,8 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
             let _ = std::fs::remove_dir(root.join(class));
         }
     }
-    report.applied = true;
+    let files: Vec<String> = report.changes.iter().map(|c| c.file.clone()).collect();
+    report.finish(root, files);
     Ok(())
 }
 

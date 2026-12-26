@@ -75,6 +75,7 @@ use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::rename::{Edit, Unhandled};
 use super::rename_questions;
+use super::to_stage::{self, ToStage};
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -407,6 +408,10 @@ pub struct MigrateReport {
     /// reaches for, and for the same reason: inventing one costs twice, because
     /// `lint --commits` reports it and `classify_commit` files it as Epistemic.
     pub commit_subject: String,
+    /// What to stage before that commit, once applied. The printed report's alone: JSON names
+    /// every file already, under `edits`, `moves`, `changes`, `record` and `decision`.
+    #[serde(skip)]
+    pub(crate) to_stage: Option<ToStage>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -446,7 +451,26 @@ impl MigrateReport {
             blocked: vec![],
             record: String::new(),
             commit_subject: String::new(),
+            to_stage: None,
         }
+    }
+
+    /// Mark this as written, and work out what stages `files`, the records and both halves of
+    /// every move.
+    pub(super) fn finish(&mut self, root: &Path, files: impl IntoIterator<Item = String>) {
+        let halves = self
+            .moves
+            .iter()
+            .flat_map(|m| [m.from.clone(), m.to.clone()]);
+        let drafted = self.decision.iter().filter(|d| d.drafted);
+        let files = files
+            .into_iter()
+            .chain(halves)
+            .chain([self.record.clone()])
+            .chain(drafted.map(|d| d.file.clone()))
+            .collect::<Vec<_>>();
+        self.to_stage = to_stage::to_stage(root, files);
+        self.applied = true;
     }
 }
 
@@ -2149,11 +2173,8 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        if !super::rename::git_mv(root, &from, &to) {
-            // Not a repository, or the file is untracked. Moving it is still the right
-            // outcome — `git mv` is for history, not for correctness.
-            std::fs::rename(&from, &to)?;
-        }
+        // Never `git mv`, which would stage the move and none of the edits (#2847).
+        std::fs::rename(&from, &to)?;
     }
 
     // After the moves: each line is written into the file at its new name.
@@ -2219,21 +2240,21 @@ pub(super) fn record_text(
     Ok(format!("{header}{body}"))
 }
 
-/// The record, and the `applied` flag that says it was written.
+/// The record, and the report's word that it was written.
 fn write_record(
     root: &Path,
     op: &Operation,
     report: &mut MigrateReport,
     files: Vec<String>,
 ) -> Result<()> {
-    let text = record_text(op, report, files, None)?;
+    let text = record_text(op, report, files.clone(), None)?;
     let file = record_file(&report.stem);
     super::migrate_write::write_whole(&root.join(&file), &text)?;
     report.record = file;
     if let Some(draft) = super::migrate_restructure::drafted(report) {
         super::migrate_write::write_whole(&root.join(&draft.file), &draft.text)?;
     }
-    report.applied = true;
+    report.finish(root, files);
     Ok(())
 }
 
@@ -2377,7 +2398,7 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
             }
         );
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2425,7 +2446,7 @@ fn render_locations(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2485,7 +2506,7 @@ fn render_used_by(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2541,7 +2562,7 @@ fn render_pins(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2610,7 +2631,7 @@ fn render_references(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2662,7 +2683,7 @@ fn render_findings(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2715,7 +2736,7 @@ fn render_routes(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2840,7 +2861,7 @@ fn render_scaffold(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 

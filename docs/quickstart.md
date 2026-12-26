@@ -180,6 +180,7 @@ yidam rename concept/low-flow concept/low-flow-statistics
 Renamed concept/low-flow.yml → concept/low-flow-statistics.yml
 3 inbound link(s) and 2 question citation(s) rewritten across 4 file(s)
   ...
+stage: git add -A .yidam/bench/questions.yml .yidam/corpus/concept/hydropeaking.yml ...
 commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s) and 2 question citation(s) rewritten)
 ```
 
@@ -188,8 +189,8 @@ yidam graph-check
 # Checked 8 instances across 3 classes — all clean.
 ```
 
-Note the last line of `rename`'s output: it wrote you a commit message, in the closed
-vocabulary `yidam lint --commits` enforces. `migrate:` is an operational verb — this was a
+Note the last two lines of `rename`'s output. It stages nothing, so `stage:` is the `git add` to
+run first. Then it wrote you a commit message, in the closed vocabulary `yidam lint --commits` enforces. `migrate:` is an operational verb — this was a
 mechanical change, not a knowledge event, and the history should say so.
 
 **`--dry-run` prints the plan and changes nothing.** Use it the first few times.

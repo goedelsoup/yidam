@@ -1554,6 +1554,27 @@ under `before:`. Put those back, delete the files under `creating:` and the reco
 `migrate` subcommand is refused, with `--dry-run` too. So is one run beside a record that does not
 parse. `yidam doctor` fails on both, on its `migration` row.
 
+**`rename` and `migrate` stage nothing.** Each writes to the working tree and leaves the index as it
+was. It then prints the `git add` that stages what it wrote, and the subject to commit it under:
+
+```
+stage: git add -A .yidam/corpus/concept/changed.yml .yidam/corpus/concept/example.yml …
+commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) rewritten)
+```
+
+- Run the `stage:` line first. Without it, `git commit` records none of the change.
+- It names up to ten files. Past ten it names their directories, such as `.yidam/corpus`, and those
+  can hold other edits of yours.
+- Commit one move before the next. After a node moves twice, the line is `git add -A .yidam`.
+- What you had staged stays staged, and goes into the same commit. A staged edit to a node that moved
+  is still staged at the old path until you run the line.
+- A path git ignores is left out and listed.
+- Write a drafted decision's rationale before you stage it.
+
+Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
+reads through it. A class rename can put a node of under about 150 bytes below that. Yidam reads
+`moved-from:`, so its ages carry either way.
+
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 
 A detail reading `[verified — #362]` names an issue no consumer can follow. The migration writes
