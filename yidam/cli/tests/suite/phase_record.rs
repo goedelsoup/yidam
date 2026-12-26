@@ -1898,6 +1898,47 @@ fn settle_names_the_branch_to_make_where_only_the_remote_has_the_position() {
         "{stderr}"
     );
     assert_eq!(row_of_q2(&f)["commits"], 2);
+
+    // The branch still exists, so `--baseline` cannot overrule the record here either.
+    let before = refs(&f);
+    for name in ["main", "ma/clerk"] {
+        let (_, stderr, ok) = f.run(&["phase", "settle", "--baseline", name, "--merge"]);
+        assert!(!ok, "{name} overruled a baseline the remote still has");
+        assert!(
+            stderr.contains("git branch ma/clerk origin/ma/clerk"),
+            "{stderr}"
+        );
+        assert_eq!(refs(&f), before, "a refusal moved a ref");
+    }
+
+    // Renamed, with the old name left behind on the remote. The refusal says how to drop it.
+    git(&root, &["branch", "ma/registrar", "origin/ma/clerk"]);
+    let renamed = ["phase", "settle", "--baseline", "ma/registrar"];
+    let (_, stderr, ok) = f.run(&renamed);
+    assert!(!ok);
+    assert!(
+        stderr.contains("git branch -d -r origin/ma/clerk"),
+        "{stderr}"
+    );
+    git(&root, &["branch", "-q", "-d", "-r", "origin/ma/clerk"]);
+    assert_eq!(f.json(&renamed)["baseline"], "ma/registrar");
+}
+
+/// Only a phase settles onto what a record names. A resolution branch that carries a phase's
+/// record, under the same last segment, still settles onto `main`.
+#[test]
+fn a_resolution_branch_is_not_compared_with_a_phase_records_baseline() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(&root, &["branch", "rigpa/q2", "phase/q2"]);
+    git(&root, &["switch", "-q", "main"]);
+    let merge = "rigpa: q2 — what the positions agreed";
+    git(&root, &["merge", "-q", "--no-ff", "-m", merge, "rigpa/q2"]);
+    let report = f.json(&["phases"]);
+    let rows = report["phases"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["ref_name"] == "rigpa/q2").unwrap();
+    assert_eq!(row["state"], "settled", "{row}");
+    assert_eq!(row_of_q2(&f)["state"], "active");
 }
 
 /// Only a baseline is recorded as one. `--from` refuses any other branch, and a phase opened on

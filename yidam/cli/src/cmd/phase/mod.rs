@@ -1335,6 +1335,13 @@ struct RegenSettle {
     dirty: Vec<String>,
 }
 
+/// The remote-tracking ref that holds branch `name`, as `<remote>/<name>`, where one does.
+fn remote_copy(root: &Path, name: &str) -> Option<String> {
+    let pattern = format!("refs/remotes/*/{name}");
+    let args = ["for-each-ref", "--format=%(refname:lstrip=2)", &pattern];
+    paths(git(root, None, &args, None)).into_iter().next()
+}
+
 /// The branch this phase settles onto: the one its record names (#2840).
 ///
 /// `named` is `--baseline`, for a record that cannot say. That is one an older binary wrote, or
@@ -1343,16 +1350,21 @@ struct RegenSettle {
 ///
 /// A record naming none, in a repository with no `ma/*` branch, can only mean `main`.
 fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String> {
-    let recorded = rec.input.baseline.as_deref().filter(|b| is_position(b));
+    let recorded = rec.input.baseline.as_deref();
     let here = |name: &str| branch_tip(root, name).is_some();
+    if let Some(recorded) = recorded.filter(|b| !here(b)) {
+        if let Some(remote) = remote_copy(root, recorded) {
+            bail!(
+                "this phase was opened from {recorded}, and this clone holds it only as {remote}.\n  \
+                 Make the branch here, then settle again:\n\n    git branch {recorded} {remote}\n\n  \
+                 If {recorded} was renamed or deleted, drop the old name, then name the baseline \
+                 with `--baseline`:\n\n    git branch -d -r {remote}"
+            );
+        }
+    }
     if let Some(named) = named {
         // Any recorded baseline is outranked only once its branch is gone.
-        if let Some(recorded) = rec
-            .input
-            .baseline
-            .as_deref()
-            .filter(|b| *b != named && here(b))
-        {
+        if let Some(recorded) = recorded.filter(|b| *b != named && here(b)) {
             bail!(
                 "this phase was opened from {recorded}, so it settles onto {recorded} and not \
                  onto {named}.\n  \
@@ -1374,17 +1386,9 @@ fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String
         .into_iter()
         .filter(|r| r.kind == crate::git::RefKind::Position)
         .collect();
-    if let Some(recorded) = recorded {
+    if let Some(recorded) = recorded.filter(|b| is_position(b)) {
         if here(recorded) {
             return Ok(recorded.to_string());
-        }
-        if let Some(remote) = positions.iter().find(|r| r.name == recorded) {
-            bail!(
-                "this phase was opened from {recorded}, and this clone holds it only as {}.\n  \
-                 Make the branch here, then settle again:\n\n    git branch {recorded} {}",
-                remote.git_ref,
-                remote.git_ref
-            );
         }
         bail!(
             "this phase was opened from {recorded}, and there is no such branch now.\n  \

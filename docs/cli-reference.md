@@ -2142,7 +2142,8 @@ it. A phase opened from `ma/<name>` never moves `main`.
 A record can name none. An older yidam wrote it, or the phase was opened from a branch that is no
 baseline. With no `ma/*` branch in the repository, that phase settles onto `main`. With one, `settle`
 refuses and asks for `--baseline <branch>`. It asks the same where the recorded branch has been
-renamed or deleted. `--baseline` never overrules a record whose branch still exists.
+renamed or deleted. `--baseline` never overrules a record whose branch still exists,
+here or on a remote. Where only a remote has it, `settle` prints the `git branch` that makes it here.
 
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
 The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not
