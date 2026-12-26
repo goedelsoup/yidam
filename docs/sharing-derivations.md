@@ -45,6 +45,10 @@ index/embed.config.json    embedding reproducibility contract, if an index was p
 plus `vector_index_model` — which is `null` when the bundle carries no index. It carries
 `public_base` only where the corpus declares one.
 
+Each string is in double quotes, and escaped as JSON escapes one. So `domain` reads back as the
+genesis subject has it. A `yidam` before `cli/v0.37.0` escaped nothing. Where the subject held a
+`"` or a `\`, its manifest does not parse.
+
 Two of those name the first commit, and they answer different questions. `genesis` is its
 ISO date, so it can order two bundles. `genesis_hash` is its full SHA. It is the only field
 that says *which corpus this is*. Two corpora created on one day share a date. No two share a
