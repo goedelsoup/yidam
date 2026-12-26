@@ -558,6 +558,72 @@ fn a_close_says_what_became_of_a_finding_lint_still_reports() {
     }
 }
 
+/// A question is about one finding. Another of the same check on its node, which the baseline
+/// forgives, is not that one (#2735).
+#[test]
+fn a_close_does_not_say_a_fixed_finding_is_forgiven_because_another_is() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    // Above the edge the baseline forgives: of two on a node, `propose` asks about the first.
+    let path = root.join(CITED);
+    let forgiven = std::fs::read_to_string(&path).unwrap();
+    let edge = |to: &str| format!("  - target: ./{to}.yml\n    relationship: refines\n");
+    let both = forgiven.replace(&edge("gone-a"), &(edge("gone-b") + &edge("gone-a")));
+    assert_ne!(both, forgiven);
+    std::fs::write(&path, both).unwrap();
+    commit(root, "establish: a second edge at nothing");
+    assert!(propose(root, &[]).success());
+    let draft = drafts(root)[0].clone();
+    let asked = git(root, &["log", "-1", "--format=%B", &draft]);
+    assert!(asked.contains("gone-b"), "{asked}");
+    assert!(propose(root, &["accept", &draft]).success());
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(&edge("gone-b")), "{text}");
+    std::fs::write(&path, text.replace(&edge("gone-b"), "")).unwrap();
+    commit(root, "revise: the second edge goes");
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(lint.code, 0, "{}", lint.said());
+
+    assert!(propose(root, &[]).success());
+    let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+    let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(message.starts_with("close: cited — "), "{message}");
+    assert!(message.contains("gone-b"), "{message}");
+    assert!(
+        message.contains("this question carried is gone"),
+        "{message}"
+    );
+    assert!(message.contains("is no longer reported"), "{message}");
+    assert!(!message.contains("forgives"), "{message}");
+    assert!(!message.contains("still reports the"), "{message}");
+}
+
+/// The paragraph an earlier release wrote says the same of a blessed finding as a record does.
+#[test]
+fn a_paragraph_closed_on_a_blessing_says_the_baseline_forgives_it() {
+    let dir = fixture();
+    let root = dir.path();
+    let head = git(root, &["rev-parse", "--short", "HEAD"]);
+    let path = root.join(LONELY);
+    let asked = std::fs::read_to_string(&path).unwrap().replace(
+        "properties:",
+        &format!(
+            "\n  Opened by `yidam propose` at {head} [orphan-in] — nothing links to this \
+             node. [open]\nproperties:"
+        ),
+    );
+    std::fs::write(&path, asked).unwrap();
+    commit(root, "establish: a question an earlier release opened");
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+
+    assert!(propose(root, &[]).success());
+    let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+    let said = "close: lonely — the baseline now forgives this [orphan-in] finding";
+    assert!(message.starts_with(said), "{message}");
+}
+
 /// A paragraph reworded past recognition is the author's prose, and the lift leaves it there.
 #[test]
 fn a_reworded_paragraph_is_left_where_it_stands() {

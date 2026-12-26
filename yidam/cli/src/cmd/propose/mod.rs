@@ -497,7 +497,7 @@ fn plan<'a>(
             if drafts.declined(&f.check, &node) {
                 continue;
             }
-            let why = Closed::read(checks, &f.check, &node);
+            let why = Closed::of_record(checks, &node, &f);
             if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f, why) {
                 drafts.push(p);
             }
@@ -513,7 +513,7 @@ fn plan<'a>(
             }) else {
                 break;
             };
-            let why = Closed::read(checks, &m.check, &node);
+            let why = Closed::of_paragraph(checks, &node, &m);
             if !drafts.push(draft::close_proposal(&node, &text, &m, why)) {
                 break;
             }

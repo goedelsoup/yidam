@@ -70,7 +70,7 @@ authority to take.** The corrections are this RFC's design.
 What survives is a smaller command than #269 imagines and a better-founded one. `propose`
 does not fix findings. It **carries** them: a finding already phrased as a question becomes an
 `open:` commit, a node the corpus itself declared over-collected becomes a `withdraw:` commit,
-and a question `propose` opened becomes a `close:` commit once its finding is gone. Three
+and a question `propose` opened becomes a `close:` commit once its finding stops gating. Three
 acts, each of which asserts nothing that was not already asserted by the finding or by the
 corpus's own declarations.
 
@@ -244,7 +244,7 @@ closed — a proposal whose finding has no quotable detail is not drafted.
 |---|---|---|
 | Record the question a finding already phrased | `open` | the finding exists |
 | Withdraw a node the corpus declared over-collected | `withdraw` | `propose.withdraw_uncited_after`, declared by the corpus |
-| Retire a question `propose` opened, whose finding is gone | `close` | the tool's own marker, and the finding's absence |
+| Retire a question `propose` opened, whose finding stopped gating | `close` | the tool's own marker, and a gate the finding does not fail |
 
 Nothing else. No edges, no retags, no new nodes, no splits, no merges.
 
