@@ -660,21 +660,26 @@ fn a_class_rename_updates_the_edge_declared_at_the_other_end() {
     assert!(!reach.contains("target: gage"), "{reach}");
 }
 
+/// The move is not staged (#2847), and git still pairs the two halves of each once it is: `R`, and
+/// not a delete and an add, is what lets `--follow` reach a node's earlier history.
 #[test]
-fn a_class_rename_moves_files_with_git_so_history_follows() {
+fn a_class_rename_is_a_rename_to_git_once_it_is_staged() {
     let c = Corpus::new();
-    let (ok, _) = c.run(&["migrate", "class", "gage", "station"]);
-    assert!(ok);
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    c.git(&["add", "-A"]);
     let status = common::git::out(c.path(), &["status", "--porcelain"]);
-    // `RM`, not `R `: the content edits land before the move, so the staged rename carries
-    // a worktree modification with it. What matters is the `R` — git recorded a rename
-    // rather than a delete and an add, so `--follow` reaches the node's earlier history.
-    assert!(
-        status
-            .lines()
-            .any(|l| l.starts_with('R') && l.contains("gage/canyon-outlet.yml")),
-        "the move was not staged as a rename:\n{status}"
-    );
+    let renamed: Vec<&str> = status.lines().filter(|l| l.starts_with("R ")).collect();
+    for moved in [
+        "gage.ont.yml",
+        "gage/canyon-outlet.yml",
+        "gage/valley-bridge.yml",
+    ] {
+        assert!(
+            renamed.iter().any(|l| l.contains(moved)),
+            "{moved}:\n{status}"
+        );
+    }
 }
 
 // ── edge re-target ────────────────────────────────────────────────────────────
