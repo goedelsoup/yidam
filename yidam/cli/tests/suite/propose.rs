@@ -1070,7 +1070,11 @@ fn accept_takes_the_named_drafts_and_reports_the_gate() {
 
     let run = propose(root, &["accept", &named[1]]);
     assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("still red on 2"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("The gate is red on 2"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(git(root, &["diff", "--name-only", "HEAD~1", "HEAD"]), OTHER);
     assert_eq!(
         git(root, &["log", "-1", "--format=%ae"]),
@@ -1161,6 +1165,119 @@ fn accept_puts_the_branch_back_when_a_draft_brings_a_failure() {
     );
 }
 
+const CITED: &str = ".yidam/corpus/concept/cited.yml";
+
+/// One more edge on `cited`, to a file that is not there.
+fn dangle(root: &Path, target: &str) {
+    append(
+        root,
+        CITED,
+        &format!("  - target: ./{target}.yml\n    relationship: refines\n"),
+    );
+}
+
+/// [`fixture`] with an orphan that never fails, and one dangling edge on `cited`.
+fn one_dangling(blessed: bool) -> tempfile::TempDir {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    dangle(root, "gone-a");
+    commit(root, "establish: cited refines something missing");
+    if blessed {
+        common::run(root, &["lint", "--bless"]).ok();
+        commit(root, "refresh: baseline");
+    }
+    dir
+}
+
+/// The baseline forgives one finding of a check on a node, not two (#2844).
+#[test]
+fn accept_refuses_a_second_finding_of_a_check_the_node_already_had() {
+    for blessed in [true, false] {
+        let dir = one_dangling(blessed);
+        let root = dir.path();
+        assert_eq!(common::run(root, &["lint"]).code, i32::from(!blessed));
+        let bad = hand_drafted(root, "bad", |root| dangle(root, "gone-b"));
+        let before = state(root);
+
+        let run = propose(root, &["accept", &bad]);
+        run.refuted();
+        assert!(run.stderr.contains("gone-b.yml"), "{}", run.stderr);
+        assert!(!run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+        assert!(run.stderr.contains("was put back"), "{}", run.stderr);
+        assert_eq!(state(root), before);
+    }
+}
+
+/// A finding the baseline forgave, and stops forgiving because a draft took its entry out.
+#[test]
+fn accept_refuses_a_draft_that_takes_a_finding_out_of_the_baseline() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let bad = hand_drafted(root, "bad", |root| {
+        std::fs::write(root.join(".yidam/lint-baseline.yml"), "violations: {}\n").unwrap();
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A warning no clock moves, made an error by the draft itself.
+#[test]
+fn accept_refuses_a_draft_that_makes_a_warning_an_error() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    let class = root.join(".yidam/corpus/gage.ont.yml");
+    let text = std::fs::read_to_string(&class).unwrap();
+    let datum = "properties:\n  - name: datum\n    type: string\n    description: The datum.\n";
+    let warns = text.replacen("properties:\n", datum, 1);
+    std::fs::write(&class, &warns).unwrap();
+    commit(root, "scaffold: a datum");
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(lint.code, 0, "{}", lint.said());
+    assert!(lint.stdout.contains("`datum` is declared"), "a warning");
+    let bad = hand_drafted(root, "bad", |_| {
+        let required = format!("{datum}    required: true\n");
+        std::fs::write(&class, warns.replacen(datum, &required, 1)).unwrap();
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("[missing-property]"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A gate that was already red refuses no draft that adds nothing to it. A swap adds nothing:
+/// the ratchet tells two findings of one check on one node apart by nothing.
+#[test]
+fn accept_takes_a_draft_that_leaves_the_count_where_it_was() {
+    let swap = |root: &Path| {
+        let path = root.join(CITED);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, text.replace("gone-a", "gone-b")).unwrap();
+    };
+    let remark = |root: &Path| append(root, CITED, "# a remark\n");
+    let edits = [("swap", &swap as &dyn Fn(&Path)), ("remark", &remark)];
+    for (name, edit) in edits {
+        for blessed in [true, false] {
+            let dir = one_dangling(blessed);
+            let root = dir.path();
+            let draft = hand_drafted(root, name, edit);
+            let run = propose(root, &["accept", &draft]);
+            assert!(run.success(), "{name}: {}", run.stderr);
+            let says = match blessed {
+                true => "The gate passes",
+                false => "The gate is red on 1 finding(s) these drafts did not bring",
+            };
+            assert!(run.stdout.contains(says), "{name}: {}", run.stdout);
+            assert_eq!(common::run(root, &["lint"]).code, i32::from(!blessed));
+        }
+    }
+}
+
 /// The orphan was a warning, and this commit is the one that ages it into a failure. Any commit
 /// would have, so it is not the draft's.
 #[test]
@@ -1179,7 +1296,11 @@ fn accept_does_not_charge_a_draft_with_a_warning_its_commit_escalated() {
     });
     let run = propose(root, &["accept", &good]);
     assert!(run.success(), "{}", run.stderr);
-    assert!(run.stdout.contains("still red on 1"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("The gate is red on 1"),
+        "{}",
+        run.stdout
+    );
     assert!(run.stdout.contains(LONELY), "{}", run.stdout);
 }
 

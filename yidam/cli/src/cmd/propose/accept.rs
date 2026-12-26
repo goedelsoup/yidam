@@ -16,10 +16,15 @@
 //! drafts. A finding that was a warning and has escalated counts as already reported: the
 //! clock moved it, and any commit would have.
 //!
+//! **Findings are counted, as the ratchet counts them (#2844).** A second finding of one check
+//! on one node is a failure the drafts bring, whatever the node already had. A draft that
+//! fixes one and adds another leaves the count where it was, and that is not one: `lint` tells
+//! two findings of a check on a node apart by nothing, so it does not report the swap either.
+//!
 //! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
 //! their branch throughout, so nothing this does can lose one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -28,6 +33,10 @@ use anyhow::{bail, Context, Result};
 use super::decline::Declines;
 use super::list::{open, OpenDraft, OpenProposal};
 use super::write::{current_branch, git, head, short_of};
+use crate::cmd::lint::baseline;
+
+/// What the ratchet identifies a finding by: `(check, node)`.
+type Key = (String, String);
 
 /// What landed.
 #[derive(Debug)]
@@ -36,8 +45,8 @@ pub(super) struct Accepted {
     before: String,
     after: String,
     drafts: Vec<OpenDraft>,
-    /// `(check, node)` still failing the gate, none of them brought by the drafts.
-    failing: Vec<(String, String)>,
+    /// `(check, node)` of each finding failing the gate, none of them brought by the drafts.
+    failing: Vec<Key>,
 }
 
 pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
@@ -77,7 +86,7 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
         before: before_short,
         after: short_of(root, &tip),
         drafts,
-        failing: gate.failing.into_keys().collect(),
+        failing: gate.failing,
     })
 }
 
@@ -277,45 +286,86 @@ fn put_back(root: &Path, branch: &str, before: &str, tip: &str) -> Result<()> {
     Ok(())
 }
 
-/// The gate at one moment, by `(check, node)`.
+/// The gate at one moment, one row for each finding it counts.
 struct Gate {
-    /// What fails it, and the finding's words.
-    failing: BTreeMap<(String, String), String>,
-    /// Every finding, gating or not.
-    reported: BTreeSet<(String, String)>,
+    /// What fails it: introduced, or in the baseline and out of time.
+    failing: Vec<Key>,
+    /// The part of `failing` the baseline does not hold.
+    introduced: Vec<Key>,
+    /// Dated findings that do not fail yet. Only these can fail later with nothing done.
+    waiting: Vec<Key>,
+    /// Every finding's words, and whether it is one the ratchet counts.
+    said: Vec<(Key, String, bool)>,
+}
+
+/// How many of `rows` are `key`.
+fn count(rows: &[Key], key: &Key) -> usize {
+    rows.iter().filter(|k| *k == key).count()
 }
 
 impl Gate {
     fn read(root: &Path) -> Result<Self> {
         let checks = super::checks(root)?;
-        let gating = super::gating(root, &checks)?;
-        let mut words: BTreeMap<(String, String), String> = BTreeMap::new();
+        let diff = baseline::gate(root, &checks)?.diff;
+        let mut waiting = Vec::new();
+        let mut said = Vec::new();
         for c in &checks {
             for v in &c.violations {
-                words
-                    .entry((c.id.to_string(), v.node.clone()))
-                    .or_insert_with(|| v.detail.clone());
+                let key = (c.id.to_string(), v.node.clone());
+                let gates = c.gates(v);
+                if v.age.is_some() && !gates {
+                    waiting.push(key.clone());
+                }
+                said.push((key, v.detail.clone(), gates));
             }
         }
+        let expired = diff.expired.into_iter().map(|e| (e.check, e.node));
+        let mut failing: Vec<Key> = diff.introduced.iter().cloned().chain(expired).collect();
+        failing.sort();
         Ok(Self {
-            failing: gating
-                .into_iter()
-                .map(|k| {
-                    let said = words.get(&k).cloned().unwrap_or_default();
-                    (k, said)
-                })
-                .collect(),
-            reported: words.into_keys().collect(),
+            failing,
+            introduced: diff.introduced,
+            waiting,
+            said,
         })
     }
 
-    /// What fails now and was not reported at all `before`, one line each.
+    /// What fails now because of the drafts, one line each.
+    ///
+    /// By count: how many more findings of the pair the baseline does not hold, less those a
+    /// clock moved. Never more than the rise in what fails, so an entry that leaves the
+    /// baseline with its finding already failing is not charged a second time.
     fn brought(&self, before: &Self) -> Vec<String> {
-        self.failing
+        let mut out = Vec::new();
+        for key in self.introduced.iter().collect::<BTreeSet<_>>() {
+            let rise = |now: &[Key], then: &[Key]| count(now, key).saturating_sub(count(then, key));
+            let escalated = rise(&before.waiting, &self.waiting);
+            let brought = rise(&self.introduced, &before.introduced)
+                .min(rise(&self.failing, &before.failing))
+                .saturating_sub(escalated);
+            let (check, node) = key;
+            let lines = self.words(key, before).into_iter().take(brought);
+            out.extend(lines.map(|said| format!("  [{check}] {node} — {said}")));
+        }
+        out
+    }
+
+    /// The words of `key`'s findings, the ones not said `before` first.
+    fn words(&self, key: &Key, before: &Self) -> Vec<&str> {
+        let mut then: Vec<&str> = before
+            .said
             .iter()
-            .filter(|(k, _)| !before.reported.contains(k))
-            .map(|((check, node), said)| format!("  [{check}] {node} — {said}"))
-            .collect()
+            .filter(|(k, ..)| k == key)
+            .map(|(_, said, _)| said.as_str())
+            .collect();
+        let now = self.said.iter().filter(|(k, _, gates)| *gates && k == key);
+        let (old, mut new): (Vec<&str>, Vec<&str>) =
+            now.map(|(_, said, _)| said.as_str()).partition(|said| {
+                let at = then.iter().position(|t| t == said);
+                at.map(|i| then.swap_remove(i)).is_some()
+            });
+        new.extend(old);
+        new
     }
 }
 
@@ -335,7 +385,7 @@ pub(super) fn render(a: &Accepted) -> String {
     } else {
         let _ = writeln!(
             out,
-            "\nThe gate is still red on {} finding(s) reported before these drafts:",
+            "\nThe gate is red on {} finding(s) these drafts did not bring:",
             a.failing.len()
         );
         for (check, node) in &a.failing {

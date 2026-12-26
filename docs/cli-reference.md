@@ -1723,6 +1723,9 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 
 The last row is deliberate. An `open:` draft records a failing finding and does not fix it.
 
+Findings are counted, as `lint` counts them. A second finding of one check on one node is a failure the
+drafts bring. A draft that fixes one and adds another of the same check on that node brings none.
+
 A seat's position on `propose/elector/*` is refused here. It belongs on that seat's `ma/` branch.
 
 #### Refusing a draft
