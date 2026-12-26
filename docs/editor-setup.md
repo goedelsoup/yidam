@@ -74,7 +74,7 @@ One bad message costs that message and not the session.
 Input that ends between two messages exits 0.
 
 The server does not wait for `initialized`. `exit` ends the session at any time, with an `id` or
-without one.
+without one. A request whose `id` is `null` is still a request, and is answered under that `null`.
 
 ### Severity, and the rule that outranks it
 

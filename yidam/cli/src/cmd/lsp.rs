@@ -588,6 +588,8 @@ impl Server {
                         *self = Self::new(root);
                     }
                 }
+                // Here, and not at `initialized`: the web editor's bridge can send a change and
+                // its barrier straight after this request, before it has read the answer.
                 self.initialized = true;
                 self.capabilities()
             }

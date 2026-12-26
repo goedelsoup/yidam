@@ -504,6 +504,41 @@ fn nothing_is_served_before_initialize() {
     editor.ends_cleanly();
 }
 
+/// A message sent straight after `initialize`, with its answer unread and no `initialized` yet, is
+/// in the session. The web editor's bridge sends an edit made during the handshake this way.
+#[test]
+fn a_change_sent_behind_initialize_is_judged() {
+    let mut editor = Editor::start();
+    let root = editor.uri("");
+    editor.request(1, "initialize", json!({"rootUri": root}));
+    editor.open("");
+    editor.request(2, "$/yidam/barrier", json!({}));
+    let (answer, _) = editor.answer(1);
+    assert_eq!(answer["result"]["serverInfo"]["name"], "yidam", "{answer}");
+    let (barrier, before) = editor.answer(2);
+    assert_eq!(barrier, json!({"jsonrpc": "2.0", "id": 2, "result": null}));
+    let mine = findings(&before, &editor.uri(NODE));
+    assert!(!mine.is_empty(), "{before:#?}");
+    editor.ends_cleanly();
+}
+
+/// A null id is an id: JSON-RPC 2.0 §4.1 makes a notification of a message with no `id` member.
+/// So it is answered, under the null it was sent with.
+#[test]
+fn a_request_with_a_null_id_is_answered() {
+    let barrier = br#"{"jsonrpc": "2.0", "id": null, "method": "$/yidam/barrier"}"#;
+    let mut editor = Editor::start();
+    editor.body(barrier);
+    let refused = editor.next();
+    assert_eq!(refused["error"]["code"], -32002, "{refused}");
+    assert_eq!(refused.get("id"), Some(&Value::Null), "{refused}");
+    editor.is_serving();
+    editor.body(barrier);
+    let served = json!({"jsonrpc": "2.0", "id": null, "result": null});
+    assert_eq!(editor.next(), served);
+    editor.ends_cleanly();
+}
+
 /// `exit` is taken at any time. With no session there was no `shutdown`, and one that was refused
 /// is not one: 1.
 #[test]
