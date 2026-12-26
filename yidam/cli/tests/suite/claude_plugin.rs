@@ -1854,9 +1854,8 @@ fn a_command_that_writes_is_run_with_the_flag_that_stops_it() {
     }
 }
 
-/// `report.schema.json` leaves the rows of `diff` undeclared on purpose — its golden is empty,
-/// and the schema invents nothing — so the gate cannot hold what the module reads from them.
-/// This does, by making a change and asking for the report.
+/// The golden of `diff` has no rows, so the gate cannot hold what the module reads from them to
+/// what the binary writes. This does, by making a change and asking for the report.
 #[test]
 fn the_diff_fields_the_module_reads_are_ones_the_binary_writes() {
     let fixture = canonical_repo_root().join("yidam/sdks/parity/fixtures/reports/basic/repo");
