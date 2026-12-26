@@ -549,7 +549,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
                     )
                 }),
                 Err(e) => {
-                    eprintln!(
+                    crate::stderr::log_line!(
                         "[warn] {} is not a valid embed config ({e}) — \
                              rebuild with `yidam index build`",
                         embed_config_path.display()
@@ -558,7 +558,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
                 }
             }
         } else {
-            eprintln!(
+            crate::stderr::log_line!(
                 "[warn] index has no {EMBED_CONFIG_FILENAME} — \
                      rebuild with `yidam index build` to pin the embedding contract"
             );
@@ -575,7 +575,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
                 dir: index_dir.clone(),
             }),
             Err(refused) => {
-                eprintln!("{refused}");
+                crate::stderr::log_line!("{refused}");
                 None
             }
         }
@@ -619,7 +619,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         // `serve --bundle` has no git at all, and its directory is already named for the
         // manifest's domain (#1269).
         if genesis_hash.is_some() {
-            eprintln!(
+            crate::stderr::log_line!(
                 "[warn] genesis commit {first_line:?} names no domain — expected `genesis: \
                  <domain>`, as the bootstrap skill's step 8 writes it. Using directory name \
                  {fallback:?}"

@@ -45,7 +45,7 @@ corpus.
 
 That is not a latent tidiness issue. [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)
 interpolates `node.id` into the URI, and the loop it sits in reads `state.nodes` only —
-[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#L116) is a separate field by deliberate design.
+[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#L119) is a separate field by deliberate design.
 So a dependency node has **no resource URI at all**, while
 [`find_any_node`](../../yidam/cli/src/cmd/serve/tools.rs#L729) reads one happily by its qualified
 id. One server answers a question through its tool surface that its resource surface cannot
@@ -135,7 +135,7 @@ relative path, which is a *fifth* convention, and unrelated to any of the above.
 | `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
 | `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
 | the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) | — | — |
-| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L136) | n/a | — |
+| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L141) | n/a | — |
 | `/node/class/name` | [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203) | — | — |
 | a GraphML `node id` | `export_graphml.rs` | — | — |
 | `{package, node, commit, tag}` | [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83) | yes | yes |

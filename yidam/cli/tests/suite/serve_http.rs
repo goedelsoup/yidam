@@ -18,6 +18,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
@@ -61,17 +62,17 @@ fn fixture_repo() -> tempfile::TempDir {
 /// A server on a port the OS chose, and the address it chose.
 ///
 /// `stderr` is the reason this struct exists rather than a tuple. The banner is read from the
-/// child's stderr to learn the port; dropping that reader would close the read end of the pipe,
-/// and the child's next write to stderr would then fail. `eprintln!` panics when it does, so a
-/// closed pipe here does not lose a log line — it kills the server, and the next request gets
-/// ECONNRESET with nothing anywhere saying why. The thread keeps the pipe open and drained for
-/// as long as the server is alive.
+/// child's stderr to learn the port, and the thread then keeps the pipe open and drained for as
+/// long as the server is alive, so what it says later can be asserted on. A pipe left open and
+/// unread would fill and stop the server (#2797). [`unheard`] is a server nobody is reading.
 pub(crate) struct Server {
     child: Child,
     pub(crate) addr: String,
     /// Every stderr line before the address, which is everything said before the endpoint
     /// served: the bound line, the corpus banner, and the bind warning when there is one.
     pub(crate) banner: String,
+    /// Every stderr line after it, as they arrive.
+    said: Arc<Mutex<String>>,
     stderr: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -111,6 +112,11 @@ pub(crate) fn start_with_env(
         None => command.env_remove(TOKEN_VAR),
     };
     command.envs(env.iter().copied());
+    start_command(command, repo, extra)
+}
+
+/// [`start`], over a command that ends in the binary: `serve` and its flags are added here.
+fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
     let mut child = command
         .current_dir(repo)
         .args(["serve", "--mcp", "--http", "--port", "0"])
@@ -147,15 +153,21 @@ pub(crate) fn start_with_env(
     });
 
     // Keep reading, and keep the pipe open. See the note on `Server::stderr`.
+    let said = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&said);
     let stderr = std::thread::spawn(move || {
-        let mut sink = String::new();
-        let _ = reader.read_to_string(&mut sink);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            sink.lock().unwrap().push_str(&line);
+            line.clear();
+        }
     });
 
     Server {
         child,
         addr,
         banner,
+        said,
         stderr: Some(stderr),
     }
 }
@@ -1434,6 +1446,189 @@ fn a_body_past_the_limit_is_refused_and_the_server_serves_on() {
         json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
     );
     assert_eq!(status, 200);
+}
+
+/// A server out of descriptors stays up, says so once, and answers once they are free (#2778).
+///
+/// The shortage is real: the shell lowers the limit, then becomes the binary. A connection the
+/// server cannot accept still opens, since the kernel queues it, so the clients here learn
+/// nothing from connecting and the test waits for the server's own line.
+#[cfg(unix)]
+#[test]
+fn a_server_out_of_descriptors_serves_on_once_they_are_free() {
+    use std::time::{Duration, Instant};
+
+    let repo = fixture_repo();
+    let mut command = common::cleared("sh");
+    command
+        .args(["-c", "ulimit -n 40 && exec \"$0\" \"$@\""])
+        .arg(common::yidam().get_program());
+    let mut server = start_command(command, repo.path(), &[]);
+
+    let idle: Vec<TcpStream> = (0..45)
+        .map(|_| TcpStream::connect(&server.addr).unwrap())
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !server.said.lock().unwrap().contains("could not accept") {
+        assert!(
+            Instant::now() < deadline,
+            "45 connections never ran the server out of 40 descriptors, or it said nothing"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Long enough for the loop to fail again, several times over.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        server.child.try_wait().unwrap().is_none(),
+        "the shortage ended the server"
+    );
+    drop(idle);
+
+    let mut stream = TcpStream::connect(&server.addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    stream
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert_eq!(status_of(&response), 200, "{response}");
+
+    // By its code: a client dropped from the queue above may be a failure of its own.
+    let said = server.said.lock().unwrap();
+    assert_eq!(said.matches("(os error 24)").count(), 1, "{said}");
+}
+
+// ── A stderr nobody is reading (#2779) ─────────────────────────────────────────────────────
+
+/// A server whose stderr is closed as soon as it has said which port it took.
+///
+/// It says that when it binds, before the corpus is loaded, so everything after it is written to
+/// nobody: the corpus's own warnings, the banner and the address line. Under load it may write
+/// some of those before the pipe closes, which asks less of it and never fails a good server.
+/// Told a port instead, it could lose it to another process. The line that names the port is the
+/// one line no test writes to a closed stderr; `log_line!`'s own test and the lint hold it.
+///
+/// Returns once `/readyz` answers 200, which is after the last of them.
+fn unheard(repo: &Path, extra: &[&str]) -> Server {
+    use std::time::{Duration, Instant};
+
+    let mut child = common::yidam()
+        .env_remove(TOKEN_VAR)
+        .current_dir(repo)
+        .args(["serve", "--mcp", "--http", "--port", "0"])
+        .args(extra)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    // Read on a thread, so a server that stays up and never says it fails the test rather than
+    // hanging it. The thread closes the pipe before it answers.
+    let mut stderr = BufReader::new(child.stderr.take().expect("stderr is piped"));
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut banner = String::new();
+        let addr = loop {
+            let from = banner.len();
+            if stderr.read_line(&mut banner).unwrap_or(0) == 0 {
+                break None;
+            }
+            let bound = banner[from..].split_once("yidam: bound ");
+            if let Some((addr, _)) = bound.and_then(|(_, rest)| rest.split_once(',')) {
+                break Some(addr.to_string());
+            }
+        };
+        drop(stderr);
+        let _ = tell.send((addr, banner));
+    });
+    let (addr, banner) = match told.recv_timeout(Duration::from_secs(60)) {
+        Ok((Some(addr), banner)) => (addr, banner),
+        never => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the server never said what it bound: {never:?}");
+        }
+    };
+    let mut server = Server {
+        child,
+        addr,
+        banner,
+        said: Arc::default(),
+        stderr: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            panic!("a server nobody is reading ended: {status}");
+        }
+        if status_of(&request(&server.addr, "GET", "/readyz", &[], "")) == 200 {
+            return server;
+        }
+        assert!(Instant::now() < deadline, "the server was never ready");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A refused token gets its 401, and the header saying where to get another, though the line
+/// saying why it was refused has nobody to read it.
+#[test]
+fn a_refused_token_gets_its_401_with_stderr_closed() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = oauth_file(conf.path(), &jwks_server());
+    let server = unheard(repo.path(), &["--oauth", file.to_str().unwrap()]);
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let ask = |token: &str| {
+        let bearer = format!("Bearer {token}");
+        request(
+            &server.addr,
+            "POST",
+            "/mcp",
+            &[("authorization", &bearer)],
+            &list,
+        )
+    };
+
+    for token in [&oauth_fixture("other-resource.jwt"), "not-a-jws"] {
+        let response = ask(token);
+        assert_eq!(status_of(&response), 401, "{response}");
+        let lower = response.to_ascii_lowercase();
+        assert!(lower.contains("error=\"invalid_token\""), "{response}");
+        assert!(
+            body_of(&response).starts_with("unauthorized: "),
+            "{response}"
+        );
+    }
+    let response = ask(&oauth_fixture("subject.jwt"));
+    assert_eq!(status_of(&response), 200, "{response}");
+}
+
+/// The other lines a request can cause: the connection error, and what loading the corpus says,
+/// which a write causes again by reloading it.
+#[test]
+fn a_call_is_answered_with_stderr_closed_whatever_it_causes_to_be_said() {
+    let repo = crate::mcp_act_tier::stage_streamflow();
+    // A first commit that names no domain, which every load of the corpus warns about.
+    git(repo.path(), &["commit", "-q", "--amend", "-m", "no domain"]);
+    let server = unheard(repo.path(), &[]);
+
+    let mut garbage = TcpStream::connect(&server.addr).unwrap();
+    garbage.write_all(b"nonsense\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = garbage.read_to_string(&mut answer);
+
+    let (status, body) = rpc(
+        &server.addr,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "propose", "arguments": {}}}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert!(v.get("error").is_none(), "propose: {v}");
+    let text = v["result"]["content"][0]["text"].as_str().expect("text");
+    let proposed: Value = serde_json::from_str(text).expect("the answer is JSON");
+    assert!(proposed["branch"].is_string(), "{proposed}");
 }
 
 // ── Declared-private material (#2541) ────────────────────────────────────────────────────────

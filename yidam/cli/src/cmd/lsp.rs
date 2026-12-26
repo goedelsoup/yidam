@@ -31,7 +31,8 @@
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 
 use super::graph::{graph_data, GraphReport};
@@ -65,6 +66,10 @@ struct Server {
     /// code actions every time the cursor moves, so the answer is read from here and never
     /// from another lint.
     fixable: Vec<Fixable>,
+    /// A change arrived and judging it did not finish, so what the client was last told is not
+    /// about the text it holds. Set before a change is applied, cleared once one is judged: a
+    /// panic between the two leaves it set (#2781).
+    unjudged: bool,
     shutdown: bool,
 }
 
@@ -153,33 +158,142 @@ pub(crate) fn path_to_uri(path: &Path) -> String {
 
 // ── framing ──────────────────────────────────────────────────────────────────
 
-/// Read one `Content-Length`-framed message.
+/// The longest body this server reads: 64 MiB. A buffer arrives whole on every change, so this
+/// has to hold the largest file a person edits, and it is far past that. It is checked before
+/// anything is allocated: a length is a claim, and one of 99999999999999999 aborted the process
+/// (#2781).
+const MAX_BODY: u64 = 64 * 1024 * 1024;
+
+/// The longest header block. A real one is under a hundred bytes.
+const MAX_HEADER: u64 = 8 * 1024;
+
+/// Read one `Content-Length`-framed body, or `None` where the input ends between two messages.
 ///
 /// LSP frames differ from the MCP stdio transport's line-delimited JSON, which is why this
 /// is not shared with `serve/mod.rs`: same idea, different wire.
-pub(crate) fn read_message<R: BufRead>(input: &mut R) -> Option<Value> {
-    let mut length: Option<usize> = None;
+///
+/// An error is a stream whose next message cannot be found, so there is nothing to read on to.
+/// A body that is not JSON is not one: its end is known, and [`run`] answers it.
+fn read_frame<R: BufRead>(input: &mut R) -> Result<Option<Vec<u8>>, String> {
+    let mut length: Option<u64> = None;
+    let mut header = input.by_ref().take(MAX_HEADER);
+    let mut line = Vec::new();
     loop {
-        let mut line = String::new();
-        if input.read_line(&mut line).ok()? == 0 {
-            return None;
+        line.clear();
+        let read = header
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("reading a header: {e}"))?;
+        if !line.ends_with(b"\n") {
+            return match header.limit() {
+                0 => Err(format!("a header block over {MAX_HEADER} bytes")),
+                MAX_HEADER if read == 0 => Ok(None),
+                _ => Err("the input ended inside a header".to_string()),
+            };
         }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end();
+        if text.is_empty() {
             break;
         }
-        if let Some(v) = trimmed.strip_prefix("Content-Length:") {
-            length = v.trim().parse().ok();
+        // Header names are HTTP's, so their case does not matter.
+        match text.split_once(':') {
+            Some((name, value)) if name.eq_ignore_ascii_case("Content-Length") => {
+                let value = value.trim();
+                length = Some(value.parse().map_err(|_| {
+                    format!("`{value}` is not a `Content-Length` this server can read")
+                })?);
+            }
+            _ => {}
         }
     }
-    let mut body = vec![0u8; length?];
-    input.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
+    let length = length.ok_or("a header block with no `Content-Length`")?;
+    if length > MAX_BODY {
+        return Err(format!(
+            "a message of {length} bytes, and the limit is {MAX_BODY}"
+        ));
+    }
+    let mut body = Vec::new();
+    let read = input
+        .by_ref()
+        .take(length)
+        .read_to_end(&mut body)
+        .map_err(|e| format!("reading a message: {e}"))?;
+    if (read as u64) < length {
+        return Err(format!(
+            "the input ended after {read} of {length} bytes of a message"
+        ));
+    }
+    Ok(Some(body))
 }
 
 pub(crate) fn frame(value: &Value) -> String {
     let body = serde_json::to_string(value).unwrap_or_default();
     format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+/// Answer `id` with an error.
+fn refuse(out: &mut dyn Write, id: &Value, code: i32, message: &str) {
+    let _ = write!(
+        out,
+        "{}",
+        frame(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {"code": code, "message": message},
+        }))
+    );
+    let _ = out.flush();
+}
+
+/// Put `message` in front of the person at the editor.
+fn show_error(out: &mut dyn Write, message: &str) {
+    let _ = write!(
+        out,
+        "{}",
+        frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "window/showMessage",
+            // MessageType.Error, which is not a diagnostic severity.
+            "params": {"type": 1, "message": message},
+        }))
+    );
+    let _ = out.flush();
+}
+
+/// One line on stderr. A client that closed its end of it loses the line and nothing else, which
+/// is why this is not `eprintln!`: that panics.
+fn say(line: &str) {
+    let _ = writeln!(std::io::stderr(), "yidam serve --lsp: {line}");
+}
+
+/// The id to refuse `message` under where it is not a JSON-RPC request or notification, or none
+/// where it is one. JSON-RPC 2.0 §4 allows an id that is a string, a number or null, and §5 asks
+/// for null where it could not be read.
+fn not_a_request(message: &Value) -> Option<Value> {
+    let id = &message["id"];
+    let readable = id.is_string() || id.is_number() || id.is_null();
+    match message["method"].is_string() && readable {
+        true => None,
+        false if readable => Some(id.clone()),
+        false => Some(Value::Null),
+    }
+}
+
+/// The whole text a `didOpen` or `didChange` leaves a buffer with, or none where it names none.
+///
+/// Full sync only: the capability declares it, so a client owes the whole text. A change with a
+/// `range` is a fragment, and taking it for the buffer is the same damage as taking a missing
+/// text for an empty one (#2781). Changes apply in order, so the last whole text stands.
+fn whole_text<'m>(method: &str, params: &'m Value) -> Option<&'m str> {
+    if method == "textDocument/didOpen" {
+        return params["textDocument"]["text"].as_str();
+    }
+    let changes = params["contentChanges"].as_array()?;
+    changes
+        .iter()
+        .rev()
+        .filter(|c| c["range"].is_null())
+        .find_map(|c| c["text"].as_str())
 }
 
 // ── mapping ──────────────────────────────────────────────────────────────────
@@ -233,6 +347,7 @@ impl Server {
             graph: None,
             baseline_error: None,
             fixable: Vec::new(),
+            unjudged: false,
             shutdown: false,
         }
     }
@@ -285,6 +400,13 @@ impl Server {
         (!resolved.is_empty()).then_some((resolved, start, end))
     }
 
+    /// Publish on what the last change left, with nothing kept from before it.
+    fn judge(&mut self, out: &mut dyn Write) {
+        self.graph = None;
+        self.publish(out);
+        self.unjudged = false;
+    }
+
     /// Run every check through the overlay and publish, clearing what has gone clean.
     fn publish(&mut self, out: &mut dyn Write) {
         // Emptied first, so a baseline that does not parse leaves nothing to offer: `lint --fix`
@@ -302,17 +424,7 @@ impl Server {
             Err(e) => {
                 let message = format!("yidam: {e:#}");
                 if self.baseline_error.as_deref() != Some(message.as_str()) {
-                    let _ = write!(
-                        out,
-                        "{}",
-                        frame(&json!({
-                            "jsonrpc": "2.0",
-                            "method": "window/showMessage",
-                            // MessageType.Error, which is not a diagnostic severity.
-                            "params": {"type": 1, "message": message},
-                        }))
-                    );
-                    let _ = out.flush();
+                    show_error(out, &message);
                     self.baseline_error = Some(message);
                 }
                 return;
@@ -417,36 +529,36 @@ impl Server {
                     .as_str()
                     .unwrap_or("")
                     .to_string();
-                let text = match method {
-                    "textDocument/didOpen" => params["textDocument"]["text"].as_str().unwrap_or(""),
-                    // Full sync only: the capability declares it, so a range change never
-                    // arrives. Applying an incremental change wrongly is worse than not
-                    // offering the mode.
-                    _ => params["contentChanges"][0]["text"].as_str().unwrap_or(""),
-                }
-                .to_string();
+                // Nothing to judge, so the buffer and the verdict on it stay as they were. A
+                // notification has no reply to say so in.
+                let Some(text) = whole_text(method, params).map(str::to_string) else {
+                    say(&format!(
+                        "ignored a `{method}` with no whole text for `{uri}`"
+                    ));
+                    return true;
+                };
+                self.unjudged = true;
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.set(path, text.clone());
                 }
                 self.docs.insert(uri, text);
-                self.graph = None;
-                self.publish(out);
+                self.judge(out);
             }
             "textDocument/didSave" => {
-                self.graph = None;
-                self.publish(out);
+                self.unjudged = true;
+                self.judge(out);
             }
             "textDocument/didClose" => {
                 let uri = params["textDocument"]["uri"]
                     .as_str()
                     .unwrap_or("")
                     .to_string();
+                self.unjudged = true;
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.clear(&path);
                 }
                 self.docs.remove(&uri);
-                self.graph = None;
-                self.publish(out);
+                self.judge(out);
             }
             "textDocument/definition" => {
                 reply(out, id.unwrap_or(Value::Null), self.definition(params));
@@ -468,28 +580,26 @@ impl Server {
             }
             "textDocument/rename" => match self.rename(params) {
                 Ok(edit) => reply(out, id.unwrap_or(Value::Null), edit),
-                Err(message) => {
-                    let _ = write!(
-                        out,
-                        "{}",
-                        frame(&json!({
-                            "jsonrpc": "2.0",
-                            "id": id.unwrap_or(Value::Null),
-                            // A refusal is an error, not an empty edit: an editor that
-                            // showed "renamed" and changed nothing would be the worst
-                            // outcome available.
-                            "error": {"code": -32803, "message": message},
-                        }))
-                    );
-                    let _ = out.flush();
-                }
+                // A refusal is an error, not an empty edit: an editor that showed "renamed" and
+                // changed nothing would be the worst outcome available.
+                Err(message) => refuse(out, &id.unwrap_or(Value::Null), -32803, &message),
             },
-            #[expect(
-                clippy::unwrap_used,
-                reason = "the guard on this arm is `id.is_some()`; a match guard cannot bind the value, so the arm re-reads it"
-            )]
-            _ if id.is_some() => reply(out, id.unwrap(), Value::Null),
-            _ => {}
+            // The web editor's marker (#607), sent after a change to learn that the change has
+            // been judged. `null` says it has, and that editor then shows what was published, or
+            // a clean node where nothing was. So where judging panicked this is an error, which
+            // it reports as no verdict.
+            "$/yidam/barrier" if self.unjudged => refuse(
+                out,
+                &id.unwrap_or(Value::Null),
+                -32603,
+                "the last change was not judged: see the server's stderr",
+            ),
+            "$/yidam/barrier" => reply(out, id.unwrap_or(Value::Null), Value::Null),
+            _ => {
+                if let Some(id) = id {
+                    refuse(out, &id, -32601, &format!("method not found: {method}"));
+                }
+            }
         }
         true
     }
@@ -1245,22 +1355,81 @@ fn target_candidates(graph: &GraphReport, from_id: &str, relationship: &str) -> 
 }
 
 /// Serve LSP over stdio until the client says `exit`.
+///
+/// Exits 1 where `exit` came with no `shutdown` first, as the specification asks, and 2 where the
+/// input could not be read on. Input that ends between two messages is a client that has gone,
+/// which the specification does not give a code: 0, as it always was.
 pub fn serve_lsp(root: Option<&Path>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    run(&mut input, &mut out, Server::new(root));
-    Ok(())
-}
-
-fn run<R: BufRead, W: Write>(input: &mut R, out: &mut W, mut server: Server) {
-    while let Some(message) = read_message(input) {
-        if !server.handle(&message, out) {
-            break;
+    match run(&mut input, &mut out, Server::new(root)) {
+        Ok(Ended::Politely) => Ok(()),
+        Ok(Ended::WithoutShutdown) => {
+            say("the client sent `exit` without `shutdown`");
+            Err(crate::report::GateFailed::default().into())
+        }
+        Err(why) => {
+            say(&format!("cannot read on, so the session is over: {why}"));
+            Err(crate::report::CouldNotRun.into())
         }
     }
+}
+
+/// How a session ended that the client ended.
+#[derive(Debug, PartialEq)]
+enum Ended {
+    Politely,
+    WithoutShutdown,
+}
+
+fn run<R: BufRead, W: Write>(
+    input: &mut R,
+    out: &mut W,
+    mut server: Server,
+) -> Result<Ended, String> {
+    while let Some(body) = read_frame(input)? {
+        let message: Value = match serde_json::from_slice(&body) {
+            Ok(message) => message,
+            Err(e) => {
+                refuse(out, &Value::Null, -32700, &format!("parse error: {e}"));
+                continue;
+            }
+        };
+        if let Some(id) = not_a_request(&message) {
+            // A reply has no method either, and is not a request to refuse. This server asks
+            // its client nothing, so there is nothing to match it to.
+            if message.get("result").is_none() && message.get("error").is_none() {
+                refuse(out, &id, -32600, "not a JSON-RPC request");
+            }
+            continue;
+        }
+        // A panic is a defect here, and the client's next message is not where to pay for it.
+        // The panic hook has said where it was. What it left half done is built again by the
+        // next change that is judged, and until then `unjudged` says so.
+        let unjudged = server.unjudged;
+        let handled =
+            std::panic::catch_unwind(AssertUnwindSafe(|| server.handle(&message, &mut *out)));
+        match handled {
+            Ok(true) => {}
+            Ok(false) if server.shutdown => return Ok(Ended::Politely),
+            Ok(false) => return Ok(Ended::WithoutShutdown),
+            Err(_) => match message.get("id") {
+                Some(id) => refuse(out, id, -32603, "internal error: see the server's stderr"),
+                // A notification has no reply, and the findings on screen are now about older
+                // text. Said once, and not on every keystroke until a change is judged.
+                None if server.unjudged && !unjudged => show_error(
+                    out,
+                    "yidam: could not judge the last change, so the findings shown are out of \
+                     date. See the server's stderr",
+                ),
+                None => {}
+            },
+        }
+    }
+    Ok(Ended::Politely)
 }
 
 #[cfg(test)]
@@ -1383,7 +1552,7 @@ mod tests {
         }
         let mut reader = Cursor::new(input.into_bytes());
         let mut out: Vec<u8> = Vec::new();
-        run(&mut reader, &mut out, Server::new(root.to_path_buf()));
+        run(&mut reader, &mut out, Server::new(root.to_path_buf())).unwrap();
 
         let text = String::from_utf8_lossy(&out).to_string();
         let mut parsed = Vec::new();
@@ -1402,6 +1571,13 @@ mod tests {
             rest = &rest[at + 4 + len..];
         }
         parsed
+    }
+
+    /// The next message, or none at the end of the stream.
+    fn read_message<R: BufRead>(input: &mut R) -> Option<Value> {
+        read_frame(input)
+            .unwrap()
+            .map(|body| serde_json::from_slice(&body).unwrap())
     }
 
     fn uri(root: &Path, id: &str) -> String {
@@ -1423,12 +1599,12 @@ mod tests {
         assert_eq!(read_message(&mut reader).unwrap(), value);
     }
 
-    /// Headers other than `Content-Length` are ignored, and a torn stream ends the loop.
+    /// Headers other than `Content-Length` are ignored, and its own case does not matter.
     #[test]
     fn framing_tolerates_what_clients_actually_send() {
         let body = r#"{"jsonrpc":"2.0"}"#;
         let raw = format!(
-            "Content-Type: application/vscode-jsonrpc\r\nContent-Length: {}\r\n\r\n{body}",
+            "Content-Type: application/vscode-jsonrpc\r\ncontent-length: {}\r\n\r\n{body}",
             body.len()
         );
         let mut reader = Cursor::new(raw.into_bytes());
@@ -1571,9 +1747,9 @@ mod tests {
     /// every `publishDiagnostics` that change produced has been written. The web editor's
     /// bridge (#607) leans on that: a `publishDiagnostics` for a clean buffer that had no
     /// findings before is never sent, so "no diagnostics yet" and "clean" look identical
-    /// until something after the change is answered. It sends a request it knows this server
-    /// will answer — the `id.is_some()` arm replies `null` to any method it does not know —
-    /// and treats the reply as the barrier. This pins the ordering that makes that sound.
+    /// until something after the change is answered. It sends `$/yidam/barrier`, which `handle`
+    /// answers with `null`, and treats the reply as the barrier. This pins the ordering that
+    /// makes that sound.
     #[test]
     fn a_request_after_a_change_is_answered_after_its_diagnostics() {
         let (_t, root) = fixture();
@@ -1588,8 +1764,12 @@ mod tests {
         let barrier = out
             .iter()
             .position(|m| m["id"] == 7)
-            .expect("an unknown request with an id is answered");
-        assert_eq!(out[barrier]["result"], Value::Null);
+            .expect("the barrier is answered");
+        // The whole answer: `["result"] == Null` also holds of an error, which has no result.
+        assert_eq!(
+            out[barrier],
+            json!({"jsonrpc": "2.0", "id": 7, "result": null})
+        );
         let published = out
             .iter()
             .position(|m| {
@@ -2386,7 +2566,7 @@ mod tests {
         );
     }
 
-    /// An unknown request gets a null result rather than silence.
+    /// An unknown request gets an error rather than silence, and not a `null` that says it worked.
     ///
     /// A client blocking forever on a method this server does not implement is a hang, and a
     /// hang reads as a broken install.
@@ -2399,10 +2579,8 @@ mod tests {
                 json!({"jsonrpc": "2.0", "id": 11, "method": "textDocument/codeLens", "params": {}}),
             ],
         );
-        assert_eq!(
-            out.iter().find(|m| m["id"] == 11).unwrap()["result"],
-            Value::Null
-        );
+        let answer = out.iter().find(|m| m["id"] == 11).unwrap();
+        assert_eq!(answer["error"]["code"], -32601, "{answer}");
     }
 
     // ── completion ───────────────────────────────────────────────────────────

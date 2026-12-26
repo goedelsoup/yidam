@@ -253,6 +253,11 @@ export class LspClient {
     else this.exitListeners.push(listener)
   }
 
+  /** The last of what the server wrote to stderr so far, for a refusal that points there. */
+  get stderr(): string {
+    return this.stderrTail
+  }
+
   get isAlive(): boolean {
     return this.ended === null
   }

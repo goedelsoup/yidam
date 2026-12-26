@@ -206,8 +206,9 @@ with no plugin prefix.
 
 **The brief.** A conversation started in a corpus is handed `yidam cycle --brief` by
 [`scripts/antigravity-hook.sh`](scripts/antigravity-hook.sh). It finds the corpus from the
-conversation's directory. It runs `YIDAM_BIN`, else `yidam` on `PATH`. With no binary, or one
-too old to take `--harness`, it answers `{}` and the session starts without a brief. An
+conversation's directory. It runs `YIDAM_BIN`, else `yidam` on `PATH`. It needs no `jq` or
+`python3`, because `yidam` reads the event. With no binary, or one too old to take
+`--unless-wired` (before cli/v0.37.0), it answers `{}` and the session starts without a brief. An
 application started from the desktop may not have your shell's `PATH`.
 
 **Which binary.** The hook and the server both run `YIDAM_BIN`, else `yidam` on `PATH`. Neither
@@ -221,10 +222,17 @@ yidam migrate scaffold --entry antigravity-hooks
 ```
 
 **Both hooks at once.** Antigravity runs every hook it finds, so two would hand out two briefs.
-The plugin's hook answers `{}` wherever `.agents/hooks.json` names `yidam hook session-start`.
-The repository's hook is then the only one, and it runs once you trust the folder. The plugin
-reads the text of that file only: a hook you have set to `"enabled": false` still stands it
-down, so delete the entry to hand the brief back to the plugin.
+The plugin's hook answers `{}` wherever `.agents/hooks.json` runs `yidam hook session-start` at
+`SessionStart`. It looks from the event's `cwd` and each of its `workspacePaths`, up to that
+repository's top. An event that names no directory is looked for from the plugin's own folder. One that names
+directories is never briefed from the corpus around that folder.
+The repository's hook is then the only one, and it runs once you trust the folder. A hook you have
+set to `"enabled": false` still stands the plugin's down, so delete the entry to hand the brief
+back to the plugin.
+
+The file has to be strict JSON with the key spelled `SessionStart`. With a comment, a trailing
+comma, a byte order mark or another casing, the plugin counts the repository as unwired. Nobody
+has checked whether Antigravity accepts such a file; if it does, the conversation gets two briefs.
 
 **Which corpus the server serves.** `serve` takes `YIDAM_ROOT`, else the git toplevel of the
 directory it was started in. Antigravity does not document that directory for a plugin's server.

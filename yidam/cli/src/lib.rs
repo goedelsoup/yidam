@@ -143,9 +143,12 @@ pub mod s3vectors;
 pub mod sources;
 /// `--staged` on the corpus gates (RFC-0070). Public because `main.rs` dispatches to it.
 pub mod staged;
+/// A line on stderr that a failed write cannot turn into a panic (#2779).
+mod stderr;
 mod table;
 /// Which public names are experimental or deprecated (#2536). Public because `main.rs` marks its
 /// help from it and the gates read it.
+#[deny(clippy::print_stderr)] // See `stderr`.
 pub mod tiers;
 /// What git tracks at a root (#1635). Private: `coupling` and the commands are its callers.
 mod tracked;
@@ -194,6 +197,7 @@ pub mod outbound;
 ))]
 pub mod runtime;
 
+#[deny(clippy::print_stderr)] // See `stderr`.
 pub mod model;
 
 /// What each fuzz target does with its bytes (#2544). In no build but the fuzzers' and this
