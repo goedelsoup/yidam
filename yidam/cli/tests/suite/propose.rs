@@ -509,6 +509,55 @@ fn a_lifted_record_closes_on_the_next_run() {
     );
 }
 
+/// A question is closed when its finding stops gating, and that is not always because the
+/// finding went away. The commit says which (#2735).
+#[test]
+fn a_close_says_what_became_of_a_finding_lint_still_reports() {
+    let quiet = |root: &Path| {
+        std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    };
+    let bless = |root: &Path| {
+        common::run(root, &["lint", "--bless"]).ok();
+    };
+    let answered = [
+        (
+            &bless as &dyn Fn(&Path),
+            "the baseline now forgives this [orphan-in] finding",
+            "`.yidam/lint-baseline.yml` now forgives it",
+        ),
+        (
+            &quiet,
+            "this [orphan-in] finding no longer fails the gate",
+            "below an error, so it no longer fails the gate",
+        ),
+    ];
+    for (answer, subject, body) in answered {
+        let dir = fixture();
+        let root = dir.path();
+        propose(root, &[]);
+        assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+        answer(root);
+        commit(root, "decide: the orphan stands");
+
+        let lint = common::run(root, &["lint"]);
+        assert_eq!(lint.code, 0, "{}", lint.said());
+        assert!(lint.stdout.contains(LONELY), "it is still reported");
+        assert!(propose(root, &[]).success());
+        let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+        // The body is wrapped.
+        let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            message.starts_with(&format!("close: lonely — {subject}")),
+            "{message}"
+        );
+        assert!(message.contains(body), "{message}");
+        assert!(message.contains("`yidam lint` still reports"), "{message}");
+        for untrue in ["is gone", "no longer reported"] {
+            assert!(!message.contains(untrue), "{message}");
+        }
+    }
+}
+
 /// A paragraph reworded past recognition is the author's prose, and the lift leaves it there.
 #[test]
 fn a_reworded_paragraph_is_left_where_it_stands() {

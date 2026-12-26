@@ -515,6 +515,8 @@ the kuten measurement still read nodes. Listing it there is a contract change an
 - **A forgiven lint finding is still reported, so its question stands.** On a node `close` measures
   against the gate, and there blessing a finding closes its question. A class file is held to the
   stricter reading.
+  *Added 2026-12-26 (#2735):* the `close:` on a node says that the baseline forgives the finding, where
+  it said that the finding was gone.
 - **Only what this command wrote is removed.** A record's `id` is a digest of its check and its
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says

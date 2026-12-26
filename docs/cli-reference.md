@@ -1639,8 +1639,9 @@ into the migration record.
 
 Four acts only. `open` records a finding's question against the node it is about. `withdraw`
 deletes a node this corpus declared over-collected via `[propose] withdraw_uncited_after`.
-`close` retires a question this command opened whose finding is gone. `revise` adds one declaration
-to a class, where `[propose] revise_class_after` instances already show it is missing.
+`close` retires a question this command opened whose finding stopped failing the gate.
+`revise` adds one declaration to a class, where `[propose] revise_class_after` instances already show
+it is missing.
 
 Under `[propose] open_gap_after`, `open` also records [a question raised from usage](#a-question-raised-from-usage).
 
@@ -1694,6 +1695,21 @@ clock in `yidam due` counts and ages it. `--format json` holds its words too, in
 `propose` drafts a `close:` when `lint` no longer reports the finding at any severity. It never
 removes a record you wrote or edited, or one a reader left. When the finding is gone from a record
 you edited, the run says so. Removing it is then yours.
+
+#### A question on a node
+
+`propose` closes a question on a node or a catalog entry once its finding stops failing the gate. The
+`close:` commit says which of these happened:
+
+| What became of the finding | What the commit says |
+|---|---|
+| No check reports it | The finding is gone |
+| `lint --bless` put it in the baseline | The baseline now forgives it. `lint` still reports it |
+| It is no longer an error | It no longer fails the gate. `lint` still reports it |
+
+Blessing a finding is this corpus answering for it, so its question closes. If the entry expires, the
+finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
+not close a question there.
 
 ### Reviewing what `propose` drafted
 
