@@ -339,8 +339,9 @@ mod tests {
     #[test]
     fn what_does_not_fit_is_dropped_and_counted_where_it_is_missing() {
         let (queue, go, heard) = stuck();
-        let line = "x".repeat(1023);
-        for _ in 0..HELD / 1024 + 7 {
+        let line = "x".repeat(1000);
+        let fit = HELD / (line.len() + 1);
+        for _ in 0..fit + 7 {
             queue.push(format_args!("{line}"));
         }
         // It would fit, and it was said after lines that did not.
@@ -353,7 +354,7 @@ mod tests {
         assert!(queue.flush(SOON));
 
         let mut expected = vec!["first".to_string()];
-        expected.extend(std::iter::repeat_n(line, HELD / 1024));
+        expected.extend(std::iter::repeat_n(line, fit));
         expected.push(missing(8));
         expected.push("after".into());
         assert!(lines(&heard) == expected, "{:?}", lines(&heard));
