@@ -39,9 +39,10 @@
  * A child that dies takes every verdict with it. The bridge says so — a `status` event with
  * `state: 'exited'` and the stderr tail — forgets what the server held, and starts a fresh
  * one on the next change, replaying every buffer it still has so the page's verdicts are
- * about the page's text again. Three starts in a minute is a binary that cannot run here,
- * and the bridge stops trying and says that instead: a supervisor that restarts forever is
- * a supervisor that hides the reason.
+ * about the page's text again. Three starts in a minute that did not stay up is a binary that
+ * cannot run here, and the bridge stops trying and says that instead: a supervisor that
+ * restarts forever is a supervisor that hides the reason. A child stopped because the last page
+ * left is not one of the three, or reloading the page would use them up.
  *
  * # Why `corpus_dir` comes from a graph report
  *
@@ -173,7 +174,7 @@ interface Corpus {
   corpusDir: string
 }
 
-/** Three starts inside this window is a binary that cannot run here. */
+/** Three starts inside this window, none of them let go, is a binary that cannot run here. */
 const START_BUDGET = 3
 /** What a request gets whose child was let go, or died, before the buffer could be sent. */
 const LET_GO = 'yidam serve --lsp was stopped before it judged this text'
@@ -194,6 +195,8 @@ export class OverlayBridge {
   private unsavedInstances: boolean | null = null
   private corpusDir: string | null = null
   private root: string | null = null
+  private starts = 0
+  /** What the budget counts: every start but those whose child was let go. */
   private readonly startTimes: number[] = []
   private seq = 0
   private hooked = false
@@ -283,7 +286,7 @@ export class OverlayBridge {
       unsavedInstances: this.unsavedInstances,
       corpusDir: this.corpusDir,
       detail: this.detail,
-      starts: this.startTimes.length,
+      starts: this.starts,
     }
   }
 
@@ -308,6 +311,8 @@ export class OverlayBridge {
       // Its start may still be in the handshake or the replay, and the next page needs a child
       // of its own: this one goes on answering until `exit`.
       this.starting = null
+      // The newest start is this child's, and stopping it says nothing about whether it runs.
+      this.startTimes.pop()
       void leaving.shutdown()
     }
   }
@@ -379,6 +384,7 @@ export class OverlayBridge {
     this.corpusDir = corpus.corpusDir
     this.root = corpus.root
 
+    this.starts += 1
     this.startTimes.push(this.deps.now())
     const client = LspClient.start({ command: corpus.command, root: corpus.root, spawn: this.deps.spawn })
     this.client = client

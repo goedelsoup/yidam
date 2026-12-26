@@ -856,6 +856,117 @@ test('three starts in a minute is a binary that cannot run here; the bridge stop
   p.close()
 })
 
+const states = (p) => p.events.filter((e) => e.event === 'status').map((e) => e.data.state)
+
+test('reloading a page many times in a minute never uses up the restart budget', async () => {
+  const server = scriptedServer({ judge: findings })
+  const bridge = bridgeWith(server, { now: () => 1_000_000 })
+  for (let i = 1; i <= 10; i += 1) {
+    const p = page(bridge)
+    const result = await bridge.change(p.client, 'gage/a.yml', 'findings')
+    assert.equal(result.ok, true, `load ${i}: ${result.error}`)
+    assert.deepEqual(p.events.at(-1).data.diagnostics, DANGLING)
+    assert.ok(!states(p).includes('unavailable'))
+    // The page is still told how many there have been.
+    assert.equal(p.events.filter((e) => e.event === 'status').at(-1).data.starts, i)
+    p.close()
+  }
+})
+
+test('reloading during the handshake many times never uses up the restart budget', async () => {
+  const server = scriptedServer({ judge: findings, delay: () => 5 })
+  const bridge = bridgeWith(server, { now: () => 1_000_000 })
+  for (let i = 1; i <= 10; i += 1) {
+    const p = page(bridge)
+    await settle()
+    assert.equal(server.children.length, i, `load ${i} started no child`)
+    assert.ok(!states(p).includes('ready'), 'the handshake was over before the reload')
+    p.close()
+  }
+  const last = page(bridge)
+  const result = await bridge.change(last.client, 'gage/a.yml', 'findings')
+  assert.equal(result.ok, true, result.error)
+  last.close()
+})
+
+test('a child that dies or is killed after it was let go is not a crash', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const [how, end] of [
+    ['dies', (child) => child.die(101, null, 'thread panicked\n')],
+    ['is killed after the grace', () => t.mock.timers.tick(2000)],
+  ]) {
+    const server = scriptedServer()
+    const bridge = bridgeWith(server, { now: () => 1_000_000 })
+    let p = page(bridge)
+    for (let i = 1; i <= 5; i += 1) {
+      await settle()
+      assert.equal(states(p).at(-1), 'ready', `load ${i}, where each child ${how}`)
+      const child = server.last()
+      child.mute = true
+      p.close()
+      // The next page is up when the old child goes, and hears nothing of it.
+      p = page(bridge)
+      await settle()
+      assert.equal(child.alive, true)
+      end(child)
+      await settle()
+      assert.equal(child.alive, false)
+      assert.ok(!states(p).includes('exited'))
+    }
+    assert.equal(bridge.isRunning, true)
+    p.close()
+  }
+})
+
+test('crashes reach the budget on their own count, whatever reloads come between them', async () => {
+  let slow = 0
+  const server = scriptedServer({ delay: () => slow })
+  const bridge = bridgeWith(server, { now: () => 1_000_000 })
+  let p = page(bridge)
+  await settle()
+  const reload = async (state = 'ready') => {
+    p.close()
+    p = page(bridge)
+    await settle()
+    assert.equal(states(p).at(-1), state, `after ${server.children.length} children`)
+  }
+  const crash = async (stderr) => {
+    server.last().die(1, null, stderr)
+    await settle()
+    assert.equal(states(p).at(-1), 'exited')
+  }
+
+  await reload()
+  await reload()
+  await crash('crash 1\n')
+  // This page leaves with no child to let go, so the crash stays counted.
+  await reload()
+  await reload()
+  await reload()
+  // The second is in the handshake.
+  slow = 5
+  await reload('starting')
+  await crash('crash 2\n')
+  slow = 0
+  await reload()
+  await reload()
+  await crash('crash 3\n')
+
+  const spawned = server.children.length
+  assert.equal(spawned, 9)
+  const refused = await bridge.change(p.client, 'gage/a.yml', 'x')
+  assert.equal(refused.status, 503)
+  assert.match(refused.error, /started 3 times in the last minute and has not stayed up/)
+  assert.match(refused.error, /crash 3/)
+  assert.equal(states(p).at(-1), 'unavailable')
+
+  // Sticky: neither a reload nor another edit starts a child.
+  await reload('unavailable')
+  assert.equal((await bridge.change(p.client, 'gage/a.yml', 'x')).status, 503)
+  assert.equal(server.children.length, spawned)
+  p.close()
+})
+
 test('the last page leaving stops the child; a shared buffer is closed only by its last holder', async () => {
   const server = scriptedServer()
   const bridge = bridgeWith(server)

@@ -480,22 +480,24 @@ being built:
   [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1754)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
-  ([`overlay.ts:480`](../../yidam/editors/web/src/lib/overlay.ts#L480): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
+  ([`overlay.ts:486`](../../yidam/editors/web/src/lib/overlay.ts#L486): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
   and nothing in the server knows the bridge exists. *Amended 2026-12-25 (#2781):* an unknown
   request is now refused with `-32601`, and `$/yidam/barrier` is a method the server names and
   answers with `null`, or with an error where judging the change panicked.
 - **The three failure modes are three tests, and a budget.** One
   [`LspClient`](../../yidam/editors/web/src/lib/lsp.ts#L168) frames `Content-Length` over
-  stdio and correlates ids; one [`OverlayBridge`](../../yidam/editors/web/src/lib/overlay.ts#L182)
+  stdio and correlates ids; one [`OverlayBridge`](../../yidam/editors/web/src/lib/overlay.ts#L183)
   per process supervises the child: the first page starts it, the last page's leaving shuts
   it down politely and kills it if it will not go, and the process-exit hook kills it
   outright. A child dying mid-session is broadcast as a `status` with the exit and its stderr
   tail, the page marks its verdicts stale and says *verdicts stopped*, and the next change
   restarts the child and replays every held buffer. Three starts inside a minute is a binary
   that cannot run here, and the bridge stops trying rather than spawning a fourth
-  ([`START_BUDGET`](../../yidam/editors/web/src/lib/overlay.ts#L177)) — an `unavailable` that
+  ([`START_BUDGET`](../../yidam/editors/web/src/lib/overlay.ts#L178)) — an `unavailable` that
   is sticky for the process, because a loop that retries every keystroke is the leak wearing a
-  different coat.
+  different coat. *Amended 2026-12-26 (#2821):* a start whose child was stopped because the last
+  page left is not one of the three. Counting those turned the overlay off after three reloads in
+  a minute, with a healthy server.
 - **The form's relationship picker carries the tier.** Declared out-edges first with their
   targets, then relationships the class's own instances use with the count, then what other
   classes use, then a free-text row — every option shows why it is offered
