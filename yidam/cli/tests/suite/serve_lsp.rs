@@ -352,8 +352,35 @@ fn an_unknown_request_is_not_found_and_an_unknown_notification_is_ignored() {
     editor.ends_cleanly();
 }
 
-/// A URI whose escape is cut short by a multi-byte character panics in `uri_to_path`.
-const PANICS: &str = "file:///%a\u{e9}";
+/// The URI a debug build panics on, for these tests: `PANICS` in `cmd/lsp.rs`. It is not in a
+/// release build, so against one of those they fail.
+const PANICS: &str = "yidam-test:panic";
+
+/// #2793: an escape cut short by a multi-byte character panicked, and is a URI that names no
+/// node, like the one beside it.
+#[test]
+fn an_escape_cut_short_by_a_multi_byte_character_names_no_file() {
+    let mut editor = Editor::start();
+    editor.is_serving();
+    for (id, uri) in [(10, "file:///%a\u{e9}"), (20, "file:///nothing-here")] {
+        let at = json!({
+            "textDocument": {"uri": uri, "text": ""},
+            "position": {"line": 0, "character": 0},
+        });
+        editor.notify("textDocument/didOpen", at.clone());
+        for (id, method) in [(id, "textDocument/hover"), (id + 1, "$/yidam/barrier")] {
+            editor.request(id, method, at.clone());
+            let (answer, before) = editor.answer(id);
+            let none = json!({"jsonrpc": "2.0", "id": id, "result": null});
+            assert_eq!(answer, none, "{uri}: {method}");
+            assert!(
+                before.iter().all(|m| m["method"] != "window/showMessage"),
+                "{uri}: {before:#?}"
+            );
+        }
+    }
+    editor.ends_cleanly();
+}
 
 /// A panic answers its own request and leaves the session up, with nobody reading stderr either:
 /// the server was going to say something there, and the client gets the same answer without it.
