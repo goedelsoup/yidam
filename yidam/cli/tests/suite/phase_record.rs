@@ -2122,7 +2122,7 @@ fn refuses_to_merge(f: &Fixture, rel: &str) -> String {
     stderr
 }
 
-fn stage(f: &Fixture, rel: &str, text: &str) {
+fn put_and_add(f: &Fixture, rel: &str, text: &str) {
     put(f, rel, text);
     git(&f.root(), &["add", rel]);
 }
@@ -2132,7 +2132,7 @@ fn stage(f: &Fixture, rel: &str, text: &str) {
 fn settle_merge_refuses_text_staged_beside_a_block() {
     let f = with_current_block();
     let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
-    stage(&f, "README.md", &format!("{readme}Personal prose\n"));
+    put_and_add(&f, "README.md", &format!("{readme}Personal prose\n"));
     refuses_to_merge(&f, "README.md");
     let report = f.json(&["phase", "settle"]);
     assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
@@ -2143,7 +2143,7 @@ fn settle_merge_refuses_text_staged_beside_a_block() {
     f.json(&["phase", "settle"]);
     let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
     assert!(!readme.contains("_Run `yidam regen` to populate._"));
-    stage(&f, "README.md", &format!("{readme}Personal prose\n"));
+    put_and_add(&f, "README.md", &format!("{readme}Personal prose\n"));
     refuses_to_merge(&f, "README.md");
 }
 
@@ -2161,13 +2161,13 @@ fn settle_merge_takes_a_staged_refresh_of_two_blocks() {
 
     // Text between the blocks is refused, and without it the same index merges.
     let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
-    stage(
+    put_and_add(
         &f,
         "README.md",
         &readme.replace("Between.", "Personal prose."),
     );
     refuses_to_merge(&f, "README.md");
-    stage(&f, "README.md", &readme);
+    put_and_add(&f, "README.md", &readme);
     let report = f.json(&["phase", "settle", "--merge"]);
     assert!(report["merged"].is_object(), "{report}");
     assert_eq!(git(&f.root(), &["show", "main:README.md"]), readme.trim());
@@ -2180,7 +2180,7 @@ fn settle_merge_refuses_an_edit_staged_inside_a_block() {
     let f = with_current_block();
     let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
     let edited = readme.replace("<!-- /REGEN -->", "Personal prose\n<!-- /REGEN -->");
-    stage(&f, "README.md", &edited);
+    put_and_add(&f, "README.md", &edited);
     let stderr = refuses_to_merge(&f, "README.md");
     assert!(stderr.contains("nothing was refreshed"), "{stderr}");
     assert_eq!(
@@ -2194,7 +2194,7 @@ fn settle_merge_refuses_an_edit_staged_inside_a_block() {
 fn settle_merge_refuses_a_new_file_staged_with_a_block() {
     let f = with_current_block();
     let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
-    stage(&f, "docs/new.md", &readme);
+    put_and_add(&f, "docs/new.md", &readme);
     refuses_to_merge(&f, "docs/new.md");
 }
 
