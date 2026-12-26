@@ -45,6 +45,13 @@ index/embed.config.json    embedding reproducibility contract, if an index was p
 plus `vector_index_model` — which is `null` when the bundle carries no index. It carries
 `public_base` only where the corpus declares one.
 
+It carries `uncommitted: true` where `commit` does not hold what the bundle does. That is a class,
+instance, skill, decision or role file with an edit that is not committed. A file that was never
+committed counts, and so does one that was removed. `bundle` and `export` print a warning that
+names the files, and `tonpa` prints one when it installs the bundle. Neither refuses. A bundle of a
+clean tree does not have the field. Neither does one built before `cli/v0.37.0`, so its absence is
+no promise. The vector index is not compared.
+
 Each string is in double quotes, and escaped as JSON escapes one. So `domain` reads back as the
 genesis subject has it. A `yidam` before `cli/v0.37.0` escaped nothing. Where the subject held a
 `"` or a `\`, its manifest does not parse.

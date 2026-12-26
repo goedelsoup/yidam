@@ -128,6 +128,44 @@ pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Each file under `dirs` that `HEAD` does not hold as it is on disk, by its path from `root`,
+/// sorted.
+///
+/// Wider than [`dirty`], for a command that packs what it finds and names `HEAD` as its source.
+/// A file git ignores counts, a removed file counts, and an untracked directory is each of its
+/// files. A rename is the removal and the addition.
+pub(crate) fn not_in_head(root: &Path, dirs: &[&str]) -> Result<Vec<String>> {
+    // Git names a path from the repository's own root, which a corpus may sit below.
+    let prefix = git(root, &["rev-parse", "--show-prefix"])?;
+    let mut args = vec![
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=traditional",
+        "--no-renames",
+        "--",
+    ];
+    args.extend(dirs);
+    let mut out: Vec<String> = git(root, &args)?
+        .split('\0')
+        .filter_map(|entry| {
+            // The path is the last field, and may hold spaces.
+            let fields = match entry.get(..1)? {
+                "1" => 9,
+                "u" => 11,
+                "?" | "!" => 2,
+                _ => return None,
+            };
+            let path = entry.splitn(fields, ' ').nth(fields - 1)?;
+            Some(path.strip_prefix(&prefix).unwrap_or(path).to_string())
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// Whether a subject line is one an unsupervised run may author.
 ///
 /// The vocabulary's own split is the permission model — `GRAPH.md` defines the operational

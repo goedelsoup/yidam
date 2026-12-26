@@ -483,6 +483,10 @@ pub struct BundleManifest {
     /// git from the producing repository's object count, so it is not comparable across
     /// repositories — RFC-0019 §2 is about exactly that.
     pub commit: Option<String>,
+    /// Whether the bundle holds a file that `commit` does not hold as the bundle has it (#2853).
+    /// `false` also for a bundle written before the field existed, whose producer did not look.
+    #[serde(default, deserialize_with = "only_true")]
+    pub uncommitted: bool,
     /// ISO date (YYYY-MM-DD) of the genesis (first) commit.
     pub genesis: Option<String>,
     /// Full SHA of the genesis commit — the one value in the manifest that says *which
@@ -515,6 +519,11 @@ fn text_of_any_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<St
         serde_json::Value::String(text) => Some(text),
         other => Some(other.to_string()),
     })
+}
+
+/// `true` for that value alone, so that a mistyped field does not cost the manifest the others.
+fn only_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)? == serde_json::Value::Bool(true))
 }
 
 /// The `bundle_version` this build reads, and the one `yidam bundle` writes.
@@ -1315,6 +1324,21 @@ mod tests {
             assert!(crate::public_base::citable(&m.public_base.unwrap()).is_err());
         }
         assert_eq!(parse_manifest("public_base: null\n").public_base, None);
+    }
+
+    #[test]
+    fn uncommitted_is_read_as_true_and_nothing_else_costs_the_commit() {
+        for (stated, want) in [
+            ("uncommitted: true\n", true),
+            ("uncommitted: false\n", false),
+            ("uncommitted: null\n", false),
+            ("uncommitted: [a]\n", false),
+            ("", false),
+        ] {
+            let (m, why) = parse_manifest_reporting(&format!("commit: \"abc1234\"\n{stated}"));
+            assert_eq!((m.uncommitted, why), (want, None), "{stated:?}");
+            assert_eq!(m.commit.as_deref(), Some("abc1234"), "{stated:?}");
+        }
     }
 
     /// The base goes with the copy the lock pins (#2568): not with a copy of another commit,
