@@ -69,11 +69,12 @@ pub fn slug_of(ref_or_name: &str) -> &str {
 pub struct Input {
     /// The baseline commit the phase branched from. Never the working tree.
     pub commit: String,
-    /// `.yidam/capabilities.toml`'s digest, or the digest of nothing where there is none.
+    /// `.yidam/capabilities.toml`'s digest at `commit`, or the digest of nothing where that
+    /// commit holds none.
     pub manifest_sha256: String,
-    /// `.yidam/config.toml`'s digest, or the digest of nothing where there is none.
+    /// `.yidam/config.toml`'s digest at `commit`, in the same form.
     pub config_sha256: String,
-    /// The kuten this repository declared when the phase opened, if it declared one.
+    /// The kuten the repository declared at `commit`, if it declared one there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kuten: Option<String>,
     /// That kuten's revision — the field [`Record::revision_skew`] compares.

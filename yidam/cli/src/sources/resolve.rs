@@ -612,7 +612,7 @@ fn declared(m: &Manifest) -> Vec<(String, Declared)> {
                 Declared {
                     pack: pack.clone(),
                     scheme: s.clone(),
-                    transport: m.transport.clone(),
+                    transport: m.transport(),
                     pattern,
                     mutable: s
                         .pin

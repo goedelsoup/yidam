@@ -36,7 +36,7 @@
         },
         "host": {
           "default": null,
-          "description": "Send it only on a request to this host. Unsaid, it goes on every request the pack makes.",
+          "description": "Send it only on a request to this host. Unsaid, it goes to the one host the pack's\naddresses name, and a pack that names several, or binds one from an identifier, is refused.",
           "type": [
             "string",
             "null"

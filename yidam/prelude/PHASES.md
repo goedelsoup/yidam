@@ -61,10 +61,10 @@ yidam phase settle
 ```
 
 `start` opens the branch and commits the **input state** the anatomy table above names: the
-baseline commit, the digests of the manifest and the config, and the revision of the kuten the
-declared type was checked against. It lands at `.yidam/phases/<name>.yml`, on the phase's own
-branch, so a phase somebody else opened is as legible from a fresh clone as one you opened
-yourself.
+baseline commit, the digests of the manifest and the config, and the kuten revision the
+declared type was checked against, each as that commit holds it. It lands at
+`.yidam/phases/<name>.yml`, on the phase's own branch, so a phase somebody else opened is just as
+legible from a fresh clone.
 
 `run` invokes the manifest's runnable steps, recording the plan before the first step and each
 step as it completes. A step already recorded is not re-invoked, so a run killed partway

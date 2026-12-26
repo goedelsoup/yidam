@@ -55,7 +55,7 @@
 //! `[vendored]` is written by `yidam-vendor-update` onto the copy it makes, and never by an
 //! author. It records the pin the copy satisfied and where it came from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
@@ -350,6 +350,84 @@ pub struct Transport {
     /// Why this publisher cannot be fetched from at all.
     #[serde(default)]
     pub blocked: Option<String>,
+    /// The one host every address in the pack names, when there is one and none is bound from
+    /// an identifier. It is where a credential with no `host` goes, and the only place. Never
+    /// read from the manifest: [`Manifest::transport`] fills it, and unfilled it sends nothing.
+    #[serde(skip)]
+    pub sole_host: Option<String>,
+}
+
+/// The hosts a pack's addresses name: each scheme's template, listing, catalog host and pin
+/// read, and its search template.
+#[derive(Debug, Default)]
+pub struct Hosts {
+    /// Written out in the pack.
+    pub literal: BTreeSet<String>,
+    /// Holding a slot, so the identifier says which host is asked: `{host}`,
+    /// `{lang}.wikipedia.org`.
+    pub bound: BTreeSet<String>,
+}
+
+impl Hosts {
+    /// The one host the pack can ask, whatever identifier it is given.
+    pub fn sole(&self) -> Option<&str> {
+        match (self.literal.len(), self.bound.is_empty()) {
+            (1, true) => self.literal.first().map(String::as_str),
+            _ => None,
+        }
+    }
+
+    /// Whether some address in the pack can ask `host`.
+    pub fn reach(&self, host: &str) -> bool {
+        self.literal.contains(host) || self.bound.iter().any(|b| admits(b, host))
+    }
+}
+
+/// Whether `bound`, a host with slots in it, can be filled to read `host`.
+fn admits(bound: &str, host: &str) -> bool {
+    let mut rest = bound;
+    let mut pattern = String::from("^");
+    while let Some(open) = rest.find('{') {
+        pattern.push_str(&regex::escape(&rest[..open]));
+        pattern.push_str(".+");
+        rest = rest[open..].find('}').map_or("", |i| &rest[open + i + 1..]);
+    }
+    pattern.push_str(&regex::escape(rest));
+    pattern.push('$');
+    regex::Regex::new(&pattern).is_ok_and(|re| re.is_match(host))
+}
+
+impl Manifest {
+    /// The hosts this pack's own addresses name.
+    pub fn hosts(&self) -> Hosts {
+        let mut urls: Vec<String> = Vec::new();
+        for s in self.scheme.values() {
+            urls.extend(s.resolve.template.iter().cloned());
+            urls.extend(s.resolve.listing.iter().cloned());
+            urls.extend(
+                s.resolve
+                    .dcat
+                    .iter()
+                    .map(|h| format!("https://{h}/data.json")),
+            );
+            urls.extend(s.pin.iter().map(|p| p.read.clone()));
+        }
+        urls.extend(self.search.iter().map(|s| s.template.clone()));
+        let (bound, literal) = urls
+            .iter()
+            .filter_map(|u| super::endpoint::host_of(u))
+            .partition(|h| h.contains(['{', '}']));
+        Hosts { literal, bound }
+    }
+
+    /// The transport a request through this pack uses. The `[transport]` table alone does not
+    /// know which host an unscoped credential is for.
+    pub fn transport(&self) -> Transport {
+        Transport {
+            sole_host: self.hosts().sole().map(str::to_string),
+            ..self.transport.clone()
+        }
+    }
 }
 
 /// One credential a fetch sends, as `pack.toml` declares it.
@@ -391,7 +469,8 @@ pub struct AuthSpec {
     /// Send it as this query parameter.
     #[serde(default)]
     pub query: Option<String>,
-    /// Send it only on a request to this host. Unsaid, it goes on every request the pack makes.
+    /// Send it only on a request to this host. Unsaid, it goes to the one host the pack's
+    /// addresses name, and a pack that names several, or binds one from an identifier, is refused.
     #[serde(default)]
     pub host: Option<String>,
 }
@@ -420,10 +499,10 @@ impl Auth {
         }
     }
 
-    /// Whether a request to `url` carries this credential.
-    pub fn goes_to(&self, url: &str) -> bool {
+    /// Whether this credential is scoped to a host, and `url` asks another.
+    pub fn is_for_another(&self, url: &str) -> bool {
         self.host()
-            .is_none_or(|h| super::endpoint::host_of(url).as_deref() == Some(h))
+            .is_some_and(|h| super::endpoint::host_of(url).as_deref() != Some(h))
     }
 
     /// The variable and where its value is sent, or why the declaration does not say.
@@ -858,19 +937,59 @@ ttl_days = 365
         );
         assert!(a.spec().is_ok());
         assert_eq!(a.host(), Some("www.courtlistener.com"));
-        assert!(a.goes_to("https://www.courtlistener.com/api/rest/v4/clusters/1/"));
-        assert!(a.goes_to("https://WWW.courtlistener.com:443/x"));
-        assert!(!a.goes_to("https://static.case.law/us/347/cases/0483-01.json"));
+        assert!(!a.is_for_another("https://www.courtlistener.com/api/rest/v4/clusters/1/"));
+        assert!(!a.is_for_another("https://WWW.courtlistener.com:443/x"));
+        assert!(a.is_for_another("https://static.case.law/us/347/cases/0483-01.json"));
         assert!(
-            !a.goes_to("https://courtlistener.com/"),
+            a.is_for_another("https://courtlistener.com/"),
             "a parent domain is another host"
         );
-        assert!(!a.goes_to("https://www.courtlistener.com.evil.org/"));
-        let open = auth(r#"auth = [{ env = "K", query = "k" }]"#);
+        assert!(a.is_for_another("https://www.courtlistener.com.evil.org/"));
         assert!(
-            open.goes_to("https://anywhere.org/"),
-            "unscoped goes on every request"
+            a.is_for_another(r"https://evil.org\@www.courtlistener.com/"),
+            "a backslash ends the host, as it does for the client"
         );
+    }
+
+    /// A credential that names no host goes to the one host the pack's addresses name. A host
+    /// bound from the identifier is not one: the identifier would choose who is sent it.
+    #[test]
+    fn a_pack_has_a_sole_host_only_when_every_address_names_it() {
+        let sole = |templates: &[&str]| {
+            let schemes: String = templates
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    format!(
+                        "[scheme.s{i}]\npattern = '^(?P<host>.+)$'\ntype = \"document\"\n\
+                         resolve = {{ template = \"{t}\" }}\n"
+                    )
+                })
+                .collect();
+            let m: Manifest = toml::from_str(&format!(
+                "[pack]\nname = \"p\"\nversion = \"0.1.0\"\n{schemes}"
+            ))
+            .unwrap();
+            m.transport().sole_host
+        };
+        assert_eq!(
+            sole(&["https://a.org/{id}", "https://a.org/x/{id}"]).as_deref(),
+            Some("a.org")
+        );
+        assert_eq!(sole(&["https://a.org/{id}", "https://b.org/{id}"]), None);
+        assert_eq!(sole(&["https://{host}/x"]), None);
+        assert_eq!(sole(&["https://a.org/{id}", "https://{host}/x"]), None);
+        assert_eq!(sole(&["https://{host}.a.org/x"]), None);
+    }
+
+    #[test]
+    fn a_bound_host_reaches_only_what_its_slots_can_be_filled_to() {
+        assert!(admits("{host}", "acme.example.net"));
+        assert!(admits("{lang}.wikipedia.org", "en.wikipedia.org"));
+        assert!(!admits("{lang}.wikipedia.org", "en.wikipedia.com"));
+        assert!(!admits("{lang}.wikipedia.org", "en.wikipedia.org.evil.net"));
+        assert!(!admits("{lang}.wikipedia.org", "enxwikipediaxorg"));
+        assert!(admits("{a}.api.{b}.org", "x.api.y.org"));
     }
 
     #[test]

@@ -1140,8 +1140,9 @@ const findingsOf = (text) => (text.startsWith('clean') ? [] : [{ ...DANGLING[0],
 
 /**
  * `lsp.rs` with the scheduling taken out: it judges everything it holds on every open, change and
- * close, publishes only when no check panicked, and goes on answering after `shutdown` until
- * `exit`. Nothing is read or written until the test calls `read` or `write`.
+ * close, and publishes only when no check panicked. Before `initialize` and after `shutdown` it
+ * refuses a request and drops a notification, and `outOfTurn` keeps what it was sent then. Nothing
+ * is read or written until the test calls `read` or `write`.
  */
 function steppedServer() {
   const children = []
@@ -1154,9 +1155,12 @@ function steppedServer() {
     child.inbox = []
     child.outbox = Buffer.alloc(0)
     child.texts = new Map()
+    child.outOfTurn = []
     const published = new Set()
     const framer = new Framer()
     let unjudged = false
+    let serving = false
+    let shut = false
     const send = (message) => {
       child.outbox = Buffer.concat([child.outbox, frame({ jsonrpc: '2.0', ...message })])
     }
@@ -1175,16 +1179,24 @@ function steppedServer() {
     child.read = () => {
       const m = child.inbox.shift()
       const uri = m.params?.textDocument?.uri
-      if (m.method === 'initialize') {
+      if (m.method === 'exit') {
+        child.die()
+      } else if (shut || serving === (m.method === 'initialize')) {
+        child.outOfTurn.push(m.method)
+        const error = { code: shut || serving ? -32600 : -32002, message: 'out of turn' }
+        if (m.id !== undefined) send({ id: m.id, error })
+      } else if (m.method === 'initialize') {
+        serving = true
         send({ id: m.id, result: { capabilities: {} } })
+      } else if (m.method === 'shutdown') {
+        shut = true
+        send({ id: m.id, result: null })
       } else if (m.method === 'textDocument/didOpen' || m.method === 'textDocument/didChange') {
         child.texts.set(uri, m.params.textDocument.text ?? m.params.contentChanges[0].text)
         judge()
       } else if (m.method === 'textDocument/didClose') {
         child.texts.delete(uri)
         judge()
-      } else if (m.method === 'exit') {
-        child.die()
       } else if (m.id !== undefined) {
         const error = { code: -32603, message: 'the last change was not judged' }
         send(m.method === '$/yidam/barrier' && unjudged ? { id: m.id, error } : { id: m.id, result: null })
@@ -1272,6 +1284,9 @@ async function interleave(seed) {
   }
   assert.equal(unanswered, 0, `seed ${seed}: a request was never answered`)
   await Promise.all(asked)
+  // `initialized` alone may come after `shutdown`, from a page that left during the handshake.
+  const outOfTurn = server.children.flatMap((c) => c.outOfTurn).filter((m) => m !== 'initialized')
+  assert.deepEqual(outOfTurn, [], `seed ${seed}: sent outside the session`)
 
   const running = bridge.isRunning
   const child = server.children.at(-1)
