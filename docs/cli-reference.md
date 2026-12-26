@@ -1566,17 +1566,16 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
 - It stages each file whole, so your own unstaged edits in those files go in too.
 - It names up to ten files. Past ten it names their directories, such as `.yidam/corpus`, and those
   can hold other edits of yours.
-- Commit one move before the next. Where a tracked file under `.yidam/` is missing from the disk, an
-  earlier move may not be staged, so the line is `git add -A .yidam`. A file you deleted has the same
-  effect.
+- Commit one move before the next. If you do not, the line is `git add -A .yidam`, which stages both.
+  It is also that line where you deleted a tracked file under `.yidam/` and did not stage it.
 - What you had staged stays staged, and goes into the same commit. A staged edit to a node that moved
   is still staged at the old path until you run the line.
 - A path git ignores is left out and listed.
 - Write a drafted decision's rationale before you stage it.
 
 Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
-reads through it. A short node can fall below that, and so can one whose links are mostly to its own
-class when the class is renamed. Yidam reads `moved-from:`, so its ages carry either way.
+reads through it. A short node can fall below that. In a class rename, so can one whose links are
+mostly to its own class. Yidam reads `moved-from:`, so its ages carry either way.
 
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 
