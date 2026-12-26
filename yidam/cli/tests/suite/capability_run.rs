@@ -412,8 +412,7 @@ fn the_json_report_carries_the_envelope_every_other_report_carries() {
 
 /// The whole of a run's report, held to `report.schema.json` (#2747): a run that committed, one
 /// that found everything fresh, and one that reproduced a receipt and wrote a note.
-#[test]
-fn a_run_reports_what_the_contract_declares() {
+fn hold_capability_run_reports() {
     let e = Example::materialize_runnable("streamflow");
     let json = |args: &[&str]| -> serde_json::Value {
         let (out, err, code) = e.run(&[args, &["--format", "json"]].concat());
@@ -443,6 +442,20 @@ fn a_run_reports_what_the_contract_declares() {
         false => &["run_step.step_stderr"],
     };
     common::assert_shape("run", docs, unreached);
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn a_run_reports_what_the_contract_declares() {
+    hold_capability_run_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn a_run_with_gluon_reports_what_the_contract_declares() {
+    hold_capability_run_reports();
 }
 
 /// A re-run against an unchanged corpus records that nothing happened by writing nothing.

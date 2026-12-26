@@ -910,6 +910,21 @@ fn a_revision_the_profile_has_moved_past_is_annotated() {
     );
     let cycle = run(tmp.path(), &["cycle", "--format", "json"]).json();
     common::assert_prints("cycle", [&cycle], &["next[].source = practice"]);
+
+    // The reserved kind of question pressure has nothing to measure (#578).
+    let profile = tmp
+        .path()
+        .join(".yidam/.vendor/prelude/kuten/inquiry/kuten.yml");
+    let text = std::fs::read_to_string(&profile).unwrap();
+    let reserved = text.replace("  kind: epistemic\n", "  kind: coverage\n");
+    assert_ne!(reserved, text);
+    std::fs::write(&profile, reserved).unwrap();
+    let v = run(tmp.path(), &["kuten", "check", "--format", "json"]).json();
+    common::assert_prints(
+        "kuten check",
+        [&v],
+        &["kuten.findings[].verdict = unmeasurable"],
+    );
 }
 
 /// `yidam regen kuten` fills its block, and `regen --check` then agrees. Bare `yidam kuten`

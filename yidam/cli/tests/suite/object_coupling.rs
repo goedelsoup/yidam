@@ -4,7 +4,7 @@
 //! *wiring*: that `[object] paths` reaches both readers through a real binary over a real
 //! `git ls-files`, and that the populated `kuten.coupling` a report emits is the shape
 //! `report.schema.json` declares. The shared golden fixture declares no object, so this is the
-//! only place that shape is held against a document (see `UNREACHED` in `report_goldens.rs`).
+//! only place that shape is held against a document.
 //!
 //! # The shape is measured, not invented
 //!

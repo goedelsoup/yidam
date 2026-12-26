@@ -312,7 +312,7 @@ fn a_second_occurrence_of_one_finding_is_an_arrival() {
 }
 
 /// The wire shape of a delta, asserted at the key level: `report.schema.json` declares these
-/// names and no golden reaches them (`UNREACHED` in `report_goldens.rs` points here).
+/// names and no golden reaches them (`HELD_ELSEWHERE` in `report_goldens.rs`).
 #[test]
 fn the_delta_serializes_under_the_schemas_names() {
     let tmp = repo();

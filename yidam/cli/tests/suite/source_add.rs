@@ -576,8 +576,7 @@ fn add_offline_reads_a_recorded_pin_and_writes_the_pinned_identifier() {
 
 /// `report_goldens` reaches none of these three: its fixture holds no pack, and `add` commits.
 /// So the paths each emits over a staged pack are held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_field_is_declared_in_the_schema() {
+fn hold_source_add_reports() {
     let schema: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(
             common::repo_root().join("yidam/sdks/parity/fixtures/reports/report.schema.json"),
@@ -709,4 +708,18 @@ fn every_emitted_field_is_declared_in_the_schema() {
             "the schema declares `{path}` and nothing emits it"
         );
     }
+}
+
+#[test]
+#[cfg(not(feature = "source-transforms"))]
+fn every_emitted_field_is_declared_in_the_schema() {
+    hold_source_add_reports();
+}
+
+/// The same in a build with transforms. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "source-transforms")]
+fn every_field_a_build_with_transforms_emits_is_declared() {
+    hold_source_add_reports();
 }

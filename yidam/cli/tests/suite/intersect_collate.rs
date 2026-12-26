@@ -1086,8 +1086,7 @@ fn counted(host: &Path) {
 
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
 /// report emits is held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_collate_field_is_declared_in_the_schema() {
+fn hold_intersect_collate_reports() {
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             crate::common::repo_root()
@@ -1252,6 +1251,20 @@ fn every_emitted_collate_field_is_declared_in_the_schema() {
     expected.sort();
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
     assert!(missing.is_empty(), "not emitted: {missing:?}\n{full:#}");
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn every_emitted_collate_field_is_declared_in_the_schema() {
+    hold_intersect_collate_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn every_collate_field_a_build_with_gluon_emits_is_declared() {
+    hold_intersect_collate_reports();
 }
 
 // ── landing (RFC-0086, the Phase 6 amendment; #2355) ─────────────────────────

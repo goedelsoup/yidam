@@ -4,8 +4,8 @@
 //! The shared reports fixture holds no dependency, and giving it one would move `doctor`,
 //! `lint` and `status` for three SDK runners and the extension that grade against it. So
 //! `asks` is exempted from the golden matrix's reachability roster, and this is the one place
-//! its declaration is held against a real document. `report_goldens.rs`'s `UNREACHED` names
-//! this file.
+//! its declaration is held against a real document. `report_goldens.rs`'s `HELD_ELSEWHERE`
+//! names this file.
 
 use crate::common::yidam;
 use std::path::Path;

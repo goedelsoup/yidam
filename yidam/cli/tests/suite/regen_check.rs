@@ -409,10 +409,9 @@ fn exit_codes_are_identical_across_formats() {
 ///
 /// **Two arms, and item fields as well as top-level ones.** `unclaimed[]` is emitted only by a
 /// repository that holds a block naming no generator, so a version of this test that staged
-/// nothing would hold the array's declaration and neither of its members. It is exempted from
-/// the matrix's reachability roster for that reason — `report_goldens.rs`'s `UNREACHED` says
-/// why the shared fixture may not carry a broken marker — which makes this the only place the
-/// declaration is held against a real document (#1062).
+/// nothing would hold the array's declaration and neither of its members. The shared
+/// fixture may not carry a broken marker, so this is the only place the declaration is held
+/// against a real document (#1062).
 #[test]
 fn every_emitted_field_is_declared_in_the_schema() {
     let schema: serde_json::Value = serde_json::from_str(

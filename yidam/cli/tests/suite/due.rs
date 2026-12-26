@@ -172,6 +172,9 @@ fn the_index_clock_in_a_build_that_cannot_make_one() {
 
     assert_eq!(index["state"], "unbuildable", "{index}");
     assert_eq!(index["overdue"], 0, "{index}");
+    common::assert_prints("due", [&v], &["clocks[].state = unbuildable"]);
+    let cycle = run(tmp.path(), &["cycle", "--format", "json"]).json();
+    common::assert_prints("cycle", [&cycle], &["owed[].state = unbuildable"]);
     // The remedy is an install, and the report says which one rather than naming a feature and
     // leaving the reader to work out that it is missing.
     let remedy = index["remedy"].as_str().unwrap_or_default();

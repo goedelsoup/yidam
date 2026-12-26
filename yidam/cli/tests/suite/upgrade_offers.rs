@@ -153,6 +153,11 @@ fn a_declined_offer_reads_declined_and_names_its_record() {
             "checks[].verdict = declined",
         ],
     );
+
+    // The record is gone, so the decline is not honoured.
+    std::fs::remove_file(root.join(".yidam/decisions/keep-our-agents.yml")).unwrap();
+    let doc = json(root, &["doctor"]);
+    common::assert_prints("doctor", [&doc], &["checks[].offers[].state = unhonoured"]);
 }
 
 /// A key naming no offer is reported, and is the one thing about declines `--strict` fails on.
@@ -364,5 +369,26 @@ fn a_dependency_the_index_does_not_hold_is_named_by_index_status() {
         "index-status",
         "stale_dependencies",
         &["stale_dependencies[].name", "stale_dependencies[].reason"],
+    );
+
+    // Edited since the build, beside one that was removed since; and an index older than the
+    // record of what it holds.
+    write(
+        root,
+        ".yidam/index/tonpa.json",
+        r#"{"sib": {"nodes": 1}, "gone": {"nodes": 1}}"#,
+    );
+    let moved = json(root, &["index", "status"]);
+    std::fs::remove_file(root.join(".yidam/index/tonpa.json")).unwrap();
+    write(root, ".yidam/index/tonpa.arrow", "");
+    let older = json(root, &["index", "status"]);
+    common::assert_prints(
+        "index status",
+        [&moved, &older],
+        &[
+            "stale_dependencies[].reason = behind",
+            "stale_dependencies[].reason = uninstalled",
+            "stale_dependencies[].reason = unrecorded",
+        ],
     );
 }

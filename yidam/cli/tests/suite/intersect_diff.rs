@@ -1695,8 +1695,7 @@ fn the_reference_change_counts_what_workloads_prod_now_holds() {
 
 /// `report_goldens` reaches none of this, for `intersect run`'s reason. So every path the
 /// report emits is held to report.schema.json here, both ways.
-#[test]
-fn every_emitted_diff_field_is_declared_in_the_schema() {
+fn hold_intersect_diff_reports() {
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(
             crate::common::repo_root()
@@ -1768,6 +1767,24 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
     let measured = diff_json(&measured_root, "HEAD~1..HEAD");
     // Each change that has a reason of its own, read forward and then as the change back.
     let mut both = vec![diff(&lawless, "HEAD..HEAD~1", &["--format", "json"]).json()];
+    // `reply-31` has the lowest token of the nodes bound here under both seeds, so the rule that
+    // reads the first node answers alike until the order is reversed.
+    write(
+        &lawless,
+        ".yidam/corpus/filing/reply-31.yml",
+        "class: filing\nlabel: Reply\ndescription: A reply.\n",
+    );
+    commit(
+        &lawless,
+        "feat: a filing whose token is the lowest under both seeds",
+    );
+    let order = diff(&lawless, "HEAD~1..HEAD", &["--format", "json"]).json();
+    crate::common::assert_prints(
+        "intersect diff",
+        [&order],
+        &["failures[].variation = order"],
+    );
+    both.push(order);
     both.push(diff_json(&measured_root, "HEAD..HEAD~1"));
     let (tmp, root) = judged_diff_world();
     let mut step = |message: &str| {
@@ -1842,9 +1859,6 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         "gaps.opened[].was",
         // `intersect/judge.rs` breaks the binary to show it: no rule can see an unbound node.
         "failures[].variation = unbound-nodes",
-        // The rule here also breaks under the variation asked first. `intersect_collate.rs` prints
-        // this one, and one function judges for both.
-        "failures[].variation = order",
     ];
     // Only a build with Gluon has a quantity, and no node here moves and is measured differently.
     excused.extend(match cfg!(feature = "calculators-gluon") {
@@ -1965,6 +1979,20 @@ fn every_emitted_diff_field_is_declared_in_the_schema() {
         missing.is_empty(),
         "not emitted: {missing:?}\n{moved:#}\n{unaligned:#}\n{failed:#}"
     );
+}
+
+#[test]
+#[cfg(not(feature = "calculators-gluon"))]
+fn every_emitted_diff_field_is_declared_in_the_schema() {
+    hold_intersect_diff_reports();
+}
+
+/// The same in a build with Gluon. The name is this build's own, so a pull request runs it
+/// (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn every_diff_field_a_build_with_gluon_emits_is_declared() {
+    hold_intersect_diff_reports();
 }
 
 /// A binding at a past commit is compared with the pin at that commit, and not with the one

@@ -2223,8 +2223,7 @@ fn a_field_is_held_where_some_call_does_not_excuse_it() {
 /// generated from it (#2589). So it is held to the reports from both sides: a command that
 /// starts to emit a field has to be added, and one that stops has to be taken out, which is
 /// what makes the removal visible while another command still emits a field of that name.
-#[test]
-fn every_top_level_field_names_the_commands_that_emit_it() {
+fn hold_every_report() {
     let schema = schema();
     let listed: BTreeSet<String> = schema["properties"]
         .as_object()
@@ -2336,6 +2335,26 @@ fn every_top_level_field_names_the_commands_that_emit_it() {
         let wrong = nested_unheld(&text, command, fields, &given);
         assert!(wrong.is_none(), "{file}: {}", wrong.unwrap_or_default());
     }
+}
+
+#[test]
+#[cfg(all(feature = "vector-read", not(feature = "calculators-gluon")))]
+fn every_top_level_field_names_the_commands_that_emit_it() {
+    hold_every_report();
+}
+
+/// The same in the build with every feature, and in the one without `vector-read`. Each name is
+/// that build's own, so a pull request runs both (`feature_tests.rs`).
+#[test]
+#[cfg(feature = "calculators-gluon")]
+fn every_top_level_field_names_its_commands_in_a_build_with_gluon() {
+    hold_every_report();
+}
+
+#[test]
+#[cfg(all(not(feature = "vector-read"), not(feature = "calculators-gluon")))]
+fn every_top_level_field_names_its_commands_without_vector_read() {
+    hold_every_report();
 }
 
 /// Why the suite `text` does not hold the paths below the top of `command`'s report, or `None`
@@ -3301,41 +3320,14 @@ const UNPRINTED: &[(&[&str], &str)] = &[
         "a row is an answer from the Wayback Machine, whose address is compiled in, and no test \
          asks it",
     ),
-    (
-        &[
-            "cycle: owed[].state = unbuildable",
-            "due: clocks[].state = unbuildable",
-        ],
-        "only a build without `vector-read` says it, and every build the suite runs in has that. \
-         `a_clock_this_build_cannot_discharge_proposes_no_act` in cycle's unit tests reads it",
-    ),
-    (
-        &["doctor: checks[].offers[].state = unhonoured"],
-        "a decline against a decision record that is not there. \
-         `a_decline_without_its_record_is_not_honoured` in doctor's unit tests reads it",
-    ),
-    (
-        &[
-            "index status: stale_dependencies[].reason = behind",
-            "index status: stale_dependencies[].reason = uninstalled",
-            "index status: stale_dependencies[].reason = unrecorded",
-        ],
-        "each needs an index built over a dependency that then changed, and building one needs a \
-         model. The unit tests of `cmd/status.rs` read all three",
-    ),
-    (
-        &["kuten check: kuten.findings[].verdict = unmeasurable"],
-        "a band over a repository with no history, or one with nothing for it to read. \
-         `question_pressure_over_an_empty_history_is_unmeasurable` in `kuten.rs` reads it",
-    ),
 ];
 
 /// Every name the suites say they print, as the roster writes it, `<command>: <path>` with
 /// ` = <value>` after it for a value.
 ///
 /// Read from the source, so a call has to write its command, its field and its names out. The call
-/// itself fails where the report does not print them. One that a build may leave out holds nothing,
-/// because the pull request that breaks it would not run it.
+/// itself fails where the report does not print them. One that a build may leave out holds nothing
+/// unless a pull request runs it in another build, because the one that breaks it would not run it.
 fn held_by_the_suites() -> BTreeSet<String> {
     let suite = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/suite");
     let main = std::fs::read_to_string(suite.join("main.rs")).expect("main.rs");
@@ -3347,6 +3339,12 @@ fn held_by_the_suites() -> BTreeSet<String> {
         .filter_map(|(_, after)| Some(after.split_once(';')?.0.to_string()))
         .collect();
     let promised = promised();
+    let filters: String = ["all-features", "without-vector-read"]
+        .map(|leg| {
+            let file = format!("tests/goldens/feature-tests/{leg}.filter");
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).expect(leg)
+        })
+        .concat();
     let mut held = BTreeSet::new();
     for entry in walkdir::WalkDir::new(&suite) {
         let path = entry.expect("tests/suite").into_path();
@@ -3357,7 +3355,7 @@ fn held_by_the_suites() -> BTreeSet<String> {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-        held.extend(held_by(&text, &promised));
+        held.extend(held_by(&text, &promised, &filters));
     }
     held
 }
@@ -3378,7 +3376,10 @@ fn promised() -> BTreeSet<String> {
 
 /// The names `text` holds, of `promised`: those an `assert_prints` lists, and those below the field
 /// of an `assert_field_printed` that the call does not excuse.
-fn held_by(text: &str, promised: &BTreeSet<String>) -> BTreeSet<String> {
+///
+/// `filters` are the tests a pull request runs in the builds that are not the default one. A test
+/// that a feature gates holds what it prints where one of them names it.
+fn held_by(text: &str, promised: &BTreeSet<String>, filters: &str) -> BTreeSet<String> {
     let code = |line: &&str| !line.trim_start().starts_with("//");
     let text: String = text.lines().filter(code).flat_map(|l| [l, "\n"]).collect();
     let quoted = |s: &str| -> Vec<String> {
@@ -3390,7 +3391,9 @@ fn held_by(text: &str, promised: &BTreeSet<String>) -> BTreeSet<String> {
         for (at, _) in text.match_indices(check) {
             let item = text[..at].rfind("\n}\n").map_or(0, |end| end + 3);
             let above = &text[item..at];
-            if above.contains("feature = ") || above.contains("#[ignore") {
+            let test = above.split_once("fn ").and_then(|(_, f)| f.split_once('('));
+            let leg = test.is_some_and(|(name, _)| filters.contains(&format!("::{name}))")));
+            if above.contains("#[ignore") || (above.contains("feature = ") && !leg) {
                 continue;
             }
             let call = &text[at + check.len()..];
@@ -3432,7 +3435,10 @@ fn a_suite_holds_the_names_it_writes_out_and_no_others() {
         "b: f.g",
     ];
     let promised: BTreeSet<String> = names.iter().map(|n| n.to_string()).collect();
-    let held = |text: &str| -> Vec<String> { held_by(text, &promised).into_iter().collect() };
+    let held = |text: &str| -> Vec<String> {
+        let legs = "test(=due::named))";
+        held_by(text, &promised, legs).into_iter().collect()
+    };
     let field =
         "fn t() {\n    common::assert_field_printed(\"a\", \"f\", [&doc], &[\"f.h = x\"]);\n}\n";
     // An excuse covers the one name it gives: not `f.h`, and not its other value.
@@ -3442,6 +3448,8 @@ fn a_suite_holds_the_names_it_writes_out_and_no_others() {
     // What a build or a run may leave out holds nothing, nor does a comment.
     let gated = format!("#[cfg(feature = \"x\")]\n{one}");
     assert!(held(&gated).is_empty() && held(&format!("#[ignore]\n{one}")).is_empty());
+    // A gated test that a pull request runs in another build holds what it prints.
+    assert_eq!(held(&gated.replace("fn t(", "fn named(")), ["b: f.g"]);
     assert_eq!(held(&format!("{gated}{field}")).len(), 4);
     assert!(held("// common::assert_prints(\"b\", [&doc], &[\"f.g\"]);").is_empty());
 }

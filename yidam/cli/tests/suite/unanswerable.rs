@@ -5,7 +5,7 @@
 //! `status` and `open-questions` for three SDK runners and the extension that grade against
 //! it. So `open_questions[].unanswerable` and `open_questions[].reasons` are exempted from
 //! the golden matrix's reachability roster, and this is the one place their declaration is
-//! held against a real document. `report_goldens.rs`'s `UNREACHED` names this file.
+//! held against a real document.
 
 use crate::common::yidam;
 use std::path::Path;
