@@ -10,7 +10,7 @@
   "root": "<ROOT>",
   "changed_by_override": 0,
   "failed": 0,
-  "passing": 15,
+  "passing": 18,
   "tests": [
     {
       "covers": "disclose/at_rest",
@@ -67,6 +67,27 @@
       "overridden": false,
       "passed": true,
       "rule": "data.yidam.disclose.derived_test.test_no_overlap_permits"
+    },
+    {
+      "covers": "disclose/derived",
+      "detail": null,
+      "overridden": false,
+      "passed": true,
+      "rule": "data.yidam.disclose.derived_test.test_the_bundles_own_file_is_still_material_where_a_source_contains_it"
+    },
+    {
+      "covers": "disclose/derived",
+      "detail": null,
+      "overridden": false,
+      "passed": true,
+      "rule": "data.yidam.disclose.derived_test.test_the_bundles_own_file_permits_another_artifact"
+    },
+    {
+      "covers": "disclose/derived",
+      "detail": null,
+      "overridden": false,
+      "passed": true,
+      "rule": "data.yidam.disclose.derived_test.test_the_bundles_own_file_refuses_before_it_is_built"
     },
     {
       "covers": "disclose/record",

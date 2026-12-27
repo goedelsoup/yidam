@@ -32,6 +32,7 @@ decision := {"allow": count(deny) == 0, "deny": deny}
 deny contains d if {
 	some p in data.yidam.disclose.lib.with_content(input.repo.private_paths)
 	some src in input.subject.sources
+	[p, src] != [own_file, own_file]
 	data.yidam.disclose.lib.either_contains(src, p)
 	d := {
 		"rule": "derived-from-private",
@@ -41,3 +42,24 @@ deny contains d if {
 		),
 	}
 }
+
+# The bundle's own file counts whether or not it is there.
+#
+# `with_content` lets a repository declare a directory before it holds anything.
+# That is about sources, and this path is an output: a release asks before it
+# builds the bundle, on a checkout that never holds one. `sources` names the file
+# only where the bundle is sent, so an export, which writes a new one, is not
+# refused.
+deny contains d if {
+	own_file in data.yidam.disclose.lib.all_paths(input.repo.private_paths)
+	own_file in input.subject.sources
+	d := {
+		"rule": "derived-from-private",
+		"msg": sprintf(
+			"`%s` is declared private and is the %s itself, so it is not sent. This counts before the file is built, so that a release stops before it builds one. To send the %s, take that line out of `.yidam/private-paths`",
+			[own_file, input.subject.kind, input.subject.kind],
+		),
+	}
+}
+
+own_file := ".yidam/bundle.yiz"
