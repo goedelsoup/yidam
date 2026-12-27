@@ -649,9 +649,9 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     the host asked, the fetch refuses, names both hosts and exits 1. Sending the request without a
     credential was the alternative, and #2867 shipped it; a wrong scope then fetched anonymously.
     A pack says a host takes no credential by writing it out in an address, as `courts` does for
-    static.case.law. That request goes without one. It does not where some `host` is one no
-    address reaches, since that may misspell the host asked. A pack that declares no credential
-    is unchanged. Settled in #2901 (§5).
+    static.case.law. That request goes without one only where every `host` in `auth` is written
+    out too. One that is not may misspell the host asked, and `https://{host}/…` can be filled to
+    read any misspelling. A pack that declares no credential is unchanged. Settled in #2901 (§5).
 
 ## Open questions
 

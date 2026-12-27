@@ -363,15 +363,16 @@ impl Transport {
     ///
     /// A pack says a host takes no credential by writing the host out in an address, as `courts`
     /// does for `static.case.law`. A host an identifier fills in says nothing. Nor does a pack
-    /// with a scope no address reaches: that scope may be a misspelling of the host asked.
+    /// with a scope it does not write out as well: that scope may be a misspelling of the host
+    /// asked, and an address with a slot in its host can be filled to read a misspelling.
     pub fn mismatch(&self, url: &str) -> Option<BTreeSet<&str>> {
         if self.auth.is_empty() || self.auth.iter().any(|a| !a.is_for_another(url)) {
             return None;
         }
         let scopes: BTreeSet<&str> = self.auth.iter().filter_map(Auth::host).collect();
-        let written =
-            super::endpoint::host_of(url).is_some_and(|h| self.hosts.literal.contains(&h));
-        let said = written && scopes.iter().all(|h| self.hosts.reach(h));
+        let written = |h: &str| self.hosts.literal.contains(h);
+        let said = super::endpoint::host_of(url).is_some_and(|h| written(&h))
+            && scopes.iter().all(|h| written(h));
         (!said).then_some(scopes)
     }
 }

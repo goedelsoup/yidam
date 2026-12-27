@@ -9,7 +9,7 @@ went out with no credential, and the answer was recorded as the source.
 - A cluster's `catalog-fetch` step fails.
 
 A host the pack writes out in an address is still asked without a credential. The shipped `courts`
-pack does this for `static.case.law`. No pack the template ships is affected, and neither is a pack
+pack does this for `static.case.law`. Every `host` in `auth` must be written out in an address too. No pack the template ships is affected, and neither is a pack
 with no `auth`.
 
 **What to do.** Run `yidam source check`, and correct any `host` it says no address reaches. Then run
@@ -17,4 +17,4 @@ with no `auth`.
 
 - Where the identifier names the wrong host, correct the identifier.
 - Where the host takes the same credential, add an `auth` entry for that `host`.
-- Where the host takes none, add a scheme whose address writes that host out.
+- Where the host takes none, resolve it through a pack with no `auth`.

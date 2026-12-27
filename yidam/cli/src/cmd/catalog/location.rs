@@ -717,6 +717,10 @@ resolve = {{ template = "https://api.crossref.org/works/{{id}}" }}
 
         /// What a pack whose host comes from the identifier would send for `local`.
         fn tenant(local: &str, auth: &str, more: &str) -> Result<Plan, Unfollowable> {
+            bound_pack(&format!("issue:{local}"), auth, more)
+        }
+
+        fn bound_pack(identifier: &str, auth: &str, more: &str) -> Result<Plan, Unfollowable> {
             let src = format!(
                 r#"
 [pack]
@@ -739,7 +743,7 @@ auth = [{auth}]
                 manifest: toml::from_str(&src).map_err(|e| e.to_string()),
             }]);
             super::super::resolve(
-                &loc("identifier", &format!("issue:{local}")),
+                &loc("identifier", identifier),
                 &Context {
                     root: Path::new("/repo"),
                     bindings: &[],
@@ -827,25 +831,25 @@ auth = [{auth}]
             );
         }
 
-        /// Writing a host out in an address, with no credential for it, says it takes none.
+        /// Writing a host out in an address, with no credential for it, says it takes none. Every
+        /// scope is written out too, so none can be a misspelling of it.
         #[test]
         fn a_host_the_pack_writes_out_is_asked_without_a_credential_scoped_elsewhere() {
-            let literal = "[scheme.lit]\npattern = '^\\d+$'\ntype = \"document\"\n\
-                           resolve = { template = \"https://public.example/{id}\" }\n";
+            let literal = "[scheme.a]\npattern = '^\\d+$'\ntype = \"document\"\n\
+                           resolve = { template = \"https://public.example/{id}\" }\n\
+                           [scheme.b]\npattern = '^\\d+$'\ntype = \"document\"\n\
+                           resolve = { template = \"https://good.example/{id}\" }\n";
             let auth = r#"{ env = "T_TOKEN", query = "key", host = "good.example" }"#;
-            let Plan::Identifier { policy, .. } =
-                tenant("public.example/ENG-1", auth, literal).unwrap()
-            else {
+            let Plan::Identifier { policy, .. } = bound_pack("a:1", auth, literal).unwrap() else {
                 panic!("an identifier plans as one");
             };
             assert!(policy.credentials.is_empty());
             mismatched(tenant("other.example/ENG-1", auth, literal));
         }
 
-        /// A scope no address reaches may be a misspelling of the host asked. One credential
-        /// for the host is still enough to ask it.
+        /// A scope the pack writes in no address may be a misspelling of the host asked.
         #[test]
-        fn a_scope_no_address_reaches_refuses_even_a_host_the_pack_writes_out() {
+        fn a_scope_the_pack_does_not_write_out_refuses_a_host_it_does() {
             let env = Env::of(&[("CR_TOKEN", "t0k")]);
             for host in ["api.crosref.org", "API.crossref.org"] {
                 let packs = enabled(&format!(
@@ -856,6 +860,55 @@ auth = [{auth}]
                     why.contains("`api.crossref.org`") && why.contains(&format!("`{host}`")),
                     "{why}"
                 );
+            }
+        }
+
+        /// An address whose host is a slot can be filled to read any name, a misspelt scope
+        /// included, so it is no evidence that the scope is right.
+        #[test]
+        fn a_bound_address_does_not_vouch_for_a_misspelt_scope() {
+            for (bound, typo) in [
+                ("{host}", "api.prvi.example"),
+                ("{host}", "API.priv.example"),
+                ("{host}.priv.example", "apii.priv.example"),
+            ] {
+                let more = format!(
+                    "[scheme.lit]\npattern = '^\\d+$'\ntype = \"document\"\n\
+                     resolve = {{ template = \"https://api.priv.example/{{id}}\" }}\n\
+                     [scheme.any]\npattern = '^(?P<host>[a-z.]+)/(?P<n>\\d+)$'\n\
+                     type = \"document\"\n\
+                     resolve = {{ template = \"https://{bound}/{{n}}\" }}\n"
+                );
+                let auth = format!(r#"{{ env = "T_TOKEN", query = "key", host = "{typo}" }}"#);
+                let why = mismatched(bound_pack("lit:1", &auth, &more));
+                assert!(
+                    why.contains("asks `api.priv.example`") && why.contains(&format!("`{typo}`")),
+                    "{why}"
+                );
+            }
+        }
+
+        /// Each shipped pack's own hosts are asked, with the credential that is for that host
+        /// or with none.
+        #[test]
+        fn the_shipped_packs_ask_every_host_they_write_out() {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sources");
+            let mut anonymous = Vec::new();
+            for name in ["courts", "us-federal"] {
+                let src = std::fs::read_to_string(dir.join(name).join("pack.toml")).unwrap();
+                let t = toml::from_str::<crate::sources::manifest::Manifest>(&src)
+                    .unwrap()
+                    .transport();
+                for host in &t.hosts.literal {
+                    let url = format!("https://{host}/x");
+                    assert_eq!(t.mismatch(&url), None, "{name}: {host}");
+                    if t.auth.iter().all(|a| a.is_for_another(&url)) {
+                        anonymous.push(host.clone());
+                    }
+                }
+            }
+            for host in ["static.case.law", "www.ecfr.gov"] {
+                assert!(anonymous.iter().any(|h| h == host), "{anonymous:?}");
             }
         }
 
