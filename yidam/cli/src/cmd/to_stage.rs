@@ -20,7 +20,7 @@ const NAMED: usize = 10;
 
 const YIDAM: &str = ".yidam/";
 
-/// How to stage what a command wrote. The default is what a run that wrote nothing has.
+/// How to stage what a command wrote. The default is a run with nothing to stage.
 ///
 /// JSON carries [`Self::paths`] alone, as a plain array (#2898).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]

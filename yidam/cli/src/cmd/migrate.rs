@@ -409,7 +409,7 @@ pub struct MigrateReport {
     /// `lint --commits` reports it and `classify_commit` files it as Epistemic.
     pub commit_subject: String,
     /// What to stage before that commit: the paths the printed `git add` names. JSON has it on
-    /// every run, empty where nothing was written (#2898).
+    /// every run, empty where there is nothing to stage (#2898).
     pub(crate) to_stage: ToStage,
 }
 
