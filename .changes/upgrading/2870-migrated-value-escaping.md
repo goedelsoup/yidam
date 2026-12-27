@@ -2,7 +2,7 @@
 
 **`yidam migrate value` to a value holding a `\` now leaves files that parse (#2870).** Before, it
 wrote the value inside double quotes as it was. The class file and the drafted decision record then
-did not parse, or `\t` read back as a tab and nothing said so. A line break, a tab and any other
+did not parse. Or `\t` read back as a tab, and nothing said so. A line break, a tab and any other
 control character are escaped too. A value a YAML 1.1 reader takes for a boolean, such as `yes`, is
 now quoted.
 
