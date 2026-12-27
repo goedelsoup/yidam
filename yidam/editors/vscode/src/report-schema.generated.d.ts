@@ -734,7 +734,7 @@ export interface YidamReportEnvelope {
     title: string;
   }[];
   /**
-   * `catalog-audit` only. One row per catalog entry. Each carries THREE citation counts and they mean different things: `nodes` is corpus instances citing the entry, by a link, an edge `source:`, a quotation's `of:` or an evidenced list entry's `source` — the number every gate reads, and what `catalog-uncited` means by "no corpus node draws on this source"; `elsewhere` is other files under .yidam/corpus/ that link to it, which is class definitions and README prose; `citations` is their sum, retained with exactly the meaning it had before the two were separated. A consumer deciding whether a claim rests on a source MUST read `nodes`, never `citations`. Each row also names WHICH nodes cite it (`cited_by`) and how the entry's own hand-written `used-by` list disagrees with them (`drift`), so a consumer navigating from a node to its sources never re-resolves the corpus's links to find out.
+   * `catalog-audit` only. One row per catalog entry. Each carries THREE citation counts and they mean different things: `nodes` is corpus instances citing the entry, by a link, an edge `source:`, a quotation's `of:` or an evidenced list entry's `source` — the number every gate reads, and what `catalog-uncited` means by "no corpus node draws on this source"; `elsewhere` is other files under .yidam/corpus/ that link to it, which is class definitions and README prose; `citations` is their sum, retained with exactly the meaning it had before the two were separated. A consumer deciding whether a claim rests on a source MUST read `nodes`, never `citations`. Each row also names WHICH nodes cite it (`cited_by`), so a consumer navigating from a node to its sources never re-resolves the corpus's links to find out.
    */
   sources?: {
     /**
@@ -770,19 +770,6 @@ export interface YidamReportEnvelope {
      * Retained for compatibility (RFC-0053 §2.6). The entry's declared `used-by` list, verbatim and unresolved — which an entry no longer stores, so it is empty on every row once `yidam migrate used-by` has run. `cited_by` is the field to read. The next report contract bump removes it.
      */
     used_by: string[];
-    /**
-     * Retained for compatibility (RFC-0053 §2.6): always null. It compared a stored `used-by` list to the citations, and with the citations the only record there is nothing to compare. The object shape is kept so a reader written against contract 1 keeps parsing. The next report contract bump removes it.
-     */
-    drift: {
-      /**
-       * Basenames the list claims, that no citing node carries.
-       */
-      claimed_not_citing: string[];
-      /**
-       * Basenames of nodes that cite this entry, that the list omits.
-       */
-      citing_not_claimed: string[];
-    } | null;
     /**
      * The entry's fetched artifacts, as its record declares them. Empty when the record declares no `artifacts:` key at all — NOT when it names no bytes, a different condition this file stated wrongly until #650, since `catalog.rs` reserves 'names bytes' for an artifact carrying a non-empty `sha256`. A catalog entry is a record about a source and does not have to have fetched one.
      *

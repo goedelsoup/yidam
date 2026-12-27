@@ -315,13 +315,6 @@ export function sourcesByNode(
  * rendering a verdict it did not compute.
  */
 function sourceRow(node: string, source: SourceRow, catalogDir: string): TreeNode {
-  // Reached through `?.` rather than a null test, because there are three states and only
-  // two of them are about drift: a declared list that holds, a declared list that does not,
-  // and — against a CLI older than 0.6.0 — no field at all. The first and third both mean
-  // "nothing to report here", so neither arm needs to distinguish them.
-  const drifting =
-    (source.drift?.claimed_not_citing.length ?? 0) > 0 ||
-    (source.drift?.citing_not_claimed.length ?? 0) > 0
   return {
     id: `source:${node}:${source.entry}`,
     label: named(source.description, stem(source.entry)),
@@ -330,8 +323,7 @@ function sourceRow(node: string, source: SourceRow, catalogDir: string): TreeNod
       .join(' · '),
     tooltip:
       `${source.entry}\n${source.nodes} node(s) draw on this` +
-      (source.elsewhere > 0 ? `, ${source.elsewhere} other file(s) link to it` : '') +
-      (drifting ? '\n\nIts `used-by` list disagrees with the citations.' : ''),
+      (source.elsewhere > 0 ? `, ${source.elsewhere} other file(s) link to it` : ''),
     icon: 'book',
     file: `${catalogDir}/${source.entry}`,
   }
