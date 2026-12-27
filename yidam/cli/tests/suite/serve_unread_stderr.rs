@@ -277,6 +277,71 @@ fn a_flood_of_refused_tokens_is_answered_and_every_dropped_line_is_counted() {
     assert!(said[0].starts_with("oauth: refused"), "{said:?}");
 }
 
+/// The fixture corpus, pinning a binary that is not the one these tests run.
+fn shadowed_repo() -> tempfile::TempDir {
+    let repo = fixture_repo();
+    std::fs::create_dir_all(repo.path().join(".yidam/bin")).unwrap();
+    std::fs::write(repo.path().join(".yidam/bin/yidam"), "another binary").unwrap();
+    repo
+}
+
+/// Start a server where another binary is pinned, with this for its stderr, and ask if it is up.
+///
+/// `main` warns of the pin before the command runs. The port is chosen here, since nobody can
+/// read which one the server chose.
+fn starts_with_its_pin_shadowed(stderr: PipeWriter) {
+    let repo = shadowed_repo();
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = free.local_addr().unwrap();
+    drop(free);
+    let mut server = Serving(
+        common::yidam()
+            .env_remove(yidam::env::SERVE_TOKEN.name)
+            .current_dir(repo.path())
+            .args(["serve", "--mcp", "--http", "--port"])
+            .arg(addr.port().to_string())
+            .stdout(Stdio::null())
+            .stderr(stderr)
+            .spawn()
+            .expect("the binary starts"),
+    );
+    let deadline = Instant::now() + PATIENCE;
+    while TcpStream::connect(addr).is_err() {
+        assert_eq!(server.0.try_wait().unwrap(), None, "the server ended");
+        assert!(Instant::now() < deadline, "the server never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    healthy(&addr.to_string());
+}
+
+/// The pipe the last server filled, which a supervisor hands to the next one (#2859).
+#[test]
+fn a_shadowed_pin_keeps_no_server_from_starting_while_stderr_is_full() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    let _full = Full::keep(writer.try_clone().unwrap());
+    starts_with_its_pin_shadowed(writer);
+    drop(reader);
+}
+
+/// The queue drops the warning that cannot be written. Every other command still panics on it,
+/// which is #2796.
+#[test]
+fn a_shadowed_pin_keeps_no_server_from_starting_when_nobody_can_read() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    starts_with_its_pin_shadowed(writer);
+}
+
+/// And where somebody reads, the warning is heard, before anything the server says itself.
+#[test]
+fn a_shadowed_pin_is_the_first_thing_a_server_says() {
+    let repo = shadowed_repo();
+    let (reader, writer) = std::io::pipe().unwrap();
+    let _server = Serving::start(repo.path(), &[], writer);
+    let (said, _) = read_until(BufReader::new(reader), |l| l.starts_with("yidam: bound "));
+    assert!(said[0].contains("a different one is answering"), "{said:?}");
+}
+
 /// A corpus that is served as far as the bind, and then does not load.
 fn broken_repo() -> tempfile::TempDir {
     let repo = fixture_repo();
