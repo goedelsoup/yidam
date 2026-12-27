@@ -584,6 +584,108 @@ fn a_value_rename_outside_the_declared_set_is_refused() {
     }
 }
 
+/// The goal set of `streamflow`, with `rows` added as goals, and committed.
+fn with_goals(c: &Corpus, rows: &str) {
+    let text = c.read(GOALS) + rows;
+    std::fs::write(c.path().join(GOALS), text).unwrap();
+    c.git(&["commit", "-qam", "migrate: more goals"]);
+}
+
+const GOALS: &str = ".yidam/bench/goals.yml";
+
+/// A goal at any class, which a migration of `gage.units` affects and cannot answer for.
+const ANY_CLASS: &str = "
+  - {id: any-class, question: q, kind: one-hop, anchored: '*[units=\"cubic feet per second\"]',
+     flat: q, expect: [gage/valley-bridge], why: w}
+";
+
+/// What `bench --keyword` says of the anchored arm of `goal`.
+fn anchored(c: &Corpus, goal: &str) -> serde_json::Value {
+    let (ok, out) = c.run(&["bench", "--keyword", "--format", "json"]);
+    assert!(ok, "{out}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let goals = json["goals"].as_array().unwrap();
+    let found = goals.iter().find(|g| g["id"] == goal);
+    found.unwrap_or_else(|| panic!("no goal {goal}"))["anchored"].clone()
+}
+
+/// #2887: a goal's query filters on the property and on the value by their new names, and still
+/// passes. One at any class is named and left.
+#[test]
+fn a_property_and_a_value_rename_reach_a_goals_filter() {
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values: [cubic feet per second, cubic metres per second]\n",
+    );
+    with_goals(&c, ANY_CLASS);
+    let goal = "no-station-publishes-in-metric";
+    let was = anchored(&c, goal);
+    assert_eq!(was["negative"], "pass", "{was}");
+
+    let mut text = c.read(GOALS);
+    for (args, old, new) in [
+        (
+            ["value", "gage", "units", "cubic metres per second", "m3/s"].as_slice(),
+            "gage[units=\"cubic metres per second\"]",
+            "gage[units=\"m3/s\"]",
+        ),
+        (
+            &["property", "gage", "units", "unit"],
+            "gage[units=\"m3/s\"]",
+            "gage[unit=\"m3/s\"]",
+        ),
+    ] {
+        let args = [&["migrate"], args, &["--format", "json"]].concat();
+        let (ok, out) = c.run(&args);
+        assert!(ok, "{out}");
+        let changed = text.replace(old, new);
+        assert_ne!(changed, text);
+        assert_eq!(c.read(GOALS), changed, "only that filter changes");
+        text = changed;
+        assert_eq!(anchored(&c, goal), was);
+
+        let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let staged = json["to_stage"]["paths"].as_array().unwrap();
+        assert!(staged.iter().any(|p| p == GOALS), "{out}");
+        let left = json["unhandled"].as_array().unwrap();
+        // The value the last goal asks for is not the one the first migration renames.
+        let named = usize::from(args[1] == "property");
+        assert_eq!(left.len(), named, "{out}");
+        for row in left {
+            assert_eq!(row["file"], GOALS);
+            assert!(row["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("goal `any-class`: "));
+        }
+    }
+}
+
+/// #2887: what no rewrite can say again is named, in the text too, and the goals are not touched.
+#[test]
+fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
+    for (args, goals) in [
+        (["remove-property", "gage", "units"].as_slice(), 2),
+        (&["retype", "gage", "units", "text"], 2),
+        (&["move-property", "gage", "units", "reach", "--keep"], 2),
+        (&["move-edge", "gage", "sources-from", "reach"], 2),
+    ] {
+        let c = Corpus::new();
+        with_goals(&c, ANY_CLASS);
+        let was = c.read(GOALS);
+        let args = [&["migrate"], args].concat();
+        let (ok, out) = c.run(&args);
+        assert!(ok, "{args:?}: {out}");
+        assert_eq!(c.read(GOALS), was, "{args:?}");
+        let says = format!("{goals} goal(s) this affects, whose query was NOT rewritten");
+        assert!(out.contains(&says), "{args:?}: {out}");
+        assert!(out.contains(&format!("{GOALS}:")), "{args:?}: {out}");
+        let stage = out.lines().find(|l| l.starts_with("stage: ")).unwrap();
+        assert!(!stage.contains(GOALS), "{args:?}: {stage}");
+    }
+}
+
 // ── class rename ──────────────────────────────────────────────────────────────
 
 /// The operation with the most ways to be subtly wrong, and all three of them were.

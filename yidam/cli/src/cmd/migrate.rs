@@ -74,6 +74,7 @@ use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::rename::{Edit, Unhandled};
+use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
 use super::yaml_text::{needs_escape, quoted};
@@ -365,8 +366,13 @@ pub struct MigrateReport {
     pub units: Option<(usize, &'static str)>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
-    /// Markdown references to a renamed path. Reported, never rewritten.
+    /// Markdown references to a renamed path, and each goal whose query this affects and does not
+    /// rewrite. Reported, never rewritten.
     pub unhandled: Vec<Unhandled>,
+    /// How many of `unhandled` are goals. The goal set was read where there is one, so then every
+    /// row in that file is a goal, and otherwise the row is the set that could not be.
+    #[serde(skip)]
+    pub goals_left: usize,
     /// References lifted out of evidence-tag details. Empty for every ontology operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lifted: Vec<super::migrate_references::Lift>,
@@ -441,6 +447,7 @@ impl MigrateReport {
             units: None,
             violations: vec![],
             unhandled: vec![],
+            goals_left: 0,
             lifted: vec![],
             prose_details: 0,
             findings: vec![],
@@ -855,6 +862,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
     }
     plan_bench_sets(root, op, &mut report);
+    plan_goal_filters(root, corpus, op, &mut report);
     if report.blocked.is_empty() {
         // A reference lift's unit of work is a reference and not an edit: only the tags it
         // collapses are edits, so counting those would report a third of what it did.
@@ -1007,6 +1015,75 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
         report.moves.clear();
         report.moved_from.clear();
     }
+}
+
+/// Follow a renamed property or value into the filters of the goal set's queries, and name each
+/// goal this affects and cannot rewrite (#2887).
+fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) {
+    if !report.blocked.is_empty() {
+        return;
+    }
+    // Planned, so the class file parsed: this reads it again as it still is.
+    let declared =
+        |class: &str| read_declaration(corpus, class, &mut MigrateReport::new(root, corpus, op));
+    let lost = |class, property, what| rename_filters::Change::Lost {
+        class,
+        property,
+        what,
+    };
+    let change = match op {
+        Operation::PropertyRename { class, old, new } => {
+            rename_filters::Change::Property { class, old, new }
+        }
+        Operation::ValueRename {
+            class,
+            property,
+            from,
+            to,
+        } => {
+            let Some(contract) = declared(class) else {
+                return;
+            };
+            let of = |(name, kind): (String, String)| (name == *property).then_some(kind);
+            rename_filters::Change::Value {
+                class,
+                property,
+                from,
+                to,
+                set: declared_values(&contract, property),
+                declared: declared_properties(&contract)
+                    .into_iter()
+                    .find_map(of)
+                    .unwrap_or_default(),
+            }
+        }
+        Operation::PropertyRetype {
+            class,
+            property,
+            new_type,
+        } => lost(class, property, format!("is now `{new_type}`")),
+        Operation::MoveProperty(m) => lost(&m.from, &m.property, format!("moved to `{}`", m.to)),
+        Operation::RemoveProperty(m) => lost(&m.class, &m.property, "was removed".to_string()),
+        Operation::MoveEdge(m) => {
+            let edges = declared(&m.from).map(|c| c.edges).unwrap_or_default();
+            rename_filters::Change::Edge {
+                class: &m.from,
+                relationship: &m.relationship,
+                targets: edges
+                    .into_iter()
+                    .filter(|e| e.relationship == m.relationship && e.direction != "in")
+                    .map(|e| e.target)
+                    .collect(),
+                to: &m.to,
+            }
+        }
+        _ => return,
+    };
+    let done = rename_questions::refilter(root, &change);
+    report.edits.extend(done.edits);
+    report.unhandled.extend(done.unread);
+    report.goals_left = done.left.len();
+    report.unhandled.extend(done.left);
 }
 
 /// A class must exist to be migrated, and the name it is going to must be free.
@@ -2404,7 +2481,16 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         }
     }
     let (left, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(&left));
+    match r.goals_left {
+        0 => {
+            let what = match r.operation {
+                "class-rename" | "split" | "merge" => "ids",
+                _ => "queries",
+            };
+            out.push_str(&rename_questions::render_unread(&left, what));
+        }
+        _ => out.push_str(&rename_questions::render_left(&left)),
+    }
     if !prose.is_empty() {
         let _ = write!(
             out,

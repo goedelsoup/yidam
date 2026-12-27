@@ -1169,7 +1169,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
         );
     }
     let (left, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(&left));
+    out.push_str(&rename_questions::render_unread(&left, "ids"));
     if !prose.is_empty() {
         let _ = write!(
             out,

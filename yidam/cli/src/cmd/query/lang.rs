@@ -270,6 +270,65 @@ pub(crate) fn rename_class(query: &str, old: &str, new: &str) -> Option<String> 
     (out != query).then_some(out)
 }
 
+/// `query` with the name and the operand of each step's predicate changed to what `to` answers
+/// for it. Nothing else changes, spacing and quotes included.
+///
+/// None where the result would not read as that: a name no query can write, for example. `to` is
+/// not asked about a count of links, or about a filter on a hop, neither of which is a property.
+pub(crate) fn rewrite_filters(
+    query: &str,
+    to: impl Fn(&Step, &Pred) -> Option<Pred>,
+) -> Option<String> {
+    let was = parse(query).ok()?;
+    let mut want = was.clone();
+    let mut changes = vec![];
+    // A path alternates, so every second token is a step.
+    let steps = token_spans(query).into_iter().step_by(2);
+    for (i, (span, step)) in steps.zip(&was.steps).enumerate() {
+        let Some(open) = query[span.clone()].find('[') else {
+            continue;
+        };
+        let body = span.start + open + 1..span.end - 1;
+        for (j, part) in filter_spans(&query[body.clone()]).into_iter().enumerate() {
+            let pred = &step.filter[j];
+            let Some(new) = to(step, pred).filter(|_| pred.degree.is_none()) else {
+                continue;
+            };
+            let end = body.start + part.end;
+            let text = query[body.start + part.start..end].trim_start();
+            let start = end - text.len();
+            if new.value != pred.value {
+                let (_, _, rest) = split_op(text, i).ok()?;
+                let raw = rest.strip_prefix('?').unwrap_or(rest).trim_start();
+                let at = end - raw.len();
+                let value = operand(&new.value, raw.starts_with('"'));
+                changes.push((at..at + raw.trim_end().len(), value));
+            }
+            if new.prop != pred.prop {
+                changes.push((start..start + pred.prop.len(), new.prop.clone()));
+            }
+            want.steps[i].filter[j] = new;
+        }
+    }
+    let mut out = query.to_string();
+    // From the end back, so that no change moves the span of another.
+    changes.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    for (span, text) in changes {
+        out.replace_range(span, &text);
+    }
+    (parse(&out).ok()? == want).then_some(out)
+}
+
+/// `value` as a predicate's operand: bare where every character of it may be, unless the one it
+/// replaces was quoted.
+fn operand(value: &str, quoted: bool) -> String {
+    let bare = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+    match !quoted && !value.is_empty() && value.chars().all(bare) {
+        true => value.to_string(),
+        false => format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"")),
+    }
+}
+
 /// What a token is, by its own shape and nothing else.
 enum Shape<'a> {
     Forward(&'a str),
@@ -391,35 +450,31 @@ pub fn parse_where(raw: &str) -> Result<Vec<Pred>, ParseError> {
     Ok(preds)
 }
 
-fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
+/// Where each predicate of a filter's body is: split on commas outside quotes, since a value may
+/// legitimately contain one.
+fn filter_spans(raw: &str) -> Vec<std::ops::Range<usize>> {
     let mut out = Vec::new();
-    // Split on commas outside quotes; a value may legitimately contain one.
-    let mut parts = Vec::new();
-    let (mut cur, mut quoted, mut escaped) = (String::new(), false, false);
-    for ch in raw.chars() {
-        if escaped {
-            cur.push(ch);
-            escaped = false;
-            continue;
-        }
+    let (mut from, mut quoted, mut escaped) = (0, false, false);
+    for (at, ch) in raw.char_indices() {
         match ch {
-            '\\' if quoted => {
-                cur.push(ch);
-                escaped = true;
-                continue;
-            }
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
             '"' => quoted = !quoted,
             ',' if !quoted => {
-                parts.push(std::mem::take(&mut cur));
-                continue;
+                out.push(from..at);
+                from = at + 1;
             }
             _ => {}
         }
-        cur.push(ch);
     }
-    parts.push(cur);
+    out.push(from..raw.len());
+    out
+}
 
-    for part in parts {
+fn parse_filter(raw: &str, token: usize) -> Result<Vec<Pred>, ParseError> {
+    let mut out = Vec::new();
+    for span in filter_spans(raw) {
+        let part = &raw[span];
         let part = part.trim();
         if part.is_empty() {
             return Err(err("an empty predicate between commas", Some(token)));
