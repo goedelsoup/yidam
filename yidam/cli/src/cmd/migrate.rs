@@ -1104,21 +1104,21 @@ pub(super) fn check_class(corpus: &Path, class: &str, report: &mut MigrateReport
 }
 
 /// Refuse `name` where a migration is about to give it to a class, a property or a type, and it
-/// is not one a query can write (#2928).
+/// is not an identifier that YAML reads as text (#2928).
 ///
 /// Refused and not quoted: [`crate::cmd::query::lang::ident_ok`] is the rule a query reads a
-/// name by, so a quoted one would parse and never be asked for. That rule admits `true` and
-/// `null`, which YAML does not read back as text, so the name is also read as YAML.
+/// class or a property by, so a quoted one would parse and never be asked for. That rule admits
+/// `true` and `yes`, which a YAML reader may take for a boolean: the Python SDK reads `yes` as
+/// one. [`yaml_token`] knows those words, and leaves bare only what needs no quoting.
 pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport) {
-    use yidam_core::yaml::{from_str, Value};
     if !crate::cmd::query::lang::ident_ok(name) {
         report.blocked.push(format!(
-            "`{name}` is not a {kind} name `query` can write: use letters, digits, `-` and `_`, \
-             starting with a letter or `_`"
+            "`{name}` is not a {kind} name: use letters, digits, `-` and `_`, starting with a \
+             letter or `_`"
         ));
-    } else if !matches!(from_str::<Value>(name), Ok(Value::String(s)) if s == name) {
+    } else if yaml_token(name) != name {
         report.blocked.push(format!(
-            "`{name}` is not a {kind} name: YAML does not read it as text"
+            "`{name}` is not a {kind} name: written bare, some YAML readers do not take it as text"
         ));
     }
 }

@@ -158,10 +158,20 @@ fn a_promotion_of_a_list_with_a_quoted_name_drafts_a_class_that_parses() {
 #[test]
 fn a_map_onto_a_name_no_query_can_write_is_refused() {
     let c = listed(LOWER_LIST, TAILWATER_LIST);
-    for name in ["x: y", "x y", "true"] {
+    for name in ["x: y", "x y", "true", "yes"] {
         let map = format!("value={name}");
         let args = [&PROMOTE[..], &["--map", &map]].concat();
         refused(&c, &args, &format!("`{name}` is not a property name"));
+    }
+}
+
+/// The class it drafts is one `migrate class` would take.
+#[test]
+fn a_promotion_to_a_class_no_query_can_write_is_refused() {
+    let c = listed(LOWER_LIST, TAILWATER_LIST);
+    for name in ["9a", "123", "true", "yes"] {
+        let args = PROMOTE.map(|a| if a == "rating" { name } else { a });
+        refused(&c, &args, &format!("`{name}` is not a class name"));
     }
 }
 

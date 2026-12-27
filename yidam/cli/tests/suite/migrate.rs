@@ -947,7 +947,8 @@ fn migrations_that_cannot_proceed_write_nothing() {
 }
 
 /// A new name goes into the file bare, so one YAML reads as something else is refused before
-/// anything is written (#2928). `true` and `null` would parse, and stop being the name.
+/// anything is written (#2928). `true` and `null` would parse, and stop being the name, and
+/// `yes` would to a YAML 1.1 reader, as the Python SDK is.
 #[test]
 fn a_new_name_no_query_can_write_is_refused_and_writes_nothing() {
     let c = Corpus::new();
@@ -957,7 +958,7 @@ fn a_new_name_no_query_can_write_is_refused_and_writes_nothing() {
     c.git(&["add", "-A"]);
     c.git(&["commit", "-qm", "establish: a class nothing links to"]);
     for name in [
-        "a: b", "a\\q: b", "a b", "a #b", "a/b", "", "9a", "true", "null",
+        "a: b", "a\\q: b", "a b", "a #b", "a/b", "", "9a", "true", "null", "yes", "Off",
     ] {
         for (kind, args) in [
             ("property", ["migrate", "property", "gage", "units", name]),

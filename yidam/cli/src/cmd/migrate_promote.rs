@@ -132,6 +132,9 @@ pub(super) fn plan(root: &Path, corpus: &Path, op: &Promote, report: &mut Migrat
     }
     // Where the class exists, `hold_to_class` holds each name to one it already declares.
     if !ont_path(corpus, &op.to).is_file() {
+        if yidam_core::uri::is_slug(&op.to) {
+            super::migrate::check_new_name("class", &op.to, report);
+        }
         for (_, property) in &op.map {
             super::migrate::check_new_name("property", property, report);
         }
