@@ -115,7 +115,8 @@ pub struct Edit {
 pub struct Unhandled {
     pub file: String,
     pub line: usize,
-    /// The line, trimmed. Prose links carry their own syntax and their own intent.
+    /// The line, trimmed: prose links carry their own syntax and their own intent. For a goal, or
+    /// a bench set that cannot be read, why it was left.
     pub text: String,
 }
 

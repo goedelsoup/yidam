@@ -7030,11 +7030,12 @@
             "type": "string"
           },
           "line": {
-            "type": "integer"
+            "type": "integer",
+            "description": "For a goal, the line its `id` is on, and not its query's."
           },
           "text": {
             "type": "string",
-            "description": "The line, trimmed."
+            "description": "The line of a reference, trimmed. For a goal, or a bench set that cannot be read, a message that says why it was left."
           }
         }
       },

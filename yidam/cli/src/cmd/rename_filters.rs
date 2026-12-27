@@ -45,7 +45,7 @@ pub(crate) enum Change<'a> {
     Edge {
         class: &'a str,
         relationship: &'a str,
-        /// The classes its links land on.
+        /// The classes its links land on. An empty one is any class.
         targets: Vec<String>,
         to: &'a str,
     },
@@ -170,7 +170,9 @@ impl Change<'_> {
         else {
             return None;
         };
-        let lands = |s: &Step| s.class == "*" || targets.contains(&s.class);
+        // An edge that declares no target lands on any class.
+        let lands =
+            |s: &Step| s.class == "*" || targets.iter().any(|t| t.is_empty() || *t == s.class);
         let authors = |s: &Step| s.class == *class || s.class == "*";
         let hop = query.hops.iter().enumerate().find_map(|(i, hop)| {
             let (left, right) = query.ends(i);
@@ -351,5 +353,18 @@ mod tests {
                 "weir[#gaged=1]",
             ],
         );
+    }
+
+    /// An edge that declares no target lands on any class, as the query's own check reads it.
+    #[test]
+    fn a_moved_edge_with_no_target_lands_anywhere() {
+        let change = Change::Edge {
+            class: "reach",
+            relationship: "gaged",
+            targets: vec![String::new()],
+            to: "river",
+        };
+        left(&change, &["* -gaged-> gage", "gage[#^gaged=1]"]);
+        same(&change, &["weir -gaged-> gage", "gage[#gaged=1]"]);
     }
 }

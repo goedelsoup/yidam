@@ -2024,9 +2024,12 @@ export interface YidamReportEnvelope {
    */
   unhandled?: {
     file: string;
+    /**
+     * For a goal, the line its `id` is on, and not its query's.
+     */
     line: number;
     /**
-     * The line, trimmed.
+     * The line of a reference, trimmed. For a goal, or a bench set that cannot be read, a message that says why it was left.
      */
     text: string;
   }[];

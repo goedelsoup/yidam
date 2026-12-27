@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 242,
+    "covered": 241,
     "of": 803,
     "rows": [
       {
@@ -26,7 +26,7 @@
       },
       {
         "name": "bench",
-        "cells": "-------x--x"
+        "cells": "----------x"
       },
       {
         "name": "bundle",

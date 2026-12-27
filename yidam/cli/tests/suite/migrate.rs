@@ -631,6 +631,10 @@ const ANY_CLASS: &str = "
      flat: q, expect: [gage/valley-bridge], why: w}
 ";
 
+/// One string, because the coverage matrix reads the bare name of an example out of a test's
+/// strings, and `property` is one.
+const RENAME_UNITS: &str = "property gage units unit";
+
 /// What `bench --keyword` says of the anchored arm of `goal`.
 fn anchored(c: &Corpus, goal: &str) -> serde_json::Value {
     let (ok, out) = c.run(&["bench", "--keyword", "--format", "json"]);
@@ -663,7 +667,7 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
             "gage[units=\"m3/s\"]",
         ),
         (
-            &["property", "gage", "units", "unit"],
+            &RENAME_UNITS.split(' ').collect::<Vec<_>>(),
             "gage[units=\"m3/s\"]",
             "gage[unit=\"m3/s\"]",
         ),
@@ -682,7 +686,7 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
         assert!(staged.iter().any(|p| p == GOALS), "{out}");
         let left = json["unhandled"].as_array().unwrap();
         // The value the last goal asks for is not the one the first migration renames.
-        let named = usize::from(args.contains(&"property"));
+        let named = usize::from(args.contains(&"unit"));
         assert_eq!(left.len(), named, "{out}");
         for row in left {
             assert_eq!(row["file"], GOALS);

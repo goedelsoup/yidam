@@ -326,9 +326,12 @@ fn queries(text: &str) -> Vec<(String, String)> {
 }
 
 /// What a scalar's text reads as, inside the quote it was written in.
+///
+/// A plain one has to read as its own bytes. An anchor, a tag or a comment after a tab is on the
+/// line with the scalar and is not in what it reads as, so an edit would delete it.
 fn decoded(quote: &str, written: &str) -> Option<String> {
     match yidam_core::yaml::from_str::<Value>(&format!("{quote}{written}{quote}")) {
-        Ok(Value::String(text)) => Some(text),
+        Ok(Value::String(text)) if !quote.is_empty() || text == written => Some(text),
         _ => None,
     }
 }
@@ -985,6 +988,26 @@ goals:
         let (out, now) = refiltered("version: 9\ngoals: []\n");
         assert!(out.unread.is_some_and(|u| u.text.contains("version 9")));
         assert_eq!(now, "version: 9\ngoals: []\n");
+    }
+
+    /// An anchor, a tag or a comment after a tab would be deleted with the query, and the parse
+    /// reads the same without it, so the goal is named instead.
+    #[test]
+    fn a_query_written_with_more_than_its_text_is_named_and_left() {
+        for written in [
+            "gage[at=old]\t# note",
+            "&q gage[at=old]",
+            "&q 'gage[at=old]'",
+            "!!str gage[at=old]",
+        ] {
+            let text = format!(
+                "version: 1\ngoals:\n  - id: a\n    anchored: {written}\n    flat: q\n    \
+                 expect: [a/b]\n"
+            );
+            let (out, now) = refiltered(&text);
+            assert_eq!(now, text);
+            assert_eq!(out.left.len(), 1, "{written}: {out:?}");
+        }
     }
 
     /// Every way a goal can name a node or a class, and the same characters where neither is.
