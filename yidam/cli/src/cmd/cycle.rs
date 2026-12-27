@@ -497,13 +497,16 @@ fn blocked(
         }
     }
 
-    for (check, node) in &diff.introduced {
+    for i in &diff.introduced {
         out.push(Blocked {
             gate: "lint",
-            check: check.clone(),
-            node: Some(node.clone()),
+            check: i.check.clone(),
+            node: Some(i.node.clone()),
             detail: "introduced against the baseline".to_string(),
-            remedy: format!("yidam lint --explain  (fix it, or `--bless` to accept it: {check})"),
+            remedy: format!(
+                "yidam lint --explain  (fix it, or `--bless` to accept it: {})",
+                i.check
+            ),
         });
     }
     for e in &diff.expired {

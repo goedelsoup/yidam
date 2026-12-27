@@ -9,7 +9,7 @@ error. A warning that aged into an error is still taken.
 
 There are two exceptions. A draft that lowers `[lint] escalate_after` can make a warning an error and
 still be taken. A draft that lowers the baseline's `expire_after`, and so expires an entry, is taken too.
-The run lists the finding, and says that these drafts did not bring it. Lowering `expire_after` is still
+The run lists the finding, and says that these drafts brought it (#2890). Lowering `expire_after` is still
 refused where it makes the decision record that `expire_record` names disagree.
 
 Where the gate is red, the message now reads `The gate is red on N finding(s) these drafts did not

@@ -1441,8 +1441,8 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
 
     if !d.introduced.is_empty() {
         eprintln!("\nnot in the baseline — introduced by this change:");
-        for (check, node) in &d.introduced {
-            eprintln!("  [{check}] {node}");
+        for i in &d.introduced {
+            eprintln!("  [{}] {}", i.check, i.node);
         }
     }
     if !d.expired.is_empty() {

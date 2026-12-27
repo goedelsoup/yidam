@@ -1761,6 +1761,13 @@ you edited, the run says so. Removing it is then yours.
 
 Many findings name or count other nodes, so an edit elsewhere can change their words.
 
+A node gets one question for each check, about the first finding there that fails the gate. Say that
+finding is fixed and another still fails. `propose` then drafts a `close:` for the first and an `open:`
+for the other. A finding whose words changed is treated the same way.
+
+A question whose check this build did not ask is left standing. So is one whose check no build knows.
+Removing that one is yours.
+
 Blessing a finding is this corpus answering for it, so its question closes. If the entry expires, the
 finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
 not close a question there.
@@ -1793,7 +1800,8 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 | A conflict | Aborts, and names the files. It also names an earlier draft on the same file that you left out |
 | A finding the drafts bring to the gate | Puts the branch back, and prints the finding |
 | A gate that was already red | Takes the drafts, and lists what still fails |
-| A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless` |
+| A draft that lowers `escalate_after` or `expire_after`, so that a finding fails | Takes the drafts, and says that they brought it |
+| A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless`. It names each expired finding a blessing leaves red |
 | An `expire_record` that does not argue `expire_after` | Takes the drafts and says so, unless a draft caused it |
 
 It says `The gate passes` only where `yidam lint` exits 0 on the same tree.

@@ -9,7 +9,8 @@
 //! | An unstaged edit elsewhere | leaves it alone. git refuses the pick if a draft touches that file |
 //! | A conflict | aborts the pick. Resolving one is a person's |
 //! | A failure the drafts bring | puts the branch back |
-//! | A failure that was already reported | takes the drafts and says the gate is still red |
+//! | A failure that was already reported | takes the drafts, and says the gate is red on a finding they did not bring |
+//! | A failure the drafts bring by changing a threshold | takes the drafts, and says that they brought it |
 //! | A baseline entry the drafts made stale | takes the drafts and says to bless |
 //!
 //! It says the gate passes only where [`baseline::Diff::is_clean`] does, which is what `lint`
@@ -19,6 +20,10 @@
 //! and does not answer it, so refusing on any red gate would refuse most of what `propose`
 //! drafts. A finding that was a warning and has escalated counts as already reported: the
 //! clock moved it, and any commit would have.
+//!
+//! A draft that lowers `[lint] escalate_after` or the baseline's `expire_after` can make a finding
+//! fail too. It is taken, since the finding was there before. But the run says that the draft
+//! brought the failure, where the finding would not fail under what stood before it (#2890).
 //!
 //! **Findings are counted, as the ratchet counts them (#2844).** A second finding of one check
 //! on one node is a failure the drafts bring, whatever the node already had. A draft that
@@ -37,7 +42,8 @@ use anyhow::{bail, Context, Result};
 use super::decline::Declines;
 use super::list::{open, OpenDraft, OpenProposal};
 use super::write::{current_branch, git, head, short_of};
-use crate::cmd::lint::baseline;
+use crate::cmd::lint::model::Check;
+use crate::cmd::lint::{self, baseline};
 
 /// What the ratchet identifies a finding by: `(check, node)`.
 type Key = (String, String);
@@ -49,8 +55,10 @@ pub(super) struct Accepted {
     before: String,
     after: String,
     drafts: Vec<OpenDraft>,
-    /// The gate over them. Nothing failing in it was brought by the drafts.
+    /// The gate over them. The drafts brought nothing failing in it but [`Self::tightened`].
     gate: baseline::Diff,
+    /// The findings failing in it that would not under the thresholds the drafts replaced.
+    tightened: Vec<Key>,
 }
 
 pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
@@ -85,12 +93,14 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
         put_back(root, &branch, &before, &tip)?;
         return Err(crate::report::GateFailed::saying(failed(&brought.join("\n"))).into());
     }
+    let tightened = gate.tightened(root, &gate_before);
     Ok(Accepted {
         branch,
         before: before_short,
         after: short_of(root, &tip),
         drafts,
         gate: gate.diff,
+        tightened,
     })
 }
 
@@ -292,6 +302,8 @@ fn put_back(root: &Path, branch: &str, before: &str, tip: &str) -> Result<()> {
 
 /// The gate at one moment.
 struct Gate {
+    checks: Vec<Check>,
+    baseline: baseline::Baseline,
     /// What `lint` gates on, read by the function it reads it with.
     diff: baseline::Diff,
     /// Dated findings that do not fail yet. Only these can fail later with nothing done.
@@ -305,11 +317,26 @@ fn count(rows: &[Key], key: &Key) -> usize {
     rows.iter().filter(|k| *k == key).count()
 }
 
+fn introduced(diff: &baseline::Diff) -> Vec<Key> {
+    let rows = diff.introduced.iter();
+    rows.map(|i| (i.check.clone(), i.node.clone())).collect()
+}
+
+/// `rows` without one of each of `taken`.
+fn less(mut rows: Vec<Key>, taken: &[Key]) -> Vec<Key> {
+    for key in taken {
+        if let Some(at) = rows.iter().position(|k| k == key) {
+            rows.remove(at);
+        }
+    }
+    rows
+}
+
 /// Each finding failing the gate: introduced, or in the baseline and out of time.
 fn failing(diff: &baseline::Diff) -> Vec<Key> {
     let expired = diff.expired.iter();
     let expired = expired.map(|e| (e.check.clone(), e.node.clone()));
-    let mut out: Vec<Key> = diff.introduced.iter().cloned().chain(expired).collect();
+    let mut out: Vec<Key> = introduced(diff).into_iter().chain(expired).collect();
     out.sort();
     out
 }
@@ -323,7 +350,7 @@ fn unargued(diff: &baseline::Diff) -> Option<String> {
 impl Gate {
     fn read(root: &Path) -> Result<Self> {
         let checks = super::checks(root)?;
-        let diff = baseline::gate(root, &checks)?.diff;
+        let baseline::Gated { baseline, diff } = baseline::gate(root, &checks)?;
         let mut waiting = Vec::new();
         let mut said = Vec::new();
         for c in &checks {
@@ -337,6 +364,8 @@ impl Gate {
             }
         }
         Ok(Self {
+            checks,
+            baseline,
             diff,
             waiting,
             said,
@@ -354,10 +383,11 @@ impl Gate {
             out.extend(unargued(&self.diff).map(|said| format!("  {said}")));
         }
         let (now, then) = (failing(&self.diff), failing(&before.diff));
-        for key in self.diff.introduced.iter().collect::<BTreeSet<_>>() {
+        let (new, held) = (introduced(&self.diff), introduced(&before.diff));
+        for key in new.iter().collect::<BTreeSet<_>>() {
             let rise = |now: &[Key], then: &[Key]| count(now, key).saturating_sub(count(then, key));
             let escalated = rise(&before.waiting, &self.waiting);
-            let brought = rise(&self.diff.introduced, &before.diff.introduced)
+            let brought = rise(&new, &held)
                 .min(rise(&now, &then))
                 .saturating_sub(escalated);
             let (check, node) = key;
@@ -365,6 +395,16 @@ impl Gate {
             out.extend(lines.map(|said| format!("  [{check}] {node} — {said}")));
         }
         out
+    }
+
+    /// The findings failing now that would not under the thresholds and the baseline that stood
+    /// `before`: the same findings at the same commit, judged by those.
+    fn tightened(&self, root: &Path, before: &Self) -> Vec<Key> {
+        let limit = lint::escalate_after(&before.checks);
+        let checks = self.checks.iter().cloned();
+        let checks: Vec<Check> = checks.map(|c| c.escalating_after(limit)).collect();
+        let then = baseline::judge(root, &checks, before.baseline.clone()).diff;
+        less(failing(&self.diff), &failing(&then))
     }
 
     /// The words of `key`'s findings, the ones not said `before` first.
@@ -397,7 +437,7 @@ pub(super) fn render(a: &Accepted) -> String {
     for d in &a.drafts {
         let _ = writeln!(out, "  {}: {}", d.verb, d.subject);
     }
-    out.push_str(&gate_said(&a.gate));
+    out.push_str(&gate_said(&a.gate, &a.tightened));
     out.push_str("Nothing was pushed.\n");
     let _ = write!(
         out,
@@ -408,12 +448,12 @@ pub(super) fn render(a: &Accepted) -> String {
 }
 
 /// What the gate says after the drafts, one paragraph for each thing that fails it.
-fn gate_said(diff: &baseline::Diff) -> String {
+fn gate_said(diff: &baseline::Diff, tightened: &[Key]) -> String {
     if diff.is_clean() {
         return "\nThe gate passes. ".to_string();
     }
     let mut out = String::new();
-    let failing = failing(diff);
+    let failing = less(failing(diff), tightened);
     let list = |out: &mut String, keys: &[Key]| {
         for (check, node) in keys {
             let _ = writeln!(out, "  [{check}] {node}");
@@ -426,6 +466,15 @@ fn gate_said(diff: &baseline::Diff) -> String {
             failing.len()
         );
         list(&mut out, &failing);
+    }
+    if !tightened.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe gate is red on {} finding(s) these drafts brought, by changing `[lint] \
+             escalate_after` or the baseline's expiry:",
+            tightened.len()
+        );
+        list(&mut out, tightened);
     }
     if !diff.resolved.is_empty() {
         let _ = writeln!(
@@ -442,6 +491,13 @@ fn gate_said(diff: &baseline::Diff) -> String {
                  the baseline does not hold.\n"
             }
         });
+        // Named by its words: its node can have another finding of its check above.
+        if !diff.expired.is_empty() {
+            out.push_str("It does not clear a finding whose baseline entry expired. Still red:\n");
+            for e in &diff.expired {
+                let _ = writeln!(out, "  [{}] {} — {}", e.check, e.node, e.detail);
+            }
+        }
     }
     if let Some(said) = unargued(diff) {
         let _ = writeln!(out, "\nThe gate is red on the baseline's expiry: {said}");

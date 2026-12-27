@@ -487,11 +487,20 @@ pub struct Expired {
     pub detail: String,
 }
 
+/// One finding that fails the gate and that no baseline entry holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Introduced {
+    pub check: String,
+    pub node: String,
+    /// The finding's words, which tell it from one on the node that the baseline forgives.
+    pub detail: String,
+}
+
 /// What a run and the committed baseline disagree about.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Diff {
     /// Error-severity violations present in the run and absent from the baseline.
-    pub introduced: Vec<(String, String)>,
+    pub introduced: Vec<Introduced>,
     /// Baseline entries with no corresponding violation in the run.
     pub resolved: Vec<(String, String)>,
     /// Baseline entries under a check this run did not ask, left as they stand.
@@ -641,7 +650,7 @@ pub struct Gated {
 
 /// The ratchet's verdict on a run, as `yidam lint` gates on it (#1613).
 ///
-/// The only way a [`Diff`] leaves this file. It loads the committed baseline, compares the
+/// It loads the committed baseline, compares the
 /// run against it on the corpus's own clock, and reads what `expire_record` says about
 /// `expire_after`. `lint`, `cycle`, `propose` and the language server's report each did
 /// some of that themselves, and two of them skipped the last step. `cycle` then reported
@@ -676,7 +685,10 @@ pub fn gate_or_empty(root: &Path, checks: &[Check]) -> (Gated, Option<String>) {
     }
 }
 
-fn judge(root: &Path, checks: &[Check], baseline: Baseline) -> Gated {
+/// [`gate`] against a baseline other than the committed one.
+///
+/// `propose accept` asks it what would fail under the baseline that stood before its drafts.
+pub fn judge(root: &Path, checks: &[Check], baseline: Baseline) -> Gated {
     let corpus_commits = super::history::corpus_commits(root);
     let mut diff = compare(checks, &baseline, &corpus_commits, &super::unasked(checks));
     diff.argument = argument(root, &baseline);
@@ -730,7 +742,11 @@ fn compare(
         let pairs = pair(check, baseline.entries(check.id), corpus_commits);
         for (v, taken) in pairs.into_iter().filter(|(v, _)| check.gates(v)) {
             let Some((at, entry)) = taken else {
-                out.introduced.push((check.id.to_string(), v.node.clone()));
+                out.introduced.push(Introduced {
+                    check: check.id.to_string(),
+                    node: v.node.clone(),
+                    detail: v.detail.clone(),
+                });
                 continue;
             };
             // Consumed whether or not it expired: the entry describes this violation, and
@@ -767,7 +783,9 @@ fn compare(
         }
     }
 
-    out.introduced.sort();
+    // Stable, so two on one node stay in the order the check reported them.
+    out.introduced
+        .sort_by(|a, b| (&a.check, &a.node).cmp(&(&b.check, &b.node)));
     out.resolved.sort();
     out.carried.sort();
     out.expired
@@ -807,6 +825,12 @@ mod tests {
         }
     }
 
+    /// The check and node of each introduced finding.
+    fn introduced(d: &Diff) -> Vec<(&str, &str)> {
+        let rows = d.introduced.iter();
+        rows.map(|i| (i.check.as_str(), i.node.as_str())).collect()
+    }
+
     #[test]
     fn a_baselined_violation_does_not_gate() {
         let checks = vec![err_check("dangling-edge", &["a.yml"])];
@@ -828,7 +852,7 @@ mod tests {
             &[],
             &[],
         );
-        assert_eq!(d.introduced, vec![("dangling-edge".into(), "b.yml".into())]);
+        assert_eq!(introduced(&d), [("dangling-edge", "b.yml")]);
         assert!(d.resolved.is_empty());
     }
 
@@ -910,8 +934,8 @@ mod tests {
         // reports the entry as introduced — the failure the list exists to prevent.
         let forgetful = Baseline::from_checks(&light, &blessed, "c2", &[]);
         assert_eq!(
-            diff(&full, &forgetful, &[], &[]).introduced,
-            vec![("calculator-type".into(), "c.yml".into())]
+            introduced(&diff(&full, &forgetful, &[], &[])),
+            [("calculator-type", "c.yml")]
         );
     }
 
@@ -926,8 +950,8 @@ mod tests {
             &[],
         );
         assert_eq!(
-            d.introduced,
-            vec![("dangling-edge".into(), "a.yml".into())],
+            introduced(&d),
+            [("dangling-edge", "a.yml")],
             "the second occurrence is new"
         );
     }
@@ -1173,6 +1197,20 @@ mod tests {
             assert_eq!(run(&["reworded"]), (expired("reworded"), 0, 1));
             assert_eq!(run(&["third", "new", "old"]), (expired("old"), 1, 0));
         }
+    }
+
+    /// Which finding is new, and not only that one on the node is, whatever order they come in.
+    #[test]
+    fn an_introduced_finding_is_named_by_its_words() {
+        let b = holding(6, &[("held", "c5", None)]);
+        for found in [["held", "new"], ["new", "held"]] {
+            let d = diff(&saying(&found), &b, &commits(), &[]);
+            let said: Vec<_> = d.introduced.iter().map(|i| i.detail.as_str()).collect();
+            assert_eq!(said, ["new"], "{found:?}");
+        }
+        let d = diff(&saying(&["z", "held", "a"]), &b, &commits(), &[]);
+        let said: Vec<_> = d.introduced.iter().map(|i| i.detail.as_str()).collect();
+        assert_eq!(said, ["z", "a"], "in the order the check reported them");
     }
 
     /// A blessing pairs as the gate does. With nothing changed it changes nothing; with one

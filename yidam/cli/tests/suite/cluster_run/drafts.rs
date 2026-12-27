@@ -59,10 +59,10 @@ impl Server {
             // A question whose finding is gone: a `close:`.
             let detail = "a link that has since been fixed, in words long enough that a commit \
                           message has to wrap them";
-            let id = &sha256_hex(format!("dangling-link\0{detail}").as_bytes())[..12];
+            let id = &sha256_hex(format!("dangling-edge\0{detail}").as_bytes())[..12];
             edit(LOW_FLOW, &|t| {
                 format!(
-                    "{t}yidam:\n  findings:\n    - id: {id}\n      check: dangling-link\n      \
+                    "{t}yidam:\n  findings:\n    - id: {id}\n      check: dangling-edge\n      \
                      opened_at: 1234567\n      detail: '{detail}'\n      standing: open\n"
                 )
             });
