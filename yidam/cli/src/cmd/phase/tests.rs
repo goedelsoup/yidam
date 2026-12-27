@@ -192,3 +192,12 @@ fn restore_advice_names_the_landed_paths_or_says_nothing() {
         "{advice}"
     );
 }
+
+/// A comparison git cannot make is an error. As an empty list it would say that nothing staged
+/// differs from what `regen` writes, and `settle --merge` would take all of it (#2843).
+#[test]
+fn a_staged_comparison_that_fails_is_not_an_empty_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    crate::git::fixture::init(tmp.path());
+    assert!(staged_against(tmp.path(), "no-such-tree").is_err());
+}

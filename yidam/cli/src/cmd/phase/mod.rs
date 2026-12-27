@@ -1337,8 +1337,12 @@ struct RegenSettle {
     /// hand back a merge the index refuses.
     staged: Vec<String>,
     /// Tracked files whose working-tree content differs from `HEAD`, when a stale block was
-    /// found over them. Nothing was refreshed: see the module doc.
+    /// found over them, or untracked ones that change what `regen` writes. Nothing was
+    /// refreshed: see the module doc.
     dirty: Vec<String>,
+    /// Whether `dirty` holds untracked files, which `git reset` does not sync.
+    #[serde(skip)]
+    untracked: bool,
 }
 
 /// The remote-tracking ref that holds branch `name`, as `<remote>/<name>`, where one does.
@@ -1593,7 +1597,9 @@ fn moved_from(root: &Path, range: &str) -> HashMap<String, String> {
 ///   just checked — and there is nothing to resolve. A baseline that moved on is refused rather than merged: bringing it into the
 ///   phase is a merge with conflicts a person may have to decide, and a git-generated one.
 /// - **The checkout must be the commit**, but for the REGEN blocks `settle` staged. Anything
-///   else staged or edited is somebody's work, and the switch at the end would carry it.
+///   else staged or edited is somebody's work, and the switch at the end would carry it. A
+///   staged file is one of those blocks only where it is what `regen` writes from the tip, byte
+///   for byte: text beside a block, in the same file, is somebody's work too (#2843).
 /// - **The baseline must not be checked out in another worktree.** Moving its ref would leave
 ///   that checkout looking as if somebody had reverted the phase.
 ///
@@ -1610,17 +1616,29 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
     };
 
     // The checkout is the commit, but for the blocks `settle` staged.
-    let unstaged = paths(git(root, None, &["diff", "--name-only"], None));
-    let foreign: Vec<String> = paths(git(root, None, &["diff", "--cached", "--name-only"], None))
+    let unstaged = listed(&git(root, None, &["diff", "--name-only"], None)?);
+    let foreign: Vec<String> = staged_against(root, "HEAD")?
         .into_iter()
         .filter(|p| !r.regen.staged.contains(p))
         .chain(unstaged)
         .collect();
     if !foreign.is_empty() {
+        // A block refreshed by hand over an untracked node differs too, and committing it would
+        // commit a wrong count.
+        let inputs = untracked_inputs(root)?;
+        let cause = if inputs.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n  `regen` also reads file(s) here that are not committed, so a block it wrote in \
+                 this checkout is not the commit's:\n    {}\n  Commit or remove those first.",
+                inputs.join("\n    ")
+            )
+        };
         bail!(
-            "the checkout differs from HEAD in {} file(s) that are not refreshed REGEN blocks:\n{}\n  \
+            "the checkout differs from HEAD, by more than refreshed REGEN blocks, in {} file(s):\n{}\n  \
              If that is what `phase run` landed, `git reset --hard HEAD` syncs it; if it is work \
-             in progress, commit or stash it. Nothing was merged.",
+             in progress, commit or stash it. Nothing was merged.{cause}",
             foreign.len(),
             foreign
                 .iter()
@@ -1735,12 +1753,17 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
     let unclaimed = crate::cmd::unclaimed_blocks(root)?;
     let mut stale = crate::cmd::stale_blocks(Some(root), crate::regen::Carrier::Next)?;
     let mut dirty = Vec::new();
+    let mut untracked = false;
     if !stale.is_empty() {
         // Tracked files that differ from `HEAD`, staged or not. `diff --name-only HEAD` is
         // both halves in one read, and it is against `HEAD` rather than the index because
         // the checkout `phase run` leaves behind is the case: the index and the tree agree
         // with each other and both are one commit behind the branch.
-        dirty = paths(git(root, None, &["diff", "--name-only", "HEAD"], None));
+        dirty = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+        if dirty.is_empty() {
+            dirty = untracked_inputs(root)?;
+            untracked = !dirty.is_empty();
+        }
         if dirty.is_empty() {
             crate::cmd::refresh_quietly(root)?;
             let mut add = vec!["add", "--"];
@@ -1757,22 +1780,16 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
         }
     }
 
-    // What the index holds against `HEAD`, kept to the files that carry a block. The rest
-    // of the index is somebody's work in progress, and `phase run`'s record on a checkout
-    // it left behind; neither is this step's to describe.
-    // Without rename detection, which names a renamed entry's new path and drops the old.
-    let index = ["diff", "--cached", "--name-only", "--no-renames"];
-    let staged = paths(git(root, None, &index, None))
-        .into_iter()
-        .filter(|rel| {
-            // A removed native skill entry is read as `HEAD` had it.
-            let text = std::fs::read_to_string(root.join(rel))
-                .or_else(|_| git(root, None, &["show", &format!("HEAD:{rel}")], None));
-            text.is_ok_and(|text| {
-                text.contains("<!-- REGEN:") || crate::cmd::native_skills::wrote(rel, &text)
-            })
-        })
-        .collect();
+    // What the index holds against `HEAD`, kept to what a refresh of `HEAD` writes. The rest of
+    // the index is somebody's work in progress, and `phase run`'s record on a checkout it left
+    // behind; neither is this step's to describe. By content and not by file: text staged beside
+    // a block is somebody's, however current the block (#2843).
+    let mut staged = staged_against(root, "HEAD")?;
+    if !staged.is_empty() {
+        let refreshed = crate::cmd::refreshed_tree(root, "HEAD", &[])?;
+        let other = staged_against(root, &refreshed)?;
+        staged.retain(|p| !other.contains(p));
+    }
 
     Ok(RegenSettle {
         passed: stale.is_empty() && unclaimed.is_empty(),
@@ -1780,13 +1797,64 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
         unclaimed,
         staged,
         dirty,
+        untracked,
     })
 }
 
-/// The lines of a `--name-only` listing, or nothing where git refused.
+/// The paths at which the index differs from `tree`.
+///
+/// Without rename detection, which names a renamed entry's new path and drops the old. A git that
+/// refuses is an error: read as no difference, it would pass every staged file as a refresh.
+fn staged_against(root: &Path, tree: &str) -> Result<Vec<String>> {
+    let index = ["diff", "--cached", "--name-only", "--no-renames", tree];
+    Ok(listed(&git(root, None, &index, None)?))
+}
+
+/// The untracked files that change what `regen` writes, or none where no block reads one.
+///
+/// A generator walks the disk, so an untracked node is counted in a block the commit's own node
+/// count contradicts. That is asked by generating both ways, in scratch checkouts. A file `git`
+/// ignores is not asked about, nor is one that is neither Markdown, YAML nor TOML.
+fn untracked_inputs(root: &Path) -> Result<Vec<String>> {
+    let args = ["ls-files", "--others", "--exclude-standard"];
+    let mut others = listed(&git(root, None, &args, None)?);
+    others.retain(|p| {
+        let ext = Path::new(p).extension().and_then(|e| e.to_str());
+        matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
+    });
+    if others.is_empty() {
+        return Ok(others);
+    }
+    let alone = crate::cmd::refreshed_tree(root, "HEAD", &[])?;
+    // Those under `.yidam/` first, so a stray note is not named beside the node that did it.
+    let corpus: Vec<&str> = others
+        .iter()
+        .map(String::as_str)
+        .filter(|p| p.starts_with(".yidam/"))
+        .collect();
+    let all: Vec<&str> = others.iter().map(String::as_str).collect();
+    for beside in [corpus, all] {
+        if beside.is_empty() {
+            continue;
+        }
+        let with = crate::cmd::refreshed_tree(root, "HEAD", &beside)?;
+        let args = ["diff", "--name-only", "--no-renames", &alone, &with];
+        let changed = listed(&git(root, None, &args, None)?);
+        if changed.iter().any(|p| !beside.contains(&p.as_str())) {
+            return Ok(beside.into_iter().map(str::to_string).collect());
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// [`listed`], or nothing where git refused.
 fn paths(listing: Result<String>) -> Vec<String> {
+    listed(&listing.unwrap_or_default())
+}
+
+/// The lines of a `--name-only` listing.
+fn listed(listing: &str) -> Vec<String> {
     listing
-        .unwrap_or_default()
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
@@ -1976,7 +2044,21 @@ fn render_merged(r: &SettleReport, m: &Merged, mut out: String) -> String {
 /// Why the REGEN blocks stop the phase closing, and what clears each reason.
 fn render_regen_refusal(g: &RegenSettle) -> String {
     let mut out = String::new();
-    if !g.dirty.is_empty() {
+    if g.untracked {
+        let _ = write!(
+            out,
+            "\n  {} REGEN block(s) stale here, and {} file(s) `regen` reads are not committed, so\n  \
+             nothing was refreshed — the block would count what the commit does not hold.\n",
+            g.stale.len(),
+            g.dirty.len()
+        );
+        for f in &g.dirty {
+            let _ = writeln!(out, "    {f}");
+        }
+        out.push_str(
+            "  Commit them on the phase, or move them out. Then run `yidam phase settle` again.\n",
+        );
+    } else if !g.dirty.is_empty() {
         let _ = write!(
             out,
             "\n  {} REGEN block(s) stale, and the checkout differs from HEAD in {} file(s), so\n  \
