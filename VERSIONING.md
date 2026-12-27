@@ -386,11 +386,16 @@ with a notice prints a line: one that is deprecated, or that becomes experimenta
 1.0.0 or later. `cli/v1.0.0` may itself drop a stable name that was never deprecated, with a line in
 the removals ledger, because no release before it promised to keep one. So may every 0.x minor.
 
-Three more things bind with them:
+Four more things bind with them:
 
 - **A notice holds until the release it gave** (#2751). A name shipped as leaving in `cli/v3.0.0` is
   still there in `cli/v2.0.0`, whichever tier it has. A later release may give a later date or
   withdraw the notice. It may not give an earlier one.
+- **A withdrawn notice still counts** (#2787). A new deprecation notice for a name may never name a
+  release earlier than any earlier notice for that name did, withdrawn ones included. The same holds
+  for the marker that says a name becomes experimental. No gate holds this yet, since
+  `surface_roster.rs` compares only with the last final release
+  ([#2976](https://github.com/goedelsoup/yidam/issues/2976)).
 - **A demotion has a notice of its own** (#2753). An experimental name may leave in any minor, so
   making a stable one experimental is a removal in two steps. It needs a major, and a final release
   before it that shipped the name with the marker for that major or an earlier one. The marker is
