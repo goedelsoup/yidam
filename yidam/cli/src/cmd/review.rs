@@ -145,10 +145,12 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
     // repository with no commit passes here, and its `rev-list HEAD` below lists nothing.
     let Some(prefix) = crate::git::Git::new(root)
         .args(["rev-parse", "--show-prefix"])
-        .try_run()
+        // `.lines()`, not `.try_run()`: a directory name may start with a space.
+        .lines()
     else {
         return out;
     };
+    let prefix = prefix.into_iter().next().unwrap_or_default();
     // A shallow or partial clone would name the wrong commit as the writer of everything.
     if !crate::git::history_is_whole(root) {
         return out;

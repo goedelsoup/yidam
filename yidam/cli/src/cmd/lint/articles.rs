@@ -162,7 +162,7 @@ fn files_on_disk(root: &Path) -> Vec<String> {
         .into_iter()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
-        .filter_map(|e| e.path().strip_prefix(root).ok().map(crate::paths::slash))
+        .map(|e| crate::paths::rel_to(root, e.path()))
         .collect();
     out.sort();
     out
@@ -177,7 +177,7 @@ fn sealed_blobs(root: &Path, genesis: &str) -> BTreeMap<String, String> {
         .args(["ls-tree", "-r"])
         .rev(genesis)
         .paths([DIR])
-        .lines()
+        .nul_fields()
         .unwrap_or_default()
         .iter()
         .filter_map(|l| {
@@ -884,5 +884,23 @@ mod tests {
         )]);
         let odd = got[0]["properties"]["odd"].as_str().expect("text");
         assert!(odd.contains("- a") && odd.contains('1'), "{odd}");
+    }
+
+    /// A quoted name matches no file on disk, so the article read as deleted and as added.
+    #[cfg(unix)]
+    #[test]
+    fn an_article_whose_name_git_quotes_has_not_drifted() {
+        use crate::git::fixture::ODD;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for name in ODD {
+            write(root, &format!("{DIR}/{name}.md"), "# An article\n");
+        }
+        commit(root, "genesis: born with articles");
+        let sealed = sealed_blobs(root, "HEAD");
+        assert_eq!(sealed.len(), ODD.len());
+        let on_disk = files_on_disk(root);
+        assert!(drift(root, &sealed, &on_disk).is_empty(), "{sealed:?}");
     }
 }

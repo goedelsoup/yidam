@@ -140,12 +140,9 @@ fn change_stream(root: &Path) -> Vec<CommitChanges> {
 
 /// [`change_stream`], over any one directory, with `walk` added to the `git log` flags.
 fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
-    // `core.quotepath=false` comes from the runner, and it matters here: `--raw` quotes a
-    // non-ASCII path exactly as `--name-status` does, and the parser below tests a prefix.
-    //
     // `--relative` because git names a path from the top of the repository, and a corpus may
     // sit below it (#2826). Every reader of these paths wants them from `root`.
-    let Some(text) = crate::git::Git::new(root)
+    let Ok(listing) = crate::git::Git::new(root)
         .args([
             "log",
             "--reverse",
@@ -153,45 +150,33 @@ fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
             "--no-abbrev",
             "--no-renames",
             "--relative",
-            "--format=C %H %at",
+            "--format=%H %at",
         ])
         .args(walk)
         .paths([dir])
-        .try_run()
+        .nul_fields()
     else {
         return Vec::new();
     };
 
-    let mut commits: Vec<CommitChanges> = Vec::new();
-    for line in text.lines() {
-        if let Some(head) = line.strip_prefix("C ") {
-            let mut f = head.split_whitespace();
-            let sha = f.next().unwrap_or_default().to_string();
-            let ts = f.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-            commits.push(CommitChanges {
-                sha,
-                ts,
-                changes: Vec::new(),
-            });
-        } else if let Some(rest) = line.strip_prefix(':') {
-            // :<srcmode> <dstmode> <srcsha> <dstsha> <status>\t<path>
-            let Some((meta, path)) = rest.split_once('\t') else {
-                continue;
-            };
-            let f: Vec<&str> = meta.split_whitespace().collect();
-            if f.len() < 5 {
-                continue;
+    crate::git::raw_changes(listing)
+        .into_iter()
+        .map(|(head, changes)| {
+            let (sha, ts) = head.split_once(' ').unwrap_or((&head, ""));
+            CommitChanges {
+                sha: sha.to_string(),
+                ts: ts.parse().unwrap_or(0),
+                changes: changes
+                    .into_iter()
+                    .map(|c| Change {
+                        status: c.status,
+                        blob: c.dst,
+                        path: c.path,
+                    })
+                    .collect(),
             }
-            if let Some(c) = commits.last_mut() {
-                c.changes.push(Change {
-                    status: f[4].as_bytes()[0],
-                    blob: f[3].to_string(),
-                    path: path.to_string(),
-                });
-            }
-        }
-    }
-    commits
+        })
+        .collect()
 }
 
 /// Read many blobs in one `git cat-file --batch`.
@@ -218,7 +203,9 @@ pub(crate) fn read_blobs(root: &Path, shas: &[String]) -> HashMap<String, String
         reason = "`spawn_piped` above set `Stdio::piped()` on stdin, so `take()` is `Some` on a fresh child"
     )]
     let mut stdin = child.stdin.take().expect("piped");
-    let requested: Vec<String> = shas.to_vec();
+    // Each request is a line, so a name holding a newline would be two. It reads as absent.
+    let requested: Vec<String> = shas.iter().filter(|s| !s.contains('\n')).cloned().collect();
+    let asked = requested.clone();
     let writer = std::thread::spawn(move || {
         for s in &requested {
             if writeln!(stdin, "{s}").is_err() {
@@ -232,14 +219,13 @@ pub(crate) fn read_blobs(root: &Path, shas: &[String]) -> HashMap<String, String
         reason = "`spawn_piped` above set `Stdio::piped()` on stdout, so `take()` is `Some` on a fresh child"
     )]
     let mut reader = BufReader::new(child.stdout.take().expect("piped"));
-    for sha in shas {
-        // `<sha> <type> <size>\n<size bytes>\n`, or `<sha> missing\n`.
+    for sha in &asked {
+        // `<sha> <type> <size>\n<size bytes>\n`, or one line where there is no such object.
         let mut header = String::new();
         if reader.read_line(&mut header).unwrap_or(0) == 0 {
             break;
         }
-        let parts: Vec<&str> = header.split_whitespace().collect();
-        let Some(size) = parts.get(2).and_then(|s| s.parse::<usize>().ok()) else {
+        let Some((_, _, size)) = crate::git::object_header(&header) else {
             continue;
         };
         let mut buf = vec![0u8; size + 1];
@@ -2411,5 +2397,24 @@ mod tests {
         );
         assert_eq!(fast, reference_open_question_age(root));
         assert_eq!(uncited_age(root), reference_uncited_age(root));
+    }
+
+    /// `cat-file` reads one request to a line, so a path that holds a newline is not asked for.
+    /// Asked for, it would shift each later answer onto the wrong path.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_holding_a_newline_is_absent_and_shifts_no_other() {
+        use crate::git::fixture::{commit, init, write};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for (path, text) in [("a\nb.yml", "odd"), ("c.yml", "c"), ("d.yml", "d")] {
+            write(root, path, text);
+        }
+        commit(root, "genesis: three files");
+        let asked = ["a\nb.yml", "c.yml", "d.yml"].map(|p| format!("HEAD:{p}"));
+        let read = read_blobs(root, &asked);
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert_eq!((&*read["HEAD:c.yml"], &*read["HEAD:d.yml"]), ("c", "d"));
     }
 }

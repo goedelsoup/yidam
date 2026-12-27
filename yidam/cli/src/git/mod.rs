@@ -7,11 +7,13 @@
 
 #[cfg(test)]
 pub(crate) mod fixture;
+mod listing;
 pub mod run;
 pub(crate) mod subjects;
 
 use std::path::Path;
 
+pub(crate) use listing::{named_changes, object_header, patch_path, raw_changes, RawChange};
 pub use run::Git;
 pub(crate) use run::GIT_LOCATION_VARS;
 
@@ -604,29 +606,35 @@ fn is_rewritten(root: &Path, git_ref: &str, base: Option<&str>, known: Option<Ch
 
     // Squash merge: the branch introduces no file content the baseline lacks. Only the files it
     // changed are compared, so other work on the baseline masks nothing. Named from the top.
+    //
+    // Two listings compared here, and not the files passed back to git as pathspecs: git would
+    // read `a*.yml` as a pattern, an exported `GIT_LITERAL_PATHSPECS` would turn off what
+    // escapes it, and enough files do not fit on a command line (#2915).
     let Some(merge_base) = git_lines(root, &["merge-base", base, git_ref])
         .and_then(|l| l.first().cloned())
         .filter(|s| !s.is_empty())
     else {
         return false;
     };
-    let names = ["diff", "--name-only", "--no-relative", &merge_base, git_ref];
-    let Some(files) = git_lines(root, &names) else {
+    let differ = |from: &str, renames: &[&str]| {
+        Git::new(root)
+            .args(["diff", "--name-only", "--no-relative"])
+            .args(renames)
+            .revs([from, git_ref])
+            .nul_fields()
+    };
+    let Ok(files) = differ(&merge_base, &[]) else {
         return false;
     };
-    let files: Vec<String> = files
-        .iter()
-        .filter(|f| !f.is_empty())
-        .map(|f| format!(":(top){f}"))
-        .collect();
     if files.is_empty() {
         return false;
     }
-    Git::new(root)
-        .args(["diff", "--quiet", "--no-relative"])
-        .revs([base, git_ref])
-        .paths(files)
-        .succeeded()
+    // Without renames: one names the new path alone, and the old one differs too.
+    let Ok(apart) = differ(base, &["--no-renames"]) else {
+        return false;
+    };
+    let apart: std::collections::HashSet<String> = apart.into_iter().collect();
+    !files.iter().any(|f| apart.contains(f))
 }
 
 /// What `git cherry <base> <ref>` says of a ref, as far as [`is_rewritten`] reads it.

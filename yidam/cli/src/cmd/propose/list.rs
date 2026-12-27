@@ -99,13 +99,13 @@ fn read(root: &Path, branch: &str, declines: &Declines) -> Result<OpenProposal> 
             "--topo-order",
             "--no-renames",
             "--name-only",
-            "--format=%x1e%H%x1f%h%x1f%s%x1f%(trailers:key=Finding,valueonly,unfold)%x1f",
+            "--format=%x00%H%x00%h%x00%s%x00%(trailers:key=Finding,valueonly,unfold)",
         ])
         .rev(range)
-        .run()?;
-    let drafts = log
-        .split('\u{1e}')
-        .filter_map(|row| draft(row, &untaken, declines))
+        .nul_fields()?;
+    let drafts = crate::git::named_changes(log)
+        .into_iter()
+        .map(|(header, paths)| draft(header, paths, &untaken, declines))
         .collect();
     Ok(OpenProposal {
         branch: branch.to_string(),
@@ -115,18 +115,18 @@ fn read(root: &Path, branch: &str, declines: &Declines) -> Result<OpenProposal> 
     })
 }
 
-fn draft(row: &str, untaken: &BTreeSet<String>, declines: &Declines) -> Option<OpenDraft> {
-    let fields: Vec<&str> = row.split('\u{1f}').collect();
-    let [sha, commit, subject, finding, paths] = fields[..] else {
-        return None;
-    };
+fn draft(
+    [sha, commit, subject, finding]: [String; 4],
+    paths: Vec<String>,
+    untaken: &BTreeSet<String>,
+    declines: &Declines,
+) -> OpenDraft {
     // `Finding: <check> <node>`, as `Proposal::message` writes it.
     let carried = finding.trim().split_once(' ');
-    let (verb, rest) = subject.split_once(": ").unwrap_or(("", subject));
-    Some(OpenDraft {
-        commit: commit.into(),
-        taken: !untaken.contains(sha),
-        sha: sha.into(),
+    let (verb, rest) = subject.split_once(": ").unwrap_or(("", &subject));
+    OpenDraft {
+        commit,
+        taken: !untaken.contains(&sha),
         verb: verb.into(),
         subject: rest.into(),
         declined: carried
@@ -134,12 +134,9 @@ fn draft(row: &str, untaken: &BTreeSet<String>, declines: &Declines) -> Option<O
             .map(str::to_string),
         check: carried.map(|(check, _)| check.into()),
         node: carried.map(|(_, node)| node.into()),
-        paths: paths
-            .lines()
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect(),
-    })
+        paths,
+        sha,
+    }
 }
 
 /// The commit a proposal's branch name says it was drafted from, where its tip descends from it.
@@ -202,4 +199,44 @@ pub(super) fn render(r: &ListReport) -> String {
          it is wanted.\n",
     );
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::fixture::{commit, git, git_out, init, write};
+
+    /// Two drafts, so that the second row's paths do not run into the first's.
+    #[test]
+    fn each_draft_lists_the_paths_it_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init(root);
+        commit(root, "genesis: nothing");
+        let head = git_out(root, &["rev-parse", "--short", "HEAD"]);
+        git(root, &["switch", "-q", "-c", &format!("propose/{head}")]);
+        write(root, "one.yml", "x");
+        commit(root, "open: one\n\nFinding: orphan-in one.yml");
+        // git quotes the first of these (#2827).
+        #[cfg(unix)]
+        let second = [
+            "a \"quote\".yml",
+            "two words.yml",
+            "x\u{1e}y.yml",
+            "z\u{1f}w.yml",
+        ];
+        #[cfg(not(unix))]
+        let second = ["a.yml", "two words.yml"];
+        second.iter().for_each(|p| write(root, p, "x"));
+        commit(root, "open: two");
+        git(root, &["switch", "-q", "main"]);
+
+        let declines = Declines::default();
+        let open = open(root, &declines).unwrap();
+        let drafts = &open[0].drafts;
+        assert_eq!(drafts.len(), 2);
+        assert_eq!(drafts[0].paths, ["one.yml"]);
+        assert_eq!(drafts[0].node.as_deref(), Some("one.yml"));
+        assert_eq!(drafts[1].paths, second);
+    }
 }

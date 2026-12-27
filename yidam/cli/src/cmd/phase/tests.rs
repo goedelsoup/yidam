@@ -263,3 +263,40 @@ fn every_reason_is_in_the_schema() {
         serde_json::json!(words)
     );
 }
+
+/// A quoted name is no file here, so a phase's output, a staged file and an untracked node were
+/// each missed or misnamed (#2827).
+#[cfg(unix)]
+#[test]
+fn a_file_whose_name_git_quotes_is_named_as_it_is() {
+    use crate::git::fixture::{commit, git, init, write, ODD};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    init(root);
+    commit(root, "genesis: nothing");
+    git(root, &["switch", "-q", "-c", "phase/p"]);
+    let mut produced = ODD.map(|name| format!("out/{name}"));
+    produced.sort();
+    produced.iter().for_each(|p| write(root, p, "x"));
+    commit(root, "extract: outputs");
+    assert_eq!(outputs(root, "main", "phase/p", "p"), produced);
+    assert_eq!(landed_since(root, "main"), produced);
+
+    let mut staged = ODD.map(|name| format!("staged/{name}"));
+    staged.sort();
+    staged.iter().for_each(|p| write(root, p, "x"));
+    git(root, &["add", "-A"]);
+    assert_eq!(staged_against(root, "HEAD").unwrap(), staged);
+    let refuses = merge_refuses(root, &[]).unwrap();
+    assert_eq!(
+        refuses.into_iter().map(|f| f.file).collect::<Vec<_>>(),
+        staged
+    );
+
+    let mut nodes = ODD.map(|name| format!(".yidam/corpus/concept/{name}.yml"));
+    nodes.sort();
+    nodes
+        .iter()
+        .for_each(|p| write(root, p, "class: concept\n"));
+    assert_eq!(untracked_candidates(root).unwrap(), nodes);
+}

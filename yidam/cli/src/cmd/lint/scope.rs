@@ -394,9 +394,8 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> String {
 /// Shared with [`super::lineage`], which needs the same commit to say which settlements a branch
 /// holds. Two readings of *when did this resolution happen* would be two answers.
 pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
-    let out = git(
-        root,
-        &[
+    let listing = crate::git::Git::new(root)
+        .args([
             "log",
             "--reverse",
             "--raw",
@@ -404,33 +403,24 @@ pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
             "--no-renames",
             // Named from `root`, as every record's `file` is (#2826).
             "--relative",
-            "--format=C %H",
-            "--",
-            RESOLUTIONS,
-        ],
-    );
+            "--format=%H",
+        ])
+        .paths([RESOLUTIONS])
+        .nul_fields()
+        .unwrap_or_default();
     // (status, blob, path). The blob is the pre-image for a deletion and the post-image
     // otherwise — the revision whose evolution is the question.
     type RecordChange = (u8, String, String);
-    let mut commits: Vec<(String, Vec<RecordChange>)> = Vec::new();
-    for line in out.lines() {
-        if let Some(h) = line.strip_prefix("C ") {
-            commits.push((h.trim().to_string(), Vec::new()));
-        } else if let Some(rest) = line.strip_prefix(':') {
-            let Some((meta, path)) = rest.split_once('\t') else {
-                continue;
-            };
-            let f: Vec<&str> = meta.split_whitespace().collect();
-            if f.len() < 5 {
-                continue;
-            }
-            let status = f[4].as_bytes()[0];
-            let blob = if status == b'D' { f[2] } else { f[3] };
-            if let Some((_, changes)) = commits.last_mut() {
-                changes.push((status, blob.to_string(), path.to_string()));
-            }
-        }
-    }
+    let commits: Vec<(String, Vec<RecordChange>)> = crate::git::raw_changes(listing)
+        .into_iter()
+        .map(|(sha, changes)| {
+            let changes = changes.into_iter().map(|c| {
+                let blob = if c.status == b'D' { c.src } else { c.dst };
+                (c.status, blob, c.path)
+            });
+            (sha, changes.collect())
+        })
+        .collect();
 
     let wanted: Vec<String> = commits
         .iter()
@@ -481,34 +471,23 @@ fn roots_among(root: &Path, shas: &BTreeSet<String>) -> HashSet<String> {
         .collect()
 }
 
-/// One corpus file changed by a resolution's commit.
-struct Change {
-    /// `A` for an added node; `M` or `R` for one whose edges may have moved.
-    status: u8,
-    /// Pre-image blob, all zeroes for an addition.
-    src: String,
-    /// Post-image blob.
-    dst: String,
-    /// Post-image path, and the one a node id is read from.
-    path: String,
-    /// Pre-image path, which differs from `path` only under a rename.
-    was: String,
-}
-
 /// What each of `shas` changed under the corpus, in one subprocess.
 ///
 /// `--stdin` requires full object names, which is why [`adding_commits`] reads
 /// `--no-abbrev`. `-M` is passed explicitly rather than relied on: `diff.renames` is a user
 /// setting, and a check whose findings depend on the reader's git config is not a check.
-fn corpus_changes(root: &Path, shas: &BTreeSet<String>) -> HashMap<String, Vec<Change>> {
-    let mut out: HashMap<String, Vec<Change>> = HashMap::new();
+///
+/// The `path` of each is the one a node id is read from.
+fn corpus_changes(
+    root: &Path,
+    shas: &BTreeSet<String>,
+) -> HashMap<String, Vec<crate::git::RawChange>> {
     if shas.is_empty() {
-        return out;
+        return HashMap::new();
     }
     let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
-    let text = git_stdin(
-        root,
-        &[
+    let listing = crate::git::Git::new(root)
+        .args([
             "diff-tree",
             "--stdin",
             "-r",
@@ -516,37 +495,11 @@ fn corpus_changes(root: &Path, shas: &BTreeSet<String>) -> HashMap<String, Vec<C
             "--raw",
             "--root",
             "--relative",
-        ],
-        &input,
-    );
-    let mut sha = String::new();
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix(':') {
-            let mut fields = rest.split('\t');
-            let Some(meta) = fields.next() else { continue };
-            let Some(first) = fields.next() else { continue };
-            let f: Vec<&str> = meta.split_whitespace().collect();
-            if f.len() < 5 {
-                continue;
-            }
-            // `R100\told\tnew` carries two paths; every other status carries one.
-            let second = fields.next();
-            let (was, path) = match second {
-                Some(new) => (first.to_string(), new.to_string()),
-                None => (first.to_string(), first.to_string()),
-            };
-            out.entry(sha.clone()).or_default().push(Change {
-                status: f[4].as_bytes()[0],
-                src: f[2].to_string(),
-                dst: f[3].to_string(),
-                path,
-                was,
-            });
-        } else if line.len() == 40 && line.bytes().all(|b| b.is_ascii_hexdigit()) {
-            sha = line.to_string();
-        }
-    }
-    out
+        ])
+        .stdin(input)
+        .nul_fields()
+        .unwrap_or_default();
+    crate::git::raw_changes(listing).into_iter().collect()
 }
 
 /// Resolve every `ma/<elector>@<hash>` tip to a commit, in one subprocess.
@@ -566,11 +519,7 @@ fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> HashMap<String, String>
         .collect();
     let text = git_stdin(root, &["cat-file", "--batch-check"], &input);
     for (tip, line) in asked.iter().zip(text.lines()) {
-        let mut f = line.split_whitespace();
-        let (Some(oid), Some(kind)) = (f.next(), f.next()) else {
-            continue;
-        };
-        if kind == "commit" {
+        if let Some((oid, "commit", _)) = crate::git::object_header(line) {
             out.insert((*tip).clone(), oid.to_string());
         }
     }
@@ -589,9 +538,11 @@ fn present(
     if revs.is_empty() || paths.is_empty() {
         return out;
     }
+    // Each request is a line, so a path holding a newline would be two. It reads as absent.
+    let paths = || paths.iter().filter(|p| !p.contains('\n'));
     let asked: Vec<(String, String)> = revs
         .iter()
-        .flat_map(|r| paths.iter().map(move |p| (r.clone(), p.clone())))
+        .flat_map(|r| paths().map(move |p| (r.clone(), p.clone())))
         .collect();
     let input: String = asked
         .iter()
@@ -599,7 +550,7 @@ fn present(
         .collect();
     let text = git_stdin(root, &["cat-file", "--batch-check"], &input);
     for (pair, line) in asked.iter().zip(text.lines()) {
-        if line.split_whitespace().nth(1) == Some("blob") {
+        if let Some((_, "blob", _)) = crate::git::object_header(line) {
             out.insert(pair.clone());
         }
     }
@@ -696,7 +647,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
             if !is_instance(&c.path) || c.status == b'D' {
                 continue;
             }
-            want_paths.insert(c.was.clone());
+            want_paths.insert(c.before().to_string());
             want_blobs.insert(c.dst.clone());
             if c.status != b'A' {
                 want_blobs.insert(c.src.clone());
@@ -757,7 +708,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
             let id = node_id(&c.path);
             if c.status == b'A' {
                 let held = tips.iter().any(|t| {
-                    at_tip.contains(&(t.clone(), c.was.clone()))
+                    at_tip.contains(&(t.clone(), c.before().to_string()))
                         || named_in_a_position(root, t, &id)
                 });
                 audit.introduced.push(Introduced {
@@ -774,14 +725,14 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
                 b'A' => BTreeSet::new(),
                 _ => blobs
                     .get(&c.src)
-                    .map(|t| links_of(&c.was, t))
+                    .map(|t| links_of(c.before(), t))
                     .unwrap_or_default(),
             };
             for edge in after.difference(&before) {
                 let held = tips.iter().any(|t| {
                     blobs
-                        .get(&format!("{t}:{prefix}{}", c.was))
-                        .is_some_and(|text| links_of(&c.was, text).contains(edge))
+                        .get(&format!("{t}:{prefix}{}", c.before()))
+                        .is_some_and(|text| links_of(c.before(), text).contains(edge))
                 });
                 audit.introduced.push(Introduced {
                     node: id.clone(),
@@ -1507,5 +1458,24 @@ mod tests {
             Some(&moved),
             "{adds:?}"
         );
+    }
+
+    /// `cat-file` reads one request to a line, so a path that holds a newline is not asked for.
+    /// Asked for, it would shift each later answer onto the wrong path.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_holding_a_newline_is_absent_and_shifts_no_other() {
+        use crate::git::fixture::{commit, init, write};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for (path, text) in [("a\nb.yml", "odd"), ("c.yml", "c"), ("d.yml", "d")] {
+            write(root, path, text);
+        }
+        commit(root, "genesis: three files");
+        let paths = ["a\nb.yml", "c.yml", "d.yml", "gone.yml"].map(str::to_string);
+        let found = present(root, "", &["HEAD".to_string()], &paths.into());
+        let held = ["c.yml", "d.yml"].map(|p| ("HEAD".to_string(), p.to_string()));
+        assert_eq!(found, held.into());
     }
 }

@@ -147,10 +147,7 @@ impl<'a> Placer<'a> {
     pub(crate) fn new(root: &'a Path) -> Self {
         // A corpus may sit below the top of its repository, and a forge reads a path from the
         // top. Outside git there is no top, and the corpus root is the best answer.
-        let prefix = crate::git::Git::new(root)
-            .args(["rev-parse", "--show-prefix"])
-            .try_run()
-            .unwrap_or_default();
+        let prefix = crate::git::prefix(root);
         Self { root, prefix }
     }
 

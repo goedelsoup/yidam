@@ -647,11 +647,10 @@ impl<'a> AtCommit<'a> {
             .stdin(format!("{}:./{rel}\n", self.commit))
             .run()?;
         // `<object> blob <size>`; anything else is a word for why the link led nowhere.
-        let mut fields = said.split_whitespace();
-        let object = fields.next();
-        Ok(object
-            .filter(|_| fields.next() == Some("blob"))
-            .map(str::to_string))
+        Ok(match crate::git::object_header(&said) {
+            Some((object, "blob", _)) => Some(object.to_string()),
+            _ => None,
+        })
     }
 
     /// The digest of `rel`, or of nothing where the commit holds none.

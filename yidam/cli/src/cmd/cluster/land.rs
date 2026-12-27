@@ -405,17 +405,8 @@ fn land_gather(
         );
     }
     let receipts = format!(".yidam/runs/gather/{name}/");
-    let changed = git(
-        root,
-        None,
-        &["diff-tree", "-r", "--name-status", &claim.input, sha],
-        None,
-    )?;
-    for line in changed.lines() {
-        let Some((status, path)) = line.split_once('\t') else {
-            continue;
-        };
-        let file = path.rsplit('/').next().unwrap_or(path);
+    for (status, path) in changed_between(root, &claim.input, sha)? {
+        let file = path.rsplit('/').next().unwrap_or(&path);
         let node = path.starts_with(".yidam/corpus/")
             && file.starts_with(&format!("gather-{name}"))
             && file.ends_with(".yml");
@@ -557,18 +548,10 @@ fn land_intersect(
             record_author.name
         ));
     }
-    let changed = git(
-        root,
-        None,
-        &["diff-tree", "-r", "--name-status", &claim.input, sha],
-        None,
-    )?;
-    let changed: Vec<&str> = changed.lines().filter(|l| !l.is_empty()).collect();
+    let changed = changed_between(root, &claim.input, sha)?;
     let only_the_record = matches!(
         changed.as_slice(),
-        [line] if line.split_once('\t').is_some_and(|(status, path)| {
-            matches!(status, "A" | "M") && path == record
-        })
+        [(status, path)] if matches!(status.as_str(), "A" | "M") && path == &record
     );
     if !only_the_record {
         return refuse(format!(
@@ -577,7 +560,7 @@ fn land_intersect(
                 true => "nothing".to_string(),
                 false => changed
                     .iter()
-                    .map(|l| format!("`{}`", l.replace('\t', " ")))
+                    .map(|(status, path)| format!("`{status} {path}`"))
                     .collect::<Vec<_>>()
                     .join(", "),
             },
@@ -729,26 +712,11 @@ pub(super) fn reparent(
         );
     }
 
-    let changed = git(
-        root,
-        None,
-        &[
-            "diff-tree",
-            "--no-commit-id",
-            "--name-status",
-            "-r",
-            &old_parent,
-            sha,
-        ],
-        None,
-    )?;
+    let changed = changed_between(root, &old_parent, sha)?;
     let scratch = TempIndex::new(root, "land")?;
     let index = scratch.path().to_path_buf();
     git(root, Some(&index), &["read-tree", new_parent], None)?;
-    for line in changed.lines() {
-        let Some((status, path)) = line.split_once('\t') else {
-            continue;
-        };
+    for (status, path) in &changed {
         if status.starts_with('D') {
             git(
                 root,
@@ -793,6 +761,17 @@ pub(super) fn reparent(
     commit_tree(root, &tree, new_parent, &message, who).map(Some)
 }
 
+/// Each path that differs between two trees, with its status letter first.
+fn changed_between(root: &Path, from: &str, to: &str) -> Result<Vec<(String, String)>> {
+    let listing = Git::new(root)
+        .args(["diff-tree", "-r", "--name-status", from, to])
+        .nul_fields()?;
+    Ok(listing
+        .chunks_exact(2)
+        .map(|entry| (entry[0].clone(), entry[1].clone()))
+        .collect())
+}
+
 /// Every `(path, blob)` at `commit` that `reads` admits: what the step's result is a function of.
 ///
 /// Paths are named from the root, which is how `reads` names them, so no `--full-tree`. With
@@ -803,9 +782,11 @@ fn read_set(
     commit: &str,
     reads: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeSet<(String, String)>> {
-    let listing = git(root, None, &["ls-tree", "-r", commit], None)?;
+    let listing = Git::new(root)
+        .args(["ls-tree", "-r", commit])
+        .nul_fields()?;
     Ok(listing
-        .lines()
+        .iter()
         .filter_map(|l| {
             let (meta, path) = l.split_once('\t')?;
             let blob = meta.split(' ').nth(2)?;
@@ -863,5 +844,53 @@ mod tests {
                       fatal: unable to access 'https://github.com/o/r.git/': \
                       The requested URL returned error: 403";
         assert!(!lost_the_race(denied));
+    }
+
+    /// What a step reads is compared by path, so a quoted name was admitted on neither side and
+    /// any change to it let the result through (#2827).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_git_quotes_is_read_and_carried() {
+        use crate::git::fixture::{commit, git, git_out, init, write, ODD};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for name in ODD {
+            write(root, &format!("in/{name}"), "one");
+            write(root, &format!("gone/{name}"), "one");
+        }
+        commit(root, "genesis: inputs");
+        git(root, &["switch", "-q", "-c", "step"]);
+        for name in ODD {
+            write(root, &format!("out/{name}"), "result");
+            std::fs::remove_file(root.join("gone").join(name)).unwrap();
+        }
+        commit(root, "compute: a result");
+        let sha = git_out(root, &["rev-parse", "HEAD"]);
+        git(root, &["switch", "-q", "main"]);
+        write(root, "unread", "x");
+        commit(root, "feat: something else");
+
+        let reads = |p: &str| p.starts_with("in/");
+        assert_eq!(
+            super::read_set(root, "HEAD", &reads).unwrap().len(),
+            ODD.len()
+        );
+        let who = ("T", "t@t.co");
+        let land = |step| super::reparent(root, &sha, "HEAD", &reads, who, step);
+        let landed = land("s").unwrap().unwrap();
+        let tree = crate::git::Git::new(root)
+            .args(["ls-tree", "-r", "--name-only", &landed])
+            .nul_fields()
+            .unwrap();
+        for name in ODD {
+            assert!(tree.contains(&format!("out/{name}")), "{tree:?}");
+            assert!(!tree.contains(&format!("gone/{name}")), "{tree:?}");
+        }
+
+        write(root, &format!("in/{}", ODD[0]), "two");
+        commit(root, "feat: an input moves");
+        let refused = land("s").unwrap_err().to_string();
+        assert!(refused.contains("touched what it reads"), "{refused}");
     }
 }

@@ -124,10 +124,9 @@ impl History {
 /// sources would otherwise be thirty subprocesses on a path `doctor` runs every time.
 pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
     let rel = dir.strip_prefix(root).unwrap_or(dir);
-    // `core.quotepath=false` from the runner: `--name-only` escapes a non-ASCII path, and
-    // the names below are matched against the directory listing. `--relative`, because that
+    // The names below are matched against the directory listing. `--relative`, because that
     // listing is named from `root` and git names a path from the top of the repository (#2826).
-    let Some(text) = crate::git::Git::new(root)
+    let Ok(listing) = crate::git::Git::new(root)
         .args([
             "log",
             "--date=short",
@@ -137,24 +136,16 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
         ])
         .revs(crate::git::next_parents(root))
         .paths([rel])
-        .try_run()
+        .nul_fields()
     else {
         return HashMap::new();
     };
     let mut dates: HashMap<String, String> = HashMap::new();
-    let mut current = String::new();
-    for line in text.lines() {
-        if let Some(date) = line.strip_prefix('\0') {
-            current = date.to_string();
-            continue;
+    for ([date], paths) in crate::git::named_changes(listing) {
+        for path in paths {
+            // Newest first, so the first sighting of a path is its last commit.
+            dates.entry(path).or_insert_with(|| date.clone());
         }
-        if line.trim().is_empty() || current.is_empty() {
-            continue;
-        }
-        // Newest first, so the first sighting of a path is its last commit.
-        dates
-            .entry(line.to_string())
-            .or_insert_with(|| current.clone());
     }
     dates
 }

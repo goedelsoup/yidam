@@ -140,7 +140,7 @@ pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
 /// behind a symlink and one marked `assume-unchanged` or `skip-worktree`.
 pub(crate) fn not_in_head(root: &Path, dirs: &[&str]) -> Result<Vec<String>> {
     // Git names a path from the repository's own root, which a corpus may sit below.
-    let prefix = git(root, &["rev-parse", "--show-prefix"])?;
+    let prefix = crate::git::prefix(root);
     let mut args = vec![
         "status",
         "--porcelain=v2",

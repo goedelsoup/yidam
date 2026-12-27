@@ -59,7 +59,7 @@ pub(crate) fn asked(root: &Path, records: &[Resolution]) -> BTreeSet<String> {
     let added = |g: Git| -> Vec<String> {
         g.args(["--format=", "--name-only", "--diff-filter=A", "--relative"])
             .paths([&resolutions])
-            .lines()
+            .nul_fields()
             .unwrap_or_default()
     };
     // The commit that asked, then everything descending from it.
@@ -192,5 +192,20 @@ mod tests {
         let shallow = tmp.path().join("shallow");
         assert!(crate::git::is_shallow(&shallow));
         assert!(asked(&shallow, &all).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_whose_name_git_quotes_is_asked() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        write(root, PROTOCOL, NEW);
+        record(root, "with \"a quote\"");
+        commit(root, "genesis");
+        record(root, "back\\slash");
+        commit(root, "resolve: another");
+        let names = ["with \"a quote\"", "back\\slash"];
+        assert_eq!(asked(root, &records(&names)), names.map(rec).into());
     }
 }
