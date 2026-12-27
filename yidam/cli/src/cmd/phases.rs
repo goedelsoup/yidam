@@ -27,6 +27,21 @@ pub(crate) struct PhaseRow {
     /// which they are reading — an inferred `active` is *this ref has not landed*, and a
     /// recorded one is *this phase's plan completed*.
     pub source: &'static str,
+    /// Whether the record left the baseline to be assumed, so that `main` or `master` stands in
+    /// for it here (#2895). `None` where that is no question: a ref that is not `phase/*`, one
+    /// that carries no phase record, and a repository with no `main` or `master` to assume.
+    ///
+    /// `phase settle` refuses to assume it where the repository has more than one baseline. A
+    /// table refuses nothing, so it says that it assumed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline_assumed: Option<bool>,
+    /// The baseline this row was compared with, for the text to name.
+    #[serde(skip)]
+    pub baseline: Option<String>,
+    /// Whether `phase settle` asks for the baseline, where [`Self::baseline_assumed`]. With no
+    /// position in the repository it takes `main` as this table does.
+    #[serde(skip)]
+    pub settle_asks: bool,
     pub ref_name: String,
     pub owner: String,
     pub started: String,
@@ -272,6 +287,10 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
         .map(|(base, shas)| (*base, Unique::read(root, shas, *base)))
         .collect();
 
+    let positions = phases
+        .iter()
+        .any(|p| p.kind == crate::git::RefKind::Position);
+
     let mut rows = Vec::new();
     for phase in &phases {
         // The ref to read is not the phase's name when the phase lives only on a remote.
@@ -293,13 +312,26 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
             .unwrap_or("—")
             .to_string();
 
+        // Only a phase settles onto a recorded baseline: see [`baselines`].
         let record = records.remove(ref_name);
+        let settling = record
+            .as_ref()
+            .filter(|_| phase.kind == crate::git::RefKind::Phase);
+        let named = settling.and_then(|rec| rec.input.baseline.as_deref());
+        let assumed = settling
+            .zip(baseline.name.as_deref())
+            // Compared with a position, or with the default its record names, it was read.
+            .map(|(_, base)| !baselines.is_recorded(ref_name) && named != Some(base));
+        let settle_asks = named.map_or(positions, crate::cmd::phase::is_position);
         let (state, source) = state_of(root, phase, baseline, record.as_ref());
         rows.push(PhaseRow {
             name: humanize(slug),
             state,
             r#type: record.map(|rec| rec.r#type),
             source,
+            baseline_assumed: assumed,
+            baseline: baseline.name.clone(),
+            settle_asks,
             ref_name: ref_name.to_string(),
             owner,
             started,
@@ -386,6 +418,28 @@ pub(crate) fn render_phases(rows: &[PhaseRow]) -> String {
              from the ref.\n`yidam phase start` snapshots what a phase begins from; \
              `yidam phase run` records its steps."
         ));
+    }
+    // By name, unlike the count above: which phase settles elsewhere is what a reader has to know.
+    let assumed: Vec<&PhaseRow> = rows
+        .iter()
+        .filter(|r| r.baseline_assumed == Some(true) && r.is_in_flight())
+        .collect();
+    if let Some(base) = assumed.first().and_then(|r| r.baseline.as_deref()) {
+        let refs: Vec<&str> = assumed.iter().map(|r| r.ref_name.as_str()).collect();
+        lines.push(String::new());
+        lines.push(format!(
+            "{} in-flight row(s) are compared with {base} because it was assumed: their phase \
+             record names no baseline, or one that is not here.\n  {}",
+            refs.len(),
+            refs.join("\n  ")
+        ));
+        if assumed.iter().any(|r| r.settle_asks) {
+            lines.push(
+                "`yidam phase settle` asks which baseline to use. Name it with \
+                 `--baseline <branch>`."
+                    .to_string(),
+            );
+        }
     }
     lines.join("\n")
 }
@@ -559,6 +613,9 @@ mod tests {
                 state: "position".into(),
                 r#type: None,
                 source: "ref",
+                baseline_assumed: None,
+                baseline: None,
+                settle_asks: false,
                 ref_name: "ma/substrate".into(),
                 owner: "goedelsoup".into(),
                 started: "2026-06-20".into(),
@@ -569,6 +626,9 @@ mod tests {
                 state: "settled".into(),
                 r#type: Some("Synthesis".into()),
                 source: "ref",
+                baseline_assumed: None,
+                baseline: None,
+                settle_asks: false,
                 ref_name: "rigpa/glacial".into(),
                 owner: "goedelsoup".into(),
                 started: "2026-06-28".into(),

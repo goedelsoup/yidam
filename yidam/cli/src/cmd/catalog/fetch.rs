@@ -140,6 +140,10 @@ pub(crate) struct Skipped {
     location: usize,
     declared: String,
     why: String,
+    /// Whether it was skipped because no credential the pack scopes is for the host it asks
+    /// (#2901). That fails the run. Not serialized: `why` names both hosts.
+    #[serde(skip)]
+    mismatched: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -169,9 +173,10 @@ pub(crate) struct EntryOutcome {
 /// to decode one report as another. `report.schema.json` refused this before it shipped,
 /// which is the gate doing exactly what it is for.
 impl EntryOutcome {
-    /// Whether a publisher refused any location of this entry.
+    /// Whether a publisher refused any location of this entry, or this run refused to ask one
+    /// whose host no scoped credential names.
     pub(crate) fn was_refused(&self) -> bool {
-        !self.refused.is_empty()
+        !self.refused.is_empty() || self.skipped.iter().any(|s| s.mismatched)
     }
 
     fn of(entry: String, skipped: Vec<Skipped>) -> Self {
@@ -759,6 +764,7 @@ fn plan_locations(
                     skipped.push(Skipped {
                         location: i,
                         declared: declared_of(loc),
+                        mismatched: matches!(u, location::Unfollowable::Mismatched { .. }),
                         why: u.message(),
                     });
                 }

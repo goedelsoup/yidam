@@ -147,7 +147,7 @@ impl Builtin {
                 &crate::env::Env::process(),
             )
             .and_then(|out| {
-                // A publisher's refusal is what `catalog-fetch` exits nonzero on, and a step
+                // A refusal is what `catalog-fetch` exits nonzero on, and a step
                 // that reported success over one would hide it from `cluster status`.
                 let refused: Vec<&str> = out
                     .iter()
@@ -158,7 +158,7 @@ impl Builtin {
                     Ok(())
                 } else {
                     Err(crate::report::GateFailed::saying(format!(
-                        "a publisher refused a location of {}; the rest was recorded",
+                        "a location of {} was refused; the rest was recorded",
                         refused.join(", ")
                     ))
                     .into())

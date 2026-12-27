@@ -29,7 +29,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::manifest::{Contact, Manifest, Scheme};
+use super::manifest::{Contact, Hosts, Manifest, Scheme};
 use super::resolve::{Enabled, Refusal};
 use super::transform::{self, Draft};
 use super::Pack;
@@ -86,10 +86,10 @@ pub struct Needs {
     pub auth: Vec<AuthVar>,
     /// Why the publisher cannot be fetched from at all, as the pack says.
     pub blocked: Option<String>,
-    /// Whether every address in the pack names one host, so a credential with no `host` has
-    /// somewhere to go. Not serialized, as [`AuthVar::host`] is not.
+    /// The hosts the pack's addresses name, which say whether each credential has somewhere to
+    /// go. Not serialized, as [`AuthVar::host`] is not.
     #[serde(skip)]
-    pub one_host: bool,
+    pub hosts: Hosts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -124,7 +124,7 @@ impl Needs {
                 })
                 .collect(),
             blocked: m.transport.blocked.clone(),
-            one_host: m.hosts().sole().is_some(),
+            hosts: m.hosts(),
         }
     }
 
@@ -148,12 +148,28 @@ impl Needs {
         if let Some(a) = self
             .auth
             .iter()
-            .find(|a| a.host.is_none() && !self.one_host)
+            .find(|a| a.host.is_none() && self.hosts.sole().is_none())
         {
             return Some(format!(
                 "the pack does not say which host `{}` is for, and its addresses do not name one \
                  host alone; write `host` beside `env` in its [transport] auth",
                 a.var
+            ));
+        }
+        // No request matches any scope, so `policy_for` refuses each one (#2901).
+        let scopes: Vec<&str> = self.auth.iter().filter_map(|a| a.host.as_deref()).collect();
+        if !scopes.is_empty()
+            && scopes.len() == self.auth.len()
+            && !scopes.iter().any(|h| self.hosts.reach(h))
+        {
+            return Some(format!(
+                "the pack sends its credentials only to {}, which none of its addresses reach; \
+                 correct `host` in its [transport] auth",
+                scopes
+                    .iter()
+                    .map(|h| format!("`{h}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         let missing: Vec<&str> = self
@@ -605,7 +621,11 @@ mod tests {
     /// pack's other hosts are reachable without it (#1596).
     #[test]
     fn a_host_scoped_credential_leaves_the_pack_ready() {
-        let m = manifest(
+        let m = reaching(
+            &[
+                "https://www.courtlistener.com/{id}",
+                "https://static.case.law/{id}",
+            ],
             "auth = [{ env = \"CL_TOKEN\", header = \"Authorization\", prefix = \"Token \", \
              host = \"www.courtlistener.com\" }]",
         );
@@ -618,6 +638,21 @@ mod tests {
             serde_json::json!({ "var": "CL_TOKEN", "set": false }),
             "the MCP `needs` shape is unchanged"
         );
+    }
+
+    /// No request through such a pack is made, so it is not ready, whatever is set (#2901).
+    #[test]
+    fn a_pack_whose_every_scope_is_unreachable_is_unmet() {
+        let auth = "auth = [{ env = \"A_TOKEN\", query = \"a\", host = \"a.exmaple\" }]";
+        let m = reaching(&["https://a.example/{id}"], auth);
+        let why = Needs::of(&m, &env(&[("A_TOKEN", "secret-value")]))
+            .unmet()
+            .unwrap();
+        assert!(why.contains("only to `a.exmaple`"), "{why}");
+        assert!(!why.contains("secret-value"), "{why}");
+        // A bound address can be filled to read it.
+        let m = reaching(&["https://{host}/x"], auth);
+        assert_eq!(Needs::of(&m, &env(&[])).unmet(), None);
     }
 
     #[test]

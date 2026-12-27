@@ -509,6 +509,11 @@ impl Baselines {
         }
     }
 
+    /// Whether `git_ref` is compared with the position its record names, and not by default.
+    pub fn is_recorded(&self, git_ref: &str) -> bool {
+        self.of.contains_key(git_ref)
+    }
+
     /// The baseline `git_ref` settles onto.
     pub fn of(&self, git_ref: &str) -> &Baseline {
         self.of

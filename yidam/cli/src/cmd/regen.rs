@@ -610,37 +610,144 @@ pub(crate) fn fold_for(
     generate_fold(scratch.path(), landing).map(Some)
 }
 
-/// The tree a commit built on `parent` holds when all it changes is what `regen` writes: every
-/// REGEN block and every native skill entry, refreshed for that commit as the carrier.
+/// `regen` could not write the blocks: a generator refused what it read.
 ///
-/// What `phase settle --merge` holds its index to (#2843). Asking which files hold a block says
-/// where a refresh may land and not what it is, so text typed beside a block passed as one.
-///
-/// `beside` are files of `root` copied in first, to ask what `regen` writes where they are there
-/// and not committed. They are in the tree too.
-///
-/// The object is written into the repository and nothing refers to it.
-pub(crate) fn refreshed_tree(
-    root: &std::path::Path,
-    parent: &str,
-    beside: &[&str],
-) -> Result<String> {
-    let scratch = crate::staged::Scratch::checkout(root, parent)?;
-    let tree = scratch.path();
-    for rel in beside {
-        let to = tree.join(rel);
+/// Its own type, so that `phase settle` can call the phase not ready for it (#2893). A scratch
+/// checkout that could not be made is another failure, and says nothing of the phase.
+#[derive(Debug)]
+pub(crate) struct RegenFailed(pub String);
+
+impl std::fmt::Display for RegenFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "`yidam regen` fails {}", self.0)
+    }
+}
+
+impl std::error::Error for RegenFailed {}
+
+/// A checkout of `HEAD` alone, with every REGEN block and native skill entry refreshed for the
+/// commit about to be built on it.
+pub(crate) struct Refreshed {
+    scratch: crate::staged::Scratch,
+    /// The tree that commit holds when a refresh is all it changes.
+    ///
+    /// What `phase settle --merge` holds its index to (#2843). Asking which files hold a block
+    /// says where a refresh may land and not what it is, so text typed beside a block passed as
+    /// one. The object is written into the repository and nothing refers to it.
+    pub tree: String,
+    /// The blocks `HEAD` holds that were not current, each file relative to the repository.
+    pub stale: Vec<crate::regen::Stale>,
+}
+
+impl Refreshed {
+    /// Check `HEAD` out and refresh it. A generator that refuses what `HEAD` holds is
+    /// [`RegenFailed`].
+    pub(crate) fn head(root: &std::path::Path) -> Result<Self> {
+        require_whole_history(root)?;
+        let scratch = crate::staged::Scratch::checkout(root, "HEAD")?;
+        let at = scratch.path();
+        let failed = |e: anyhow::Error| {
+            // Named as the repository's files, since the checkout is gone when this is read.
+            let mut said = format!("{e:#}");
+            for sep in ['/', std::path::MAIN_SEPARATOR] {
+                said = said.replace(&format!("{}{sep}", at.display()), "");
+            }
+            anyhow::Error::from(RegenFailed(format!("on the commit at HEAD: {said}")))
+        };
+        let mut stale = Vec::new();
+        for s in stale_blocks(Some(at), crate::regen::Carrier::Next).map_err(failed)? {
+            for file in repository_paths(at, std::slice::from_ref(&s))? {
+                let generator = s.generator.clone();
+                stale.push(crate::regen::Stale { file, generator });
+            }
+        }
+        if !stale.is_empty() {
+            refresh_quietly(at).map_err(failed)?;
+        }
+        // The checkout's own index. An entry `regen` added or removed is staged with the rest.
+        crate::git::Git::new(at)
+            .args(["add", "--all"])
+            .run()
+            .context("staging the refreshed blocks in the scratch checkout")?;
+        let tree = crate::git::Git::new(at).arg("write-tree").run()?;
+        Ok(Self {
+            scratch,
+            tree,
+            stale,
+        })
+    }
+
+    /// Which of `files`, held by the checkout at `root` and by no commit, change what `regen`
+    /// writes here.
+    ///
+    /// Each is asked by taking it away from the rest, in halves, so that a hundred notes beside
+    /// one node cost a few passes over the generators and no second checkout. Where any one of
+    /// several would do, taking one away changes nothing, and all of them are named.
+    pub(crate) fn read_by_regen(
+        self,
+        root: &std::path::Path,
+        files: &[String],
+    ) -> Result<Vec<String>> {
+        let at = self.scratch.path();
+        copy_in(root, at, files)?;
+        if !self.others_stale(files) {
+            return Ok(Vec::new());
+        }
+        // A generator that refuses one of the files has read it, and leaves nothing to compare.
+        if refresh_quietly(at).is_err() || self.others_stale(files) {
+            return Ok(files.to_vec());
+        }
+        self.narrow(root, files, files)
+    }
+
+    /// The files of `group` whose absence changes a block, where all of `files` are in place.
+    fn narrow(
+        &self,
+        root: &std::path::Path,
+        files: &[String],
+        group: &[String],
+    ) -> Result<Vec<String>> {
+        let at = self.scratch.path();
+        for rel in group {
+            std::fs::remove_file(at.join(rel)).with_context(|| format!("removing {rel}"))?;
+        }
+        let read = self.others_stale(files);
+        copy_in(root, at, group)?;
+        if !read {
+            return Ok(Vec::new());
+        }
+        if group.len() == 1 {
+            return Ok(group.to_vec());
+        }
+        let (left, right) = group.split_at(group.len() / 2);
+        let mut found = self.narrow(root, files, left)?;
+        found.extend(self.narrow(root, files, right)?);
+        Ok(if found.is_empty() {
+            group.to_vec()
+        } else {
+            found
+        })
+    }
+
+    /// Whether a block outside `files` is stale in the checkout, or cannot be generated there.
+    fn others_stale(&self, files: &[String]) -> bool {
+        let at = self.scratch.path();
+        stale_blocks(Some(at), crate::regen::Carrier::Next)
+            .and_then(|stale| repository_paths(at, &stale))
+            .map_or(true, |stale| stale.iter().any(|f| !files.contains(f)))
+    }
+}
+
+/// Copy each of `files`, relative to both, from `from` to `to`.
+fn copy_in(from: &std::path::Path, to: &std::path::Path, files: &[String]) -> Result<()> {
+    for rel in files {
+        let to = to.join(rel);
         if let Some(dir) = to.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        std::fs::copy(root.join(rel), &to).with_context(|| format!("copying {rel}"))?;
+        std::fs::copy(from.join(rel), &to).with_context(|| format!("copying {rel}"))?;
     }
-    refresh_quietly(tree)?;
-    // The checkout's own index. An entry `regen` added or removed is staged with the rest.
-    crate::git::Git::new(tree)
-        .args(["add", "--all"])
-        .run()
-        .context("staging the refreshed blocks in the scratch checkout")?;
-    crate::git::Git::new(tree).arg("write-tree").run()
+    Ok(())
 }
 
 /// [`fold_for`]'s half that runs inside the scratch checkout.

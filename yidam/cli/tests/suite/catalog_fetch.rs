@@ -79,6 +79,7 @@ impl Staged {
             stdout: String::from_utf8_lossy(&out.stdout).to_string(),
             stderr: String::from_utf8_lossy(&out.stderr).to_string(),
             ok: out.status.success(),
+            code: out.status.code(),
         }
     }
 
@@ -123,6 +124,7 @@ struct Run {
     stdout: String,
     stderr: String,
     ok: bool,
+    code: Option<i32>,
 }
 
 impl Run {
@@ -733,22 +735,54 @@ fn stage_bound(local: &str, auth: &str) -> Staged {
 
 const FETCH_BOUND: &[&str] = &["catalog", "fetch", "loopback-paper", "--format", "json"];
 
-/// Over the wire: a host the identifier names is asked, and is not handed a credential that is
-/// for another. The second spelling reads as `good.example` to anyone who does not end a host
-/// at a backslash, and is sent to loopback.
+/// A loopback port, and whether anything connected to it. It never blocks, so a request that
+/// is refused does not leave a test waiting.
+struct Unasked(std::net::TcpListener);
+
+impl Unasked {
+    fn new() -> (u16, Self) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        (l.local_addr().unwrap().port(), Self(l))
+    }
+
+    fn assert(self) {
+        let asked = self.0.accept().map(|_| ());
+        assert_eq!(
+            asked.unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "the host was asked"
+        );
+    }
+}
+
+/// Over the wire: a host the identifier names is not asked where the pack's credential is for
+/// another, and the run fails naming both (#2901). The second spelling reads as `good.example`
+/// to anyone who does not end a host at a backslash, and would be sent to loopback.
 #[test]
-fn a_host_an_identifier_names_is_not_sent_another_hosts_credential() {
+fn a_host_no_scoped_credential_names_is_refused_and_not_asked() {
     for form in ["header = \"X-Api-Key\"", "query = \"key\""] {
-        for (after, host) in [("", "good.example"), ("\\@good.example", "good.example")] {
-            let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
+        for after in ["", "\\@good.example"] {
+            let (port, unasked) = Unasked::new();
             let s = stage_bound(
                 &format!("127.0.0.1:{port}{after}/rec-1"),
-                &format!("{{ env = \"LB_TOKEN\", {form}, host = \"{host}\" }}"),
+                &format!("{{ env = \"LB_TOKEN\", {form}, host = \"good.example\" }}"),
             );
-            // Before the join: a fetch that refused would leave the listener waiting for good.
-            s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]).ok();
-            let seen = server.join().unwrap().remove(0);
-            assert!(!seen.contains("s3cret"), "{form} {after}:\n{seen}");
+            let before = s.commit_count();
+            // The credential's variable is not what the refusal turns on.
+            for env in [&[("LB_TOKEN", "s3cret")][..], &[]] {
+                let out = s.run_env(FETCH_BOUND, env);
+                assert_eq!(out.code, Some(1), "{}\n{}", out.stdout, out.stderr);
+                let v: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+                let why = v["fetched"][0]["skipped"][0]["why"].as_str().unwrap();
+                assert!(
+                    why.contains("`127.0.0.1`") && why.contains("`good.example`"),
+                    "{why}"
+                );
+                assert!(!format!("{}{}", out.stdout, out.stderr).contains("s3cret"));
+            }
+            unasked.assert();
+            assert_eq!(s.commit_count(), before, "nothing is recorded");
         }
         // The control: the same pack hands it to the host it is for.
         let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
@@ -761,24 +795,32 @@ fn a_host_an_identifier_names_is_not_sent_another_hosts_credential() {
     }
 }
 
+/// A pack that declares no credential asks the host its identifier names, as it always did.
+#[test]
+fn a_bound_host_is_asked_for_a_pack_with_no_credential() {
+    let (port, server) = serve(vec![ok("id,n\n1,2\n")]);
+    let s = stage_bound(&format!("127.0.0.1:{port}/rec-1"), "");
+    let before = s.commit_count();
+    s.run(FETCH_BOUND).ok();
+    assert!(server
+        .join()
+        .unwrap()
+        .remove(0)
+        .contains("/records/rec-1.csv"));
+    assert_eq!(s.commit_count(), before + 1);
+}
+
 /// With no `host` on the credential, the host the identifier names is not asked at all.
 #[test]
 fn a_bound_host_is_not_asked_for_a_pack_that_scopes_nothing() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let (port, unasked) = Unasked::new();
     let s = stage_bound(
         &format!("127.0.0.1:{port}/rec-1"),
         "{ env = \"LB_TOKEN\", header = \"X-Api-Key\" }",
     );
     let before = s.commit_count();
     s.run_env(FETCH_BOUND, &[("LB_TOKEN", "s3cret")]);
-    let asked = listener.accept().map(|_| ());
-    assert_eq!(
-        asked.unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock,
-        "the host was asked"
-    );
+    unasked.assert();
     assert_eq!(s.commit_count(), before, "nothing is recorded");
 }
 
