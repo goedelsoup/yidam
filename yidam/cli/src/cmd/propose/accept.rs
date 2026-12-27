@@ -36,7 +36,14 @@
 //! followed there where its check, its file and its words are what they were, and the count is
 //! made with every name as it is now: the failures from before, and the baseline's entries. A
 //! finding with other words is another finding, and one whose entry a draft took out is no
-//! longer forgiven, so both are charged.
+//! longer forgiven, so both are charged. Its words are read without what they measure, such as
+//! the length of a file that a draft beside it adds lines to: [`Violation::about`] (#2966).
+//!
+//! **A swap is counted only where lines stood still (#2966).** Once a draft has moved the
+//! findings of a file, line 9 is another line than it was. What was on it and is gone then says
+//! nothing of what is on it now: it leaves the count, and its entry forgives nothing there.
+//!
+//! [`Violation::about`]: crate::cmd::lint::model::Violation::about
 //!
 //! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
 //! their branch throughout, so nothing this does can lose one.
@@ -330,6 +337,8 @@ struct Gate {
 struct Said {
     key: Key,
     words: String,
+    /// The words without what they measure: what tells it from another under its name.
+    about: String,
     stands: Stands,
 }
 
@@ -392,6 +401,7 @@ fn judged(checks: &[Check], baseline: &baseline::Baseline, commits: &[String]) -
             out.push(Said {
                 key: (c.id.to_string(), v.node.clone()),
                 words: v.detail.clone(),
+                about: v.about().to_string(),
                 stands,
             });
         }
@@ -403,10 +413,10 @@ fn judged(checks: &[Check], baseline: &baseline::Baseline, commits: &[String]) -
 fn unmatched(rows: &[Said], others: &[Said]) -> Vec<usize> {
     let mut held: BTreeMap<(&Key, &str), usize> = BTreeMap::new();
     for s in others {
-        *held.entry((&s.key, &s.words)).or_default() += 1;
+        *held.entry((&s.key, &s.about)).or_default() += 1;
     }
     let rows = rows.iter().enumerate();
-    rows.filter(|(_, s)| match held.get_mut(&(&s.key, s.words.as_str())) {
+    rows.filter(|(_, s)| match held.get_mut(&(&s.key, s.about.as_str())) {
         Some(n) if *n > 0 => {
             *n -= 1;
             false
@@ -464,8 +474,8 @@ impl Gate {
         })
     }
 
-    /// The findings that were on another line `before`: one check, one file and the same words,
-    /// under a name that was not there.
+    /// The findings that were on another line `before`: one check, one file and about the
+    /// same thing, under a name that was not there.
     fn moved(&self, before: &Self) -> Vec<Moved> {
         let mut came = unmatched(&self.said, &before.said);
         let mut out = Vec::new();
@@ -477,7 +487,7 @@ impl Gate {
             };
             let same = |now: &Said| {
                 now.key.0 == *check
-                    && now.words == was.words
+                    && now.about == was.about
                     && self.files.of(&now.key.1) == Some(file)
             };
             let Some(i) = came.iter().position(|i| same(&self.said[*i])) else {
@@ -496,9 +506,26 @@ impl Gate {
         out
     }
 
-    /// This baseline with the entry of each finding in `moved` under the line it is on now. An
-    /// entry the drafts took out or changed is not put back.
-    fn following(&self, moved: &[Moved]) -> baseline::Baseline {
+    /// The places in [`Gate::said`] `before` of each finding that is gone from a line of a file
+    /// whose lines the drafts moved.
+    fn gone(&self, before: &Self, moved: &[Moved]) -> BTreeSet<usize> {
+        let file = |node: &str| before.files.of(node).map(str::to_string);
+        let shifted: BTreeSet<Option<String>> = moved.iter().map(|m| file(&m.from)).collect();
+        let followed: BTreeSet<usize> = moved.iter().map(|m| m.at).collect();
+        let left = unmatched(&before.said, &self.said).into_iter();
+        left.filter(|at| {
+            let node = &before.said[*at].key.1;
+            let of = file(node);
+            // Where the name is the file, no line is in it to have moved.
+            !followed.contains(at) && of.as_deref() != Some(node) && shifted.contains(&of)
+        })
+        .collect()
+    }
+
+    /// This baseline with the entry of each finding in `moved` under the line it is on now, and
+    /// without the entry of each in `gone`. An entry the drafts took out or changed is not put
+    /// back.
+    fn following(&self, moved: &[Moved], gone: &[&Said]) -> baseline::Baseline {
         let mut out = self.baseline.clone();
         // Placed in the baseline as it stood: one finding can move onto the line another left.
         let mut taken: BTreeSet<(&str, usize)> = BTreeSet::new();
@@ -515,6 +542,23 @@ impl Gate {
             }
             taken.insert((&m.check, i));
         }
+        let mut spent: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for s in gone {
+            let check = s.key.0.as_str();
+            let mut held = self.baseline.entries(check).iter().enumerate();
+            let own =
+                held.find(|(i, e)| Some(*e) == s.stands.entry() && !taken.contains(&(check, *i)));
+            if let Some((i, _)) = own {
+                taken.insert((check, i));
+                spent.entry(check).or_default().insert(i);
+            }
+        }
+        for (check, at) in spent {
+            if let Some(entries) = out.violations.get_mut(check) {
+                let mut i = 0..;
+                entries.retain(|_| i.next().is_none_or(|i| !at.contains(&i)));
+            }
+        }
         out
     }
 
@@ -529,11 +573,15 @@ impl Gate {
         if unargued(&before.diff).is_none() {
             out.extend(unargued(&self.diff).map(|said| format!("  {said}")));
         }
-        let said = judged(&self.checks, &self.following(moved), &self.commits);
+        let gone = self.gone(before, moved);
+        let left: Vec<&Said> = gone.iter().map(|at| &before.said[*at]).collect();
+        let said = judged(&self.checks, &self.following(moved, &left), &self.commits);
         let mut then: Vec<(Key, &Said)> = before.said.iter().map(|s| (s.key.clone(), s)).collect();
         for m in moved {
             then[m.at].0 .1.clone_from(&m.to);
         }
+        let mut at = 0..;
+        then.retain(|_| at.next().is_none_or(|at| !gone.contains(&at)));
         let now: Vec<(Key, &Said)> = said.iter().map(|s| (s.key.clone(), s)).collect();
         let introduced = |s: &Stands| *s == Stands::Introduced;
         let waits = |s: &Stands| *s == Stands::Waits;
@@ -549,16 +597,12 @@ impl Gate {
             let brought = rise(&introduced)
                 .min(rise(&Stands::fails))
                 .saturating_sub(escalated);
-            let words = |rows: &[(Key, &Said)], all: bool| -> Vec<String> {
-                rows.iter()
-                    .filter(|(k, s)| k == key && (all || s.stands.gates()))
-                    .map(|(_, s)| s.words.clone())
-                    .collect()
-            };
-            let lines = new_first(words(&now, false), words(&then, true));
+            let gating = now.iter().filter(|(k, s)| k == key && s.stands.gates());
+            let were = then.iter().filter(|(k, _)| k == key);
+            let lines = new_first(gating.map(|r| r.1).collect(), were.map(|r| r.1).collect());
             let (check, node) = key;
             let lines = lines.into_iter().take(brought);
-            out.extend(lines.map(|words| format!("  [{check}] {node} — {words}")));
+            out.extend(lines.map(|s| format!("  [{check}] {node} — {}", s.words)));
         }
         out
     }
@@ -574,10 +618,10 @@ impl Gate {
     }
 }
 
-/// `now`, the words that are not in `then` first.
-fn new_first(now: Vec<String>, mut then: Vec<String>) -> Vec<String> {
-    let (old, mut new): (Vec<String>, Vec<String>) = now.into_iter().partition(|words| {
-        let at = then.iter().position(|t| t == words);
+/// `now`, those about nothing in `then` first.
+fn new_first<'a>(now: Vec<&'a Said>, mut then: Vec<&Said>) -> Vec<&'a Said> {
+    let (old, mut new): (Vec<_>, Vec<_>) = now.into_iter().partition(|s| {
+        let at = then.iter().position(|t| t.about == s.about);
         at.map(|i| then.swap_remove(i)).is_some()
     });
     new.extend(old);
