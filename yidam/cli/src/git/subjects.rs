@@ -92,10 +92,10 @@ impl Subject {
 ///
 /// # Why the body ends in a NUL
 ///
-/// A body spans lines too, and `--name-only` prints its paths as more lines after it, so
-/// nothing line-shaped says where the body stops and the paths start. The `%x00` after
-/// `%b` does: a record is `hash\0parents\0subject\0body\0`, and every non-empty line after
-/// the last NUL is a path. `%b` rather than `%B`, because `%B` repeats the subject.
+/// A body spans lines, so nothing line-shaped says where it stops and the paths start. The
+/// `%x00` after `%b` does: a record is `hash\0parents\0subject\0body\0`, then the NUL `-z`
+/// ends the header with, a newline, and each path with a NUL after it. `%b` rather than `%B`,
+/// because `%B` repeats the subject.
 pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
     read_subjects_of(root, range.as_slice())
 }
@@ -103,12 +103,11 @@ pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
 /// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
 pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
     let mut args = vec![
-        // Without this git renders a path holding any byte above ASCII as a C-quoted
-        // string — `"docs/\303\251tude.md"` — and the register globs would then be matched
-        // against the quoting rather than against the path.
-        "-c".to_string(),
-        "core.quotePath=false".to_string(),
         "log".to_string(),
+        // Without this git writes a name holding a quote, a backslash or a control character as
+        // a C string, and the register globs would then be matched against the quoting rather
+        // than against the path (#2827).
+        "-z".to_string(),
         "--format=%x1e%H%x00%P%x00%s%x00%b%x00".to_string(),
         "--name-only".to_string(),
         // Rename detection is on by default and `--name-only` prints only a rename's
@@ -148,9 +147,11 @@ pub(crate) fn parse_records(text: &str) -> Vec<Subject> {
                 parents: parents.split_whitespace().count(),
                 body: body.trim_end().to_string(),
                 paths: paths
-                    .lines()
-                    .filter(|l| !l.trim().is_empty())
-                    .map(|l| l.to_string())
+                    .strip_prefix("\0\n")
+                    .unwrap_or_default()
+                    .split('\0')
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string)
                     .collect(),
             })
         })
@@ -341,13 +342,13 @@ mod tests {
 
     // -- the parse ------------------------------------------------------------------
     //
-    // `--name-only` makes one commit span an unknown number of lines, so the record
-    // separator is what puts it back together. These pin the shape git actually emits.
+    // `--name-only` gives one commit an unknown number of fields, so the record separator is
+    // what puts it back together. These pin the shape git actually emits.
 
     #[test]
     fn a_record_carries_its_paths() {
-        let out = "\u{1e}aaaaaaaa\0bbbbbbbb\0extract: a thing\0\0\n\n\
-                   .yidam/corpus/a.md\nweb/index.html\n";
+        let out = "\u{1e}aaaaaaaa\0bbbbbbbb\0extract: a thing\0\0\0\n\
+                   .yidam/corpus/a.md\0web/index.html\0";
         let s = parse_records(out);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].verb, "extract");
@@ -358,7 +359,7 @@ mod tests {
     fn a_merge_record_carries_no_paths() {
         // git prints no names for a merge commit without `-m`, which is where
         // `Touch::None` comes from in the field rather than in a fixture.
-        let out = "\u{1e}aaaaaaaa\0bbbbbbbb cccccccc\0Merge branch 'x'\0\0\n";
+        let out = "\u{1e}aaaaaaaa\0bbbbbbbb cccccccc\0Merge branch 'x'\0\0\0";
         let s = parse_records(out);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].parents, 2);
@@ -367,24 +368,23 @@ mod tests {
 
     #[test]
     fn records_do_not_bleed_into_each_other() {
-        // The old parse read one commit per line. With paths on their own lines it would
-        // have read `web/index.html` as a commit; this asserts the boundary is the
-        // separator and not the newline.
-        let out = "\u{1e}aaaaaaaa\0p\0extract: one\0\0\n\nweb/index.html\n\
-                   \u{1e}bbbbbbbb\0p\0open: two\0\0\n\n.yidam/corpus/b.md\n";
+        // A path ends in the NUL a header field ends in; this asserts the boundary is the
+        // separator and not the NUL.
+        let out = "\u{1e}aaaaaaaa\0p\0extract: one\0\0\0\nweb/index.html\0\
+                   \u{1e}bbbbbbbb\0p\0open: two\0\0\0\n.yidam/corpus/b.md\0";
         let s = parse_records(out);
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].paths, vec!["web/index.html"]);
         assert_eq!(s[1].paths, vec![".yidam/corpus/b.md"]);
     }
 
-    /// A body spans lines exactly as paths do, so a line-shaped parse would read every
-    /// body line as a path. The NUL after `%b` is the only boundary between them.
+    /// A body spans lines, so a line-shaped parse would read every body line as a path. The NUL
+    /// after `%b` is the boundary between them.
     #[test]
     fn a_body_line_is_not_read_as_a_path() {
         let out = "\u{1e}aaaaaaaa\0p\0resolve: which permit fields\0\
-                   ## What changed\n\nweb/index.html is named here, not touched.\n\0\n\n\
-                   .yidam/corpus/a.md\n";
+                   ## What changed\n\nweb/index.html is named here, not touched.\n\0\0\n\
+                   .yidam/corpus/a.md\0";
         let s = parse_records(out);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].paths, vec![".yidam/corpus/a.md"]);
@@ -465,5 +465,21 @@ mod tests {
         );
         assert_eq!(s[1].body, "");
         assert_eq!(s[1].paths, vec!["a.txt"]);
+    }
+
+    /// The register globs are matched against these, so a quoted name matches none (#2827).
+    #[cfg(unix)]
+    #[test]
+    fn a_name_git_quotes_is_read_as_it_is() {
+        use crate::git::fixture::{commit, init, write, ODD};
+        let tmp = tempfile::TempDir::new().unwrap();
+        init(tmp.path());
+        for name in ODD {
+            write(tmp.path(), &format!("web/{name}"), "x");
+        }
+        commit(tmp.path(), "extract: the pages");
+        let mut paths = ODD.map(|name| format!("web/{name}"));
+        paths.sort();
+        assert_eq!(read_subjects(tmp.path(), None)[0].paths, paths);
     }
 }

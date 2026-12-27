@@ -77,11 +77,14 @@ pub fn diff_corpus(
     //
     // `--relative` because git names a path from the top of the repository, and a corpus may
     // sit below it (#2818). With it every path here is named from `root`.
-    let diff_text = crate::git::Git::new(&root)
+    //
+    // `.nul_fields()`, because git quotes a name that holds a `"`, a backslash or a control
+    // character. The quoted form does not end in `.yml`, so the node was left out (#2827).
+    let listing = crate::git::Git::new(&root)
         .args(["diff", "--name-status", "--no-renames", "--relative"])
         .rev(&git_range)
         .paths([".yidam/corpus/"])
-        .run()?;
+        .nul_fields()?;
 
     let blobs = Blobs::new(&root);
     let mut node_lines: Vec<String> = Vec::new();
@@ -91,10 +94,9 @@ pub fn diff_corpus(
     let mut nodes: Vec<NodeChange> = Vec::new();
     let mut edges: Vec<EdgeChange> = Vec::new();
 
-    for line in diff_text.lines() {
-        let Some((status, raw_path)) = line.split_once('\t') else {
-            continue;
-        };
+    // Each entry is a status and one path.
+    for entry in listing.chunks_exact(2) {
+        let (status, raw_path) = (entry[0].as_str(), entry[1].as_str());
         let path = Path::new(raw_path);
 
         // Skip ontology schema files; only handle instance .yml files

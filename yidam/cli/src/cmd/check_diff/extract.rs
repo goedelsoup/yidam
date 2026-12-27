@@ -104,7 +104,8 @@ pub fn introduced(diff: &str) -> Vec<Decl> {
         // The two file headers are tested before the `+`/`-` arms below, and must stay that
         // way: `+++ b/x.rs` starts with `+`.
         if let Some(path) = raw.strip_prefix("+++ ") {
-            file = path.strip_prefix("b/").unwrap_or(path).to_string();
+            let path = crate::git::patch_path(path);
+            file = path.strip_prefix("b/").unwrap_or(&path).to_string();
             rust = file.ends_with(".rs");
             continue;
         }
@@ -392,5 +393,23 @@ pub(crate) struct Canvass {
     fn a_leading_underscore_does_not_produce_a_leading_dash() {
         assert_eq!(kebab("_Private"), "private");
         assert_eq!(kebab(""), "");
+    }
+
+    /// git puts a tab after a name that holds a space, and quotes one that holds a `"`. Neither
+    /// ended in `.rs`, so what the file declares was not asked about.
+    #[test]
+    fn a_file_whose_name_git_marks_up_is_still_rust() {
+        for (written, file) in [
+            (
+                "b/crates/my crate/src/lib.rs\t",
+                "crates/my crate/src/lib.rs",
+            ),
+            (r#""b/crates/a\"b/src/lib.rs""#, "crates/a\"b/src/lib.rs"),
+        ] {
+            let diff = format!("+++ {written}\n@@ -0,0 +1 @@\n+pub struct Permit;\n");
+            let got = introduced(&diff);
+            assert_eq!(got.len(), 1, "{written}");
+            assert_eq!(got[0].file, file);
+        }
     }
 }

@@ -173,6 +173,32 @@ fn the_text_names_a_node_as_the_json_does() {
     assert!(!text.contains("sub/"), "{text}");
 }
 
+/// git writes a name that holds a `"`, a backslash or a control character as a C string, which
+/// does not end in `.yml` (#2827).
+#[cfg(unix)]
+#[test]
+fn a_node_whose_name_git_quotes_is_reported() {
+    for at in ["", "sub"] {
+        for name in ["q\"uote", "back\\slash", "a\ttab", " lead", "two\nlines"] {
+            let repo = repository(&[at], at);
+            let root = repo.path().join(at);
+            let node = root.join(format!(".yidam/corpus/lead/{name}.yml"));
+            for standing in ["open", "verified"] {
+                std::fs::write(&node, lead("Odd", standing, "../lead/changed.yml")).unwrap();
+                commit(repo.path(), standing);
+            }
+            let got = report(&root, &["--root", "."], &[]);
+            let expected = json!([{
+                "node": format!("corpus/lead/{name}.yml"),
+                "status": "modified",
+                "label": "Odd",
+                "claims_changed": 1,
+            }]);
+            assert_eq!(got["nodes"], expected, "{at:?}");
+        }
+    }
+}
+
 /// `diff.relative` in a user's config moves what git names a path from. Neither value may move
 /// the report.
 #[test]

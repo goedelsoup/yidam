@@ -18,16 +18,45 @@ use crate::common::git::{git, git_at, init, out};
 struct Repo {
     dir: tempfile::TempDir,
     at: &'static str,
+    /// Whether the files in [`NAMED`] have names git quotes.
+    odd: bool,
 }
+
+/// The files [`Repo::odd`] renames, each without its extension.
+const NAMED: &[&str] = &[
+    "claim/a",
+    "concept/b",
+    "concept/c",
+    "concept/proposed",
+    "concept/q",
+    "concept/seated",
+    "catalog/source",
+    "resolutions/e",
+    "resolutions/f",
+    "web/index",
+];
+
+/// What an odd name ends in. git writes a name that holds a `"` as a C string.
+const ODD: &str = "\"~";
 
 impl Repo {
     fn new(at: &'static str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         init(dir.path(), "t@t.co", "T");
-        Self { dir, at }
+        let odd = false;
+        Self { dir, at, odd }
+    }
+
+    /// `text` with every name in [`NAMED`] as this repository has it.
+    fn named(&self, text: &str) -> String {
+        let names = NAMED.iter().filter(|_| self.odd);
+        names.fold(text.to_string(), |text, name| {
+            text.replace(&format!("{name}."), &format!("{name}{ODD}."))
+        })
     }
 
     fn write(&self, rel: &str, text: &str) {
+        let (rel, text) = (self.named(rel), self.named(text));
         let path = self.dir.path().join(self.at).join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -51,7 +80,7 @@ impl Repo {
     }
 
     /// What `args` prints, with each commit named by its subject. The two repositories hold the
-    /// same commits under different ids.
+    /// same commits under different ids. An odd name is printed as the plain one it stands for.
     fn run(&self, args: &[&str]) -> String {
         let root = self.dir.path().join(self.at);
         let mut cmd = common::yidam();
@@ -66,7 +95,7 @@ impl Repo {
                 text = text.replace(&sha[..n], &format!("<{subject}>"));
             }
         }
-        text
+        text.replace("\\\"~", "").replace(ODD, "")
     }
 
     fn json(&self, args: &[&str]) -> Value {
@@ -82,7 +111,13 @@ impl Repo {
 fn both(history: fn(&Repo)) -> [Repo; 2] {
     let top = Repo::new("");
     history(&top);
-    let sub = Repo::new("sub");
+    [top, below("sub", false, history)]
+}
+
+/// `history` in the directory `at` of a repository with a corpus above it.
+fn below(at: &'static str, odd: bool, history: fn(&Repo)) -> Repo {
+    let mut sub = Repo::new(at);
+    sub.odd = odd;
     let above = |rel: &str, text: &str| {
         let path = sub.dir.path().join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -101,7 +136,7 @@ fn both(history: fn(&Repo)) -> [Repo; 2] {
         "# Another repository's\n",
     );
     history(&sub);
-    [top, sub]
+    sub
 }
 
 /// Every violation, as `check: node — detail`.
@@ -481,5 +516,191 @@ fn lint_reads_a_sanghas_history() {
         let got = violations(&sub, id);
         assert_eq!(got.len(), count, "{id}\n{}", found(&sub));
         assert!(got[0].to_string().contains(names), "{id}: {}", got[0]);
+    }
+}
+
+type History = fn(&Repo);
+
+/// Every report above, over each history it reads.
+const REPORTS: &[(History, &[&[&str]])] = &[
+    (
+        inquiry,
+        &[
+            &["replay", "--every", "0"],
+            &["lint", "--commits", "--warn"],
+            &["due"],
+            &["score", "HEAD~1..HEAD"],
+            &["diff", "HEAD~7..HEAD"],
+        ],
+    ),
+    (sangha, &[&["lint", "--warn"]]),
+    (phases, &[&["due"], &["phases"]]),
+];
+
+/// Each report over a history at the top of a repository, and over the same one in `other`.
+fn reported_alike(other: impl Fn(History) -> Repo) {
+    for (history, reports) in REPORTS {
+        let top = Repo::new("");
+        history(&top);
+        let other = other(*history);
+        for args in *reports {
+            let [top, other] = [&top, &other].map(|r| but_for_the_name(r.json(args)));
+            assert_same(&top, &other);
+        }
+    }
+}
+
+/// `report` without the check whose finding is that a node's name is an odd one.
+fn but_for_the_name(mut report: Value) -> Value {
+    let Some(checks) = report["checks"].as_array_mut() else {
+        return report;
+    };
+    let Some(at) = checks.iter().position(|c| c["id"] == "name-not-a-slug") else {
+        return report;
+    };
+    let named = checks.remove(at)["violations"].as_array().unwrap().len() as u64;
+    let gate = &mut report["gate"]["new_violations"];
+    *gate = (gate.as_u64().unwrap() - named).into();
+    report
+}
+
+/// git answers for a file it does not hold with the name it was asked for and `missing`. The
+/// second word of this directory's name is a type and the third a size, which is what a reader
+/// of that answer looks for there (#2915).
+#[test]
+fn a_directory_with_spaces_in_its_name_reads_the_same() {
+    reported_alike(|history| below("x blob 2026 v2", false, history));
+}
+
+/// A directory whose name starts with a space, which a trimmed answer loses.
+#[cfg(unix)]
+#[test]
+fn a_directory_whose_name_starts_with_a_space_reads_the_same() {
+    reported_alike(|history| below(" sub", false, history));
+}
+
+/// git quotes these names, and a quoted name matches no path (#2827).
+#[cfg(unix)]
+#[test]
+fn a_file_whose_name_git_quotes_reads_the_same() {
+    reported_alike(|history| below("sub", true, history));
+    reported_alike(|history| {
+        let mut top = Repo::new("");
+        top.odd = true;
+        history(&top);
+        top
+    });
+}
+
+/// A node moved into the corpus from beside it, and one moved out.
+fn crossing(r: &Repo) {
+    let beside = |name: &str| r.dir.path().join("drafts").join(name);
+    let node = |name: &str| {
+        let corpus = r.dir.path().join(r.at).join(".yidam/corpus/concept");
+        corpus.join(format!("{name}.yml"))
+    };
+    std::fs::create_dir_all(beside("")).unwrap();
+    let text = "class: concept\nlabel: Moved\nproperties:\n  drawn: from a long enough text\n";
+    std::fs::write(beside("in.yml"), text).unwrap();
+    r.write(".yidam/config.toml", "[lint]\nescalate_after = 9\n");
+    r.write(".yidam/corpus/concept.ont.yml", "class: concept\n");
+    r.write(
+        ".yidam/corpus/concept/out.yml",
+        &text.replace("Moved", "Out"),
+    );
+    r.commit(1, "genesis: a node and a draft");
+    std::fs::rename(beside("in.yml"), node("in")).unwrap();
+    r.commit(2, "establish: the draft");
+    std::fs::rename(node("out"), beside("out.yml")).unwrap();
+    r.commit(3, "revise: a node goes back to the drafts");
+}
+
+/// git pairs the two halves of a move, and one half here is not a file of the corpus.
+#[test]
+fn a_file_renamed_across_the_corpus_s_boundary_is_added_or_removed() {
+    let repos = both(crossing);
+    for args in [
+        &["replay", "--every", "0"][..],
+        &["lint", "--warn", "--commits"],
+        &["due"],
+        &["diff", "HEAD~1..HEAD"],
+    ] {
+        let [top, sub] = repos.each_ref().map(|r| r.json(args));
+        assert_same(&top, &sub);
+    }
+    let changed = |range: &str| {
+        let report = repos[1].json(&["diff", range]);
+        let nodes = report["nodes"].as_array().unwrap().iter();
+        let of = |n: &Value| format!("{} {}", n["status"], n["node"]).replace('"', "");
+        nodes.map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(changed("HEAD~2..HEAD~1"), ["added corpus/concept/in.yml"]);
+    assert_eq!(changed("HEAD~1..HEAD"), ["removed corpus/concept/out.yml"]);
+    // It has been uncited since the commit that moved it in, and not since it was a draft.
+    let lint = repos[1].json(&["lint", "--warn"]);
+    let orphans = violations(&lint, "orphan-in");
+    assert_eq!(orphans.len(), 1, "{}", found(&lint));
+    let detail = orphans[0]["detail"].as_str().unwrap();
+    assert!(detail.contains("since 2026-01-02"), "{detail}");
+}
+
+/// Branches of files whose names are patterns to git, or that git quotes: each `/open` one is
+/// in flight, and a squash merge landed each `/landed` one.
+#[cfg(unix)]
+fn named_phases(r: &Repo) {
+    r.write(".yidam/corpus/concept.ont.yml", "class: concept\n");
+    r.commit(1, "genesis: a class");
+    let branches = [
+        ("phase/pattern", "a*"),
+        ("phase/quoted", "back\\slash"),
+        ("rigpa/quoted", "a \"word\""),
+        ("phase/magic", ":(top)x"),
+    ];
+    for (branch, name) in branches {
+        for state in ["open", "landed"] {
+            r.switch(&["-c", &format!("{branch}-{state}"), "main"]);
+            for part in ["one", "two"] {
+                let node = format!(".yidam/corpus/concept/{name}-{state}-{part}.yml");
+                r.write(&node, "class: concept\n");
+                r.commit(2, &format!("establish: {branch} {state} {part}"));
+            }
+        }
+        r.switch(&["main"]);
+        let landed = format!("{branch}-landed");
+        git(r.dir.path(), &["merge", "-q", "--squash", &landed]);
+        r.commit(3, &format!("phase: {landed}"));
+    }
+    // What `a*-landed-one.yml` matches as a pattern, changed after that branch was merged.
+    r.write(
+        ".yidam/corpus/concept/ab-landed-one.yml",
+        "class: concept\n",
+    );
+    r.commit(4, "establish: another");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_branch_s_state_does_not_depend_on_what_its_files_are_called() {
+    for r in &both(named_phases) {
+        for literal in [None, Some("1")] {
+            let root = r.dir.path().join(r.at);
+            let mut cmd = common::yidam();
+            cmd.args(["phases", "--format", "json", "--root"])
+                .arg(&root);
+            cmd.envs(literal.map(|on| ("GIT_LITERAL_PATHSPECS", on)));
+            let done = cmd.output().unwrap();
+            let report: Value = serde_json::from_slice(&done.stdout).unwrap();
+            let phases = report["phases"].as_array().unwrap();
+            assert_eq!(phases.len(), 8, "{report:#}");
+            for phase in phases {
+                let name = phase["name"].as_str().unwrap();
+                let state = if name.ends_with("open") {
+                    "active"
+                } else {
+                    "rewritten"
+                };
+                assert_eq!(phase["state"], state, "{name}, {:?}, {literal:?}", r.at);
+            }
+        }
     }
 }

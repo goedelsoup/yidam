@@ -647,11 +647,10 @@ impl<'a> AtCommit<'a> {
             .stdin(format!("{}:./{rel}\n", self.commit))
             .run()?;
         // `<object> blob <size>`; anything else is a word for why the link led nowhere.
-        let mut fields = said.split_whitespace();
-        let object = fields.next();
-        Ok(object
-            .filter(|_| fields.next() == Some("blob"))
-            .map(str::to_string))
+        Ok(match crate::git::object_header(&said) {
+            Some((object, "blob", _)) => Some(object.to_string()),
+            _ => None,
+        })
     }
 
     /// The digest of `rel`, or of nothing where the commit holds none.
@@ -852,12 +851,7 @@ fn partition_plan(m: &Manifest, plan: &[&str]) -> Result<(Vec<String>, Vec<Refus
 
 /// The paths the commits between `from` and HEAD changed, which the checkout does not hold.
 fn landed_since(root: &Path, from: &str) -> Vec<String> {
-    paths(git(
-        root,
-        None,
-        &["diff", "--name-only", from, "HEAD", "--"],
-        None,
-    ))
+    listed(root, &["diff", "--name-only", from, "HEAD", "--"]).unwrap_or_default()
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1381,23 +1375,12 @@ impl UpstreamAsk {
     fn read(root: &Path, phase: &str, branch: &str, baseline: &str) -> Self {
         use crate::upstream;
         let repository = upstream::template_slug(root);
-        let unlaid: Vec<String> = git(
-            root,
-            None,
-            &[
-                "diff",
-                "--name-only",
-                "--diff-filter=A",
-                &format!("{baseline}...{branch}"),
-            ],
-            None,
-        )
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && upstream::is_unlaid(l))
-        .map(str::to_string)
-        .collect();
+        let range = format!("{baseline}...{branch}");
+        let unlaid: Vec<String> = listed(root, &["diff", "--name-only", "--diff-filter=A", &range])
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| upstream::is_unlaid(p))
+            .collect();
         let not_base = format!("^{baseline}");
         let cited = upstream::citations(root, &[branch, &not_base], &repository).issues;
         let draft = (!unlaid.is_empty() && cited.is_empty()).then(|| {
@@ -1507,7 +1490,8 @@ struct RegenSettle {
 fn remote_copy(root: &Path, name: &str) -> Option<String> {
     let pattern = format!("refs/remotes/*/{name}");
     let args = ["for-each-ref", "--format=%(refname:lstrip=2)", &pattern];
-    paths(git(root, None, &args, None)).into_iter().next()
+    let refs = git(root, None, &args, None).ok()?;
+    refs.lines().next().map(str::to_string)
 }
 
 /// The branch this phase settles onto: the one its record names (#2840).
@@ -1680,15 +1664,11 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
     let record = record::path(slug);
     let range = format!("{baseline}...{branch}");
     let moved = moved_from(root, &range);
-    let changed: Vec<String> = paths(git(
-        root,
-        None,
-        &["diff", "--name-only", "--no-renames", &range],
-        None,
-    ))
-    .into_iter()
-    .filter(|p| *p != record)
-    .collect();
+    let changed: Vec<String> = listed(root, &["diff", "--name-only", "--no-renames", &range])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| *p != record)
+        .collect();
     let Ok(base) = git(root, None, &["merge-base", baseline, branch], None) else {
         return changed;
     };
@@ -1961,7 +1941,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         // both halves in one read, and it is against `HEAD` rather than the index because
         // the checkout `phase run` leaves behind is the case: the index and the tree agree
         // with each other and both are one commit behind the branch.
-        dirty = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+        dirty = listed(root, &["diff", "--name-only", "HEAD"])?;
         if dirty.is_empty() && !others.is_empty() {
             dirty = Refreshed::head(root)?.read_by_regen(root, &others)?;
             untracked = !dirty.is_empty();
@@ -2005,7 +1985,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
                 // Not ready even where no candidate explains it: a block is a function of the
                 // commit, and `regen --check` fails wherever the commit is checked out. But a file
                 // that differs here may hold the refresh, which nobody has staged.
-                let edited = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+                let edited = listed(root, &["diff", "--name-only", "HEAD"])?;
                 committed.retain(|s| !edited.contains(&s.file));
             }
             untracked = !committed.is_empty();
@@ -2032,7 +2012,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
 fn staged_against(root: &Path, tree: &str) -> Result<Vec<String>> {
     let index = ["diff", "--cached", "--name-only", "--no-renames"];
     let index = [&index[..], &["--ignore-submodules=none", tree]].concat();
-    Ok(listed(&git(root, None, &index, None)?))
+    listed(root, &index)
 }
 
 /// The files whose state here is neither the commit's nor a refresh `settle` staged: the ones
@@ -2061,7 +2041,7 @@ fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>>
             }
         })
         .collect();
-    for file in listed(&git(root, None, &["diff", "--name-only"], None)?) {
+    for file in listed(root, &["diff", "--name-only"])? {
         if !out.iter().any(|f| f.file == file) {
             out.push(Differs::UnstagedChange.at(file));
         }
@@ -2079,14 +2059,14 @@ const BUILT: [&str; 5] = ["bin", "embeddings", "index", "tonpa", "vault"];
 /// `yidam tonpa install` unpacked.
 fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
     let args = ["ls-files", "--others", "--exclude-standard"];
-    let mut others = listed(&git(root, None, &args, None)?);
+    let mut others = listed(root, &args)?;
     let ignored = crate::git::Git::new(root)
         .args(args)
         .arg("--ignored")
         .paths([".yidam"])
         .paths(BUILT.iter().map(|dir| format!(":(exclude).yidam/{dir}")))
-        .run()?;
-    others.extend(listed(&ignored));
+        .nul_fields()?;
+    others.extend(ignored);
     others.retain(|p| {
         let ext = Path::new(p).extension().and_then(|e| e.to_str());
         matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
@@ -2106,19 +2086,9 @@ fn untracked_inputs(root: &Path) -> Result<Vec<String>> {
     crate::cmd::Refreshed::head(root)?.read_by_regen(root, &others)
 }
 
-/// [`listed`], or nothing where git refused.
-fn paths(listing: Result<String>) -> Vec<String> {
-    listed(&listing.unwrap_or_default())
-}
-
-/// The lines of a `--name-only` listing.
-fn listed(listing: &str) -> Vec<String> {
-    listing
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect()
+/// The paths a `git diff --name-only` or `git ls-files` lists.
+fn listed(root: &Path, args: &[&str]) -> Result<Vec<String>> {
+    crate::git::Git::new(root).args(args).nul_fields()
 }
 
 /// The subject of the `regen:` commit the printed sequence opens with.

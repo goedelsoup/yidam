@@ -163,11 +163,13 @@ pub fn corpus_paths_changed_since(root: &Path, commit: &str) -> Option<Vec<PathB
         .args(["diff", "--name-only", "--relative"])
         .rev(commit)
         .paths([&corpus])
-        .lines()?;
+        .nul_fields()
+        .ok()?;
     let untracked = Git::new(root)
         .args(["ls-files", "--others", "--exclude-standard"])
         .paths([&corpus])
-        .lines()?;
+        .nul_fields()
+        .ok()?;
     Some(
         changed
             .into_iter()
@@ -336,5 +338,26 @@ mod tests {
     fn no_repository_is_no_index() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(resolve(tmp.path()), Resolution::None);
+    }
+
+    /// A changed node and one git was not told about, each under a name git quotes (#2827).
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_file_whose_name_git_quotes_is_named_as_it_is() {
+        use crate::git::fixture::ODD;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        let path = |name: &str| format!(".yidam/corpus/concept/{name}");
+        write(root, &path(ODD[0]), "a");
+        commit(root, "genesis: test");
+        for name in ODD {
+            write(root, &path(name), "b");
+        }
+        let changed = corpus_paths_changed_since(root, "HEAD").unwrap();
+        assert_eq!(changed.len(), ODD.len());
+        for name in ODD {
+            assert!(changed.contains(&PathBuf::from(path(name))), "{changed:?}");
+        }
     }
 }
