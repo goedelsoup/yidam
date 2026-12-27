@@ -295,6 +295,8 @@ impl Writer {
                     return Ok(None);
                 }
                 let index = Some(d.index.path());
+                // `--cacheinfo` names a path from the top of the repository.
+                let prefix = crate::git::prefix(root);
                 for (rel, content) in files {
                     let blob = git_at(
                         root,
@@ -309,7 +311,7 @@ impl Writer {
                             "update-index",
                             "--add",
                             "--cacheinfo",
-                            &format!("100644,{blob},{rel}"),
+                            &format!("100644,{blob},{prefix}{rel}"),
                         ],
                         None,
                     )?;
@@ -537,6 +539,30 @@ mod tests {
                 crate::git::fixture::FIXTURE_EMAIL
             )
         );
+    }
+
+    /// A detached commit is made where the corpus is, below another of the same names (#2951).
+    #[test]
+    fn a_detached_writer_writes_below_the_top_of_the_repository() {
+        use crate::git::fixture;
+        let dir = repo();
+        let top = dir.path();
+        fixture::write(top, &format!("sub/{ENTRY}"), "---\nname: a\n---\n\n# A\n");
+        fixture::commit(top, "scaffold: a second catalog");
+        let root = &top.join("sub");
+        let head = git(root, &["rev-parse", "HEAD"]).unwrap();
+        let mut w = Writer::Detached(Detached::new(root, &head).unwrap());
+        w.commit(root, WHO, "refresh: a from its source", "", &edited())
+            .unwrap()
+            .expect("an edit was made");
+        let Writer::Detached(done) = &w else {
+            unreachable!()
+        };
+        assert_eq!(
+            fixture::git_out(top, &["diff", "--name-status", &head, done.tip()]),
+            format!("M\tsub/{ENTRY}")
+        );
+        assert_eq!(done.written()[0].0, ENTRY, "named from the corpus");
     }
 
     /// The `Option<Commit>` contract holds detached: the same bytes are no commit.
