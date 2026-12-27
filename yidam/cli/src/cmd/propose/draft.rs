@@ -148,16 +148,75 @@ pub struct Eligible {
     pub age: Option<Age>,
 }
 
-/// The gating findings of a run, as [`Eligible`] rows.
+/// The findings `propose` asks about: what a question has to be about to be drafted or to stand.
 ///
-/// `gating` is the `(check, node)` set the baseline diff reports as introduced or expired —
-/// computed by the caller, because deciding what the gate forgives is the baseline's job and
-/// not this module's.
-pub fn eligible(checks: &[Check], gating: &BTreeSet<(String, String)>) -> Vec<Eligible> {
+/// By the finding and not by its check and node (#2883). One that fails the gate says nothing of
+/// another beside it that the baseline forgives, or of one that was fixed.
+#[derive(Debug, Default)]
+pub struct Live {
+    /// `(check, node, words)` of each.
+    findings: BTreeSet<(String, String, String)>,
+    /// `(check, node)` of each whose words change with the clock. Such a check reports a node
+    /// once, so a question about it is matched by these two alone.
+    clocked: BTreeSet<(String, String)>,
+}
+
+impl Live {
+    /// Take in one finding. `clocked` is whether its words change with time.
+    pub fn insert(&mut self, check: &str, node: &str, detail: &str, clocked: bool) {
+        if clocked {
+            self.clocked.insert((check.into(), node.into()));
+        }
+        self.findings
+            .insert((check.into(), node.into(), detail.into()));
+    }
+
+    /// Whether any finding of `check` on `node` is among them.
+    pub fn any(&self, check: &str, node: &str) -> bool {
+        self.words(check, node).next().is_some()
+    }
+
+    fn words<'a>(&'a self, check: &'a str, node: &'a str) -> impl Iterator<Item = &'a str> {
+        let rows = self.findings.iter();
+        rows.filter(move |(c, n, _)| c == check && n == node)
+            .map(|(_, _, said)| said.as_str())
+    }
+
+    fn clocked(&self, check: &str, node: &str) -> bool {
+        self.clocked.contains(&(check.into(), node.into()))
+    }
+
+    /// Whether the question `f` records on `node` is about one of them.
+    ///
+    /// A record whose words a person changed does not hold the finding's, so any finding of its
+    /// check there keeps it.
+    pub fn holds_record(&self, node: &str, f: &crate::findings::Finding) -> bool {
+        if self.clocked(&f.check, node) || !f.id_is_ours() {
+            return self.any(&f.check, node);
+        }
+        let asked = flat(&f.detail);
+        self.words(&f.check, node).any(|said| flat(said) == asked)
+    }
+
+    /// The same for a paragraph an earlier release wrote. One a person reworded is kept as such a
+    /// record is.
+    pub fn holds_paragraph(&self, node: &str, m: &Marked) -> bool {
+        match crate::cmd::migrate_findings::reconstruct(m) {
+            Some(f) => self.holds_record(node, &f),
+            None => self.any(&m.check, node),
+        }
+    }
+}
+
+/// The findings of a run that are in `live`, as [`Eligible`] rows.
+///
+/// `live` is computed by the caller, because deciding what the gate forgives is the baseline's
+/// job and not this module's.
+pub fn eligible(checks: &[Check], live: &Live) -> Vec<Eligible> {
     let mut out: Vec<Eligible> = checks
         .iter()
         .flat_map(|c| c.violations.iter().map(move |v| (c, v)))
-        .filter(|(c, v)| gating.contains(&(c.id.to_string(), v.node.clone())))
+        .filter(|(c, v)| live.words(c.id, &v.node).any(|said| said == v.detail))
         .map(|(c, v)| Eligible {
             check: c.id.to_string(),
             node: v.node.clone(),
@@ -516,9 +575,11 @@ pub fn withdraw_proposal(head: &str, e: &Eligible, threshold: usize) -> Option<P
     })
 }
 
-/// `text` on one line, as [`Marked::text`] holds a paragraph.
+/// A finding's words on one line, as [`Marked::text`] holds a paragraph, and without the full
+/// stop an earlier release left out of the paragraph it wrote.
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.trim_end_matches('.').to_string()
 }
 
 /// Why a node's question is closed: what became of the finding that raised it.
@@ -534,8 +595,9 @@ pub enum Closed {
     /// Its words are not reported, and other words of its check on the node are.
     ///
     /// That is a different finding, or this one changed: many findings name or count other
-    /// nodes. Nothing here can tell which, so the commit says neither.
-    Another,
+    /// nodes. Nothing here can tell which, so the commit says neither. `fails` is whether
+    /// one of them fails the gate.
+    Another { fails: bool },
     /// It is reported as an error, and the baseline holds it.
     Forgiven,
     /// It is reported below an error, so nothing fails on it.
@@ -543,22 +605,33 @@ pub enum Closed {
 }
 
 impl Closed {
-    /// What became of the finding `f` records on `node`, which is not failing the gate.
-    pub fn of_record(checks: &[Check], node: &str, f: &crate::findings::Finding) -> Self {
+    /// What became of the finding `f` records on `node`, which is not in `live`.
+    pub fn of_record(
+        checks: &[Check],
+        live: &Live,
+        node: &str,
+        f: &crate::findings::Finding,
+    ) -> Self {
         let asked = flat(&f.detail);
-        Self::read(checks, &f.check, node, |said| asked == said)
+        Self::read(checks, live, &f.check, node, |said| asked == said)
     }
 
     /// The same for a paragraph, which holds the finding's words among its own.
-    pub fn of_paragraph(checks: &[Check], node: &str, m: &Marked) -> Self {
-        Self::read(checks, &m.check, node, |said| m.text.contains(said))
+    pub fn of_paragraph(checks: &[Check], live: &Live, node: &str, m: &Marked) -> Self {
+        Self::read(checks, live, &m.check, node, |said| m.text.contains(said))
     }
 
     /// `asked` is whether a finding's words are the ones the question carried.
     ///
     /// A dated check is matched by node alone. It reports a node once, and its words count the
     /// commits since, so they are never the ones the question was opened with.
-    fn read(checks: &[Check], check: &str, node: &str, asked: impl Fn(&str) -> bool) -> Self {
+    fn read(
+        checks: &[Check],
+        live: &Live,
+        check: &str,
+        node: &str,
+        asked: impl Fn(&str) -> bool,
+    ) -> Self {
         let found: Vec<_> = checks
             .iter()
             .filter(|c| c.id == check)
@@ -571,7 +644,9 @@ impl Closed {
             .peekable();
         match same.peek().is_some() {
             false if found.is_empty() => Self::Gone,
-            false => Self::Another,
+            false => Self::Another {
+                fails: live.any(check, node),
+            },
             true if same.any(|(c, v)| c.gates(v)) => Self::Forgiven,
             true => Self::Quiet,
         }
@@ -580,7 +655,7 @@ impl Closed {
     fn subject(self, node: &str, check: &str) -> String {
         let said = match self {
             Self::Gone => format!("the [{check}] finding this question carried is gone"),
-            Self::Another => {
+            Self::Another { .. } => {
                 format!("lint no longer reports this [{check}] finding in these words")
             }
             Self::Forgiven => format!("the baseline now forgives this [{check}] finding"),
@@ -597,10 +672,11 @@ impl Closed {
             Self::Gone => format!(
                 "The [{check}] finding this question carried is no longer reported at `{node}`."
             ),
-            Self::Another => format!(
+            Self::Another { fails } => format!(
                 "`yidam lint` no longer reports the [{check}] finding at `{node}` in the words \
                  this question carried. It reports a [{check}] finding there in other words, \
-                 which may be the same one changed. No [{check}] finding there fails the gate."
+                 which may be the same one changed. {} [{check}] finding there fails the gate.",
+                if fails { "A" } else { "No" }
             ),
             Self::Forgiven => format!(
                 "{still}, and `.yidam/lint-baseline.yml` now forgives it. If its entry expires, \
@@ -753,17 +829,39 @@ mod tests {
             "orphan-in",
             vec![
                 aged("a.yml", "nothing links to this node", 200),
+                aged("a.yml", "another the baseline forgives", 200),
                 aged("b.yml", "nothing links to this node", 3),
             ],
         )];
-        let gating = BTreeSet::from([("orphan-in".to_string(), "a.yml".to_string())]);
-        let e = eligible(&checks, &gating);
+        let mut live = Live::default();
+        live.insert("orphan-in", "a.yml", "nothing links to this node", false);
+        let e = eligible(&checks, &live);
         assert_eq!(
             e.len(),
             1,
             "a finding the baseline forgives is not proposed about"
         );
         assert_eq!(e[0].node, "a.yml");
+        assert_eq!(e[0].detail, "nothing links to this node");
+    }
+
+    /// The words decide, with or without the full stop a paragraph lost. Where the clock or a
+    /// person changed them, the check and the node do.
+    #[test]
+    fn a_question_is_live_by_its_findings_words() {
+        let f = |said: &str| crate::findings::Finding::open("x", said, "abc1234");
+        let mut live = Live::default();
+        live.insert("x", "a.yml", "It says so.", false);
+        assert!(live.holds_record("a.yml", &f("It says so.")));
+        assert!(live.holds_record("a.yml", &f("It says so")));
+        assert!(!live.holds_record("a.yml", &f("It says other")));
+        assert!(!live.holds_record("b.yml", &f("It says so.")));
+        let mut edited = f("It says so.");
+        edited.detail = "I looked".into();
+        assert!(live.holds_record("a.yml", &edited));
+        assert!(!live.holds_record("b.yml", &edited));
+        live.insert("x", "b.yml", "9 commit(s)", true);
+        assert!(live.holds_record("b.yml", &f("2 commit(s)")));
     }
 
     /// Withdrawal reads the check and not the gate: a corpus may declare that an uncited
@@ -774,7 +872,7 @@ mod tests {
             "orphan-in",
             vec![aged("a.yml", "nothing links to this node", 500)],
         )];
-        assert_eq!(eligible(&checks, &BTreeSet::new()).len(), 0);
+        assert_eq!(eligible(&checks, &Live::default()).len(), 0);
         assert_eq!(uncited(&checks).len(), 1);
     }
 
@@ -850,8 +948,9 @@ mod tests {
         let read = |checks: &[Check], detail: &str| {
             let f = crate::findings::Finding::open("dangling-edge", detail, "abc1234");
             let m = marked(&legacy("dangling-edge", detail)).remove(0);
-            let of = Closed::of_record(checks, "a.yml", &f);
-            assert_eq!(of, Closed::of_paragraph(checks, "a.yml", &m));
+            let live = Live::default();
+            let of = Closed::of_record(checks, &live, "a.yml", &f);
+            assert_eq!(of, Closed::of_paragraph(checks, &live, "a.yml", &m));
             of
         };
         let mut quiet = said("no b.yml");
@@ -859,7 +958,10 @@ mod tests {
         assert_eq!(read(&[], "no b.yml"), Closed::Gone);
         assert_eq!(read(&[said("no b.yml")], "no b.yml"), Closed::Forgiven);
         assert_eq!(read(&[quiet], "no b.yml"), Closed::Quiet);
-        assert_eq!(read(&[said("no a.yml")], "no b.yml"), Closed::Another);
+        assert_eq!(
+            read(&[said("no a.yml")], "no b.yml"),
+            Closed::Another { fails: false }
+        );
     }
 
     /// An orphan's words count the commits it has stood for, so they change at every one.
@@ -867,7 +969,8 @@ mod tests {
     fn a_dated_finding_is_the_same_one_at_a_later_age() {
         let checks = [check("orphan-in", vec![aged("a.yml", "uncited, 9 commit(s)", 9)]).dated()];
         let f = crate::findings::Finding::open("orphan-in", "uncited, 2 commit(s)", "abc1234");
-        assert_eq!(Closed::of_record(&checks, "a.yml", &f), Closed::Forgiven);
+        let of = Closed::of_record(&checks, &Live::default(), "a.yml", &f);
+        assert_eq!(of, Closed::Forgiven);
     }
 
     #[test]

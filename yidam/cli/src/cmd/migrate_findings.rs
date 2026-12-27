@@ -111,7 +111,7 @@ struct FilePlan {
 ///
 /// `m.text` is the paragraph joined and whitespace-collapsed, which is what makes this a match
 /// against one line rather than an unwrap of a wrapped block.
-fn reconstruct(m: &Marked) -> Option<Finding> {
+pub(crate) fn reconstruct(m: &Marked) -> Option<Finding> {
     let at = m.text.find(MARKER)?;
     let rest = &m.text[at + MARKER.len()..];
     let (opened_at, rest) = rest.split_once(" [")?;

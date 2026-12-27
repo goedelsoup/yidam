@@ -1642,3 +1642,390 @@ fn accept_refuses_before_it_starts_and_changes_nothing() {
     git(root, &["checkout", "-q", "--detach"]);
     refused(&[&named[1]], "HEAD is detached");
 }
+
+// ── which finding a question is about (#2862, #2883) ──────────────────────────
+
+/// Every draft of a dry run, as its verb and the words it quotes.
+fn quoted(root: &Path) -> Vec<(String, String)> {
+    let report = json(root, &["--dry-run"]);
+    let rows = report["proposals"].as_array().unwrap().iter();
+    let said = |p: &serde_json::Value, key: &str| p[key].as_str().unwrap().to_string();
+    rows.map(|p| (said(p, "verb"), said(p, "detail"))).collect()
+}
+
+/// Whether the drafts are these, each a verb and a word its finding holds.
+fn assert_quoted(root: &Path, want: &[(&str, &str)]) {
+    let got = quoted(root);
+    let same = got.len() == want.len()
+        && got
+            .iter()
+            .zip(want)
+            .all(|((verb, said), (v, word))| verb == v && said.contains(word));
+    assert!(same, "wanted {want:?}, got {got:?}");
+}
+
+fn undangle(root: &Path, target: &str) {
+    let path = root.join(CITED);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let edge = format!("  - target: ./{target}.yml\n    relationship: refines\n");
+    assert!(text.contains(&edge), "{text}");
+    std::fs::write(&path, text.replace(&edge, "")).unwrap();
+}
+
+/// `cited` holding an entry inside its limit, and after it one that ran out.
+///
+/// The file lists `gone-a` first. `gone-b` was blessed four corpus commits before it.
+fn one_expired() -> tempfile::TempDir {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    dangle(root, "gone-b");
+    commit(root, "establish: cited refines something missing");
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+    for n in 0..3 {
+        append(root, CITED, &format!("# remark {n}\n"));
+        commit(root, "revise: a remark");
+    }
+    undangle(root, "gone-b");
+    dangle(root, "gone-a");
+    dangle(root, "gone-b");
+    commit(root, "establish: another");
+    common::run(root, &["lint", "--bless"]).ok();
+    expire_after(root, 4);
+    commit(root, "refresh: baseline");
+    let lint = common::run(root, &["lint"]);
+    assert!(
+        lint.said().contains("0 introduced, 1 expired, 0 stale"),
+        "{}",
+        lint.said()
+    );
+    dir
+}
+
+/// Set the baseline's `expire_after`.
+fn expire_after(root: &Path, commits: usize) {
+    let path = root.join(".yidam/lint-baseline.yml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let clock = format!("\nexpire_after: {commits}\nviolations:");
+    let set = text.replacen("\nviolations:", &clock, 1);
+    assert_ne!(set, text);
+    std::fs::write(path, set).unwrap();
+}
+
+/// The question is about the finding that fails the gate, and not about one of its check on the
+/// node that the baseline forgives (#2883).
+#[test]
+fn a_question_is_about_the_finding_that_fails_the_gate() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    dangle(root, "gone-b");
+    commit(root, "establish: a second edge at nothing");
+    assert_quoted(root, &[("open", "gone-b")]);
+
+    let dir = one_expired();
+    assert_quoted(dir.path(), &[("open", "gone-b")]);
+}
+
+/// One question for each check on a node, about the first finding that fails.
+#[test]
+fn two_failing_findings_of_a_check_get_one_question() {
+    let dir = one_dangling(false);
+    let root = dir.path();
+    dangle(root, "gone-b");
+    commit(root, "establish: a second edge at nothing");
+    assert_quoted(root, &[("open", "gone-a")]);
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    assert_quoted(root, &[]);
+}
+
+/// A question about a fixed finding is retired while another of its check on the node fails, and
+/// the one that fails is asked about in its place (#2883).
+#[test]
+fn a_question_is_retired_when_its_finding_is_fixed_and_another_still_fails() {
+    let dir = one_dangling(false);
+    let root = dir.path();
+    dangle(root, "gone-b");
+    commit(root, "establish: a second edge at nothing");
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    undangle(root, "gone-a");
+    commit(root, "revise: the first edge goes");
+
+    assert_quoted(root, &[("open", "gone-b"), ("close", "gone-a")]);
+    assert!(propose(root, &[]).success());
+    let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+    let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(message.contains(IN_THESE_WORDS), "{message}");
+    assert!(
+        message.contains("A [dangling-edge] finding there fails the gate"),
+        "{message}"
+    );
+    let both = drafts(root);
+    let take: Vec<&str> = std::iter::once("accept")
+        .chain(both.iter().map(String::as_str))
+        .collect();
+    let run = propose(root, &take);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    let text = std::fs::read_to_string(root.join(CITED)).unwrap();
+    assert_eq!(text.matches("check: dangling-edge").count(), 1, "{text}");
+    assert_quoted(root, &[]);
+}
+
+/// A question a person reworded no longer holds its finding's words, so nothing says that its
+/// finding is the fixed one. It stands while its check fails there, as a record and as the
+/// paragraph an earlier release wrote.
+#[test]
+fn a_reworded_question_stands_while_its_check_still_fails() {
+    let paragraph = |words: &str| {
+        format!(
+            "\n  Opened by `yidam propose` at abc1234 [dangling-edge] — target does not exist: \
+             ./gone-a.yml. {words}\nproperties:"
+        )
+    };
+    let framing = "What follows from that is unresolved here: `yidam propose` carries findings \
+                   into the corpus and does not answer them. [open]";
+    let asks_again: &[(&str, &str)] = &[("open", "gone-b"), ("close", "gone-a")];
+    for (words, want) in [(framing, asks_again), ("I have looked. [open]", &[])] {
+        let dir = one_dangling(false);
+        let root = dir.path();
+        dangle(root, "gone-b");
+        undangle(root, "gone-a");
+        let path = root.join(CITED);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("properties:", &paragraph(words), 1)).unwrap();
+        commit(root, "establish: a question an earlier release opened");
+        assert_quoted(root, want);
+    }
+
+    let dir = one_dangling(false);
+    let root = dir.path();
+    dangle(root, "gone-b");
+    commit(root, "establish: a second edge at nothing");
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    undangle(root, "gone-a");
+    let path = root.join(CITED);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let reworded = text.replace(
+        "target does not exist",
+        "I have looked, and it is not there",
+    );
+    assert_ne!(reworded, text);
+    std::fs::write(&path, reworded).unwrap();
+    commit(root, "revise: the question, by hand");
+    assert_quoted(root, &[]);
+}
+
+/// A dated finding's words count the commits since, so they are never the ones its question was
+/// opened with. The question stands all the same.
+#[test]
+fn a_dated_findings_question_stands_while_its_words_change() {
+    let dir = fixture();
+    let root = dir.path();
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    append(root, CITED, "# a remark\n");
+    commit(root, "revise: a remark");
+    assert_quoted(root, &[]);
+}
+
+/// A check this build did not ask, and one no build knows, say nothing of their findings, so
+/// neither record is closed (#2862).
+#[test]
+fn a_record_whose_check_was_not_asked_is_not_closed() {
+    let dir = fixture();
+    let root = dir.path();
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    commit(root, "decide: no clock");
+    assert_quoted(root, &[("close", "nothing links to this node")]);
+
+    let path = root.join(LONELY);
+    let asked = std::fs::read_to_string(&path).unwrap();
+    // `unrecognized-verb` is asked under `--commits` alone, in every build.
+    for check in ["unrecognized-verb", "a-check-no-build-knows"] {
+        let other = asked.replace("check: orphan-in", &format!("check: {check}"));
+        assert_ne!(other, asked);
+        std::fs::write(&path, other).unwrap();
+        commit(root, "revise: a record of another check");
+        assert_quoted(root, &[]);
+    }
+
+    // A paragraph an earlier release wrote is held to the same.
+    let held = asked.split("yidam:").next().unwrap();
+    let paragraph = |check: &str| {
+        held.replace(
+            "properties:",
+            &format!(
+                "\n  Opened by `yidam propose` at abc1234 [{check}] — nothing links to this \
+                 node. [open]\nproperties:"
+            ),
+        )
+    };
+    for (check, drafts) in [("orphan-in", 1), ("unrecognized-verb", 0)] {
+        std::fs::write(&path, paragraph(check)).unwrap();
+        commit(root, "revise: a paragraph");
+        assert_eq!(quoted(root).len(), drafts, "{check}");
+    }
+}
+
+// ── a draft that changes a threshold, and what `accept` says of it (#2890) ────
+
+/// The paragraph `accept` prints for findings the drafts brought by changing a threshold.
+const BY_A_THRESHOLD: &str = "these drafts brought, by changing";
+
+/// A draft that lowers a threshold is taken, and the run says that it brought the failure. Where
+/// the finding fails under the old threshold too, the clock brought it and the draft did not.
+#[test]
+fn accept_says_a_draft_that_lowers_a_threshold_brought_the_failure() {
+    let clock = |root: &Path, n: usize| {
+        let text = format!("[lint]\nescalate_after = {n}\n");
+        std::fs::write(root.join(".yidam/config.toml"), text).unwrap();
+    };
+    // The draft's own commit touches the corpus, so the orphan is one commit older after it.
+    for (before, brought) in [(None, true), (Some(3), true), (Some(2), false)] {
+        let dir = fixture();
+        let root = dir.path();
+        match before {
+            Some(n) => clock(root, n),
+            None => std::fs::write(root.join(".yidam/config.toml"), "").unwrap(),
+        }
+        commit(root, "scaffold: another clock");
+        assert_eq!(common::run(root, &["lint"]).code, 0);
+        let draft = hand_drafted(root, "lower", |root| {
+            clock(root, 1);
+            append(root, CITED, "# a remark\n");
+        });
+        let run = accepted(root, &draft);
+        assert!(run.stdout.contains(LONELY), "{}", run.stdout);
+        assert_eq!(
+            run.stdout.contains(BY_A_THRESHOLD),
+            brought,
+            "{before:?}: {}",
+            run.stdout
+        );
+        assert_eq!(
+            run.stdout.contains("did not bring"),
+            !brought,
+            "{before:?}: {}",
+            run.stdout
+        );
+    }
+
+    // The baseline's own clock.
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let run = accepted(
+        root,
+        &hand_drafted(root, "expire", |root| expire_after(root, 1)),
+    );
+    assert!(run.stdout.contains(BY_A_THRESHOLD), "{}", run.stdout);
+    assert!(run.stdout.contains(CITED), "{}", run.stdout);
+    assert!(!run.stdout.contains("did not bring"), "{}", run.stdout);
+}
+
+/// A finding that failed before the draft is not one the lower threshold brought.
+#[test]
+fn accept_tells_a_finding_a_threshold_brought_from_one_that_stood() {
+    let dir = one_dangling(false);
+    let root = dir.path();
+    let draft = hand_drafted(root, "lower", |root| {
+        std::fs::write(
+            root.join(".yidam/config.toml"),
+            "[lint]\nescalate_after = 1\n",
+        )
+        .unwrap();
+    });
+    let run = accepted(root, &draft);
+    let (stood, brought) = run.stdout.split_once(BY_A_THRESHOLD).unwrap();
+    assert!(
+        stood.contains("red on 1 finding(s) these drafts did not bring"),
+        "{stood}"
+    );
+    assert!(stood.contains(CITED) && !stood.contains(LONELY), "{stood}");
+    assert!(
+        brought.contains(LONELY) && !brought.contains(CITED),
+        "{brought}"
+    );
+}
+
+/// A blessing takes a stale entry out and leaves an expired one's clock as it was, so the advice
+/// names what stays red.
+#[test]
+fn accept_says_a_blessing_does_not_clear_an_expired_finding() {
+    let dir = one_expired();
+    let root = dir.path();
+    let run = accepted(
+        root,
+        &hand_drafted(root, "fix", |root| undangle(root, "gone-a")),
+    );
+    let (_, advice) = run.stdout.split_once("`yidam lint --bless`").unwrap();
+    let (_, stays) = advice.split_once("Still red:").unwrap();
+    assert!(stays.contains("gone-b.yml"), "{}", run.stdout);
+    assert!(!stays.contains("gone-a.yml"), "{}", run.stdout);
+
+    common::run(root, &["lint", "--bless"]).ok();
+    let lint = common::run(root, &["lint"]);
+    assert!(
+        lint.said().contains("0 introduced, 1 expired, 0 stale"),
+        "{}",
+        lint.said()
+    );
+}
+
+/// An expired entry forgives nothing, and it does not hold a second finding either.
+#[test]
+fn accept_refuses_a_second_finding_beside_an_expired_entry() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    expire_after(root, 1);
+    commit(root, "decide: one commit");
+    let bad = hand_drafted(root, "bad", |root| dangle(root, "gone-b"));
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("gone-b.yml"), "{}", run.stderr);
+    assert!(!run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// Drafts named together are judged together: what one brings another can take away, and what
+/// two bring is counted once for each.
+#[test]
+fn accept_counts_what_several_drafts_bring_across_them() {
+    let two = |root: &Path, name: &str, first: &dyn Fn(&Path), second: &dyn Fn(&Path)| {
+        let branch = format!("propose/{name}");
+        git(root, &["switch", "-q", "-c", &branch]);
+        let shas = [first, second].map(|edit| {
+            edit(root);
+            commit(root, "revise: by hand");
+            git(root, &["rev-parse", "--short", "HEAD"])
+        });
+        git(root, &["switch", "-q", "main"]);
+        shas
+    };
+    let add_b = |root: &Path| dangle(root, "gone-b");
+    let add_c = |root: &Path| dangle(root, "gone-c");
+    let fix_b = |root: &Path| undangle(root, "gone-b");
+
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let [b, c] = two(root, "both", &add_b, &add_c);
+    let before = state(root);
+    let run = propose(root, &["accept", &b, &c]);
+    run.refuted();
+    for brought in ["gone-b.yml", "gone-c.yml"] {
+        assert_eq!(run.stderr.matches(brought).count(), 1, "{}", run.stderr);
+    }
+    assert!(!run.stderr.contains("gone-a.yml"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+
+    let [b, fix] = two(root, "undone", &add_b, &fix_b);
+    propose(root, &["accept", &b]).refuted();
+    let run = propose(root, &["accept", &b, &fix]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
+}

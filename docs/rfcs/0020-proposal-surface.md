@@ -517,6 +517,9 @@ the kuten measurement still read nodes. Listing it there is a contract change an
   stricter reading.
   *Added 2026-12-26 (#2735):* the `close:` on a node says that the baseline forgives the finding, where
   it said that the finding was gone.
+  *Added 2026-12-26 (#2862, #2883):* on a node, a question is about one finding. It closes when that
+  finding stops failing the gate, whatever else its check reports there. A question whose check the run
+  did not ask stands, as it does here.
 - **Only what this command wrote is removed.** A record's `id` is a digest of its check and its
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says

@@ -262,7 +262,7 @@ fn two_questions_on_one_node_close_in_an_order_that_removes_both() {
     let p = ".yidam/corpus/concept/lonely.yml";
     let before = read(root, p);
     let mut text = before.clone();
-    for check in ["orphan-out", "dangling-links"] {
+    for check in ["orphan-out", "dangling-edge"] {
         let f = crate::findings::Finding::open(check, "It was so.", "abc1234");
         text = crate::findings::add(&text, &f).unwrap();
     }
