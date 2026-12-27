@@ -861,6 +861,46 @@ fn the_probes_answer_a_caller_with_no_origin_and_no_token() {
     assert_eq!(status, 401, "the endpoint lost its token");
 }
 
+/// #2853: a served bundle answers with the commit its manifest names, so the server says at
+/// startup where that commit does not hold what it serves, and nothing of the kind otherwise.
+#[test]
+fn a_bundle_over_uncommitted_edits_is_served_with_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = dir.path().join(".yidam/corpus/site/dam.yml");
+    std::fs::create_dir_all(node.parent().unwrap()).unwrap();
+    std::fs::write(&node, "class: site\nlabel: Dam\n").unwrap();
+    common::git::init(dir.path(), "t@example.com", "t");
+    common::git::git(dir.path(), &["add", "-A"]);
+    common::git::git(
+        dir.path(),
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: dams"],
+    );
+    let sha = common::git::out(dir.path(), &["rev-parse", "--short", "HEAD"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let said = || {
+        let out = crate::common::yidam()
+            .current_dir(dir.path())
+            .arg("bundle")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let bundle = dir.path().join(".yidam/bundle.yiz");
+        start(elsewhere.path(), &["--bundle", bundle.to_str().unwrap()])
+            .banner
+            .clone()
+    };
+    let clean = said();
+    assert!(!clean.contains("uncommitted"), "{clean}");
+    std::fs::write(&node, "class: site\nlabel: Moved\n").unwrap();
+    let edited = said();
+    assert!(
+        edited.contains(&format!(
+            "built over uncommitted edits, so commit {sha} does not hold"
+        )),
+        "{edited}"
+    );
+}
+
 /// `examples/streamflow` as a repository, bundled. The bytes `yidam bundle` wrote.
 fn streamflow_bundle() -> Vec<u8> {
     const EXAMPLE: &str = "examples/streamflow/";

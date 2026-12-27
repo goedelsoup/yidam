@@ -45,6 +45,27 @@ index/embed.config.json    embedding reproducibility contract, if an index was p
 plus `vector_index_model` — which is `null` when the bundle carries no index. It carries
 `public_base` only where the corpus declares one.
 
+It carries `uncommitted: true` where `commit` does not hold what the bundle does. That is a class,
+instance, skill, decision or role file with an edit that is not committed. A file that was never
+committed counts, and so does one that was removed. `bundle` and `export` print a warning that
+names the files, and `tonpa` prints one when it installs the bundle. Neither refuses. A bundle of a
+clean tree does not have the field. Neither does one built before `cli/v0.37.0`, so its absence is
+no promise.
+
+The field is what git reports, and that has limits.
+
+- **Not seen:** an edit behind a symlinked `.yidam` or `.yidam/corpus`, or in a file marked
+  `assume-unchanged` or `skip-worktree`. An uncommitted change to `public_base` is copied to the
+  manifest and does not set the field. The vector index is not compared.
+- **Not seen in a submodule:** a file that the submodule's own `.gitignore` covers, though the bundle
+  packs it. Nor a submodule that was never checked out, as after a `git clone` without
+  `--recurse-submodules`. Its directory is empty, so the bundle lacks those files and does not say
+  so. Nor any edit in a submodule whose `.git` is missing.
+- **Seen, though `commit` holds the same bytes:** an edit staged and then undone on disk. So is a
+  change of file mode alone. So is a file still there after `git rm --cached`.
+- **Seen whole:** a submodule or another repository inside the corpus. An edit that git reports
+  there sets the field, whichever file it is in. The warning names the directory.
+
 Each string is in double quotes, and escaped as JSON escapes one. So `domain` reads back as the
 genesis subject has it. A `yidam` before `cli/v0.37.0` escaped nothing. Where the subject held a
 `"` or a `\`, its manifest does not parse.

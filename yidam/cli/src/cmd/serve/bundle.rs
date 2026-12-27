@@ -119,6 +119,13 @@ pub(crate) fn unpack(arg: &str, vault: Option<&VaultArgs>, drafts: bool) -> Resu
     if let Some(reason) = unreadable {
         log_line!("[warn] the bundle's manifest.yml did not decode ({reason}); serving it without a commit or a domain");
     }
+    if manifest.uncommitted {
+        log_line!(
+            "[warn] the bundle was built over uncommitted edits, so commit {} does not hold all \
+             of what is served",
+            manifest.commit.as_deref().unwrap_or("unknown")
+        );
+    }
     // Named for its domain, which is what a corpus with no genesis commit is called; a
     // domain that is not one plain path component keeps the neutral name.
     let root = match manifest.domain.as_deref().filter(|d| is_component(d)) {

@@ -1831,6 +1831,94 @@ fn add_pins_a_bundle_whose_genesis_subject_holds_quotes_and_backslashes() {
     assert!(!r.stdout.contains("cannot be read"), "{}", r.stdout);
 }
 
+/// #2853: a bundle over an edited node, a new one or a removed one says so in its manifest and
+/// on stderr, by either command, and to whoever installs it. One of the committed tree does not.
+#[test]
+fn a_bundle_over_an_uncommitted_edit_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let producer = tmp.path().join("producer");
+    let corpus = producer.join(".yidam/corpus/site");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("dam.yml"), "class: site\nlabel: Dam\n").unwrap();
+    std::fs::write(producer.join(".gitignore"), ".yidam/bundle.yiz\n").unwrap();
+    common::git::init(&producer, "t@example.org", "t");
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git(
+        &producer,
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: dams"],
+    );
+    let sha = common::git::out(&producer, &["rev-parse", "--short", "HEAD"]);
+    let built = |args: &[&str]| {
+        let r = run(&producer, args);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        let bytes = std::fs::read(producer.join(".yidam/bundle.yiz")).unwrap();
+        let into = tempfile::tempdir().unwrap();
+        yidam::deps::extract_bundle(&bytes, &into.path().join("b")).unwrap();
+        let manifest = std::fs::read_to_string(into.path().join("b/manifest.yml")).unwrap();
+        assert!(
+            manifest.contains(&format!("commit: \"{sha}\"\n")),
+            "{manifest}"
+        );
+        (manifest, r.stderr, bytes)
+    };
+    let commands: [&[&str]; 2] = [&["bundle"], &["export", "--format", "bundle"]];
+
+    for args in commands {
+        let (manifest, stderr, _) = built(args);
+        assert!(!manifest.contains("uncommitted"), "{manifest}");
+        assert!(!stderr.contains("uncommitted"), "{stderr}");
+    }
+
+    let edits: [(&str, Option<&str>); 3] = [
+        ("dam.yml", Some("class: site\nlabel: Moved\n")),
+        ("new.yml", Some("class: site\nlabel: New\n")),
+        ("dam.yml", None),
+    ];
+    for (file, text) in edits {
+        match text {
+            Some(text) => std::fs::write(corpus.join(file), text).unwrap(),
+            None => std::fs::remove_file(corpus.join(file)).unwrap(),
+        }
+        for args in commands {
+            let (manifest, stderr, _) = built(args);
+            assert!(manifest.contains("\nuncommitted: true\n"), "{manifest}");
+            assert!(
+                stderr.contains(&format!("commit {sha} does not hold its contents"))
+                    && stderr.contains(&format!(".yidam/corpus/site/{file}")),
+                "{stderr}"
+            );
+        }
+        // The site carries a bundle too.
+        let r = run(&producer, &["export", "--format", "web", "--out", "../web"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        assert!(r.stderr.contains("uncommitted: true"), "{}", r.stderr);
+        if text.is_some() {
+            common::git::git(&producer, &["reset", "-q", "--hard"]);
+            common::git::git(&producer, &["clean", "-q", "-fd"]);
+        }
+    }
+
+    let (_, _, bytes) = built(&["bundle"]);
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    let r = run(
+        &consumer,
+        &["tonpa", "add", &serve_bundle(bytes), "--name", "up"],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains(&format!(
+            "up was built over uncommitted edits, so commit {sha} does not hold"
+        )),
+        "{}",
+        r.stderr
+    );
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(lock.contains(&format!("commit = \"{sha}\"")), "{lock}");
+    assert!(!lock.contains("uncommitted"), "{lock}");
+}
+
 /// `install` on a pinned path whose copy verifies corrects the count, and nothing else.
 #[test]
 fn install_corrects_a_pinned_paths_locked_node_count() {

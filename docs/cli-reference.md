@@ -3166,6 +3166,10 @@ the reliable answer, because two of the nine are feature-gated:
 `schema` check for `.yidam/` first. `schema --settings` is the exception: it prints a
 compiled-in mapping and reads no corpus.
 
+**A bundle over uncommitted edits says so.** Where a file it packs differs from `HEAD`, `bundle`,
+`export --format bundle` and `export --format web` warn and write `uncommitted: true` in the
+bundle's manifest. They exit 0. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
+
 **A declared private path refuses the export.** `export`, in every format, and `bundle` write
 nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and
 a `serve --mcp --http` that others can reach refuse the same way. See

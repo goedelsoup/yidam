@@ -128,6 +128,55 @@ pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Each file under `dirs` that `HEAD` does not hold as it is on disk, by its path from `root`,
+/// sorted.
+///
+/// Wider than [`dirty`], for a command that packs what it finds and names `HEAD` as its source.
+/// A file git ignores counts, a removed file counts, and an untracked directory is each of its
+/// files. A rename is the removal and the addition.
+///
+/// A repository inside this one is its directory with a `/` after it, tracked as a submodule or
+/// not: git lists none of its files. What git does not report is not here either, which is a file
+/// behind a symlink and one marked `assume-unchanged` or `skip-worktree`.
+pub(crate) fn not_in_head(root: &Path, dirs: &[&str]) -> Result<Vec<String>> {
+    // Git names a path from the repository's own root, which a corpus may sit below.
+    let prefix = git(root, &["rev-parse", "--show-prefix"])?;
+    let mut args = vec![
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=traditional",
+        "--no-renames",
+        // Over `diff.ignoreSubmodules` and each submodule's own `ignore`.
+        "--ignore-submodules=none",
+        "--",
+    ];
+    args.extend(dirs);
+    let mut out: Vec<String> = git(root, &args)?
+        .split('\0')
+        .filter_map(|entry| {
+            // The path is the last field, and may hold spaces.
+            let fields = match entry.get(..1)? {
+                "1" => 9,
+                "u" => 11,
+                "?" | "!" => 2,
+                _ => return None,
+            };
+            let path = entry.splitn(fields, ' ').nth(fields - 1)?;
+            let mut path = path.strip_prefix(&prefix).unwrap_or(path).to_string();
+            // The third field of a tracked entry is `S…` for a submodule.
+            if fields > 2 && entry.split(' ').nth(2).is_some_and(|s| s.starts_with('S')) {
+                path.push('/');
+            }
+            Some(path)
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// Whether a subject line is one an unsupervised run may author.
 ///
 /// The vocabulary's own split is the permission model — `GRAPH.md` defines the operational

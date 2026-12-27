@@ -32,7 +32,8 @@ const NODE_HTML: &str = include_str!("../../assets/web/node.html");
 /// Render the static web agent site: relative paths and their contents.
 ///
 /// Pure transform of `model` and `data`, the corpus as [`super::export_web_data::page_data`]
-/// reads it; the caller writes the files under the output directory. Layout:
+/// reads it; the caller writes the files under the output directory. `uncommitted` is
+/// [`render_bundle`]'s, for the bundle the site carries. Layout:
 ///
 /// ```text
 /// index.html            entry point (web.config.json and the corpus inlined for file:// use)
@@ -56,6 +57,7 @@ pub(crate) fn render_web(
     model: &DomainModel,
     data: &serde_json::Value,
     webllm_model: Option<&str>,
+    uncommitted: bool,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let embed_config = model
         .index
@@ -93,7 +95,7 @@ pub(crate) fn render_web(
             1,
         )
         .replacen("__WEB_CONFIG_JSON__", &inline_json(&config_json), 1);
-    let bundle = render_bundle(model)?;
+    let bundle = render_bundle(model, uncommitted)?;
 
     let mut files = vec![
         ("index.html".to_string(), index_html.into_bytes()),
@@ -221,7 +223,7 @@ mod tests {
         let data = serde_json::json!({ "nodes": [{ "label": hostile }], "sources": [] });
         let mut m = indexed_model();
         m.provenance.domain = format!("{hostile} __CORPUS_JSON__");
-        let files = render_web(&m, &data, None).unwrap();
+        let files = render_web(&m, &data, None, false).unwrap();
         let html = std::str::from_utf8(file(&files, "index.html")).unwrap();
         assert_eq!(inlined(html, "corpus-data"), data);
         assert_eq!(inlined(html, "web-config")["domain"], m.provenance.domain);
@@ -245,7 +247,7 @@ mod tests {
 
     #[test]
     fn renders_the_five_page_files_then_the_fonts() {
-        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None, false).unwrap();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             names[..5],
@@ -278,7 +280,7 @@ mod tests {
     /// first family of each `--font-*` stack is the brand face, and it needs a rule.
     #[test]
     fn every_font_the_stylesheet_names_is_written_beside_it() {
-        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None, false).unwrap();
         let css = std::str::from_utf8(file(&files, "assets/main.css")).unwrap();
         let mut rules = String::new();
         let mut rest = css;
@@ -343,7 +345,7 @@ mod tests {
 
     #[test]
     fn config_carries_embed_contract_and_models() {
-        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None, false).unwrap();
         let config: serde_json::Value =
             serde_json::from_slice(file(&files, "web.config.json")).unwrap();
         assert_eq!(config["bundle_path"], "bundle.yiz");
@@ -370,6 +372,7 @@ mod tests {
             &indexed_model(),
             &no_corpus(),
             Some("Phi-3.5-mini-instruct-q4f16_1-MLC"),
+            false,
         )
         .unwrap();
         let config: serde_json::Value =
@@ -382,7 +385,7 @@ mod tests {
 
     #[test]
     fn index_html_inlines_the_config() {
-        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None, false).unwrap();
         let html = std::str::from_utf8(file(&files, "index.html")).unwrap();
         assert!(
             !html.contains("__WEB_CONFIG_JSON__"),
@@ -395,7 +398,7 @@ mod tests {
 
     #[test]
     fn embed_config_is_null_without_index() {
-        let files = render_web(&model(None), &no_corpus(), None).unwrap();
+        let files = render_web(&model(None), &no_corpus(), None, false).unwrap();
         let config: serde_json::Value =
             serde_json::from_slice(file(&files, "web.config.json")).unwrap();
         assert!(config["embed_config"].is_null());
@@ -414,7 +417,7 @@ mod tests {
     /// asserted present first, because an empty stylesheet imports nothing either.
     #[test]
     fn the_stylesheet_requests_nothing_over_the_network() {
-        let files = render_web(&indexed_model(), &no_corpus(), None).unwrap();
+        let files = render_web(&indexed_model(), &no_corpus(), None, false).unwrap();
         let css = std::str::from_utf8(file(&files, "assets/main.css")).unwrap();
         assert!(
             css.contains("--font-serif:") && css.contains("--ink-900:"),
@@ -449,10 +452,10 @@ mod tests {
     #[test]
     fn bundle_matches_render_bundle_output() {
         let m = indexed_model();
-        let files = render_web(&m, &no_corpus(), None).unwrap();
+        let files = render_web(&m, &no_corpus(), None, false).unwrap();
         assert_eq!(
             file(&files, "bundle.yiz"),
-            render_bundle(&m).unwrap().as_slice()
+            render_bundle(&m, false).unwrap().as_slice()
         );
     }
 }
