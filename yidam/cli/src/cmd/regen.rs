@@ -709,7 +709,11 @@ impl Refreshed {
     ) -> Result<Vec<String>> {
         let at = self.scratch.path();
         for rel in group {
-            std::fs::remove_file(at.join(rel)).with_context(|| format!("removing {rel}"))?;
+            match std::fs::remove_file(at.join(rel)) {
+                // The refresh took it: a native skill entry whose skill is gone (#2919).
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                removed => removed.with_context(|| format!("removing {rel}"))?,
+            }
         }
         let read = self.others_stale(files);
         copy_in(root, at, group)?;

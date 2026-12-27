@@ -312,13 +312,58 @@ impl Scratch {
         let scratch = Self::reserve(top, FOLD)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
-            .config("core.hooksPath", "/dev/null")
+            .for_scratch()
             .args(["worktree", "add", "--detach", "--quiet"])
             .arg(&scratch.path)
             .arg(rev)
             .run()
             .context("checking out the commit to generate its REGEN blocks")?;
+        scratch.fill_submodules(rev)?;
         Ok(scratch)
+    }
+
+    /// Put the files of each submodule that is checked out here into this checkout, at the commit
+    /// `rev` records for it. git leaves the directory of a submodule empty in a new worktree.
+    ///
+    /// `crates-index` lists a manifest inside one, so without its files the row reads as a count
+    /// of something no commit holds (#2919). They are written with no `.git` beside them, and git
+    /// then takes the submodule as unchanged and stages nothing under it.
+    ///
+    /// One that is not checked out here stays empty, as it is for a generator run here. So does
+    /// one whose recorded commit this clone has not fetched.
+    fn fill_submodules(&self, rev: &str) -> Result<()> {
+        let listing = Git::new(&self.top)
+            .args(["ls-tree", "-r", "-z", "--full-tree"])
+            .rev(rev)
+            .run()
+            .context("listing the submodules of the commit")?;
+        // `160000 commit <sha>`, a tab and the path, each entry ended by a NUL.
+        let links = listing.split('\0').filter_map(|entry| {
+            let (meta, rel) = entry.split_once('\t')?;
+            Some((meta.strip_prefix("160000 commit ")?, rel))
+        });
+        for (commit, rel) in links {
+            let from = self.top.join(rel);
+            if !from.join(".git").exists() {
+                continue;
+            }
+            // An index of its own, so the submodule's is not touched.
+            let index = IndexCopy(self.path.with_extension("index"));
+            let git = || {
+                Git::new(&from)
+                    .for_scratch()
+                    .env("GIT_INDEX_FILE", &index.0)
+            };
+            if !git().arg("read-tree").rev(commit).succeeded() {
+                continue;
+            }
+            let to = format!("--prefix={}/", self.path.join(rel).display());
+            git()
+                .args(["checkout-index", "--all", &to])
+                .run()
+                .with_context(|| format!("checking out the submodule at {rel}"))?;
+        }
+        Ok(())
     }
 
     /// HEAD with nothing checked out, for a staged run to read its tree into.
@@ -326,7 +371,7 @@ impl Scratch {
         let scratch = Self::reserve(top, STAGED)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
-            .config("core.hooksPath", "/dev/null")
+            .for_scratch()
             .env(LFS_SKIP_SMUDGE, "1")
             .args(["worktree", "add", "--detach", "--no-checkout", "--quiet"])
             .arg(&scratch.path)
