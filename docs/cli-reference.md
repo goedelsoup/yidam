@@ -2265,8 +2265,9 @@ from a checkout that differs from `HEAD`, or that holds an untracked file a bloc
 block generated from that tree would not hold against the commit. `settle` names the files and what
 to do about them instead. A block already committed with such a count is *not ready* too, though it
 looks current in your checkout. A node that git ignores is named like any other. Where no file
-explains the count, `settle` says so and names the block. This check runs only while your checkout
-holds an uncommitted Markdown, YAML or TOML file that yidam did not build.
+explains the count, `settle` says so and names the block. A change staged or edited in the block's own
+file does not excuse it. Only a staged refresh does. This check runs only while your checkout holds
+an edited file, or an uncommitted Markdown, YAML or TOML file that yidam did not build.
 
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a

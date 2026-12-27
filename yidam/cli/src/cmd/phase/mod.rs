@@ -1216,7 +1216,8 @@ enum Reason {
     RegenFailed,
     /// A block counts files that no commit holds.
     BlocksReadUncommitted,
-    /// A block is stale over a checkout that differs from `HEAD`, so nothing was refreshed.
+    /// A block is stale, here or on the commit, and the checkout differs from `HEAD`, so nothing
+    /// was refreshed.
     BlocksStaleOverEdits,
     /// A block is still stale after the refresh.
     BlocksStaleAfterRefresh,
