@@ -1,4 +1,5 @@
-//! The Claude Code marketplace entry and the release name the same branch (#2602).
+//! The Claude Code marketplace entry and the release name the same branch (#2602), and so does
+//! the README's clone line for Antigravity (#2733).
 //!
 //! The marketplace file is read from the default branch. Its entry fetches the plugin at a
 //! branch that `release.yml` moves to each `cli/v*` commit, so an installed plugin is the one
@@ -15,6 +16,7 @@ use crate::common::canonical_repo_root;
 
 const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 const RELEASE: &str = ".github/workflows/release.yml";
+const PLUGIN_README: &str = "yidam/plugin/README.md";
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(canonical_repo_root().join(rel))
@@ -95,6 +97,31 @@ fn the_marketplace_entry_installs_from_the_branch_a_release_moves() {
         job["if"].as_str(),
         Some("startsWith(github.ref, 'refs/tags/cli/v')"),
         "a dispatched rehearsal must not move the branch"
+    );
+}
+
+/// Antigravity has no ref to set, so the branch is in the line a person clones with (#2733).
+#[test]
+fn the_antigravity_clone_line_names_the_branch_the_entry_names() {
+    let manifest: Value = serde_json::from_str(&read(MARKETPLACE)).expect("the manifest is JSON");
+    let named = manifest["plugins"][0]["source"]["ref"]
+        .as_str()
+        .expect("the entry names a ref");
+
+    let readme = read(PLUGIN_README);
+    let clones: Vec<&str> = readme
+        .lines()
+        .skip_while(|l| *l != "## Antigravity")
+        .skip(1)
+        .take_while(|l| !l.starts_with("## "))
+        .filter(|l| l.starts_with("git clone "))
+        .collect();
+    assert_eq!(
+        clones,
+        [format!(
+            "git clone --branch {named} https://github.com/goedelsoup/yidam"
+        )],
+        "the Antigravity section of {PLUGIN_README} installs from a clone of `{named}`"
     );
 }
 
