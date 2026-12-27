@@ -1618,6 +1618,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `HF_HOME` | path | — | unset | `model`, `doctor`, the model download | Beats every other model cache setting. Read by fastembed too |
 | `HF_ENDPOINT`, `HF_TOKEN` | string | — | unset | the model download | Read by fastembed, not by `yidam`: a mirror, and a token for a gated model |
 | `ORT_DYLIB_PATH` | path | `libonnxruntime.dylib` | unset | embedding, on an Intel Mac build | The ONNX Runtime library to load. Unset leaves the search to the system loader |
+| `ORT_LOG` | string | `error` | unset | embedding | The least severe of ONNX Runtime's own lines to print on stderr: `verbose`, `info`, `warning`, `error` or `fatal`. Any other value is `error`. Under `serve --http` they [never hold up an answer](mcp-server.md#its-stderr-and-who-reads-it) |
 | `GIT_INDEX_FILE` | path | — | unset | the staged gates, under a git hook | The index git exported to the hook. A relative path is taken against the top level |
 | `CLAUDE_PROJECT_DIR` | path | — | unset | `hook` | The project Claude Code runs a hook for. The hook reads it after its working directory, and never for Antigravity |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | string | — | unset | `due` | The ssh `due` probes a remote with. It adds batch-mode flags to the first, and leaves a `GIT_SSH` wrapper alone |

@@ -56,6 +56,12 @@ pub(crate) fn log(line: Arguments<'_>) {
     }
 }
 
+/// Whether [`never_wait`] has put a queue in front of stderr.
+#[cfg(feature = "vector-read")]
+pub(crate) fn is_queued() -> bool {
+    QUEUE.get().is_some()
+}
+
 /// A line that is kept though the queue is full. For one that is said once and that someone may
 /// be waiting to read, never for one that a client can cause.
 pub(crate) fn log_always(line: Arguments<'_>) {

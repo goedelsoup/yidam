@@ -283,11 +283,18 @@ pub struct Runtime {
     /// Only the one target that loads ONNX Runtime at run time uses it; `None` there is the
     /// loader's own search for `libonnxruntime.dylib`.
     pub ort_dylib: Option<PathBuf>,
+    /// `ORT_LOG`, for [`log_through_queue`]. `None` is `ort`'s own default, `error`.
+    pub ort_log: Option<String>,
 }
 
 /// The ONNX Runtime library `ORT_DYLIB_PATH` names, blank being unset.
 fn ort_dylib(env: &Env) -> Option<PathBuf> {
     env.path(&env::ORT_DYLIB_PATH)
+}
+
+/// What `ORT_LOG` says. One that cannot be read says nothing, as `ort` has it.
+fn ort_log(env: &Env) -> Option<String> {
+    env.string(&env::ORT_LOG).ok().flatten()
 }
 
 impl Runtime {
@@ -298,6 +305,7 @@ impl Runtime {
             session_options: index.session_options.clone(),
             cache_dir: Some(cache_dir(root, index, env)),
             ort_dylib: ort_dylib(env),
+            ort_log: ort_log(env),
         }
     }
 
@@ -306,6 +314,7 @@ impl Runtime {
         Self {
             cache_dir: Some(cache_dir(root, index, env)),
             ort_dylib: ort_dylib(env),
+            ort_log: ort_log(env),
             ..Self::default()
         }
     }
@@ -387,8 +396,50 @@ where
 
 /// Every target but one links ONNX Runtime statically, so there is nothing to find.
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn runtime(_runtime: &Runtime) -> Result<()> {
+fn runtime(runtime: &Runtime) -> Result<()> {
+    log_through_queue(ort::init(), runtime)
+}
+
+/// Under `serve --http`, send ONNX Runtime's own lines through the queue in front of stderr.
+///
+/// It is native code with a logger of its own, so on a pipe that nobody reads its write waits, on
+/// the thread that is embedding (#2871). Every other command leaves it that logger.
+///
+/// `ort` reads `ORT_LOG` only for the logger it gives by default, and asks for every line where
+/// it is given another. So the level is read and set here. The check in the closure is for the
+/// lines said while the environment is made, before there is a level to set.
+fn log_through_queue(
+    environment: ort::environment::EnvironmentBuilder,
+    runtime: &Runtime,
+) -> Result<()> {
+    if !crate::stderr::is_queued() {
+        return Ok(());
+    }
+    let least = least_severe(runtime.ort_log.as_deref());
+    let ours = environment
+        .with_logger(std::sync::Arc::new(move |level, _, _, at, message| {
+            if level >= least {
+                crate::stderr::log_line!("onnxruntime: {level:?}: {message} ({at})");
+            }
+        }))
+        .commit();
+    // One for each process: the second embedder finds the first one's.
+    if ours {
+        ort::environment::Environment::current()?.set_log_level(least);
+    }
     Ok(())
+}
+
+/// What `ort` takes a value of `ORT_LOG` to mean: these five words, and `error` for any other.
+fn least_severe(ort_log: Option<&str>) -> ort::logging::LogLevel {
+    use ort::logging::LogLevel;
+    match ort_log {
+        Some("verbose") => LogLevel::Verbose,
+        Some("info") => LogLevel::Info,
+        Some("warning") => LogLevel::Warning,
+        Some("fatal") => LogLevel::Fatal,
+        _ => LogLevel::Error,
+    }
 }
 
 /// Load `libonnxruntime.dylib` the way `ort` would, through `ort`'s own fallible entry point.
@@ -404,7 +455,7 @@ fn runtime(runtime: &Runtime) -> Result<()> {
         .clone()
         .unwrap_or_else(|| PathBuf::from("libonnxruntime.dylib"));
     match ort::init_from(&path) {
-        Ok(_environment) => Ok(()),
+        Ok(environment) => log_through_queue(environment, runtime),
         Err(e) => Err(anyhow::anyhow!(
             "no usable ONNX Runtime at {path:?} ({e}). On an Intel Mac yidam loads it at run \
              time: `brew install onnxruntime`, or set ORT_DYLIB_PATH to a libonnxruntime.dylib \
