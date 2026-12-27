@@ -415,7 +415,7 @@ impl RoleFiles {
             Self::Disk(dir) => match std::fs::read_dir(dir) {
                 Ok(entries) => entries
                     .filter_map(|e| e.ok())
-                    .filter(|e| e.path().is_dir() && !crate::walk::is_git_dir(&e.file_name()))
+                    .filter(|e| e.path().is_dir() && !crate::walk::is_git_dir(&e.path()))
                     .filter_map(|e| e.file_name().to_str().map(str::to_string))
                     .collect(),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),

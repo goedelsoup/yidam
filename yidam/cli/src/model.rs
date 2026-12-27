@@ -1010,7 +1010,7 @@ pub fn dependency_corpus_nodes(corpus_dir: &Path, package: &str) -> Vec<NodeView
     class_dirs.sort_by_key(|e| e.file_name());
 
     for class_entry in class_dirs {
-        if !class_entry.path().is_dir() || crate::walk::is_git_dir(&class_entry.file_name()) {
+        if !class_entry.path().is_dir() || crate::walk::is_git_dir(&class_entry.path()) {
             continue; // `<name>.ont.yml` schema files sit beside the class directories
         }
         let class = class_entry.file_name().to_string_lossy().into_owned();
@@ -1038,7 +1038,7 @@ fn dependency_dir_nodes(
     };
     let mut files: Vec<_> = files
         .filter_map(|e| e.ok())
-        .filter(|e| !crate::walk::is_git_dir(&e.file_name()))
+        .filter(|e| !crate::walk::is_git_dir(&e.path()))
         .collect();
     files.sort_by_key(|e| e.file_name());
 

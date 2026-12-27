@@ -132,6 +132,24 @@ impl EmbedRecord {
     }
 }
 
+/// Every record under `embeddings_dir`. A git directory there holds none, whatever git named the
+/// files in it.
+fn read_records(embeddings_dir: &std::path::Path) -> Result<Vec<EmbedRecord>> {
+    let mut records = Vec::new();
+    for entry in walkdir::WalkDir::new(embeddings_dir)
+        .into_iter()
+        .filter_entry(crate::walk::not_git)
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+    {
+        let text = std::fs::read_to_string(entry.path())?;
+        let r: EmbedRecord = serde_json::from_str(&text)
+            .with_context(|| format!("parsing {}", entry.path().display()))?;
+        records.push(r);
+    }
+    Ok(records)
+}
+
 pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) -> Result<()> {
     let root = resolve_root(root)?;
     let embeddings_dir = yidam_embeddings_dir(&root);
@@ -155,18 +173,7 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
 
     let (embedding_model, embedding_dim, model_file) = resolve_model(&model_name)?;
 
-    let mut records: Vec<EmbedRecord> = Vec::new();
-    for entry in walkdir::WalkDir::new(&embeddings_dir)
-        .into_iter()
-        .filter_entry(|e| !crate::walk::is_git_dir(e.file_name()))
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-    {
-        let text = std::fs::read_to_string(entry.path())?;
-        let r: EmbedRecord = serde_json::from_str(&text)
-            .with_context(|| format!("parsing {}", entry.path().display()))?;
-        records.push(r);
-    }
+    let records = read_records(&embeddings_dir)?;
 
     if records.is_empty() {
         println!("No embedding records found.");
@@ -456,6 +463,24 @@ mod tests {
             origin: None,
             origin_pin: None,
         }
+    }
+
+    /// A branch named `fix/a.json` is a file of that name in a git directory.
+    #[test]
+    fn a_nested_git_directory_holds_no_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |rel: &str, text: &str| {
+            let file = tmp.path().join(rel);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        let text = r#"{"path":"corpus/gauge/a.yml","class":"gauge","label":"A","text":"a"}"#;
+        at("gauge/a.json", text);
+        at(".git/refs/heads/fix/a.json", "not a record");
+        at("x.git/refs/heads/fix/a.json", "not a record");
+        at("x.git/HEAD", "x");
+        at("x.git/objects/aa/b", "x");
+        assert_eq!(read_records(tmp.path()).unwrap().len(), 1);
     }
 
     fn decode(ipc: Vec<u8>) -> IndexData {

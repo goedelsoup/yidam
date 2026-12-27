@@ -1,12 +1,23 @@
-### Files under a nested `.git` are no longer read into a bundle
+### Files in a nested git directory are no longer read into a bundle
 
 **This affects a corpus that holds a git repository of its own**, such as a clone at `.yidam/roles`.
-Files under a nested `.git` are no longer read into a bundle or counted in a role's hash.
+The files git keeps for that repository are no longer read into a bundle.
 Before, they were read as the corpus's files, which made the bundle larger. A build could also fail
-when git removed a file during it. A submodule's `.git` file is left out too.
+when git removed a file during it.
+A git directory is left out under any name. A bare clone such as `x.git` is one, and so is a `.bare`
+that worktrees share. A submodule's `.git` file is left out too.
 
 A bundle of such a corpus is smaller when it is next built, so its digest changes.
+An index or embeddings archive that held a git directory changes digest too, at the next push.
 No hash in a `tonpa.lock` changes, and an installed dependency still matches its pin.
 
-**What to do.** Build the bundle again with `yidam bundle`. A corpus with no repository inside it is
-not affected.
+**A bundle's git directory is no longer unpacked.** Installing a bundle that an earlier release built
+leaves it out. A copy that is already installed keeps it until it is installed again.
+
+**`yidam vault push` refuses a symbolic link inside `.yidam/index` or `.yidam/embeddings`.** Before,
+it packed what the link led to. Either directory may still be a link itself.
+
+**What to do.** Build the bundle again with `yidam bundle`. To clear a git directory from an installed
+dependency, delete its folder under `.yidam/tonpa/` and run `yidam tonpa install`. If a push names a
+link, put the files in its place. A corpus with no repository inside it, and no such link, is not
+affected.

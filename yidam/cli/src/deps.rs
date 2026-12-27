@@ -734,9 +734,9 @@ pub fn tree_digest(entries: &[(String, Vec<u8>)]) -> String {
     hex::encode(h.finalize())
 }
 
-/// [`tree_digest`] of the files under `dir`, as they are on disk.
+/// [`tree_digest`] of the files under `dir`, as they are on disk: [`committed_entries`].
 pub fn corpus_digest(dir: &Path) -> anyhow::Result<String> {
-    Ok(tree_digest(&tree_entries(dir)?))
+    Ok(tree_digest(&committed_entries(dir)?))
 }
 
 /// [`tree_digest`] of each role under `<dir>/<role>/`, keyed by role name: what
@@ -750,9 +750,9 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
     }
     for e in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let e = e.with_context(|| format!("reading {}", dir.display()))?;
-        if e.file_type()?.is_dir() && !crate::walk::is_git_dir(&e.file_name()) {
+        if e.file_type()?.is_dir() && !crate::walk::is_git_name(&e.file_name()) {
             let role = e.file_name().to_string_lossy().into_owned();
-            out.insert(role, tree_digest(&tree_entries(&e.path())?));
+            out.insert(role, tree_digest(&committed_entries(&e.path())?));
         }
     }
     Ok(out)
@@ -762,6 +762,12 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
 /// lists them.
 pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     read_files(tree_files(dir)?)
+}
+
+/// [`tree_entries`] for a digest that is held to one taken from git's tree. A bare repository's
+/// files are left in: git commits them as it does any others, so they are in the tree.
+pub(crate) fn committed_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    read_files(files_below(dir, crate::walk::not_named_git)?)
 }
 
 /// The bytes of each file a listing names. One that is gone by now is an error: it was part of
@@ -778,15 +784,20 @@ fn read_files(files: Vec<(String, PathBuf)>) -> anyhow::Result<Vec<(String, Vec<
         .collect()
 }
 
-/// Every file under `dir`: its `/`-joined path below it, and where it is. A nested `.git` is not
-/// part of the tree, and is not entered: see [`crate::walk::is_git_dir`].
+/// Every file under `dir`: its `/`-joined path below it, and where it is. A nested git
+/// directory is not part of the tree, and is not entered: see [`crate::walk::not_git`]. No link
+/// below `dir` is followed. `dir` itself may be one, as a corpus may keep its roles elsewhere.
 fn tree_files(dir: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    files_below(dir, crate::walk::not_git)
+}
+
+fn files_below(
+    dir: &Path,
+    enter: fn(&walkdir::DirEntry) -> bool,
+) -> anyhow::Result<Vec<(String, PathBuf)>> {
     use anyhow::Context;
     let mut files = Vec::new();
-    let walk = walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !crate::walk::is_git_dir(e.file_name()));
-    for e in walk {
+    for e in walkdir::WalkDir::new(dir).into_iter().filter_entry(enter) {
         let e = e.with_context(|| format!("walking {}", dir.display()))?;
         if !e.file_type().is_file() {
             continue;
@@ -869,11 +880,12 @@ const UNPACKED_TREES: [&str; 2] = ["corpus", "roles"];
 
 /// Do `<dir>/corpus/` and `<dir>/roles/` hold exactly the archive's entries under them?
 ///
-/// Compared by digest, one file at a time, so neither side is held in memory. A nested `.git` is
-/// on neither side: an archive an earlier release built may hold one, and [`tree_files`] lists
-/// none.
+/// Compared by digest, one file at a time, so neither side is held in memory. A nested git
+/// directory is on neither side: an archive an earlier release built may hold one, and neither
+/// [`tree_files`] lists it nor [`extract_bundle`] writes it.
 fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> {
     crate::archive::check(archive)?;
+    let git = GitEntries::of(archive)?;
     let mut want = std::collections::BTreeMap::new();
     let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
     let mut tar = tar::Archive::new(gz);
@@ -882,21 +894,12 @@ fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> 
         if !entry.header().entry_type().is_file() {
             continue;
         }
-        let rel = entry
-            .path()?
-            .components()
-            .filter_map(|c| match c {
-                std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("/");
+        let parts = entry_parts(&entry.path()?);
+        let rel = parts.join("/");
         if !UNPACKED_TREES
             .iter()
             .any(|t| rel.strip_prefix(t).is_some_and(|r| r.starts_with('/')))
-            || rel
-                .split('/')
-                .any(|part| crate::walk::is_git_dir(part.as_ref()))
+            || git.hold(&parts)
         {
             continue;
         }
@@ -916,6 +919,100 @@ fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> 
         }
     }
     Ok(have == want)
+}
+
+/// The plain components of an archive entry's path, so `./corpus/a.yml` is `corpus`, `a.yml`.
+fn entry_parts(path: &Path) -> Vec<String> {
+    path.components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The longest path of an entry that is looked at. No filesystem here creates a longer one.
+const MAX_ENTRY_PATH: usize = 4096;
+
+/// The git directories an archive holds, as [`crate::walk::is_git_dir`] would find them in what
+/// it unpacks to.
+struct GitEntries {
+    /// Those that are one by what they hold, in lower case: the name a reader's filesystem gives
+    /// an entry may ignore its case.
+    laid_out: std::collections::BTreeSet<String>,
+}
+
+impl GitEntries {
+    /// Two readings, so that what is kept is one path for each `HEAD` and not one for each
+    /// directory every entry is in. The second is made only where there is a `HEAD`.
+    fn of(archive: &[u8]) -> anyhow::Result<Self> {
+        let mut heads = std::collections::BTreeMap::<String, Vec<&'static str>>::new();
+        each_path(archive, |path| {
+            let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+            if name == "head" {
+                heads.entry(dir.to_string()).or_default();
+            }
+        })?;
+        if !heads.is_empty() {
+            each_path(archive, |path| {
+                let mut at = 0;
+                for part in path.split('/') {
+                    let kind = ["objects", "refs", "packed-refs", "commondir"]
+                        .into_iter()
+                        .find(|k| *k == part);
+                    if let Some(kind) = kind {
+                        if let Some(held) = heads.get_mut(&path[..at.max(1) - 1]) {
+                            if !held.contains(&kind) {
+                                held.push(kind);
+                            }
+                        }
+                    }
+                    at += part.len() + 1;
+                }
+            })?;
+        }
+        heads.retain(|_, held| {
+            crate::walk::is_git_layout(|name| name == "HEAD" || held.contains(&name))
+        });
+        Ok(Self {
+            laid_out: heads.into_keys().collect(),
+        })
+    }
+
+    /// Whether the bundle's own top directory would be one.
+    fn at_the_top(&self) -> bool {
+        self.laid_out.contains("")
+    }
+
+    /// Whether the entry at `parts` is a `.git`, or is in a git directory below the top.
+    fn hold(&self, parts: &[String]) -> bool {
+        if parts.iter().any(|p| crate::walk::is_git_name(p.as_ref())) {
+            return true;
+        }
+        if self.laid_out.is_empty() {
+            return false;
+        }
+        let path = parts.join("/").to_ascii_lowercase();
+        path.match_indices('/')
+            .any(|(at, _)| self.laid_out.contains(&path[..at]))
+    }
+}
+
+/// `f` of each entry's path, its plain components joined by `/` and in lower case.
+fn each_path(archive: &[u8], mut f: impl FnMut(&str)) -> anyhow::Result<()> {
+    let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
+    for entry in tar::Archive::new(gz).entries()? {
+        let entry = entry?;
+        let len = entry.path_bytes().len();
+        if len > MAX_ENTRY_PATH {
+            anyhow::bail!(
+                "the bundle has an entry with a {len}-byte path; the most allowed is \
+                 {MAX_ENTRY_PATH}"
+            );
+        }
+        f(&entry_parts(&entry.path()?).join("/").to_ascii_lowercase());
+    }
+    Ok(())
 }
 
 /// The SHA-256 of everything `r` holds, read in pieces.
@@ -1252,6 +1349,9 @@ pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
 /// in the lock saying the bundle declared none of them (#1081). Absence is legitimate in this
 /// format — an older bundle predates the fields — which is exactly why an unreadable manifest
 /// cannot be told from one by looking at the decoded value.
+///
+/// A git directory the bundle holds is not written (#2955). It is no part of the corpus, and an
+/// earlier release may have packed one.
 pub fn extract_bundle(
     data: &[u8],
     dest: &Path,
@@ -1261,6 +1361,12 @@ pub fn extract_bundle(
     // Before anything is written: a refused bundle leaves nothing behind.
     crate::archive::check(data)?;
     refuse_unknown_version(data)?;
+    let git = GitEntries::of(data)?;
+    if git.at_the_top() {
+        anyhow::bail!(
+            "the bundle is laid out as a git directory, which `yidam bundle` never writes"
+        );
+    }
     std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
 
     // Cache the raw archive for future verify / reinstall without re-fetch
@@ -1282,6 +1388,9 @@ pub fn extract_bundle(
             )
         }) {
             anyhow::bail!("the bundle has an entry outside itself: {}", rel.display());
+        }
+        if git.hold(&entry_parts(&rel)) {
+            continue;
         }
         let dest_path = dest.join(&rel);
 
@@ -1377,6 +1486,98 @@ mod tests {
         assert!(unpacked_matches_archive(&archive, tmp.path()).unwrap());
         std::fs::write(tmp.path().join("roles/critic/role.toml"), "y").unwrap();
         assert!(!unpacked_matches_archive(&archive, tmp.path()).unwrap());
+    }
+
+    /// What git calls a repository, under each name it goes by.
+    #[test]
+    fn a_git_directory_in_a_bundle_is_not_unpacked() {
+        use crate::archive::hostile::{file, gz};
+        let kept = [
+            ("manifest.yml", "instances: 1\n"),
+            ("corpus/note/a.yml", "class: note\n"),
+            ("roles/critic/role.toml", "x"),
+            ("roles/critic/HEAD", "x"),
+        ];
+        let left_out = [
+            "roles/.git/HEAD",
+            "./roles/critic/.GIT/config",
+            "corpus/note/.git",
+            "roles/x.git/HEAD",
+            "roles/x.git/config",
+            "roles/x.git/objects/aa/b",
+            "roles/x.git/packed-refs",
+            "roles/.bare/head",
+            "roles/.Bare/Objects/aa/b",
+            "roles/.bare/refs/heads/main",
+            "roles/linked/HEAD",
+            "roles/linked/commondir",
+        ];
+        let mut packed: Vec<_> = left_out.iter().map(|n| file(n, b"x")).collect();
+        packed.extend(kept.iter().map(|(n, b)| file(n, b.as_bytes())));
+        let archive = gz(&packed);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("up");
+        extract_bundle(&archive, &dest).unwrap();
+        let mut want: Vec<&str> = kept.iter().map(|k| k.0).chain(["bundle.yiz"]).collect();
+        want.sort_unstable();
+        let mut found: Vec<String> = files_below(&dest, |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.0)
+            .collect();
+        found.sort();
+        assert_eq!(found, want);
+        for dir in ["roles/.git", "roles/x.git", "roles/linked"] {
+            assert!(!dest.join(dir).exists(), "{dir}");
+        }
+        assert!(unpacked_matches_archive(&archive, &dest).unwrap());
+
+        // A copy an earlier release unpacked holds them, and is still that bundle's.
+        for name in ["HEAD", "config", "objects/aa/b", "packed-refs"] {
+            let at = dest.join("roles/x.git").join(name);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "x").unwrap();
+        }
+        assert!(unpacked_matches_archive(&archive, &dest).unwrap());
+
+        // One with no `HEAD` file is no git directory, on either side.
+        let dir = gz(&[
+            file("roles/a/HEAD/x", b"x"),
+            file("roles/a/objects/x", b"x"),
+            file("roles/a/refs/x", b"x"),
+        ]);
+        let dest = tmp.path().join("dir");
+        extract_bundle(&dir, &dest).unwrap();
+        assert!(dest.join("roles/a/HEAD/x").is_file());
+        assert!(unpacked_matches_archive(&dir, &dest).unwrap());
+
+        let deep = crate::archive::hostile::long_name(MAX_ENTRY_PATH + 1);
+        assert!(extract_bundle(&deep, &tmp.path().join("deep")).is_err());
+
+        let top = gz(&[
+            file("HEAD", b"x"),
+            file("objects/a", b"x"),
+            file("refs/a", b"x"),
+        ]);
+        let dest = tmp.path().join("top");
+        assert!(extract_bundle(&top, &dest).is_err());
+        assert!(!dest.exists());
+    }
+
+    /// Git commits a bare repository's files, so a pin's hash is over them, and the copy on disk
+    /// is held to that hash.
+    #[test]
+    fn a_committed_bare_repository_is_in_the_digest_and_not_in_the_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("critic/x.git");
+        for dir in ["objects", "refs"] {
+            std::fs::create_dir_all(bare.join(dir)).unwrap();
+        }
+        std::fs::write(bare.join("HEAD"), "x").unwrap();
+        let held = [("critic/x.git/HEAD".to_string(), b"x".to_vec())];
+        assert_eq!(corpus_digest(tmp.path()).unwrap(), tree_digest(&held));
+        assert_eq!(tree_entries(tmp.path()).unwrap(), []);
     }
 
     /// #2899: nothing else in a manifest hides the mark, and nothing but `true` is one.

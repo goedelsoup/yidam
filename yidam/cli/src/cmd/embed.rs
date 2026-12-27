@@ -600,7 +600,11 @@ fn prune_stale(embeddings_dir: &Path, keep: &BTreeSet<PathBuf>) -> Result<usize>
     }
     let mut removed = 0usize;
     let mut dirs = Vec::new();
-    for entry in walkdir::WalkDir::new(embeddings_dir).min_depth(1) {
+    let below = walkdir::WalkDir::new(embeddings_dir)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(crate::walk::not_git);
+    for entry in below {
         let entry = entry?;
         let p = entry.path();
         if entry.file_type().is_dir() {
@@ -1127,6 +1131,17 @@ mod tests {
         );
         assert!(!dir.join(CATALOG_RECORDS).exists());
         assert!(dir.join("entity").is_dir());
+    }
+
+    /// Git's own empty directories, such as `refs/tags`, are not ones this emptied.
+    #[test]
+    fn pruning_leaves_a_nested_git_directory_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tags = tmp.path().join(".git/refs/tags");
+        std::fs::create_dir_all(&tags).unwrap();
+        std::fs::write(tmp.path().join(".git/a.json"), "x").unwrap();
+        assert_eq!(prune_stale(tmp.path(), &BTreeSet::new()).unwrap(), 0);
+        assert!(tags.is_dir());
     }
 
     #[test]

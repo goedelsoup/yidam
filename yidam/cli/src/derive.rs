@@ -324,7 +324,7 @@ pub(crate) fn files_under(root: &Path, globs: &[String], extensions: &[&str]) ->
         }
         for entry in walkdir::WalkDir::new(&base)
             .into_iter()
-            .filter_entry(|e| e.file_name() != ".git")
+            .filter_entry(crate::walk::not_git)
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_file())
         {

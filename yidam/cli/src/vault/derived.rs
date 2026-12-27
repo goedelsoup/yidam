@@ -149,23 +149,45 @@ pub fn pack_to(root: &Path, d: Derived, dest: &Path) -> Result<()> {
         .context("flushing the archive")
 }
 
-/// Every file under `dir`, relative and sorted, and none under a nested `.git`
+/// Every file under `dir`, relative and sorted, and none in a git directory
 /// ([`crate::walk::is_git_dir`]).
+///
+/// **A link below `dir` is refused, not followed.** It may lead anywhere, and what is there is
+/// not this artifact's. Left out unsaid, an index whose rows are behind one would be pushed
+/// without them. `dir` itself may be a link, which is how an index is kept on another disk.
 ///
 /// Sorted because a directory walk is in whatever order the filesystem feels like, and two
 /// machines that disagree about it would produce two archives of the same index.
 fn entries(dir: &Path) -> Result<Vec<PathBuf>> {
+    if crate::walk::has_git_layout(dir) {
+        bail!("{} is a git directory, which no push packs", dir.display());
+    }
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(at) = stack.pop() {
+        if at != dir && crate::walk::is_git_dir(&at) {
+            continue;
+        }
         for e in std::fs::read_dir(&at).with_context(|| format!("reading {}", at.display()))? {
-            let path = e?.path();
-            if path.file_name().is_some_and(crate::walk::is_git_dir) {
+            let e = e?;
+            let path = e.path();
+            let kind = e
+                .file_type()
+                .with_context(|| format!("reading {}", path.display()))?;
+            if path.file_name().is_some_and(crate::walk::is_git_name) {
                 continue;
             }
-            if path.is_dir() {
+            if kind.is_symlink() {
+                bail!(
+                    "{} is a symbolic link, and a push packs only what is in {}.\n  \
+                     Put the files there in its place, or remove it.",
+                    path.display(),
+                    dir.display()
+                );
+            }
+            if kind.is_dir() {
                 stack.push(path);
-            } else if path.is_file() {
+            } else if kind.is_file() {
                 out.push(path.strip_prefix(dir).unwrap_or(&path).to_path_buf());
             }
         }
@@ -373,6 +395,52 @@ mod tests {
             ContentHash::of_file(&pb).unwrap(),
             "the archive must not carry a timestamp"
         );
+    }
+
+    /// For the index and for the embeddings: a git directory under any name is not packed.
+    #[test]
+    fn a_nested_git_directory_is_not_packed() {
+        for d in [Derived::Index, Derived::Embeddings] {
+            let tmp = TempDir::new().unwrap();
+            let dir = d.path(tmp.path());
+            let write = |rel: &str| {
+                let at = dir.join(rel);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, "x").unwrap();
+            };
+            write("note/a.json");
+            for git in [".git", "note/.GIT", "x.git", "note/.bare"] {
+                for held in ["HEAD", "config", "objects/aa/b", "refs/heads/main"] {
+                    write(&format!("{git}/{held}"));
+                }
+            }
+            assert_eq!(entries(&dir).unwrap(), [PathBuf::from("note/a.json")]);
+            assert!(entries(&dir.join("x.git")).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_a_packed_directory_is_refused_and_a_linked_directory_is_packed() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let away = tmp.path().join("away");
+        std::fs::create_dir_all(&away).unwrap();
+        std::fs::write(away.join("a.json"), "x").unwrap();
+        let dir = Derived::Embeddings.path(tmp.path());
+        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        symlink(&away, &dir).unwrap();
+        assert_eq!(entries(&dir).unwrap(), [PathBuf::from("a.json")]);
+
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for (target, name) in [(outside.clone(), "dir"), (away.join("a.json"), "b.json")] {
+            symlink(target, away.join(name)).unwrap();
+            let out = tmp.path().join("out");
+            let e = pack_to(tmp.path(), Derived::Embeddings, &out).unwrap_err();
+            assert!(e.to_string().contains(name), "{e}");
+            std::fs::remove_file(away.join(name)).unwrap();
+        }
     }
 
     #[test]

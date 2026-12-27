@@ -644,6 +644,7 @@ fn local_policy_files(root: &Path) -> Vec<PathBuf> {
     let dir = crate::paths::yidam_policy_dir(root);
     let mut out: Vec<PathBuf> = walkdir::WalkDir::new(&dir)
         .into_iter()
+        .filter_entry(crate::walk::not_git)
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
@@ -776,6 +777,24 @@ mod tests {
             subject["redistributable"] = json!(r);
         }
         json!({"repo": repo(private), "subject": subject})
+    }
+
+    /// A branch named `fix/a.rego` is a file of that name in a git directory, and no policy.
+    #[test]
+    fn a_nested_git_directory_holds_no_policy() {
+        let tmp = TempDir::new().unwrap();
+        let dir = crate::paths::yidam_policy_dir(tmp.path());
+        for file in [
+            "a.rego",
+            ".git/refs/heads/fix/a.rego",
+            "x.git/HEAD",
+            "x.git/objects/aa/b",
+            "x.git/refs/heads/fix/a.rego",
+        ] {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), "x").unwrap();
+        }
+        assert_eq!(local_policy_files(tmp.path()), [dir.join("a.rego")]);
     }
 
     fn loaded() -> Policies {

@@ -160,6 +160,8 @@ fn files_on_disk(root: &Path) -> Vec<String> {
     let dir = crate::paths::yidam_constitution_dir(root);
     let mut out: Vec<String> = walkdir::WalkDir::new(&dir)
         .into_iter()
+        // By name alone: what is found is held to the tree the genesis commit has.
+        .filter_entry(crate::walk::not_named_git)
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
         .map(|e| crate::paths::rel_to(root, e.path()))
