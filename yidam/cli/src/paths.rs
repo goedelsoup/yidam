@@ -415,6 +415,10 @@ pub fn note_absent_corpus() {
 /// for a `.yidam/` to be in, `diff` reads its revisions all the same, and `--root` refuses it.
 fn absent_corpus_note(absent: &Absent, here: Option<&Path>) -> Option<String> {
     let root = &absent.root;
+    // The command may have written one since, as `tonpa add` does.
+    if root.join(".yidam").is_dir() {
+        return None;
+    }
     let around = here.and_then(|h| h.ancestors().find(|d| d.join(".yidam").is_dir()));
     if around.is_none()
         && (absent.optional || is_template_root(root) || is_unbootstrapped_clone(root))

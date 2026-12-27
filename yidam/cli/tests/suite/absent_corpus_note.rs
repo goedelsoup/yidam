@@ -201,6 +201,29 @@ fn init_is_not_noted() {
     assert!(!got.stderr.contains(NOTE), "{}", got.stderr);
 }
 
+/// `tonpa add` writes the root's first `.yidam/`, so by the end of the run there is one. The
+/// template and a fresh clone are no different.
+#[test]
+fn a_command_that_writes_the_missing_directory_is_not_noted() {
+    let (_sib, sibling) = repository("");
+    for (markers, pinned) in [(false, false), (true, false), (true, true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        git(tmp.path(), &["init", "-q"]);
+        for marker in yidam::TEMPLATE_MARKERS.iter().filter(|_| markers) {
+            std::fs::create_dir_all(tmp.path().join(marker)).unwrap();
+        }
+        if pinned {
+            let pin = "[yidam]\ncommit = \"abc1234\"\n";
+            std::fs::write(tmp.path().join(".yidam.toml"), pin).unwrap();
+        }
+        let sibling = sibling.to_str().unwrap();
+        let got = run(tmp.path(), &["tonpa", "add", sibling, "--name", "sib"]);
+        got.ok();
+        assert!(tmp.path().join(".yidam/tonpa.toml").is_file());
+        assert_eq!(got.stderr, "", "markers = {markers}, pinned = {pinned}");
+    }
+}
+
 /// A bare repository has no working tree to hold a `.yidam/`, and `diff` reads its revisions.
 #[test]
 fn a_bare_repository_is_not_noted() {
