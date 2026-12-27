@@ -680,7 +680,7 @@ A server that ends with an error waits up to 2 seconds for its last lines to be 
 long before it serves its first client, if the pipe it was started on is already full.
 
 `serve --mcp` over stdio is different, and does wait. There the client that started the server holds
-its stderr, so drain it.
+its stderr, so drain it. A client that closes it instead loses the lines and nothing else.
 
 ### Serving a bundle, read-only by construction
 

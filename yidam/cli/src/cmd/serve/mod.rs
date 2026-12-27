@@ -1158,21 +1158,11 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
     adopt_profile(&mut state, profile);
     state.tools = tools;
     banner(&state);
-    #[expect(clippy::print_stderr, reason = "stdio's own line is #2796")]
-    {
-        eprintln!("serving MCP over stdio — corpus {}", root.display());
-    }
+    log_line!("serving MCP over stdio — corpus {}", root.display());
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     run_loop(&mut state, stdin.lock(), stdout.lock())
-}
-
-/// From here on, nothing waits for whoever reads this process's stderr (#2797).
-#[cfg(feature = "serve-http")]
-fn never_wait() -> Result<crate::stderr::HeardOnPanic> {
-    crate::stderr::never_wait()
-        .map_err(|e| anyhow::anyhow!("could not start the thread that writes stderr: {e}"))
 }
 
 /// Serve the same contract over HTTP. Blocks until the process is stopped.
@@ -1199,8 +1189,6 @@ pub fn serve_mcp_http(
     drafts: bool,
     profile: ProfileRequest<'_>,
 ) -> Result<()> {
-    // `main` has done this already, before its own warnings. Held here for a panic's sake.
-    let _heard = never_wait()?;
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
@@ -1692,14 +1680,17 @@ impl ServeArgs {
         anyhow::bail!("name a transport — `yidam serve --lsp` or `yidam serve --mcp`")
     }
 
-    /// Under `--http`, put the queue in front of stderr. `main` calls this before it writes a
-    /// warning, which would otherwise wait on a pipe that is already full (#2859).
+    /// Under `--http`, put the queue in front of stderr, so nothing from here on waits for
+    /// whoever reads it (#2797). `main` calls this before it writes a warning, which would
+    /// otherwise wait on a pipe that is already full (#2859), and holds what it returns until the
+    /// server is done. Any other transport has no queue, and gets a guard that waits for nothing.
     #[cfg(feature = "serve-http")]
-    pub fn never_wait_for_stderr(&self) -> Result<()> {
-        if matches!(self.transport(), Ok(Transport::McpHttp)) {
-            never_wait()?;
+    pub fn never_wait_for_stderr(&self) -> Result<crate::stderr::HeardOnPanic> {
+        if !matches!(self.transport(), Ok(Transport::McpHttp)) {
+            return Ok(crate::stderr::HeardOnPanic);
         }
-        Ok(())
+        crate::stderr::never_wait()
+            .map_err(|e| anyhow::anyhow!("could not start the thread that writes stderr: {e}"))
     }
 
     /// The tools this run was asked to serve: `--tools`, else `YIDAM_SERVE_TOOLS` (#2230).
