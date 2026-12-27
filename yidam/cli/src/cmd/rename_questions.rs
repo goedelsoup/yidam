@@ -18,9 +18,12 @@
 //! # A goal's query
 //!
 //! A goal also names classes, in its `anchored:` query. A class rename leaves that query naming a
-//! class the corpus does not have, and `bench` rejects it, so those names change with the ids. No
-//! other migration touches a query: after a split or a merge, which class a step meant is the
-//! author's to say.
+//! class the corpus does not have, and `bench` rejects it, so those names change with the ids.
+//! After a split or a merge, which class a step meant is the author's to say.
+//!
+//! A query filters on properties and values too. [`refilter`] rewrites those a migration renames,
+//! where [`super::rename_filters`] can say what the query means, and names each other goal the
+//! migration affects (#2887). It never stops a migration: a goal it cannot rewrite is a goal to name.
 //!
 //! # A set that cannot be read
 //!
@@ -34,6 +37,8 @@ use yidam_core::yaml::Value;
 use super::bench::questions::{question_line, read_questions};
 use super::migrate_blocks::key_token;
 use super::rename::{ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Unhandled};
+use super::rename_filters::{Change as FilterChange, Reading};
+use super::yaml_text::{needs_escape, quoted};
 use crate::corpus::id::{NodeId, CORPUS_DIR};
 
 /// A file under `.yidam/bench/` that names nodes.
@@ -88,6 +93,18 @@ pub(crate) struct Citation {
     pub id: String,
     /// Whether it is a query, which names classes, and not an id.
     query: bool,
+}
+
+impl Citation {
+    /// The quote it is written in, or nothing.
+    fn quote<'a>(&self, text: &'a str) -> &'a str {
+        let line = text.lines().nth(self.line - 1).unwrap_or_default();
+        let before = self
+            .start
+            .checked_sub(1)
+            .and_then(|at| line.get(at..self.start));
+        before.filter(|q| matches!(*q, "\"" | "'")).unwrap_or("")
+    }
 }
 
 /// What a command changes: ids, and in a class rename the class they are in.
@@ -191,6 +208,148 @@ pub(crate) fn respell(root: &Path, set: &Set, change: &Change) -> Outcome {
         )]);
     }
     Outcome::Edited { edits, was, now }
+}
+
+/// What a migration did to the filters of the goal set's queries.
+#[derive(Debug, Default)]
+pub(crate) struct Refiltered {
+    pub edits: Vec<Edit>,
+    /// Each goal the migration affects and did not rewrite, with the reason.
+    pub left: Vec<Unhandled>,
+    /// The set, where it cannot be read.
+    pub unread: Option<Unhandled>,
+}
+
+/// The goal set under `root` with every query's filters following `change`.
+pub(crate) fn refilter(root: &Path, change: &FilterChange) -> Refiltered {
+    let mut out = Refiltered::default();
+    let unread = |line: Option<usize>, text: String| {
+        Some(Unhandled {
+            file: GOALS.file.to_string(),
+            line: line.unwrap_or(1),
+            text,
+        })
+    };
+    let was = match std::fs::read_to_string(root.join(GOALS.file)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(_) => {
+            out.unread = unread(None, "cannot be read as UTF-8 text".to_string());
+            return out;
+        }
+    };
+    if let Err((line, reason)) = GOALS.read(&was) {
+        out.unread = unread(line, reason);
+        return out;
+    }
+    let goals = queries(&was);
+    let reads: Vec<Reading> = goals.iter().map(|(_, q)| change.reads(q)).collect();
+    let rewritten = |query: &str| {
+        let i = goals.iter().position(|(_, q)| q == query)?;
+        match &reads[i] {
+            Reading::Rewritten(to) => Some(to.as_str()),
+            _ => None,
+        }
+    };
+    for c in GOALS.citations(&was).into_iter().filter(|c| c.query) {
+        let quote = c.quote(&was);
+        let to = decoded(quote, &c.id).and_then(|q| encoded(quote, rewritten(&q)?));
+        if let Some(to) = to {
+            out.edits.push(Edit {
+                file: GOALS.file.to_string(),
+                line: c.line,
+                from: c.id,
+                to,
+            });
+        }
+    }
+    // Held to the parse, as `respell` is: every query is what it was or what it was to become, and
+    // nothing else moved. Where that fails no edit is kept, and each goal is named instead.
+    let (now, _) = apply(&GOALS, &was, &out.edits.iter().collect::<Vec<_>>());
+    let mut placed: Vec<bool> = vec![false; goals.len()];
+    if let (Ok(mut want), Ok(got)) = (
+        yidam_core::yaml::from_str::<Value>(&was),
+        yidam_core::yaml::from_str::<Value>(&now),
+    ) {
+        let got_queries = queries(&now);
+        for (i, read) in reads.iter().enumerate() {
+            let Reading::Rewritten(to) = read else {
+                continue;
+            };
+            placed[i] = got_queries.get(i).is_some_and(|(_, q)| q == to);
+            let list = want.get_mut(GOALS.list).and_then(Value::as_sequence_mut);
+            let goal = list.and_then(|l| l.iter_mut().filter(|g| anchored(g).is_some()).nth(i));
+            if let Some(q) = goal
+                .and_then(|g| g.get_mut("anchored"))
+                .filter(|_| placed[i])
+            {
+                *q = Value::String(to.clone());
+            }
+        }
+        if want != got {
+            placed.fill(false);
+        }
+    }
+    if !placed.contains(&true) {
+        out.edits.clear();
+    }
+    for ((id, _), (read, placed)) in goals.iter().zip(reads.iter().zip(placed)) {
+        let why = match read {
+            Reading::Left(why) => why.as_str(),
+            Reading::Rewritten(_) if !placed => {
+                "its query is written in a form this cannot rewrite in place"
+            }
+            _ => continue,
+        };
+        out.left.push(Unhandled {
+            file: GOALS.file.to_string(),
+            line: question_line(&was, id).unwrap_or(1),
+            text: format!("goal `{id}`: {why}"),
+        });
+    }
+    out
+}
+
+fn anchored(goal: &Value) -> Option<&str> {
+    goal.get("anchored").and_then(Value::as_str)
+}
+
+/// The id and the query of each goal that has one.
+fn queries(text: &str) -> Vec<(String, String)> {
+    let parsed = yidam_core::yaml::from_str::<Value>(text).unwrap_or(Value::Null);
+    let goals = parsed.get(GOALS.list).and_then(Value::as_sequence);
+    let read = |goal: &Value| {
+        let id = goal.get("id").and_then(Value::as_str).unwrap_or_default();
+        Some((id.to_string(), anchored(goal)?.to_string()))
+    };
+    goals.into_iter().flatten().filter_map(read).collect()
+}
+
+/// What a scalar's text reads as, inside the quote it was written in.
+///
+/// A plain one has to read as its own bytes. An anchor, a tag or a comment after a tab is on the
+/// line with the scalar and is not in what it reads as, so an edit would delete it.
+fn decoded(quote: &str, written: &str) -> Option<String> {
+    match yidam_core::yaml::from_str::<Value>(&format!("{quote}{written}{quote}")) {
+        Ok(Value::String(text)) if !quote.is_empty() || text == written => Some(text),
+        _ => None,
+    }
+}
+
+/// `text` as it is written inside `quote`, or none where that quote cannot hold it. A plain scalar
+/// that cannot stay plain gets quotes of its own.
+fn encoded(quote: &str, text: &str) -> Option<String> {
+    let inside = match quote {
+        "\"" => {
+            let all = quoted(text);
+            all[1..all.len() - 1].to_string()
+        }
+        "'" if text.contains(needs_escape) => return None,
+        "'" => text.replace('\'', "''"),
+        _ if decoded("", text).as_deref() == Some(text) => text.to_string(),
+        _ => quoted(text),
+    };
+    Some(inside)
 }
 
 /// `edits` made to a set's `text`, and the edits that could not be placed.
@@ -514,12 +673,29 @@ pub(crate) fn apart(unhandled: &[Unhandled]) -> (Vec<&Unhandled>, Vec<&Unhandled
     unhandled.iter().partition(|u| set_at(&u.file).is_some())
 }
 
-/// What a report prints for the sets that were left alone, or nothing.
-pub(crate) fn render_unread(left: &[&Unhandled]) -> String {
+/// What a report prints for the goals [`refilter`] named, or nothing.
+pub(crate) fn render_left(left: &[&Unhandled]) -> String {
+    if left.is_empty() {
+        return String::new();
+    }
+    use std::fmt::Write as _;
+    let mut out = format!(
+        "\n{} goal(s) this affects, whose query was NOT rewritten — check each `anchored:` by hand:\n",
+        left.len()
+    );
+    for u in left {
+        let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+    }
+    out
+}
+
+/// What a report prints for the sets that were left alone, or nothing. `what` is what in them may
+/// now be wrong: their ids, or their queries.
+pub(crate) fn render_unread(left: &[&Unhandled], what: &str) -> String {
     let line = |u: &&Unhandled| {
         let name = set_at(&u.file).map_or("set", |s| s.name);
         format!(
-            "\nThe {name} cannot be read, so its ids were NOT rewritten — repair it and \
+            "\nThe {name} cannot be read, so its {what} were NOT rewritten — repair it and \
              check them by hand:\n  {}:{}  {}\n",
             u.file, u.line, u.text
         )
@@ -743,6 +919,95 @@ questions:
         std::fs::write(path, text).unwrap();
         let class = Some(("old", "new"));
         respell(tmp.path(), &GOALS, &Change { ids: &moved, class })
+    }
+
+    fn refiltered(text: &str) -> (Refiltered, String) {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(GOALS.file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let change = FilterChange::Value {
+            class: "gage",
+            property: "at",
+            from: "old",
+            to: "it's \"a: b\"",
+            set: vec!["old".into()],
+            declared: "string".into(),
+        };
+        let out = refilter(tmp.path(), &change);
+        let (now, missed) = apply(&GOALS, text, &out.edits.iter().collect::<Vec<_>>());
+        assert!(missed.is_empty(), "{missed:?}");
+        (out, now)
+    }
+
+    /// #2887: whatever a query is quoted in, it reads back as the query meant, and one the scan
+    /// cannot place is named rather than refused.
+    #[test]
+    fn a_filter_is_rewritten_inside_any_quote_and_named_where_it_cannot_be() {
+        let text = "\
+version: 1
+goals:
+  - {id: single, anchored: 'gage[at=old]', flat: q, expect: [a/b]}   # gage[at=old]
+  - id: double
+    anchored: \"gage[at=\\\"old\\\"]\"   # kept
+    flat: gage[at=old]
+    expect: [a/b]
+  - id: plain
+    anchored: gage[at=old]   # kept
+    flat: q
+    expect: [a/b]
+  - id: folded
+    anchored: >-
+      gage[at=old]
+    flat: q
+    expect: [a/b]
+  - {id: none, anchored: null, anchored_omitted_because: x, flat: q, expect: [a/b]}
+  - {id: any, anchored: '*[at=old]', flat: q, expect: [a/b]}
+  - {id: other, anchored: 'reach[at=old]', flat: q, expect: [a/b]}
+";
+        let (out, now) = refiltered(text);
+        let new = r#"gage[at="it's \"a: b\""]"#;
+        let read: Vec<_> = queries(&now).into_iter().map(|(_, q)| q).collect();
+        let folded = "gage[at=old]";
+        assert_eq!(
+            read,
+            [new, new, new, folded, "*[at=old]", "reach[at=old]"],
+            "{now}"
+        );
+        assert_eq!(now.matches("# kept").count(), 2, "{now}");
+        let named: Vec<_> = out.left.iter().map(|u| (u.line, u.text.as_str())).collect();
+        assert_eq!(named.len(), 2, "{named:?}");
+        assert!(
+            named[0].0 == 12
+                && named[0]
+                    .1
+                    .starts_with("goal `folded`: its query is written")
+        );
+        assert!(named[1].0 == 18 && named[1].1.starts_with("goal `any`: `*[at=old]` is at any"));
+
+        let (out, now) = refiltered("version: 9\ngoals: []\n");
+        assert!(out.unread.is_some_and(|u| u.text.contains("version 9")));
+        assert_eq!(now, "version: 9\ngoals: []\n");
+    }
+
+    /// An anchor, a tag or a comment after a tab would be deleted with the query, and the parse
+    /// reads the same without it, so the goal is named instead.
+    #[test]
+    fn a_query_written_with_more_than_its_text_is_named_and_left() {
+        for written in [
+            "gage[at=old]\t# note",
+            "&q gage[at=old]",
+            "&q 'gage[at=old]'",
+            "!!str gage[at=old]",
+        ] {
+            let text = format!(
+                "version: 1\ngoals:\n  - id: a\n    anchored: {written}\n    flat: q\n    \
+                 expect: [a/b]\n"
+            );
+            let (out, now) = refiltered(&text);
+            assert_eq!(now, text);
+            assert_eq!(out.left.len(), 1, "{written}: {out:?}");
+        }
     }
 
     /// Every way a goal can name a node or a class, and the same characters where neither is.
