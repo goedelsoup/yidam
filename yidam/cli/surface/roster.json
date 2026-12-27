@@ -3408,6 +3408,7 @@
     {"name":"HOME","tier":"stable"},
     {"name":"LOCALAPPDATA","tier":"stable"},
     {"name":"ORT_DYLIB_PATH","tier":"stable"},
+    {"name":"ORT_LOG","tier":"stable"},
     {"name":"PATH","tier":"stable"},
     {"name":"XDG_CACHE_HOME","tier":"stable"},
     {"name":"YIDAM_API","tier":"stable"},

@@ -182,6 +182,8 @@ pub const ORT_DYLIB_PATH: Var = with_default(
     var("ORT_DYLIB_PATH", Kind::ThirdParty, Type::Path),
     "libonnxruntime.dylib",
 );
+/// The least severe ONNX Runtime line to say. `ort` reads it itself, except under `serve --http`.
+pub const ORT_LOG: Var = with_default(var("ORT_LOG", Kind::ThirdParty, Type::String), "error");
 pub const GIT_INDEX_FILE: Var = var("GIT_INDEX_FILE", Kind::ThirdParty, Type::Path);
 pub const GIT_SSH_COMMAND: Var = var("GIT_SSH_COMMAND", Kind::ThirdParty, Type::String);
 /// Claude Code names the project a hook runs for; `yidam hook` reads it after the working directory.
@@ -256,6 +258,7 @@ pub const REGISTRY: &[&Var] = &[
     &FASTEMBED_CACHE_DIR,
     &HF_HOME,
     &ORT_DYLIB_PATH,
+    &ORT_LOG,
     &GIT_INDEX_FILE,
     &GIT_SSH_COMMAND,
     &GIT_SSH,

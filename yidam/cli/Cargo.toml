@@ -235,6 +235,9 @@ yidam-core = { path = "../sdks/rust", version = "0.26.0" }
 #
 # Which ONNX Runtime it links is chosen per target, in the two tables after this section.
 fastembed = { version = "7", optional = true, default-features = false, features = ["hf-hub-rustls-tls"] }
+# Named for the logger `embedding::log_through_queue` gives it (#2871). The version is whatever
+# fastembed pins, and this requirement unifies with it rather than choosing one.
+ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 # Arrow encodes the vector index (`index_build`) and decodes it (`model::index_rows`);
 # shared by `vector-read` and `export-sqlite`. **Free to move.** These were held at
@@ -448,9 +451,7 @@ fastembed = { version = "7", optional = true, default-features = false, features
 
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
 fastembed = { version = "7", optional = true, default-features = false, features = ["ort-load-dynamic"] }
-# Named directly only for `ort::init_from`, the fallible load `embedding::runtime` checks with —
-# the version is whatever fastembed pins, and this requirement unifies with it rather than
-# choosing one.
+# For `ort::init_from`, the fallible load `embedding::runtime` checks with.
 ort = { version = "2.0.0-rc.13", optional = true, default-features = false, features = ["load-dynamic", "std"] }
 
 [features]
@@ -506,7 +507,6 @@ reports = []
 # `--no-default-features` build, which answers keyword retrieval and says so.
 vector-read = [
   "dep:fastembed",
-  # Declared for x86_64-apple-darwin only, so on every other target this enables nothing.
   "dep:ort",
   "dep:arrow-array",
   "dep:arrow-schema",
