@@ -2020,7 +2020,7 @@ export interface YidamReportEnvelope {
         to: string;
       }[];
   /**
-   * `rename` and `migrate`. Markdown references to a renamed path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.
+   * `rename` and `migrate`. Markdown references to a renamed path, a bench set that cannot be read, and each goal whose query a migration affects and does not rewrite. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told.
    */
   unhandled?: {
     file: string;

@@ -636,7 +636,7 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
             "gage[unit=\"m3/s\"]",
         ),
     ] {
-        let args = [&["migrate"], args, &["--format", "json"]].concat();
+        let args = [&["migrate", "--format", "json"], args].concat();
         let (ok, out) = c.run(&args);
         assert!(ok, "{out}");
         let changed = text.replace(old, new);
@@ -650,7 +650,7 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
         assert!(staged.iter().any(|p| p == GOALS), "{out}");
         let left = json["unhandled"].as_array().unwrap();
         // The value the last goal asks for is not the one the first migration renames.
-        let named = usize::from(args[1] == "property");
+        let named = usize::from(args.contains(&"property"));
         assert_eq!(left.len(), named, "{out}");
         for row in left {
             assert_eq!(row["file"], GOALS);
