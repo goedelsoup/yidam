@@ -520,6 +520,10 @@ the kuten measurement still read nodes. Listing it there is a contract change an
   *Added 2026-12-26 (#2862, #2883):* on a node, a question is about one finding. It closes when that
   finding stops failing the gate, whatever else its check reports there. A question whose check the run
   did not ask stands, as it does here.
+- **A class file is matched by check and file.** So a question about a fixed finding stands while the
+  check reports another there, and the other gets none.
+  *Added 2026-12-27 (#2922):* the run reports that finding as skipped, and names the question that stands.
+  It does so where the first finding still fails too.
 - **Only what this command wrote is removed.** A record's `id` is a digest of its check and its
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says

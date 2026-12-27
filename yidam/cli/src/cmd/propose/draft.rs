@@ -171,6 +171,10 @@ impl Live {
             .insert((check.into(), node.into(), detail.into()));
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.findings.is_empty()
+    }
+
     /// Whether any finding of `check` on `node` is among them.
     pub fn any(&self, check: &str, node: &str) -> bool {
         self.words(check, node).next().is_some()
@@ -206,6 +210,32 @@ impl Live {
             None => self.any(&m.check, node),
         }
     }
+}
+
+/// Why `e` gets no question in a file whose standing questions of its check are about other
+/// findings. `None` where `held`, the file on disk, has none of its check, or has its own.
+///
+/// A class file is matched by check and file (RFC-0020), so the question that stands there is
+/// neither retired nor joined by another. The report names it instead (#2922).
+pub fn asked_of_another(live: &Live, e: &Eligible, held: &str) -> Option<String> {
+    let held = crate::findings::parse(held);
+    let held: Vec<_> = held.iter().filter(|f| f.check == e.check).collect();
+    // One whose words the clock or a person changed cannot be shown to be about another.
+    let own = |f: &crate::findings::Finding| {
+        live.clocked(&e.check, &e.node) || !f.id_is_ours() || flat(&f.detail) == flat(&e.detail)
+    };
+    if held.iter().any(|f| own(f)) {
+        return None;
+    }
+    let f = held.first()?;
+    Some(format!(
+        "this finding fails and has no question: {}. The file holds one question for each check, \
+         and `{}` already stands there about another finding: {}. Once that finding is fixed and \
+         its record is removed, the next run asks about this one",
+        flat(&e.detail),
+        f.id,
+        flat(&f.detail)
+    ))
 }
 
 /// The findings of a run that are in `live`, as [`Eligible`] rows.

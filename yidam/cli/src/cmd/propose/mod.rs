@@ -220,6 +220,10 @@ pub struct ProposeReport {
     /// Recorded calls that must hit one gap before a question is drafted for it. `null` means
     /// none is ever drafted here.
     pub open_gap_after: Option<usize>,
+    /// Whether any finding fails the gate. For [`render`] alone, which must not say that none
+    /// does (#2922).
+    #[serde(skip)]
+    pub failing: bool,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -252,6 +256,8 @@ struct Drafts<'a> {
     left: BTreeMap<String, String>,
     declines: Declines,
     withheld: Vec<Withheld>,
+    /// Whether any finding fails the gate.
+    failing: bool,
 }
 
 impl<'a> Drafts<'a> {
@@ -265,6 +271,7 @@ impl<'a> Drafts<'a> {
             left: BTreeMap::new(),
             declines,
             withheld: Vec::new(),
+            failing: false,
         }
     }
 
@@ -392,6 +399,7 @@ fn plan<'a>(
 ) -> Result<Drafts<'a>> {
     // What `close:` measures against: everything still true, however it became true.
     let mut live = gating(root, checks)?;
+    let failing = !live.is_empty();
 
     // Findings that are live but do not gate, because the corpus licensed being asked about
     // them rather than the gate deciding. Today that is one check: an expired source record,
@@ -411,6 +419,7 @@ fn plan<'a>(
         .map(|path| rel(root, &path))
         .collect();
     let mut drafts = Drafts::new(root, decisions);
+    drafts.failing = failing;
 
     // ── withdraw ────────────────────────────────────────────────────────────
     let mut withdrawn: BTreeSet<String> = BTreeSet::new();
@@ -443,6 +452,16 @@ fn plan<'a>(
         // Records first, legacy paragraphs beside them: a corpus mid-migration carries both,
         // and a question already asked in either form must not be asked again.
         let retired = closable.contains(&e.node);
+        if !retired {
+            if let Some(reason) = draft::asked_of_another(&live, &e, &read(root, &e.node)) {
+                // One row for the check and the file, about the first finding with no question.
+                let said = |s: &Skipped| s.check == e.check && s.node == e.node;
+                if !drafts.skipped.iter().any(said) {
+                    drafts.skip(&e.check, &e.node, reason);
+                }
+                continue;
+            }
+        }
         if crate::findings::parse(&text)
             .iter()
             .any(|f| f.check == e.check && (!retired || live.holds_record(&e.node, f)))
@@ -625,6 +644,7 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
         mut skipped,
         declines,
         withheld,
+        failing,
         ..
     } = drafts;
     skipped.extend(declines.unmatched(&withheld));
@@ -649,6 +669,7 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
         withheld,
         revise_class_after: cfg.propose.revise_class_after,
         open_gap_after: cfg.propose.open_gap_after,
+        failing,
     };
     Ok(Planned {
         report,
@@ -688,10 +709,14 @@ fn undrafted(r: &ProposeReport) -> String {
 /// count that reads as a verdict.
 fn render(r: &ProposeReport, dry_run: bool) -> String {
     if r.proposals.is_empty() {
-        let mut out = if r.withheld.is_empty() {
-            "Nothing to propose: no finding is failing the gate.".to_string()
-        } else {
+        let mut out = if !r.withheld.is_empty() {
             "Nothing to propose: what this run would draft is declined on the record.".to_string()
+        } else if r.failing {
+            "Nothing to propose. The gate is failing, and each finding that fails it is on a file \
+             that already holds a question of its check, or is listed here with the reason."
+                .to_string()
+        } else {
+            "Nothing to propose: no finding is failing the gate.".to_string()
         };
         let notes = undrafted(r);
         if !notes.is_empty() {
