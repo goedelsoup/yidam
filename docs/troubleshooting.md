@@ -161,7 +161,17 @@ yidam graph-check
 ```
 
 **The git root is not the corpus.** A corpus nested inside a larger repository resolves to the
-outer root. Pass `--root <corpus>`, which walks up to the nearest `.yidam/` instead.
+outer root. Pass `--root <corpus>`, which walks up to the nearest `.yidam/` instead. Run inside the
+corpus, the refusal says so and names it:
+
+```
+Error: not a yidam repository: /repo has no .yidam/ directory
+  With no `--root`, that is where yidam looks for the corpus.
+  The working directory is inside the corpus at /repo/sub. Pass `--root .` to read it.
+```
+
+A command that writes a commit, such as `rename`, `migrate` or `phase`, takes no `--root`. It works
+on the corpus at the git toplevel, and says that. `cluster` reads `YIDAM_ROOT` instead.
 
 That reaches the corpus. One thing still will not work: **`export --format rdf` refuses a
 corpus that is not its own git repository.** Its subjects are named with the corpus's first

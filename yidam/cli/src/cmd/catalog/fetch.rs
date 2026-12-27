@@ -952,7 +952,7 @@ fn nothing_to_archive(planned: usize, looked: usize, urls: bool, waiting: usize)
 }
 
 pub fn fetch(opts: &FetchOptions) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     let out = fetch_in(&root, opts, &mut Writer::WorkingTree, &Env::process())?;
     // A refusal is a finding: recorded, not retried, and the run says so in its exit code.
     let passed = !out.iter().any(EntryOutcome::was_refused);

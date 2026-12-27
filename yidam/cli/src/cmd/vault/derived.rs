@@ -111,7 +111,7 @@ pub(super) fn push_derived(
         );
     }
     let root = if commit {
-        let here = crate::paths::working_root()?;
+        let here = crate::paths::working_corpus()?;
         // Passed over, but not without a word: the same push without `--commit` reads
         // `YIDAM_ROOT`, so a loop that sets it per site would otherwise pack this checkout's
         // artifacts on every iteration and exit 0 each time.

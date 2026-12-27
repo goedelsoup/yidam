@@ -1688,7 +1688,7 @@ fn report(
 // ── the command ───────────────────────────────────────────────────────────────
 
 pub fn gather(opts: Options) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     let report = run(&root, &opts)?;
     crate::report::finish(&root, opts.format, report, |r| println!("{}", render(r)))
 }

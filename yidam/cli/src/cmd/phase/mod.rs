@@ -381,7 +381,7 @@ fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Res
 }
 
 pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "phase start")?;
 
@@ -861,7 +861,7 @@ struct Skew {
 }
 
 fn run_phase(dry_run: bool, format: Format) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "phase run")?;
     let (branch, slug, mut rec) = current_phase(&root)?;
@@ -1593,7 +1593,7 @@ fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String
 
 /// `settle`, and with `merge` (the `--summary`, if any) the merge written.
 fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "phase settle")?;
     let (branch, slug, rec) = current_phase(&root)?;
