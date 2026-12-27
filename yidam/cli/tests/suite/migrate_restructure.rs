@@ -137,6 +137,44 @@ fn a_promotion_turns_each_entry_into_a_linked_node_and_drops_the_list() {
     assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
+/// The drafted class parses where the list's own name is one that needs quoting (#2928).
+#[test]
+fn a_promotion_of_a_list_with_a_quoted_name_drafts_a_class_that_parses() {
+    let c = Corpus::new();
+    with_list(
+        &c,
+        REACH,
+        "  - name: \"a: b\"\n    required: false\n    description: d\n",
+    );
+    with_list(&c, LOWER, "  \"a: b\":\n    - name: low\n      value: 1\n");
+    c.git(&["commit", "-qam", "revise: a list with a quoted name"]);
+    let (ok, out) = c.run(&["migrate", "promote", "reach", "a: b", "rating"]);
+    assert!(ok, "{out}");
+    let (_, lint) = c.run(&["lint", "--warn"]);
+    assert!(!lint.contains("malformed-yaml"), "{lint}");
+}
+
+/// `--map` names a property of the class it drafts, so it is held to the same rule.
+#[test]
+fn a_map_onto_a_name_no_query_can_write_is_refused() {
+    let c = listed(LOWER_LIST, TAILWATER_LIST);
+    for name in ["x: y", "x y", "true", "yes"] {
+        let map = format!("value={name}");
+        let args = [&PROMOTE[..], &["--map", &map]].concat();
+        refused(&c, &args, &format!("`{name}` is not a property name"));
+    }
+}
+
+/// The class it drafts is one `migrate class` would take.
+#[test]
+fn a_promotion_to_a_class_no_query_can_write_is_refused() {
+    let c = listed(LOWER_LIST, TAILWATER_LIST);
+    for name in ["9a", "123", "true", "yes"] {
+        let args = PROMOTE.map(|a| if a == "rating" { name } else { a });
+        refused(&c, &args, &format!("`{name}` is not a class name"));
+    }
+}
+
 /// The pair GRAPH.md asks for: the record names its decision, and the draft names what it is
 /// waiting for.
 #[test]

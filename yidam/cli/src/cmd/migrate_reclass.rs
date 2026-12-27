@@ -203,10 +203,13 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
         report.blocked.push(format!(
             "`{new}` is not a class name — lowercase letters, digits and single hyphens"
         ));
-    } else if ont_path(corpus, new).exists() || corpus.join(new).exists() {
-        report.blocked.push(format!(
-            "`{new}` already exists — a split writes a new class"
-        ));
+    } else {
+        super::migrate::check_new_name("class", new, report);
+        if ont_path(corpus, new).exists() || corpus.join(new).exists() {
+            report.blocked.push(format!(
+                "`{new}` already exists — a split writes a new class"
+            ));
+        }
     }
     let ids: BTreeSet<String> = instances_of(corpus, class)
         .iter()

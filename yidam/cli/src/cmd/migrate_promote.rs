@@ -130,6 +130,15 @@ pub(super) fn plan(root: &Path, corpus: &Path, op: &Promote, report: &mut Migrat
             op.to
         ));
     }
+    // Where the class exists, `hold_to_class` holds each name to one it already declares.
+    if !ont_path(corpus, &op.to).is_file() {
+        if yidam_core::uri::is_slug(&op.to) {
+            super::migrate::check_new_name("class", &op.to, report);
+        }
+        for (_, property) in &op.map {
+            super::migrate::check_new_name("property", property, report);
+        }
+    }
     if op.sources().contains(&op.to.as_str()) {
         report.blocked.push(format!(
             "`{}` holds the list, so its entries cannot become instances of it",
@@ -903,11 +912,14 @@ fn draft_class(op: &Promote, classes: &[(String, Class)], nodes: &[Node]) -> Str
     for (source, _) in classes {
         let _ = writeln!(
             out,
-            "  - relationship: {}\n    target: {}\n    direction: out\n    description: The \
-             {source} whose `{}` list held it.",
+            "  - relationship: {}\n    target: {}\n    direction: out\n    description: {}",
             token(&op.relationship()),
             token(source),
-            op.property
+            // Whole, because the list's own name may be one that needs quoting.
+            token(&format!(
+                "The {source} whose `{}` list held it.",
+                op.property
+            )),
         );
     }
     out
