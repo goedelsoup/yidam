@@ -238,6 +238,7 @@ One table per scheme. A scheme name is lowercase letters, digits and `-`, starti
 | `then` | no | A list of `{ scheme, from }`. Each names a scheme in this pack, and `from = "describe.<key>"`. |
 | `pin` | no | A table that pins a mutable identifier to one version. See [When an identifier names a moving target](#when-an-identifier-names-a-moving-target). |
 | `paginate` | no | A table that reads a paged answer to its end. See [When a service answers in pages](#when-a-service-answers-in-pages). |
+| `ignore` | no | A list of paths a re-fetch leaves out of its comparison. See [When only a timestamp changes](#when-only-a-timestamp-changes). |
 
 A `then` names the next identifier a source leads to, such as a DOI's PMCID.
 Its `from` reads an identifier the scheme's `describe` returns.
@@ -444,6 +445,49 @@ A single page is recorded as it arrived.
 Without `paginate`, `catalog fetch` refuses an answer with `exceededTransferLimit: true`.
 The refusal is a finding on the entry, and nothing is recorded.
 
+### When only a timestamp changes
+
+Many publishers write a build date or a nonce into every response.
+Its digest then changes on each fetch, and its content does not.
+So `catalog fetch` compares the text of the new bytes with the latest record of the same source.
+Where both read the same, the new record names the earlier one in `same_text_as:`.
+No citing node is then owed a re-read.
+The report says `bytes changed, text did not`.
+
+| Format | What is compared |
+|---|---|
+| HTML | Its visible text: no scripts, styles, comments or tags, and whitespace collapsed. |
+| XML | The same, without the paths in `ignore`. |
+| JSON | The document without the paths in `ignore`. Without an `ignore`, JSON is not compared. |
+| Anything else | Nothing. A new digest is a new version. |
+
+The media type the server declared picks the format.
+A document that cannot be read supersedes by its digest.
+That covers a parse failure, a page with no visible text, and a file over 64 MiB.
+It also covers text that is not UTF-8.
+So does a fetch on a machine whose cache no longer holds the earlier bytes.
+
+An RSS feed states when it was built, as text. Name that element in `ignore`:
+
+```toml
+[scheme.advisories]
+pattern = '^[a-z-]+$'
+type    = "document"
+resolve = { template = "https://example.org/feeds/{id}.rss", media = "application/rss+xml" }
+ignore  = ["rss/channel/lastBuildDate"]
+```
+
+- A path starts at the root, and `/` joins its names.
+- In XML each name is an element's, with its prefix. Attributes are never compared.
+- In JSON each name is an object's key or an array's index, such as `meta/generated` or `rows/0/at`.
+- `*` is any one name, so `rss/channel/item/*` is everything inside each item.
+- A path leaves out all that is under it.
+- A path that matches nothing leaves out nothing. The changed text then supersedes, and nothing warns.
+
+**A change outside the text is not a new version.** A link's target, an image and an XML attribute are such changes.
+A page that a script fills in may show the same text over new data.
+Both digests stay on the entry, so `bytes changed, text did not` is what to look for.
+
 ### `[search]`
 
 An optional table that gives `source search` an endpoint. Its keys are in [Source packs](cli-reference.md#source-packs).
@@ -619,6 +663,8 @@ It verifies that:
 - each `pin` binds from `mutable`, writes `{pin}`, and its scheme's pattern has a `pin` group
 - every recorded pin read answers a value that pins a resolving identifier
 - each `paginate` names query parameters, an array path, and how to know the last page
+- each `ignore` path has no empty name and is not only `*`
+- a scheme with `ignore` and a `media` answers in XML or JSON
 - a `[search]` holds to the rules under [`[search]`](#search)
 - no two enabled packs declare one scheme
 - every vendored pack has its pin, and every pin has its satisfying copy

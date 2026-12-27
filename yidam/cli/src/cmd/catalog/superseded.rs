@@ -31,6 +31,12 @@
 //! unkeyed one do not match: the unkeyed one is the location's own bytes, or a resource nobody
 //! named, and neither is evidence about the keyed one.
 //!
+//! **And text that changed with the bytes.** Many publishers write a timestamp or a nonce into
+//! every response. `catalog fetch` compares what a reader would read in the new bytes with the
+//! record before them, and a record that reads the same says so in `same_text_as:` (#2838).
+//! Such a record supersedes nothing. The verdict is on the record, so it is the same on a
+//! machine that holds neither artifact. A record without the key supersedes by its digest.
+//!
 //! A text reading (#1172) is not a version. It is a reading of bytes that did not change, and
 //! it lives under the record rather than beside it, so it never reaches the digest set read
 //! here.
@@ -112,6 +118,49 @@ fn resource(a: &CatalogArtifact) -> Option<&str> {
         .filter(|r| !r.is_empty())
 }
 
+/// The latest record in `held` that `new` would be a new version of. The list is chronological.
+pub(crate) fn latest_of<'a>(
+    held: &'a [CatalogArtifact],
+    new: &CatalogArtifact,
+) -> Option<&'a CatalogArtifact> {
+    held.iter()
+        .rev()
+        .find(|a| digest(a).is_some() && same_source(a, new))
+}
+
+/// Whether `new` says it reads the same as the latest of its source in `held`, directly or
+/// through records in `beside` that arrived in the same commit.
+///
+/// Only the latest. A page that returns to an older text has changed for whoever read the one
+/// between. A digest naming anything else is no evidence, and the record supersedes.
+fn reads_as_held(
+    held: &[CatalogArtifact],
+    beside: &[CatalogArtifact],
+    new: &CatalogArtifact,
+) -> bool {
+    let Some(latest) = latest_of(held, new).and_then(digest) else {
+        return false;
+    };
+    let mut at = new;
+    // Bounded, since two records written by hand may name each other.
+    for _ in 0..=beside.len() {
+        let Some(named) = at.same_text_as.as_deref().map(str::trim) else {
+            return false;
+        };
+        if named == latest {
+            return true;
+        }
+        let Some(next) = beside
+            .iter()
+            .find(|a| digest(a) == Some(named) && same_source(a, new))
+        else {
+            return false;
+        };
+        at = next;
+    }
+    false
+}
+
 fn digest(a: &CatalogArtifact) -> Option<&str> {
     a.sha256.as_deref().map(str::trim).filter(|h| !h.is_empty())
 }
@@ -123,17 +172,26 @@ fn digest(a: &CatalogArtifact) -> Option<&str> {
 /// held from another origin does not stop it being new here (#1589). A location whose bytes
 /// change to equal another location's, such as a Wayback capture's, is still a new edition
 /// of that location. A digest from an origin, or a resource at one, that nothing held names a
-/// second source rather than a second edition.
+/// second source rather than a second edition. A record that reads the same as the latest of
+/// its source is not a new version of it either (#2838).
 pub(crate) fn supersedes(held: &[CatalogArtifact], new: &CatalogArtifact) -> bool {
+    supersedes_beside(held, &[], new)
+}
+
+/// [`supersedes`], for a record that arrived with others in one commit.
+fn supersedes_beside(
+    held: &[CatalogArtifact],
+    beside: &[CatalogArtifact],
+    new: &CatalogArtifact,
+) -> bool {
     let Some(h) = digest(new) else {
         return false;
     };
     !held
         .iter()
         .any(|a| digest(a) == Some(h) && (a.from.is_none() || a.from == new.from))
-        && held
-            .iter()
-            .any(|a| digest(a).is_some() && same_source(a, new))
+        && latest_of(held, new).is_some()
+        && !reads_as_held(held, beside, new)
 }
 
 /// Whether an entry holds two digests from one origin, which is the precondition for any of
@@ -320,7 +378,7 @@ pub(crate) fn latest_supersession(history: &[Revision]) -> Option<(&Revision, St
     for rev in history {
         let mut recorded = None;
         for a in &rev.artifacts {
-            if supersedes(&seen, a) {
+            if supersedes_beside(&seen, &rev.artifacts, a) {
                 recorded = digest(a).map(str::to_string);
             }
         }
@@ -793,6 +851,46 @@ mod tests {
             ),
         ];
         assert_eq!(latest_supersession(&history).unwrap().0.commit, "c2");
+    }
+
+    /// `rec` from location 0, saying it reads the same as `named`.
+    fn same(sha: &str, named: &str) -> CatalogArtifact {
+        CatalogArtifact {
+            same_text_as: Some(named.to_string()),
+            ..rec(sha, Some(0))
+        }
+    }
+
+    /// #2838: the verdict on the record is all this reads, and only one naming the latest
+    /// record of the same source counts.
+    #[test]
+    fn a_record_that_reads_as_the_latest_supersedes_nothing() {
+        let (a, b) = (rec("a", Some(0)), rec("b", Some(0)));
+        assert!(!supersedes(std::slice::from_ref(&a), &same("n", "a")));
+        assert!(supersedes(std::slice::from_ref(&a), &same("n", "gone")));
+        // The page returned to an older text, which is news to whoever read `b`.
+        assert!(supersedes(&[a.clone(), b.clone()], &same("n", "a")));
+        assert!(!supersedes(&[a.clone(), b], &same("n", "b")));
+        // Another location's record is no evidence about this one.
+        assert!(supersedes(&[a.clone(), rec("c", Some(1))], &same("n", "c")));
+        assert!(!has_versions(&[a, same("n", "a"), same("m", "n")]));
+    }
+
+    /// One commit may bring several records, as a squash does. Each follows the ones beside it
+    /// back to what was held, and two naming each other reach nothing.
+    #[test]
+    fn records_arriving_together_are_followed_back_to_what_was_held() {
+        let a = rec("a", Some(0));
+        let chain = vec![a.clone(), same("n", "a"), same("m", "n")];
+        let first = rev("c1", vec![a.clone()]);
+        assert!(latest_supersession(&[first.clone(), rev("c2", chain.clone())]).is_none());
+        let mut changed = chain;
+        changed.push(rec("z", Some(0)));
+        let history = [first.clone(), rev("c2", changed)];
+        let (_, version) = latest_supersession(&history).unwrap();
+        assert_eq!(version, "z");
+        let circle = [first, rev("c2", vec![a, same("n", "m"), same("m", "n")])];
+        assert!(latest_supersession(&circle).is_some());
     }
 
     #[test]

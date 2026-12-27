@@ -401,7 +401,7 @@ saying it is content for retrieval to lag its own edits by that much.
 
 `superseded_after` counts from the commit that recorded the new version, not from the node's
 last edit. A new version is a digest from a location the entry already held one from. A new
-text reading of a PDF is not one. Any commit touching the node discharges it.
+text reading of a PDF is not one. Nor is a record whose `same_text_as:` names the record before it. Any commit touching the node discharges it.
 
 `asks_after` counts from the commit that moved the dependency's pin in
 `.yidam/tonpa/tonpa.lock`, not from the ask's own date. That commit is when this repository

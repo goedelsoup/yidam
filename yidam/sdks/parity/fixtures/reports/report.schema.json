@@ -4744,6 +4744,10 @@
                   ],
                   "description": "Which of the resources at `from` these bytes are, when that origin serves more than one \u2014 the query an API base URL was asked, the file a download page listed (#1432). Null where the record names none, which reads as the location itself. A new digest is a new version only of a record with the same origin and resource."
                 },
+                "same_text_as": {
+                  "type": "string",
+                  "description": "The `sha256` of the earlier record these bytes read the same as (#2838). Such a record supersedes nothing. Absent where the record names none, as every record written before the key existed does."
+                },
                 "vault": {
                   "type": [
                     "string",
@@ -7701,6 +7705,11 @@
                   "type": "integer",
                   "minimum": 1,
                   "description": "Requests a scheme's `paginate` made to read the whole answer (#1341). `sha256` is the digest of the pages joined into one document. Absent for every location whose scheme does not page."
+                },
+                "same_text_as": {
+                  "x-commands": ["catalog fetch"],
+                  "type": "string",
+                  "description": "The `sha256` of the record these bytes read the same as (#2838): the bytes changed, their text did not, and `superseded` does not count them. Written to the new record under the same name. Absent where the bytes were already held, the text changed, or the two could not be compared."
                 }
               }
             }
@@ -7848,7 +7857,7 @@
           },
           "superseded": {
             "type": "array",
-            "description": "Repo-relative paths of every corpus node citing this entry, when this run recorded a NEW VERSION of it \u2014 a digest from a location the entry already held a digest from (#1200). Empty on a first fetch, on a digest from a location nothing held yet, and on a run that recorded nothing. Every citing node rather than a subset, since the version did not exist until this run and nothing can yet have been read against it. `due`'s `superseded` clock carries the list after this report is gone.",
+            "description": "Repo-relative paths of every corpus node citing this entry, when this run recorded a NEW VERSION of it \u2014 a digest from a location the entry already held a digest from (#1200), whose text is not the same (#2838). Empty on a first fetch, on a digest from a location nothing held yet, and on a run that recorded nothing. Every citing node rather than a subset, since the version did not exist until this run and nothing can yet have been read against it. `due`'s `superseded` clock carries the list after this report is gone.",
             "items": {
               "x-commands": [
                 "catalog fetch"

@@ -151,6 +151,9 @@ fn render(a: &CatalogArtifact) -> Vec<String> {
     if let Some(r) = &a.resource {
         push("resource", quote_if_needed(r));
     }
+    if let Some(h) = &a.same_text_as {
+        push("same_text_as", h.clone());
+    }
     if let Some(v) = &a.vault {
         push("vault", quote_if_needed(v));
     }
@@ -535,6 +538,7 @@ The system of record. **Parameter 00060** is discharge.
             retrieved: Some("2026-09-07".to_string()),
             from: Some(ArtifactOrigin::Location(0)),
             resource: None,
+            same_text_as: None,
             vault: None,
             redistributable: None,
             text: None,
@@ -719,6 +723,20 @@ The system of record. **Parameter 00060** is discharge.
         assert!(out.contains("from: \"https://x/y?a=1\""), "{out}");
         let held = crate::parse::parse_frontmatter(&out).artifacts.unwrap();
         assert!(matches!(held[0].from, Some(ArtifactOrigin::Url(_))));
+    }
+
+    /// The verdict is written beside the origin it was compared at, and reads back (#2838).
+    #[test]
+    fn a_text_verdict_is_written_after_the_origin_and_reads_back() {
+        let mut a = artifact(&"b".repeat(64));
+        a.same_text_as = Some("a".repeat(64));
+        let line = format!("    from: 0\n    same_text_as: {}\n", "a".repeat(64));
+        let out = append_artifacts(ENTRY, &[a.clone()]).unwrap();
+        assert!(out.contains(&line), "{out}");
+        assert_eq!(
+            crate::parse::parse_frontmatter(&out).artifacts.unwrap()[0].same_text_as,
+            a.same_text_as
+        );
     }
 
     /// A resource is a query or a file name, and a query carries `:` and `?` often enough

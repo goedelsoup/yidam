@@ -31,7 +31,8 @@
 //! - each scheme: the pack declares at least one; its name is a scheme name other than `http` or
 //!   `https`; its `type` is a catalog type; its pattern is anchored with `^…$` and compiles; its
 //!   `resolve` is well formed and its templates bind (`check_resolve`); its `[pin]` read
-//!   (`check_pin_read`) and `paginate` (`check_paginate`) are well formed; `describe` and
+//!   (`check_pin_read`), `paginate` (`check_paginate`) and `ignore` (`check_ignore`) are well
+//!   formed; `describe` and
 //!   `extract` are `transforms/<name>.glu` paths to files that exist; each `then` names a scheme
 //!   the pack declares and reads `describe.<field>` from a scheme that has a `describe`
 //! - `[transport]`: `min_interval` is `<n>ms` or `<n>s`, each `auth` entry is one of its two
@@ -61,6 +62,7 @@ pub mod manifest;
 pub mod parsed;
 pub mod pin;
 pub mod pinning;
+pub(crate) mod reading;
 pub mod resolve;
 pub mod search;
 pub(crate) mod template;
@@ -403,6 +405,7 @@ fn check_pack(root: &Path, pack: &Pack, m: &Manifest, out: &mut Findings<'_>) {
             }
         };
         check_resolve(name, s, &names, out);
+        check_ignore(name, s, out);
         if let Some(pin) = &s.pin {
             check_pin_read(name, s, pin, &names, out);
         }
@@ -640,6 +643,31 @@ fn check_pin_fixture(
                     format!("`{id}` pins `{value}`: {}", r.message(&pinned)),
                 );
             }
+        }
+    }
+}
+
+/// A scheme's `ignore` (#2838): paths to an element, a key or an index, in a format that has
+/// them.
+fn check_ignore(name: &str, s: &manifest::Scheme, out: &mut Findings<'_>) {
+    let mut error = |m: String| out.error("pack.toml", format!("[scheme.{name}] ignore {m}"));
+    for path in &s.ignore {
+        let segments: Vec<&str> = path.split('/').collect();
+        if segments.iter().any(|s| s.trim().is_empty()) {
+            error(format!(
+                "`{path}` has an empty segment: write names from the root joined by `/`, with none before the first"
+            ));
+        } else if segments.iter().all(|s| *s == "*") {
+            error(format!(
+                "`{path}` names nothing, so it would ignore a whole level"
+            ));
+        }
+    }
+    if let (false, Some(media)) = (s.ignore.is_empty(), &s.resolve.media) {
+        if !reading::takes_paths(media) {
+            error(format!(
+                "names paths, and the scheme answers in `{media}`: only XML and JSON have them"
+            ));
         }
     }
 }

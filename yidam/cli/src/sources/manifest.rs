@@ -116,6 +116,12 @@ pub struct Scheme {
     /// `transforms/<name>.glu`: a fetched artifact to a derived reading (§6, #1318).
     #[serde(default)]
     pub extract: Option<String>,
+    /// Paths a re-fetch leaves out when it compares what it got with the record before it
+    /// (#2838): `rss/channel/lastBuildDate`. They address XML by element name and JSON by key or
+    /// index, from the root, and `*` is any one of either. A path matching nothing removes
+    /// nothing.
+    #[serde(default)]
+    pub ignore: Vec<String>,
     /// The identifiers this one leads to.
     #[serde(default)]
     pub then: Vec<Then>,
@@ -1112,6 +1118,7 @@ pattern = "^x$"
 type = "paper"
 describe = "transforms/a.glu"
 extract = "transforms/b.glu"
+ignore = ["at"]
 then = [{ scheme = "pmc", from = "describe.pmcid" }]
 
 [scheme.doi.resolve]

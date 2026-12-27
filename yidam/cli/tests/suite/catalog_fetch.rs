@@ -1425,3 +1425,185 @@ fn an_answer_past_the_limit_is_refused_and_leaves_nothing() {
         server.join().unwrap();
     }
 }
+
+// ── bytes that changed and text that did not (#2838) ──────────────────────────
+
+const READER: &str = ".yidam/corpus/record/reader.yml";
+
+/// What fetching `lb:rec-1` twice left, when the publisher answered `first` and then `second`.
+struct Refetched {
+    s: Staged,
+    out: String,
+    report: serde_json::Value,
+}
+
+impl Refetched {
+    fn new(media: &str, ignore: &str, first: &[u8], second: &[u8]) -> Self {
+        let answer = |body: &[u8]| {
+            let mut a = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: {media}\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n",
+                body.len()
+            )
+            .into_bytes();
+            a.extend_from_slice(body);
+            a
+        };
+        let (port, server) = serve_bytes(vec![answer(first), answer(second)]);
+        let s = stage_pack(port, "");
+        let manifest = s.root().join(".yidam/sources/loopback/pack.toml");
+        let toml = std::fs::read_to_string(&manifest).unwrap().replace(
+            "type = \"dataset\"\n",
+            &format!("type = \"dataset\"\nignore = [{ignore}]\n"),
+        );
+        std::fs::write(&manifest, toml).unwrap();
+        std::fs::write(
+            s.root().join(READER),
+            "class: record\nlabel: A reader\ndescription: |\n  What it says. [verified], against \
+             the [record](../../catalog/loopback-paper.md).\nlinks:\n  \
+             - target: ../record.ont.yml\n    relationship: instance-of\n  \
+             - target: ../../catalog/loopback-paper.md\n    relationship: sourced-from\n",
+        )
+        .unwrap();
+        let config = s.root().join(".yidam/config.toml");
+        let mut toml = std::fs::read_to_string(&config).unwrap();
+        toml.push_str("\n[due]\nsuperseded_after = 0\n");
+        std::fs::write(&config, toml).unwrap();
+        git(s.root(), &["add", "-A"]);
+        git(s.root(), &["commit", "-q", "-m", "extract: a reader"]);
+
+        let fetch = ["catalog", "fetch", "loopback-paper", "--format", "json"];
+        s.run(&fetch).ok();
+        let out = s.run(&fetch).ok();
+        server.join().unwrap();
+        let report = serde_json::from_str(&out).unwrap();
+        Self { s, out, report }
+    }
+
+    fn entry(&self) -> String {
+        std::fs::read_to_string(self.s.root().join(".yidam/catalog/loopback-paper.md")).unwrap()
+    }
+
+    /// The bytes moved and no node is owed a re-read: in the report, the commit and the record,
+    /// and to `due` on a machine that holds neither artifact.
+    fn reads_the_same(&self) {
+        let row = &self.report["fetched"][0];
+        assert_eq!(row["superseded"], serde_json::json!([]), "{}", self.out);
+        let entry = self.entry();
+        let digests: Vec<&str> = entry
+            .split("- sha256: ")
+            .skip(1)
+            .map(|r| &r[..64])
+            .collect();
+        assert_eq!(digests.len(), 2, "both digests stay recorded:\n{entry}");
+        assert_eq!(
+            row["obtained"][0]["same_text_as"], digests[0],
+            "{}",
+            self.out
+        );
+        assert!(
+            entry.contains(&format!("same_text_as: {}\n", digests[0])),
+            "{entry}"
+        );
+        let body = self.s.head_body();
+        assert!(body.contains("bytes changed, text did not"), "{body}");
+        assert!(!body.contains(READER), "{body}");
+        std::fs::remove_dir_all(self.s.cache()).unwrap();
+        let due = self.s.run(&["due"]).ok();
+        assert!(!due.contains(READER), "{due}");
+    }
+
+    /// A new version, as a changed digest was before #2838.
+    fn supersedes(&self) {
+        let row = &self.report["fetched"][0];
+        assert_eq!(
+            row["superseded"],
+            serde_json::json!([READER]),
+            "{}",
+            self.out
+        );
+        assert!(row["obtained"][0]["same_text_as"].is_null(), "{}", self.out);
+        assert!(!self.entry().contains("same_text_as"), "{}", self.entry());
+        let due = self.s.run(&["due"]).ok();
+        assert!(due.contains(READER), "{due}");
+    }
+}
+
+fn feed(built: &str, item: &str) -> Vec<u8> {
+    format!(
+        "<?xml version=\"1.0\"?><rss><channel><title>News</title>\
+         <lastBuildDate>{built}</lastBuildDate><item><title>{item}</title></item></channel></rss>"
+    )
+    .into_bytes()
+}
+
+fn page(nonce: &str, said: &str) -> Vec<u8> {
+    format!(
+        "<!DOCTYPE html><html><body><script nonce=\"{nonce}\">track('{nonce}')</script>\
+         <p>{said}</p></body></html>"
+    )
+    .into_bytes()
+}
+
+const BUILD_DATE: &str = "\"rss/channel/lastBuildDate\"";
+const RSS: &str = "application/rss+xml; charset=utf-8";
+
+#[test]
+fn a_build_date_a_pack_ignores_supersedes_nothing() {
+    let r = Refetched::new(RSS, BUILD_DATE, &feed("Mon", "Rain"), &feed("Tue", "Rain"));
+    r.reads_the_same();
+    let audit = r.s.run(&["catalog", "audit", "--format", "json"]).ok();
+    common::assert_prints(
+        "catalog fetch",
+        [&r.report],
+        &["fetched[].obtained[].same_text_as"],
+    );
+    common::assert_prints(
+        "catalog audit",
+        [&serde_json::from_str(&audit).unwrap()],
+        &["sources[].artifacts[].same_text_as"],
+    );
+}
+
+#[test]
+fn a_script_nonce_supersedes_nothing() {
+    let (a, b) = (page("n1", "Four hydrants."), page("n2", "Four hydrants."));
+    Refetched::new("text/html; charset=utf-8", "", &a, &b).reads_the_same();
+}
+
+#[test]
+fn a_changed_sentence_supersedes() {
+    let (a, b) = (page("n1", "Four hydrants."), page("n2", "Five hydrants."));
+    Refetched::new("text/html", "", &a, &b).supersedes();
+    Refetched::new(RSS, BUILD_DATE, &feed("Mon", "Rain"), &feed("Tue", "Snow")).supersedes();
+}
+
+/// The path a pack ignores has to be the one the document has: nothing is removed for it
+/// otherwise, and the date is text like any other.
+#[test]
+fn an_ignored_path_that_matches_nothing_removes_nothing() {
+    let (a, b) = (feed("Mon", "Rain"), feed("Tue", "Rain"));
+    Refetched::new(RSS, "\"channel/lastBuildDate\"", &a, &b).supersedes();
+}
+
+#[test]
+fn a_json_answer_is_compared_only_past_ignored_paths() {
+    let doc = |at: &str| format!("{{\"served\":\"{at}\",\"rows\":[1,2]}}").into_bytes();
+    let json = "application/json";
+    Refetched::new(json, "\"served\"", &doc("12:01"), &doc("12:02")).reads_the_same();
+    Refetched::new(json, "", &doc("12:01"), &doc("12:02")).supersedes();
+}
+
+/// No reading, so the digest decides, as it did.
+#[test]
+fn what_cannot_be_read_supersedes() {
+    Refetched::new(
+        "application/pdf",
+        "",
+        b"%PDF-1.7\xff\x01",
+        b"%PDF-1.7\xff\x02",
+    )
+    .supersedes();
+    Refetched::new("text/xml", "", b"<a><b>x</a>", b"<a><b >x</a>").supersedes();
+    Refetched::new("text/csv", "", b"a,b\n1,2\n", b"a,b\r\n1,2\r\n").supersedes();
+}

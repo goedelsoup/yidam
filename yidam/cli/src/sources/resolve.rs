@@ -263,6 +263,15 @@ impl Enabled {
         self.schemes.get(scheme)?.scheme.paginate.as_ref()
     }
 
+    /// The paths `identifier`'s scheme says to ignore when a re-fetch is compared (#2838). None
+    /// for a value that is not an identifier.
+    pub fn ignore_of(&self, identifier: &str) -> &[String] {
+        identifier
+            .split_once(':')
+            .and_then(|(scheme, _)| self.schemes.get(scheme))
+            .map_or(&[], |d| &d.scheme.ignore)
+    }
+
     /// The pack that declares `identifier`'s scheme, and the identifier as its pattern reads it.
     fn split<'a>(&'a self, identifier: &'a str) -> Result<Split<'a>, Refusal> {
         let Some((scheme, local)) = identifier.split_once(':') else {

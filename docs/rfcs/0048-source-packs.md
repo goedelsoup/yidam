@@ -652,6 +652,13 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     static.case.law. That request goes without one only where every `host` in `auth` is written
     out too. One that is not may misspell the host asked, and `https://{host}/…` can be filled to
     read any misspelling. A pack that declares no credential is unchanged. Settled in #2901 (§5).
+19. **A re-fetch supersedes when its text changes, not its bytes.** The digest alone was the rule,
+    and a build date or a nonce then owed every citing node a re-read at each fetch. HTML and XML
+    are compared as visible text, without the paths a scheme lists in `ignore`; JSON is compared
+    only where a scheme lists some. Where either side has no reading, the digest decides. The new
+    record names the one it matches in `same_text_as:`, because the clock is computed on machines
+    that hold neither artifact. A changed link target, image or XML attribute is reported and does
+    not supersede. Settled in #2838 (§5).
 
 ## Open questions
 

@@ -698,6 +698,23 @@ pub fn catalog_artifact_malformed(sources: &[Source]) -> Check {
                     ));
                 }
             }
+            // A verdict naming no record before this one is evidence of nothing, and the clock
+            // reads past it (#2838).
+            if let Some(h) = &a.same_text_as {
+                match digest_problem("same_text_as", Some(h)) {
+                    Some(p) => problems.push(p),
+                    None => {
+                        let named = |b: &crate::parse::CatalogArtifact| {
+                            b.sha256.as_deref().map(str::trim) == Some(h.trim())
+                        };
+                        if !s.artifacts[..i].iter().any(named) {
+                            problems.push(
+                                "`same_text_as` names no record listed before this one".into(),
+                            );
+                        }
+                    }
+                }
+            }
             // A `from:` index naming no location is the one cross-field error worth having:
             // it means the record cites a provenance the entry does not carry.
             if let Some(crate::parse::ArtifactOrigin::Location(n)) = &a.from {
@@ -1597,6 +1614,26 @@ mod tests {
             &format!("- sha256: {GOOD}\n  bytes: 4194304\n  media_type: application/pdf\n"),
         )];
         assert!(catalog_artifact_malformed(&sources).violations.is_empty());
+    }
+
+    /// #2838. What lint can settle about a text verdict: it names a record listed before it.
+    #[test]
+    fn a_text_verdict_names_an_earlier_record_or_is_reported() {
+        let b = "b".repeat(64);
+        let entry = |named: &str| {
+            let yaml = format!("- sha256: {GOOD}\n- sha256: {b}\n  same_text_as: {named}\n");
+            catalog_artifact_malformed(&[with_artifacts("pearl-2009", &yaml)]).violations
+        };
+        assert!(entry(GOOD).is_empty());
+        for (named, needle) in [
+            (b.as_str(), "names no record listed before this one"),
+            (&"c".repeat(64), "names no record listed before this one"),
+            ("abc", "same_text_as"),
+        ] {
+            let v = entry(named);
+            assert_eq!(v.len(), 1, "{named}");
+            assert!(v[0].detail.contains(needle), "{:?}", v[0].detail);
+        }
     }
 
     #[test]

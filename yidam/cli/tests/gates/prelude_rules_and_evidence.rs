@@ -395,13 +395,18 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// link qualifier (#2496, RFC-0097).** The delta is **46 words in `GRAPH.md`**: the two new rows
 /// of the class-contract table, `edge-qualifier-invalid` and `edge-qualifier-value`, and
 /// `edge-key-undeclared` saying a class may declare the key.
+///
+/// **Raised on *Before a claim crosses a corpus boundary*, on both routes, when an artifact
+/// record gained `same_text_as:` (#2838).** The delta is **25 words in `directories.md`**: the
+/// rule saying who writes the key and that such a record supersedes nothing. The derived route
+/// had one word of slack, so it moves by 24. The argument is in `directories.evidence.md`.
 const READ_CEILING: &[(&str, &str, usize)] = &[
     ("AGENTS.md", "Before you write or revise a node", 7_922),
     ("AGENTS.md", "Before you run a phase", 4_970),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        4_976,
+        5_001,
     ),
     ("AGENTS.md", "Before you change a class", 6_184),
     ("AGENTS.md", "Before you retrieve", 3_316),
@@ -414,7 +419,7 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
     (
         "sadhana/root/AGENTS.md",
         "Before a claim crosses a corpus boundary",
-        5_795,
+        5_819,
     ),
     ("sadhana/root/AGENTS.md", "Before you change a class", 7_003),
     ("sadhana/root/AGENTS.md", "Before you retrieve", 4_135),
