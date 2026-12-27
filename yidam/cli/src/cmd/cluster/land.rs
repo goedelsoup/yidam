@@ -718,15 +718,22 @@ pub(super) fn reparent(
     git(root, Some(&index), &["read-tree", new_parent], None)?;
     for (status, path) in &changed {
         if status.starts_with('D') {
+            // Mode 0 removes. `--force-remove` would read the path from `root`.
+            let gone = format!("0 {}\t{path}\0", "0".repeat(old_parent.len()));
             git(
                 root,
                 Some(&index),
-                &["update-index", "--force-remove", path],
-                None,
+                &["update-index", "-z", "--index-info"],
+                Some(&gone),
             )?;
             continue;
         }
-        let entry = git(root, None, &["ls-tree", sha, "--", path], None)?;
+        let entry = git(
+            root,
+            None,
+            &["ls-tree", "--full-tree", sha, "--", path],
+            None,
+        )?;
         let Some((meta, _)) = entry.split_once('\t') else {
             bail!("`{path}` is in {sha}'s diff and not in its tree");
         };
@@ -761,7 +768,8 @@ pub(super) fn reparent(
     commit_tree(root, &tree, new_parent, &message, who).map(Some)
 }
 
-/// Each path that differs between two trees, with its status letter first.
+/// Each path that differs between two trees, with its status letter first. Paths are named from
+/// the top of the repository, so a change outside `root` is carried too.
 fn changed_between(root: &Path, from: &str, to: &str) -> Result<Vec<(String, String)>> {
     let listing = Git::new(root)
         .args(["diff-tree", "-r", "--name-status", from, to])
@@ -892,5 +900,40 @@ mod tests {
         commit(root, "feat: an input moves");
         let refused = land("s").unwrap_err().to_string();
         assert!(refused.contains("touched what it reads"), "{refused}");
+    }
+
+    /// A re-parented step keeps each path where its commit had it, for a root below the top of
+    /// its repository, and one outside that root too (#2951).
+    #[test]
+    fn a_step_below_the_top_is_carried_to_the_same_paths() {
+        use crate::git::fixture::{commit, git, git_out, init, write};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = tmp.path();
+        init(top);
+        for at in ["", "sub/"] {
+            write(top, &format!("{at}out/kept"), "one");
+            write(top, &format!("{at}out/gone"), "one");
+        }
+        write(top, "beside", "one");
+        commit(top, "genesis: two corpora");
+        git(top, &["switch", "-q", "-c", "step"]);
+        write(top, "sub/out/kept", "two");
+        write(top, "sub/out/new", "two");
+        std::fs::remove_file(top.join("sub/out/gone")).unwrap();
+        std::fs::remove_file(top.join("beside")).unwrap();
+        commit(top, "compute: a result");
+        let sha = git_out(top, &["rev-parse", "HEAD"]);
+        git(top, &["switch", "-q", "main"]);
+        write(top, "unread", "x");
+        commit(top, "feat: something else");
+
+        let root = &top.join("sub");
+        let landed = super::reparent(root, &sha, "HEAD", &|_| false, ("T", "t@t.co"), "s")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            git_out(top, &["diff", "--name-status", "HEAD", &landed]),
+            "D\tbeside\nD\tsub/out/gone\nM\tsub/out/kept\nA\tsub/out/new"
+        );
     }
 }
