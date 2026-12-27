@@ -9,8 +9,14 @@ checked out here. They read it at the commit in the index, not the one it stands
 **Stage the submodule with its block.** Where you moved a submodule and did not stage it, the staged
 check still reads the old commit. Run `git add` on both.
 
-**Nothing is fetched.** Your clone may lack the commit in the index, or some of its files. The gate then
-runs without them and prints a warning on stderr. Run `git submodule update`, then run the gate again.
+**A submodule that cannot be read stops the check where a block reads it.** Your clone may lack the
+commit in the index, or some of its files. `regen --check --staged` then exits 2, and names the
+submodule and the block. Where no block reads there, the gate prints a warning on stderr and goes on.
+
+**Nothing is fetched for a submodule.** Check it out whole at the commit in the index, then run the
+gate again. `git submodule update --init` often does that. In a partial or sparse submodule it may
+leave files out. Run `git sparse-checkout disable` in that submodule. A git older than 2.44 may still fetch
+a file that a partial clone lacks.
 
 **`submodule.recurse=true` no longer stops a `--staged` gate.** It failed with *not a git repository*,
 exit code 2.

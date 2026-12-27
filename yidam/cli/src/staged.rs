@@ -42,7 +42,16 @@ const HOOK_EXTRA: &str = "GIT_PREFIX";
 ///
 /// `args` is the invocation without the program name. `--staged` and any `--root` are taken
 /// out of it, and the child is given the scratch tree's root instead.
-pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> {
+///
+/// `reads` answers for a gate that would be wrong without the files of a submodule: what of its
+/// reads them, given the corpus roots to look in and what is missing. Where it names anything the
+/// run is refused, and elsewhere the submodule is only warned of (#2946).
+pub(crate) fn rerun(
+    root: Option<&Path>,
+    args: Vec<OsString>,
+    env: &Env,
+    reads: &dyn Fn(&[PathBuf; 2], &Unread) -> Vec<String>,
+) -> Result<()> {
     let resolved = crate::paths::resolve_root_in(root, env)?;
     let top = toplevel(&resolved)?;
     let tree = staged_tree(&top, env)?;
@@ -53,24 +62,19 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> 
         .revs([tree.as_str()])
         .run()
         .context("checking the staged tree out into the scratch worktree")?;
-    for (rel, commit) in scratch.fill_submodules(&tree, Fetch::Never)? {
-        eprintln!(
-            "warning: not every file of the submodule at {rel} could be read at {}, the commit in \
-             the index. The gate ran without the rest.",
-            &commit[..commit.len().min(8)]
-        );
-    }
+    let unread = scratch.fill_submodules(&tree, Fetch::Never)?;
 
     let below = canonical(&resolved)
         .strip_prefix(&top)
         .map(Path::to_path_buf)
         .unwrap_or_default();
+    refuse_unread(&unread, &below, &scratch.path, &top, reads)?;
     // Joining an empty path appends a separator, and the envelope's `root` would then end in
     // one that a working-tree run's does not.
     let child_root = if below.as_os_str().is_empty() {
         scratch.path.clone()
     } else {
-        scratch.path.join(below)
+        scratch.path.join(&below)
     };
     // The child is given a `--root`, and would refuse this one as a root somebody named. Refused
     // here, an inferred one is said to be inferred, as without `--staged` (#2917).
@@ -113,6 +117,50 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> 
         Some(1) => crate::report::verdict(false),
         _ => Err(crate::report::CouldNotRun.into()),
     }
+}
+
+/// Refuse the run where something the gate checks reads a submodule in `unread`, and warn of the
+/// others. `below` is the corpus root under the top level.
+fn refuse_unread(
+    unread: &[Unread],
+    below: &Path,
+    scratch: &Path,
+    top: &Path,
+    reads: &dyn Fn(&[PathBuf; 2], &Unread) -> Vec<String>,
+) -> Result<()> {
+    let roots = [scratch.join(below), top.join(below)];
+    let mut refused = String::new();
+    for u in unread {
+        let commit = &u.commit[..u.commit.len().min(8)];
+        let readers = match u.under(below) {
+            Some(here) => reads(&roots, &here),
+            None => vec![],
+        };
+        if readers.is_empty() {
+            eprintln!(
+                "warning: not every file of the submodule at {} could be read at {commit}, the \
+                 commit in the index. The gate ran without the rest.",
+                u.path
+            );
+        }
+        for reader in readers {
+            use std::fmt::Write as _;
+            let _ = write!(
+                refused,
+                "\n  the submodule at {} at {commit}, read by {reader}",
+                u.path
+            );
+        }
+    }
+    if refused.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "a REGEN block reads a submodule that could not be read whole at the commit in the \
+         index:{refused}\n\
+         Check the submodule out whole at that commit, or stage a commit that is here. Then run \
+         this again. Nothing is fetched for a staged run."
+    )
 }
 
 /// The invocation, less `--staged` and any `--root` with its value.
@@ -290,6 +338,36 @@ fn git_dir(top: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(dir.trim()))
 }
 
+/// A submodule that a scratch checkout does not hold whole, though it may be read here.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Unread {
+    /// Where it is, from the top level with `/` between.
+    pub path: String,
+    /// The commit that was asked for.
+    pub commit: String,
+    /// The files that are missing, from the submodule's own top level. Empty where all of it is.
+    pub files: Vec<String>,
+}
+
+impl Unread {
+    fn whole(path: &str, commit: &str) -> Self {
+        Self {
+            path: path.to_string(),
+            commit: commit.to_string(),
+            files: vec![],
+        }
+    }
+
+    /// The same, named from `below`, or `None` where it is not under it.
+    fn under(&self, below: &Path) -> Option<Self> {
+        let path = Path::new(&self.path).strip_prefix(below).ok()?;
+        Some(Self {
+            path: crate::paths::slash(path),
+            ..self.clone()
+        })
+    }
+}
+
 /// Whether filling a scratch checkout may fetch what this clone lacks.
 #[derive(Clone, Copy, PartialEq)]
 enum Fetch {
@@ -358,8 +436,10 @@ impl Scratch {
     /// One that is not checked out here stays empty, as it is for a generator run here. So does
     /// one whose recorded commit this clone has not fetched, and a submodule inside a submodule.
     ///
-    /// Answers the path and commit of each one checked out here that could not be filled whole.
-    fn fill_submodules(&self, rev: &str, fetch: Fetch) -> Result<Vec<(String, String)>> {
+    /// Answers each one that this checkout lacks and the commit about to be made cannot be judged
+    /// without. One that is empty here and is the one `HEAD` has is not among them: the commit does
+    /// not change it, and a run over the working tree reads nothing there either.
+    fn fill_submodules(&self, rev: &str, fetch: Fetch) -> Result<Vec<Unread>> {
         let listing = Git::new(&self.top)
             .args(["ls-tree", "-r", "-z", "--full-tree"])
             .rev(rev)
@@ -370,16 +450,19 @@ impl Scratch {
             let (meta, rel) = entry.split_once('\t')?;
             Some((meta.strip_prefix("160000 commit ")?, rel))
         });
-        let mut lacking = Vec::new();
+        let mut unread = Vec::new();
         for (commit, rel) in links {
             let from = self.top.join(rel);
             if !from.join(".git").exists() {
+                if matters(&self.top, rel, commit) {
+                    unread.push(Unread::whole(rel, commit));
+                }
                 continue;
             }
             let into = self.path.join(rel);
             // Files are written in this checkout and nowhere else.
             if outside(&self.path, &into) {
-                lacking.push((rel.to_string(), commit.to_string()));
+                unread.push(Unread::whole(rel, commit));
                 continue;
             }
             // An index of its own, so the submodule's is not touched.
@@ -394,7 +477,7 @@ impl Scratch {
                 }
             };
             if !git().arg("read-tree").rev(commit).succeeded() {
-                lacking.push((rel.to_string(), commit.to_string()));
+                unread.push(Unread::whole(rel, commit));
                 continue;
             }
             let to = format!("--prefix={}/", into.display());
@@ -402,13 +485,33 @@ impl Scratch {
             // git writes the files it has and fails for the rest.
             match (filled, fetch) {
                 (Ok(_), _) => {}
-                (Err(_), Fetch::Never) => lacking.push((rel.to_string(), commit.to_string())),
+                (Err(_), Fetch::Never) => {
+                    let mut files = git().arg("ls-files").nul_fields()?;
+                    files.retain(|f| into.join(f).symlink_metadata().is_err());
+                    unread.push(Unread {
+                        files,
+                        ..Unread::whole(rel, commit)
+                    });
+                }
                 (Err(e), Fetch::AsConfigured) => {
                     return Err(e.context(format!("checking out the submodule at {rel}")))
                 }
             }
+            // `160000 <sha> <stage>`, a tab and the path: a submodule of this one, left empty.
+            for entry in git().args(["ls-files", "--stage"]).nul_fields()? {
+                let inner = entry
+                    .strip_prefix("160000 ")
+                    .and_then(|e| e.split_once('\t'));
+                let Some((meta, path)) = inner else {
+                    continue;
+                };
+                let commit = meta.split(' ').next().unwrap_or_default();
+                if matters(&from, path, commit) {
+                    unread.push(Unread::whole(&format!("{rel}/{path}"), commit));
+                }
+            }
         }
-        Ok(lacking)
+        Ok(unread)
     }
 
     /// HEAD with nothing checked out, for a staged run to read its tree into.
@@ -465,6 +568,19 @@ pub(crate) fn leads_out(path: &Path) -> bool {
     path.ancestors()
         .find(named)
         .is_some_and(|root| outside(root, path))
+}
+
+/// Whether leaving the submodule at `rel` of `repo` empty can change an answer: there are files
+/// where it goes, or `HEAD` does not record this `commit` for it.
+///
+/// One with neither is empty for a run over the working tree too, and the two agree (#2946).
+fn matters(repo: &Path, rel: &str, commit: &str) -> bool {
+    let files = std::fs::read_dir(repo.join(rel));
+    files.is_ok_and(|mut entries| entries.next().is_some()) || {
+        let at = format!("HEAD:{rel}");
+        let git = Git::new(repo).args(["rev-parse", "--verify", "--quiet"]);
+        git.rev(at).try_run().is_none_or(|sha| sha != commit)
+    }
 }
 
 /// Whether `path`, named under `root`, is somewhere else once links are followed.

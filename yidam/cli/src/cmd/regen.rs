@@ -399,6 +399,156 @@ fn unclaimed_of(
         .collect()
 }
 
+/// What a generator reads that a submodule can hold.
+struct Reads {
+    generator: &'static str,
+    /// The file its block is in, or `None` for one that writes wherever a block names it.
+    file: Option<&'static str>,
+    dirs: &'static [Dir],
+}
+
+/// A directory a generator reads.
+struct Dir {
+    path: &'static str,
+    /// How many directories below it are read.
+    depth: usize,
+    /// The names of the files read there. Empty for any.
+    names: &'static [&'static str],
+}
+
+const fn dir(path: &'static str, depth: usize, names: &'static [&'static str]) -> Dir {
+    Dir { path, depth, names }
+}
+
+const CORPUS: Dir = dir(".yidam/corpus", usize::MAX, &[]);
+const CATALOG: Dir = dir(".yidam/catalog", usize::MAX, &[]);
+const COMPUTED: Dir = dir(".yidam/computed", usize::MAX, &[]);
+
+/// The generators that read a directory a submodule can be in. The others read one file, or
+/// history, or a folder whose own files are all they list.
+const READS: &[Reads] = &[
+    Reads {
+        generator: "crates-index",
+        file: Some("crates/README.md"),
+        dirs: &[dir("crates", 1, &["Cargo.toml"])],
+    },
+    Reads {
+        generator: "packages-index",
+        file: Some("packages/README.md"),
+        dirs: &[dir(
+            "packages",
+            1,
+            &["Cargo.toml", "package.json", "pyproject.toml"],
+        )],
+    },
+    Reads {
+        generator: "status",
+        file: Some("README.md"),
+        dirs: &[CORPUS, CATALOG],
+    },
+    Reads {
+        generator: "open-questions",
+        file: Some("README.md"),
+        dirs: &[CORPUS, dir(".yidam/asks", usize::MAX, &[])],
+    },
+    Reads {
+        generator: "corpus-index",
+        file: Some(".yidam/corpus/README.md"),
+        dirs: &[CORPUS],
+    },
+    Reads {
+        generator: "catalog-audit",
+        file: Some(".yidam/catalog/README.md"),
+        dirs: &[CATALOG, CORPUS],
+    },
+    Reads {
+        generator: "vault-status",
+        file: Some("README.md"),
+        dirs: &[CATALOG],
+    },
+    Reads {
+        generator: "native-skills",
+        file: Some(".agents/skills/README.md"),
+        dirs: &[
+            dir(".yidam/skills", 0, &[]),
+            dir(".agents/skills", 1, &["SKILL.md"]),
+        ],
+    },
+    Reads {
+        generator: super::count::NAME,
+        file: None,
+        dirs: &[CORPUS, CATALOG, COMPUTED],
+    },
+    Reads {
+        generator: super::signal::NAME,
+        file: None,
+        dirs: &[CORPUS, COMPUTED],
+    },
+];
+
+impl Dir {
+    /// Whether what is missing of a submodule is something read here.
+    fn wants(&self, unread: &crate::staged::Unread) -> bool {
+        use std::path::Path;
+        let (dir, at) = (Path::new(self.path), Path::new(&unread.path));
+        if unread.files.is_empty() {
+            return dir.starts_with(at)
+                || at
+                    .strip_prefix(dir)
+                    .is_ok_and(|below| below.components().count() <= self.depth);
+        }
+        unread.files.iter().any(|file| {
+            let file = at.join(file);
+            let Ok(below) = file.strip_prefix(dir) else {
+                return false;
+            };
+            let name = below.file_name().and_then(std::ffi::OsStr::to_str);
+            below.components().count() <= self.depth.saturating_add(1)
+                && (self.names.is_empty() || name.is_some_and(|n| self.names.contains(&n)))
+        })
+    }
+}
+
+/// The blocks a staged `--check` would answer for without files that they read (#2946), each as
+/// a phrase that names the block and its file. `only` is the block the person asked for.
+///
+/// `roots` is the corpus in the scratch checkout and here. A block in the submodule that is
+/// missing is looked for here, since the checkout has no copy of it.
+fn blocks_reading(
+    roots: &[std::path::PathBuf; 2],
+    only: Option<&str>,
+    unread: &crate::staged::Unread,
+) -> Vec<String> {
+    let [staged, here] = roots;
+    let mut found = Vec::new();
+    for r in READS {
+        if only.is_some_and(|name| name != r.generator) || !r.dirs.iter().any(|d| d.wants(unread)) {
+            continue;
+        }
+        let files = match r.file {
+            Some(file) => vec![file.to_string()],
+            None => super::tracked::list(staged).unwrap_or_default(),
+        };
+        for file in files.iter().filter(|f| crate::regen::reads_regen(f)) {
+            let inside = std::path::Path::new(file).starts_with(&unread.path);
+            let text = std::fs::read_to_string(staged.join(file)).or_else(|e| match inside {
+                true => std::fs::read_to_string(here.join(file)),
+                false => Err(e),
+            });
+            let commands =
+                text.map(|t| crate::regen::block_commands(&t, crate::regen::is_node_file(file)));
+            let named = |command: &String| {
+                let name = command.strip_prefix("yidam ").unwrap_or_default();
+                name.split(' ').next() == Some(r.generator)
+            };
+            if commands.unwrap_or_default().iter().any(named) {
+                found.push(format!("the `{}` block in {file}", r.generator));
+            }
+        }
+    }
+    found
+}
+
 /// What `yidam regen` was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -1034,6 +1184,7 @@ impl RegenArgs {
                 self.root.as_deref(),
                 std::env::args_os().skip(1).collect(),
                 &crate::env::Env::process(),
+                &|roots, unread| blocks_reading(roots, self.generator.as_deref(), unread),
             ),
             Plan::Here(mode) => regen(
                 self.root.as_deref(),
@@ -1211,6 +1362,36 @@ mod tests {
         // Nothing before the brace is nothing named, and the assertion below rejects it.
         assert_eq!(generator_named_by("yidam {}"), "");
         assert!(!generator_names().contains(&""));
+    }
+
+    #[test]
+    fn a_generator_that_reads_a_directory_is_one_this_command_runs() {
+        let listed = generator_names();
+        for r in READS {
+            assert!(listed.contains(&r.generator), "{}", r.generator);
+        }
+    }
+
+    /// A submodule is read where the block's walk reaches it, and a missing file only where the
+    /// walk reads a file of that name (#2946).
+    #[test]
+    fn a_missing_submodule_is_read_only_where_the_walk_goes() {
+        let wants = |path: &str, files: &[&str]| {
+            let unread = crate::staged::Unread {
+                path: path.to_string(),
+                commit: "1".repeat(40),
+                files: files.iter().map(|f| f.to_string()).collect(),
+            };
+            READS[0].dirs[0].wants(&unread)
+        };
+        assert!(wants("crates", &[]));
+        assert!(wants("crates/held", &[]));
+        assert!(!wants("crates/held/inner", &[]));
+        assert!(!wants("crates-old/held", &[]));
+        assert!(!wants("vendor/held", &[]));
+        assert!(wants("crates/held", &["src/lib.rs", "Cargo.toml"]));
+        assert!(!wants("crates/held", &["src/lib.rs", "src/Cargo.toml"]));
+        assert!(wants("crates", &["held/Cargo.toml"]));
     }
 
     /// Every generator the crate has is one this command runs.

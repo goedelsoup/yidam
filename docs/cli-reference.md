@@ -210,7 +210,9 @@ worktree of HEAD, and the gate runs there. Unstaged edits and untracked files ar
 History checks still read the repository's history. The report names the repository, not the
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
 HEAD and an index with no unmerged paths. A submodule that is checked out here is read at the
-commit in the index. `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
+commit in the index. Where it cannot be read whole and a REGEN block reads what is missing,
+`regen --check --staged` exits 2 and names both. Otherwise the gate prints a warning.
+`lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
 
 **`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/goedelsoup/yidam/issues/2539)).
 None of them changes what the corpus claims. Six checks attach one:
