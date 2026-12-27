@@ -564,3 +564,339 @@ fn a_staged_run_reads_what_a_sparse_checkout_leaves_out() {
         assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
     }
 }
+
+const CHECK: &[&str] = &["regen", "--check"];
+const HELD: &str = "crates/held";
+
+fn write_crate(dir: &Path, description: &str) {
+    let text = format!("[package]\nname = \"held\"\ndescription = \"{description}\"\n");
+    std::fs::write(dir.join("Cargo.toml"), text).unwrap();
+}
+
+/// [`clean`], with a crate in a submodule that `crates-index` lists. The submodule's origin is
+/// the second directory.
+fn with_a_crate_in_a_submodule() -> (tempfile::TempDir, tempfile::TempDir) {
+    let tmp = clean();
+    let root = tmp.path();
+    let origin = tempfile::tempdir().unwrap();
+    common::git::init(origin.path(), "fixture@yidam.test", "Fixture");
+    write_crate(origin.path(), "First");
+    git(origin.path(), &["add", "."]);
+    git(origin.path(), &["commit", "-q", "-m", "establish: a crate"]);
+    std::fs::create_dir_all(root.join("crates")).unwrap();
+    let block = "# crates\n\n<!-- REGEN: yidam crates-index -->\nx\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("crates/README.md"), block).unwrap();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let from = ["add", origin.path().to_str().unwrap(), HELD];
+    git(root, &[&add[..], &from].concat());
+    let held = root.join(HELD);
+    git(&held, &["config", "user.email", "fixture@yidam.test"]);
+    git(&held, &["config", "user.name", "Fixture"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "scaffold: a submodule"]);
+    let fresh = run(root, &["regen", "--commit"]);
+    assert_eq!(fresh.code, 0, "{}{}", fresh.stdout, fresh.stderr);
+    let index = std::fs::read_to_string(root.join("crates/README.md")).unwrap();
+    assert!(index.contains("First"), "{index}");
+    (tmp, origin)
+}
+
+/// `regen --check` and `regen --check --staged` exit with these codes. Answers the staged run.
+#[track_caller]
+fn checks(root: &Path, plain: i32, in_index: i32) -> common::Run {
+    let r = run(root, CHECK);
+    assert_eq!(r.code, plain, "plain: {}{}", r.stdout, r.stderr);
+    let r = run(root, &staged(CHECK));
+    assert_eq!(r.code, in_index, "staged: {}{}", r.stdout, r.stderr);
+    assert_eq!(worktrees(root), 1);
+    r
+}
+
+/// Every file of the repository, git's own and the submodule's included, by content.
+fn everything(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| (e.path().to_path_buf(), std::fs::read(e.path()).unwrap()))
+        .collect()
+}
+
+/// A block that lists a manifest in a submodule is current in the index as it is in the working
+/// tree, and the run writes nothing in the submodule or its repository (#2946).
+#[test]
+fn a_staged_run_reads_a_submodule_that_a_block_lists() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = everything(&root.join(HELD));
+    let modules = everything(&root.join(".git/modules"));
+    let index = std::fs::read(root.join(".git/index")).unwrap();
+    let r = run(root, &staged(CHECK));
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(r.stderr, "");
+    assert!(held == everything(&root.join(HELD)));
+    assert!(modules == everything(&root.join(".git/modules")));
+    assert!(index == std::fs::read(root.join(".git/index")).unwrap());
+    checks(root, 0, 0);
+    // git would otherwise look for the submodule's repository under the scratch worktree.
+    git(root, &["config", "submodule.recurse", "true"]);
+    checks(root, 0, 0);
+}
+
+/// The commit in the index is read, and neither the submodule's `HEAD` nor its files (#2946).
+#[test]
+fn a_staged_run_reads_a_submodule_at_the_commit_in_the_index() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = root.join(HELD);
+    write_crate(&held, "Second");
+    checks(root, 1, 0);
+    git(&held, &["commit", "-q", "-a", "-m", "refine: the crate"]);
+    checks(root, 1, 0);
+    git(root, &["add", HELD]);
+    checks(root, 1, 1);
+    assert_eq!(run(root, &["regen"]).code, 0);
+    checks(root, 0, 1);
+    git(root, &["add", "crates/README.md"]);
+    checks(root, 0, 0);
+    git(&held, &["checkout", "-q", "HEAD~1"]);
+    checks(root, 1, 0);
+}
+
+/// Stage `commit` for the submodule at `path`, whatever is checked out there.
+fn stage_link(root: &Path, commit: &str, path: &str) {
+    let link = format!("160000,{commit},{path}");
+    git(root, &["update-index", "--add", "--cacheinfo", &link]);
+}
+
+/// Write and stage a `crates-index` block that lists nothing.
+fn stage_an_empty_block(root: &Path) {
+    let block =
+        "# crates\n\n<!-- REGEN: yidam crates-index -->\n_No crates yet._\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("crates/README.md"), block).unwrap();
+    git(root, &["add", "crates/README.md"]);
+}
+
+/// The staged check is refused, naming the submodule and the block that reads it.
+#[track_caller]
+fn is_refused(r: &common::Run, path: &str) {
+    assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
+    let (submodule, block) = (
+        format!("the submodule at {path} at "),
+        "read by the `crates-index` block in crates/README.md",
+    );
+    assert!(r.stderr.contains(&submodule), "{}", r.stderr);
+    assert!(r.stderr.contains(block), "{}", r.stderr);
+    assert!(!r.stderr.contains("yidam-staged"), "{}", r.stderr);
+    assert_eq!(r.stdout, "");
+}
+
+const WARNED: &str = "warning: not every file of the submodule at ";
+
+const ABSENT: &str = "1111111111111111111111111111111111111111";
+
+/// Where this clone lacks the commit, a block that reads there cannot be judged, whether or not
+/// it lists the crate. A run that reads nothing there warns (#2946).
+#[test]
+fn a_staged_run_is_refused_where_a_block_reads_a_commit_that_is_not_here() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    stage_link(root, ABSENT, HELD);
+    is_refused(&checks(root, 0, 2), HELD);
+    stage_an_empty_block(root);
+    is_refused(&checks(root, 1, 2), HELD);
+    for gate in [
+        &["lint"][..],
+        &["graph-check"],
+        &["regen", "status", "--check"],
+    ] {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+        let said = format!("{WARNED}{HELD} could be read at 11111111");
+        assert!(r.stderr.contains(&said), "{gate:?}: {}", r.stderr);
+    }
+}
+
+/// A submodule that no block reads does not stop a commit, wherever it is missing (#2946).
+#[test]
+fn a_staged_run_passes_where_no_block_reads_the_missing_submodule() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    for path in ["vendor/lib", "crates/deep/er"] {
+        stage_link(root, ABSENT, path);
+        let r = checks(root, 0, 0);
+        assert!(
+            r.stderr.contains(&format!("{WARNED}{path} ")),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+/// A submodule staged at a path with no checkout, and one whose `.git` leads nowhere (#2946).
+#[test]
+fn a_staged_run_is_refused_where_a_submodule_cannot_be_opened() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let commit = common::git::out(&root.join(HELD), &["rev-parse", "HEAD"]);
+    stage_link(root, &commit, "crates/added");
+    is_refused(&checks(root, 0, 2), "crates/added");
+    git(root, &["rm", "-q", "--cached", "crates/added"]);
+    checks(root, 0, 0);
+    let link = root.join(HELD).join(".git");
+    std::fs::write(&link, "gitdir: ../../nowhere\n").unwrap();
+    is_refused(&run(root, &staged(CHECK)), HELD);
+    std::fs::remove_file(&link).unwrap();
+    is_refused(&run(root, &staged(CHECK)), HELD);
+}
+
+/// `crates` is itself a submodule, and the crate its block lists is in another inside it. The
+/// inner one is left empty, so the block cannot be judged (#2946).
+#[test]
+fn a_staged_run_is_refused_where_a_block_reads_an_inner_submodule() {
+    let (tmp, origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let outer = tempfile::tempdir().unwrap();
+    common::git::init(outer.path(), "fixture@yidam.test", "Fixture");
+    let readme = "crates/README.md";
+    std::fs::copy(root.join(readme), outer.path().join("README.md")).unwrap();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let held = ["add", origin.path().to_str().unwrap(), "held"];
+    git(outer.path(), &[&add[..], &held].concat());
+    git(outer.path(), &["add", "-A"]);
+    git(outer.path(), &["commit", "-q", "-m", "scaffold: crates"]);
+    git(root, &["rm", "-q", "-r", "-f", "crates"]);
+    let _ = std::fs::remove_dir_all(root.join("crates"));
+    git(root, &["commit", "-q", "-m", "refine: crates move"]);
+    let from = outer.path().to_str().unwrap();
+    let crates = ["add", "--name", "outer", from, "crates"];
+    git(root, &[&add[..], &crates].concat());
+    let inner = ["update", "--init", "--recursive"];
+    git(root, &[&add[..], &inner].concat());
+    is_refused(&checks(root, 0, 2), HELD);
+    // The block is in the submodule that is missing, and is read where it is.
+    stage_link(root, ABSENT, "crates");
+    is_refused(&checks(root, 0, 2), "crates");
+}
+
+/// A submodule that is not checked out here is empty for both forms, and they agree (#2946).
+#[test]
+fn a_staged_run_agrees_where_a_submodule_is_not_checked_out() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    git(root, &["submodule", "--quiet", "deinit", "-f", HELD]);
+    let r = checks(root, 1, 1);
+    assert!(!r.stderr.contains("warning"), "{}", r.stderr);
+    stage_an_empty_block(root);
+    let r = checks(root, 0, 0);
+    assert!(!r.stderr.contains("warning"), "{}", r.stderr);
+}
+
+/// The next commit holds no submodule that is staged for removal, though its files are still
+/// here (#2946).
+#[test]
+fn a_staged_run_leaves_out_a_submodule_staged_for_removal() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    git(root, &["rm", "-q", "--cached", HELD]);
+    assert!(root.join(HELD).join("Cargo.toml").exists());
+    checks(root, 0, 1);
+}
+
+/// A submodule inside a submodule stays empty. Below where the block reads, that is a warning
+/// and the outer one is still read (#2946).
+#[test]
+fn a_staged_run_reads_a_submodule_that_holds_another() {
+    let (tmp, origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = root.join(HELD);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let from = ["add", origin.path().to_str().unwrap(), "inner"];
+    git(&held, &[&add[..], &from].concat());
+    git(&held, &["commit", "-q", "-m", "scaffold: an inner one"]);
+    git(root, &["add", HELD]);
+    for recurse in ["false", "true"] {
+        for dir in [root, held.as_path()] {
+            git(dir, &["config", "submodule.recurse", recurse]);
+        }
+        let r = checks(root, 0, 0);
+        assert!(
+            r.stderr.contains(&format!("{WARNED}{HELD}/inner ")),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+/// A submodule that is a partial clone is read without a fetch, so a hook works offline. A file
+/// it lacks stops the run where a block reads that file, and nowhere else (#2946).
+#[test]
+fn a_staged_run_fetches_nothing_into_a_partial_submodule() {
+    let (tmp, origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = root.join(HELD);
+    write_crate(origin.path(), "Second");
+    git(origin.path(), &["commit", "-q", "-a", "-m", "refine: it"]);
+    let second = common::git::out(origin.path(), &["rev-parse", "HEAD"]);
+    write_crate(origin.path(), "First");
+    std::fs::write(origin.path().join("notes.txt"), "Not a manifest.\n").unwrap();
+    git(origin.path(), &["add", "."]);
+    git(origin.path(), &["commit", "-q", "-m", "refine: back"]);
+    let third = common::git::out(origin.path(), &["rev-parse", "HEAD"]);
+    git(origin.path(), &["config", "uploadpack.allowFilter", "true"]);
+    git(&held, &["config", "remote.origin.promisor", "true"]);
+    let filter = ["config", "remote.origin.partialclonefilter", "blob:none"];
+    git(&held, &filter);
+    git(&held, &["fetch", "-q", "--filter=blob:none", "origin"]);
+    let missing = || {
+        let args = ["rev-list", "--objects", "--missing=print", &third];
+        let all = common::git::out(&held, &args);
+        all.lines().filter(|l| l.starts_with('?')).count()
+    };
+    assert_eq!(missing(), 2, "the fixture needs blobs that are not here");
+    stage_link(root, &second, HELD);
+    is_refused(&checks(root, 0, 2), HELD);
+    stage_link(root, &third, HELD);
+    let r = checks(root, 0, 0);
+    assert!(r.stderr.contains(WARNED), "{}", r.stderr);
+    assert_eq!(missing(), 2, "a staged run fetched a blob");
+}
+
+/// A path that leaves the scratch checkout is skipped (#2946).
+#[cfg(unix)]
+#[test]
+fn a_path_that_leaves_the_scratch_checkout_is_skipped() {
+    let (tmp, origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let probe = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+    std::fs::write(probe.path().join("case"), "").unwrap();
+    let one_place = probe.path().join("CASE").exists();
+
+    let start = ["phase", "start", "look", "--type", "inquiry"];
+    let r = run(root, &start);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    git(root, &["switch", "-q", "phase/look"]);
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let target = probe.path().join("target");
+    std::fs::write(&target, elsewhere.path().to_str().unwrap()).unwrap();
+    let blob = common::git::out(root, &["hash-object", "-w", target.to_str().unwrap()]);
+    let commit = common::git::out(origin.path(), &["rev-parse", "HEAD"]);
+    stage_link(root, &commit, "Zed/b");
+    let link = format!("120000,{blob},zed");
+    git(root, &["update-index", "--add", "--cacheinfo", &link]);
+    git(root, &["commit", "-q", "-m", "scaffold: two names"]);
+    std::fs::create_dir(root.join("Zed")).unwrap();
+    let from = origin.path().to_str().unwrap();
+    git(root, &["clone", "-q", from, "Zed/b"]);
+
+    let r = run(root, &["phase", "settle"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let r = run(root, &staged(CHECK));
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let warned = r.stderr.contains(&format!("{WARNED}Zed/b "));
+    assert_eq!(warned, one_place, "{}", r.stderr);
+    let made: Vec<_> = std::fs::read_dir(elsewhere.path()).unwrap().collect();
+    assert!(made.is_empty(), "{made:?}");
+    assert_eq!(worktrees(root), 1);
+}

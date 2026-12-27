@@ -29,13 +29,20 @@ use crate::parse::{
 };
 use crate::regen::update_file_regen;
 
+/// How many directories below `crates/` and `packages/` a manifest is looked for in.
+pub(super) const MANIFEST_DEPTH: usize = 1;
+/// The manifests `crates-index` lists.
+pub(super) const CRATE_MANIFESTS: &[&str] = &["Cargo.toml"];
+/// The manifests `packages-index` lists.
+pub(super) const PACKAGE_MANIFESTS: &[&str] = &["Cargo.toml", "package.json", "pyproject.toml"];
+
 pub fn crates_index(root: Option<&std::path::Path>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let crates_dir = root.join("crates");
     let workspace = workspace_package(&root, &crates_dir);
     let declared = declared_capabilities(&root)?;
 
-    let entries: Vec<Row> = manifests(&crates_dir, &["Cargo.toml"])
+    let entries: Vec<Row> = manifests(&crates_dir, CRATE_MANIFESTS)
         .into_iter()
         .filter_map(|path| {
             let text = std::fs::read_to_string(&path).ok()?;
@@ -64,26 +71,23 @@ pub fn packages_index(root: Option<&std::path::Path>) -> Result<()> {
     let workspace = workspace_package(&root, &packages_dir);
     let declared = declared_capabilities(&root)?;
 
-    let entries: Vec<Row> = manifests(
-        &packages_dir,
-        &["Cargo.toml", "package.json", "pyproject.toml"],
-    )
-    .into_iter()
-    .filter_map(|path| {
-        let text = std::fs::read_to_string(&path).ok()?;
-        let entry = match path.file_name()?.to_string_lossy().as_ref() {
-            "package.json" => parse_npm_manifest(&text)?,
-            "pyproject.toml" => parse_pyproject_manifest(&text)?,
-            _ => parse_cargo_manifest(&text, workspace.as_ref())?,
-        };
-        let capability = claimed_by(&declared, &root, &path, &entry.name);
-        Some(Row {
-            target: link(&packages_dir, &path),
-            entry,
-            capability,
+    let entries: Vec<Row> = manifests(&packages_dir, PACKAGE_MANIFESTS)
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            let entry = match path.file_name()?.to_string_lossy().as_ref() {
+                "package.json" => parse_npm_manifest(&text)?,
+                "pyproject.toml" => parse_pyproject_manifest(&text)?,
+                _ => parse_cargo_manifest(&text, workspace.as_ref())?,
+            };
+            let capability = claimed_by(&declared, &root, &path, &entry.name);
+            Some(Row {
+                target: link(&packages_dir, &path),
+                entry,
+                capability,
+            })
         })
-    })
-    .collect();
+        .collect();
 
     let content = render(&entries, "Package", "_No packages yet._");
     crate::regen::emit(&content);
@@ -142,7 +146,7 @@ fn claimed_by(m: &Manifest, root: &Path, manifest_path: &Path, name: &str) -> Ve
 fn manifests(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = if dir.exists() {
         walkdir::WalkDir::new(dir)
-            .max_depth(2)
+            .max_depth(MANIFEST_DEPTH + 1)
             .into_iter()
             .filter_map(|e| e.ok())
             .filter(|e| e.depth() > 0 && names.contains(&e.file_name().to_string_lossy().as_ref()))

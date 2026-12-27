@@ -3,6 +3,9 @@
 use anyhow::{Context, Result};
 use std::fmt::Write as _;
 
+use super::{build, native_skills};
+use crate::walk::OWN_FILES;
+
 mod resolve;
 
 /// A named generator: the block's name, and the function behind it.
@@ -397,6 +400,191 @@ fn unclaimed_of(
             generator,
         })
         .collect()
+}
+
+/// What a generator reads that a submodule can hold.
+struct Reads {
+    generator: &'static str,
+    /// The file its block is in, or `None` for one that writes wherever a block names it.
+    file: Option<&'static str>,
+    dirs: &'static [Dir],
+}
+
+/// A directory a generator reads, or one file.
+struct Dir {
+    path: &'static str,
+    /// How many directories below it are read.
+    depth: usize,
+    /// The files read there: a whole name, or an ending that starts with a dot. Empty for any.
+    names: &'static [&'static str],
+}
+
+const fn dir(path: &'static str, depth: usize, names: &'static [&'static str]) -> Dir {
+    Dir { path, depth, names }
+}
+
+/// The one file at `path`.
+const fn file(path: &'static str) -> Dir {
+    dir(path, 0, &[])
+}
+
+/// Every depth, and the documents beside the nodes: `catalog-audit` counts what those cite.
+const CORPUS: Dir = dir(".yidam/corpus", usize::MAX, &[".yml", ".md"]);
+const CATALOG: Dir = dir(".yidam/catalog", OWN_FILES, &[".md"]);
+const SKILLS: Dir = dir(".yidam/skills", OWN_FILES, &[".md"]);
+const COMPUTED: Dir = dir(".yidam/computed", OWN_FILES, &[".yml"]);
+
+const fn reads(generator: &'static str, file: Option<&'static str>, dirs: &'static [Dir]) -> Reads {
+    Reads {
+        generator,
+        file,
+        dirs,
+    }
+}
+
+/// What each generator reads that can be in a submodule. A generator is here or in
+/// [`READS_NOTHING`]. A depth or a name comes from the generator where it has one to share.
+const READS: &[Reads] = &[
+    reads(
+        "crates-index",
+        Some("crates/README.md"),
+        &[dir("crates", build::MANIFEST_DEPTH, build::CRATE_MANIFESTS)],
+    ),
+    reads(
+        "packages-index",
+        Some("packages/README.md"),
+        &[dir(
+            "packages",
+            build::MANIFEST_DEPTH,
+            build::PACKAGE_MANIFESTS,
+        )],
+    ),
+    reads(
+        "agents-index",
+        Some("agents/README.md"),
+        &[dir("agents", OWN_FILES, &[".md"])],
+    ),
+    reads("skills-index", Some(".yidam/skills/README.md"), &[SKILLS]),
+    reads(
+        "native-skills",
+        Some(native_skills::README),
+        &[
+            SKILLS,
+            dir(
+                native_skills::DIR,
+                native_skills::DEPTH,
+                &[native_skills::ENTRY],
+            ),
+        ],
+    ),
+    reads(
+        "decisions-log",
+        Some(".yidam/decisions/README.md"),
+        &[dir(".yidam/decisions", OWN_FILES, &[".yml"])],
+    ),
+    reads("status", Some("README.md"), &[CORPUS, CATALOG]),
+    reads(
+        "open-questions",
+        Some("README.md"),
+        &[CORPUS, dir(".yidam/asks", 1, &[".md"])],
+    ),
+    reads("corpus-index", Some(".yidam/corpus/README.md"), &[CORPUS]),
+    reads(
+        "catalog-audit",
+        Some(".yidam/catalog/README.md"),
+        &[CATALOG, CORPUS],
+    ),
+    reads("vault-status", Some("README.md"), &[CATALOG]),
+    reads("gates", Some("README.md"), &[file(super::gates::WORKFLOW)]),
+    reads(
+        "routes",
+        Some("AGENTS.md"),
+        &[file(super::routes::VENDORED)],
+    ),
+    reads(
+        "kuten",
+        Some("AGENTS.md"),
+        &[
+            file(crate::kuten::DECISION_PATH),
+            dir(crate::kuten::VENDORED_DIR, 1, &["kuten.yml"]),
+        ],
+    ),
+    reads(super::count::NAME, None, &[CORPUS, COMPUTED]),
+    reads(super::signal::NAME, None, &[CORPUS, COMPUTED]),
+];
+
+/// The generators that read no file a submodule can hold. The first two write a fixed text, and
+/// `practice` reads history.
+#[cfg(test)]
+const READS_NOTHING: &[&str] = &["index-status", "bundle-status", "practice"];
+
+impl Dir {
+    /// Whether what is missing of a submodule is something read here.
+    fn wants(&self, unread: &crate::staged::Unread) -> bool {
+        use std::path::Path;
+        let (dir, at) = (Path::new(self.path), Path::new(&unread.path));
+        if unread.files.is_empty() {
+            return dir.starts_with(at)
+                || at
+                    .strip_prefix(dir)
+                    .is_ok_and(|below| below.components().count() <= self.depth);
+        }
+        unread.files.iter().any(|file| {
+            let file = at.join(file);
+            let Ok(below) = file.strip_prefix(dir) else {
+                return false;
+            };
+            let name = below.file_name().and_then(std::ffi::OsStr::to_str);
+            below.components().count() <= self.depth.saturating_add(1)
+                && (self.names.is_empty()
+                    || name.is_some_and(|n| {
+                        let is = |want: &&str| {
+                            *want == n || (want.starts_with('.') && n.ends_with(*want))
+                        };
+                        self.names.iter().any(is)
+                    }))
+        })
+    }
+}
+
+/// The blocks a staged `--check` would answer for without files that they read (#2946), each as
+/// a phrase that names the block and its file. `only` is the block the person asked for.
+///
+/// `roots` is the corpus in the scratch checkout and here. A block in the submodule that is
+/// missing is looked for here, since the checkout has no copy of it.
+fn blocks_reading(
+    roots: &[std::path::PathBuf; 2],
+    only: Option<&str>,
+    unread: &crate::staged::Unread,
+) -> Vec<String> {
+    let [staged, here] = roots;
+    let mut found = Vec::new();
+    for r in READS {
+        if only.is_some_and(|name| name != r.generator) || !r.dirs.iter().any(|d| d.wants(unread)) {
+            continue;
+        }
+        let files = match r.file {
+            Some(file) => vec![file.to_string()],
+            None => super::tracked::list(staged).unwrap_or_default(),
+        };
+        for file in files.iter().filter(|f| crate::regen::reads_regen(f)) {
+            let inside = std::path::Path::new(file).starts_with(&unread.path);
+            let text = std::fs::read_to_string(staged.join(file)).or_else(|e| match inside {
+                true => std::fs::read_to_string(here.join(file)),
+                false => Err(e),
+            });
+            let commands =
+                text.map(|t| crate::regen::block_commands(&t, crate::regen::is_node_file(file)));
+            let named = |command: &String| {
+                let name = command.strip_prefix("yidam ").unwrap_or_default();
+                name.split(' ').next() == Some(r.generator)
+            };
+            if commands.unwrap_or_default().iter().any(named) {
+                found.push(format!("the `{}` block in {file}", r.generator));
+            }
+        }
+    }
+    found
 }
 
 /// What `yidam regen` was asked to do.
@@ -1034,6 +1222,7 @@ impl RegenArgs {
                 self.root.as_deref(),
                 std::env::args_os().skip(1).collect(),
                 &crate::env::Env::process(),
+                &|roots, unread| blocks_reading(roots, self.generator.as_deref(), unread),
             ),
             Plan::Here(mode) => regen(
                 self.root.as_deref(),
@@ -1211,6 +1400,70 @@ mod tests {
         // Nothing before the brace is nothing named, and the assertion below rejects it.
         assert_eq!(generator_named_by("yidam {}"), "");
         assert!(!generator_names().contains(&""));
+    }
+
+    /// A new generator says what it reads, or that it reads nothing (#2946).
+    #[test]
+    fn every_generator_says_what_it_reads() {
+        let mut said: Vec<&str> = READS.iter().map(|r| r.generator).collect();
+        said.extend(READS_NOTHING);
+        said.sort_unstable();
+        let mut listed = generator_names();
+        listed.sort_unstable();
+        assert_eq!(
+            said, listed,
+            "READS and READS_NOTHING name each generator once"
+        );
+    }
+
+    /// A submodule is read where the block's walk reaches it, and a missing file only where the
+    /// walk reads a file of that name (#2946).
+    #[test]
+    fn a_missing_submodule_is_read_only_where_the_walk_goes() {
+        let wants = |generator: &str, path: &str, files: &[&str]| {
+            let unread = crate::staged::Unread {
+                path: path.to_string(),
+                commit: "1".repeat(40),
+                files: files.iter().map(|f| f.to_string()).collect(),
+            };
+            let row = READS.iter().find(|r| r.generator == generator).unwrap();
+            row.dirs.iter().any(|d| d.wants(&unread))
+        };
+        assert!(wants("crates-index", "crates", &[]));
+        assert!(wants("crates-index", "crates/held", &[]));
+        assert!(!wants("crates-index", "crates/held/inner", &[]));
+        assert!(!wants("crates-index", "crates-old/held", &[]));
+        assert!(!wants("crates-index", "vendor/held", &[]));
+        assert!(wants(
+            "crates-index",
+            "crates/held",
+            &["a.rs", "Cargo.toml"]
+        ));
+        assert!(!wants("crates-index", "crates/held", &["src/Cargo.toml"]));
+        assert!(!wants("crates-index", "crates/held", &["NotCargo.toml"]));
+        assert!(wants("crates-index", "crates", &["held/Cargo.toml"]));
+
+        assert!(wants("native-skills", ".agents/skills/vendor/pack", &[]));
+        assert!(wants("native-skills", ".agents/skills/a/b/c/d/e/f", &[]));
+        assert!(!wants("native-skills", ".agents/skills/a/b/c/d/e/f/g", &[]));
+
+        for (generator, own) in [
+            ("catalog-audit", ".yidam/catalog"),
+            ("skills-index", ".yidam/skills"),
+            ("decisions-log", ".yidam/decisions"),
+            ("agents-index", "agents"),
+        ] {
+            assert!(wants(generator, own, &[]), "{generator}");
+            assert!(!wants(generator, &format!("{own}/x"), &[]), "{generator}");
+        }
+        assert!(wants("catalog-audit", ".yidam/catalog", &["a.md"]));
+        assert!(!wants("catalog-audit", ".yidam/catalog", &["a.pdf"]));
+        assert!(wants("corpus-index", ".yidam/corpus/a/b/c", &[]));
+
+        assert!(wants("gates", ".github", &[]));
+        assert!(wants("gates", ".github", &["workflows/ci.yml"]));
+        assert!(!wants("gates", ".github", &["workflows/other.yml"]));
+        assert!(!wants("gates", ".github/actions", &[]));
     }
 
     /// Every generator the crate has is one this command runs.

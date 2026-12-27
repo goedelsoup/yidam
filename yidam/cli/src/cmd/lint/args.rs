@@ -98,6 +98,7 @@ impl LintArgs {
                     self.root.as_deref(),
                     std::env::args_os().skip(1).collect(),
                     &crate::env::Env::process(),
+                    &|_, _| vec![],
                 )
             }),
             Plan::Here => lint(self.root.as_deref(), self.options()),
