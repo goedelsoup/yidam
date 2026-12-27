@@ -138,6 +138,15 @@ impl<'a> Pager<'a> {
                 self.follow(n, next)?
             }
         };
+        // The last page's own word that records were left out: the service pages some way this
+        // scheme does not declare, or sent no `Link` header.
+        let cut = page.get(TRUNCATED).cloned();
+        if done && cut == Some(Value::Bool(true)) {
+            return Err(format!(
+                "page {n} says `{TRUNCATED}: true` and nothing in it names a next page as \
+                 `paginate` declares, so it is one page of a longer answer"
+            ));
+        }
         // A service that does not page ignores the parameter and answers every request with its
         // first page, still saying there is more.
         let hash = (count > 0).then(|| {
@@ -184,6 +193,9 @@ impl<'a> Pager<'a> {
                     let path = segments(ends.trim_start_matches('!'));
                     let last = at_mut(&mut page, &path).map(std::mem::take);
                     set_at(doc, &path, last);
+                }
+                if doc.get(TRUNCATED).is_some() {
+                    set_at(doc, &[TRUNCATED], cut);
                 }
                 self.first = Vec::new();
             }

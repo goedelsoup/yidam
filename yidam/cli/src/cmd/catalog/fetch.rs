@@ -353,7 +353,7 @@ fn obtain(
         }
     };
     // A page that says it was cut short is not the source. Recorded, its digest would stand for
-    // a dataset it holds the first thousand rows of.
+    // a dataset it holds the first thousand rows of. A paged read has refused its own.
     let cut = if pages.is_some() || matches!(plan, Plan::File { .. }) {
         None
     } else if paging::truncated(&staged).with_context(|| format!("reading {}", staged.display()))? {

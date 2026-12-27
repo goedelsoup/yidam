@@ -233,6 +233,19 @@ impl Paginate {
                 ));
             }
         }
+        // A cursor among the records cannot be relied on. Under a page that is an array there is
+        // no key to hold one, and `data/99/id` is absent from any page shorter than it expects.
+        // Each reads as a last page, and page 1 would be recorded as the whole.
+        if let Paging::Cursor { path, .. } = form {
+            let records = super::endpoint::array_path(&self.items);
+            if records.is_some_and(|at| super::endpoint::segments(path).starts_with(&at)) {
+                return Err(format!(
+                    "takes its `next` path `{path}` from inside the records at `{}`, where a page \
+                     that holds none reads as the last; name a value beside them",
+                    self.items
+                ));
+            }
+        }
         Ok(form)
     }
 }

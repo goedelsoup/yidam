@@ -367,12 +367,24 @@ fn each_paginate_rule_is_held() {
             "takes `limit` only with `offset`",
         ),
         (
-            r#"{ cursor = "a&b", next = "n", items = "*" }"#,
+            r#"{ cursor = "a&b", next = "n", items = "data/*" }"#,
             "paginate.cursor `a&b` is not a query parameter name",
         ),
         (
-            r#"{ cursor = "c", next = "data/*", items = "*" }"#,
+            r#"{ cursor = "c", next = "meta/*", items = "data/*" }"#,
             "does not name one value",
+        ),
+        (
+            r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ cursor = "after", next = "data", items = "data/*" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ cursor = "c", next = "meta/next", items = "*" }"#,
+            "from inside the records",
         ),
         (
             r#"{ offset = "o", items = "*", until = "done", page = 1 }"#,

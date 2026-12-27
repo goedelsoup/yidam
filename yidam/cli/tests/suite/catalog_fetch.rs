@@ -1558,6 +1558,45 @@ fn a_paginate_that_is_no_one_form_asks_nothing() {
     );
 }
 
+/// A `next` inside the records reads as absent on any page, so page 1 would be the whole. Both
+/// packs are refused before anything is asked, though nothing made `source check` run.
+#[test]
+fn a_cursor_taken_from_the_records_asks_nothing() {
+    for form in [
+        r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
+        r#"{ cursor = "c", next = "meta/next", items = "*" }"#,
+    ] {
+        let s = stage_paged(9, Some(form));
+        let before = s.commit_count();
+        let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
+        assert!(out.contains("from inside the records"), "{out}");
+        assert_eq!(s.commit_count(), before, "{form}");
+    }
+}
+
+/// A last page that says it was cut short is refused in every form. The flag on an earlier page
+/// is not, and the artifact does not keep it.
+#[test]
+fn a_paged_answer_whose_last_page_says_it_was_cut_short_is_refused() {
+    let cut = r#"{"data":[1],"exceededTransferLimit":true}"#;
+    let short = r#"{ offset = "o", limit = "l", size = 9, items = "data/*" }"#;
+    for form in [BY_LINK, BY_CURSOR, short] {
+        let got = fetch_paged(Some(form), "", vec![json_ok(cut)]);
+        let why = refused_whole(&got);
+        assert!(why.contains("`exceededTransferLimit: true`"), "{why}");
+        assert!(why.contains("page 1"), "{why}");
+    }
+    let next = "</rec-1/query?after=b>; rel=\"next\"";
+    let (s, ok, report, _) = fetch_paged(
+        Some(BY_LINK),
+        "",
+        vec![linked(&json_ok(cut), next), json_ok(r#"{"data":[2]}"#)],
+    );
+    assert!(ok, "{report}");
+    let held = held_data(&s, &report);
+    assert_eq!(held, serde_json::json!({"data": [1, 2]}));
+}
+
 /// #1491 end to end: the bytes `catalog-fetch` caches are the universe `due` reads, by the
 /// same digest and the same cache, and a member nothing carries is named.
 #[test]
