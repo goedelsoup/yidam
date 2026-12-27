@@ -341,23 +341,62 @@ pub(crate) fn unclaimed_blocks(root: &std::path::Path) -> Result<Vec<crate::rege
             continue;
         }
         let text = std::fs::read_to_string(&path).with_context(|| format!("reading {rel}"))?;
-        // A node file holds inline blocks only (RFC-0058 §2.3): its prose is a YAML scalar.
-        let unclaimed = if crate::regen::is_node_file(&rel) {
-            let inline = crate::regen::block_commands(&text, true);
-            crate::regen::unclaimed_among(inline, &known, &parameterised)
-        } else {
-            crate::regen::unclaimed_in(&text, &known, &parameterised)
-        };
-        found.extend(
-            unclaimed
-                .into_iter()
-                .map(|generator| crate::regen::Unclaimed {
-                    file: rel.clone(),
-                    generator,
-                }),
-        );
+        found.extend(unclaimed_of(&rel, &text, &known, &parameterised));
     }
     Ok(found)
+}
+
+/// [`unclaimed_blocks`] of the commit `rev`, whatever the working tree holds.
+pub(crate) fn unclaimed_blocks_at(
+    root: &std::path::Path,
+    rev: &str,
+) -> Result<Vec<crate::regen::Unclaimed>> {
+    let entries = crate::git::Git::new(root)
+        .args(["ls-tree", "-r", rev])
+        .nul_fields()?;
+    // `<mode> <type> <object>`, a tab and the path. A file has a mode that begins `100`: a link
+    // holds a path and a submodule a commit.
+    let files: Vec<(String, &str)> = entries
+        .iter()
+        .filter(|entry| entry.starts_with("100"))
+        .filter_map(|entry| entry.split_once('\t'))
+        .filter(|(_, rel)| crate::regen::reads_regen(rel))
+        .filter_map(|(meta, rel)| Some((meta.split(' ').nth(2)?.to_string(), rel)))
+        .collect();
+    let objects: Vec<String> = files.iter().map(|(object, _)| object.clone()).collect();
+    let blobs = super::lint::history::read_blobs(root, &objects);
+    let (known, parameterised) = claimable();
+    let mut found = Vec::new();
+    for (object, rel) in files {
+        let text = blobs
+            .get(&object)
+            .with_context(|| format!("reading {rel} at {rev}"))?;
+        found.extend(unclaimed_of(rel, text, &known, &parameterised));
+    }
+    Ok(found)
+}
+
+/// The blocks of one file, `rel` holding `text`, that no generator writes.
+fn unclaimed_of(
+    rel: &str,
+    text: &str,
+    known: &[&str],
+    parameterised: &[&str],
+) -> Vec<crate::regen::Unclaimed> {
+    // A node file holds inline blocks only (RFC-0058 §2.3): its prose is a YAML scalar.
+    let unclaimed = if crate::regen::is_node_file(rel) {
+        let inline = crate::regen::block_commands(text, true);
+        crate::regen::unclaimed_among(inline, known, parameterised)
+    } else {
+        crate::regen::unclaimed_in(text, known, parameterised)
+    };
+    unclaimed
+        .into_iter()
+        .map(|generator| crate::regen::Unclaimed {
+            file: rel.to_string(),
+            generator,
+        })
+        .collect()
 }
 
 /// What `yidam regen` was asked to do.
@@ -590,24 +629,20 @@ pub(crate) fn fold_for(
     if crate::git::is_shallow(root) {
         return Ok(None);
     }
-    let carries_a_block = crate::git::Git::new(root)
-        .args([
-            "grep",
-            "-q",
-            "--fixed-strings",
-            "<!-- REGEN:",
-            parent,
-            "--",
-            "*.md",
-            ".yidam/corpus/*.yml",
-        ])
-        .succeeded();
-    if !carries_a_block {
+    if !carries_a_block(root, parent) {
         return Ok(Some(Fold::default()));
     }
 
     let scratch = crate::staged::Scratch::checkout(root, parent)?;
     generate_fold(scratch.path(), landing).map(Some)
+}
+
+/// Whether a file a REGEN block is read in holds one at `rev`.
+pub(crate) fn carries_a_block(root: &std::path::Path, rev: &str) -> bool {
+    crate::git::Git::new(root)
+        .args(["grep", "-q", "--fixed-strings", "<!-- REGEN:", rev, "--"])
+        .args(["*.md", ".yidam/corpus/*.yml"])
+        .succeeded()
 }
 
 /// `regen` could not write the blocks: a generator refused what it read.
@@ -680,14 +715,17 @@ impl Refreshed {
     /// Which of `files`, held by the checkout at `root` and by no commit, change what `regen`
     /// writes here.
     ///
-    /// Each is asked by taking it away from the rest, in halves, so that a hundred notes beside
-    /// one node cost a few passes over the generators and no second checkout. Where any one of
+    /// Each is copied in once, and asked by moving it away from the rest, in halves. So a hundred
+    /// notes beside one node cost a few passes over the generators and no second checkout. Where any one of
     /// several would do, taking one away changes nothing, and all of them are named.
     pub(crate) fn read_by_regen(
-        self,
+        &self,
         root: &std::path::Path,
         files: &[String],
     ) -> Result<Vec<String>> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
         let at = self.scratch.path();
         copy_in(root, at, files)?;
         if !self.others_stale(files) {
@@ -697,22 +735,30 @@ impl Refreshed {
         if refresh_quietly(at).is_err() || self.others_stale(files) {
             return Ok(files.to_vec());
         }
-        self.narrow(root, files, files)
+        self.narrow(files, files)
     }
 
     /// The files of `group` whose absence changes a block, where all of `files` are in place.
-    fn narrow(
-        &self,
-        root: &std::path::Path,
-        files: &[String],
-        group: &[String],
-    ) -> Result<Vec<String>> {
+    fn narrow(&self, files: &[String], group: &[String]) -> Result<Vec<String>> {
         let at = self.scratch.path();
-        for rel in group {
-            std::fs::remove_file(at.join(rel)).with_context(|| format!("removing {rel}"))?;
+        // At the top of the checkout, where no generator looks, and gone with it.
+        let aside = at.join(".yidam-aside");
+        std::fs::create_dir_all(&aside).context("making room in the scratch checkout")?;
+        let mut moved = Vec::new();
+        for (n, rel) in group.iter().enumerate() {
+            let (here, there) = (at.join(rel), aside.join(n.to_string()));
+            match std::fs::rename(&here, &there) {
+                Ok(()) => moved.push((there, here)),
+                // The refresh took it: a native skill entry whose skill is gone (#2919).
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("moving {rel} aside")),
+            }
         }
         let read = self.others_stale(files);
-        copy_in(root, at, group)?;
+        for (there, here) in &moved {
+            std::fs::rename(there, here)
+                .with_context(|| format!("putting {} back", here.display()))?;
+        }
         if !read {
             return Ok(Vec::new());
         }
@@ -720,8 +766,8 @@ impl Refreshed {
             return Ok(group.to_vec());
         }
         let (left, right) = group.split_at(group.len() / 2);
-        let mut found = self.narrow(root, files, left)?;
-        found.extend(self.narrow(root, files, right)?);
+        let mut found = self.narrow(files, left)?;
+        found.extend(self.narrow(files, right)?);
         Ok(if found.is_empty() {
             group.to_vec()
         } else {
@@ -730,7 +776,7 @@ impl Refreshed {
     }
 
     /// Whether a block outside `files` is stale in the checkout, or cannot be generated there.
-    fn others_stale(&self, files: &[String]) -> bool {
+    pub(crate) fn others_stale(&self, files: &[String]) -> bool {
         let at = self.scratch.path();
         stale_blocks(Some(at), crate::regen::Carrier::Next)
             .and_then(|stale| repository_paths(at, &stale))
@@ -738,13 +784,10 @@ impl Refreshed {
     }
 }
 
-/// Copy each of `files`, relative to both, from `from` to `to`.
+/// Copy each of `files`, relative to both, from `from` to the scratch checkout `to`.
 fn copy_in(from: &std::path::Path, to: &std::path::Path, files: &[String]) -> Result<()> {
     for rel in files {
-        let to = to.join(rel);
-        if let Some(dir) = to.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
+        let to = crate::staged::make_way(to, rel)?;
         std::fs::copy(from.join(rel), &to).with_context(|| format!("copying {rel}"))?;
     }
     Ok(())
@@ -753,10 +796,7 @@ fn copy_in(from: &std::path::Path, to: &std::path::Path, files: &[String]) -> Re
 /// [`fold_for`]'s half that runs inside the scratch checkout.
 fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Result<Fold> {
     for (rel, bytes) in landing {
-        let path = tree.join(rel);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
+        let path = crate::staged::make_way(tree, rel)?;
         std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
     }
     let stale = stale_blocks(Some(tree), crate::regen::Carrier::Next)?;

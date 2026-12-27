@@ -72,6 +72,18 @@ pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
 const PINNED_CONFIG: &[(&str, &str)] =
     &[("core.quotepath", "false"), ("log.showSignature", "false")];
 
+/// Configuration for a scratch checkout. The first two stop git starting a program of the person's
+/// there: a hook, and the one `core.fsmonitor` can name, which `core.hooksPath` does not govern
+/// (#2919).
+///
+/// `git worktree add` copies the patterns of a sparse checkout to the new one. A scratch checkout
+/// stands for a commit, so it holds all of it, and the third says so.
+const SCRATCH_CONFIG: &[(&str, &str)] = &[
+    ("core.hooksPath", "/dev/null"),
+    ("core.fsmonitor", "false"),
+    ("core.sparseCheckout", "false"),
+];
+
 /// The separator after which git reads no more options.
 ///
 /// A revision is a string from outside the program — a `--range` argument, a ref name out of
@@ -144,6 +156,15 @@ impl Git {
         self
     }
 
+    /// Run none of the person's programs, and leave no file out: [`SCRATCH_CONFIG`], for a call that makes or fills a
+    /// scratch checkout from outside it. One that runs inside gets it unasked.
+    pub(crate) fn for_scratch(mut self) -> Self {
+        for (k, val) in SCRATCH_CONFIG {
+            self = self.config(*k, *val);
+        }
+        self
+    }
+
     /// An environment variable to set for this invocation, applied *after* the removal of
     /// [`GIT_LOCATION_VARS`] — so a deliberate `GIT_INDEX_FILE` survives and an inherited
     /// one does not.
@@ -212,8 +233,10 @@ impl Git {
         // read that refreshes the index too, so this is asked here and not of each caller
         // (#2893).
         if self.cwd.as_deref().is_some_and(crate::staged::in_scratch) {
-            v.push("-c".into());
-            v.push("core.hooksPath=/dev/null".into());
+            for (k, val) in SCRATCH_CONFIG {
+                v.push("-c".into());
+                v.push(format!("{k}={val}").into());
+            }
         }
         v.extend(self.args.iter().cloned());
         if !self.revs.is_empty() {

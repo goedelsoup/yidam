@@ -4835,7 +4835,7 @@ export interface YidamReportEnvelope {
    */
   not_ready?: {
     /**
-     * A word to match on. `no-commits`: the branch holds no commit its baseline lacks. `nothing-produced`: `outputs` is empty and no step ran. `steps-remaining`: see `remaining`. `regen-failed`: see `regen.failed`. `blocks-read-uncommitted`: a REGEN block depends on files that are not committed, which `regen.dirty` names where they were found. `blocks-stale-over-edits`: a block is stale and the tracked files in `regen.dirty` differ from `HEAD`. `blocks-stale-after-refresh`: a refresh did not clear `regen.stale`. `blocks-unclaimed`: see `regen.unclaimed`.
+     * A word to match on. `no-commits`: the branch holds no commit its baseline lacks. `nothing-produced`: `outputs` is empty and no step ran. `steps-remaining`: see `remaining`. `regen-failed`: see `regen.failed`. `blocks-read-uncommitted`: a REGEN block depends on files that are not committed, which `regen.dirty` names where they were found. `blocks-stale-over-edits`: a block is stale, here or on the commit at `HEAD`, and the tracked files in `regen.dirty` differ from `HEAD`. `blocks-stale-after-refresh`: a refresh did not clear `regen.stale`. `blocks-unclaimed`: see `regen.unclaimed`. `blocks-not-checked`: git's directory cannot be written, so the commit could not be checked out and no block was compared.
      */
     reason:
       | "no-commits"
@@ -4845,7 +4845,8 @@ export interface YidamReportEnvelope {
       | "blocks-read-uncommitted"
       | "blocks-stale-over-edits"
       | "blocks-stale-after-refresh"
-      | "blocks-unclaimed";
+      | "blocks-unclaimed"
+      | "blocks-not-checked";
     /**
      * The same, as a sentence for a person. Its wording is free to change.
      */
@@ -4860,7 +4861,7 @@ export interface YidamReportEnvelope {
      */
     file: string;
     /**
-     * A word to match on. `staged-change`: staged, and it differs from the commit outside every REGEN block. `staged-block`: staged, and it differs only inside its REGEN blocks, but not as a refresh would. `unstaged-change`: edited and not staged.
+     * A word to match on. `staged-change`: staged, and it differs from the commit outside every REGEN block. `staged-block`: staged, and it differs only inside its REGEN blocks, but not as a refresh would. Where `regen.failed` is present, or `not_ready` holds `blocks-not-checked`, nothing was compared, and it can be a refresh. `unstaged-change`: edited and not staged.
      */
     reason: "staged-change" | "staged-block" | "unstaged-change";
     /**
@@ -4877,7 +4878,7 @@ export interface YidamReportEnvelope {
      */
     passed: boolean;
     /**
-     * Blocks still stale, or committed with what a file that is not committed says. `not_ready[].reason` tells the cases apart.
+     * Blocks still stale, stale on the commit where an edit here hides it, or committed with what a file that is not committed says. `not_ready[].reason` tells the cases apart.
      */
     stale: {
       /**

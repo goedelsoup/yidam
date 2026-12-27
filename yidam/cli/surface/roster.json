@@ -2252,7 +2252,7 @@
     {"name":"phase settle: merged.switched","tier":"stable"},
     {"name":"phase settle: not_ready","tier":"stable"},
     {"name":"phase settle: not_ready[].because","tier":"stable"},
-    {"name":"phase settle: not_ready[].reason","values":["blocks-read-uncommitted","blocks-stale-after-refresh","blocks-stale-over-edits","blocks-unclaimed","no-commits","nothing-produced","regen-failed","steps-remaining"],"tier":"stable"},
+    {"name":"phase settle: not_ready[].reason","values":["blocks-not-checked","blocks-read-uncommitted","blocks-stale-after-refresh","blocks-stale-over-edits","blocks-unclaimed","no-commits","nothing-produced","regen-failed","steps-remaining"],"tier":"stable"},
     {"name":"phase settle: outputs","tier":"stable"},
     {"name":"phase settle: phase","tier":"stable"},
     {"name":"phase settle: ready","tier":"stable"},

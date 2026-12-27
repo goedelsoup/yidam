@@ -1487,7 +1487,14 @@ fn every_phase_report_carries_what_the_contract_declares() {
     // And the reason that needs a generator reading outside the tree, which `cmd/phase/tests.rs`
     // asks of the judgement itself.
     let unmade = "not_ready[].reason = blocks-stale-after-refresh";
-    common::assert_shape("phase settle", settles, &["merged.regen", unmade]);
+    // This one needs a git directory that refuses a write, which `chmod` makes on unix alone:
+    // `settle_is_not_ready_where_it_cannot_check_the_commit`.
+    let unchecked = "not_ready[].reason = blocks-not-checked";
+    common::assert_shape(
+        "phase settle",
+        settles,
+        &["merged.regen", unmade, unchecked],
+    );
 }
 
 /// `--dry-run` resolves the plan and writes nothing — `cmd/run`'s rule, on this surface.
@@ -1995,6 +2002,24 @@ fn a_branch_that_only_ends_like_the_position_does_not_hold_it() {
     assert_eq!(f.json(&settle)["baseline"], "ma/registrar");
 }
 
+/// A phase held only on a remote whose name has a slash is listed against its position there (#2921).
+#[test]
+fn a_phase_on_a_remote_whose_name_has_a_slash_is_compared_with_its_position() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(
+        &root,
+        &["remote", "add", "team/origin", root.to_str().unwrap()],
+    );
+    git(&root, &["fetch", "-q", "team/origin"]);
+    git(&root, &["switch", "-q", "main"]);
+    git(&root, &["branch", "-q", "-D", "ma/clerk", "phase/q2"]);
+    let row = row_of_q2(&f);
+    assert_eq!(row["ref_name"], "team/origin/phase/q2");
+    assert_eq!(row["commits"], 2, "{row}");
+    assert_eq!(row["baseline_assumed"], false, "{row}");
+}
+
 /// Only a phase settles onto what a record names. A resolution branch that carries a phase's
 /// record, under the same last segment, still settles onto `main`.
 #[test]
@@ -2034,6 +2059,12 @@ fn phases_says_where_it_assumed_the_baseline() {
 
     git(&f.root(), &["branch", "-m", "ma/clerk", "ma/registrar"]);
     assert_eq!(row_of_q2(&f)["baseline_assumed"], true, "the name is gone");
+    let text = f.ok(&["phases"]);
+    let note = text.split_once(SAID).expect(&text).1;
+    assert!(
+        note.contains("phase/q2") && note.contains("--baseline <branch>"),
+        "{text}"
+    );
     git(&f.root(), &["branch", "-m", "ma/registrar", "ma/clerk"]);
     assert_eq!(row_of_q2(&f)["baseline_assumed"], false);
 
@@ -2668,43 +2699,774 @@ fn settle_names_an_ignored_node_that_a_block_counts() {
     refuses_to_merge(&f, NODE);
 }
 
-/// A committed count that nothing here explains is still wrong wherever the commit is checked out,
-/// so the phase is not ready and the text says what to look for. Here the node is staged.
+/// A committed count is held to the commit, whatever lies in the checkout and however it is hidden:
+/// a manifest git ignores, one in an untracked repository, and one git quotes the name of. The
+/// first two are no file `settle` lists, so it says it cannot tell which. Nothing else is here to
+/// give the wrong count away (#2919).
 #[test]
-fn settle_refuses_a_committed_count_it_cannot_explain() {
-    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+fn settle_refuses_a_committed_count_whatever_hides_the_file() {
+    const INDEX: &str = "packages/README.md";
+    let refuses = |f: &Fixture, dirty: serde_json::Value| {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+        assert_eq!(report["regen"]["dirty"], dirty, "{report}");
+        assert_eq!(report["regen"]["stale"][0]["file"], INDEX, "{report}");
+        let text = f.ok(&["phase", "settle"]);
+        assert!(text.contains("Not ready to settle"), "{text}");
+        assert!(!text.contains("Ready.") && !text.contains("git merge"));
+    };
+    let unexplained = |f: &Fixture| {
+        refuses(f, serde_json::json!([]));
+        let stderr = refuses_to_merge(f, INDEX);
+        assert!(stderr.contains("cannot tell which"), "{stderr}");
+    };
+
+    let f = with_a_package();
+    put(&f, ".git/info/exclude", "packages/web/\n");
+    assert_eq!(git(&f.root(), &["status", "--porcelain"]).trim(), "");
+    unexplained(&f);
+
+    let f = with_a_package();
+    let web = f.root().join("packages/web");
+    common::git::init(&web, "t@yidam.test", "Tester");
+    git(&web, &["add", "."]);
+    git(&web, &["commit", "-q", "-m", "establish: web"]);
+    assert_eq!(
+        git(&f.root(), &["status", "--porcelain"]).trim(),
+        "?? packages/web/"
+    );
+    unexplained(&f);
+
+    // Windows allows no `"` in a file name.
+    if cfg!(not(windows)) {
+        let f = with_a_package_at("packages/we\"b/package.json");
+        refuses(&f, serde_json::json!(["packages/we\"b/package.json"]));
+        refuses_to_merge(&f, "packages/we\"b/package.json");
+    }
+}
+
+/// `HEAD`, or `branch`, passes `regen --check` in a fresh clone: what "ready" promises.
+#[track_caller]
+fn holds_in_a_clone(f: &Fixture, branch: &str) {
+    let to = tempfile::tempdir().unwrap();
+    let clone = to.path().join("clone");
+    let (from, at) = (f.root(), clone.to_str().unwrap().to_string());
+    let from = from.to_str().unwrap();
+    git(to.path(), &["clone", "-q", "-b", branch, from, &at]);
+    common::run(&clone, &["regen", "--check"]).ok();
+}
+
+/// A stale block is refreshed to what the commit gives, not to what this checkout gives, and the
+/// phase is then ready. Here git ignores a manifest that the index would list, and the commit's own
+/// index is a placeholder.
+#[test]
+fn settle_writes_no_count_the_commit_does_not_give() {
+    const INDEX: &str = "packages/README.md";
+    let f = with_a_package();
+    put(&f, ".git/info/exclude", "packages/web/\n");
+    put(&f, INDEX, PACKAGES);
+    commit_all(&f, "scaffold: a placeholder");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], true, "{report}");
+    let index = std::fs::read_to_string(f.root().join(INDEX)).unwrap();
+    assert!(!index.contains("web"), "{index}");
+    assert_eq!(f.json(&["phase", "settle"])["ready"], true, "asked twice");
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// [`corpus`] with a second folder of nodes that a sparse checkout will leave out.
+fn with_nodes_to_leave_out() -> Fixture {
+    let f = corpus();
+    with_block(&f, "status");
+    put(
+        &f,
+        ".yidam/corpus/concept/a.yml",
+        "class: concept\nname: a\n",
+    );
+    put(&f, ".yidam/corpus/other/b.yml", "class: other\nname: b\n");
+    commit_all(&f, "establish: two nodes");
+    f.ok(&["regen", "--commit"]);
+    open_and_switch(&f);
+    f
+}
+
+fn leave_out(f: &Fixture) {
+    let kept = [
+        ".yidam/corpus/concept",
+        ".yidam/capabilities",
+        ".yidam/phases",
+        "docs",
+    ];
+    let set = ["sparse-checkout", "set", "--cone"];
+    git(&f.root(), &[&set[..], &kept].concat());
+    assert!(!f.root().join(".yidam/corpus/other/b.yml").exists());
+}
+
+/// A sparse checkout holds part of the commit, and the blocks are held to all of it (#2919).
+#[test]
+fn settle_reads_what_a_sparse_checkout_leaves_out() {
+    let f = with_nodes_to_leave_out();
+    commit_on_phase(&f, &["docs/found.md"], "docs: what the phase found");
+    f.ok(&["regen", "--commit"]);
+    leave_out(&f);
+    let before = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], true, "{report}");
+    assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
+    let after = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    assert_eq!(after, before);
+
+    // A stale block is refreshed to the whole count.
+    stale_again(&f, "status");
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// `yidam phase run` folds its blocks in the same checkout.
+#[test]
+fn a_run_reads_what_a_sparse_checkout_leaves_out() {
+    let f = with_nodes_to_leave_out();
+    leave_out(&f);
+    f.ok(&["phase", "run"]);
+    holds_in_a_clone(&f, "phase/outcome-axis");
+}
+
+/// A marker that no generator writes is the commit's until its removal is committed, with the
+/// baseline here and in another worktree (#2919).
+#[test]
+fn settle_finds_an_unclaimed_block_on_the_commit() {
     let f = with_current_block();
-    put_and_add(&f, NODE, "class: concept\nname: extra\n");
-    put(&f, "notes.md", "Mine.\n");
-    f.ok(&["regen"]);
+    let block = "<!-- REGEN: yidam statsu -->\nx\n<!-- /REGEN -->\n";
+    put(&f, "docs/d.md", block);
+    commit_all(&f, "docs: d");
+    let refuses = |f: &Fixture| {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(reasons(&report), ["blocks-unclaimed"], "{report}");
+        assert_eq!(report["regen"]["unclaimed"][0]["file"], "docs/d.md");
+        let text = f.ok(&["phase", "settle"]);
+        assert!(
+            !text.contains("Ready.") && !text.contains("git merge") && !text.contains("git -C")
+        );
+        refuses_to_merge(f, "docs/d.md");
+    };
+    put(&f, "docs/d.md", "gone\n");
+    refuses(&f);
+    git(&f.root(), &["add", "docs/d.md"]);
+    refuses(&f);
+    git(&f.root(), &["commit", "-q", "-m", "docs: d, without it"]);
+    // One written here and not committed is not the commit's.
+    put(&f, "docs/d.md", block);
+    assert!(reasons(&f.json(&["phase", "settle"])).is_empty());
+
+    git(&f.root(), &["checkout", "-q", "HEAD~1", "--", "docs/d.md"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: d, again"]);
+    put_and_add(&f, "docs/d.md", "gone\n");
+    let elsewhere = f.dir.path().join("elsewhere");
     git(
         &f.root(),
-        &["commit", "-q", "-m", "regen: a count", "--", "README.md"],
+        &["worktree", "add", "-q", elsewhere.to_str().unwrap(), "main"],
     );
+    let text = f.ok(&["phase", "settle"]);
+    assert!(
+        !text.contains("Ready.") && !text.contains("git -C"),
+        "{text}"
+    );
+}
+
+/// An edit that git was told not to report is kept, and named: a refresh would replace the file.
+#[test]
+fn settle_keeps_an_edit_that_git_does_not_show() {
+    for flag in ["--skip-worktree", "--assume-unchanged"] {
+        let f = with_current_block();
+        stale_again(&f, "status");
+        git(&f.root(), &["update-index", flag, "README.md"]);
+        let unedited = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+        let mine = format!("{unedited}Mine.\n");
+        put(&f, "README.md", &mine);
+        assert_eq!(git(&f.root(), &["status", "--porcelain"]).trim(), "");
+        assert_not_ready(&f, "blocks-stale-over-edits", &["README.md"]);
+        assert!(f.ok(&["phase", "settle"]).contains("--no-skip-worktree"));
+        refuses_to_merge(&f, "README.md");
+        let now = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+        assert_eq!(now, mine, "{flag}");
+
+        // So is a refresh made by hand, which leaves nothing stale here.
+        f.ok(&["regen"]);
+        assert_not_ready(&f, "blocks-stale-over-edits", &["README.md"]);
+
+        // With the edit gone the flag alone stops nothing.
+        put(&f, "README.md", &unedited);
+        assert_eq!(f.json(&["phase", "settle"])["ready"], true, "{flag}");
+        f.ok(&["phase", "settle", "--merge"]);
+        holds_in_a_clone(&f, "main");
+    }
+}
+
+/// [`with_current_block`], where two stale blocks are committed: one in `README.md`, and one in
+/// `packages/README.md`, whose folder a sparse checkout can leave out.
+fn with_two_stale_blocks() -> Fixture {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    put(&f, "packages/README.md", PACKAGES);
+    commit_all(&f, "scaffold: packages");
+    f
+}
+
+/// Not ready over `packages/README.md` alone, with nothing written, staged or merged. Answers the
+/// text of the refusal.
+#[track_caller]
+fn refuses_what_is_not_here(f: &Fixture) -> String {
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-stale-over-edits"], "{report}");
+    assert_eq!(
+        report["regen"]["dirty"],
+        serde_json::json!([PACKAGES_INDEX])
+    );
+    assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    assert!(
+        !text.contains("Ready.") && !text.contains("git merge"),
+        "{text}"
+    );
+    assert!(!text.contains("that git ignores"), "{text}");
+    refuses_to_merge(f, PACKAGES_INDEX);
+    assert_eq!(git(&f.root(), &["diff", "--cached", "--name-only"]), "");
+    let now = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    assert_eq!(now, readme, "half a refresh was written");
+    text
+}
+
+const PACKAGES_INDEX: &str = "packages/README.md";
+
+/// A refresh replaces the tracked file and nothing else. Where a file of the person's is in the
+/// place of its folder, that file is kept, and `settle` names it and says what to do (#2919).
+#[test]
+fn settle_writes_no_refresh_over_a_file_that_is_not_the_tracked_one() {
+    let sparse = |f: &Fixture| {
+        let set = ["sparse-checkout", "set", "--cone", ".yidam/corpus", "docs"];
+        git(&f.root(), &set);
+        assert!(!f.root().join("packages").exists());
+    };
+    let flagged = |f: &Fixture| {
+        git(
+            &f.root(),
+            &["update-index", "--skip-worktree", PACKAGES_INDEX],
+        );
+        std::fs::remove_dir_all(f.root().join("packages")).unwrap();
+    };
+    for (by_flag, ignored) in [(false, ""), (false, "/packages\n"), (true, "")] {
+        let f = with_two_stale_blocks();
+        put(&f, ".git/info/exclude", ignored);
+        if by_flag {
+            flagged(&f);
+        } else {
+            sparse(&f);
+        }
+        put(&f, "packages", "MY NOTES\n");
+        let text = refuses_what_is_not_here(&f);
+        assert!(text.contains("something else is at packages)"), "{text}");
+        let notes = std::fs::read_to_string(f.root().join("packages")).unwrap();
+        assert_eq!(notes, "MY NOTES\n");
+
+        // What it says to do is enough.
+        assert!(text.contains("git sparse-checkout disable"), "{text}");
+        std::fs::rename(f.root().join("packages"), f.dir.path().join("notes")).unwrap();
+        git(&f.root(), &["sparse-checkout", "disable"]);
+        f.ok(&["phase", "settle", "--merge"]);
+        holds_in_a_clone(&f, "main");
+    }
+}
+
+/// Nor is it written through a link that is in the place of the file or of its folder.
+#[cfg(unix)]
+#[test]
+fn settle_writes_no_refresh_through_a_link_that_git_does_not_show() {
+    use std::os::unix::fs::symlink;
+    for folder in [true, false] {
+        let f = with_two_stale_blocks();
+        git(
+            &f.root(),
+            &["update-index", "--skip-worktree", PACKAGES_INDEX],
+        );
+        let mine = f.dir.path().join("mine");
+        std::fs::rename(f.root().join("packages"), &mine).unwrap();
+        let occupied = if folder { "packages" } else { PACKAGES_INDEX };
+        if folder {
+            symlink(&mine, f.root().join("packages")).unwrap();
+        } else {
+            std::fs::create_dir(f.root().join("packages")).unwrap();
+            symlink(mine.join("README.md"), f.root().join(PACKAGES_INDEX)).unwrap();
+        }
+        let text = refuses_what_is_not_here(&f);
+        let said = format!("something else is at {occupied})");
+        assert!(text.contains(&said), "{text}");
+        let link = f.root().join(occupied).symlink_metadata().unwrap();
+        assert!(link.is_symlink());
+        let kept = std::fs::read_to_string(mine.join("README.md")).unwrap();
+        assert_eq!(kept, PACKAGES);
+    }
+}
+
+/// A block that is stale only in a file the sparse checkout leaves out is not refreshed, because
+/// the file would then be written here. The advice is to bring the file back, and it is enough.
+#[test]
+fn settle_brings_back_no_file_that_a_sparse_checkout_leaves_out() {
+    let f = with_current_block();
+    put(&f, PACKAGES_INDEX, PACKAGES);
+    commit_all(&f, "scaffold: packages");
+    let set = ["sparse-checkout", "set", "--cone", ".yidam/corpus", "docs"];
+    git(&f.root(), &set);
+    // An edit elsewhere does not explain it, and is not what is named.
+    put(&f, "docs/found.md", "edited\n");
+    let text = refuses_what_is_not_here(&f);
+    assert!(text.contains("git sparse-checkout disable"), "{text}");
+    assert!(!f.root().join("packages").exists());
+
+    git(&f.root(), &["restore", "docs/found.md"]);
+    git(&f.root(), &["sparse-checkout", "disable"]);
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// A refresh leaves a file flagged as it was.
+#[test]
+fn settle_keeps_the_flags_of_a_file_it_refreshes() {
+    let f = with_two_stale_blocks();
+    let flag = |flag, file| git(&f.root(), &["update-index", flag, file]);
+    flag("--assume-unchanged", "README.md");
+    flag("--assume-unchanged", PACKAGES_INDEX);
+    flag("--skip-worktree", PACKAGES_INDEX);
+    let flags = || git(&f.root(), &["ls-files", "-v", "README.md", PACKAGES_INDEX]);
+    let before = flags();
+    assert_eq!(
+        before.lines().collect::<Vec<_>>(),
+        ["h README.md", "s packages/README.md"]
+    );
+    for _ in 0..2 {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(report["ready"], true, "{report}");
+        let staged = serde_json::json!(["README.md", PACKAGES_INDEX]);
+        assert_eq!(report["regen"]["staged"], staged, "{report}");
+        assert_eq!(flags(), before);
+    }
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// `core.autocrlf` writes `\r\n` in a checkout, and `regen` writes `\n`. git stores the same content
+/// for both, so neither makes a block stale (#2919).
+#[test]
+fn settle_reads_a_block_as_git_stores_it() {
+    let f = with_current_block();
+    git(&f.root(), &["config", "core.autocrlf", "true"]);
+    let ready = |staged: serde_json::Value| {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(report["ready"], true, "{report}");
+        assert_eq!(report["regen"]["staged"], staged, "{report}");
+    };
+    let readme = || std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    // As `regen` left it, and as a clone of this repository would hold it.
+    assert!(!readme().contains('\r'));
+    ready(serde_json::json!([]));
+    std::fs::remove_file(f.root().join("README.md")).unwrap();
+    git(&f.root(), &["checkout", "--", "README.md"]);
+    assert!(readme().contains("\r\n"));
+    ready(serde_json::json!([]));
+    f.ok(&["regen", "--check"]);
+
+    // A wrong block is still found, and refreshed.
+    stale_again(&f, "status");
+    ready(serde_json::json!(["README.md"]));
+    git(&f.root(), &["commit", "-q", "-m", "regen: README"]);
+    ready(serde_json::json!([]));
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// "Ready" says that the commit was checked. Where no checkout can be made it was not (#2919).
+#[cfg(unix)]
+#[test]
+fn settle_is_not_ready_where_it_cannot_check_the_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = with_current_block();
+    let git_dir = f.root().join(".git");
+    let chmod = |mode| {
+        std::fs::set_permissions(&git_dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    chmod(0o555);
+    if std::fs::write(git_dir.join("probe"), "").is_ok() {
+        return; // root writes anywhere
+    }
+    let (text, _, _) = f.run(&["phase", "settle"]);
+    let (json, _, _) = f.run(&["phase", "settle", "--format", "json"]);
+    let (_, stderr, merged) = f.run(&["phase", "settle", "--merge"]);
+    chmod(0o755);
+    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["ready"], false, "{report}");
+    assert_eq!(reasons(&report), ["blocks-not-checked"], "{report}");
+    let because = report["not_ready"][0]["because"].as_str().unwrap();
+    assert!(because.contains("cannot write"), "{because}");
+    assert!(
+        text.contains("were not checked") && text.contains("cannot write"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Ready.") && !text.contains("git merge"),
+        "{text}"
+    );
+    assert!(!merged && stderr.contains("Nothing was merged"), "{stderr}");
+}
+
+/// The scratch checkout holds the commit's links, and nothing is written through one: neither an
+/// untracked file in the place of a link, nor a block in a file that a link leads to (#2919).
+#[cfg(unix)]
+#[test]
+fn settle_writes_nothing_through_a_link_the_commit_holds() {
+    use std::os::unix::fs::symlink;
+    let f = with_a_package();
+    let outside = tempfile::tempdir().unwrap();
+    let victim = outside.path().join("victim.md");
+    let folder = outside.path().join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    let block = "# mine\n\n<!-- REGEN: yidam status -->\nx\n<!-- /REGEN -->\n";
+    for file in [&victim, &folder.join("in.md")] {
+        std::fs::write(file, block).unwrap();
+    }
+    symlink(&victim, f.root().join("link.md")).unwrap();
+    symlink(&folder, f.root().join("dir")).unwrap();
+    git(&f.root(), &["add", "link.md", "dir"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: links"]);
+
+    git(&f.root(), &["rm", "-q", "--cached", "link.md", "dir"]);
+    std::fs::remove_file(f.root().join("link.md")).unwrap();
+    std::fs::remove_file(f.root().join("dir")).unwrap();
+    put(&f, "link.md", "overwritten\n");
+    put(&f, "dir/in.md", "overwritten\n");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], false, "{report}");
+    for file in [&victim, &folder.join("in.md")] {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), block);
+    }
+    assert_no_scratch(&f);
+
+    // `packages-index` writes the file this link leads to, and the commit's own list differs.
+    let f = with_a_package();
+    let index = f.root().join("packages/README.md");
+    let moved = outside.path().join("packages.md");
+    std::fs::rename(&index, &moved).unwrap();
+    symlink(&moved, &index).unwrap();
+    git(&f.root(), &["add", "packages/README.md"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: a link"]);
+    let was = std::fs::read_to_string(&moved).unwrap();
+    f.json(&["phase", "settle"]);
+    assert_eq!(std::fs::read_to_string(&moved).unwrap(), was);
+}
+
+/// A block cannot be generated from a shallow clone, so whether one holds cannot be asked there.
+/// `settle` says so where the commit carries one, and settles a commit that carries none.
+#[test]
+fn settle_refuses_a_shallow_clone_only_where_the_commit_holds_a_block() {
+    let make_shallow = |f: &Fixture| {
+        let first = git(&f.root(), &["rev-list", "--max-parents=0", "HEAD"]);
+        put(f, ".git/shallow", &format!("{}\n", first.trim()));
+    };
+    let f = with_current_block();
+    make_shallow(&f);
+    let (_, stderr, ok) = f.run(&["phase", "settle"]);
+    assert!(!ok && stderr.contains("shallow clone"), "{stderr}");
+
+    let f = corpus();
+    open_and_switch(&f);
+    commit_on_phase(&f, &["docs/found.md"], "docs: what the phase found");
+    make_shallow(&f);
+    assert_eq!(f.json(&["phase", "settle"])["ready"], true);
+}
+
+/// An untracked folder in the place of a tracked file is looked at like any other (#2919).
+#[test]
+fn settle_reports_beside_a_folder_that_replaced_a_file() {
+    let f = with_a_package();
+    put(&f, "a", "a file\n");
+    git(&f.root(), &["add", "a"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: a"]);
+    std::fs::remove_file(f.root().join("a")).unwrap();
+    put(&f, "a/b.md", "a folder\n");
     let report = f.json(&["phase", "settle"]);
     assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
-    assert_eq!(report["regen"]["dirty"], serde_json::json!([]), "{report}");
-    assert_eq!(report["regen"]["stale"][0]["file"], "README.md");
-    let stderr = refuses_to_merge(&f, "README.md");
-    assert!(stderr.contains("cannot tell which"), "{stderr}");
+    assert_eq!(report["regen"]["dirty"], serde_json::json!([PACKAGE]));
 }
 
 /// A block refreshed here by `yidam regen` and not staged is an edit of the person's, and not a
-/// count of something uncommitted.
+/// count of something uncommitted. The commit's own block is stale, so the phase is not ready,
+/// whether or not an untracked file lies beside it (#2919).
 #[test]
 fn a_refresh_nobody_staged_is_not_a_count_of_an_uncommitted_file() {
     let f = with_current_block();
     stale_again(&f, "status");
-    put(&f, "notes.md", "Mine.\n");
     f.ok(&["regen"]);
-    let report = f.json(&["phase", "settle"]);
-    assert!(reasons(&report).is_empty(), "{report}");
+    assert_not_ready(&f, "blocks-stale-over-edits", &["README.md"]);
+    put(&f, "notes.md", "Mine.\n");
+    let report = assert_not_ready(&f, "blocks-stale-over-edits", &["README.md"]);
     let files = refused(&report);
     assert_eq!(files.len(), 1, "{files:?}");
     assert_eq!(
         (&files[0].0[..], &files[0].1[..]),
         ("README.md", "unstaged-change")
     );
+}
+
+/// [`with_current_block`], and an untracked `package.json` that a committed `packages-index` lists.
+fn with_a_package() -> Fixture {
+    with_a_package_at(PACKAGE)
+}
+
+fn with_a_package_at(manifest: &str) -> Fixture {
+    let f = with_current_block();
+    put(&f, "packages/README.md", PACKAGES);
+    commit_all(&f, "scaffold: packages");
+    put(
+        &f,
+        manifest,
+        "{\"name\": \"web\", \"version\": \"1.0.0\"}\n",
+    );
+    f.ok(&["regen", "--commit"]);
+    let index = std::fs::read_to_string(f.root().join("packages/README.md")).unwrap();
+    assert!(index.contains("web"), "{index}");
+    f
+}
+
+const PACKAGES: &str = "# packages\n\n<!-- REGEN: yidam packages-index -->\nx\n<!-- /REGEN -->\n";
+const PACKAGE: &str = "packages/web/package.json";
+
+/// A block can read a file of any kind, so any kind is looked at (#2919).
+#[test]
+fn settle_names_a_manifest_that_is_not_markdown_yaml_or_toml() {
+    let f = with_a_package();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+    assert_eq!(report["regen"]["dirty"], serde_json::json!([PACKAGE]));
+    assert!(!f.ok(&["phase", "settle"]).contains("git merge"));
+    refuses_to_merge(&f, PACKAGE);
+    git(&f.root(), &["add", PACKAGE]);
+    git(&f.root(), &["commit", "-q", "-m", "establish: web"]);
+    assert_eq!(f.json(&["phase", "settle"])["ready"], true);
+}
+
+/// A count committed from a tracked node that was edited, staged, moved or deleted is explained by
+/// that node, although the block's own file is clean. Both paths of a move are named (#2919).
+#[test]
+fn settle_names_the_tracked_node_that_a_committed_count_reads() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    const MOVED: &str = "docs/extra.yml";
+    let node = "class: concept\nname: extra\n";
+    let with_node = || {
+        let f = with_current_block();
+        put(&f, NODE, node);
+        commit_all(&f, "establish: extra");
+        f.ok(&["regen", "--commit"]);
+        f
+    };
+    let settles = |f: &Fixture, dirty: &[&str]| {
+        f.ok(&["regen", "--commit"]);
+        let edits = git(&f.root(), &["diff", "--name-only", "--no-renames", "HEAD"]);
+        assert_eq!(edits.lines().collect::<Vec<_>>(), dirty);
+        assert_not_ready(f, "blocks-stale-over-edits", dirty);
+    };
+
+    let f = with_node();
+    std::fs::remove_file(f.root().join(NODE)).unwrap();
+    settles(&f, &[NODE]);
+
+    let f = with_node();
+    git(&f.root(), &["rm", "-q", NODE]);
+    settles(&f, &[NODE]);
+
+    let f = with_node();
+    git(&f.root(), &["mv", NODE, MOVED]);
+    settles(&f, &[NODE, MOVED]);
+
+    // A node that is staged and new.
+    let f = with_current_block();
+    put_and_add(&f, NODE, node);
+    put(&f, "notes.md", "Mine.\n");
+    settles(&f, &[NODE]);
+}
+
+/// `settle` gives `reason` alone, names `dirty`, and prints neither "Ready" nor a command. Answers
+/// the report.
+#[track_caller]
+fn assert_not_ready(f: &Fixture, reason: &str, dirty: &[&str]) -> serde_json::Value {
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), [reason], "{report}");
+    assert_eq!(report["regen"]["dirty"], serde_json::json!(dirty));
+    assert_eq!(report["regen"]["stale"][0]["file"], "README.md", "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    assert!(text.contains("Not ready to settle"), "{text}");
+    assert!(
+        !text.contains("Ready.") && !text.contains("git merge") && !text.contains("git -C"),
+        "{text}"
+    );
+    report
+}
+
+/// A wrong count on the commit is found although its file also has something staged, with the
+/// baseline here and in another worktree, where the printed merge would have landed it (#2919).
+#[test]
+fn a_staged_change_does_not_hide_a_wrong_committed_count() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    let f = with_current_block();
+    put(&f, NODE, "class: concept\nname: extra\n");
+    f.ok(&["regen", "--commit"]);
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put_and_add(&f, "README.md", &format!("{readme}Personal prose\n"));
+    assert_not_ready(&f, "blocks-read-uncommitted", &[NODE]);
+    let elsewhere = f.dir.path().join("elsewhere");
+    let at = elsewhere.to_str().unwrap();
+    git(&f.root(), &["worktree", "add", "-q", at, "main"]);
+    assert_not_ready(&f, "blocks-read-uncommitted", &[NODE]);
+    git(&f.root(), &["worktree", "remove", at]);
+    refuses_to_merge(&f, NODE);
+
+    // With the node committed the count is right, and only the prose is in the way.
+    git(&f.root(), &["add", NODE]);
+    let node = ["commit", "-q", "-m", "establish: extra", "--", NODE];
+    git(&f.root(), &node);
+    let report = f.json(&["phase", "settle"]);
+    assert!(reasons(&report).is_empty(), "{report}");
+    assert_eq!(refused(&report)[0].1, "staged-change");
+}
+
+/// Prose staged with a refresh leaves the commit's block stale, with no untracked file about. Once
+/// it is committed the phase settles.
+#[test]
+fn prose_staged_with_a_refresh_does_not_hide_a_stale_committed_block() {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    f.ok(&["regen"]);
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put_and_add(&f, "README.md", &format!("{readme}Personal prose\n"));
+    assert_not_ready(&f, "blocks-stale-over-edits", &["README.md"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: prose"]);
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert!(report["merged"].is_object(), "{report}");
+    f.ok(&["regen", "--check"]);
+}
+
+/// The same where the edit that mends the commit is not staged and nothing is untracked (#2919).
+#[test]
+fn an_unstaged_edit_does_not_hide_a_commit_that_regen_fails_on() {
+    let f = with_current_block();
+    let good = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put(&f, "README.md", UNCOUNTABLE);
+    commit_all(&f, "docs: a count nobody can take");
+    put(&f, "README.md", &good);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["regen-failed"], "{report}");
+}
+
+/// Where `regen` fails here, a refresh staged before is not called an edit (#2919).
+#[test]
+fn a_refresh_staged_before_regen_failed_is_not_called_an_edit() {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    f.ok(&["phase", "settle"]);
+    put(&f, "docs/found.md", UNCOUNTABLE);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["regen-failed"], "{report}");
+    let files = refused(&report);
+    let readme = files.iter().find(|(file, ..)| file == "README.md").unwrap();
+    assert_eq!(readme.1, "staged-block");
+    assert!(readme.2.contains("cannot be told"), "{files:?}");
+}
+
+/// [`with_current_block`], and a crate held in a submodule that `crates-index` lists.
+fn with_a_crate_in_a_submodule() -> Fixture {
+    let f = with_current_block();
+    let lib = f.dir.path().join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    common::git::init(&lib, "t@yidam.test", "Tester");
+    let manifest = "[package]\nname = \"held\"\ndescription = \"In a submodule\"\n";
+    std::fs::write(lib.join("Cargo.toml"), manifest).unwrap();
+    git(&lib, &["add", "."]);
+    git(&lib, &["commit", "-q", "-m", "establish: a crate"]);
+    let block = "# crates\n\n<!-- REGEN: yidam crates-index -->\nx\n<!-- /REGEN -->\n";
+    put(&f, "crates/README.md", block);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let from = ["add", lib.to_str().unwrap(), "crates/held"];
+    git(&f.root(), &[&add[..], &from].concat());
+    commit_all(&f, "scaffold: a crate in a submodule");
+    f.ok(&["regen", "--commit"]);
+    let index = std::fs::read_to_string(f.root().join("crates/README.md")).unwrap();
+    assert!(index.contains("In a submodule"), "{index}");
+    f
+}
+
+/// A manifest in a submodule is one the commit records, so listing it is no count of something
+/// uncommitted, and a refresh beside it keeps the row (#2919).
+#[test]
+fn settle_reads_a_submodule_that_a_block_lists() {
+    let f = with_a_crate_in_a_submodule();
+    put(&f, "notes.md", "Mine.\n");
+    let report = f.json(&["phase", "settle"]);
+    assert!(reasons(&report).is_empty(), "{report}");
+    assert!(refused(&report).is_empty(), "{report}");
+
+    stale_again(&f, "status");
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["regen"]["staged"], serde_json::json!(["README.md"]));
+    assert!(report["merged"].is_object(), "{report}");
+    assert_no_scratch(&f);
+    f.ok(&["regen", "--check"]);
+    let held = f.root().join("crates/held");
+    assert_eq!(git(&held, &["status", "--porcelain"]), "");
+}
+
+/// What the commit records is read, and not what the submodule stands at here.
+#[test]
+fn settle_reads_a_submodule_at_the_commit_that_is_recorded() {
+    let f = with_a_crate_in_a_submodule();
+    let held = f.root().join("crates/held");
+    let manifest = "[package]\nname = \"held\"\ndescription = \"Moved on\"\n";
+    std::fs::write(held.join("Cargo.toml"), manifest).unwrap();
+    f.ok(&["regen"]);
+    let index = [
+        "commit",
+        "-q",
+        "-m",
+        "regen: ahead",
+        "--",
+        "crates/README.md",
+    ];
+    git(&f.root(), &index);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(
+        report["regen"]["stale"][0]["file"], "crates/README.md",
+        "{report}"
+    );
+    assert_eq!(report["ready"], false);
+}
+
+/// An entry whose skill is gone is removed by the refresh, which does not stop the search for the
+/// node a block counts (#2919).
+#[test]
+fn an_untracked_skill_entry_does_not_stop_the_search_for_a_node() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    const ORPHAN: &str = ".agents/skills/gone/SKILL.md";
+    let f = with_current_block();
+    let readme = "# skills\n\n<!-- REGEN: yidam native-skills -->\nx\n<!-- /REGEN -->\n";
+    put(&f, ".agents/skills/README.md", readme);
+    commit_all(&f, "scaffold: skill entries");
+    f.ok(&["regen", "--commit"]);
+    put(&f, NODE, "class: concept\nname: extra\n");
+    f.ok(&["regen", "--commit"]);
+    let entry = "---\nname: gone\n---\n\n<!-- yidam:native-skill gone -->\n";
+    put(&f, ORPHAN, entry);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], false, "{report}");
+    let dirty = report["regen"]["dirty"].as_array().unwrap();
+    assert!(dirty.contains(&NODE.into()), "{report}");
 }
 
 /// Where `regen` fails on the commit and a staged edit mends it, the phase is not ready and says so.
@@ -2751,6 +3513,13 @@ fn settle_runs_no_hook_in_its_scratch_checkout() {
         std::fs::write(&hook, format!("#!/bin/sh\npwd >> '{}'\n", log.display())).unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    // An fsmonitor program is not a hook to `core.hooksPath` (#2919).
+    let monitor = f.dir.path().join("monitor");
+    let script = format!("#!/bin/sh\npwd >> '{}'\nexit 1\n", log.display());
+    std::fs::write(&monitor, script).unwrap();
+    std::fs::set_permissions(&monitor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let monitor = monitor.to_str().unwrap();
+    git(&f.root(), &["config", "core.fsmonitor", monitor]);
     f.json(&["phase", "settle", "--merge"]);
     f.ok(&["regen", "--check", "--staged"]);
     let ran = std::fs::read_to_string(&log).unwrap();

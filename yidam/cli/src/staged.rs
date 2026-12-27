@@ -318,13 +318,58 @@ impl Scratch {
         let scratch = Self::reserve(top, FOLD)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
-            .config("core.hooksPath", "/dev/null")
+            .for_scratch()
             .args(["worktree", "add", "--detach", "--quiet"])
             .arg(&scratch.path)
             .arg(rev)
             .run()
             .context("checking out the commit to generate its REGEN blocks")?;
+        scratch.fill_submodules(rev)?;
         Ok(scratch)
+    }
+
+    /// Put the files of each submodule that is checked out here into this checkout, at the commit
+    /// `rev` records for it. git leaves the directory of a submodule empty in a new worktree.
+    ///
+    /// `crates-index` lists a manifest inside one, so without its files the row reads as a count
+    /// of something no commit holds (#2919). They are written with no `.git` beside them, and git
+    /// then takes the submodule as unchanged and stages nothing under it.
+    ///
+    /// One that is not checked out here stays empty, as it is for a generator run here. So does
+    /// one whose recorded commit this clone has not fetched.
+    fn fill_submodules(&self, rev: &str) -> Result<()> {
+        let listing = Git::new(&self.top)
+            .args(["ls-tree", "-r", "-z", "--full-tree"])
+            .rev(rev)
+            .run()
+            .context("listing the submodules of the commit")?;
+        // `160000 commit <sha>`, a tab and the path, each entry ended by a NUL.
+        let links = listing.split('\0').filter_map(|entry| {
+            let (meta, rel) = entry.split_once('\t')?;
+            Some((meta.strip_prefix("160000 commit ")?, rel))
+        });
+        for (commit, rel) in links {
+            let from = self.top.join(rel);
+            if !from.join(".git").exists() {
+                continue;
+            }
+            // An index of its own, so the submodule's is not touched.
+            let index = IndexCopy(self.path.with_extension("index"));
+            let git = || {
+                Git::new(&from)
+                    .for_scratch()
+                    .env("GIT_INDEX_FILE", &index.0)
+            };
+            if !git().arg("read-tree").rev(commit).succeeded() {
+                continue;
+            }
+            let to = format!("--prefix={}/", self.path.join(rel).display());
+            git()
+                .args(["checkout-index", "--all", &to])
+                .run()
+                .with_context(|| format!("checking out the submodule at {rel}"))?;
+        }
+        Ok(())
     }
 
     /// HEAD with nothing checked out, for a staged run to read its tree into.
@@ -332,7 +377,7 @@ impl Scratch {
         let scratch = Self::reserve(top, STAGED)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
-            .config("core.hooksPath", "/dev/null")
+            .for_scratch()
             .env(LFS_SKIP_SMUDGE, "1")
             .args(["worktree", "add", "--detach", "--no-checkout", "--quiet"])
             .arg(&scratch.path)
@@ -367,6 +412,69 @@ pub(crate) fn in_scratch(path: &Path) -> bool {
         let name = c.as_os_str().to_str();
         name.is_some_and(|n| n.starts_with(STAGED) || n.starts_with(FOLD))
     })
+}
+
+/// Whether writing `path` would write outside the [`Scratch::checkout`] it is named in.
+///
+/// A commit can hold a link to a file anywhere on this machine, and a generator writes the file
+/// it leads to. What is outside the checkout is not the commit's, and may be the person's (#2919).
+pub(crate) fn leads_out(path: &Path) -> bool {
+    let named = |p: &&Path| {
+        let name = p.file_name().and_then(OsStr::to_str);
+        name.is_some_and(|n| n.starts_with(FOLD))
+    };
+    let Some(root) = path.ancestors().find(named) else {
+        return false;
+    };
+    // The nearest part of it that is there. A link that leads nowhere is there and does not
+    // resolve, and a write would make the file it names.
+    let there = path.ancestors().find(|p| p.symlink_metadata().is_ok());
+    let resolved = there.and_then(|p| p.canonicalize().ok());
+    resolved.is_none_or(|p| !p.starts_with(canonical(root)))
+}
+
+/// Make way for a file at `rel` in the scratch checkout `tree`, and answer its path.
+///
+/// Nothing is written through a link: one the commit holds can lead to a file of the person's
+/// (#2919). So whatever is at `rel` is removed, as is anything but a directory in the place of
+/// one of its parents.
+pub(crate) fn make_way(tree: &Path, rel: &str) -> Result<PathBuf> {
+    use std::path::Component;
+    let parts: Vec<&OsStr> = Path::new(rel)
+        .components()
+        .map(|c| match c {
+            Component::Normal(part) => Ok(part),
+            _ => bail!("{rel} is not a path inside the scratch checkout"),
+        })
+        .collect::<Result<_>>()?;
+    let Some((_, parents)) = parts.split_last() else {
+        bail!("no path was given to write in the scratch checkout");
+    };
+    let clear = |at: &Path| {
+        // A link to a directory is removed as a directory on Windows, and as a file elsewhere.
+        std::fs::remove_file(at)
+            .or_else(|e| std::fs::remove_dir(at).map_err(|_| e))
+            .with_context(|| format!("removing {}", at.display()))
+    };
+    let mut at = tree.to_path_buf();
+    for part in parents {
+        at.push(part);
+        match at.symlink_metadata() {
+            Ok(m) if m.is_dir() => continue,
+            Ok(_) => clear(&at)?,
+            Err(_) => {}
+        }
+        std::fs::create_dir(&at).with_context(|| format!("creating {}", at.display()))?;
+    }
+    let at = tree.join(rel);
+    match at.symlink_metadata() {
+        Ok(m) if m.is_dir() => {
+            std::fs::remove_dir_all(&at).with_context(|| format!("removing {}", at.display()))?
+        }
+        Ok(_) => clear(&at)?,
+        Err(_) => {}
+    }
+    Ok(at)
 }
 
 /// How the scratch entries of a staged run begin, before the pid.

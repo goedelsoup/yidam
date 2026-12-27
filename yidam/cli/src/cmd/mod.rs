@@ -204,7 +204,8 @@ pub use native_skills::{native_skills, NativeSkillsArgs};
 pub use policy::PolicyArgs;
 pub use record::RecordArgs;
 pub(crate) use regen::{
-    fold_for, refresh_quietly, stale_blocks, unclaimed_blocks, Refreshed, RegenFailed,
+    carries_a_block, fold_for, stale_blocks, unclaimed_blocks, unclaimed_blocks_at, Refreshed,
+    RegenFailed,
 };
 pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
