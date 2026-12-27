@@ -2964,7 +2964,7 @@ export interface YidamReportEnvelope {
    */
   deny?: {
     /**
-     * The Rego rule that fired, fully qualified.
+     * The rule that refused. A Rego rule's own name, or `uncommitted-bundle`, which `policy gate` answers itself for a bundle built over uncommitted edits.
      */
     rule: string;
     /**

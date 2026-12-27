@@ -1915,8 +1915,31 @@ fn a_bundle_over_an_uncommitted_edit_says_so() {
         r.stderr
     );
     let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
-    assert!(lock.contains(&format!("commit = \"{sha}\"")), "{lock}");
-    assert!(!lock.contains("uncommitted"), "{lock}");
+    // #2900: beside the commit it qualifies.
+    assert!(
+        lock.contains(&format!("commit = \"{sha}\"\nuncommitted = true\n")),
+        "{lock}"
+    );
+
+    // A lock an older `tonpa` wrote has no such field. It reads, and `install` and `update` each
+    // add it from the bundle installed, once.
+    let older = lock.replace("uncommitted = true\n", "");
+    for command in ["install", "update"] {
+        std::fs::write(consumer.join(LOCK), &older).unwrap();
+        let r = run(&consumer, &["tonpa", "verify"]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        let r = run(&consumer, &["tonpa", command]);
+        assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+        assert!(
+            r.stdout.contains("up: tonpa.lock uncommitted false → true"),
+            "{}",
+            r.stdout
+        );
+        let now = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        assert_eq!(now, lock, "{command}");
+        let r = run(&consumer, &["tonpa", command]);
+        assert!(!r.stdout.contains("tonpa.lock"), "{}", r.stdout);
+    }
 }
 
 /// `install` on a pinned path whose copy verifies corrects the count, and nothing else.

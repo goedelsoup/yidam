@@ -410,6 +410,7 @@ pub fn materialize(
         url: rel.to_string(),
         sha256: digest,
         commit: Some(sha.to_string()),
+        uncommitted: false,
         genesis,
         model: None,
         dims: None,

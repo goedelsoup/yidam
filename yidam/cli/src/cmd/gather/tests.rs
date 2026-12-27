@@ -55,6 +55,7 @@ fn install(root: &Path, name: &str, commit: &str, files: &[(String, String)]) {
         url: format!("https://peers.invalid/{name}.yiz"),
         sha256: crate::deps::sha256_hex(bundle.as_bytes()),
         commit: Some(commit.to_string()),
+        uncommitted: false,
         genesis: None,
         model: None,
         dims: None,

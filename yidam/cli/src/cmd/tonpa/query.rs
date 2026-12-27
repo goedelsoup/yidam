@@ -401,7 +401,8 @@ async fn install_fetched(
                     return Ok(false);
                 };
                 let counted = correct_nodes(p, nodes);
-                return Ok(correct_base(p, dep, tonpa_dir) | counted);
+                let marked = correct_mark(p, tonpa_dir);
+                return Ok(correct_base(p, dep, tonpa_dir) | counted | marked);
             }
             // Files present but hash wrong — re-fetch at the pinned hash
             println!("  reinstalling {name} (hash mismatch) …");
@@ -644,13 +645,14 @@ async fn update_fetched(
                 Some(t) => println!("  {n} is already at {t}"),
                 None => println!("  {n} is already up to date"),
             }
-            // The entry just made is dropped, all but its count and its base: the bundle is the
-            // locked one, and only a lock written before #1945 counted it differently, or one
-            // written before #2568 has no base.
+            // The entry just made is dropped, all but its count, its base and its mark: the bundle
+            // is the locked one, and only a lock written before #1945 counted it differently, or
+            // one written before #2568 or #2900 lacks the base or the mark.
             let counted = match (lock.packages.iter_mut().find(|p| p.name == n), locked.nodes) {
                 (Some(p), Some(nodes)) => {
                     let counted = correct_nodes(p, nodes);
-                    set_base(p, locked.public_base) | counted
+                    let marked = set_mark(p, locked.uncommitted);
+                    set_base(p, locked.public_base) | counted | marked
                 }
                 _ => false,
             };
@@ -713,6 +715,34 @@ fn set_base(locked: &mut LockedPackage, base: Option<String>) -> bool {
         shown(&base)
     );
     locked.public_base = base;
+    true
+}
+
+/// Set a fetched entry's `uncommitted` to what its bundle says, saying so when that changes it.
+/// `true` when it did.
+///
+/// For a lock an older `tonpa` wrote, as [`correct_base`] is (#2900). Read from the archive the
+/// lock's hash covers, which the caller has verified.
+fn correct_mark(locked: &mut LockedPackage, tonpa_dir: &Path) -> bool {
+    let bundle = tonpa_dir.join(&locked.name).join("bundle.yiz");
+    let Ok(manifest) = std::fs::read(bundle)
+        .map_err(Into::into)
+        .and_then(|archive| crate::deps::archived_manifest(&archive))
+    else {
+        return false;
+    };
+    set_mark(locked, manifest.uncommitted)
+}
+
+fn set_mark(locked: &mut LockedPackage, uncommitted: bool) -> bool {
+    if locked.uncommitted == uncommitted {
+        return false;
+    }
+    println!(
+        "  {}: tonpa.lock uncommitted {} → {uncommitted}",
+        locked.name, locked.uncommitted
+    );
+    locked.uncommitted = uncommitted;
     true
 }
 

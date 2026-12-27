@@ -96,6 +96,7 @@ pub(super) fn push_derived(
     picked: &[vault::Derived],
     dry_run: bool,
     commit: bool,
+    allow_uncommitted: bool,
     only: Option<&str>,
 ) -> Result<()> {
     // A commit is made in the repository this process stands in, never in a named one (#918).
@@ -158,7 +159,18 @@ pub(super) fn push_derived(
             "disclose/derived",
             &crate::policy::input::derived(&root, d, &private),
         )?;
-        Ok((!verdict.allow).then(|| verdict.deny.iter().map(|x| x.msg.clone()).collect()))
+        let mut why: Vec<String> = Vec::new();
+        if !verdict.allow {
+            why.extend(verdict.deny.iter().map(|x| x.msg.clone()));
+        }
+        let marked = match d {
+            vault::Derived::Bundle if !allow_uncommitted => {
+                crate::cmd::bundle::refuse_uncommitted(&root)
+            }
+            _ => None,
+        };
+        why.extend(marked);
+        Ok((!verdict.allow || !why.is_empty()).then_some(why))
     })?;
 
     let outcome = match dry_run {

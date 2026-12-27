@@ -2545,6 +2545,111 @@ fn a_bundle_declared_private_itself_is_not_pushed() {
     run(tmp.path(), &cache, &["export", "--format", "bundle"]).ok();
 }
 
+/// #2899: a bundle that says its commit does not hold its contents is refused by the push and by
+/// the gate, and each accepts it with the flag its refusal names. A clean one needs no flag, and
+/// neither does an export, which writes a bundle and sends none.
+#[test]
+fn a_bundle_over_uncommitted_edits_is_sent_only_when_accepted() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let cache = tmp.path().join("cache");
+    let node = tmp.path().join(".yidam/corpus/site/dam.yml");
+    write(&node, b"class: site\nlabel: Dam\n");
+    write(
+        &tmp.path().join(".gitignore"),
+        b"cache/\n.yidam/bundle.yiz\n.yidam/index.lock\n",
+    );
+    common::git::init(tmp.path(), "t@example.org", "t");
+    common::git::git(tmp.path(), &["add", "-A"]);
+    common::git::git(
+        tmp.path(),
+        &["commit", "-q", "--no-gpg-sign", "-m", "genesis: dams"],
+    );
+    const FLAG: &str = "--allow-uncommitted";
+    let push = ["vault", "push", "--bundle"];
+    let dry = ["vault", "push", "--bundle", "--dry-run"];
+    let gate = ["policy", "gate", "disclose/derived", "--kind", "bundle"];
+    let all: [&[&str]; 3] = [&gate, &dry, &push];
+    let ask = |args: &[&str]| run(tmp.path(), &cache, args);
+
+    ask(&["export", "--format", "bundle"]).ok();
+    for args in all {
+        ask(args).ok();
+    }
+    let lock = tmp.path().join(".yidam/index.lock");
+    let clean = std::fs::read(&lock).unwrap();
+
+    write(&node, b"class: site\nlabel: Moved\n");
+    // The edit alone refuses nothing: the bundle on disk is still the clean one.
+    ask(&gate).ok();
+    ask(&["export", "--format", "bundle"]).ok();
+    for args in all {
+        let r = ask(args);
+        assert_eq!(r.code, 1, "{args:?}: {}", r.said());
+        assert!(r.said().contains(FLAG), "{args:?}: {}", r.said());
+        assert!(
+            r.said().contains("`uncommitted: true`"),
+            "{args:?}: {}",
+            r.said()
+        );
+    }
+    assert_eq!(std::fs::read(&lock).unwrap(), clean, "it was recorded");
+
+    let r = ask(&[&gate[..], &["--format", "json"]].concat());
+    assert_eq!(r.code, 1, "{}", r.said());
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["allow"], false);
+    assert_eq!(v["deny"][0]["rule"], "uncommitted-bundle");
+
+    // A rule of the repository's own does not accept one, and the flag does not pass a private path.
+    let rule = tmp.path().join(".yidam/policy/disclose/derived.rego");
+    write(
+        &rule,
+        b"package yidam.disclose.derived\n\ndecision := {\"allow\": true, \"deny\": set()}\n",
+    );
+    for args in all {
+        assert_eq!(ask(args).code, 1, "{args:?}");
+    }
+    std::fs::remove_file(&rule).unwrap();
+    let private = tmp.path().join(".yidam/private-paths");
+    write(&private, b".yidam/corpus/site\n");
+    for args in all {
+        let r = ask(&[args, &[FLAG]].concat());
+        assert_eq!(r.code, 1, "{args:?}: {}", r.said());
+        assert!(r.said().contains("is declared private"), "{}", r.said());
+        assert!(!r.said().contains("uncommitted"), "{}", r.said());
+    }
+    std::fs::remove_file(&private).unwrap();
+
+    for args in all {
+        ask(&[args, &[FLAG]].concat()).ok();
+    }
+    assert_ne!(std::fs::read(&lock).unwrap(), clean, "it was not recorded");
+}
+
+/// The flag is about a bundle, so it is refused where none is asked about.
+#[test]
+fn allow_uncommitted_is_refused_without_a_bundle() {
+    let tmp = repo(None);
+    let cache = tmp.path().join("cache");
+    let asked: [&[&str]; 5] = [
+        &["vault", "push"],
+        &["vault", "push", "--index"],
+        &["policy", "gate", "disclose/derived"],
+        &["policy", "gate", "disclose/derived", "--kind", "index"],
+        &["policy", "gate", "disclose/at_rest", "--kind", "bundle"],
+    ];
+    for args in asked {
+        let r = run(
+            tmp.path(),
+            &cache,
+            &[args, &["--allow-uncommitted"]].concat(),
+        );
+        assert_eq!(r.code, 2, "{args:?}: {}", r.said());
+        assert!(r.stderr.contains("bundle") || r.stderr.contains("--kind"));
+    }
+}
+
 /// A line that names no path refuses each push and each decision, and is quoted (#2666). It used
 /// to match nothing, which read as nothing being in the way.
 #[test]
