@@ -991,7 +991,7 @@ pub(crate) fn run_all(root: &Path, opts: &Options) -> Result<DispatchReport> {
 }
 
 pub fn dispatch(opts: Options) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "dispatch")?;
     let report = run_all(&root, &opts)?;

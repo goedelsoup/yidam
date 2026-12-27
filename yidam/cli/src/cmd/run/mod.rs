@@ -298,7 +298,7 @@ mod args_tests {
 }
 
 pub fn run(step: Option<&str>, opts: Options) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "run")?;
     let report = plan_and_write(&root, step, opts.dry_run)?;

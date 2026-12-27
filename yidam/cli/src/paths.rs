@@ -19,6 +19,20 @@ pub fn working_root() -> Result<PathBuf> {
     repo_root()
 }
 
+/// [`working_root`] for a command that works on the corpus there, and so needs one.
+///
+/// A corpus in `sub/` is not at the toplevel, and these commands take no `--root`, so what they
+/// said inside `sub/` was that the node named is not one (#2917). [`require_yidam_repo`] and
+/// [`note_absent_corpus`] say which directory was read. Outside a git repository there is no
+/// toplevel to speak of, and nothing is added to what the command says.
+pub fn working_corpus() -> Result<PathBuf> {
+    let root = working_root()?;
+    if !root.join(".yidam").is_dir() && in_git(&root) {
+        note_if_absent(&root, Named::Never);
+    }
+    Ok(root)
+}
+
 pub fn repo_root() -> Result<PathBuf> {
     // `Git::here()`, not `Git::new(dir)`: this *is* the question "which repository is this
     // process standing in", so it is the one caller with no directory to name.
@@ -92,13 +106,23 @@ pub fn repo_root() -> Result<PathBuf> {
 /// **An inferred root that holds no corpus is noted, not refused** (#2828).
 /// [`note_absent_corpus`] says so once the command has run.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
-    let root = resolve_root_in(explicit, &Env::process())?;
+    resolve_root_noted(explicit, &Env::process())
+}
+
+/// [`resolve_root`] against an environment passed in.
+pub(crate) fn resolve_root_noted(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
+    let root = resolve_root_in(explicit, env)?;
     // A named root with no `.yidam/` was refused above, so this one was inferred.
-    if !root.join(".yidam").is_dir() {
-        *absent() = Some(Absent {
-            root: root.clone(),
-            optional: false,
-        });
+    note_if_absent(&root, Named::ByFlag);
+    Ok(root)
+}
+
+/// [`resolve_root`] for a command that reads `YIDAM_ROOT` and has no `--root`, as `cluster` has
+/// none. What it says about a missing corpus names the variable.
+pub fn resolve_root_without_flag() -> Result<PathBuf> {
+    let root = resolve_root(None)?;
+    if let Some(absent) = absent().as_mut() {
+        absent.named = Named::ByVariable;
     }
     Ok(root)
 }
@@ -298,7 +322,7 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
         return Ok(());
     }
     // Every message below says it, so `note_absent_corpus` does not say it again.
-    absent().take();
+    let inferred = absent().take().filter(|a| a.root == root);
 
     if is_unbootstrapped_clone(root) {
         anyhow::bail!(
@@ -307,6 +331,19 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
              .yidam.toml. The ontology dialogue that writes .yidam/ has not run, so there is \
              no corpus for this command to read yet. {BOOTSTRAP_REMEDY}",
             root.display()
+        )
+    }
+
+    // Before the remedies below, which are for a reader who has no corpus. `yidam init` would
+    // write a second one, at the top (#2917).
+    let here = std::env::current_dir().ok();
+    let within = here.as_deref().and_then(|h| corpus_within(root, h));
+    if let Some((corpus, absent)) = within.zip(inferred) {
+        anyhow::bail!(
+            "not a yidam repository: {} has no .yidam/ directory\n  {}\n  {}",
+            root.display(),
+            absent.named.rule(),
+            absent.named.inside(corpus),
         )
     }
 
@@ -333,11 +370,7 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     // the moment `--root` let them differ: a corpus-less directory named on the command line
     // was described as "not inside a git repository" on the strength of where the client
     // happened to start the server.
-    let in_git = crate::git::Git::new(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .succeeded();
-
-    if in_git {
+    if in_git(root) {
         anyhow::bail!(
             "not a yidam repository: {} has no .yidam/ directory\n  \
              This is a git repository, but not one yidam bootstrapped. Write the smallest \
@@ -356,10 +389,71 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     )
 }
 
-/// An inferred root that [`resolve_root`] handed to a command, and that held no `.yidam/`.
+/// How the command that inferred a root can be given another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    /// By `--root`, or by `YIDAM_ROOT`.
+    ByFlag,
+    /// By `YIDAM_ROOT` alone: [`resolve_root_without_flag`].
+    ByVariable,
+    /// In no way: [`working_corpus`].
+    Never,
+}
+
+impl Named {
+    /// Why the root is the one it is.
+    fn rule(self) -> &'static str {
+        match self {
+            Self::ByFlag => "With no `--root`, that is where yidam looks for the corpus.",
+            Self::ByVariable => {
+                "With no `YIDAM_ROOT`, that is where this command looks for the corpus."
+            }
+            Self::Never => {
+                "This command works on the corpus at the git toplevel, and takes no other root."
+            }
+        }
+    }
+
+    /// What a reader standing in `corpus` is told.
+    fn inside(self, corpus: &Path) -> String {
+        let at = format!(
+            "The working directory is inside the corpus at {}",
+            corpus.display()
+        );
+        match self {
+            Self::ByFlag => format!("{at}. Pass `--root .` to read it."),
+            Self::ByVariable => format!("{at}. Set `YIDAM_ROOT=.` to read it."),
+            Self::Never => format!("{at}, which it did not read."),
+        }
+    }
+}
+
+/// The corpus that holds `here`: the one `--root .` reads, by the walk [`resolve_root_in`] makes.
+fn corpus_around(here: &Path) -> Option<&Path> {
+    here.ancestors().find(|d| d.join(".yidam").is_dir())
+}
+
+/// [`corpus_around`], where that corpus is inside `root`: the one a reader was working in when
+/// the root overshot it. A corpus above `root` is another repository's, or holds a directory
+/// that is in no repository, and the remedy there is for `root` itself.
+pub(crate) fn corpus_within<'a>(root: &Path, here: &'a Path) -> Option<&'a Path> {
+    // git and the process may spell one directory two ways.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    corpus_around(here).filter(|corpus| real(corpus).starts_with(real(root)))
+}
+
+/// Whether `dir` is in a git work tree.
+fn in_git(dir: &Path) -> bool {
+    crate::git::Git::new(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .succeeded()
+}
+
+/// An inferred root that was handed to a command, and that held no `.yidam/`.
 #[derive(Debug, Clone)]
 struct Absent {
     root: PathBuf,
+    named: Named,
     /// Whether the command has an answer without a corpus. See [`corpus_is_optional`].
     optional: bool,
 }
@@ -373,6 +467,17 @@ static ABSENT: Mutex<Option<Absent>> = Mutex::new(None);
 
 fn absent() -> MutexGuard<'static, Option<Absent>> {
     ABSENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Remember that `root`, which was inferred, holds no `.yidam/`.
+fn note_if_absent(root: &Path, named: Named) {
+    if !root.join(".yidam").is_dir() {
+        *absent() = Some(Absent {
+            root: root.to_path_buf(),
+            named,
+            optional: false,
+        });
+    }
 }
 
 /// The command that is running answers without a corpus: `policy check` from the rules this
@@ -393,7 +498,7 @@ pub fn corpus_is_optional() {
 /// change.
 ///
 /// Silent where the root was named or held a corpus, where [`require_yidam_repo`] already
-/// refused, and for a command that takes its root another way: [`working_root`], or
+/// refused, and for a command that takes its root another way: [`working_root`] itself, or
 /// [`resolve_root_in`] as `doctor` and `hook` do.
 pub fn note_absent_corpus() {
     let Some(absent) = absent().take() else {
@@ -409,17 +514,17 @@ pub fn note_absent_corpus() {
 
 /// The text of [`note_absent_corpus`], for a process standing in `here`.
 ///
-/// The corpus it names is the one `--root .` reads, by the walk [`resolve_root_in`] makes. With
-/// none to name, the template and a clone that has not been bootstrapped get no note: neither is
-/// meant to hold a corpus yet. A bare repository gets none either way. It has no working tree
-/// for a `.yidam/` to be in, `diff` reads its revisions all the same, and `--root` refuses it.
+/// The corpus it names is the one [`corpus_around`] finds. With none to name, the template and a
+/// clone that has not been bootstrapped get no note: neither is meant to hold a corpus yet. A
+/// bare repository gets none either way. It has no working tree for a `.yidam/` to be in, `diff`
+/// reads its revisions all the same, and `--root` refuses it.
 fn absent_corpus_note(absent: &Absent, here: Option<&Path>) -> Option<String> {
     let root = &absent.root;
     // The command may have written one since, as `tonpa add` does.
     if root.join(".yidam").is_dir() {
         return None;
     }
-    let around = here.and_then(|h| h.ancestors().find(|d| d.join(".yidam").is_dir()));
+    let around = here.and_then(corpus_around);
     if around.is_none()
         && (absent.optional || is_template_root(root) || is_unbootstrapped_clone(root))
     {
@@ -431,17 +536,15 @@ fn absent_corpus_note(absent: &Absent, here: Option<&Path>) -> Option<String> {
     if bare.as_deref() == Some("true") {
         return None;
     }
-    let next = match around {
-        Some(corpus) => format!(
-            "The working directory is inside the corpus at {}. Pass `--root .` to read it.",
-            corpus.display()
-        ),
-        None => "Pass `--root <DIR>` to name a corpus.".to_string(),
+    let next = match (around, absent.named) {
+        (Some(corpus), named) => format!("\n      {}", named.inside(corpus)),
+        (None, Named::ByFlag) => "\n      Pass `--root <DIR>` to name a corpus.".to_string(),
+        (None, Named::ByVariable | Named::Never) => String::new(),
     };
     Some(format!(
-        "note: {} has no .yidam/ directory. With no `--root`, that is where yidam looks for the \
-         corpus.\n      {next}",
-        root.display()
+        "note: {} has no .yidam/ directory. {}{next}",
+        root.display(),
+        absent.named.rule(),
     ))
 }
 

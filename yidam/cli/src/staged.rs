@@ -62,6 +62,12 @@ pub fn rerun(root: Option<&Path>, args: Vec<OsString>, env: &Env) -> Result<()> 
     } else {
         scratch.path.join(below)
     };
+    // The child is given a `--root`, and would refuse this one as a root somebody named. Refused
+    // here, an inferred one is said to be inferred, as without `--staged` (#2917).
+    if !child_root.join(".yidam").is_dir() {
+        let root = crate::paths::resolve_root_noted(root, env)?;
+        crate::paths::require_yidam_repo(&root)?;
+    }
     let exe = std::env::current_exe().context("finding this yidam binary to run again")?;
     let mut cmd = Command::new(exe);
     cmd.args(forwarded(args))

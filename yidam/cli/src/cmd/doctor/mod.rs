@@ -388,6 +388,32 @@ impl DoctorReport {
 
 // ── the checks ────────────────────────────────────────────────────────────────
 
+/// The reader is inside a corpus, and the git toplevel, which is the root when none is named,
+/// is not one. The remedy is the gates' own, and never `init`, which would write a second
+/// corpus at the top (#2917).
+fn corpus_not_read(s: &Subject) -> Option<Answer> {
+    // A clone waiting for its bootstrap keeps its own row, which warns and does not fail.
+    if s.root_from != WORKING_DIRECTORY
+        || s.root.join(".yidam").is_dir()
+        || crate::paths::is_unbootstrapped_clone(&s.root)
+    {
+        return None;
+    }
+    let here = std::env::current_dir().ok()?;
+    let corpus = crate::paths::corpus_within(&s.root, &here)?;
+    Some(Answer::fail(
+        format!(
+            "{} has no .yidam/, and the working directory is inside the corpus at {}",
+            s.root.display(),
+            corpus.display()
+        ),
+        Some("yidam doctor --root ."),
+    ))
+}
+
+/// What [`Subject::root_from`] says when neither the flag nor the variable named a root.
+const WORKING_DIRECTORY: &str = "the working directory";
+
 /// Is this a repository yidam bootstrapped?
 ///
 /// The test is `.yidam/`, not corpus content — the same test [`crate::paths::require_yidam_repo`]
@@ -634,7 +660,7 @@ const ROSTER: &[Question] = &[
         id: Check::REPOSITORY,
         text: "Am I in a derived repository?",
         asked: Asked::Anywhere,
-        answer: |s| check_repository(&s.root),
+        answer: |s| corpus_not_read(s).unwrap_or_else(|| check_repository(&s.root)),
     },
     Question {
         id: Check::CONFIG,
@@ -1037,7 +1063,7 @@ pub fn doctor(
     let root_from = match (root, env.path(&crate::env::ROOT)) {
         (Some(_), _) => "--root",
         (None, Some(_)) => crate::env::ROOT.name,
-        (None, None) => "the working directory",
+        (None, None) => WORKING_DIRECTORY,
     };
     let root = crate::paths::resolve_root_in(root, &env)?;
     let config = crate::config::Config::at(&root);

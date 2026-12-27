@@ -382,7 +382,7 @@ fn message(entry: &str, read: &[Read]) -> (String, String) {
 }
 
 pub fn extract(opts: &ExtractOptions) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     let out = extract_in(&root, opts, &mut Writer::WorkingTree, &Env::process())?;
     crate::report::finish(&root, opts.format, ExtractReport { extracted: out }, |r| {
         print!("{}", render(&r.extracted, opts.dry_run))
