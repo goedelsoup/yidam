@@ -304,6 +304,9 @@ artifacts:                     # optional; what was actually obtained
   - `resource` names **which file or query at that location** these bytes are, when it serves
     several. A new digest supersedes only a record with the same `from:` and `resource:`.
     [why](directories.evidence.md#resource-key)
+  - `same_text_as` is **written by `yidam catalog fetch`**: the `sha256` of the earlier record whose
+    text these bytes repeat. Such a record supersedes nothing.
+    [why](directories.evidence.md#same-text-as)
   - `vault` says **where these bytes may be kept**, and is optional. Omitted, the artifact goes
     wherever the config routes its kind: a lone vault that declares no `holds` takes
     everything, and where there are several, the one whose `holds` lists `catalog` takes it.

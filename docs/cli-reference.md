@@ -2661,6 +2661,13 @@ local-registry
 state, or an API asked at several endpoints, is many sources. Record which one each artifact is
 with `resource:`. A new state's file is then not read as a new version of the others.
 
+New bytes that **say the same** are not a new version. The fetch compares HTML and XML with the
+latest record of the source, leaving out scripts, comments and layout. A pack's
+[`ignore`](source-packs.md#when-only-a-timestamp-changes) names paths to leave out. Where the two
+match, the new record names the earlier one in `same_text_as:`. The report and the commit say `bytes changed, text did not`,
+and no node is owed a re-read. The answer is on the record, so `yidam due` needs neither artifact.
+Any other format, and any document that cannot be read, is compared by digest alone.
+
 The `refresh:` commit body names each field it carried and the digest it came from. So a licence
 appearing on a new record is reviewable as continued rather than established.
 

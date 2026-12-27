@@ -119,6 +119,16 @@ pub struct CatalogArtifact {
     /// way two records that say nothing about their origin are one source.
     #[serde(default)]
     pub resource: Option<String>,
+    /// The digest of the earlier record these bytes read the same as (#2838): they differ from
+    /// it, and what a reader would read in them does not.
+    ///
+    /// `catalog fetch` writes it, comparing with the record just before this one from the same
+    /// origin and resource, and such a record supersedes nothing. It is kept here because the
+    /// comparison needs both artifacts' bytes, which another machine may not hold. Absent on a
+    /// record that was not compared, on one that reads differently, and on every record written
+    /// before the key existed: each supersedes by its digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_text_as: Option<String>,
     /// Which vault these bytes may be stored in. `none` means the local cache and nowhere
     /// else.
     ///

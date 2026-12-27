@@ -870,6 +870,14 @@ pub fn catalog_entry_schema() -> Value {
                                             listed. A new digest is a new version only of a \
                                             record with the same origin and resource."
                         },
+                        "same_text_as": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$",
+                            "description": "The `sha256` of the earlier record these bytes \
+                                            read the same as. `yidam catalog fetch` writes it \
+                                            when the bytes changed and what they say did \
+                                            not. Such a record supersedes nothing."
+                        },
                         "vault": {
                             "type": "string",
                             "description": "Which store these bytes may be kept in. `none` \
