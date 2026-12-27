@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use std::io::Write;
@@ -53,6 +53,111 @@ fn quoted_or_null(text: Option<&str>) -> String {
     text.map_or_else(|| "null".to_string(), quoted)
 }
 
+/// Every file a bundle copies, by its path in the archive. The same path below `.yidam/` is
+/// where it was read.
+fn copied(model: &DomainModel) -> Vec<(String, &[u8])> {
+    let mut out: Vec<(String, &[u8])> = Vec::new();
+    for cls in &model.classes {
+        out.push((format!("corpus/{}", cls.filename), &cls.content));
+    }
+    for inst in &model.instances {
+        out.push((format!("corpus/{}", inst.rel), &inst.content));
+    }
+    for skill in &model.skills {
+        out.push((format!("skills/{}", skill.filename), &skill.content));
+    }
+    for decision in &model.decisions {
+        out.push((
+            format!("decisions/{}", decision.filename),
+            &decision.content,
+        ));
+    }
+    for role in &model.roles {
+        out.push((format!("roles/{}", role.rel), &role.content));
+    }
+    out
+}
+
+/// Whether a file at `path` is one [`copied`] takes, by its name alone.
+///
+/// By name because a file removed since `HEAD` is on no disk to be walked, and a bundle without
+/// it is not what `HEAD` holds. `copies_names_the_files_a_bundle_copies` holds it to the walks.
+fn copies(path: &str) -> bool {
+    let Some((dir, rel)) = path
+        .strip_prefix(".yidam/")
+        .and_then(|below| below.split_once('/'))
+    else {
+        return false;
+    };
+    let nested = rel.contains('/');
+    let is = |ext: &str| {
+        std::path::Path::new(rel)
+            .extension()
+            .is_some_and(|x| x == ext)
+    };
+    match dir {
+        "corpus" if rel.ends_with(".ont.yml") => !nested,
+        "corpus" => nested && is("yml"),
+        "skills" => !nested && is("md") && rel != "README.md",
+        "decisions" => !nested && is("yml"),
+        "roles" => nested,
+        _ => false,
+    }
+}
+
+/// Whether a bundle may copy a file from below `dir`, which has no `/` after it.
+fn copies_below(dir: &str) -> bool {
+    matches!(
+        dir,
+        ".yidam" | ".yidam/corpus" | ".yidam/skills" | ".yidam/decisions" | ".yidam/roles"
+    ) || copies(&format!("{dir}/x.yml"))
+}
+
+/// The files of a bundle of `root` that the commit its manifest names does not hold as the
+/// bundle has them (#2853). None where there is no commit to name.
+///
+/// Not the vector index, which is built from the corpus and which a repository normally ignores.
+///
+/// It is git's answer, and git compares a file with the index as well as with `HEAD`. So an edit
+/// staged and then undone on disk is here, as are a change of mode alone and a file untracked with
+/// `rm --cached`, though the bundle holds the bytes `HEAD` does. A repository inside this one is
+/// here whole. `not_in_head` says what git does not see.
+fn uncommitted(root: &std::path::Path, model: &DomainModel) -> Result<Vec<String>> {
+    if model.provenance.commit == crate::git::UNKNOWN_COMMIT {
+        return Ok(Vec::new());
+    }
+    let changed = super::operational::not_in_head(root, &[".yidam"])
+        .context("asking git whether the files to bundle are committed")?;
+    Ok(changed
+        .into_iter()
+        .filter(|path| match path.strip_suffix('/') {
+            Some(dir) => copies_below(dir),
+            None => copies(path),
+        })
+        .collect())
+}
+
+/// Whether a bundle of `root` holds anything its commit does not, said on stderr where it does.
+pub(super) fn warn_if_uncommitted(root: &std::path::Path, model: &DomainModel) -> Result<bool> {
+    const NAMED: usize = 5;
+    let files = uncommitted(root, model)?;
+    if files.is_empty() {
+        return Ok(false);
+    }
+    let more = match files.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let named: Vec<&str> = files.iter().take(NAMED).map(String::as_str).collect();
+    eprintln!(
+        "warning: the bundle is built over uncommitted edits, so commit {} does not hold its \
+         contents: {}{more}. Its manifest.yml says `uncommitted: true`.",
+        model.provenance.commit,
+        named.join(", "),
+    );
+    Ok(true)
+}
+
 /// Serialize `model` into the `.yiz` bundle format and return the raw bytes.
 ///
 /// This function is **pure**: it reads no files and has no side effects.
@@ -84,6 +189,7 @@ fn quoted_or_null(text: Option<&str>) -> String {
 /// |----------------------|---------|-----------------------------------------------|
 /// | `bundle_version`     | string  | Format version ("1"). Bumped on breaking change|
 /// | `commit`             | string  | Short SHA of HEAD at bundle time               |
+/// | `uncommitted`        | bool?   | `true` where a file it copies is not in `commit` as packed; else absent (#2853) |
 /// | `genesis`            | string? | ISO date of the first commit; `null` in a projection |
 /// | `genesis_hash`       | string? | Full SHA of the first commit, or `null`       |
 /// | `corpus_id`          | string? | The name the corpus is published under (RFC-0064 §2.2) |
@@ -117,10 +223,15 @@ fn quoted_or_null(text: Option<&str>) -> String {
 /// So the version stays `"1"` — nothing that could read a bundle before can fail to read
 /// one now — and the burden is on the reader to have an answer for `None`.
 ///
+/// `uncommitted` is absent from a bundle of a clean tree, and from every bundle older than the
+/// field. So absence does not say that the tree was clean.
+///
 /// `roles/` is the first entry added under it (RFC-0079 §11). A reader from before it skips
 /// the entry and still unpacks the corpus; a reader after it meets older bundles with no
 /// `roles/`, and their corpus is a subject only, never a rule layer.
-pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
+///
+/// `uncommitted` is what [`warn_if_uncommitted`] answered: this function asks git nothing.
+pub(crate) fn render_bundle(model: &DomainModel, uncommitted: bool) -> Result<Vec<u8>> {
     let p = &model.provenance;
     let index_model = model
         .index
@@ -148,9 +259,16 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
         None => String::new(),
     };
 
+    let uncommitted_line = if uncommitted {
+        "uncommitted: true\n"
+    } else {
+        ""
+    };
+
     let manifest = format!(
         "bundle_version: {}\n\
          commit: {}\n\
+         {uncommitted_line}\
          genesis: {}\n\
          genesis_hash: {}\n\
          corpus_id: {}\n\
@@ -181,28 +299,8 @@ pub(crate) fn render_bundle(model: &DomainModel) -> Result<Vec<u8>> {
 
     add_bytes(&mut tar, "manifest.yml", manifest.as_bytes())?;
 
-    for cls in &model.classes {
-        add_bytes(&mut tar, &format!("corpus/{}", cls.filename), &cls.content)?;
-    }
-    for inst in &model.instances {
-        add_bytes(&mut tar, &format!("corpus/{}", inst.rel), &inst.content)?;
-    }
-    for skill in &model.skills {
-        add_bytes(
-            &mut tar,
-            &format!("skills/{}", skill.filename),
-            &skill.content,
-        )?;
-    }
-    for decision in &model.decisions {
-        add_bytes(
-            &mut tar,
-            &format!("decisions/{}", decision.filename),
-            &decision.content,
-        )?;
-    }
-    for role in &model.roles {
-        add_bytes(&mut tar, &format!("roles/{}", role.rel), &role.content)?;
+    for (path, content) in copied(model) {
+        add_bytes(&mut tar, &path, content)?;
     }
 
     add_bytes(
@@ -256,7 +354,8 @@ pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
     super::export::ExportFormat::Bundle.clear(&root)?;
     crate::public_base::warn_if_unusable(&root);
     let model = load_domain_model(&root)?.local_index_only();
-    let bytes = render_bundle(&model)?;
+    let uncommitted = warn_if_uncommitted(&root, &model)?;
+    let bytes = render_bundle(&model, uncommitted)?;
 
     let output = root.join(".yidam").join("bundle.yiz");
     std::fs::write(&output, &bytes)?;
@@ -397,7 +496,7 @@ mod tests {
             dir: std::path::PathBuf::new(),
             embed_config: Some(cfg.clone()),
         };
-        let bytes = render_bundle(&minimal_model(Some(index))).unwrap();
+        let bytes = render_bundle(&minimal_model(Some(index)), false).unwrap();
 
         let entries = archive_entries(&bytes);
         let (_, data) = entries
@@ -419,7 +518,7 @@ mod tests {
             dir: std::path::PathBuf::new(),
             embed_config: None,
         };
-        let bytes = render_bundle(&minimal_model(Some(index))).unwrap();
+        let bytes = render_bundle(&minimal_model(Some(index)), false).unwrap();
 
         let entries = archive_entries(&bytes);
         assert!(entries.iter().any(|(p, _)| p == "index/corpus.arrow"));
@@ -427,7 +526,7 @@ mod tests {
     }
 
     fn manifest_of(model: &DomainModel) -> String {
-        let bytes = render_bundle(model).unwrap();
+        let bytes = render_bundle(model, false).unwrap();
         let (_, data) = archive_entries(&bytes)
             .into_iter()
             .find(|(p, _)| p == "manifest.yml")
@@ -494,6 +593,200 @@ mod tests {
             "expected an explicit null:\n{manifest}"
         );
         assert_eq!(crate::deps::parse_manifest(&manifest).genesis_hash, None);
+    }
+
+    /// Every kind of file the four directories may hold, those a bundle leaves behind included.
+    fn stage_every_kind(root: &std::path::Path) -> Vec<String> {
+        let files = [
+            "corpus/README.md",
+            "corpus/corpus.toml",
+            "corpus/loose.yml",
+            "corpus/note.ont.yml",
+            "corpus/note/.yml",
+            "corpus/note/a b.yml",
+            "corpus/note/deep/b.yml",
+            "corpus/note/nested.ont.yml",
+            "corpus/note/notes.md",
+            "corpus/.ont.yml",
+            "skills/README.md",
+            "skills/s.md",
+            "skills/s.txt",
+            "skills/deep/README.md",
+            "skills/deep/s.md",
+            "decisions/README.md",
+            "decisions/d.yml",
+            "decisions/deep/d.yml",
+            "decisions/x.ont.yml",
+            "roles/README.md",
+            "roles/critic/role.toml",
+            "roles/critic/README.md",
+            "roles/critic/fixtures/f.yml",
+        ];
+        for rel in files {
+            let at = root.join(".yidam").join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "label: x\n").unwrap();
+        }
+        files.map(|rel| format!(".yidam/{rel}")).to_vec()
+    }
+
+    /// The files whose edit makes a bundle uncommitted are the files it holds, no more and no
+    /// fewer: [`copies`] decides one by name and the model's walks decide the other.
+    #[test]
+    fn copies_names_the_files_a_bundle_copies() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        let staged = stage_every_kind(root);
+        let model = load_domain_model(root).unwrap();
+
+        let mut packed: Vec<String> = archive_entries(&render_bundle(&model, false).unwrap())
+            .into_iter()
+            // What a bundle writes rather than copies. Everything else has to be a file `copies`
+            // names, so a directory newly packed fails here until it is one.
+            .filter(|(path, _)| path != "manifest.yml" && !path.starts_with("index/"))
+            .map(|(path, _)| format!(".yidam/{path}"))
+            .collect();
+        packed.sort();
+        let mut named: Vec<String> = staged.into_iter().filter(|path| copies(path)).collect();
+        named.sort();
+        assert_eq!(named, packed);
+        assert!(packed.len() > 5, "{packed:?}");
+    }
+
+    /// #2853, file by file: what git says of each file a bundle holds, and of those it does not.
+    #[test]
+    fn a_file_the_commit_does_not_hold_as_packed_is_uncommitted() {
+        use crate::git::fixture::git_out;
+        // Below the repository's root too, where git names a path by the longer one.
+        for below in ["", "sites/one"] {
+            let tmp = tempfile::tempdir().unwrap();
+            crate::git::fixture::init(tmp.path());
+            let root = tmp.path().join(below);
+            std::fs::create_dir_all(&root).unwrap();
+            let staged = stage_every_kind(&root);
+            std::fs::write(tmp.path().join(".gitignore"), "ignored*\n.yidam/index/\n").unwrap();
+            git_out(tmp.path(), &["add", "-A"]);
+            git_out(tmp.path(), &["commit", "-q", "-m", "genesis: x"]);
+            let found = || uncommitted(&root, &load_domain_model(&root).unwrap()).unwrap();
+            assert_eq!(found(), Vec::<String>::new(), "a clean tree, {below:?}");
+
+            // Every file at once, and the whole answer compared: exactly the ones a bundle holds.
+            let mut want: Vec<String> = staged.iter().filter(|p| copies(p)).cloned().collect();
+            want.sort();
+            for path in &staged {
+                std::fs::write(root.join(path), "label: y\n").unwrap();
+            }
+            assert_eq!(found(), want, "edited, {below:?}");
+            git_out(tmp.path(), &["add", "-A"]);
+            assert_eq!(found(), want, "staged, {below:?}");
+            std::fs::remove_dir_all(root.join(".yidam/corpus")).unwrap();
+            assert_eq!(found(), want, "the corpus removed, {below:?}");
+            git_out(tmp.path(), &["add", "-A"]);
+            assert_eq!(found(), want, "the removal staged, {below:?}");
+            git_out(tmp.path(), &["reset", "-q", "--hard"]);
+            assert_eq!(found(), Vec::<String>::new(), "put back, {below:?}");
+
+            for path in [
+                ".yidam/corpus/new/über x.yml",
+                ".yidam/corpus/note/ignored.yml",
+                ".yidam/roles/new/fixtures/f.toml",
+                ".yidam/skills/ignored.md",
+                ".yidam/skills/new.txt",
+                ".yidam/index/corpus.arrow",
+                ".yidam/catalog/new.md",
+                "unrelated.yml",
+            ] {
+                let at = root.join(path);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(&at, "label: new\n").unwrap();
+            }
+            assert_eq!(
+                found(),
+                [
+                    ".yidam/corpus/new/über x.yml",
+                    ".yidam/corpus/note/ignored.yml",
+                    ".yidam/roles/new/fixtures/f.toml",
+                    ".yidam/skills/ignored.md",
+                ],
+                "never committed, {below:?}"
+            );
+        }
+    }
+
+    /// Git names a repository inside this one by its directory and lists no file of it. It counts
+    /// where a bundle copies from below that directory, whether this one tracks it or not.
+    #[test]
+    fn a_repository_inside_the_corpus_is_uncommitted_when_git_says_so() {
+        use crate::git::fixture::git_out;
+        let commit = |at: &std::path::Path| {
+            git_out(at, &["add", "-A"]);
+            git_out(at, &["commit", "-q", "-m", "genesis: x"]);
+        };
+        // The repository inside, and the file of it that is edited.
+        for (inner, file, counts) in [
+            (".yidam", "corpus/note/a.yml", true),
+            (".yidam/corpus", "note/a.yml", true),
+            (".yidam/corpus/note", "a.yml", true),
+            (".yidam/corpus/note/deep", "a.yml", true),
+            (".yidam/roles", "critic/role.toml", true),
+            (".yidam/roles/critic", "role.toml", true),
+            (".yidam/skills", "s.md", true),
+            (".yidam/skills/deep", "s.md", false),
+            (".yidam/catalog", "c.md", false),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            crate::git::fixture::init(root);
+            std::fs::create_dir_all(root.join(".yidam/corpus")).unwrap();
+            std::fs::write(root.join("README.md"), "x\n").unwrap();
+            commit(root);
+            let found = || uncommitted(root, &load_domain_model(root).unwrap()).unwrap();
+            let want: Vec<String> = counts.then(|| format!("{inner}/")).into_iter().collect();
+
+            let at = root.join(inner).join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, "label: x\n").unwrap();
+            crate::git::fixture::init(&root.join(inner));
+            commit(&root.join(inner));
+            assert_eq!(found(), want, "untracked {inner}");
+
+            commit(root);
+            assert_eq!(found(), Vec::<String>::new(), "tracked {inner}, clean");
+            // What a person may have set, and what would hide the edit.
+            git_out(root, &["config", "diff.ignoreSubmodules", "all"]);
+            std::fs::write(&at, "label: y\n").unwrap();
+            assert_eq!(found(), want, "tracked {inner}, edited");
+        }
+    }
+
+    /// With no commit there is none to be wrong about, in a repository or out of one.
+    #[test]
+    fn a_tree_with_no_commit_is_not_uncommitted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        stage_every_kind(root);
+        let found = || uncommitted(root, &load_domain_model(root).unwrap()).unwrap();
+        assert!(found().is_empty());
+        crate::git::fixture::git_out(root, &["init", "-q"]);
+        assert!(found().is_empty());
+    }
+
+    /// The field is there only where it is true, and a reader decodes it.
+    #[test]
+    fn the_manifest_says_uncommitted_only_where_it_is() {
+        let model = minimal_model(None);
+        let clean = manifest_of(&model);
+        assert!(!clean.contains("uncommitted"), "{clean}");
+        assert!(!crate::deps::parse_manifest(&clean).uncommitted);
+
+        let bytes = render_bundle(&model, true).unwrap();
+        let (_, data) = archive_entries(&bytes).swap_remove(0);
+        let edited = String::from_utf8(data).unwrap();
+        assert_eq!(edited.replace("uncommitted: true\n", ""), clean);
+        let read = crate::deps::parse_manifest(&edited);
+        assert!(read.uncommitted);
+        assert_eq!(read.commit.as_deref(), Some("abc1234"));
     }
 
     /// Text a string field of the manifest may hold, by what YAML would make of it (#2848).
@@ -724,7 +1017,7 @@ mod tests {
         assert!(!classes.is_empty() && !instances.is_empty() && !skills.is_empty());
         assert!(!decisions.is_empty() && !roles.is_empty() && index.is_some());
 
-        let entries = archive_entries(&render_bundle(&model).unwrap());
+        let entries = archive_entries(&render_bundle(&model, false).unwrap());
         let mut packed: std::collections::BTreeSet<String> = entries
             .iter()
             .filter_map(|(path, _)| Some(format!(".yidam/{}", path.split_once('/')?.0)))
@@ -765,7 +1058,8 @@ mod tests {
             .unwrap();
         }
 
-        let entries = archive_entries(&render_bundle(&load_domain_model(root).unwrap()).unwrap());
+        let entries =
+            archive_entries(&render_bundle(&load_domain_model(root).unwrap(), false).unwrap());
         let (_, index) = entries
             .iter()
             .find(|(p, _)| p == "index/corpus.md")
@@ -804,7 +1098,7 @@ mod tests {
     fn a_nested_node_survives_the_round_trip_through_a_dependency() {
         use crate::model::nested_fixture;
 
-        let bytes = render_bundle(&nested_fixture::model()).unwrap();
+        let bytes = render_bundle(&nested_fixture::model(), false).unwrap();
         let mut corpus: Vec<String> = archive_entries(&bytes)
             .into_iter()
             .map(|(p, _)| p)
@@ -845,7 +1139,7 @@ mod tests {
                 content: b"# fixture\n".to_vec(),
             },
         ];
-        let bytes = render_bundle(&model).unwrap();
+        let bytes = render_bundle(&model, false).unwrap();
         let mut roles: Vec<String> = archive_entries(&bytes)
             .into_iter()
             .map(|(p, _)| p)

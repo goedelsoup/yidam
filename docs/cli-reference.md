@@ -1554,6 +1554,29 @@ under `before:`. Put those back, delete the files under `creating:` and the reco
 `migrate` subcommand is refused, with `--dry-run` too. So is one run beside a record that does not
 parse. `yidam doctor` fails on both, on its `migration` row.
 
+**`rename` and `migrate` stage nothing.** Each writes to the working tree and leaves the index as it
+was. It then prints the `git add` that stages what it wrote, and the subject to commit it under:
+
+```
+stage: git add -A .yidam/corpus/concept/changed.yml .yidam/corpus/concept/example.yml …
+commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) rewritten)
+```
+
+- Run the `stage:` line first. Without it, `git commit` records none of the change.
+- It stages each file whole, so your own unstaged edits in those files go in too.
+- It names up to ten files. Past ten it names their directories, such as `.yidam/corpus`, and those
+  can hold other edits of yours.
+- Commit one move before the next. If you do not, the line is `git add -A .yidam`, which stages both.
+  It is also that line where you deleted a tracked file under `.yidam/` and did not stage it.
+- What you had staged stays staged, and goes into the same commit. A staged edit to a node that moved
+  is still staged at the old path until you run the line.
+- A path git ignores is left out and listed.
+- Write a drafted decision's rationale before you stage it.
+
+Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
+reads through it. A short node can fall below that. In a class rename, so can one whose links are
+mostly to its own class. Yidam reads `moved-from:`, so its ages carry either way.
+
 `references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
 
 A detail reading `[verified — #362]` names an issue no consumer can follow. The migration writes
@@ -1639,8 +1662,9 @@ into the migration record.
 
 Four acts only. `open` records a finding's question against the node it is about. `withdraw`
 deletes a node this corpus declared over-collected via `[propose] withdraw_uncited_after`.
-`close` retires a question this command opened whose finding is gone. `revise` adds one declaration
-to a class, where `[propose] revise_class_after` instances already show it is missing.
+`close` retires a question this command opened whose finding stopped failing the gate.
+`revise` adds one declaration to a class, where `[propose] revise_class_after` instances already show
+it is missing.
 
 Under `[propose] open_gap_after`, `open` also records [a question raised from usage](#a-question-raised-from-usage).
 
@@ -1694,6 +1718,24 @@ clock in `yidam due` counts and ages it. `--format json` holds its words too, in
 `propose` drafts a `close:` when `lint` no longer reports the finding at any severity. It never
 removes a record you wrote or edited, or one a reader left. When the finding is gone from a record
 you edited, the run says so. Removing it is then yours.
+
+#### A question on a node
+
+`propose` closes a question on a node or a catalog entry once its finding stops failing the gate. The
+`close:` commit says which of these happened:
+
+| What became of the finding | What the commit says |
+|---|---|
+| No check reports it | The finding is gone |
+| `lint` reports that check there only in other words | `lint` no longer reports it in these words. What it reports may be the same finding changed |
+| `lint --bless` put it in the baseline | The baseline now forgives it. `lint` still reports it |
+| It is no longer an error | It no longer fails the gate. `lint` still reports it |
+
+Many findings name or count other nodes, so an edit elsewhere can change their words.
+
+Blessing a finding is this corpus answering for it, so its question closes. If the entry expires, the
+finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
+not close a question there.
 
 ### Reviewing what `propose` drafted
 
@@ -3128,6 +3170,10 @@ the reliable answer, because two of the nine are feature-gated:
 `schema` check for `.yidam/` first. `schema --settings` is the exception: it prints a
 compiled-in mapping and reads no corpus.
 
+**A bundle over uncommitted edits says so.** Where a file it packs differs from `HEAD`, `bundle`,
+`export --format bundle` and `export --format web` warn and write `uncommitted: true` in the
+bundle's manifest. They exit 0. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
+
 **A declared private path refuses the export.** `export`, in every format, and `bundle` write
 nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and
 a `serve --mcp --http` that others can reach refuse the same way. See
@@ -3248,6 +3294,11 @@ that code. Nothing returned for another reason is a fail. The flat arm passes wh
 route it has no verdict, because it returns the nearest nodes for any question. A negative
 goal is in none of the means. The summary counts these goals on a line of their own.
 
+A goal can expect a node the corpus does not have, after a deletion for example. No arm can return
+it, so every arm's recall falls for a reason that is not the arm's. The report names the node under
+the goal, and `--format json` lists it in `expect_missing`. The scores are printed and counted in the
+means as before, and the run still exits zero.
+
 ### What `lint` holds a question set to
 
 `.yidam/bench/questions.yml` holds questions with the nodes a correct answer cites. No command
@@ -3271,12 +3322,20 @@ does not see that it is the claim the question is about.
 A finding names the question and never prints the `value` or the `standing` it expects. A person may
 be labelling answers without knowing what was expected.
 
-`yidam rename` rewrites a node's id wherever a question's `cites` or `also` names it. So does each
-`yidam migrate` step that moves nodes: `class`, `split` and `merge`. Comments, order and every other
-byte stay as written. The plan lists each of these edits, and the count includes them.
+`yidam rename` rewrites a node's id wherever a question's `cites` or `also` names it. It does the same
+in a goal's `expect`, in `goals.yml`. So does each `yidam migrate` step that moves nodes: `class`,
+`split` and `merge`. An `expect` entry keeps the form it was written in, with or without `.yml`.
+Comments, order and every other byte stay as written. The plan lists each of these edits, and the
+count includes them.
 
-A set that cannot be read is left alone, and the report names it. An id written
-with an escape in it cannot be edited in place, so it refuses the whole command.
+`migrate class` also renames the class in a goal's `anchored` query. No other migration edits a
+query. After a `split` or a `merge`, read the queries that name either class. `bench` says so where
+one names a class that is gone. After `property` or `value`, read the queries that filter on what
+changed.
+
+A set that cannot be read is left alone, and the report names it. An id or a query
+with an escape in it cannot be edited in place. It refuses the whole command. So does a goal that
+would then expect one node twice.
 
 `fit` reads the working tree and writes nothing. It exits zero whatever it finds. Each class
 gets four readings. `undeclared` lists the relationships its instances author that its

@@ -160,7 +160,7 @@ graph says why a dependency is harder:
 ([`at.rs:411`](../../yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
 ([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
-served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L767) says
+served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L776) says
 it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
 pin differs between `base` and `head`.
 
@@ -230,7 +230,7 @@ nothing. The fold gives the same reason:
 reading has two states and nothing between them. A node renamed twice inside the range
 carries only its latest move:
 *"The line replaces any earlier one, because each move names only the path it left."*
-([`rename.rs:34-35`](../../yidam/cli/src/cmd/rename.rs#L34-L35)) Its `moved-from:` names the
+([`rename.rs:35-36`](../../yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
 middle path, which is at neither state, so it fails rule 2. The first version does not walk
 the range to recover it (open question 2).
 

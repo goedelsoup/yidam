@@ -1206,11 +1206,8 @@ fn today_iso() -> String {
 /// blessing preserves — and what it preserves is the part that constrains it.
 fn bless(root: &Path, all: &[Check]) -> Result<baseline::Baseline> {
     let previous = baseline::Baseline::load(root)?;
-    let head = history::corpus_commits(root)
-        .last()
-        .cloned()
-        .unwrap_or_default();
-    let b = baseline::Baseline::from_checks(all, &previous, &head, &unasked(all));
+    let commits = history::corpus_commits(root);
+    let b = baseline::Baseline::blessed(all, &previous, &commits, &unasked(all));
     b.write(root)?;
     Ok(b)
 }

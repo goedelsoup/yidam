@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::cmd::propose::draft::{
-    close_record_proposal, open_proposal, Change, Eligible, Proposal,
+    close_record_proposal, open_proposal, Change, Closed, Eligible, Proposal,
 };
 use crate::findings::Finding;
 
@@ -85,7 +85,10 @@ fn open() -> Drafted {
 fn close() -> Drafted {
     let held = open().after.unwrap();
     let f = findings::parse(&held).remove(0);
-    Drafted::of(&close_record_proposal(NODE, &held, &f).unwrap(), &held)
+    Drafted::of(
+        &close_record_proposal(NODE, &held, &f, Closed::Gone).unwrap(),
+        &held,
+    )
 }
 
 fn withdraw() -> Drafted {
@@ -231,7 +234,10 @@ fn a_class_file_keeps_a_record_a_person_changed() {
     let mut f = Finding::open("orphan-in", DETAIL, &BASE[..7]);
     f.standing = "answered".into();
     let held = findings::add(TEXT, &f).unwrap();
-    let mut d = Drafted::of(&close_record_proposal(NODE, &held, &f).unwrap(), &held);
+    let mut d = Drafted::of(
+        &close_record_proposal(NODE, &held, &f, Closed::Gone).unwrap(),
+        &held,
+    );
     d.check().unwrap();
     d.message = d.message.replace(NODE, ".yidam/corpus/concept.ont.yml");
     d.path = ".yidam/corpus/concept.ont.yml".into();
@@ -247,7 +253,10 @@ fn a_paragraph_from_an_earlier_release_is_closed() {
         draft::MARKER
     );
     let m = draft::marked(&before).remove(0);
-    let mut d = Drafted::of(&draft::close_proposal(NODE, &before, &m), &before);
+    let mut d = Drafted::of(
+        &draft::close_proposal(NODE, &before, &m, Closed::Gone),
+        &before,
+    );
     d.check().unwrap();
     d.after = d.after.map(|a| a.replace("A claim.", "Another."));
     d.refused("removes one question");

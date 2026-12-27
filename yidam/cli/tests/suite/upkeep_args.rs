@@ -110,15 +110,19 @@ fn rename_without_dry_run_moves_the_node_and_reports_as_text() {
     assert!(corpus.join(format!("{NEW}.yml")).is_file(), "{stdout}");
 }
 
-/// The question set cites nodes by id, so a rename changes the id there (#2670): counted with
-/// the links in the plan and the subject, and with no other byte of the set changed.
+/// The question set cites nodes by id and the goal set expects them by id, so a rename changes the
+/// id in both (#2670, #2718): counted with the links in the plan and the subject, and with no other
+/// byte of either changed.
 #[test]
-fn rename_follows_the_node_into_the_question_set() {
+fn rename_follows_the_node_into_the_question_set_and_the_goal_set() {
     let e = common::Example::materialize("streamflow");
     let set = e.path().join(".yidam/bench/questions.yml");
     let before = std::fs::read_to_string(&set).unwrap();
     let cited = before.matches("- reach/tailwater\n").count();
-    assert!(cited > 0);
+    let goal_set = e.path().join(".yidam/bench/goals.yml");
+    let goals = std::fs::read_to_string(&goal_set).unwrap();
+    let expected = goals.matches("- reach/tailwater.yml\n").count();
+    assert!(cited > 0 && expected > 0);
     let args = ["rename", "reach/tailwater", "reach/below-the-dam"];
 
     let (stdout, stderr, code) = e.run(&[&args[..], &["--dry-run", "--format", "json"]].concat());
@@ -129,8 +133,11 @@ fn rename_follows_the_node_into_the_question_set() {
     assert_eq!(edits.iter().filter(own).count(), cited, "{v}");
     assert_eq!(std::fs::read_to_string(&set).unwrap(), before);
     let moved = ".yidam/corpus/reach/below-the-dam.yml";
-    let links = edits.iter().filter(|e| e["file"] != moved).count() - cited;
-    let counted = format!("{links} inbound link(s) and {cited} question citation(s) rewritten");
+    let links = edits.iter().filter(|e| e["file"] != moved).count() - cited - expected;
+    let counted = format!(
+        "{links} inbound link(s), {cited} question citation(s) and {expected} expected answer(s) \
+         rewritten"
+    );
 
     let (stdout, stderr, code) = e.run(&args);
     assert_eq!(code, 0, "{stdout}{stderr}");
@@ -138,6 +145,10 @@ fn rename_follows_the_node_into_the_question_set() {
     assert_eq!(
         std::fs::read_to_string(&set).unwrap(),
         before.replace("- reach/tailwater\n", "- reach/below-the-dam\n")
+    );
+    assert_eq!(
+        std::fs::read_to_string(&goal_set).unwrap(),
+        goals.replace("- reach/tailwater.yml\n", "- reach/below-the-dam.yml\n")
     );
     let (stdout, _, code) = e.run(&["lint"]);
     assert_eq!(code, 0, "{stdout}");

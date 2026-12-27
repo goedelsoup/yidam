@@ -237,6 +237,14 @@ pub async fn install_package(
         );
     }
 
+    if manifest.uncommitted {
+        eprintln!(
+            "  warning: {name} was built over uncommitted edits, so commit {} does not hold all \
+             of what it carries",
+            manifest.commit.as_deref().unwrap_or("unknown")
+        );
+    }
+
     let public_base = usable(
         name,
         manifest

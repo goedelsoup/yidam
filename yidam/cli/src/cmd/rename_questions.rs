@@ -1,17 +1,26 @@
-//! The question set's half of a rename: `.yidam/bench/questions.yml` cites nodes by id, so a
-//! command that changes an id changes it there too (#2670).
+//! The benchmark's half of a rename. `.yidam/bench/questions.yml` cites nodes by id, and a goal in
+//! `.yidam/bench/goals.yml` expects them by id, so a command that changes an id changes it in both
+//! (#2670, #2718).
 //!
 //! Without this, every question citing a renamed node became false, and `yidam lint` reported
-//! each as `question-cite-unresolved` for the author to correct by hand. `rename` and every
-//! `migrate` step that moves a node call [`respell`] with the ids that changed.
+//! each as `question-cite-unresolved` for the author to correct by hand. A goal was worse: `bench`
+//! scored it against a node no arm could return, and said nothing. `rename` and every `migrate`
+//! step that moves a node call [`respell`] with what changed, once for each of [`SETS`].
 //!
 //! # Edited as text
 //!
-//! The set is written by hand and most of its lines are comments, so it is never re-emitted.
-//! [`citations`] finds where each id is written under `cites:` and `also:`, and only those
-//! bytes change. As in [`super::rename::respell`], the scan is held to the parse: the edited
-//! text has to read as the set with exactly those ids changed. One that does not is refused
-//! before anything is written, because the alternative is a citation left behind.
+//! A set is written by hand and most of its lines are comments, so it is never re-emitted.
+//! [`Set::citations`] finds where each id is written, and only those bytes change. As in
+//! [`super::rename::respell`], the scan is held to the parse: the edited text has to read as the set
+//! with exactly those ids changed. One that does not is refused before anything is written, because
+//! the alternative is a citation left behind.
+//!
+//! # A goal's query
+//!
+//! A goal also names classes, in its `anchored:` query. A class rename leaves that query naming a
+//! class the corpus does not have, and `bench` rejects it, so those names change with the ids. No
+//! other migration touches a query: after a split or a merge, which class a step meant is the
+//! author's to say.
 //!
 //! # A set that cannot be read
 //!
@@ -25,25 +34,95 @@ use yidam_core::yaml::Value;
 use super::bench::questions::{question_line, read_questions};
 use super::migrate_blocks::key_token;
 use super::rename::{ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Unhandled};
+use crate::corpus::id::{NodeId, CORPUS_DIR};
 
-/// The set, repository-relative.
-pub(crate) const FILE: &str = ".yidam/bench/questions.yml";
+/// A file under `.yidam/bench/` that names nodes.
+#[derive(Debug)]
+pub(crate) struct Set {
+    /// Repository-relative.
+    pub file: &'static str,
+    /// What a report calls it.
+    name: &'static str,
+    /// The key of its list, and what one entry of that list is called.
+    list: &'static str,
+    entry: &'static str,
+    /// The keys of an entry whose scalars are ids.
+    ids: &'static [&'static str],
+    /// The key of an entry whose scalar is a query.
+    query: Option<&'static str>,
+}
 
-/// One id written under `cites:` or `also:`.
+pub(crate) const QUESTIONS: Set = Set {
+    file: ".yidam/bench/questions.yml",
+    name: "question set",
+    list: "questions",
+    entry: "question",
+    ids: &["cites", "also"],
+    query: None,
+};
+
+pub(crate) const GOALS: Set = Set {
+    file: ".yidam/bench/goals.yml",
+    name: "goal set",
+    list: "goals",
+    entry: "goal",
+    ids: &["expect"],
+    query: Some("anchored"),
+};
+
+pub(crate) const SETS: [&Set; 2] = [&QUESTIONS, &GOALS];
+
+/// The set `file` is, where it is one.
+pub(crate) fn set_at(file: &str) -> Option<&'static Set> {
+    SETS.into_iter().find(|s| s.file == file)
+}
+
+/// One id, or one query, as it is written in a set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Citation {
     /// 1-based.
     pub line: usize,
-    /// The id's byte range on that line, inside any quotes.
+    /// Its byte range on that line, inside any quotes.
     pub start: usize,
     pub end: usize,
     pub id: String,
+    /// Whether it is a query, which names classes, and not an id.
+    query: bool,
 }
 
-/// What a change of ids does to the set.
+/// What a command changes: ids, and in a class rename the class they are in.
+pub(crate) struct Change<'a> {
+    /// The new id of a node that moves, both without `.yml`.
+    pub ids: &'a dyn Fn(&str) -> Option<String>,
+    /// The class's old name and its new one.
+    pub class: Option<(&'a str, &'a str)>,
+}
+
+impl Change<'_> {
+    /// What `written` becomes, or none where nothing in it changes.
+    ///
+    /// `bench` reads an `expect` entry in any form a person types an id in, so an entry keeps the
+    /// one it has: `.yml` or not, and whatever path is before the id. A question's id has one form.
+    fn of(&self, set: &Set, query: bool, written: &str) -> Option<String> {
+        if query {
+            let (old, new) = self.class?;
+            return super::query::lang::rename_class(written, old, new);
+        }
+        if set.query.is_none() {
+            return (self.ids)(written);
+        }
+        let id = NodeId::typed(written, CORPUS_DIR);
+        let new = (self.ids)(id.as_str())?;
+        let at = written.rfind(id.as_str())?;
+        let after = &written[at + id.as_str().len()..];
+        Some(format!("{}{new}{after}", &written[..at]))
+    }
+}
+
+/// What a change does to a set.
 #[derive(Debug)]
 pub(crate) enum Outcome {
-    /// There is no set, or it cites nothing that moved.
+    /// There is no set, or it names nothing that changed.
     Untouched,
     /// It cannot be read, so it stays as it is and the caller says so.
     Unreadable(Unhandled),
@@ -53,16 +132,16 @@ pub(crate) enum Outcome {
         was: String,
         now: String,
     },
-    /// It reads, and an id in it cannot be changed. Nothing may be written.
+    /// It reads, and something in it cannot be changed. Nothing may be written.
     Refused(Vec<String>),
 }
 
-/// The set under `root` with each id `rule` answers for changed to its answer.
-pub(crate) fn respell(root: &Path, rule: impl Fn(&str) -> Option<String>) -> Outcome {
-    let path = root.join(FILE);
+/// `set` under `root` with everything `change` answers for changed to its answer.
+pub(crate) fn respell(root: &Path, set: &Set, change: &Change) -> Outcome {
+    let path = root.join(set.file);
     let unreadable = |line: Option<usize>, why: &str| {
         Outcome::Unreadable(Unhandled {
-            file: FILE.to_string(),
+            file: set.file.to_string(),
             line: line.unwrap_or(1),
             text: why.to_string(),
         })
@@ -72,55 +151,54 @@ pub(crate) fn respell(root: &Path, rule: impl Fn(&str) -> Option<String>) -> Out
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Outcome::Untouched,
         Err(_) => return unreadable(None, "cannot be read as UTF-8 text"),
     };
-    let set = match read_questions(&was) {
-        Ok(set) => set,
-        Err(why) => return unreadable(why.line, &why.reason),
+    if let Err((line, reason)) = set.read(&was) {
+        return unreadable(line, &reason);
+    }
+    let Ok(parsed) = yidam_core::yaml::from_str::<Value>(&was) else {
+        return unreadable(None, "does not parse as YAML");
     };
-    if !set
-        .questions
-        .iter()
-        .flat_map(|q| q.citation_sets().flatten())
-        .any(|id| rule(id).is_some())
-    {
+    let mut want = parsed.clone();
+    let entries = set.rewrite(&mut want, change);
+    if want == parsed {
         return Outcome::Untouched;
     }
 
-    let edits: Vec<Edit> = citations(&was)
+    let edits: Vec<Edit> = set
+        .citations(&was)
         .into_iter()
         .filter_map(|c| {
+            let to = change.of(set, c.query, &c.id)?;
             Some(Edit {
-                file: FILE.to_string(),
+                file: set.file.to_string(),
                 line: c.line,
-                to: rule(&c.id)?,
+                to,
                 from: c.id,
             })
         })
         .collect();
-    let (now, _) = apply(&was, &edits.iter().collect::<Vec<_>>());
-    let refused = left_behind(&was, &now, &rule);
+    let (now, _) = apply(set, &was, &edits.iter().collect::<Vec<_>>());
+    let refused = set.left_behind(&was, &now, &want, &entries);
     if !refused.is_empty() {
         return Outcome::Refused(refused);
     }
-    // An id the set already cited, for a node that did not exist until now: `lint` was
-    // reporting it, and the two are now one citation written twice.
-    if let Err(why) = read_questions(&now) {
-        let at = why
-            .line
-            .map_or_else(|| FILE.to_string(), |n| format!("{FILE}:{n}"));
+    // An id the set already named, for a node that did not exist until now: it was stale, and the
+    // two are now one node written twice.
+    if let Err((line, reason)) = set.read(&now).and_then(|()| set.twice(&parsed, &want)) {
+        let at = line.map_or_else(|| set.file.to_string(), |n| format!("{}:{n}", set.file));
         return Outcome::Refused(vec![format!(
-            "{at}: with the new id, {} — correct the question first",
-            why.reason
+            "{at}: with the new id, {reason} — correct the {} first",
+            set.entry
         )]);
     }
     Outcome::Edited { edits, was, now }
 }
 
-/// `edits` made to the set's `text`, and the edits that could not be placed.
+/// `edits` made to a set's `text`, and the edits that could not be placed.
 ///
 /// Each takes a citation of its own on its line, found again in this text and not from a
 /// recorded span, as [`super::rename::apply_edits`] does for a node.
-pub(crate) fn apply<'a>(text: &str, edits: &[&'a Edit]) -> (String, Vec<&'a Edit>) {
-    let mut free = citations(text);
+pub(crate) fn apply<'a>(set: &Set, text: &str, edits: &[&'a Edit]) -> (String, Vec<&'a Edit>) {
+    let mut free = set.citations(text);
     let mut placed = vec![];
     let mut skipped = vec![];
     for &e in edits {
@@ -139,33 +217,153 @@ pub(crate) fn apply<'a>(text: &str, edits: &[&'a Edit]) -> (String, Vec<&'a Edit
 }
 
 /// Where the scan is between two lines.
-#[derive(Default)]
-struct Scan {
-    /// The column of the block `cites:` or `also:` whose value this is, while it lasts.
-    under: Option<usize>,
+struct Scan<'s> {
+    set: &'s Set,
+    /// The column of the block key whose value this is, and what it holds, while it lasts.
+    under: Option<(usize, Holds)>,
     /// The column of a key whose value is a block scalar. What is indented past it is prose.
     prose: Option<usize>,
     /// One entry per open flow collection: whether it is a mapping, and whether a scalar in it
     /// now would be a citation.
-    flow: Vec<(bool, bool)>,
+    flow: Vec<(bool, Option<Holds>)>,
     found: Vec<Citation>,
 }
 
-/// Every id written under a `cites:` or an `also:`, in block style, in flow style, or in a
-/// flow collection that runs over several lines.
-///
-/// An id is reported as written, so one with an escape in it does not read as its value, and
-/// one reached by an alias is reported where it is written. [`respell`] compares against the
-/// parse and refuses what this got wrong.
-pub(crate) fn citations(text: &str) -> Vec<Citation> {
-    let mut scan = Scan::default();
-    for (i, line) in text.lines().enumerate() {
-        scan.line(i + 1, line);
-    }
-    scan.found
+/// What the scalars under a key are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Ids,
+    Query,
 }
 
-impl Scan {
+impl Set {
+    /// Every id written under one of [`Self::ids`] and every query under [`Self::query`], in block
+    /// style, in flow style, or in a flow collection that runs over several lines.
+    ///
+    /// Each is reported as written, so an id with an escape in it does not read as its value, and
+    /// one reached by an alias is reported where it is written. [`respell`] compares against the
+    /// parse and refuses what this got wrong.
+    pub(crate) fn citations(&self, text: &str) -> Vec<Citation> {
+        let mut scan = Scan {
+            set: self,
+            under: None,
+            prose: None,
+            flow: vec![],
+            found: vec![],
+        };
+        for (i, line) in text.lines().enumerate() {
+            scan.line(i + 1, line);
+        }
+        scan.found
+    }
+
+    fn holds(&self, key: &str) -> Option<Holds> {
+        let key = key.trim_matches(['"', '\'']);
+        if self.ids.contains(&key) {
+            return Some(Holds::Ids);
+        }
+        (self.query == Some(key)).then_some(Holds::Query)
+    }
+
+    /// Whether `text` reads as this set, and if not, the line and the reason.
+    fn read(&self, text: &str) -> Result<(), (Option<usize>, String)> {
+        if self.query.is_some() {
+            let read = super::bench::read_goals(text);
+            return read.map(drop).map_err(|e| (None, e.to_string()));
+        }
+        let read = read_questions(text);
+        read.map(drop).map_err(|why| (why.line, why.reason))
+    }
+
+    /// `parsed` with `change` made, and the entries of its list that holds.
+    fn rewrite(&self, parsed: &mut Value, change: &Change) -> Vec<Value> {
+        let Some(entries) = parsed.get_mut(self.list).and_then(Value::as_sequence_mut) else {
+            return vec![];
+        };
+        for entry in entries.iter_mut() {
+            for key in self.ids.iter().copied().chain(self.query) {
+                if let Some(value) = entry.get_mut(key) {
+                    let query = self.query == Some(key);
+                    rewrite(value, &|written| change.of(self, query, written));
+                }
+            }
+        }
+        entries.clone()
+    }
+
+    /// Refused where `want` names one node twice in a goal that `was` did not: the reader of a
+    /// question set refuses that itself, and the reader of a goal set does not.
+    fn twice(&self, was: &Value, want: &Value) -> Result<(), (Option<usize>, String)> {
+        if self.query.is_none() {
+            return Ok(());
+        }
+        let expected = |of: &Value| -> Vec<(String, Vec<String>)> {
+            let entries = of.get(self.list).and_then(Value::as_sequence);
+            entries
+                .into_iter()
+                .flatten()
+                .map(|goal| {
+                    let ids = goal.get("expect").and_then(Value::as_sequence);
+                    let typed = |v: &Value| Some(NodeId::typed(v.as_str()?, CORPUS_DIR));
+                    let id = goal.get("id").and_then(Value::as_str).unwrap_or_default();
+                    let ids = ids.into_iter().flatten().filter_map(typed);
+                    (id.to_string(), ids.map(NodeId::into_string).collect())
+                })
+                .collect()
+        };
+        let repeated = |ids: &[String]| {
+            let again = |(i, id): (usize, &String)| ids[..i].contains(id).then(|| id.clone());
+            ids.iter().enumerate().find_map(again)
+        };
+        for ((_, before), (goal, after)) in expected(was).iter().zip(expected(want)) {
+            if repeated(before).is_none() {
+                if let Some(id) = repeated(&after) {
+                    return Err((None, format!("goal `{goal}` expects `{id}` twice")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A refusal for each entry of `now` that is not the one in `entries`, or one for the file
+    /// where something else in it changed from `want`.
+    fn left_behind(&self, was: &str, now: &str, want: &Value, entries: &[Value]) -> Vec<String> {
+        let Ok(got) = yidam_core::yaml::from_str::<Value>(now) else {
+            return vec![self.unplaced(self.file)];
+        };
+        let listed = got.get(self.list).and_then(Value::as_sequence);
+        let mut refused = vec![];
+        for (i, entry) in entries.iter().enumerate() {
+            if listed.and_then(|g| g.get(i)) != Some(entry) {
+                let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
+                let at = question_line(was, id)
+                    .map_or_else(|| self.file.to_string(), |n| format!("{}:{n}", self.file));
+                refused.push(self.unplaced(&at));
+            }
+        }
+        if refused.is_empty() && *want != got {
+            refused.push(self.unplaced(self.file));
+        }
+        refused
+    }
+
+    fn unplaced(&self, at: &str) -> String {
+        match self.query {
+            None => format!(
+                "{at}: this question cites a node that is moving, in a form this cannot rewrite — \
+                 write each id under `cites:` and `also:` whole and unescaped on one line, and run \
+                 this again"
+            ),
+            Some(_) => format!(
+                "{at}: this goal names a node or a class that is changing, in a form this cannot \
+                 rewrite — write each id under `expect:`, and the `anchored:` query, whole and \
+                 unescaped on one line, and run this again"
+            ),
+        }
+    }
+}
+
+impl Scan<'_> {
     fn line(&mut self, n: usize, line: &str) {
         if !self.flow.is_empty() {
             self.flow(n, line, 0);
@@ -186,16 +384,16 @@ impl Scan {
             entry = rest.trim_start();
         }
         let at = line.len() - entry.len();
-        if let Some(key) = self.under {
+        if let Some((key, holds)) = self.under {
             // A list may sit in its key's own column.
             if column > key || (column == key && body.starts_with('-')) {
-                self.value(n, line, at, true);
+                self.value(n, line, at, Some(holds));
                 return;
             }
             self.under = None;
         }
         if entry.starts_with(['{', '[']) {
-            self.value(n, line, at, false);
+            self.value(n, line, at, None);
             return;
         }
         let Some(key) = key_token(entry) else {
@@ -203,51 +401,63 @@ impl Scan {
         };
         let after = entry[key.len()..].trim_start();
         let value = after.strip_prefix(':').unwrap_or(after).trim_start();
-        let cites = is_citing(key);
+        let holds = self.set.holds(key);
         if value.is_empty() || value.starts_with('#') {
-            self.under = cites.then_some(at);
+            self.under = holds.map(|h| (at, h));
         } else if value.starts_with(['|', '>']) {
             self.prose = Some(at);
-        } else if cites || value.starts_with(['{', '[']) {
-            self.value(n, line, line.len() - value.len(), cites);
+        } else if holds.is_some() || value.starts_with(['{', '[']) {
+            self.value(n, line, line.len() - value.len(), holds);
         }
     }
 
     /// The value that starts at `at`: a flow collection, or one scalar.
-    fn value(&mut self, n: usize, line: &str, at: usize, cites: bool) {
+    fn value(&mut self, n: usize, line: &str, at: usize, holds: Option<Holds>) {
         if line[at..].starts_with(['{', '[']) {
             self.flow.clear();
-            self.open(line, at, cites);
+            self.open(line, at, holds);
             self.flow(n, line, at + 1);
-        } else if cites {
-            if let Some((start, end, _)) = flow_scalar(line, at) {
-                self.found(n, line, start, end);
+        } else if let Some(holds) = holds {
+            // Outside a flow collection a plain scalar runs on past `[` and `,`, which a query
+            // may hold, to the end of the line or a comment.
+            let quoted = line[at..].starts_with(['"', '\'']);
+            let span = match holds == Holds::Query && !quoted {
+                true => {
+                    let rest = &line[at..];
+                    let rest = rest.find(" #").map_or(rest, |c| &rest[..c]);
+                    Some((at, at + rest.trim_end().len()))
+                }
+                false => flow_scalar(line, at).map(|(start, end, _)| (start, end)),
+            };
+            if let Some((start, end)) = span {
+                self.found(n, line, start, end, holds);
             }
         }
     }
 
-    fn open(&mut self, line: &str, at: usize, cites: bool) {
+    fn open(&mut self, line: &str, at: usize, holds: Option<Holds>) {
         let mapping = line[at..].starts_with('{');
-        self.flow.push((mapping, cites && !mapping));
+        self.flow.push((mapping, holds.filter(|_| !mapping)));
     }
 
-    fn found(&mut self, n: usize, line: &str, start: usize, end: usize) {
+    fn found(&mut self, n: usize, line: &str, start: usize, end: usize, holds: Holds) {
         self.found.push(Citation {
             line: n,
             start,
             end,
             id: line[start..end].to_string(),
+            query: holds == Holds::Query,
         });
     }
 
     /// The rest of this line, from `at`, inside the open flow collections.
     fn flow(&mut self, n: usize, line: &str, mut at: usize) {
-        while let Some(&(mapping, cites)) = self.flow.last() {
+        while let Some(&(mapping, holds)) = self.flow.last() {
             at = line.len() - line[at..].trim_start().len();
             match line[at..].chars().next() {
                 None => return,
                 Some('{' | '[') => {
-                    self.open(line, at, cites);
+                    self.open(line, at, holds);
                     at += 1;
                 }
                 Some('}' | ']') => {
@@ -256,7 +466,7 @@ impl Scan {
                 }
                 Some(',') => {
                     if let Some(top) = self.flow.last_mut().filter(|_| mapping) {
-                        top.1 = false;
+                        top.1 = None;
                     }
                     at += 1;
                 }
@@ -269,13 +479,14 @@ impl Scan {
                         .strip_prefix(':')
                         .filter(|v| mapping && (start > at || ends_plain_key(v)));
                     if let Some(value) = key {
+                        let holds = self.set.holds(&line[start..end]);
                         if let Some(top) = self.flow.last_mut() {
-                            top.1 = is_citing(&line[start..end]);
+                            top.1 = holds;
                         }
                         at = line.len() - value.len();
                     } else {
-                        if cites {
-                            self.found(n, line, start, end);
+                        if let Some(holds) = holds {
+                            self.found(n, line, start, end, holds);
                         }
                         at = next;
                     }
@@ -285,41 +496,7 @@ impl Scan {
     }
 }
 
-fn is_citing(key: &str) -> bool {
-    matches!(key.trim_matches(['"', '\'']), "cites" | "also")
-}
-
-/// A refusal for each question whose citations in `now` are not the ones `rule` asked for, or
-/// one for the file where something else in it changed.
-fn left_behind(was: &str, now: &str, rule: &impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let read = |text: &str| yidam_core::yaml::from_str::<Value>(text).ok();
-    let (Some(mut want), Some(got)) = (read(was), read(now)) else {
-        return vec![unplaced(FILE)];
-    };
-    let mut refused = vec![];
-    let got_questions = got.get("questions").and_then(Value::as_sequence);
-    if let Some(questions) = want.get_mut("questions").and_then(Value::as_sequence_mut) {
-        for (i, q) in questions.iter_mut().enumerate() {
-            for key in ["cites", "also"] {
-                if let Some(value) = q.get_mut(key) {
-                    rewrite(value, rule);
-                }
-            }
-            if got_questions.and_then(|g| g.get(i)) != Some(&*q) {
-                let id = q.get("id").and_then(Value::as_str).unwrap_or_default();
-                let at = question_line(was, id)
-                    .map_or_else(|| FILE.to_string(), |n| format!("{FILE}:{n}"));
-                refused.push(unplaced(&at));
-            }
-        }
-    }
-    if refused.is_empty() && want != got {
-        refused.push(unplaced(FILE));
-    }
-    refused
-}
-
-fn rewrite(value: &mut Value, rule: &impl Fn(&str) -> Option<String>) {
+fn rewrite(value: &mut Value, rule: &dyn Fn(&str) -> Option<String>) {
     match value {
         Value::String(id) => {
             if let Some(to) = rule(id) {
@@ -331,29 +508,23 @@ fn rewrite(value: &mut Value, rule: &impl Fn(&str) -> Option<String>) {
     }
 }
 
-fn unplaced(at: &str) -> String {
-    format!(
-        "{at}: this question cites a node that is moving, in a form this cannot rewrite — write \
-         each id under `cites:` and `also:` whole and unescaped on one line, and run this again"
-    )
+/// `unhandled` as the two lists a report prints: the sets that were left alone, which are named
+/// apart because they are not prose, and everything else.
+pub(crate) fn apart(unhandled: &[Unhandled]) -> (Vec<&Unhandled>, Vec<&Unhandled>) {
+    unhandled.iter().partition(|u| set_at(&u.file).is_some())
 }
 
-/// `unhandled` as the two lists a report prints: the question set's own line, which is named
-/// apart because it is not prose, and everything else.
-pub(crate) fn apart(unhandled: &[Unhandled]) -> (Option<&Unhandled>, Vec<&Unhandled>) {
-    let (set, prose): (Vec<_>, Vec<_>) = unhandled.iter().partition(|u| u.file == FILE);
-    (set.first().copied(), prose)
-}
-
-/// What a report prints for a set that was left alone, or nothing.
-pub(crate) fn render_unread(set: Option<&Unhandled>) -> String {
-    set.map_or_else(String::new, |u| {
+/// What a report prints for the sets that were left alone, or nothing.
+pub(crate) fn render_unread(left: &[&Unhandled]) -> String {
+    let line = |u: &&Unhandled| {
+        let name = set_at(&u.file).map_or("set", |s| s.name);
         format!(
-            "\nThe question set cannot be read, so its ids were NOT rewritten — repair it and \
+            "\nThe {name} cannot be read, so its ids were NOT rewritten — repair it and \
              check them by hand:\n  {}:{}  {}\n",
             u.file, u.line, u.text
         )
-    })
+    };
+    left.iter().map(line).collect()
 }
 
 #[cfg(test)]
@@ -362,7 +533,7 @@ mod tests {
 
     fn repo(text: &str) -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join(FILE);
+        let path = tmp.path().join(QUESTIONS.file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
         tmp
@@ -373,8 +544,19 @@ mod tests {
         id.strip_prefix("old/").map(|n| format!("new/{n}"))
     }
 
+    fn respell_questions(root: &Path) -> Outcome {
+        respell(
+            root,
+            &QUESTIONS,
+            &Change {
+                ids: &moved,
+                class: None,
+            },
+        )
+    }
+
     fn edited(text: &str) -> (Vec<Edit>, String) {
-        match respell(repo(text).path(), moved) {
+        match respell_questions(repo(text).path()) {
             Outcome::Edited { edits, was, now } => {
                 assert_eq!(was, text);
                 (edits, now)
@@ -447,7 +629,7 @@ questions:
             .replace("      [old/a]\n", "      [new/a]\n");
         assert_eq!(now, want);
         assert_eq!(edits.len(), 14);
-        let (again, missed) = apply(EVERY_FORM, &edits.iter().collect::<Vec<_>>());
+        let (again, missed) = apply(&QUESTIONS, EVERY_FORM, &edits.iter().collect::<Vec<_>>());
         assert_eq!((again, missed.len()), (want, 0));
     }
 
@@ -465,7 +647,7 @@ questions:
     fn an_edit_is_placed_once_or_handed_back() {
         let line = "questions: [{id: a, cites: [old/a, old/b], also: [[old/a, old/c]]}]\n";
         let edit = |from: &str, to: &str| Edit {
-            file: FILE.into(),
+            file: QUESTIONS.file.into(),
             line: 1,
             from: from.into(),
             to: to.into(),
@@ -475,7 +657,7 @@ questions:
             edit("old/a", "n/22"),
             edit("old/a", "n/3"),
         );
-        let (now, missed) = apply(line, &[&x, &y, &z]);
+        let (now, missed) = apply(&QUESTIONS, line, &[&x, &y, &z]);
         assert_eq!(
             now,
             "questions: [{id: a, cites: [n/1, old/b], also: [[n/22, old/c]]}]\n"
@@ -491,9 +673,12 @@ questions:
     #[test]
     fn no_set_and_no_citation_of_it_is_nothing_to_do() {
         let none = tempfile::tempdir().unwrap();
-        assert!(matches!(respell(none.path(), moved), Outcome::Untouched));
+        assert!(matches!(respell_questions(none.path()), Outcome::Untouched));
         let other = repo(&one("cites: [other/a], why: old/a"));
-        assert!(matches!(respell(other.path(), moved), Outcome::Untouched));
+        assert!(matches!(
+            respell_questions(other.path()),
+            Outcome::Untouched
+        ));
     }
 
     #[test]
@@ -512,36 +697,131 @@ questions:
             ("version: 2\nquestions: []\n".into(), Some(1), "version 2"),
         ] {
             let tmp = repo(&text);
-            let Outcome::Unreadable(u) = respell(tmp.path(), moved) else {
+            let Outcome::Unreadable(u) = respell_questions(tmp.path()) else {
                 panic!("{text}");
             };
-            assert_eq!(u.file, FILE);
+            assert_eq!(u.file, QUESTIONS.file);
             assert!(line.is_none_or(|n| n == u.line), "{u:?}");
             assert!(u.text.contains(says), "{u:?}");
         }
         let tmp = repo("");
-        std::fs::write(tmp.path().join(FILE), [0xff, 0xfe]).unwrap();
-        assert!(matches!(respell(tmp.path(), moved), Outcome::Unreadable(_)));
+        std::fs::write(tmp.path().join(QUESTIONS.file), [0xff, 0xfe]).unwrap();
+        assert!(matches!(
+            respell_questions(tmp.path()),
+            Outcome::Unreadable(_)
+        ));
     }
 
     /// Each of these reads as a citation of `old/a` and is not written as one.
     #[test]
     fn a_citation_the_scan_cannot_place_is_refused_by_line() {
         for row in [r#"cites: ["old\/a"]"#, "\"\\x63ites\": [old/a]"] {
-            let Outcome::Refused(why) = respell(repo(&one(row)).path(), moved) else {
+            let Outcome::Refused(why) = respell_questions(repo(&one(row)).path()) else {
                 panic!("{row}");
             };
             assert_eq!(why.len(), 1, "{why:?}");
-            assert!(why[0].starts_with(&format!("{FILE}:3: ")), "{why:?}");
+            assert!(
+                why[0].starts_with(&format!("{}:3: ", QUESTIONS.file)),
+                "{why:?}"
+            );
         }
     }
 
     #[test]
     fn a_new_id_the_question_already_cites_is_refused() {
-        let Outcome::Refused(why) = respell(repo(&one("cites: [old/a, new/a]")).path(), moved)
+        let Outcome::Refused(why) = respell_questions(repo(&one("cites: [old/a, new/a]")).path())
         else {
             panic!("the set would cite one node twice");
         };
         assert!(why[0].contains("cites `new/a` twice"), "{why:?}");
+    }
+
+    fn goals(text: &str) -> Outcome {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(GOALS.file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let class = Some(("old", "new"));
+        respell(tmp.path(), &GOALS, &Change { ids: &moved, class })
+    }
+
+    /// Every way a goal can name a node or a class, and the same characters where neither is.
+    const EVERY_GOAL: &str = "\
+# old/a is the first node.
+version: 1
+goals:
+  - id: block   # expects old/a
+    question: Which old is it?
+    anchored: 'old~\"old -old-> old\" <-old-  old[old=old] -r-> *'   # old
+    flat: which old
+    expect:
+      - old/a.yml   # old/a.yml
+      - old/b
+      - \"./old/c.yml\"
+      - .yidam/corpus/old/d.yml
+      - older/a.yml
+    why: >
+      expect: [old/a]
+  - id: plain
+    anchored: old[x=1, y=2] -r-> old # old
+    flat: old
+    expect: [old/a, 'old/b.yml']
+  - {id: flow, anchored: old -r-> older, flat: old/a, expect: [old/a.yml], why: old/a}
+";
+
+    #[test]
+    fn a_goal_changes_where_it_names_a_node_or_a_class_and_keeps_its_spelling() {
+        let Outcome::Edited { edits, now, .. } = goals(EVERY_GOAL) else {
+            panic!("{:?}", goals(EVERY_GOAL));
+        };
+        let want = EVERY_GOAL
+            .replace(
+                "'old~\"old -old-> old\" <-old-  old[old=old]",
+                "'new~\"old -old-> old\" <-old-  new[old=old]",
+            )
+            .replace("- old/a.yml   #", "- new/a.yml   #")
+            .replace("- old/b\n", "- new/b\n")
+            .replace("./old/c.yml", "./new/c.yml")
+            .replace("corpus/old/d.yml", "corpus/new/d.yml")
+            .replace("old[x=1, y=2] -r-> old #", "new[x=1, y=2] -r-> new #")
+            .replace(
+                "expect: [old/a, 'old/b.yml']",
+                "expect: [new/a, 'new/b.yml']",
+            )
+            .replace("anchored: old -r-> older", "anchored: new -r-> older")
+            .replace("expect: [old/a.yml], why", "expect: [new/a.yml], why");
+        assert_eq!(now, want);
+        assert_eq!(edits.len(), 10);
+    }
+
+    #[test]
+    fn a_goal_is_refused_where_it_cannot_be_rewritten_or_would_expect_a_node_twice() {
+        let goal = |row: &str| format!("version: 1\ngoals:\n  - {{id: a, flat: q, {row}}}\n");
+        for (row, says) in [
+            (r#"anchored: x, expect: ["old\/a"]"#, ":3: this goal names"),
+            (
+                r#"anchored: "old~\"q\" -r-> old", expect: [x/a]"#,
+                ":3: this goal names",
+            ),
+            (
+                "anchored: x, expect: [old/a, new/a.yml]",
+                "goal `a` expects `new/a` twice",
+            ),
+        ] {
+            let Outcome::Refused(why) = goals(&goal(row)) else {
+                panic!("{row}: {:?}", goals(&goal(row)));
+            };
+            assert!(why.len() == 1 && why[0].contains(says), "{why:?}");
+        }
+        // Already written twice, so the change is not what repeats it.
+        let twice = goal("anchored: x, expect: [old/a, old/a.yml]");
+        assert!(matches!(goals(&twice), Outcome::Edited { .. }));
+        let Outcome::Unreadable(u) = goals("version: 9\ngoals: []\n") else {
+            panic!("a version this does not read");
+        };
+        assert!(
+            u.file == GOALS.file && u.text.contains("version 9"),
+            "{u:?}"
+        );
     }
 }

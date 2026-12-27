@@ -115,8 +115,8 @@ yidam migrate --decision <record-id> move-edge <class> <relationship> <to-class>
 Read the dry run with the person before the second line. It prints each edit and what it refuses.
 A refusal is a question, such as which of two linked nodes should own the edge, and the message
 names the flag that answers it. `--decision` ties the migration to the record that argues it, so
-write and commit that record first. A migration does not commit. Commit each one alone, as
-`migrate:`, before starting the next.
+write and commit that record first. A migration does not stage or commit. Run the `git add` line it
+prints, then commit each one alone, as `migrate:`, before starting the next.
 
 `yidam migrate --help` lists the others: rename a class, an edge or a value, promote a property to
 a class, split, merge, retire.

@@ -11183,6 +11183,7 @@
           "hops",
           "why",
           "expect",
+          "expect_missing",
           "expect_absent",
           "counts_toward_ratio",
           "added_after",
@@ -11219,6 +11220,13 @@
               "type": "string"
             },
             "description": "The node ids that answer it."
+          },
+          "expect_missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of `expect` the corpus does not have. No arm can return one, so each lowers every arm's recall. Empty where the corpus has them all."
           },
           "expect_absent": {
             "type": [

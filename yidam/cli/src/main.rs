@@ -543,7 +543,7 @@ enum Command {
     /// merges, amends, or deletes. Four acts only — `open` records a finding's
     /// question against the node it is about, `withdraw` deletes a node this corpus
     /// declared over-collected via `[propose] withdraw_uncited_after`, `close`
-    /// retires a question this command opened whose finding is gone, and `revise`
+    /// retires a question this command opened whose finding stopped gating, and `revise`
     /// adds a declaration to a class that `[propose] revise_class_after` instances
     /// already show it lacks (RFC-0096). `[propose] open_gap_after` also licenses an `open`
     /// on a class that recorded calls keep finding empty.

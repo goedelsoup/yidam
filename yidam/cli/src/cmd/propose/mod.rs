@@ -54,7 +54,7 @@ use crate::cmd::lint::{self, baseline};
 use crate::corpus::{Corpus, DecisionRecord};
 use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir};
 use decline::{Declines, Withheld};
-use draft::{Change, Proposal};
+use draft::{Change, Closed, Proposal};
 
 pub struct Options {
     /// Draft everything and write nothing.
@@ -471,7 +471,8 @@ fn plan<'a>(
 
     // ── close ───────────────────────────────────────────────────────────────
     //
-    // Every paragraph this command wrote whose finding is no longer gating. Read from the
+    // Every paragraph this command wrote whose finding is no longer gating, which includes one
+    // the baseline now forgives. [`Closed`] has why, and the commit says which. Read from the
     // corpus rather than from the run's proposals, because a question opened at an earlier
     // HEAD is exactly the one that needs retiring.
     let closable = crate::walk::walk_corpus_instances(&yidam_corpus_dir(root))
@@ -496,7 +497,8 @@ fn plan<'a>(
             if drafts.declined(&f.check, &node) {
                 continue;
             }
-            if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f) {
+            let why = Closed::of_record(checks, &node, &f);
+            if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f, why) {
                 drafts.push(p);
             }
         }
@@ -511,7 +513,8 @@ fn plan<'a>(
             }) else {
                 break;
             };
-            if !drafts.push(draft::close_proposal(&node, &text, &m)) {
+            let why = Closed::of_paragraph(checks, &node, &m);
+            if !drafts.push(draft::close_proposal(&node, &text, &m, why)) {
                 break;
             }
         }

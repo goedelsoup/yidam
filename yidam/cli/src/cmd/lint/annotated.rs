@@ -5,7 +5,7 @@
 //! disagree about a severity, a line or what the baseline forgives. The rendering is
 //! [`crate::annotate`]'s.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
 use anyhow::{bail, Result};
@@ -68,7 +68,7 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
     let (report, d) = super::gated_report(&root, &all, opts.warn_only)?;
 
     let placer = Placer::new(&root);
-    let mut findings = found(&report, &placer);
+    let mut findings = found(&report, &d, &placer);
     findings.extend(disagreements(&report, &d, &placer, opts.warn_only));
 
     let mut notes: Vec<String> = Vec::new();
@@ -106,17 +106,22 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
 ///
 /// A violation about history names a commit or a branch, and one about a deleted file names a
 /// path that is not here. Neither has a place, and [`Placer::place`] says so for both.
-fn found(report: &json::LintReport, placer: &Placer) -> Vec<Finding> {
-    let expired: HashMap<(&str, &str), usize> = report
-        .gate
-        .expired_baseline_entries
-        .iter()
-        .map(|e| ((e.check.as_str(), e.node.as_str()), e.commits))
-        .collect();
+fn found(report: &json::LintReport, d: &baseline::Diff, placer: &Placer) -> Vec<Finding> {
+    // One entry each, by the finding it stopped forgiving. By node alone, every finding on it
+    // would read as out of time.
+    let mut expired: HashMap<(&str, &str, &str), VecDeque<usize>> = HashMap::new();
+    for e in &d.expired {
+        expired
+            .entry((&e.check, &e.node, &e.detail))
+            .or_default()
+            .push_back(e.commits);
+    }
     let mut out = Vec::new();
     for check in &report.checks {
         for v in &check.violations {
-            let expired = expired.get(&(check.id, v.node.as_str()));
+            let expired = expired
+                .get_mut(&(check.id, v.node.as_str(), v.detail.as_str()))
+                .and_then(VecDeque::pop_front);
             let baselined = v.in_baseline && expired.is_none();
             out.push(Finding {
                 rule: check.id,

@@ -563,7 +563,7 @@ most repeated act in a collective repository.
 
 `yidam propose` is the only tool that writes an epistemic commit. A proposal records a question a
 finding already phrased, withdraws a node this corpus declared over-collected in its own
-`.yidam/config.toml`, retires a question `propose` itself opened once the finding is gone, or
+`.yidam/config.toml`, retires a question `propose` itself opened once the finding stops gating, or
 adds the declaration a class's own instances already show, past the number the corpus declared
 (RFC-0096).
 

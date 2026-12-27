@@ -110,6 +110,7 @@ mod show;
 pub(crate) mod signal;
 pub(crate) mod source;
 pub(crate) mod status;
+mod to_stage;
 #[cfg(feature = "tonpa")]
 pub mod tonpa;
 // The tracked set, shared by the two commands that copy this repository into another one:

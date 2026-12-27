@@ -50,7 +50,7 @@ pub enum Verb {
     Withdraw,
     /// Records a finding's question against the node it is about.
     Open,
-    /// Retires a question this command opened, whose finding is gone.
+    /// Retires a question this command opened, whose finding stopped gating. See [`Closed`].
     Close,
     /// Adds to a class a declaration its instances already show it lacks. Drafted only by
     /// [`super::ontology`].
@@ -516,6 +516,101 @@ pub fn withdraw_proposal(head: &str, e: &Eligible, threshold: usize) -> Option<P
     })
 }
 
+/// `text` on one line, as [`Marked::text`] holds a paragraph.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Why a node's question is closed: what became of the finding that raised it.
+///
+/// `close` measures a node against the gate, so blessing a finding closes its question. The
+/// baseline is where this corpus answered it, and an entry past `expire_after` gates again and
+/// opens it again (RFC-0020's amendment of 2026-12-23). So `lint` can still be reporting the
+/// finding, and the commit says which of these it is (#2735).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closed {
+    /// No check reports it.
+    Gone,
+    /// Its words are not reported, and other words of its check on the node are.
+    ///
+    /// That is a different finding, or this one changed: many findings name or count other
+    /// nodes. Nothing here can tell which, so the commit says neither.
+    Another,
+    /// It is reported as an error, and the baseline holds it.
+    Forgiven,
+    /// It is reported below an error, so nothing fails on it.
+    Quiet,
+}
+
+impl Closed {
+    /// What became of the finding `f` records on `node`, which is not failing the gate.
+    pub fn of_record(checks: &[Check], node: &str, f: &crate::findings::Finding) -> Self {
+        let asked = flat(&f.detail);
+        Self::read(checks, &f.check, node, |said| asked == said)
+    }
+
+    /// The same for a paragraph, which holds the finding's words among its own.
+    pub fn of_paragraph(checks: &[Check], node: &str, m: &Marked) -> Self {
+        Self::read(checks, &m.check, node, |said| m.text.contains(said))
+    }
+
+    /// `asked` is whether a finding's words are the ones the question carried.
+    ///
+    /// A dated check is matched by node alone. It reports a node once, and its words count the
+    /// commits since, so they are never the ones the question was opened with.
+    fn read(checks: &[Check], check: &str, node: &str, asked: impl Fn(&str) -> bool) -> Self {
+        let found: Vec<_> = checks
+            .iter()
+            .filter(|c| c.id == check)
+            .flat_map(|c| c.violations.iter().map(move |v| (c, v)))
+            .filter(|(_, v)| v.node == node)
+            .collect();
+        let mut same = found
+            .iter()
+            .filter(|(c, v)| c.escalation_eligible || asked(&flat(&v.detail)))
+            .peekable();
+        match same.peek().is_some() {
+            false if found.is_empty() => Self::Gone,
+            false => Self::Another,
+            true if same.any(|(c, v)| c.gates(v)) => Self::Forgiven,
+            true => Self::Quiet,
+        }
+    }
+
+    fn subject(self, node: &str, check: &str) -> String {
+        let said = match self {
+            Self::Gone => format!("the [{check}] finding this question carried is gone"),
+            Self::Another => {
+                format!("lint no longer reports this [{check}] finding in these words")
+            }
+            Self::Forgiven => format!("the baseline now forgives this [{check}] finding"),
+            Self::Quiet => format!("this [{check}] finding no longer fails the gate"),
+        };
+        format!("{} — {said}", stem(node))
+    }
+
+    fn body(self, node: &str, check: &str) -> String {
+        let still = format!(
+            "`yidam lint` still reports the [{check}] finding this question carried at `{node}`"
+        );
+        match self {
+            Self::Gone => format!(
+                "The [{check}] finding this question carried is no longer reported at `{node}`."
+            ),
+            Self::Another => format!(
+                "`yidam lint` no longer reports the [{check}] finding at `{node}` in the words \
+                 this question carried. It reports a [{check}] finding there in other words, \
+                 which may be the same one changed. No [{check}] finding there fails the gate."
+            ),
+            Self::Forgiven => format!(
+                "{still}, and `.yidam/lint-baseline.yml` now forgives it. If its entry expires, \
+                 `yidam propose` asks again."
+            ),
+            Self::Quiet => format!("{still}, below an error, so it no longer fails the gate."),
+        }
+    }
+}
+
 /// The `close:` proposal retiring one finding record.
 ///
 /// Keyed by [`crate::findings::Finding::id`] rather than by a sentence, which is the whole
@@ -523,25 +618,24 @@ pub fn withdraw_proposal(head: &str, e: &Eligible, threshold: usize) -> Option<P
 /// and the paragraph did not.
 ///
 /// It says what it is doing and what it is not, exactly as its predecessor did: the finding
-/// stopped being reported, which is not the same event as somebody answering the question.
+/// stopped gating, which is not the same event as somebody answering the question.
 pub fn close_record_proposal(
     node: &str,
     text: &str,
     f: &crate::findings::Finding,
+    why: Closed,
 ) -> Option<Proposal> {
     let content = crate::findings::remove(text, &f.id)?;
     Some(Proposal {
         verb: Verb::Close,
-        subject: format!(
-            "{} — the [{}] finding this question carried is gone",
-            stem(node),
-            f.check
-        ),
+        subject: why.subject(node, &f.check),
         body: format!(
-            "{}\n\nThe [{}] finding this question carried is no longer reported at `{node}`. \
-             Removing finding `{}` retires the question `yidam propose` opened. It does not \
-             decide that the question was answered, and it never touches prose a person wrote.",
-            f.detail, f.check, f.id
+            "{}\n\n{} Removing finding `{}` retires the question `yidam propose` opened. It \
+             does not decide that the question was answered, and it never touches prose a person \
+             wrote.",
+            f.detail,
+            why.body(node, &f.check),
+            f.id
         ),
         check: f.check.clone(),
         node: node.to_string(),
@@ -560,24 +654,20 @@ pub fn close_record_proposal(
 /// retired. Removing it would strand every question opened by a released binary in the file
 /// it was written into, closable by nothing.
 ///
-/// It says what it is doing and what it is not: the finding stopped being reported, which is
+/// It says what it is doing and what it is not: the finding stopped gating, which is
 /// not the same event as somebody answering the question. Conflating them would be this
 /// command deciding a question is settled, which is the resolution event Article V confines
 /// to a sangha.
-pub fn close_proposal(node: &str, text: &str, m: &Marked) -> Proposal {
+pub fn close_proposal(node: &str, text: &str, m: &Marked, why: Closed) -> Proposal {
     let body = format!(
-        "{}\n\nThe [{}] finding this question carried is no longer reported at `{node}`. \
-         Removing the paragraph retires the question `yidam propose` opened. It does not \
-         decide that the question was answered, and it never touches prose a person wrote.",
-        m.text, m.check
+        "{}\n\n{} Removing the paragraph retires the question `yidam propose` opened. It does \
+         not decide that the question was answered, and it never touches prose a person wrote.",
+        m.text,
+        why.body(node, &m.check)
     );
     Proposal {
         verb: Verb::Close,
-        subject: format!(
-            "{} — the [{}] finding this question carried is gone",
-            stem(node),
-            m.check
-        ),
+        subject: why.subject(node, &m.check),
         body,
         check: m.check.clone(),
         node: node.to_string(),
@@ -750,6 +840,34 @@ mod tests {
         assert_eq!(found[1].check, "dangling-edge");
         // Removing the second restores the first exactly.
         assert_eq!(strip(&two, &found[1]), one);
+    }
+
+    /// A question is about one finding, so what became of another on its node is not what the
+    /// commit says (#2735). Both forms a question is held in are read.
+    #[test]
+    fn what_became_of_a_finding_is_read_from_its_own_words() {
+        let said = |detail: &str| check("dangling-edge", vec![Violation::new("a.yml", detail)]);
+        let read = |checks: &[Check], detail: &str| {
+            let f = crate::findings::Finding::open("dangling-edge", detail, "abc1234");
+            let m = marked(&legacy("dangling-edge", detail)).remove(0);
+            let of = Closed::of_record(checks, "a.yml", &f);
+            assert_eq!(of, Closed::of_paragraph(checks, "a.yml", &m));
+            of
+        };
+        let mut quiet = said("no b.yml");
+        quiet.severity = Severity::Warn;
+        assert_eq!(read(&[], "no b.yml"), Closed::Gone);
+        assert_eq!(read(&[said("no b.yml")], "no b.yml"), Closed::Forgiven);
+        assert_eq!(read(&[quiet], "no b.yml"), Closed::Quiet);
+        assert_eq!(read(&[said("no a.yml")], "no b.yml"), Closed::Another);
+    }
+
+    /// An orphan's words count the commits it has stood for, so they change at every one.
+    #[test]
+    fn a_dated_finding_is_the_same_one_at_a_later_age() {
+        let checks = [check("orphan-in", vec![aged("a.yml", "uncited, 9 commit(s)", 9)]).dated()];
+        let f = crate::findings::Finding::open("orphan-in", "uncited, 2 commit(s)", "abc1234");
+        assert_eq!(Closed::of_record(&checks, "a.yml", &f), Closed::Forgiven);
     }
 
     #[test]

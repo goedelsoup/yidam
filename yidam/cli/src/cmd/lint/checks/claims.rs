@@ -256,7 +256,7 @@ pub const CLASS_CLAIM_UNCOUNTED: CheckSpec = CheckSpec {
 /// than a published number. Should a corpus turn up asserting backticked claims in class
 /// prose, this is the line to revisit, and the measurement above is what to re-run.
 ///
-/// **Never baselined**, by construction: [`super::super::baseline::Baseline::from_checks`] records
+/// **Never baselined**, by construction: [`super::super::baseline::Baseline::blessed`] records
 /// only what gates, and nothing here does. So this cannot be blessed into silence, which is
 /// the point — it is the trigger for a later decision, not debt.
 pub fn class_claim_uncounted(classes: &[Class]) -> Check {

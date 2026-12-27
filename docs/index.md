@@ -38,17 +38,20 @@ mv .yidam/corpus/concept/low-flow-statistics.yml .yidam/corpus/concept/low-flow.
 ```console
 $ yidam rename concept/low-flow concept/low-flow-statistics
 Renamed concept/low-flow.yml → concept/low-flow-statistics.yml
-3 inbound link(s) and 2 question citation(s) rewritten across 4 file(s)
+3 inbound link(s), 2 question citation(s) and 2 expected answer(s) rewritten across 5 file(s)
   .yidam/corpus/concept/hydropeaking.yml:20  ./low-flow.yml → ../concept/low-flow-statistics.yml
   .yidam/corpus/concept/instream-flow-right.yml:21  ./low-flow.yml → ../concept/low-flow-statistics.yml
   .yidam/corpus/gage/canyon-outlet.yml:26  ../concept/low-flow.yml → ../concept/low-flow-statistics.yml
   .yidam/bench/questions.yml:88  concept/low-flow → concept/low-flow-statistics
   .yidam/bench/questions.yml:141  concept/low-flow → concept/low-flow-statistics
+  .yidam/bench/goals.yml:83  concept/low-flow.yml → concept/low-flow-statistics.yml
+  .yidam/bench/goals.yml:113  concept/low-flow.yml → concept/low-flow-statistics.yml
 
 The moved node records where it came from, so its ages carry:
   .yidam/corpus/concept/low-flow-statistics.yml:23  moved-from: ../concept/low-flow.yml
 
-commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s) and 2 question citation(s) rewritten)
+stage: git add -A .yidam/bench/goals.yml .yidam/bench/questions.yml .yidam/corpus/concept/hydropeaking.yml .yidam/corpus/concept/instream-flow-right.yml .yidam/corpus/concept/low-flow-statistics.yml .yidam/corpus/concept/low-flow.yml .yidam/corpus/gage/canyon-outlet.yml
+commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s), 2 question citation(s) and 2 expected answer(s) rewritten)
 
 $ yidam graph-check
 Checked 8 instances across 3 classes — all clean.

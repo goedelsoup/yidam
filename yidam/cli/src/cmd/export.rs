@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use super::bundle::render_bundle;
+use super::bundle::{render_bundle, warn_if_uncommitted};
 use super::export_graphml::render_graphml;
 use super::export_llms::{render_llms, LlmsPack};
 #[cfg(feature = "export-graph")]
@@ -174,7 +174,7 @@ pub fn export(
 ) -> Result<()> {
     match format {
         ExportFormat::Bundle => {
-            let bytes = render_bundle(model)?;
+            let bytes = render_bundle(model, warn_if_uncommitted(root, model)?)?;
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -203,7 +203,12 @@ pub fn export(
             data["uncommitted"] = super::operational::dirty(root, &read)
                 .is_ok_and(|changed| !changed.is_empty())
                 .into();
-            let files = render_web(model, &data, options.webllm_model.as_deref())?;
+            let files = render_web(
+                model,
+                &data,
+                options.webllm_model.as_deref(),
+                warn_if_uncommitted(root, model)?,
+            )?;
             for (rel, bytes) in &files {
                 let path = out.join(rel);
                 if let Some(parent) = path.parent() {

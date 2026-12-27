@@ -175,6 +175,150 @@ fn a_stale_baseline_entry_is_annotated_on_the_baseline() {
     );
 }
 
+/// Two findings on one node, blessed one commit apart, with the first out of time (#2846).
+///
+/// Every report has to say the same of them. Repairing the finding whose entry ran out clears
+/// the expiry, and repairing the other and blessing does not.
+#[test]
+fn one_expired_entry_does_not_expire_the_other_on_its_node() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let broken = |targets: &[&str]| {
+        node(root, "broken.yml", targets[0]);
+        let path = root.join(".yidam/corpus/concept/broken.yml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let more: String = targets[1..]
+            .iter()
+            .map(|t| format!("  - relationship: refines\n    target: \"{t}\"\n"))
+            .collect();
+        std::fs::write(path, text + &more).unwrap();
+    };
+    let commit = |message: &str| {
+        common::git::git(root, &["add", "-A"]);
+        common::git::git(root, &["commit", "-q", "-m", message]);
+    };
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    let bless = || {
+        common::run(root, &["lint", "--bless"]).ok();
+    };
+    // One commit for the node, then its blessing, which is stamped with that commit.
+    let _ = std::fs::remove_file(&baseline);
+    broken(&["gone-a.yml"]);
+    commit("establish: a node with one broken edge");
+    bless();
+    broken(&["gone-a.yml", "gone-b.yml"]);
+    commit("establish: a second broken edge");
+    bless();
+    let text = std::fs::read_to_string(&baseline).unwrap();
+    std::fs::write(
+        &baseline,
+        text.replacen("violations:", "expire_after: 2\nviolations:", 1),
+    )
+    .unwrap();
+
+    // The fixture has inherited debt of its own, so only this node's lines are read.
+    let ours = "[dangling-edge] .yidam/corpus/concept/broken.yml";
+    let lint = |under: &str| {
+        let r = common::run(root, &["lint"]);
+        assert_eq!(r.code, 1, "{}", r.said());
+        let (_, listed) = r.stderr.split_once(under).unwrap_or_default();
+        let listed = listed.split("\n\n").next().unwrap_or_default();
+        let ours = listed.lines().filter(|l| l.contains(ours));
+        ours.map(|l| l.trim().to_string()).collect::<Vec<_>>()
+    };
+    let oldest = [format!("{ours} — baselined 2 commit(s) ago")];
+    assert_eq!(lint("out of time"), oldest);
+    let r = common::run(root, &["lint", "--format", "github"]);
+    let marked: Vec<&str> = r
+        .stdout
+        .lines()
+        .filter(|l| l.starts_with("::error ") && l.contains("gone-"))
+        .collect();
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert!(
+        marked[0].contains("gone-a.yml (baselined 2 commit(s) ago, and out of time)"),
+        "{marked:?}"
+    );
+
+    // The newer entry goes first in the file, as `--resolve` can leave it.
+    let mut b: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&std::fs::read_to_string(&baseline).unwrap()).unwrap();
+    b["violations"]["dangling-edge"]
+        .as_sequence_mut()
+        .unwrap()
+        .reverse();
+    let both = yidam_core::yaml::to_string(&b).unwrap();
+    std::fs::write(&baseline, &both).unwrap();
+    // Repairing the newer one leaves the older out of time, and blessing does not clear it.
+    broken(&["gone-a.yml"]);
+    assert_eq!(lint("out of time"), oldest);
+    assert_eq!(lint("the baseline is stale"), [ours]);
+    bless();
+    assert_eq!(lint("out of time"), oldest);
+    assert!(lint("the baseline is stale").is_empty());
+
+    // Repairing the older one, with both still held, does clear it.
+    std::fs::write(&baseline, &both).unwrap();
+    broken(&["gone-b.yml"]);
+    assert!(lint("out of time").is_empty());
+    assert_eq!(lint("the baseline is stale"), [ours]);
+}
+
+/// A blessing with nothing changed changes nothing, whatever order a node's entries are in. Each
+/// finding keeps its own `since` and `note`.
+#[test]
+fn a_bless_with_nothing_changed_leaves_the_file_as_it_was() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let head = common::git::out(root, &["log", "-1", "--format=%H"]);
+    let said = |t: &str| format!("target does not exist: gone-{t}.yml");
+    let path = root.join(".yidam/corpus/concept/broken.yml");
+    let edges: String = ["b", "c"]
+        .iter()
+        .map(|t| format!("  - relationship: refines\n    target: \"gone-{t}.yml\"\n"))
+        .collect();
+    node(root, "broken.yml", "gone-a.yml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text + &edges).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git(
+        root,
+        &["commit", "-q", "-m", "establish: three broken edges"],
+    );
+    common::run(root, &["lint", "--bless"]).ok();
+    let newest = common::git::out(root, &["log", "-1", "--format=%H"]);
+    assert_ne!(head, newest);
+
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    let held = std::fs::read_to_string(&baseline).unwrap();
+    let lines: Vec<&str> = held.lines().collect();
+    let at = |t: &str| {
+        let i = lines.iter().position(|l| l.contains(&said(t))).unwrap();
+        i - 1
+    };
+    let (first, node_line) = (at("a"), lines[at("a")]);
+    let entry = |t: &str, since: &str, note: &str| {
+        format!(
+            "{node_line}\n    detail: \"{}\"\n    since: {since}\n{note}",
+            said(t)
+        )
+    };
+    let gone = "feed".repeat(10);
+    let (a, b, c) = (
+        entry("a", &newest, ""),
+        entry("b", &head, "    note: why b\n"),
+        entry("c", &gone, "    note: why c\n"),
+    );
+    for order in [[&a, &b, &c], [&c, &b, &a], [&b, &a, &c], [&c, &a, &b]] {
+        let mut text = lines[..first].join("\n") + "\n";
+        text.extend(order.map(String::as_str));
+        text += &(lines[first + 9..].join("\n") + "\n");
+        std::fs::write(&baseline, &text).unwrap();
+        common::run(root, &["lint", "--bless"]).ok();
+        assert_eq!(std::fs::read_to_string(&baseline).unwrap(), text);
+    }
+}
+
 /// A corpus below the top of its repository, asked from a directory inside the corpus. GitHub
 /// reads a path from the top.
 #[test]

@@ -23,8 +23,9 @@
 //! subject counted the other three (#920). `migrate` reached the same rule by its own route:
 //! a link changes when its target moved, never merely because its owner did.
 //!
-//! The third is the file itself, via `git mv` where there is a repository, so history follows
-//! the node rather than stopping at its old name.
+//! The third is the file itself. It is moved and not `git mv`d, so the index is left alone: a
+//! staged move beside unstaged links is a commit of broken ones (#2847). Git pairs the two halves
+//! by their content once both are staged.
 //!
 //! The fourth is one line in the moved node: `moved-from:`, naming the path it left the way a
 //! `target:` would. `git log --follow` pairs a move's two halves by similarity, and the age
@@ -45,19 +46,20 @@
 //! through the broken state the gate forbids. That property holds without committing: the
 //! gate reads the working tree, every edit lands together, and the working tree is never
 //! broken. Committing on a user's behalf — from an editor's F2, say — is a bigger surprise
-//! than printing the message and letting them.
+//! than printing the message and letting them. The `git add` that stages what it wrote is printed
+//! with it, in [`super::to_stage`].
 //!
 //! **It does not rewrite prose links.** RFC-0014 scopes the rewrite to the corpus walk, and a
 //! `[label](../concept/old.yml)` in a README is outside it. Those are *reported* rather than
 //! silently left: the difference between "renamed" and "renamed and quietly broke the README"
 //! is whether anybody was told.
 //!
-//! # The question set
+//! # The question set and the goal set
 //!
-//! `.yidam/bench/questions.yml` cites nodes by id and not by path, so it is a fifth edit
-//! (#2670): each citation of the old id becomes the new one, in [`super::rename_questions`].
-//! Those edits are counted with the inbound links. A set that cannot be read is left alone and
-//! named in the report.
+//! `.yidam/bench/questions.yml` cites nodes by id and not by path, and `goals.yml` beside it
+//! expects them by id, so each is an edit too (#2670, #2718): the old id becomes the new one, in
+//! [`super::rename_questions`]. Those edits are counted apart from the inbound links. A set that
+//! cannot be read is left alone and named in the report.
 //!
 //! # Catalog entries
 //!
@@ -91,6 +93,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::rename_questions;
+use super::to_stage::{self, ToStage};
 use crate::cmd::lint::checks::{line_links, prose_links, source_targets};
 use crate::corpus::{normalize, resolve_target};
 use crate::paths::yidam_corpus_dir;
@@ -155,6 +158,10 @@ pub struct RenameReport {
     /// moved", and GRAPH.md is explicit that reaching for the closest existing verb beats
     /// inventing one.
     pub commit_subject: String,
+    /// What to stage before that commit, once applied. The printed report's alone: JSON names
+    /// every file already, under `edits` and `moves`.
+    #[serde(skip)]
+    pub(crate) to_stage: Option<ToStage>,
 }
 
 impl RenameReport {
@@ -177,16 +184,25 @@ impl RenameReport {
     }
 
     /// What [`Self::inbound`] counts, as the summary and the commit subject both say it. The
-    /// question set's edits have a number of their own, because a citation is not a link.
+    /// edits to the question set and to the goal set each have a number of their own, because
+    /// neither is a link.
     fn counted(&self) -> String {
         let all = self.inbound().count();
         if self.catalog {
             return format!("{all} citation(s)");
         }
-        let cited = |e: &&Edit| e.file == rename_questions::FILE;
-        match self.edits.iter().filter(cited).count() {
-            0 => format!("{all} inbound link(s)"),
-            n => format!("{} inbound link(s) and {n} question citation(s)", all - n),
+        let within = |set: &rename_questions::Set| {
+            let theirs = |e: &&Edit| e.file == set.file;
+            self.edits.iter().filter(theirs).count()
+        };
+        let cited = within(&rename_questions::QUESTIONS);
+        let expected = within(&rename_questions::GOALS);
+        let links = format!("{} inbound link(s)", all - cited - expected);
+        match (cited, expected) {
+            (0, 0) => links,
+            (n, 0) => format!("{links} and {n} question citation(s)"),
+            (0, n) => format!("{links} and {n} expected answer(s)"),
+            (c, e) => format!("{links}, {c} question citation(s) and {e} expected answer(s)"),
         }
     }
 }
@@ -569,6 +585,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     let to = corpus_id(&corpus_dir, new);
     let mut report = RenameReport {
         commit_subject: String::new(),
+        to_stage: None,
         corpus_dir,
         from: from.clone(),
         to: to.clone(),
@@ -660,11 +677,17 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     }
     let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
     let (old_node, new_node) = (node(&from), node(&to));
-    match rename_questions::respell(root, |id| (id == old_node).then(|| new_node.clone())) {
-        rename_questions::Outcome::Untouched => {}
-        rename_questions::Outcome::Unreadable(set) => report.unhandled.push(set),
-        rename_questions::Outcome::Edited { edits, .. } => report.edits.extend(edits),
-        rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
+    let change = rename_questions::Change {
+        ids: &|id| (id == old_node).then(|| new_node.clone()),
+        class: None,
+    };
+    for set in rename_questions::SETS {
+        match rename_questions::respell(root, set, &change) {
+            rename_questions::Outcome::Untouched => {}
+            rename_questions::Outcome::Unreadable(left) => report.unhandled.push(left),
+            rename_questions::Outcome::Edited { edits, .. } => report.edits.extend(edits),
+            rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
+        }
     }
     if !report.blocked.is_empty() {
         report.edits.clear();
@@ -860,6 +883,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     let to = catalog_entry(new);
     let mut report = RenameReport {
         commit_subject: String::new(),
+        to_stage: None,
         corpus_dir: ".yidam".to_string(),
         from: from.clone(),
         to: to.clone(),
@@ -1015,15 +1039,6 @@ fn link_span(line: &str, target: &str) -> Option<(usize, usize)> {
         .find(|&(start, end)| masked[start..end] == *target)
 }
 
-/// `pub(crate)` for `migrate`, which moves a whole class directory one instance at a time
-/// and wants history to follow each node for the same reason a rename does.
-pub(crate) fn git_mv(root: &Path, from: &Path, to: &Path) -> bool {
-    crate::git::Git::new(root)
-        .arg("mv")
-        .paths([from, to])
-        .succeeded()
-}
-
 /// Apply the plan.
 ///
 /// Every edit is placed before anything is written, and one that cannot be placed blocks the
@@ -1031,8 +1046,8 @@ pub(crate) fn git_mv(root: &Path, from: &Path, to: &Path) -> bool {
 /// finishes, so the moved node's are read from the name it is leaving; the move then goes
 /// before the writes, which land at the names in the plan.
 ///
-/// Nothing observes a half-state either way: the gate reads the working tree, and the tree is
-/// only read once the command returns.
+/// Nothing observes a half-state. A gate that reads the working tree reads it once the command
+/// returns, and one that reads the index (`--staged`) finds it as it was: nothing here stages.
 fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
     let base = root.join(&report.corpus_dir);
     let old_path = base.join(&report.from);
@@ -1066,8 +1081,9 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         } else {
             &["target"]
         };
-        let (out, missed) = if file == rename_questions::FILE && !report.catalog {
-            rename_questions::apply(&text, &edits)
+        let set = rename_questions::set_at(file).filter(|_| !report.catalog);
+        let (out, missed) = if let Some(set) = set {
+            rename_questions::apply(set, &text, &edits)
         } else {
             apply_edits(&text, &edits, |line, e| {
                 place(line, keys, &e.from).or_else(|| match report.catalog {
@@ -1089,11 +1105,7 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
     if let Some(parent) = new_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if !git_mv(root, &old_path, &new_path) {
-        // Not a repository, or the file is untracked. Moving it is still the right outcome —
-        // `git mv` is for history, not for correctness.
-        std::fs::rename(&old_path, &new_path)?;
-    }
+    std::fs::rename(&old_path, &new_path)?;
     for (path, out) in written {
         std::fs::write(&path, out)?;
     }
@@ -1102,6 +1114,9 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         write_moved_from(&new_path, e)?;
     }
 
+    let left = slash(old_path.strip_prefix(root).unwrap_or(&old_path));
+    let files: Vec<String> = report.edits.iter().map(|e| e.file.clone()).collect();
+    report.to_stage = to_stage::to_stage(root, files.into_iter().chain([left, moved]));
     report.applied = true;
     Ok(())
 }
@@ -1154,8 +1169,8 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             moved_from_text(e)
         );
     }
-    let (set, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(set));
+    let (left, prose) = rename_questions::apart(&r.unhandled);
+    out.push_str(&rename_questions::render_unread(&left));
     if !prose.is_empty() {
         let _ = write!(
             out,
@@ -1166,7 +1181,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
     }
-    let _ = write!(out, "\ncommit: {}", r.commit_subject);
+    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
     out.trim_end().to_string()
 }
 
