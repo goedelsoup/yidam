@@ -16,6 +16,7 @@ use yidam_core::yaml::Value;
 
 use super::migrate::{record_file, record_text, MigrateReport, Operation, Unfinished};
 use super::migrate_write::{perform, Record, Step, Text};
+use super::yaml_text::{needs_escape, quoted};
 
 /// One file as a plan read it and as it leaves it. `None` is a file that does not exist.
 #[derive(Debug, Clone)]
@@ -158,21 +159,22 @@ pub(super) fn drafted(report: &MigrateReport) -> Option<Text> {
 /// The drafted record. It states what was done, which the command knows, and leaves the
 /// rationale `[open]`, which it cannot know.
 fn draft(id: &str, record: &str, report: &MigrateReport) -> String {
-    let summary = token(&format!(
-        "Ontology change, `{}`: {}.",
-        report.operation, report.summary
-    ));
+    let did = format!("`{}`: {}.", report.operation, report.summary);
+    let summary = token(&format!("Ontology change, {did}"));
+    // A block holds any text but a line break of its own, or a character only an escape can write.
+    let decision = match did.contains(needs_escape) {
+        true => quoted(&format!("{did}\n")),
+        false => format!("|\n  {did}"),
+    };
     format!(
         "id: {id}\n\
          summary: {summary}\n\
          context: |\n  \
            Drafted by `yidam migrate`, which performed the change and wrote `{record}`.\n\
-         decision: |\n  \
-           `{}`: {}.\n\
+         decision: {decision}\n\
          rationale: |\n  \
            [open] Nobody has written why yet. `yidam migrate` knows what changed and not why:\n  \
-           say what the class got wrong, and what else was considered.\n",
-        report.operation, report.summary
+           say what the class got wrong, and what else was considered.\n"
     )
 }
 

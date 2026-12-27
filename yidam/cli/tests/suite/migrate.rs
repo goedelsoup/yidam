@@ -76,6 +76,13 @@ impl Corpus {
         self.dir.path()
     }
 
+    /// Every file a migration wrote under `.yidam/` that no commit holds.
+    fn untracked(&self) -> Vec<String> {
+        let args = ["ls-files", "--others", "--exclude-standard", ".yidam"];
+        let listed = common::git::out(self.path(), &args);
+        listed.lines().map(str::to_string).collect()
+    }
+
     pub(crate) fn git(&self, args: &[&str]) {
         common::git::git(self.path(), args);
     }
@@ -446,6 +453,105 @@ fn a_value_rename_keeps_the_quoting_of_a_block_list_item() {
     let text = c.read(".yidam/corpus/gage/valley-bridge.yml");
     assert!(text.contains("  units: \"24\"\n"), "{text}");
     assert!(c.gate_is_clean());
+}
+
+/// #2870: the value typed is the value read back, from the class file, the instances and both
+/// records, whatever it holds, and it can be renamed again.
+#[test]
+fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
+    use yidam_core::yaml::Value;
+    let parsed = |c: &Corpus, file: &str| -> Value {
+        let text = c.read(file);
+        yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}\n{text}"))
+    };
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values: [cubic feet per second, cubic metres per second]\n",
+    );
+    let mut from = "cubic feet per second";
+    for to in [
+        "a\\q: b",
+        "C:\\temp: x",
+        "say \"so\": c\\d",
+        "one\ntwo: \"3\"",
+        " led and trailed ",
+        "yes",
+        "1.0",
+        "null",
+        "~",
+    ] {
+        let before = c.untracked();
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", from, to]);
+        assert!(ok, "{to:?}: {out}");
+        let class = parsed(&c, ".yidam/corpus/gage.ont.yml");
+        let units = class["properties"].as_sequence().unwrap().iter();
+        let units = units.filter(|p| p["name"].as_str() == Some("units"));
+        let set: Vec<_> = units
+            .flat_map(|p| p["values"].as_sequence().unwrap())
+            .collect();
+        assert_eq!(set[0].as_str(), Some(to));
+        assert_eq!(set[1].as_str(), Some("cubic metres per second"));
+        let node = parsed(&c, ".yidam/corpus/gage/valley-bridge.yml");
+        assert_eq!(node["properties"]["units"].as_str(), Some(to));
+
+        let records: Vec<_> = c
+            .untracked()
+            .into_iter()
+            .filter(|f| !before.contains(f))
+            .collect();
+        assert_eq!(records.len(), 2, "{records:?}");
+        for file in records {
+            let record = parsed(&c, &file);
+            let keys: &[&str] = match file.contains("/decisions/") {
+                true => &["summary", "decision"],
+                false => &["summary"],
+            };
+            for key in keys {
+                let said = record[*key].as_str().unwrap();
+                assert!(said.contains(&format!("`{to}`")), "{file} {key}: {said:?}");
+            }
+        }
+        let subject = out
+            .lines()
+            .find_map(|l| l.strip_prefix("commit: "))
+            .unwrap();
+        assert!(subject.ends_with("file(s))"), "{subject}");
+        assert!(c.gate_is_clean(), "{to:?}");
+        from = to;
+    }
+}
+
+/// A value written with an anchor, a tag or a comment after a tab is more than the value, on the
+/// declaration or on an instance. The rename is refused and nothing is written.
+#[test]
+fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
+    let old = "cubic feet per second";
+    let rename = ["migrate", "value", "gage", "units", old, "cfs"];
+    for written in [
+        format!("&u {old}"),
+        format!("!!str {old}"),
+        format!("{old}\t# note"),
+        format!("\"{old}\"\t# \"note\""),
+    ] {
+        let declared = Corpus::new();
+        with_units_set(&declared, &format!("    values:\n      - {written}\n"));
+        let held = Corpus::new();
+        with_units_set(&held, &format!("    values: [{old}]\n"));
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = held
+            .read(node)
+            .replace(&format!("units: {old}"), &format!("units: {written}"));
+        assert!(text.contains(&written), "the fixture drifted:\n{text}");
+        std::fs::write(held.path().join(node), text).unwrap();
+        held.git(&["commit", "-qam", "migrate: a value written another way"]);
+        for c in [declared, held] {
+            assert!(c.gate_is_clean(), "{written}");
+            let (ok, out) = c.run(&rename);
+            assert!(!ok && out.contains("cannot rewrite"), "{written}: {out}");
+            assert!(!c.dirty(), "{written}");
+        }
+    }
 }
 
 /// The refusals, each of which leaves the tree as it found it: no set, a value outside it,
