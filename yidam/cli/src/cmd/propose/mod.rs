@@ -453,7 +453,7 @@ fn plan<'a>(
         // and a question already asked in either form must not be asked again.
         let retired = closable.contains(&e.node);
         if !retired {
-            if let Some(reason) = draft::asked_of_another(&live, &e, &text) {
+            if let Some(reason) = draft::asked_of_another(&live, &e, &read(root, &e.node)) {
                 // One row for the check and the file, about the first finding with no question.
                 let said = |s: &Skipped| s.check == e.check && s.node == e.node;
                 if !drafts.skipped.iter().any(said) {

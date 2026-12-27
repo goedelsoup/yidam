@@ -2051,40 +2051,39 @@ fn a_class_file_finding_with_no_question_is_reported_with_the_one_that_stands() 
         &(bound("a") + &second),
     );
     commit(root, "revise: two bad bounds");
-    assert_quoted(root, &[("open", "bogus-a")]);
-    assert!(propose(root, &[]).success());
-    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
-
-    // Its own finding still fails: nothing to list, and nothing untrue to say.
     let skipped = |root: &Path| {
         json(root, &["--dry-run"])["skipped"]
             .as_array()
             .unwrap()
             .clone()
     };
-    let text = propose(root, &["--dry-run"]).stdout;
-    assert!(
-        text.contains("The gate is failing") && !text.contains(NONE_FAILS),
-        "{text}"
-    );
-    assert!(skipped(root).is_empty());
+    assert_quoted(root, &[("open", "bogus-a")]);
+    assert!(skipped(root).is_empty(), "no question stands yet");
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
 
+    // The second is listed whether or not the finding the question is about still fails.
     let held = std::fs::read_to_string(&class).unwrap();
+    let id = held.split("- id: ").nth(1).unwrap().lines().next().unwrap();
+    let names_both = |root: &Path| {
+        assert_quoted(root, &[]);
+        let rows = skipped(root);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["check"], "edge-cardinality-invalid");
+        assert_eq!(rows[0]["node"], ".yidam/corpus/concept.ont.yml");
+        let reason = rows[0]["reason"].as_str().unwrap();
+        let (fails, stands) = reason.split_once(id).unwrap();
+        assert!(fails.contains("bogus-b"), "{reason}");
+        assert!(stands.contains("bogus-a"), "{reason}");
+        let text = propose(root, &["--dry-run"]).stdout;
+        assert!(text.contains(reason), "{text}");
+        assert!(text.contains("The gate is failing"), "{text}");
+        assert!(!text.contains(NONE_FAILS), "{text}");
+    };
+    names_both(root);
     std::fs::write(&class, held.replacen(&bound("a"), "", 1)).unwrap();
     commit(root, "revise: the first is fixed");
-    assert_quoted(root, &[]);
-    let id = held.split("- id: ").nth(1).unwrap().lines().next().unwrap();
-    let rows = skipped(root);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["check"], "edge-cardinality-invalid");
-    assert_eq!(rows[0]["node"], ".yidam/corpus/concept.ont.yml");
-    let text = propose(root, &["--dry-run"]).stdout;
-    for said in [rows[0]["reason"].as_str().unwrap(), &text] {
-        for word in [id, "bogus-a", "bogus-b"] {
-            assert!(said.contains(word), "{word}: {said}");
-        }
-    }
-    assert!(!text.contains(NONE_FAILS), "{text}");
+    names_both(root);
 
     // With both fixed the question is retired, and then nothing fails.
     let held = std::fs::read_to_string(&class).unwrap();

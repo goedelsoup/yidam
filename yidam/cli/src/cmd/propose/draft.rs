@@ -212,22 +212,26 @@ impl Live {
     }
 }
 
-/// Why `e` gets no question in a class file whose questions of its check are all about other
-/// findings. `None` where it has none of its check, or one about a finding in `live`.
+/// Why `e` gets no question in a file whose standing questions of its check are about other
+/// findings. `None` where `held`, the file on disk, has none of its check, or has its own.
 ///
 /// A class file is matched by check and file (RFC-0020), so the question that stands there is
 /// neither retired nor joined by another. The report names it instead (#2922).
-pub fn asked_of_another(live: &Live, e: &Eligible, text: &str) -> Option<String> {
-    let held = crate::findings::parse(text);
+pub fn asked_of_another(live: &Live, e: &Eligible, held: &str) -> Option<String> {
+    let held = crate::findings::parse(held);
     let held: Vec<_> = held.iter().filter(|f| f.check == e.check).collect();
-    if held.iter().any(|f| live.holds_record(&e.node, f)) {
+    // One whose words the clock or a person changed cannot be shown to be about another.
+    let own = |f: &crate::findings::Finding| {
+        live.clocked(&e.check, &e.node) || !f.id_is_ours() || flat(&f.detail) == flat(&e.detail)
+    };
+    if held.iter().any(|f| own(f)) {
         return None;
     }
     let f = held.first()?;
     Some(format!(
-        "this finding fails and has no question: {}. A class file holds one question for each \
-         check, and `{}` already stands there about another finding: {}. Once that one is \
-         settled, remove its record and the next run asks about this one",
+        "this finding fails and has no question: {}. The file holds one question for each check, \
+         and `{}` already stands there about another finding: {}. Once that finding is fixed and \
+         its record is removed, the next run asks about this one",
         flat(&e.detail),
         f.id,
         flat(&f.detail)
