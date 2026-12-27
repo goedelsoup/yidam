@@ -7,8 +7,8 @@
 //! the server while it starts. [`log_line!`] drops the failure instead.
 //!
 //! It **waits when the pipe is full**, and a pipe fills once nobody reads it. On the thread that
-//! accepts connections that is every client's answer. So `serve --http` calls [`never_wait`],
-//! and from there on a line is put in a [`Queue`], which a thread of its own writes. Nothing else
+//! accepts connections that is every client's answer. So `main` calls [`never_wait`] for
+//! `serve --http`, before it warns of anything, and from there on a line is put in a [`Queue`], which a thread of its own writes. Nothing else
 //! in this program does: with no server there is nobody for a wait to hold up, and over stdio the
 //! one client holds both ends.
 //!
@@ -68,6 +68,16 @@ pub(crate) fn log_always(line: Arguments<'_>) {
     match QUEUE.get() {
         Some(queue) => queue.push_always(line),
         None => write_line(&mut std::io::stderr(), line),
+    }
+}
+
+/// A warning that `main` gives before the command runs.
+///
+/// With no queue this is `eprintln!`, panic and all, which is #2796.
+pub(crate) fn warn_first(line: Arguments<'_>) {
+    match QUEUE.get() {
+        Some(queue) => queue.push(line),
+        None => eprintln!("{line}"),
     }
 }
 
