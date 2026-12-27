@@ -14,7 +14,8 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
   that there is nothing to commit. One that runs `git add -A` needs no change.
 - **`git commit -a` is not enough.** It leaves out a file git does not track yet, which a moved node
   now is.
-- `--format json` prints what it printed before. Its `edits` and `moves` name the files.
+- **`--format json` lists the same paths under `to_stage` (#2898).** It is an array on every run, and
+  empty where nothing was written. Pass them to `git --literal-pathspecs add -A --`.
 
 `git log --follow` finds a moved node's history where the two versions are at least 50% alike. A
 short node can fall below that. So can one whose links are mostly to its own class, when the class is

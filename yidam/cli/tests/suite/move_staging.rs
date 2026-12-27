@@ -5,10 +5,13 @@
 //! new path with every link to it still naming the old one. They stage nothing now, and print the
 //! `git add` that stages all of it. Each half is asserted here with `graph-check --staged`, the
 //! gate that reads the index.
+//!
+//! `--format json` lists the same paths under `to_stage` (#2898).
 
 use crate::common;
 use crate::migrate::Corpus;
 use crate::migrate_move::runs;
+use crate::migrate_report::report;
 
 const LOW_FLOW: &str = ".yidam/corpus/concept/low-flow.yml";
 
@@ -253,4 +256,119 @@ fn a_name_git_would_read_as_a_pattern_stages_that_file_alone() {
         assert!(index(&c).contains("concept/flow[1].yml"), "{}", run.stdout);
         assert!(!index(&c).contains("concept/flow1.yml"), "{}", run.stdout);
     }
+}
+
+/// `to_stage`. It fails where the field is absent, which is not the same as empty.
+fn to_stage(report: &serde_json::Value) -> Vec<&str> {
+    let paths = report["to_stage"].as_array();
+    let paths = paths.unwrap_or_else(|| panic!("no `to_stage` array in {report}"));
+    paths.iter().map(|p| p.as_str().expect("a path")).collect()
+}
+
+/// Stage `paths` the way a script does, which passes each one as it was printed.
+fn stage(c: &Corpus, paths: &[&str]) {
+    let add = ["--literal-pathspecs", "add", "-A", "--"];
+    c.git(&[&add[..], paths].concat());
+}
+
+#[test]
+fn json_lists_the_paths_the_text_names() {
+    let list: &[&str] = &["migrate", "property", "gage", "units", "unit"];
+    let moves = MOVES.iter().map(|(args, ..)| *args);
+    for args in moves.filter(|a| a[1] != "merge").chain([list]) {
+        let when = args.join(" ");
+        let text = runs(&Corpus::with_questions(), args);
+        let c = Corpus::with_questions();
+        let report = report(&c, args);
+        let paths = to_stage(&report);
+        assert_eq!(stage_line(&text)[2..], paths, "{when}");
+        assert!(!paths.is_empty(), "{when}");
+
+        stage(&c, &paths);
+        both_trees_pass(&c, &format!("{when}, staged from JSON"));
+        c.git(&["commit", "-qm", report["commit_subject"].as_str().unwrap()]);
+        assert!(!c.dirty(), "{when} left something out of its commit");
+    }
+}
+
+/// The directories the text falls back to are what JSON lists too: `.yidam` over a move nobody
+/// staged, and the areas of `.yidam/` past ten files.
+#[test]
+fn json_lists_a_directory_where_the_text_names_one() {
+    let c = Corpus::with_questions();
+    runs(&c, &RENAME);
+    let after = report(&c, &["rename", "concept/hydropeaking", "concept/ramping"]);
+    assert_eq!(to_stage(&after), [".yidam"]);
+
+    let c = Corpus::with_questions();
+    let node = c.read(SIBLING);
+    for n in 0..10 {
+        let file = format!(".yidam/corpus/concept/flow-{n}.yml");
+        std::fs::write(c.path().join(file), &node).unwrap();
+    }
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "observe: ten more"]);
+    let many = report(&c, &["migrate", "class", "concept", "idea"]);
+    let paths = to_stage(&many);
+    assert!(paths.contains(&".yidam/corpus"), "{paths:?}");
+    stage(&c, &paths);
+    c.git(&["commit", "-qm", "migrate: many"]);
+    assert!(!c.dirty(), "{paths:?}");
+}
+
+/// A shell and git each read a name their own way. The text quotes for both, and JSON for neither.
+#[test]
+fn json_lists_a_path_as_it_is_on_disk_and_leaves_out_an_ignored_one() {
+    let c = Corpus::with_questions();
+    let odd = ".yidam/corpus/concept/flow[1].yml";
+    let moved = report(&c, &["rename", "concept/low-flow", "concept/flow[1]"]);
+    let paths = to_stage(&moved);
+    assert!(
+        paths.contains(&odd) && paths.contains(&LOW_FLOW),
+        "{paths:?}"
+    );
+    stage(&c, &paths);
+    c.git(&["commit", "-qm", "migrate: an odd name"]);
+    assert!(!c.dirty(), "{paths:?}");
+
+    let c = Corpus::with_questions();
+    std::fs::write(c.path().join(".gitignore"), "low-flow-statistics.yml\n").unwrap();
+    let ignored = report(&c, &RENAME);
+    let paths = to_stage(&ignored);
+    assert!(
+        paths.contains(&LOW_FLOW) && !paths.contains(&RENAMED),
+        "{paths:?}"
+    );
+}
+
+/// The array is there and empty for a dry run, a refusal, a migration with nothing to do, and a
+/// corpus that is in no repository.
+#[test]
+fn json_has_an_empty_list_where_there_is_nothing_to_stage() {
+    let c = Corpus::with_questions();
+    for (args, blocked) in [
+        (
+            &["rename", "concept/low-flow", "concept/x", "--dry-run"][..],
+            false,
+        ),
+        (&["migrate", "--dry-run", "class", "gage", "gauge"], false),
+        (
+            &["rename", "concept/low-flow", "concept/hydropeaking"],
+            true,
+        ),
+        (&["migrate", "class", "gage", "concept"], true),
+        (&["migrate", "findings"], false),
+    ] {
+        let report = report(&c, args);
+        assert_eq!(to_stage(&report), [""; 0], "{args:?}");
+        assert_eq!(report["applied"], false, "{args:?}");
+        let why = report["blocked"].as_array().unwrap();
+        assert_eq!(!why.is_empty(), blocked, "{args:?}: {why:?}");
+    }
+    assert!(!c.dirty());
+
+    std::fs::remove_dir_all(c.path().join(".git")).unwrap();
+    let outside = report(&c, &RENAME);
+    assert_eq!(outside["applied"], true);
+    assert_eq!(to_stage(&outside), [""; 0]);
 }

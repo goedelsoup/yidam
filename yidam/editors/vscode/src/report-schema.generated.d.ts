@@ -2039,6 +2039,10 @@ export interface YidamReportEnvelope {
    */
   commit_subject?: string;
   /**
+   * `rename` and `migrate`. What to stage before the commit, since neither command stages anything: the paths the `stage:` line of the text report names, relative to `root`. A moved file is here at both its old path and its new one. Past ten files it names their directories instead, and it is `.yidam` where an earlier move was not staged. Each path is as it is on disk, so pass them to `git --literal-pathspecs add -A --`. A path git ignores is left out. Always present, and empty where there is nothing to stage: a dry run, a refusal, a migration with nothing to do, or no git repository.
+   */
+  to_stage?: string[];
+  /**
    * `regen --check` only. REGEN blocks whose committed content is not what their generator produces. Empty when `passed`. Computed by running the same generator list `yidam regen` runs — a check walking its own list would be the third list that command exists to have prevented.
    */
   stale?: {

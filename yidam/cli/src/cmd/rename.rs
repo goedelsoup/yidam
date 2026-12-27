@@ -158,10 +158,9 @@ pub struct RenameReport {
     /// moved", and GRAPH.md is explicit that reaching for the closest existing verb beats
     /// inventing one.
     pub commit_subject: String,
-    /// What to stage before that commit, once applied. The printed report's alone: JSON names
-    /// every file already, under `edits` and `moves`.
-    #[serde(skip)]
-    pub(crate) to_stage: Option<ToStage>,
+    /// What to stage before that commit: the paths the printed `git add` names. JSON has it on
+    /// every run, empty where nothing was written (#2898).
+    pub(crate) to_stage: ToStage,
 }
 
 impl RenameReport {
@@ -585,7 +584,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     let to = corpus_id(&corpus_dir, new);
     let mut report = RenameReport {
         commit_subject: String::new(),
-        to_stage: None,
+        to_stage: ToStage::default(),
         corpus_dir,
         from: from.clone(),
         to: to.clone(),
@@ -883,7 +882,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     let to = catalog_entry(new);
     let mut report = RenameReport {
         commit_subject: String::new(),
-        to_stage: None,
+        to_stage: ToStage::default(),
         corpus_dir: ".yidam".to_string(),
         from: from.clone(),
         to: to.clone(),
@@ -1181,7 +1180,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
