@@ -193,7 +193,8 @@ query goes through. A rule corpus therefore learns that a norm names a property 
 not declare when it commits the norm, not when some host binds it.
 
 A class may be named as the norm class by one role only. A second role naming it is a load
-error.
+error. So is a class and a relationship of one name in one role: a gap (§9) names a term by its
+name alone, and two gaps on that name could not be told apart (#2829).
 
 **Fixtures.** A role may carry `fixtures/*.toml`: small subjects written directly in the
 role's vocabulary, so they need no binding. `intersect check` evaluates every norm against

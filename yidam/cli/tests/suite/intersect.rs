@@ -4461,6 +4461,45 @@ fn a_parameter_of_another_type_or_value_or_named_selected_is_a_load_error() {
     );
 }
 
+/// A class and a relationship of one name are refused (#2829).
+///
+/// A gap names the term it could not ask by its name alone. With both unbound, two gaps read the
+/// same, and `diff` kept one row for the two, so binding the class only showed no change. Each
+/// state of the binding is refused, the one that binds the class and not the relationship too.
+#[test]
+fn a_role_that_gives_a_class_and_a_relationship_one_name_is_refused() {
+    let tmp = world();
+    let (rules, root) = (tmp.path().join("rules"), tmp.path().join("host"));
+    let one_name = |path: &Path| {
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(text.contains("rests-on"), "{}", path.display());
+        std::fs::write(path, text.replace("rests-on", "source")).unwrap();
+    };
+    one_name(&rules.join(".yidam/roles/evidence/role.toml"));
+    one_name(&rules.join(".yidam/roles/evidence/fixtures/small.toml"));
+    one_name(&rules.join(".yidam/corpus/norm/sourced.yml"));
+    let binding = root.join(".yidam/intersections/evidence.toml");
+    one_name(&binding);
+
+    let refused = |dir: &Path, args: &[&str]| {
+        let said = intersect(dir, args).failed().said();
+        for needle in [
+            ".yidam/roles/evidence/role.toml",
+            "`source` is both a class and a relationship",
+        ] {
+            assert!(said.contains(needle), "{args:?} lacks {needle:?}:\n{said}");
+        }
+    };
+    refused(&rules, &["check"]);
+    refused(&root, &["run", "evidence"]);
+    let bound = std::fs::read_to_string(&binding).unwrap();
+    let class_only = &bound[..bound.find("[layers.relationships.source]").unwrap()];
+    std::fs::write(&binding, class_only).unwrap();
+    refused(&root, &["run", "evidence"]);
+    std::fs::write(&binding, class_only.replace("source = [\"exhibit\"]\n", "")).unwrap();
+    refused(&root, &["run", "evidence"]);
+}
+
 /// A role that declares no parameter writes no `parameters`, and a norm with no value for a
 /// declared one is passed nothing: its row has no `parameters` either.
 #[test]

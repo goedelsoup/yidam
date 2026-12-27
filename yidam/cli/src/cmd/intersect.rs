@@ -872,6 +872,13 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
     }
 
     for (rel, decl) in &file.relationships {
+        // A gap carries the term alone, so two gaps on one name read as one (#2829).
+        if file.classes.contains_key(rel) {
+            bail!(
+                "{toml_rel}: `{rel}` is both a class and a relationship; a gap names a term by its \
+                 name alone, so give one of them another name"
+            );
+        }
         for end in [&decl.from, &decl.to] {
             if !file.classes.contains_key(end) {
                 bail!("{toml_rel}: relationship `{rel}` names `{end}`, which the role does not declare as a class");
