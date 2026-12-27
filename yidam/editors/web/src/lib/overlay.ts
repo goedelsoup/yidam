@@ -24,8 +24,8 @@
  * event goes out when the reply comes back: whatever the map holds for the buffer at that
  * moment is the server's answer to this text, empty included.
  *
- * A barrier can also be refused by a child that is still up: a check panicked on the change, so
- * nobody judged the text. That is an `unjudged` event to every page holding the buffer. It is
+ * A barrier can also be refused by a child that is still up: a check panicked on the change, or
+ * the lint baseline does not parse, so nobody judged the text. That is an `unjudged` event to every page holding the buffer. It is
  * never a verdict, because the map still holds the answer to an earlier text.
  *
  * The server judges every buffer it holds on every change, so one text that panics a check has
@@ -33,6 +33,11 @@
  * all. The bridge marks a refused buffer and, after the next barrier that succeeds, sends its
  * verdict as well — where that barrier was sent after the buffer's latest text, and not before.
  * A close is followed by a barrier for that reason, while any buffer remains.
+ *
+ * For the same reason a change or close in one buffer can alter another's findings: two drafts
+ * with one label, or an edge to a draft that was renamed away. After each barrier that succeeds,
+ * a buffer whose findings are not the ones its pages were last sent gets a new verdict, and the
+ * rest get nothing.
  *
  * # Degrading loudly
  *
@@ -57,6 +62,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { spawnReport } from './cli.ts'
 import { LspClient, LspExited, describeExit, type Exit, type Spawn } from './lsp.ts'
 import { describeUnavailable } from './messages.ts'
@@ -166,6 +172,8 @@ interface Doc {
   sent: number | null
   /** The barrier after this buffer was refused, and no verdict has gone out since. */
   refused: boolean
+  /** The findings of the last verdict its holders were sent, or `null` where there was none. */
+  told: Diagnostic[] | null
 }
 
 interface Corpus {
@@ -231,7 +239,7 @@ export class OverlayBridge {
     const invalid = docIdError(doc)
     if (invalid !== null) return { ok: false, status: 400, error: invalid }
 
-    const entry = this.docs.get(doc) ?? { text, holders: new Set<string>(), opened: false, sent: null, refused: false }
+    const entry = this.docs.get(doc) ?? { text, holders: new Set<string>(), opened: false, sent: null, refused: false, told: null }
     entry.text = text
     entry.sent = null
     entry.holders.add(client)
@@ -383,6 +391,12 @@ export class OverlayBridge {
     }
     this.corpusDir = corpus.corpusDir
     this.root = corpus.root
+    if (this.subscribers.size === 0) {
+      // The last page left before there was a child for `unsubscribe` to stop, so start none.
+      this.state = 'idle'
+      this.starting = null
+      return LET_GO
+    }
 
     this.starts += 1
     this.startTimes.push(this.deps.now())
@@ -470,8 +484,8 @@ export class OverlayBridge {
 
   /**
    * Wait until the child has judged everything sent so far, then send the verdict owed to each
-   * refused buffer, and `asking`'s answer: the `seq` its verdict went out as, or why there is
-   * none.
+   * other buffer that was refused or whose findings changed, and `asking`'s answer: the `seq`
+   * its verdict went out as, or why there is none.
    *
    * Every answer is acted on here, as it is read. Two can be read in one chunk, and an earlier
    * one acted on any later would land on top of the one after it.
@@ -489,9 +503,15 @@ export class OverlayBridge {
       return current() ? this.unjudged(client, asking, e) : String(e)
     }
     for (const [doc, held] of this.docs) {
-      if (doc !== asking && held.refused && held.sent !== null && held.sent <= mark) this.publish(doc)
+      if (doc === asking || held.sent === null || held.sent > mark) continue
+      if (held.refused || !isDeepStrictEqual(this.findings(doc), held.told)) this.publish(doc)
     }
     return current() ? this.publish(asking as string) : this.seq
+  }
+
+  /** What the child last published for the doc. Nothing published is no findings. */
+  private findings(doc: string): Diagnostic[] {
+    return this.diagnostics.get(this.pathOf(doc)) ?? []
   }
 
   /** Send the doc's current verdict to everyone holding it. Returns the seq it went out as. */
@@ -500,7 +520,8 @@ export class OverlayBridge {
     const seq = ++this.seq
     if (entry === undefined) return seq
     entry.refused = false
-    const verdict: Verdict = { doc, diagnostics: this.diagnostics.get(this.pathOf(doc)) ?? [], seq }
+    entry.told = this.findings(doc)
+    const verdict: Verdict = { doc, diagnostics: entry.told, seq }
     for (const holder of entry.holders) {
       this.subscribers.get(holder)?.send({ event: 'verdict', data: verdict })
     }
@@ -540,7 +561,9 @@ export class OverlayBridge {
     this.detail = describeExit(exit)
     this.diagnostics.clear()
     // The replay judges every buffer afresh, so nothing is owed from this child.
-    for (const entry of this.docs.values()) Object.assign(entry, { opened: false, sent: null, refused: false })
+    for (const entry of this.docs.values()) {
+      Object.assign(entry, { opened: false, sent: null, refused: false, told: null })
+    }
     this.broadcast()
   }
 
