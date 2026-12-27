@@ -122,6 +122,7 @@ pub(crate) mod tracked;
 mod vault;
 mod vocabulary;
 mod web;
+mod yaml_text;
 
 pub use args::{FormatArg, GateFormatArg, RootArg};
 pub use backfill::BackfillArgs;
