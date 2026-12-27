@@ -123,6 +123,9 @@ pub struct Violation {
     /// two defensible repairs has none here, whatever its message suggests.
     /// [`super::fix::withhold`] then drops the ones in text this repository should not edit.
     pub fix: Vec<FixEdit>,
+    /// What this finding is about, where [`Self::detail`] also says what the check measured.
+    /// Read by [`Self::about`]. In no report.
+    pub about: Option<String>,
 }
 
 impl Violation {
@@ -134,7 +137,22 @@ impl Violation {
             severity: None,
             span_scope: None,
             fix: Vec::new(),
+            about: None,
         }
+    }
+
+    /// Name what this finding is about, where its words also hold a measurement: the length of
+    /// a file, or the line a passage moved to. An edit elsewhere changes those, and the finding
+    /// is still the same one (#2966).
+    pub fn concerning(mut self, about: impl Into<String>) -> Self {
+        self.about = Some(about.into());
+        self
+    }
+
+    /// What tells this finding from another of its check on its node: its words, or the part of
+    /// them that is not a measurement.
+    pub fn about(&self) -> &str {
+        self.about.as_deref().unwrap_or(&self.detail)
     }
 
     /// Attach the repair. An empty list is no repair.
@@ -354,6 +372,7 @@ mod tests {
             severity: None,
             span_scope: None,
             fix: Vec::new(),
+            about: None,
             age: Some(crate::cmd::lint::history::Age {
                 sha: "abc".into(),
                 ts: 1,
