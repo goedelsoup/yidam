@@ -7,7 +7,7 @@ Read it fully before taking any action.
 
 An yidam-derived repository is a living knowledge artifact — a structured body of knowledge
 maintained by humans and agents through git. The repository's git history **is** the knowledge
-graph: every commit is an event, every file is a node, every markdown link is an edge.
+graph: every commit is an event, every file is a node, every `links:` entry is an edge.
 
 This is not a software project. It is a research instrument.
 

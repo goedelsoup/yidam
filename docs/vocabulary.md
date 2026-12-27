@@ -13,7 +13,7 @@ senses, each sense is named separately below and the docs use the qualified form
 | **corpus** | The living knowledge graph — all domain nodes and their edges |
 | **catalog** | Provenance layer — one node per external data source |
 | **node** | A single file; one concept, relation, artifact node, or open question |
-| **edge** | A markdown link between two nodes — directional |
+| **edge** | A typed, directional `links:` entry from one node to another. A link in prose cites; it is not an edge |
 | **corpus node** | An authored or generated domain knowledge claim |
 | **catalog node** | A source descriptor (dataset, paper, API) |
 | **artifact node** | A corpus node describing a thing produced or found in the domain. Distinct from an **artifact**, which is bytes in a vault |

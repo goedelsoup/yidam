@@ -93,7 +93,7 @@ the graph is the repository:
 | Git | Graph |
 |---|---|
 | a file | a node — one concept, relation, artifact, or open question |
-| a markdown link `[label](path)` | a directional edge |
+| a `links:` entry | a typed, directional edge |
 | a commit | a knowledge event |
 | a branch | a parallel inquiry thread |
 | a merge | a synthesis |
