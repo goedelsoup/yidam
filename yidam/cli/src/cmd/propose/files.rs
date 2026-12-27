@@ -22,7 +22,12 @@ use crate::git::Git;
 pub(super) const NO_FILE: &str = "it names no file committed under `.yidam/`, and a question is \
                                   written only into one that is";
 
-/// The files a draft may write: those `HEAD` holds under `.yidam/`.
+/// Why a finding on some other file of `.yidam/` has no draft. Nothing closes a question there,
+/// and it would hold back every later one of its check on the file (#2963).
+pub(super) const NO_KIND: &str = "it is on a file that is not a node, a class or a catalog entry, \
+                                  and nothing would close a question there";
+
+/// The files a finding's name may mean: those `HEAD` holds under `.yidam/`.
 ///
 /// The commit and not the disk, because an ignored file is on disk and a draft would add it. Only
 /// `.yidam/`, because that is all [`super::write::require_committed_corpus`] holds to the commit:

@@ -759,3 +759,47 @@ fn a_file_lint_refuses_stops_the_run_before_anything_is_drafted() {
         );
     }
 }
+
+/// `serve --root` drafts over a corpus below the top of its repository, where git names most
+/// paths from the top. A finding's file is found there, and `accept` follows its line.
+#[test]
+fn a_corpus_below_the_top_of_its_repository_resolves_its_findings() {
+    let made = repo();
+    let top = tempfile::tempdir().unwrap();
+    let root = &top.path().join("sub");
+    std::fs::create_dir(root).unwrap();
+    std::fs::rename(made.path().join(".yidam"), root.join(".yidam")).unwrap();
+    git(top.path(), &["init", "-q", "-b", "main"]);
+    git(top.path(), &["config", "user.email", "t@t"]);
+    git(top.path(), &["config", "user.name", "Tester"]);
+    let entry = ".yidam/catalog/d.md";
+    let source = |above: &str, link: &str| {
+        let text = format!("---\nname: d\nsummary: A source.\n---\n\n{above}[it](./{link})\n");
+        std::fs::write(root.join(entry), text).unwrap();
+    };
+    source("", "gone-a.md");
+    commit(root, "genesis: corpus");
+
+    let report = planned(root).unwrap().report;
+    let asked = report.proposals.iter().map(|p| p.node.as_str());
+    assert_eq!(asked.collect::<Vec<_>>(), [entry], "{report:?}");
+    assert_eq!(report.skipped, [], "{report:?}");
+
+    let draft = |name: &str, above: &str, link: &str| {
+        git(root, &["switch", "-q", "-c", &format!("propose/{name}")]);
+        source(above, link);
+        commit(root, "revise: by hand");
+        git(root, &["switch", "-q", "main"]);
+        let tip = format!("propose/{name}");
+        write::git(root, None, &["rev-parse", &tip], None).unwrap()
+    };
+    let swap = draft("swap", "\n\n", "gone-b.md");
+    let refused = accept::accept(root, &[swap]).unwrap_err().to_string();
+    assert!(refused.contains("d.md:8"), "{refused}");
+    let moved = draft("moved", "\n", "gone-a.md");
+    let said = accept::render(&accept::accept(root, &[moved]).unwrap());
+    assert!(
+        said.contains("d.md:7 (was .yidam/catalog/d.md:6)"),
+        "{said}"
+    );
+}

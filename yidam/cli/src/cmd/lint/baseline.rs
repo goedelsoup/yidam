@@ -416,6 +416,13 @@ impl Baseline {
         self.violations.get(check).map_or(&[], Vec::as_slice)
     }
 
+    /// How many corpus-touching commits `entry` has stood for, where that is as many as
+    /// [`Self::expire_after`] allows and so it forgives nothing.
+    pub fn out_of_time(&self, entry: &Entry, corpus_commits: &[String]) -> Option<usize> {
+        let limit = self.expire_after?;
+        age(entry, corpus_commits).filter(|age| *age >= limit)
+    }
+
     /// [`Self::blessed`] for tests that name a head and no history.
     #[cfg(test)]
     pub fn from_checks(checks: &[Check], previous: &Self, head: &str, unasked: &[&str]) -> Self {
@@ -755,10 +762,7 @@ fn compare(
                 entries[at] = None;
             }
             // On this entry's own clock, and no other entry's on the node.
-            let Some(commits) = baseline
-                .expire_after
-                .and_then(|limit| age(entry, corpus_commits).filter(|age| *age >= limit))
-            else {
+            let Some(commits) = baseline.out_of_time(entry, corpus_commits) else {
                 continue;
             };
             out.expired.push(Expired {

@@ -469,6 +469,10 @@ fn plan<'a>(
             drafts.skip(&e.check, &e.node, files::NO_FILE);
             continue;
         }
+        if verify::Kind::of(&e.node).is_none() {
+            drafts.skip(&e.check, &e.node, files::NO_KIND);
+            continue;
+        }
         let text = drafts.text(&e.node);
         // Records first, legacy paragraphs beside them: a corpus mid-migration carries both,
         // and a question already asked in either form must not be asked again.

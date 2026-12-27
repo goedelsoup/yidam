@@ -2098,7 +2098,7 @@ fn a_class_file_finding_with_no_question_is_reported_with_the_one_that_stands() 
 
 // ── a finding that names its line (#2937) ─────────────────────────────────────
 
-const RECORD: &str = ".yidam/decisions/d.md";
+const ENTRY: &str = ".yidam/catalog/d.md";
 
 fn put(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
@@ -2106,13 +2106,17 @@ fn put(root: &Path, rel: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A decision record whose prose links to each of `targets`, the first on line 7.
+/// A catalog entry whose prose links to each of `targets`, the first on line 7. An empty one is
+/// a line with no link.
 fn linking(targets: &[&str]) -> String {
     let links: String = targets
         .iter()
-        .map(|t| format!("See [it]({t}).\n"))
+        .map(|t| match *t {
+            "" => "\n".to_string(),
+            t => format!("See [it]({t}).\n"),
+        })
         .collect();
-    format!("---\nid: d\nsummary: A choice.\n---\n\n# D\n{links}")
+    format!("---\nname: d\nsummary: A source.\n---\n\n# D\n{links}")
 }
 
 /// A corpus where nothing fails but what a test adds.
@@ -2151,30 +2155,32 @@ fn skipped(root: &Path) -> Vec<(String, String)> {
 fn a_finding_that_names_its_line_is_asked_about_in_its_file() {
     let dir = quiet();
     let root = dir.path();
-    put(root, RECORD, &linking(&["./gone-a.md", "./gone-b.md"]));
+    put(root, ENTRY, &linking(&["./gone-a.md", "./gone-b.md"]));
     commit(root, "decide: a choice");
     let lint = common::Run::of(yidam().current_dir(root).args(["lint", "--format", "json"]));
     assert!(
-        lint.stdout.contains(".yidam/decisions/d.md:7"),
+        lint.stdout.contains(".yidam/catalog/d.md:7"),
         "{}",
         lint.stdout
     );
 
     // Two findings of one check on one file, on two lines: one question.
-    assert_eq!(changed(root), [format!("M\t{RECORD}")]);
+    assert_eq!(changed(root), [format!("M\t{ENTRY}")]);
     let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
     // `cluster land --drafts` refuses a draft whose trailer names anything but its path.
-    let trailer = format!("Finding: broken-prose-link {RECORD}\n");
+    let trailer = format!("Finding: broken-prose-link {ENTRY}\n");
     assert!(message.contains(&trailer), "{message}");
     assert!(propose(root, &["accept", &drafts(root)[0]]).success());
-    let text = std::fs::read_to_string(root.join(RECORD)).unwrap();
+    let text = std::fs::read_to_string(root.join(ENTRY)).unwrap();
     assert_eq!(
         text.matches("check: broken-prose-link").count(),
         1,
         "{text}"
     );
     assert!(
-        text.ends_with(&linking(&["./gone-a.md", "./gone-b.md"])[37..]),
+        text.ends_with(
+            &linking(&["./gone-a.md", "./gone-b.md"])["---\nname: d\nsummary: A source.\n".len()..]
+        ),
         "{text}"
     );
 
@@ -2219,10 +2225,10 @@ fn a_question_stands_while_a_finding_on_a_line_of_its_node_does() {
 fn a_file_with_a_colon_in_its_name_is_asked_about_itself() {
     let dir = quiet();
     let root = dir.path();
-    let odd = ".yidam/decisions/a:7.md";
+    let odd = ".yidam/catalog/a:7.md";
     put(root, odd, &linking(&["./gone-a.md"]));
     // What a split at the first colon, or a second one, would reach.
-    put(root, ".yidam/decisions/a", "no question goes here\n");
+    put(root, ".yidam/catalog/a", "no question goes here\n");
     let node = ".yidam/corpus/concept/b:7.yml";
     let cited = std::fs::read_to_string(root.join(CITED)).unwrap();
     put(
@@ -2234,7 +2240,7 @@ fn a_file_with_a_colon_in_its_name_is_asked_about_itself() {
     // The node fails two checks, so it has two drafts.
     let mut files = changed(root);
     files.dedup();
-    assert_eq!(files, [format!("M\t{node}"), format!("M\t{odd}")]);
+    assert_eq!(files, [format!("M\t{odd}"), format!("M\t{node}")]);
 }
 
 /// The file an earlier release named after a line does not take the question for the file.
@@ -2243,10 +2249,10 @@ fn a_file_with_a_colon_in_its_name_is_asked_about_itself() {
 fn a_file_an_earlier_release_named_after_a_line_is_not_written_again() {
     let dir = quiet();
     let root = dir.path();
-    put(root, RECORD, &linking(&["./gone-a.md"]));
-    put(root, ".yidam/decisions/d.md:7", "yidam:\n  findings: []\n");
+    put(root, ENTRY, &linking(&["./gone-a.md"]));
+    put(root, ".yidam/catalog/d.md:7", "yidam:\n  findings: []\n");
     commit(root, "decide: a choice");
-    assert_eq!(changed(root), [format!("M\t{RECORD}")]);
+    assert_eq!(changed(root), [format!("M\t{ENTRY}")]);
 }
 
 /// What cannot hold a question is listed with the reason, once, and nothing is written.
@@ -2255,7 +2261,7 @@ fn a_finding_on_a_file_that_cannot_hold_a_question_is_listed() {
     let dir = quiet();
     let root = dir.path();
     // No frontmatter, so the record would be text in the body that nothing reads.
-    let bare = ".yidam/decisions/bare.md";
+    let bare = ".yidam/catalog/bare.md";
     put(
         root,
         bare,
@@ -2268,10 +2274,10 @@ fn a_finding_on_a_file_that_cannot_hold_a_question_is_listed() {
         "---\ntitle: X\n---\n\n[a](./gone-a.md)\n",
     );
     // On disk and in no commit.
-    put(root, ".gitignore", ".yidam/decisions/private.md\n");
+    put(root, ".gitignore", ".yidam/catalog/private.md\n");
     put(
         root,
-        ".yidam/decisions/private.md",
+        ".yidam/catalog/private.md",
         &linking(&["./gone-a.md"]),
     );
     commit(root, "decide: a choice");
@@ -2280,7 +2286,7 @@ fn a_finding_on_a_file_that_cannot_hold_a_question_is_listed() {
     let on = |node: &str| rows.iter().filter(|(n, _)| n == node).collect::<Vec<_>>();
     assert_eq!(on(bare).len(), 1, "{rows:?}");
     assert!(on(bare)[0].1.contains("no YAML"), "{rows:?}");
-    for node in ["docs/x.md:5", ".yidam/decisions/private.md:7"] {
+    for node in ["docs/x.md:5", ".yidam/catalog/private.md:7"] {
         assert_eq!(on(node).len(), 1, "{rows:?}");
         assert!(
             on(node)[0].1.contains("committed under `.yidam/`"),
@@ -2298,14 +2304,14 @@ fn a_finding_on_a_file_that_cannot_hold_a_question_is_listed() {
 fn a_decline_that_names_a_line_holds_the_files_question_back() {
     let dir = quiet();
     let root = dir.path();
-    put(root, RECORD, &linking(&["./gone-a.md"]));
+    put(root, ENTRY, &linking(&["./gone-a.md"]));
     let entry =
         |node: &str| format!("declines:\n  - node: {node}\n    finding: broken-prose-link\n");
-    for node in [RECORD.to_string(), format!("{RECORD}:7")] {
+    for node in [ENTRY.to_string(), format!("{ENTRY}:7")] {
         decline(root, "no", &entry(&node));
         let report = json(root, &["--dry-run"]);
         assert_eq!(report["proposals"], serde_json::json!([]), "{node}");
-        assert_eq!(report["withheld"][0]["node"], RECORD, "{report}");
+        assert_eq!(report["withheld"][0]["node"], ENTRY, "{report}");
         assert_eq!(report["skipped"], serde_json::json!([]), "{node}");
     }
 }
@@ -2317,11 +2323,11 @@ fn a_decline_that_names_a_line_holds_the_files_question_back() {
 fn accept_does_not_charge_a_draft_with_a_finding_whose_line_moved() {
     let dir = quiet();
     let root = dir.path();
-    put(root, RECORD, &linking(&["./gone-a.md"]));
+    put(root, ENTRY, &linking(&["./gone-a.md"]));
     commit(root, "decide: a choice");
     let run = common::Run::of(yidam().current_dir(root).args(["lint", "--init-baseline"]));
     assert!(run.success(), "{}{}", run.stdout, run.stderr);
-    append(root, RECORD, "See [it](./gone-b.md).\n");
+    append(root, ENTRY, "See [it](./gone-b.md).\n");
     commit(root, "revise: a second link");
     assert_quoted(root, &[("open", "gone-b")]);
     assert!(propose(root, &[]).success());
@@ -2330,19 +2336,187 @@ fn accept_does_not_charge_a_draft_with_a_finding_whose_line_moved() {
     let third = hand_drafted(root, "third", |root| {
         put(
             root,
-            RECORD,
+            ENTRY,
             &linking(&["./gone-c.md", "./gone-a.md", "./gone-b.md"]),
         );
     });
     let refused = propose(root, &["accept", &third]);
     assert!(!refused.success(), "{}", refused.stdout);
     // The new one, by the line `lint` gives.
-    let named = "  [broken-prose-link] .yidam/decisions/d.md:7 — `./gone-c.md`";
+    let named = "  [broken-prose-link] .yidam/catalog/d.md:7 — `./gone-c.md`";
     assert!(refused.stderr.contains(named), "{}", refused.stderr);
     assert_eq!(git(root, &["rev-parse", "HEAD"]), before.0);
 
     let run = propose(root, &["accept", &drafts(root)[0]]);
     assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
-    // The entry names a line the finding is no longer on, which `lint` fails until it is blessed.
-    assert!(run.stdout.contains("no longer occur"), "{}", run.stdout);
+    // Both moved, and only the first had an entry to lose.
+    assert!(
+        run.stdout.contains("on 2 finding(s) these drafts moved"),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("holds 1 of them"), "{}", run.stdout);
+}
+
+/// Write [`ENTRY`] linking `target` on line 7, with that finding in the baseline.
+fn one_line_blessed(root: &Path, config: &str) {
+    put(root, ".yidam/config.toml", config);
+    put(root, ENTRY, &linking(&["./gone-a.md"]));
+    commit(root, "catalog: a source");
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+    let lint = common::run(root, &["lint"]);
+    assert_eq!(lint.code, 0, "{}", lint.said());
+}
+
+/// An `accept` that puts the branch back over `named` and says nothing of `gone-a`.
+fn refuses(root: &Path, named: &[&str], drafts: &[&str]) {
+    let before = state(root);
+    let run = propose(root, &[&["accept"], drafts].concat());
+    run.refuted();
+    for words in named {
+        assert!(run.stderr.contains(words), "{}", run.stderr);
+    }
+    assert!(!run.stderr.contains("gone-a"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A line that moved does not pay for a finding that is new, where the moved one was failing
+/// already because its entry ran out.
+#[test]
+fn accept_refuses_a_new_finding_beside_an_expired_one_that_moved() {
+    let dir = quiet();
+    let root = dir.path();
+    one_line_blessed(root, "");
+    expire_after(root, 1);
+    commit(root, "decide: one commit");
+    let lint = common::run(root, &["lint"]);
+    assert!(lint.said().contains("1 expired"), "{}", lint.said());
+    // The new one below the line that moved, and on the line it left.
+    for (name, links) in [
+        ("below", ["", "./gone-a.md", "./gone-b.md"]),
+        ("above", ["./gone-b.md", "./gone-a.md", ""]),
+    ] {
+        let bad = hand_drafted(root, name, |root| put(root, ENTRY, &linking(&links)));
+        refuses(root, &["gone-b"], &[&bad]);
+    }
+}
+
+/// The same from this command's own drafts: the question moves the line, and the withdrawal
+/// takes out a node the same file links to in prose.
+#[test]
+fn accept_refuses_a_question_and_a_withdrawal_that_breaks_a_link_beside_it() {
+    let dir = quiet();
+    let root = dir.path();
+    one_line_blessed(root, "[propose]\nwithdraw_uncited_after = 1\n");
+    append(root, ENTRY, "See [it](../corpus/concept/lonely.yml).\n");
+    expire_after(root, 1);
+    commit(root, "decide: one commit");
+    let made = changed(root);
+    assert!(made.contains(&format!("D\t{LONELY}")), "{made:?}");
+    assert!(made.contains(&format!("M\t{ENTRY}")), "{made:?}");
+    let all = drafts(root);
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    refuses(root, &["lonely.yml"], &all);
+}
+
+/// A finding fixed on one line does not pay for another on another line.
+#[test]
+fn accept_refuses_a_swap_across_lines() {
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        one_line_blessed(root, "");
+        if !blessed {
+            std::fs::remove_file(root.join(".yidam/lint-baseline.yml")).unwrap();
+            commit(root, "refresh: no baseline");
+        }
+        let bad = hand_drafted(root, "swap", |root| {
+            put(root, ENTRY, &linking(&["", "", "./gone-b.md"]));
+        });
+        refuses(root, &["d.md:9", "gone-b"], &[&bad]);
+    }
+}
+
+/// A moved finding whose entry the draft took out is not forgiven by it.
+#[test]
+fn accept_refuses_a_moved_finding_whose_entry_a_draft_took_out() {
+    let dir = quiet();
+    let root = dir.path();
+    one_line_blessed(root, "");
+    let bad = hand_drafted(root, "bad", |root| {
+        put(root, ENTRY, &linking(&["", "./gone-a.md"]));
+        put(root, ".yidam/lint-baseline.yml", "violations: {}\n");
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &bad]);
+    run.refuted();
+    assert!(run.stderr.contains("d.md:8"), "{}", run.stderr);
+    assert_eq!(state(root), before);
+}
+
+/// A moved finding is said to have moved, with what a blessing costs. One that was failing with
+/// no entry has nothing to lose.
+#[test]
+fn accept_says_a_finding_moved_and_what_a_blessing_costs() {
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        one_line_blessed(root, "");
+        if !blessed {
+            std::fs::remove_file(root.join(".yidam/lint-baseline.yml")).unwrap();
+            commit(root, "refresh: no baseline");
+        }
+        let draft = hand_drafted(root, "move", |root| {
+            put(root, ENTRY, &linking(&["", "", "./gone-a.md"]));
+        });
+        let run = accepted(root, &draft);
+        let said = "red on 1 finding(s) these drafts moved to another line:\n  \
+                    [broken-prose-link] .yidam/catalog/d.md:9 (was .yidam/catalog/d.md:7)\n";
+        assert!(run.stdout.contains(said), "{}", run.stdout);
+        assert!(!run.stdout.contains("did not bring"), "{}", run.stdout);
+        assert!(!run.stdout.contains("no longer occur"), "{}", run.stdout);
+        assert_eq!(run.stdout.contains("`since`"), blessed, "{}", run.stdout);
+        assert_eq!(run.stdout.contains("`note`"), blessed, "{}", run.stdout);
+    }
+}
+
+/// Two findings, where one moves onto the line the other left. Neither is new.
+#[test]
+fn accept_takes_a_draft_that_moves_one_finding_onto_the_line_of_another() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, ENTRY, &linking(&["./gone-a.md", "./gone-b.md"]));
+    commit(root, "catalog: a source");
+    common::run(root, &["lint", "--bless"]).ok();
+    commit(root, "refresh: baseline");
+    let bad = hand_drafted(root, "bad", |root| {
+        put(
+            root,
+            ENTRY,
+            &linking(&["./gone-c.md", "./gone-a.md", "./gone-b.md"]),
+        );
+    });
+    refuses(root, &["gone-c"], &[&bad]);
+    let draft = hand_drafted(root, "move", |root| {
+        put(root, ENTRY, &linking(&["", "./gone-a.md", "./gone-b.md"]));
+    });
+    let run = accepted(root, &draft);
+    assert!(run.stdout.contains("d.md:9 (was"), "{}", run.stdout);
+}
+
+/// Nothing would close a question there, and a lander refuses the draft (#2963).
+#[test]
+fn a_finding_on_a_file_no_lander_takes_is_listed() {
+    let dir = quiet();
+    let root = dir.path();
+    let record = ".yidam/decisions/d.md";
+    put(root, record, &linking(&["./gone-a.md"]));
+    put(root, ENTRY, &linking(&["./gone-a.md"]));
+    commit(root, "decide: a choice");
+    assert_eq!(changed(root), [format!("M\t{ENTRY}")]);
+    let rows = skipped(root);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, record);
+    assert!(rows[0].1.contains("catalog entry"), "{rows:?}");
 }

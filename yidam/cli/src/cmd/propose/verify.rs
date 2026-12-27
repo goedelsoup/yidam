@@ -32,6 +32,29 @@ pub(crate) struct Commit<'a> {
     pub after: Option<&'a str>,
 }
 
+/// What a draft may write.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Instance,
+    Class,
+    Entry,
+}
+
+impl Kind {
+    /// The kind of `path`, or `None` where every lander refuses a draft on it. The drafter asks
+    /// too, so that it makes no draft a lander would not take.
+    pub fn of(path: &str) -> Option<Self> {
+        if path.starts_with(".yidam/corpus/") {
+            return match path {
+                p if p.ends_with(".ont.yml") => Some(Self::Class),
+                p if p.ends_with(".yml") => Some(Self::Instance),
+                _ => None,
+            };
+        }
+        (path.starts_with(".yidam/catalog/") && path.ends_with(".md")).then_some(Self::Entry)
+    }
+}
+
 /// Refuse `commit` unless it is one of the four acts and does what that act does.
 ///
 /// `licences` are the corpus's own thresholds, at the tip of its branch. An act a corpus never
@@ -39,16 +62,13 @@ pub(crate) struct Commit<'a> {
 pub(crate) fn check(commit: &Commit, licences: &ProposeConfig) -> Result<(), String> {
     let (verb, check) = said(commit)?;
     let path = commit.path;
-    let corpus = path.starts_with(".yidam/corpus/");
-    let class_file = corpus && path.ends_with(".ont.yml");
-    let instance = corpus && path.ends_with(".yml") && !class_file;
-    let entry = path.starts_with(".yidam/catalog/") && path.ends_with(".md");
-    if !(instance || class_file || entry) {
+    let Some(kind) = Kind::of(path) else {
         return Err(format!(
             "`{}:` touches {path:?}, which is not a node, a class or a catalog entry",
             verb.as_str()
         ));
-    }
+    };
+    let (instance, class_file) = (kind == Kind::Instance, kind == Kind::Class);
     match (verb, commit.after) {
         (Verb::Withdraw, None) if instance => {
             licensed(licences.withdraw_uncited_after, "withdraw_uncited_after")

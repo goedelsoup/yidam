@@ -12,6 +12,7 @@
 //! | A failure that was already reported | takes the drafts, and says the gate is red on a finding they did not bring |
 //! | A failure the drafts bring by changing a threshold | takes the drafts, and says that they brought it |
 //! | A baseline entry the drafts made stale | takes the drafts and says to bless |
+//! | A finding the drafts moved to another line | takes the drafts, says that it moved, and says what a blessing costs |
 //!
 //! It says the gate passes only where [`baseline::Diff::is_clean`] does, which is what `lint`
 //! exits on (#2845). A stale entry is red there too, and refusing it would refuse a repair.
@@ -30,14 +31,17 @@
 //! fixes one and adds another leaves the count where it was, and that is not one: `lint` tells
 //! two findings of a check on a node apart by nothing, so it does not report the swap either.
 //!
-//! They are counted by file, where `lint` names a line. An `open:` draft adds lines above such a
-//! finding, so its name changes and the finding does not (#2937). A baseline entry that names the
-//! old line goes stale, and that is a row of the table and no failure the drafts bring.
+//! **A finding whose line moved is the same finding (#2937).** Some checks name `path:line`, and an
+//! `open:` draft adds lines above such a finding, so `lint` then calls it by another name. It is
+//! followed there where its check, its file and its words are what they were, and the count is
+//! made with every name as it is now: the failures from before, and the baseline's entries. A
+//! finding with other words is another finding, and one whose entry a draft took out is no
+//! longer forgiven, so both are charged.
 //!
 //! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
 //! their branch throughout, so nothing this does can lose one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -48,7 +52,7 @@ use super::files::Files;
 use super::list::{open, OpenDraft, OpenProposal};
 use super::write::{current_branch, git, head, short_of};
 use crate::cmd::lint::model::Check;
-use crate::cmd::lint::{self, baseline};
+use crate::cmd::lint::{self, baseline, baseline::Entry};
 
 /// What the ratchet identifies a finding by: `(check, node)`.
 type Key = (String, String);
@@ -64,6 +68,8 @@ pub(super) struct Accepted {
     gate: baseline::Diff,
     /// The findings failing in it that would not under the thresholds the drafts replaced.
     tightened: Vec<Key>,
+    /// The findings the drafts moved to another line.
+    moved: Vec<Moved>,
 }
 
 pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
@@ -93,7 +99,8 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
             bail!(failed(&format!("the gate could not be read: {e:#}")));
         }
     };
-    let brought = gate.brought(&gate_before);
+    let moved = gate.moved(&gate_before);
+    let brought = gate.brought(&gate_before, &moved);
     if !brought.is_empty() {
         put_back(root, &branch, &before, &tip)?;
         return Err(crate::report::GateFailed::saying(failed(&brought.join("\n"))).into());
@@ -106,6 +113,7 @@ pub(super) fn accept(root: &Path, names: &[String]) -> Result<Accepted> {
         drafts,
         gate: gate.diff,
         tightened,
+        moved,
     })
 }
 
@@ -311,26 +319,102 @@ struct Gate {
     baseline: baseline::Baseline,
     /// What `lint` gates on, read by the function it reads it with.
     diff: baseline::Diff,
-    /// Dated findings that do not fail yet. Only these can fail later with nothing done.
-    waiting: Vec<Key>,
+    /// The corpus's history, which the baseline's clock is read against.
+    commits: Vec<String>,
+    files: Files,
     /// Every finding `lint` has.
     said: Vec<Said>,
-    files: Files,
 }
 
-/// One finding, under the check and the file it is about.
+/// One finding, and how the gate takes it.
 struct Said {
     key: Key,
-    /// What `lint` calls it, which can be a line of the file.
-    node: String,
     words: String,
-    /// Whether the ratchet counts it.
-    gates: bool,
+    stands: Stands,
 }
 
-/// How many of `rows` are `key`.
-fn count(rows: &[Key], key: &Key) -> usize {
-    rows.iter().filter(|k| *k == key).count()
+#[derive(Clone, PartialEq)]
+enum Stands {
+    /// A warning no clock moves.
+    Warns,
+    /// Dated, and not failing yet. Only this one can fail later with nothing done.
+    Waits,
+    /// In the baseline, and forgiven.
+    Held(Entry),
+    /// In the baseline, and out of time.
+    Expired(Entry),
+    Introduced,
+}
+
+impl Stands {
+    fn fails(&self) -> bool {
+        matches!(self, Self::Expired(_) | Self::Introduced)
+    }
+
+    fn gates(&self) -> bool {
+        !matches!(self, Self::Warns | Self::Waits)
+    }
+
+    fn entry(&self) -> Option<&Entry> {
+        match self {
+            Self::Held(e) | Self::Expired(e) => Some(e),
+            Self::Warns | Self::Waits | Self::Introduced => None,
+        }
+    }
+}
+
+/// One finding the drafts moved to another line of its file.
+#[derive(Debug)]
+struct Moved {
+    check: String,
+    from: String,
+    to: String,
+    /// Where it was in [`Gate::said`] before the drafts.
+    at: usize,
+    /// The baseline entry that was its own.
+    entry: Option<Entry>,
+    /// Whether it fails now.
+    fails: bool,
+}
+
+/// Every finding of `checks`, judged under `baseline`.
+fn judged(checks: &[Check], baseline: &baseline::Baseline, commits: &[String]) -> Vec<Said> {
+    let mut out = Vec::new();
+    for c in checks {
+        for (v, taken) in baseline::pair(c, baseline.entries(c.id), commits) {
+            let stands = match taken.map(|(_, e)| e.clone()) {
+                Some(e) if baseline.out_of_time(&e, commits).is_some() => Stands::Expired(e),
+                Some(e) => Stands::Held(e),
+                None if c.gates(v) => Stands::Introduced,
+                None if v.age.is_some() => Stands::Waits,
+                None => Stands::Warns,
+            };
+            out.push(Said {
+                key: (c.id.to_string(), v.node.clone()),
+                words: v.detail.clone(),
+                stands,
+            });
+        }
+    }
+    out
+}
+
+/// The places in `rows` of each finding that `others` does not have under the same name.
+fn unmatched(rows: &[Said], others: &[Said]) -> Vec<usize> {
+    let mut held: BTreeMap<(&Key, &str), usize> = BTreeMap::new();
+    for s in others {
+        *held.entry((&s.key, &s.words)).or_default() += 1;
+    }
+    let rows = rows.iter().enumerate();
+    rows.filter(|(_, s)| match held.get_mut(&(&s.key, s.words.as_str())) {
+        Some(n) if *n > 0 => {
+            *n -= 1;
+            false
+        }
+        _ => true,
+    })
+    .map(|(at, _)| at)
+    .collect()
 }
 
 fn introduced(diff: &baseline::Diff) -> Vec<Key> {
@@ -368,67 +452,113 @@ impl Gate {
         let checks = super::checks(root)?;
         let files = Files::committed(root)?;
         let baseline::Gated { baseline, diff } = baseline::gate(root, &checks)?;
-        let mut waiting = Vec::new();
-        let mut said = Vec::new();
-        for c in &checks {
-            for v in &c.violations {
-                let key = (c.id.to_string(), files.or_name(&v.node).to_string());
-                let gates = c.gates(v);
-                if v.age.is_some() && !gates {
-                    waiting.push(key.clone());
-                }
-                said.push(Said {
-                    key,
-                    node: v.node.clone(),
-                    words: v.detail.clone(),
-                    gates,
-                });
-            }
-        }
+        let commits = lint::history::corpus_commits(root);
+        let said = judged(&checks, &baseline, &commits);
         Ok(Self {
             checks,
             baseline,
             diff,
-            waiting,
-            said,
+            commits,
             files,
+            said,
         })
     }
 
-    /// `rows`, each under its file.
-    fn by_file(&self, rows: Vec<Key>) -> Vec<Key> {
-        let file = |node: String| self.files.or_name(&node).to_string();
-        rows.into_iter().map(|(c, node)| (c, file(node))).collect()
+    /// The findings that were on another line `before`: one check, one file and the same words,
+    /// under a name that was not there.
+    fn moved(&self, before: &Self) -> Vec<Moved> {
+        let mut came = unmatched(&self.said, &before.said);
+        let mut out = Vec::new();
+        for at in unmatched(&before.said, &self.said) {
+            let was = &before.said[at];
+            let (check, from) = &was.key;
+            let Some(file) = before.files.of(from) else {
+                continue;
+            };
+            let same = |now: &Said| {
+                now.key.0 == *check
+                    && now.words == was.words
+                    && self.files.of(&now.key.1) == Some(file)
+            };
+            let Some(i) = came.iter().position(|i| same(&self.said[*i])) else {
+                continue;
+            };
+            let now = &self.said[came.remove(i)];
+            out.push(Moved {
+                check: check.clone(),
+                from: from.clone(),
+                to: now.key.1.clone(),
+                at,
+                entry: was.stands.entry().cloned(),
+                fails: now.stands.fails(),
+            });
+        }
+        out
+    }
+
+    /// This baseline with the entry of each finding in `moved` under the line it is on now. An
+    /// entry the drafts took out or changed is not put back.
+    fn following(&self, moved: &[Moved]) -> baseline::Baseline {
+        let mut out = self.baseline.clone();
+        // Placed in the baseline as it stood: one finding can move onto the line another left.
+        let mut taken: BTreeSet<(&str, usize)> = BTreeSet::new();
+        for m in moved {
+            let held = self.baseline.entries(&m.check).iter().enumerate();
+            let mut own = held.filter(|(i, e)| {
+                Some(*e) == m.entry.as_ref() && !taken.contains(&(m.check.as_str(), *i))
+            });
+            let Some((i, _)) = own.next() else {
+                continue;
+            };
+            if let Some(e) = out.violations.get_mut(&m.check).and_then(|v| v.get_mut(i)) {
+                e.node.clone_from(&m.to);
+            }
+            taken.insert((&m.check, i));
+        }
+        out
     }
 
     /// What fails now because of the drafts, one line each.
     ///
-    /// By count: how many more findings of the pair the baseline does not hold, less those a
-    /// clock moved, and those whose entry stands under the line they were on. Never more than the
-    /// rise in what fails, so an entry that leaves the baseline with its finding already failing
-    /// is not charged a second time.
-    fn brought(&self, before: &Self) -> Vec<String> {
+    /// By count, with every finding under the name it has now: how many more findings of the pair
+    /// the baseline does not hold, less those a clock moved. Never more than the rise in what
+    /// fails, so an entry that leaves the baseline with its finding already failing is not
+    /// charged a second time.
+    fn brought(&self, before: &Self, moved: &[Moved]) -> Vec<String> {
         let mut out = Vec::new();
         if unargued(&before.diff).is_none() {
             out.extend(unargued(&self.diff).map(|said| format!("  {said}")));
         }
-        let both = |of: fn(&baseline::Diff) -> Vec<Key>| {
-            (
-                self.by_file(of(&self.diff)),
-                before.by_file(of(&before.diff)),
-            )
-        };
-        let (now, then) = both(failing);
-        let (new, held) = both(introduced);
-        let (stale, stood) = both(|diff| diff.resolved.clone());
-        for key in new.iter().collect::<BTreeSet<_>>() {
-            let rise = |now: &[Key], then: &[Key]| count(now, key).saturating_sub(count(then, key));
-            let escalated = rise(&before.waiting, &self.waiting);
-            let brought = rise(&new, &held)
-                .min(rise(&now, &then))
-                .saturating_sub(escalated + rise(&stale, &stood));
-            let lines = self.words(key, before).into_iter().take(brought);
-            out.extend(lines.map(|s| format!("  [{}] {} — {}", key.0, s.node, s.words)));
+        let said = judged(&self.checks, &self.following(moved), &self.commits);
+        let mut then: Vec<(Key, &Said)> = before.said.iter().map(|s| (s.key.clone(), s)).collect();
+        for m in moved {
+            then[m.at].0 .1.clone_from(&m.to);
+        }
+        let now: Vec<(Key, &Said)> = said.iter().map(|s| (s.key.clone(), s)).collect();
+        let introduced = |s: &Stands| *s == Stands::Introduced;
+        let waits = |s: &Stands| *s == Stands::Waits;
+        let keys = now.iter().filter(|(_, s)| introduced(&s.stands));
+        for key in keys.map(|(key, _)| key).collect::<BTreeSet<_>>() {
+            let count = |rows: &[(Key, &Said)], of: &dyn Fn(&Stands) -> bool| {
+                let rows = rows.iter().filter(|(k, s)| k == key && of(&s.stands));
+                rows.count()
+            };
+            let rise =
+                |of: &dyn Fn(&Stands) -> bool| count(&now, of).saturating_sub(count(&then, of));
+            let escalated = count(&then, &waits).saturating_sub(count(&now, &waits));
+            let brought = rise(&introduced)
+                .min(rise(&Stands::fails))
+                .saturating_sub(escalated);
+            let words = |rows: &[(Key, &Said)], all: bool| -> Vec<String> {
+                rows.iter()
+                    .filter(|(k, s)| k == key && (all || s.stands.gates()))
+                    .map(|(_, s)| s.words.clone())
+                    .collect()
+            };
+            let lines = new_first(words(&now, false), words(&then, true));
+            let (check, node) = key;
+            let lines = lines.into_iter().take(brought);
+            out.extend(lines.map(|words| format!("  [{check}] {node} — {words}")));
         }
         out
     }
@@ -442,23 +572,16 @@ impl Gate {
         let then = baseline::judge(root, &checks, before.baseline.clone()).diff;
         less(failing(&self.diff), &failing(&then))
     }
+}
 
-    /// `key`'s findings, the ones whose words were not said `before` first.
-    fn words(&self, key: &Key, before: &Self) -> Vec<&Said> {
-        let mut then: Vec<&str> = before
-            .said
-            .iter()
-            .filter(|s| s.key == *key)
-            .map(|s| s.words.as_str())
-            .collect();
-        let now = self.said.iter().filter(|s| s.gates && s.key == *key);
-        let (old, mut new): (Vec<&Said>, Vec<&Said>) = now.partition(|s| {
-            let at = then.iter().position(|t| *t == s.words);
-            at.map(|i| then.swap_remove(i)).is_some()
-        });
-        new.extend(old);
-        new
-    }
+/// `now`, the words that are not in `then` first.
+fn new_first(now: Vec<String>, mut then: Vec<String>) -> Vec<String> {
+    let (old, mut new): (Vec<String>, Vec<String>) = now.into_iter().partition(|words| {
+        let at = then.iter().position(|t| t == words);
+        at.map(|i| then.swap_remove(i)).is_some()
+    });
+    new.extend(old);
+    new
 }
 
 pub(super) fn render(a: &Accepted) -> String {
@@ -472,7 +595,7 @@ pub(super) fn render(a: &Accepted) -> String {
     for d in &a.drafts {
         let _ = writeln!(out, "  {}: {}", d.verb, d.subject);
     }
-    out.push_str(&gate_said(&a.gate, &a.tightened));
+    out.push_str(&gate_said(&a.gate, &a.tightened, &a.moved));
     out.push_str("Nothing was pushed.\n");
     let _ = write!(
         out,
@@ -483,12 +606,32 @@ pub(super) fn render(a: &Accepted) -> String {
 }
 
 /// What the gate says after the drafts, one paragraph for each thing that fails it.
-fn gate_said(diff: &baseline::Diff, tightened: &[Key]) -> String {
+fn gate_said(diff: &baseline::Diff, tightened: &[Key], moved: &[Moved]) -> String {
     if diff.is_clean() {
         return "\nThe gate passes. ".to_string();
     }
     let mut out = String::new();
-    let failing = less(failing(diff), tightened);
+    let mut failing = less(failing(diff), tightened);
+    let mut lines = Vec::new();
+    // How many findings a blessing would accept because their entry is under another line.
+    let mut unheld = 0;
+    for m in moved.iter().filter(|m| m.fails) {
+        let key = (m.check.clone(), m.to.clone());
+        if let Some(at) = failing.iter().position(|k| *k == key) {
+            failing.remove(at);
+            unheld += usize::from(m.entry.is_some());
+            lines.push(format!("  [{}] {} (was {})", m.check, m.to, m.from));
+        }
+    }
+    // Its finding still occurs, under the name just given.
+    let left: Vec<Key> = match unheld {
+        0 => Vec::new(),
+        _ => {
+            let held = moved.iter().filter(|m| m.entry.is_some());
+            held.map(|m| (m.check.clone(), m.from.clone())).collect()
+        }
+    };
+    let stale = less(diff.resolved.clone(), &left);
     let list = |out: &mut String, keys: &[Key]| {
         for (check, node) in keys {
             let _ = writeln!(out, "  [{check}] {node}");
@@ -511,27 +654,44 @@ fn gate_said(diff: &baseline::Diff, tightened: &[Key]) -> String {
         );
         list(&mut out, tightened);
     }
-    if !diff.resolved.is_empty() {
+    if !lines.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe gate is red on {} finding(s) these drafts moved to another line:\n{}",
+            lines.len(),
+            lines.join("\n")
+        );
+    }
+    if unheld > 0 {
+        let _ = writeln!(
+            out,
+            "The baseline holds {unheld} of them under the old line. `yidam lint --bless` records \
+             the new one, but\nit matches an entry by its line, so the finding loses its `note` and \
+             its `since` starts again."
+        );
+    }
+    if !stale.is_empty() {
         let _ = writeln!(
             out,
             "\nThe gate is red on {} baseline entry(ies) that no longer occur:",
-            diff.resolved.len()
+            stale.len()
         );
-        list(&mut out, &diff.resolved);
-        out.push_str(match diff.introduced.is_empty() {
-            true => "Run `yidam lint --bless` to take them out, and commit the baseline.\n",
-            // A blessing takes the whole run, so it is not offered as if it did only this.
-            false => {
-                "`yidam lint --bless` takes them out. It also accepts each finding above that \
-                 the baseline does not hold.\n"
-            }
-        });
-        // Named by its words: its node can have another finding of its check above.
-        if !diff.expired.is_empty() {
-            out.push_str("It does not clear a finding whose baseline entry expired. Still red:\n");
-            for e in &diff.expired {
-                let _ = writeln!(out, "  [{}] {} — {}", e.check, e.node, e.detail);
-            }
+        list(&mut out, &stale);
+        if diff.introduced.is_empty() {
+            out.push_str("Run `yidam lint --bless` to take them out, and commit the baseline.\n");
+        } else {
+            out.push_str("`yidam lint --bless` takes them out.\n");
+        }
+    }
+    // A blessing takes the whole run, so it is not offered as if it did only this.
+    if !diff.resolved.is_empty() && diff.introduced.len() > unheld {
+        out.push_str("It also accepts each finding above that the baseline does not hold.\n");
+    }
+    // Named by its words: its node can have another finding of its check above.
+    if !diff.resolved.is_empty() && !diff.expired.is_empty() {
+        out.push_str("It does not clear a finding whose baseline entry expired. Still red:\n");
+        for e in &diff.expired {
+            let _ = writeln!(out, "  [{}] {} — {}", e.check, e.node, e.detail);
         }
     }
     if let Some(said) = unargued(diff) {
