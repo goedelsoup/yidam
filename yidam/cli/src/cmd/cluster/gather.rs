@@ -206,6 +206,11 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
         bail!("tonpa.lock has no entry for it, so there is no bundle an asker can fetch");
     };
     let source = place(store, root, &ask.peer, &lock.url, &lock.sha256, fetch)?;
+    let bundle = crate::paths::tonpa_dir(root)
+        .join(&ask.peer)
+        .join("bundle.yiz");
+    let bundle =
+        std::fs::File::open(&bundle).with_context(|| format!("reading {}", bundle.display()))?;
     // The entry `tonpa install` would have written beside the copy: the graph reads a fetched
     // copy only by a name `tonpa.lock` holds (#1995), and this root holds this one peer.
     let entry = crate::deps::LockFile {
@@ -214,7 +219,7 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
             url: lock.url.clone(),
             sha256: lock.sha256.clone(),
             commit: Some(ask.pin.clone()),
-            uncommitted: false,
+            uncommitted: crate::deps::says_uncommitted(bundle),
             genesis: None,
             model: None,
             dims: None,
