@@ -328,7 +328,13 @@ fn link_targets(line: &str) -> Vec<String> {
 /// [`malformed`] already gates on it and treating its empty sections as fact would report the
 /// whole index as vanishing. A revision where the file is *absent* is not skipped — that is the
 /// deletion case, and everything the previous revision held vanished with it.
-fn vanished(root: &Path, git_ref: &str, path: &str, elector: &str) -> Vec<(String, String)> {
+fn vanished(
+    root: &Path,
+    prefix: &str,
+    git_ref: &str,
+    path: &str,
+    elector: &str,
+) -> Vec<(String, String)> {
     let shas: Vec<String> = git(
         root,
         &["log", "--reverse", "--format=%H", git_ref, "--", path],
@@ -339,7 +345,7 @@ fn vanished(root: &Path, git_ref: &str, path: &str, elector: &str) -> Vec<(Strin
     if shas.len() < 2 {
         return Vec::new();
     }
-    let revs: Vec<String> = shas.iter().map(|s| format!("{s}:{path}")).collect();
+    let revs: Vec<String> = shas.iter().map(|s| format!("{s}:{prefix}{path}")).collect();
     let blobs = super::history::read_blobs(root, &revs);
 
     let mut out = Vec::new();
@@ -389,6 +395,7 @@ pub(crate) fn read(root: &Path) -> Vec<Commitments> {
         return Vec::new();
     }
 
+    let prefix = crate::git::prefix(root);
     let mut filed: HashMap<String, Vec<String>> = HashMap::new();
     if let Ok(entries) = std::fs::read_dir(root.join(SANGHA).join("positions")) {
         for name in entries.flatten().filter_map(|e| {
@@ -407,7 +414,7 @@ pub(crate) fn read(root: &Path) -> Vec<Commitments> {
             let elector = seat.name.strip_prefix("ma/").unwrap_or(&seat.name);
             let file = format!("{SANGHA}/commitments/{elector}.md");
             let mine = filed.get(elector).cloned().unwrap_or_default();
-            let text = blob(root, &seat.git_ref, &file);
+            let text = blob(root, &prefix, &seat.git_ref, &file);
             let idx = text.as_deref().map(|t| index(elector, t));
             let unindexed = idx
                 .as_ref()
@@ -427,16 +434,17 @@ pub(crate) fn read(root: &Path) -> Vec<Commitments> {
                 filed: mine.len(),
                 missing_sections: idx.map(|i| i.missing).unwrap_or_default(),
                 unindexed,
-                vanished: vanished(root, &seat.git_ref, &file, elector),
+                vanished: vanished(root, &prefix, &seat.git_ref, &file, elector),
                 file,
             }
         })
         .collect()
 }
 
-/// One file at one ref, or `None` when that ref does not carry it.
-fn blob(root: &Path, git_ref: &str, path: &str) -> Option<String> {
-    let rev = format!("{git_ref}:{path}");
+/// One file at one ref, or `None` when that ref does not carry it. `prefix` is
+/// [`crate::git::prefix`].
+fn blob(root: &Path, prefix: &str, git_ref: &str, path: &str) -> Option<String> {
+    let rev = format!("{git_ref}:{prefix}{path}");
     super::history::read_blobs(root, std::slice::from_ref(&rev)).remove(&rev)
 }
 

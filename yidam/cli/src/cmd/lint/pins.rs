@@ -568,10 +568,11 @@ pub(crate) fn staleness(
                 }
                 _ => None,
             };
+            // From the top, where [`resolve`] reads the path, and not from `dir` (#2826).
             let commits = crate::git::Git::new(&dir)
                 .args(["rev-list", "--count"])
                 .rev(format!("{commit}..{now}"))
-                .paths([path])
+                .paths([format!(":(top){path}")])
                 .try_run()
                 .and_then(|n| n.trim().parse().ok());
             out.changed.push(Changed {

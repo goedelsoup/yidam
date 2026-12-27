@@ -402,6 +402,8 @@ pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
             "--raw",
             "--no-abbrev",
             "--no-renames",
+            // Named from `root`, as every record's `file` is (#2826).
+            "--relative",
             "--format=C %H",
             "--",
             RESOLUTIONS,
@@ -506,7 +508,15 @@ fn corpus_changes(root: &Path, shas: &BTreeSet<String>) -> HashMap<String, Vec<C
     let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
     let text = git_stdin(
         root,
-        &["diff-tree", "--stdin", "-r", "-M", "--raw", "--root"],
+        &[
+            "diff-tree",
+            "--stdin",
+            "-r",
+            "-M",
+            "--raw",
+            "--root",
+            "--relative",
+        ],
         &input,
     );
     let mut sha = String::new();
@@ -567,8 +577,14 @@ fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> HashMap<String, String>
     out
 }
 
-/// Which of `paths` exist at each of `revs`, in one subprocess.
-fn present(root: &Path, revs: &[String], paths: &BTreeSet<String>) -> HashSet<(String, String)> {
+/// Which of `paths` exist at each of `revs`, in one subprocess. `prefix` is
+/// [`crate::git::prefix`].
+fn present(
+    root: &Path,
+    prefix: &str,
+    revs: &[String],
+    paths: &BTreeSet<String>,
+) -> HashSet<(String, String)> {
     let mut out = HashSet::new();
     if revs.is_empty() || paths.is_empty() {
         return out;
@@ -577,7 +593,10 @@ fn present(root: &Path, revs: &[String], paths: &BTreeSet<String>) -> HashSet<(S
         .iter()
         .flat_map(|r| paths.iter().map(move |p| (r.clone(), p.clone())))
         .collect();
-    let input: String = asked.iter().map(|(r, p)| format!("{r}:{p}\n")).collect();
+    let input: String = asked
+        .iter()
+        .map(|(r, p)| format!("{r}:{prefix}{p}\n"))
+        .collect();
     let text = git_stdin(root, &["cat-file", "--batch-check"], &input);
     for (pair, line) in asked.iter().zip(text.lines()) {
         if line.split_whitespace().nth(1) == Some("blob") {
@@ -657,8 +676,10 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
     // Which records the baseline actually carries. A record with no adding commit is one of
     // two very different things — a draft nobody has committed, or a committed record whose
     // history this clone does not have — and only the second is a finding.
+    let prefix = crate::git::prefix(root);
     let committed = present(
         root,
+        &prefix,
         &["HEAD".to_string()],
         &records.iter().map(|r| r.file.clone()).collect(),
     );
@@ -683,10 +704,13 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         }
     }
     let live_tips: Vec<String> = resolved.values().cloned().collect();
-    let at_tip = present(root, &live_tips, &want_paths);
+    let at_tip = present(root, &prefix, &live_tips, &want_paths);
     // The node's text at each tip, for the edge half: an edge is held when the same
     // `(relationship, target)` stands on the same node somewhere in the tips.
-    let tip_blobs: Vec<String> = at_tip.iter().map(|(r, p)| format!("{r}:{p}")).collect();
+    let tip_blobs: Vec<String> = at_tip
+        .iter()
+        .map(|(r, p)| format!("{r}:{prefix}{p}"))
+        .collect();
     let blobs = read_blobs(
         root,
         &want_blobs
@@ -756,7 +780,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
             for edge in after.difference(&before) {
                 let held = tips.iter().any(|t| {
                     blobs
-                        .get(&format!("{t}:{}", c.was))
+                        .get(&format!("{t}:{prefix}{}", c.was))
                         .is_some_and(|text| links_of(&c.was, text).contains(edge))
                 });
                 audit.introduced.push(Introduced {

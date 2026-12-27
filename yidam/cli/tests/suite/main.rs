@@ -95,6 +95,7 @@ mod git_spawns;
 mod graph_and_count_readers_args;
 mod graph_declarations;
 mod graph_dotted_root;
+mod history_subdirectory;
 mod homebrew_formula;
 // The push decodes the index it sends, and the fixture writes one with arrow.
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]

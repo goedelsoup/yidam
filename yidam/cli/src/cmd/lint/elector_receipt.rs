@@ -198,13 +198,17 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         }
     }
 
+    if tips.is_empty() {
+        return Vec::new();
+    }
+    let prefix = crate::git::prefix(root);
     let specs: Vec<String> = tips
         .iter()
         .flat_map(|(branch, hash)| {
             let name = branch.trim_start_matches("ma/");
             [
-                format!("{hash}:{}", receipt_path(name)),
-                format!("{hash}:{REGISTRY}"),
+                format!("{hash}:{prefix}{}", receipt_path(name)),
+                format!("{hash}:{prefix}{REGISTRY}"),
             ]
         })
         .collect::<BTreeSet<_>>()
@@ -215,7 +219,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         .iter()
         .filter_map(|(_, hash)| {
             blobs
-                .get(&format!("{hash}:{REGISTRY}"))
+                .get(&format!("{hash}:{prefix}{REGISTRY}"))
                 .map(|t| (hash.as_str(), parse_electors(t)))
         })
         .collect();
@@ -223,7 +227,8 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
     tips.iter()
         .filter_map(|(branch, hash)| {
             let name = branch.trim_start_matches("ma/");
-            let occupant = Occupant::parse(blobs.get(&format!("{hash}:{}", receipt_path(name)))?)?;
+            let occupant =
+                Occupant::parse(blobs.get(&format!("{hash}:{prefix}{}", receipt_path(name)))?)?;
             let row = registries
                 .get(hash.as_str())
                 .and_then(|rows| rows.iter().find(|row| &row.branch == branch))

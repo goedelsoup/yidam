@@ -153,9 +153,11 @@ struct Payload<'a> {
 fn declared_at(root: &Path, commit: &str) -> Option<(String, u32)> {
     // `.output()` rather than `.try_run()`: this is file content, and a trimmed file is not
     // the file. The declaration parser tolerates the trailing newline; it should not have to.
+    // The prefix, because git reads the path from the top of the repository (#2826).
+    let prefix = crate::git::prefix(root);
     let out = crate::git::Git::new(root)
         .arg("show")
-        .rev(format!("{commit}:{}", kuten::DECISION_PATH))
+        .rev(format!("{commit}:{prefix}{}", kuten::DECISION_PATH))
         .output()
         .ok()?;
     if !out.status.success() {

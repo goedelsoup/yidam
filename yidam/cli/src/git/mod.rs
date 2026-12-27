@@ -578,28 +578,28 @@ fn is_rewritten(root: &Path, git_ref: &str, base: Option<&str>, known: Option<Ch
         Cherry::SomeNew => {}
     }
 
-    // Squash merge: the branch introduces no file content the baseline lacks. Compared against
-    // the merge base's file list rather than the whole tree, so unrelated work on the baseline
-    // does not mask the answer.
+    // Squash merge: the branch introduces no file content the baseline lacks. Only the files it
+    // changed are compared, so other work on the baseline masks nothing. Named from the top.
     let Some(merge_base) = git_lines(root, &["merge-base", base, git_ref])
         .and_then(|l| l.first().cloned())
         .filter(|s| !s.is_empty())
     else {
         return false;
     };
-    let Some(files) = git_lines(root, &["diff", "--name-only", &merge_base, git_ref]) else {
+    let names = ["diff", "--name-only", "--no-relative", &merge_base, git_ref];
+    let Some(files) = git_lines(root, &names) else {
         return false;
     };
-    let files: Vec<&str> = files
+    let files: Vec<String> = files
         .iter()
-        .map(String::as_str)
         .filter(|f| !f.is_empty())
+        .map(|f| format!(":(top){f}"))
         .collect();
     if files.is_empty() {
         return false;
     }
     Git::new(root)
-        .args(["diff", "--quiet"])
+        .args(["diff", "--quiet", "--no-relative"])
         .revs([base, git_ref])
         .paths(files)
         .succeeded()
@@ -851,6 +851,20 @@ pub(crate) fn phase_tally(root: &Path, refs: &[PhaseRef], base: &Baselines) -> P
         }
     }
     tally
+}
+
+/// Where `root` sits in its git repository: `sub/`, and empty at the top.
+///
+/// Git reads `<rev>:<path>` from the top of the repository, so this goes in front of a path
+/// named from `root`. It is this and not a `./`, because git takes no relative path in a bare
+/// repository (#2818). For the paths git prints, `--relative` does the same.
+pub(crate) fn prefix(root: &Path) -> String {
+    // `.lines()`, not `.run()`: a directory name may start with a space.
+    Git::new(root)
+        .args(["rev-parse", "--show-prefix"])
+        .lines()
+        .and_then(|lines| lines.into_iter().next())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
