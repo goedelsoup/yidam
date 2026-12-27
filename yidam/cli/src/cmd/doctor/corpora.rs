@@ -36,6 +36,9 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // corpus from the checkout being read under its name, so the repair is to stop one of
     // them answering to that name.
     const SHADOW_REMEDY: &str = "rm -r .yidam/tonpa/<name>, or rename one of the two";
+    // Not `REMEDY` alone: `install` leaves such a copy where it is, and what to delete is not the
+    // same for a fetched copy and a pinned one.
+    const GIT_DIR_REMEDY: &str = "delete the path named for each, then yidam tonpa install";
 
     // A file that does not parse declares nothing anyone can read: the readers of the dependency
     // set stop on it (#2003) and lint refuses it (#1616), so this check reports it as a failure
@@ -62,6 +65,8 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
 
     let (mut missing, mut corrupt, mut unlocked, mut ok, mut local) =
         (Vec::new(), Vec::new(), Vec::new(), 0usize, 0usize);
+    // Copies that hold a git directory, each with what to do about it.
+    let mut holding = Vec::new();
 
     // Two corpora claiming one name, which `deps::resolved` resolves silently in favour of
     // the checkout. Silence is right when they are the same corpus in two forms and wrong
@@ -101,6 +106,10 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
             unlocked.push(name.clone());
             continue;
         };
+        if let Some(why) = crate::deps::git_dir_installed(name, &tonpa_dir, locked) {
+            holding.push(format!("{name}: {why}"));
+            continue;
+        }
         match crate::deps::verify_installed(name, &tonpa_dir, locked) {
             Ok(true) => ok += 1,
             // `verify_installed` answers one question — is the bundle the pinned one — and
@@ -130,6 +139,7 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     if !corrupt.is_empty() {
         detail.push(format!("does not match tonpa.lock: {}", corrupt.join(", ")));
     }
+    detail.extend(holding.iter().cloned());
     if !unlocked.is_empty() {
         detail.push(format!(
             "declared but never pinned: {}",
@@ -160,6 +170,8 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // is due anyway unpacks the manifest again.
     if !shadowed.is_empty() {
         Answer::fail(detail, Some(SHADOW_REMEDY))
+    } else if !holding.is_empty() {
+        Answer::fail(detail, Some(GIT_DIR_REMEDY))
     } else if !missing.is_empty() || !corrupt.is_empty() {
         Answer::fail(detail, Some(REMEDY))
     } else if !unreadable.is_empty() {

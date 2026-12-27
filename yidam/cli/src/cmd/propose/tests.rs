@@ -803,3 +803,40 @@ fn a_corpus_below_the_top_of_its_repository_resolves_its_findings() {
         "{said}"
     );
 }
+
+/// A draft is written, and a file removed, where the corpus is. The repository holds another
+/// corpus at its top, with files of the same names (#2951).
+#[test]
+fn a_draft_changes_the_corpus_it_was_made_for() {
+    use crate::git::fixture;
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path();
+    fixture::init(top);
+    let (kept, gone) = (".yidam/corpus/c/kept.yml", ".yidam/corpus/c/gone.yml");
+    for at in ["", "sub/"] {
+        fixture::write(top, &format!("{at}{kept}"), "label: Before\n");
+        fixture::write(top, &format!("{at}{gone}"), "label: Gone\n");
+    }
+    fixture::commit(top, "genesis: two corpora");
+
+    let proposal = Proposal {
+        verb: Verb::Open,
+        subject: "kept — a question".into(),
+        body: String::new(),
+        check: "orphan-node".into(),
+        node: kept.into(),
+        detail: "a question".into(),
+        changes: vec![
+            Change::Write {
+                path: kept.into(),
+                content: "label: After\n".into(),
+            },
+            Change::Remove { path: gone.into() },
+        ],
+    };
+    let written = write::write(&top.join("sub"), &[proposal], false).unwrap();
+    assert_eq!(
+        fixture::git_out(top, &["diff", "--name-status", "main", &written.branch]),
+        format!("D\tsub/{gone}\nM\tsub/{kept}")
+    );
+}

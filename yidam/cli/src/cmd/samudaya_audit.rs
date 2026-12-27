@@ -68,6 +68,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     // Walk samudaya/ for .md files, skipping examples/ and README.md
     let mut seed_files: Vec<_> = walkdir::WalkDir::new(&samudaya)
         .into_iter()
+        .filter_entry(crate::walk::not_git)
         .filter_map(|e| e.ok())
         .filter(|e| {
             e.file_type().is_file()

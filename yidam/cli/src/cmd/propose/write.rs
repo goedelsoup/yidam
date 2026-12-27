@@ -366,6 +366,8 @@ pub(crate) fn build(
     let scratch = TempIndex::new(repo, "propose")?;
     let index = scratch.path().to_path_buf();
     git(repo, Some(&index), &["read-tree", base], None)?;
+    // `--cacheinfo` names a path from the top of the repository, and `--force-remove` from `repo`.
+    let prefix = crate::git::prefix(repo);
 
     let mut parent = base.to_string();
     let mut commits = Vec::new();
@@ -386,7 +388,7 @@ pub(crate) fn build(
                             "update-index",
                             "--add",
                             "--cacheinfo",
-                            &format!("100644,{blob},{path}"),
+                            &format!("100644,{blob},{prefix}{path}"),
                         ],
                         None,
                     )?;

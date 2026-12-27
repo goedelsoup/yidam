@@ -149,19 +149,45 @@ pub fn pack_to(root: &Path, d: Derived, dest: &Path) -> Result<()> {
         .context("flushing the archive")
 }
 
-/// Every file under `dir`, relative and sorted.
+/// Every file under `dir`, relative and sorted, and none in a git directory
+/// ([`crate::walk::is_git_dir`]).
+///
+/// **A link below `dir` is refused, not followed.** It may lead anywhere, and what is there is
+/// not this artifact's. Left out unsaid, an index whose rows are behind one would be pushed
+/// without them. `dir` itself may be a link, which is how an index is kept on another disk.
 ///
 /// Sorted because a directory walk is in whatever order the filesystem feels like, and two
 /// machines that disagree about it would produce two archives of the same index.
 fn entries(dir: &Path) -> Result<Vec<PathBuf>> {
+    if crate::walk::has_git_layout(dir) {
+        bail!("{} is a git directory, which no push packs", dir.display());
+    }
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(at) = stack.pop() {
+        if at != dir && crate::walk::is_git_dir(&at) {
+            continue;
+        }
         for e in std::fs::read_dir(&at).with_context(|| format!("reading {}", at.display()))? {
-            let path = e?.path();
-            if path.is_dir() {
+            let e = e?;
+            let path = e.path();
+            let kind = e
+                .file_type()
+                .with_context(|| format!("reading {}", path.display()))?;
+            if path.file_name().is_some_and(crate::walk::is_git_name) {
+                continue;
+            }
+            if kind.is_symlink() {
+                bail!(
+                    "{} is a symbolic link, and a push packs only what is in {}.\n  \
+                     Put the files there in its place, or remove it.",
+                    path.display(),
+                    dir.display()
+                );
+            }
+            if kind.is_dir() {
                 stack.push(path);
-            } else if path.is_file() {
+            } else if kind.is_file() {
                 out.push(path.strip_prefix(dir).unwrap_or(&path).to_path_buf());
             }
         }
@@ -191,10 +217,10 @@ pub fn unpack_from(root: &Path, d: Derived, blob: &Path) -> Result<()> {
     let staged = with_suffix(&dest, "incoming");
     let _ = std::fs::remove_dir_all(&staged);
     std::fs::create_dir_all(&staged)?;
-    let f = std::fs::File::open(blob).with_context(|| format!("opening {}", blob.display()))?;
-    tar::Archive::new(flate2::read::GzDecoder::new(f))
-        .unpack(&staged)
-        .with_context(|| format!("unpacking the {} archive", d.kind()))?;
+    if let Err(e) = unpack_staged(d, blob, &staged) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(e);
+    }
 
     let replaced = with_suffix(&dest, "replaced");
     let _ = std::fs::remove_dir_all(&replaced);
@@ -217,6 +243,25 @@ pub fn unpack_from(root: &Path, d: Derived, blob: &Path) -> Result<()> {
             Err(e).with_context(|| format!("moving the new {} into place", d.kind()))
         }
     }
+}
+
+/// Unpack `blob` into `staged`, and refuse it where that makes a git directory: a release before
+/// [`entries`] left them out packed one with the rest (#2955).
+fn unpack_staged(d: Derived, blob: &Path, staged: &Path) -> Result<()> {
+    let f = std::fs::File::open(blob).with_context(|| format!("opening {}", blob.display()))?;
+    tar::Archive::new(flate2::read::GzDecoder::new(f))
+        .unpack(staged)
+        .with_context(|| format!("unpacking the {} archive", d.kind()))?;
+    let Some(at) = crate::deps::git_dir_on_disk(staged) else {
+        return Ok(());
+    };
+    bail!(
+        "the {} archive holds a git directory at {}, so it is not unpacked, and what was here is \
+         kept.\n  Build it again with `{}` and push it again.",
+        d.kind(),
+        crate::paths::rel_to(staged, &at),
+        d.built_by()
+    )
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -371,6 +416,52 @@ mod tests {
         );
     }
 
+    /// For the index and for the embeddings: a git directory under any name is not packed.
+    #[test]
+    fn a_nested_git_directory_is_not_packed() {
+        for d in [Derived::Index, Derived::Embeddings] {
+            let tmp = TempDir::new().unwrap();
+            let dir = d.path(tmp.path());
+            let write = |rel: &str| {
+                let at = dir.join(rel);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, "x").unwrap();
+            };
+            write("note/a.json");
+            for git in [".git", "note/.GIT", "x.git", "note/.bare"] {
+                for held in ["HEAD", "config", "objects/aa/b", "refs/heads/main"] {
+                    write(&format!("{git}/{held}"));
+                }
+            }
+            assert_eq!(entries(&dir).unwrap(), [PathBuf::from("note/a.json")]);
+            assert!(entries(&dir.join("x.git")).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_a_packed_directory_is_refused_and_a_linked_directory_is_packed() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let away = tmp.path().join("away");
+        std::fs::create_dir_all(&away).unwrap();
+        std::fs::write(away.join("a.json"), "x").unwrap();
+        let dir = Derived::Embeddings.path(tmp.path());
+        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        symlink(&away, &dir).unwrap();
+        assert_eq!(entries(&dir).unwrap(), [PathBuf::from("a.json")]);
+
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for (target, name) in [(outside.clone(), "dir"), (away.join("a.json"), "b.json")] {
+            symlink(target, away.join(name)).unwrap();
+            let out = tmp.path().join("out");
+            let e = pack_to(tmp.path(), Derived::Embeddings, &out).unwrap_err();
+            assert!(e.to_string().contains(name), "{e}");
+            std::fs::remove_file(away.join(name)).unwrap();
+        }
+    }
+
     #[test]
     fn a_different_index_hashes_differently() {
         let a = TempDir::new().unwrap();
@@ -404,6 +495,35 @@ mod tests {
         // Nothing is left beside it.
         assert!(!with_suffix(&out, "incoming").exists());
         assert!(!with_suffix(&out, "replaced").exists());
+    }
+
+    /// An earlier release packed what was there, a git directory included (#2955).
+    #[test]
+    fn an_archive_that_holds_a_git_directory_is_refused_and_the_old_index_stays() {
+        use crate::archive::hostile::{file, gz};
+        for d in [Derived::Index, Derived::Embeddings] {
+            for held in [
+                vec!["x/.git/config"],
+                vec!["x.git/HEAD", "x.git/objects/x", "x.git/refs/x"],
+            ] {
+                let tmp = TempDir::new().unwrap();
+                let here = d.path(tmp.path());
+                std::fs::create_dir_all(&here).unwrap();
+                std::fs::write(here.join("old"), "old").unwrap();
+                let mut packed = vec![file("new", b"new")];
+                packed.extend(held.iter().map(|n| file(n, b"x")));
+                let blob = tmp.path().join("packed");
+                std::fs::write(&blob, gz(&packed)).unwrap();
+
+                let e = unpack_from(tmp.path(), d, &blob).unwrap_err().to_string();
+                assert!(
+                    e.contains("git directory") && e.contains(d.built_by()),
+                    "{e}"
+                );
+                assert_eq!(entries(&here).unwrap(), [PathBuf::from("old")]);
+                assert!(!with_suffix(&here, "incoming").exists());
+            }
+        }
     }
 
     /// A pull replaces what is there, and leaves nothing of the old one behind.

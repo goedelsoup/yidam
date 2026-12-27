@@ -305,8 +305,12 @@ pub fn same_corpus(sibling: &Path, written: &str, at: &str, export: &str) -> Res
 /// unpacked to `export/<file name>` beside it (RFC-0063 §1). Every check runs before the
 /// previous copy is touched.
 ///
-/// The previous copy is removed first. A file the pin moved past would otherwise outlive it
-/// and be read as part of the new one.
+/// The previous copy is replaced whole, by [`super::install::swap_in`]. A file the pin moved past
+/// would otherwise outlive it and be read as part of the new one.
+///
+/// A commit whose corpus or roles hold a git directory is refused (#2955), and the previous copy
+/// stays. It is looked for among the paths first, then in what was written, since a disk may take
+/// two names for one.
 pub fn materialize(
     name: &str,
     rel: &str,
@@ -349,6 +353,26 @@ pub fn materialize(
         }
     }
 
+    let paths: Vec<String> = entries
+        .iter()
+        .map(|(file, _)| format!("corpus/{file}"))
+        .chain(roles.iter().flat_map(|(role, files)| {
+            files
+                .iter()
+                .map(move |(file, _)| format!("roles/{role}/{file}"))
+        }))
+        .collect();
+    // As git names them: a role may be called `..`, and joining it would hide that.
+    if let Some(path) = paths
+        .iter()
+        .find(|p| p.split('/').any(|part| matches!(part, "" | "." | "..")))
+    {
+        bail!("{name} at {sha} has a path outside itself: {path}");
+    }
+    if let Some(path) = crate::deps::first_in_git_dir(&paths)? {
+        return Err(holds_git_dir(name, sha, path));
+    }
+
     let export = match export {
         Some(path) => {
             let bytes = read_export_at(sibling, sha, path)?;
@@ -372,15 +396,6 @@ pub fn materialize(
         None => None,
     };
 
-    let dest = tonpa_dir.join(name);
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).with_context(|| format!("clearing {}", dest.display()))?;
-    }
-    write_tree(&dest.join("corpus"), &entries, name, sha, "corpus")?;
-    for (role, files) in &roles {
-        write_tree(&dest.join("roles").join(role), files, name, sha, "role")?;
-    }
-
     let instances = entries.iter().filter(|(f, _)| f.contains('/')).count();
     let (genesis_hash, genesis, corpus_id) = identity_at(sibling, sha)?;
     let manifest = Manifest {
@@ -394,16 +409,29 @@ pub fn materialize(
         instances,
         vector_index_model: None,
     };
-    std::fs::write(
-        dest.join("manifest.yml"),
-        yidam_core::yaml::to_string(&manifest).context("serialising manifest.yml")?,
-    )?;
-    if let Some((_, bytes, _, file)) = &export {
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
+    let manifest = yidam_core::yaml::to_string(&manifest).context("serialising manifest.yml")?;
+    let dest = tonpa_dir.join(name);
+    super::install::swap_in(tonpa_dir, name, |fresh| {
+        write_tree(&fresh.join("corpus"), &entries, name, sha, "corpus")?;
+        for (role, files) in &roles {
+            write_tree(&fresh.join("roles").join(role), files, name, sha, "role")?;
         }
-        std::fs::write(file, bytes).with_context(|| format!("writing {}", file.display()))?;
-    }
+        std::fs::write(fresh.join("manifest.yml"), &manifest)?;
+        if let Some((_, bytes, _, file)) = &export {
+            let file = fresh.join(file.strip_prefix(&dest)?);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&file, bytes).with_context(|| format!("writing {}", file.display()))?;
+        }
+        match crate::deps::git_dir_on_disk(fresh) {
+            Some(at) => {
+                let at = crate::paths::rel_to(fresh, &at);
+                Err(holds_git_dir(name, sha, &at))
+            }
+            None => Ok(()),
+        }
+    })?;
 
     Ok(LockedPackage {
         name: name.to_string(),
@@ -468,6 +496,14 @@ pub fn verify_at(name: &str, sibling: &Path, locked: &LockedPackage) -> Result<R
         }
     }
     Ok(roles)
+}
+
+/// The refusal of a pin that would install a git directory, `at` being where it is or a path in it.
+fn holds_git_dir(name: &str, sha: &str, at: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{name} at {sha} holds a git directory at {at}, which a pin does not install\n  \
+         take it out of the corpus there, commit, and pin that commit"
+    )
 }
 
 /// Write `files` under `dir`, refusing a path that would land outside it.
@@ -740,6 +776,129 @@ mod tests {
         // …and moving it back takes beta out again, rather than leaving it behind.
         materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
         assert!(!tonpa.join("sib/corpus/concept/beta.yml").exists());
+    }
+
+    /// A commit whose `.yidam/roles` is `role`, a tree given as `(path, bytes)`. Written object by
+    /// object, since `git add` refuses a path with a `.git` in it and a tree may still hold one.
+    fn commit_with_roles(s: &Path, files: &[(&str, &str)]) -> String {
+        let write = |args: &[&str], stdin: String| {
+            let out = Git::new(s).args(args).stdin(stdin.into_bytes()).output();
+            let out = out.unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        fn tree(files: &[(&str, &str)], write: &dyn Fn(&[&str], String) -> String) -> String {
+            let mut below = std::collections::BTreeMap::<&str, Vec<(&str, &str)>>::new();
+            let mut lines = Vec::new();
+            for (path, bytes) in files {
+                match path.split_once('/') {
+                    Some((dir, rest)) => below.entry(dir).or_default().push((rest, bytes)),
+                    None => {
+                        let oid = write(&["hash-object", "-w", "--stdin"], bytes.to_string());
+                        lines.push(format!("100644 blob {oid}\t{path}\n"));
+                    }
+                }
+            }
+            for (dir, files) in below {
+                lines.push(format!("040000 tree {}\t{dir}\n", tree(&files, write)));
+            }
+            write(&["mktree"], lines.concat())
+        }
+        let corpus = git_out(s, &["rev-parse", "HEAD:.yidam/corpus"]);
+        let roles = tree(files, &write);
+        let yidam = write(
+            &["mktree"],
+            format!("040000 tree {corpus}\tcorpus\n040000 tree {roles}\troles\n"),
+        );
+        let root = write(&["mktree"], format!("040000 tree {yidam}\t.yidam\n"));
+        git_out(s, &["commit-tree", "-m", "x", "-p", "HEAD", &root])
+    }
+
+    /// A tree git holds may have a git directory in it, by name or by what it holds, and a pin of
+    /// one is refused with the installed copy as it was (#2955). The last is one only on a disk
+    /// that folds `\u{17f}` to `s` (APFS, NTFS); on any other the pin installs.
+    #[test]
+    fn a_pin_that_holds_a_git_directory_is_refused_and_the_copy_stays() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        std::fs::write(tmp.path().join("\u{17f}"), "").unwrap();
+        let folds = tmp.path().join("s").exists();
+        let held = |dir: &str, objects: &str, refs: &str| {
+            [
+                (format!("{dir}/HEAD"), "ref: refs/heads/main\n"),
+                (format!("{dir}/config"), "[core]\n\tbare = true\n"),
+                (format!("{dir}/{objects}/x"), "x"),
+                (format!("{dir}/{refs}/x"), "x"),
+            ]
+        };
+        // By its name alone: what is in it does not make it one.
+        let named = |dir: &str| vec![(format!("{dir}/config"), "[core]\n")];
+        for (what, files, refused) in [
+            ("name", named("evil/.git"), true),
+            ("case", named("evil/deep/.GIT"), true),
+            ("layout", held("x.git", "objects", "refs").to_vec(), true),
+            (
+                "disk",
+                held("x", "object\u{17f}", "ref\u{17f}").to_vec(),
+                folds,
+            ),
+        ] {
+            let files: Vec<_> = files.iter().map(|(p, b)| (p.as_str(), *b)).collect();
+            let sha = commit_with_roles(&s, &files);
+            let locked =
+                materialize("org/sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+            let pinned = materialize("org/sib", "../sibling", &s, &sha, None, &tonpa, None);
+            assert_eq!(pinned.is_err(), refused, "{what}");
+            if let Err(e) = pinned {
+                assert!(format!("{e:#}").contains("git directory"), "{what}: {e:#}");
+                assert!(crate::deps::verify_installed("org/sib", &tonpa, &locked).unwrap());
+                assert!(!tonpa.join("org/sib/roles").exists(), "{what}");
+                assert_eq!(std::fs::read_dir(&tonpa).unwrap().count(), 1, "{what}");
+            }
+        }
+    }
+
+    /// A copy an earlier release installed may hold a git directory, and the lock it wrote is over
+    /// the files of it. It is neither intact nor merely different: what to do is said (#2955).
+    #[test]
+    fn an_installed_copy_that_holds_a_git_directory_is_named_with_what_to_do() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        for dir in ["evil/.git", "x.git"] {
+            let files = ["HEAD", "objects/x", "refs/x"].map(|f| format!("{dir}/{f}"));
+            let files: Vec<_> = files.iter().map(|f| (f.as_str(), "x")).collect();
+            let sha = commit_with_roles(&s, &files);
+            let mut locked =
+                materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+            let roles = read_roles_at(&s, &sha).unwrap();
+            for (role, files) in &roles {
+                let at = tonpa.join("sib/roles").join(role);
+                write_tree(&at, files, "sib", &sha, "role").unwrap();
+                let digest = crate::deps::tree_digest(files);
+                locked.roles.insert(role.clone(), digest);
+            }
+            let e = crate::deps::verify_installed("sib", &tonpa, &locked);
+            let e = e.map(|same| format!("verified: {same}")).unwrap_err();
+            let e = e.to_string();
+            assert!(e.contains(&format!("roles/{dir}")), "{e}");
+            assert!(e.contains("delete .yidam/tonpa/sib"), "{e}");
+            assert!(tonpa.join("sib/roles").join(dir).join("HEAD").is_file());
+        }
+    }
+
+    /// A tree may name a role `..`, which would put its files beside `roles/`.
+    #[test]
+    fn a_role_that_is_no_name_is_refused_and_the_copy_stays() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        let locked = materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+        for role in ["..", "."] {
+            let sha = commit_with_roles(&s, &[(&format!("{role}/x"), "x")]);
+            let e = materialize("sib", "../sibling", &s, &sha, None, &tonpa, None);
+            let e = e.map(|_| "installed").unwrap_err().to_string();
+            assert!(e.contains("outside itself"), "{e}");
+            assert!(crate::deps::verify_installed("sib", &tonpa, &locked).unwrap());
+        }
     }
 
     /// RFC-0079 §11: a role travels with the pin, hashed on its own. A sibling with no role

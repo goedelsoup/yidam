@@ -23,7 +23,8 @@ const ROOT = '/tmp/corpus'
 const CORPUS_DIR = '.yidam/corpus'
 
 /**
- * A scripted `yidam serve --lsp`. `judge(uri, text)` is the test's stand-in for the checks.
+ * A scripted `yidam serve --lsp`. `judge(uri, text, texts)` is the test's stand-in for the checks,
+ * and `texts` is every buffer the server holds.
  * Returns the spawn function and a window onto every process it started.
  */
 function scriptedServer({ judge = () => [], unjudged = () => false, delay = () => 0, capabilities = { experimental: { yidam: { unsavedInstances: true } } } } = {}) {
@@ -90,7 +91,7 @@ function scriptedServer({ judge = () => [], unjudged = () => false, delay = () =
           } else if (m.id !== undefined) {
             // The barrier, or anything else unknown: publish what changed, then answer.
             for (const [uri, text] of texts) {
-              const diagnostics = judge(uri, text)
+              const diagnostics = judge(uri, text, texts)
               if (diagnostics.length > 0) {
                 published.add(uri)
                 publish(uri, diagnostics)
@@ -740,6 +741,58 @@ test('a verdict goes to the pages holding the buffer and to no other', async () 
   b.close()
 })
 
+/** Two drafts with one text have the same finding, as two nodes with one label do. */
+const twins = (_uri, text, texts) => ([...texts.values()].filter((t) => t === text).length > 1 ? DANGLING : [])
+
+/** Two pages, each holding a buffer of its own that the server judged clean. */
+async function twoClean() {
+  const server = scriptedServer({ judge: twins })
+  const bridge = bridgeWith(server)
+  const a = page(bridge)
+  const b = page(bridge)
+  await a.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await bridge.change(a.client, 'gage/a.yml', 'one')
+  await bridge.change(b.client, 'gage/b.yml', 'two')
+  const news = (p) => p.events.filter((e) => e.event !== 'status').map((e) => [e.event, e.data.doc, e.data.diagnostics])
+  assert.deepEqual(news(a), [['verdict', 'gage/a.yml', []]])
+  assert.deepEqual(news(b), [['verdict', 'gage/b.yml', []]])
+  return { bridge, a, b, news }
+}
+
+test('a change that alters another page’s findings tells that page, and one that does not is not news', async () => {
+  const { bridge, a, b, news } = await twoClean()
+  const before = b.events.length
+
+  await bridge.change(a.client, 'gage/a.yml', 'three')
+  assert.equal(b.events.length, before, 'b was still clean, and was told so again')
+
+  await bridge.change(a.client, 'gage/a.yml', 'two')
+  assert.deepEqual(news(b).slice(1), [['verdict', 'gage/b.yml', DANGLING]])
+  // The findings are published again on every change, and they are the ones b already has.
+  await bridge.change(a.client, 'gage/a.yml', 'two')
+  assert.equal(news(b).length, 2, 'b was told the same findings twice')
+
+  await bridge.change(a.client, 'gage/a.yml', 'four')
+  assert.deepEqual(news(b).slice(2), [['verdict', 'gage/b.yml', []]])
+  const seqs = b.events.filter((e) => e.event === 'verdict').map((e) => e.data.seq)
+  assert.deepEqual(seqs, [...new Set(seqs)].sort((x, y) => x - y), 'a page keeps the highest seq')
+  a.close()
+  b.close()
+})
+
+test('a close that alters another page’s findings tells that page', async () => {
+  const { bridge, a, b, news } = await twoClean()
+  await bridge.change(a.client, 'gage/a.yml', 'two')
+  bridge.release(a.client, 'gage/a.yml')
+  await settle()
+  assert.deepEqual(news(b).slice(1), [
+    ['verdict', 'gage/b.yml', DANGLING],
+    ['verdict', 'gage/b.yml', []],
+  ])
+  a.close()
+  b.close()
+})
+
 test('a child dying mid-session is said out loud, and the next change starts another', async () => {
   const server = scriptedServer({ judge: () => DANGLING })
   const bridge = bridgeWith(server)
@@ -1098,6 +1151,52 @@ test('a corpus that cannot be addressed is refused before a child is started', a
   }
 })
 
+test('the last page leaving while the corpus is located starts no child', async () => {
+  const server = scriptedServer()
+  let located
+  let asked = 0
+  const report = () => {
+    asked += 1
+    return new Promise((resolve) => (located = async () => resolve(await graph())))
+  }
+  const bridge = bridgeWith(server, { report })
+  const gone = page(bridge)
+  const unsent = bridge.change(gone.client, 'gage/a.yml', 'x')
+  await settle()
+  assert.equal(asked, 1, 'the page left before the corpus was asked for')
+  gone.close()
+  await located()
+  const answer = await unsent
+  await settle()
+  assert.equal(answer.status, 503)
+  assert.equal(server.children.length, 0, 'a child was started for nobody')
+
+  // The next page gets a child of its own, and it is the first start.
+  const p = page(bridge)
+  const ready = await p.next((e) => e.event === 'status' && e.data.state === 'ready')
+  assert.equal(ready.data.starts, 1)
+  assert.equal(server.children.length, 1)
+  p.close()
+})
+
+test('a page that arrives while the corpus is located keeps the start the last one left', async () => {
+  const server = scriptedServer()
+  let located
+  const bridge = bridgeWith(server, {
+    report: () => new Promise((resolve) => (located = async () => resolve(await graph()))),
+  })
+  const gone = page(bridge)
+  await settle()
+  gone.close()
+  const p = page(bridge)
+  const ready = p.next((e) => e.event === 'status' && e.data.state === 'ready')
+  await located()
+  await ready
+  assert.equal(server.children.length, 1)
+  assert.equal((await bridge.change(p.client, 'gage/a.yml', 'x')).ok, true)
+  p.close()
+})
+
 test('the process-exit hook kills the child', async () => {
   const server = scriptedServer()
   let hook = null
@@ -1135,8 +1234,15 @@ const random = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-/** A finding that names its text, so a verdict says which text it is about. */
-const findingsOf = (text) => (text.startsWith('clean') ? [] : [{ ...DANGLING[0], message: text }])
+/**
+ * A finding that names its text, so a verdict says which text it is about. A `twin` also names
+ * every other twin the server holds, so a change to one buffer alters another's findings.
+ */
+const findingsOf = (text, texts) => {
+  if (text.startsWith('clean')) return []
+  const twins = text.startsWith('twin') ? [...texts.values()].filter((t) => t.startsWith('twin')) : [text]
+  return [{ ...DANGLING[0], message: twins.sort().join(' ') }]
+}
 
 /**
  * `lsp.rs` with the scheduling taken out: it judges everything it holds on every open, change and
@@ -1155,6 +1261,8 @@ function steppedServer() {
     child.inbox = []
     child.outbox = Buffer.alloc(0)
     child.texts = new Map()
+    /** The buffers as they were when last judged, which is what a standing verdict is about. */
+    child.judged = new Map()
     child.outOfTurn = []
     const published = new Set()
     const framer = new Framer()
@@ -1167,9 +1275,10 @@ function steppedServer() {
     const judge = () => {
       unjudged = [...child.texts.values()].some((text) => text.startsWith('panic'))
       if (unjudged) return
-      const found = new Map([...child.texts].filter(([, text]) => findingsOf(text).length > 0))
+      child.judged = new Map(child.texts)
+      const found = new Map([...child.texts].filter(([, text]) => findingsOf(text, child.texts).length > 0))
       for (const uri of new Set([...published, ...found.keys()])) {
-        const diagnostics = found.has(uri) ? findingsOf(found.get(uri)) : []
+        const diagnostics = found.has(uri) ? findingsOf(found.get(uri), child.texts) : []
         send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } })
       }
       published.clear()
@@ -1247,7 +1356,7 @@ async function interleave(seed) {
       const p = pick(pages)
       const doc = pick(['gage/a.yml', 'gage/b.yml'])
       const kind = next()
-      const text = `${kind < 0.15 ? 'panic' : kind < 0.3 ? 'clean' : 'finding'}${(texts += 1)}`
+      const text = `${kind < 0.15 ? 'panic' : kind < 0.3 ? 'clean' : kind < 0.7 ? 'twin' : 'finding'}${(texts += 1)}`
       latest.set(doc, text)
       p.docs.add(doc)
       unanswered += 1
@@ -1301,7 +1410,7 @@ async function interleave(seed) {
       const last = p.events.filter((e) => e.event !== 'status' && e.data.doc === doc).at(-1)
       assert.ok(last, `seed ${seed}: ${doc} was never answered for`)
       if (last.event === 'verdict') {
-        assert.deepEqual(last.data.diagnostics, findingsOf(text), `seed ${seed}: ${doc} holds ${text}`)
+        assert.deepEqual(last.data.diagnostics, findingsOf(text, child.judged), `seed ${seed}: ${doc} holds ${text}`)
       } else {
         const panics = [...child.texts.values()].some((t) => t.startsWith('panic'))
         assert.ok(panics, `seed ${seed}: ${doc} is left unjudged and nothing panics`)

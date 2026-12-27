@@ -656,7 +656,7 @@ pub(crate) struct PackageFile {
 /// the machine that wrote it and never shows it to another, so counting one would make a
 /// record stale on every machine but the one that landed it.
 pub(crate) fn subject_digest(root: &Path) -> Result<String> {
-    let mut entries = crate::deps::tree_entries(&crate::paths::yidam_corpus_dir(root))?;
+    let mut entries = crate::deps::committed_entries(&crate::paths::yidam_corpus_dir(root))?;
     entries.retain(|(path, _)| !path.split('/').any(|part| part.starts_with('.')));
     Ok(crate::deps::tree_digest(&entries))
 }

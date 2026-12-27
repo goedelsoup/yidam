@@ -135,7 +135,7 @@ relative path, which is a *fifth* convention, and unrelated to any of the above.
 | `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
 | `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
 | the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) | — | — |
-| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L154) | n/a | — |
+| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L157) | n/a | — |
 | `/node/class/name` | [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203) | — | — |
 | a GraphML `node id` | `export_graphml.rs` | — | — |
 | `{package, node, commit, tag}` | [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83) | yes | yes |
@@ -307,7 +307,7 @@ question one layer down and the answers must not contradict.
 is actually reachable narrowed what "detectable" means. It is not two entries in one
 `.yidam/tonpa/`, which cannot exist — the directory name *is* the declared name. It is a path
 dependency and an unpacked bundle claiming one name, which
-[`resolved`](../../yidam/cli/src/deps.rs#L949-L987) already resolves in favour of the checkout
+[`resolved`](../../yidam/cli/src/deps.rs#L1114-L1152) already resolves in favour of the checkout
 and does so **silently**. Silence is right in the common case, where the two are one corpus in
 two forms: someone fetched a dependency and then pointed at a checkout of it to edit. It is
 wrong when they are different corpora, because then the reader is reading one while

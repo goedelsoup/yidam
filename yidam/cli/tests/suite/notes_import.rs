@@ -497,3 +497,25 @@ fn the_property_examples_reading_room_imports_as_draft_instruments() {
         .count();
     assert_eq!(named, 6, "one finding per edge the import wrote:\n{said}");
 }
+
+/// The nodes land in the corpus `--root` names, not in the one at the top of its repository
+/// (#2951).
+#[test]
+fn a_corpus_in_a_subdirectory_takes_the_nodes_itself() {
+    let dir = corpus();
+    let top = dir.path();
+    let made = corpus();
+    std::fs::create_dir(top.join("sub")).unwrap();
+    std::fs::rename(made.path().join(".yidam"), top.join("sub/.yidam")).unwrap();
+    git(top, &["add", "."]);
+    git(top, &["commit", "-q", "-m", "a second corpus"]);
+
+    let (_keep, at) = folder("notes", &[("Eddy.md", "A turn in the current.\n")]);
+    let (code, r) = import(&top.join("sub"), &at, "concept", &[]);
+    assert_eq!(code, 0, "{r}");
+    let branch = branches(top);
+    assert_eq!(
+        git(top, &["diff", "--name-status", "main", &branch]).trim(),
+        "A\tsub/.yidam/corpus/concept/eddy.yml"
+    );
+}

@@ -163,6 +163,7 @@ pub(crate) fn draws_on(read: &Corpus) -> HashMap<PathBuf, Cited> {
     let mut out: HashMap<PathBuf, Cited> = HashMap::new();
     for entry in walkdir::WalkDir::new(corpus)
         .into_iter()
+        .filter_entry(crate::walk::not_git)
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
     {

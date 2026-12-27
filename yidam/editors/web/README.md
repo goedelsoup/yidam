@@ -236,8 +236,11 @@ counted. One that crashed still is, however the page is reloaded. A child that d
 announced on the stream, and the page says *verdicts stopped* rather than showing a clean node
 it has no judge for. A child that stays up and cannot judge one text is announced the same way.
 The page says that text was *not judged*, and marks any earlier verdict as about an earlier text.
+A `.yidam/lint-baseline.yml` that does not load is announced as *not judged* too, with the reason,
+because no text is judged under it.
 The server judges every held buffer at once, so the other pages' buffers are refused with it; once
-one change or close is judged, the bridge sends each of those its verdict too.
+one change or close is judged, the bridge sends each of those its verdict too. It also sends one to
+any other page whose buffer has different findings because of that change.
 
 A buffer for a file that is not on disk is linted at all only by a CLI that declares
 `experimental.yidam.unsavedInstances` (after 0.13.0). On an older binary no check sees it — a

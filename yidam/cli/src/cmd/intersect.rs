@@ -415,7 +415,7 @@ impl RoleFiles {
             Self::Disk(dir) => match std::fs::read_dir(dir) {
                 Ok(entries) => entries
                     .filter_map(|e| e.ok())
-                    .filter(|e| e.path().is_dir())
+                    .filter(|e| e.path().is_dir() && !crate::walk::is_git_dir(&e.path()))
                     .filter_map(|e| e.file_name().to_str().map(str::to_string))
                     .collect(),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -3909,5 +3909,19 @@ mod args_tests {
                 "empty-norm"
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod nested_git {
+    /// A clone at `.yidam/roles` has a `.git` beside the roles, and it is not one (#2955).
+    #[test]
+    fn a_git_directory_among_the_roles_is_not_a_role() {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in [".git", "critic"] {
+            std::fs::create_dir(tmp.path().join(dir)).unwrap();
+        }
+        let files = super::RoleFiles::Disk(tmp.path().to_path_buf());
+        assert_eq!(files.names().unwrap(), ["critic"]);
     }
 }

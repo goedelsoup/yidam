@@ -1010,7 +1010,7 @@ pub fn dependency_corpus_nodes(corpus_dir: &Path, package: &str) -> Vec<NodeView
     class_dirs.sort_by_key(|e| e.file_name());
 
     for class_entry in class_dirs {
-        if !class_entry.path().is_dir() {
+        if !class_entry.path().is_dir() || crate::walk::is_git_dir(&class_entry.path()) {
             continue; // `<name>.ont.yml` schema files sit beside the class directories
         }
         let class = class_entry.file_name().to_string_lossy().into_owned();
@@ -1036,7 +1036,10 @@ fn dependency_dir_nodes(
     let Ok(files) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<_> = files.filter_map(|e| e.ok()).collect();
+    let mut files: Vec<_> = files
+        .filter_map(|e| e.ok())
+        .filter(|e| !crate::walk::is_git_dir(&e.path()))
+        .collect();
     files.sort_by_key(|e| e.file_name());
 
     for f in files {
@@ -1137,6 +1140,19 @@ mod tests {
         let nodes = dependency_nodes(tmp.path(), "dep").unwrap();
         let n = nodes.iter().find(|n| n.id == "a/n").unwrap();
         assert_eq!(n.links, link_fixture::resolved());
+    }
+
+    /// A copy unpacked from a bundle an earlier release built may hold a nested `.git` (#2955).
+    #[test]
+    fn a_dependency_s_nested_git_directory_holds_no_node() {
+        let tmp = TempDir::new().unwrap();
+        let corpus = tmp.path();
+        for at in ["note", "note/.git/refs/heads/fix", ".git/refs/heads/fix"] {
+            fs::create_dir_all(corpus.join(at)).unwrap();
+            fs::write(corpus.join(at).join("a.yml"), "class: note\n").unwrap();
+        }
+        let nodes = dependency_corpus_nodes(corpus, "up");
+        assert_eq!(nodes.len(), 1, "{nodes:?}");
     }
 
     /// A dependency's corpus directory holds its class files beside the class directories, and

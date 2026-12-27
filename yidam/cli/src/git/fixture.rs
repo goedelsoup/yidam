@@ -80,10 +80,17 @@ pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
 /// `-b main` rather than whatever `init.defaultBranch` says: half this suite asks about the
 /// baseline by name, and a developer whose git defaults to `master` should not see different
 /// failures from CI.
+///
+/// And no background maintenance, which writes and removes files in `.git` while a test reads
+/// (#2955). In the repository's own config, so the git the code under test runs starts none.
 pub(crate) fn init(dir: &Path) {
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.email", FIXTURE_EMAIL]);
     git(dir, &["config", "user.name", FIXTURE_AUTHOR]);
+    let config = dir.join(".git/config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n");
+    std::fs::write(&config, text).unwrap();
 }
 
 /// The author every fixture commit carries. Named, because three tests assert who wrote a
