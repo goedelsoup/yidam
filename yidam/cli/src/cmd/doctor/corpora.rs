@@ -36,8 +36,9 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     // corpus from the checkout being read under its name, so the repair is to stop one of
     // them answering to that name.
     const SHADOW_REMEDY: &str = "rm -r .yidam/tonpa/<name>, or rename one of the two";
-    // Not `REMEDY` alone: `install` leaves such a copy where it is.
-    const GIT_DIR_REMEDY: &str = "rm -r .yidam/tonpa/<name>, then yidam tonpa install";
+    // Not `REMEDY` alone: `install` leaves such a copy where it is, and what to delete is not the
+    // same for a fetched copy and a pinned one.
+    const GIT_DIR_REMEDY: &str = "delete the path named for each, then yidam tonpa install";
 
     // A file that does not parse declares nothing anyone can read: the readers of the dependency
     // set stop on it (#2003) and lint refuses it (#1616), so this check reports it as a failure

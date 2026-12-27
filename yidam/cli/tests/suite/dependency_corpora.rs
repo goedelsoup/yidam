@@ -638,6 +638,7 @@ fn a_copy_that_holds_a_git_directory_is_reported_and_left_in_place() {
         &["tonpa", "verify"][..],
         &["tonpa", "status"],
         &["tonpa", "install"],
+        &["tonpa", "update"],
         &["doctor"],
     ] {
         let r = run(&consumer, args);

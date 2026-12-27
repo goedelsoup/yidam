@@ -884,17 +884,29 @@ pub fn verify_installed(
 /// What to say of an installed copy that holds a git directory, or `None` for one that does not. An
 /// earlier release could install one (#2955). For a caller that takes an error of
 /// [`verify_installed`] for a copy that is merely different.
+///
+/// A `.git` file is not one: a submodule has it, it holds nothing of git's, and an intact copy of
+/// an older bundle may have one.
+///
+/// Of a fetched copy only the git directory is to be deleted. The copy matches its archive without
+/// it, and the `bundle.yiz` beside it may be the last there is of the locked bytes, where its
+/// address now serves a later release. A pinned copy is made again from the sibling.
 pub fn git_dir_installed(name: &str, tonpa_dir: &Path, locked: &LockedPackage) -> Option<String> {
     let copy = tonpa_dir.join(name);
-    let at = git_dir_on_disk(&copy)?;
-    let pin = match locked.rev {
-        Some(_) => "; a commit that holds one is refused, so pin one that does not",
-        None => "",
+    let at = git_dirs_on_disk(&copy)
+        .find(|e| !e.file_type().is_file())?
+        .into_path();
+    let rel = crate::paths::rel_to(&copy, &at);
+    let what = match locked.rev {
+        Some(_) => format!(
+            "delete .yidam/tonpa/{name} and run `yidam tonpa install`; a commit that holds one is \
+             refused, so pin one that does not"
+        ),
+        None if at == copy => format!("delete .yidam/tonpa/{name} and run `yidam tonpa install`"),
+        None => format!("delete .yidam/tonpa/{name}/{rel} and leave the rest"),
     };
     Some(format!(
-        "the installed copy holds a git directory at {}; delete .yidam/tonpa/{name} and run \
-         `yidam tonpa install`{pin}",
-        crate::paths::rel_to(&copy, &at)
+        "the installed copy holds a git directory at {rel}; {what}"
     ))
 }
 
@@ -1428,14 +1440,20 @@ pub fn extract_bundle(
     unpacked
 }
 
-/// The first git directory at or under `dest`, by the names the disk gives. `dest` itself is held
-/// to its layout alone. An entry that cannot be read is passed over, as git could not read it.
+/// The first git directory or `.git` file at or under `dest`, by the names the disk gives.
 pub(crate) fn git_dir_on_disk(dest: &Path) -> Option<PathBuf> {
+    git_dirs_on_disk(dest)
+        .next()
+        .map(walkdir::DirEntry::into_path)
+}
+
+/// Each of them. `dest` itself is held to its layout alone. An entry that cannot be read is passed
+/// over, as git could not read it.
+fn git_dirs_on_disk(dest: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
     walkdir::WalkDir::new(dest)
         .into_iter()
         .filter_map(Result::ok)
-        .find(|e| !crate::walk::not_git(e))
-        .map(walkdir::DirEntry::into_path)
+        .filter(|e| !crate::walk::not_git(e))
 }
 
 /// Write the entries of an archive [`extract_bundle`] has checked, less those `git` holds.
@@ -1565,6 +1583,51 @@ mod tests {
         assert!(unpacked_matches_archive(&archive, tmp.path()).unwrap());
         std::fs::write(tmp.path().join("roles/critic/role.toml"), "y").unwrap();
         assert!(!unpacked_matches_archive(&archive, tmp.path()).unwrap());
+    }
+
+    /// A fetched copy is mended by deleting the git directory alone: its `bundle.yiz`, which may
+    /// be the last copy of the locked bytes, stays. A submodule's `.git` file is no fault.
+    #[test]
+    fn a_fetched_copy_verifies_once_its_git_directory_is_deleted() {
+        use crate::archive::hostile::{file, gz};
+        let tmp = tempfile::tempdir().unwrap();
+        let held = [
+            ("manifest.yml", "instances: 0\n"),
+            ("roles/critic/role.toml", "x"),
+            ("roles/critic/.git", "gitdir: x\n"),
+            ("roles/x.git/HEAD", "x"),
+            ("roles/x.git/objects/x", "x"),
+            ("roles/x.git/refs/x", "x"),
+            ("roles/judge/.git/config", "x"),
+        ];
+        let packed: Vec<_> = held.iter().map(|(n, b)| file(n, b.as_bytes())).collect();
+        let archive = gz(&packed);
+        let locked: LockedPackage = toml::from_str(&format!(
+            "name = \"org/up\"\nurl = \"https://example.invalid/x.yiz\"\nsha256 = \"{}\"\n",
+            sha256_hex(&archive)
+        ))
+        .unwrap();
+        // As an earlier release unpacked it.
+        let copy = tmp.path().join("org/up");
+        for (name, body) in held {
+            std::fs::create_dir_all(copy.join(name).parent().unwrap()).unwrap();
+            std::fs::write(copy.join(name), body).unwrap();
+        }
+        std::fs::write(copy.join("bundle.yiz"), &archive).unwrap();
+
+        let mut named = Vec::new();
+        while let Some(why) = git_dir_installed("org/up", tmp.path(), &locked) {
+            let e = verify_installed("org/up", tmp.path(), &locked).unwrap_err();
+            assert_eq!(e.to_string(), why);
+            let (_, advice) = why.split_once("delete .yidam/tonpa/org/up/").unwrap();
+            let rel = advice.strip_suffix(" and leave the rest").unwrap();
+            std::fs::remove_dir_all(copy.join(rel)).unwrap();
+            named.push(rel.to_string());
+        }
+        named.sort();
+        assert_eq!(named, ["roles/judge/.git", "roles/x.git"]);
+        assert!(copy.join("roles/critic/.git").is_file());
+        assert!(verify_installed("org/up", tmp.path(), &locked).unwrap());
     }
 
     /// What git calls a repository, under each name it goes by.

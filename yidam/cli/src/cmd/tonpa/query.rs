@@ -111,21 +111,29 @@ pub fn cmd_status(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
                 issues += 1;
             }
             Some(lk) => {
+                // A fresh clone could not install it again after the producer's next release
+                // (#2327). Said of a copy that is intact, or is but for a git directory in it.
+                let moving = dep.github.is_some() && dep.tag.is_none();
+                let warn_moving = || {
+                    println!(
+                        "  [moving]         {name}  — locked at the releases/latest address, \
+                         which serves the next release's bytes once there is one; run \
+                         `yidam tonpa update {name}` to pin its tag"
+                    );
+                };
                 if !tonpa_dir.join(name).exists() {
                     println!("  [not installed]  {name}  — run `yidam tonpa install`");
                     issues += 1;
                 } else if let Some(why) = git_dir_installed(name, tonpa_dir, lk) {
                     println!("  [git directory]  {name}  — {why}");
                     issues += 1;
+                    if moving {
+                        warn_moving();
+                        issues += 1;
+                    }
                 } else if verify_installed(name, tonpa_dir, lk).unwrap_or(false) {
-                    // Installed and intact, but a fresh clone could not install it again
-                    // after the producer's next release (#2327).
-                    if dep.github.is_some() && dep.tag.is_none() {
-                        println!(
-                            "  [moving]         {name}  — locked at the releases/latest address, \
-                             which serves the next release's bytes once there is one; run \
-                             `yidam tonpa update {name}` to pin its tag"
-                        );
+                    if moving {
+                        warn_moving();
                         issues += 1;
                     } else {
                         println!(
@@ -536,7 +544,10 @@ pub async fn cmd_update(
                         .iter_mut()
                         .find(|p| &p.name == n && p.rev.as_deref() == Some(rev))
                     {
-                        if verify_installed(n, tonpa_dir, p).unwrap_or(false) {
+                        if let Some(why) = git_dir_installed(n, tonpa_dir, p) {
+                            eprintln!("  FAIL {n}: {why}");
+                            failed.push(n.clone());
+                        } else if verify_installed(n, tonpa_dir, p).unwrap_or(false) {
                             counted |= correct_nodes(p, corpus_nodes(n, &tonpa_dir.join(n)));
                             counted |= correct_base(p, &dep, tonpa_dir);
                         }
