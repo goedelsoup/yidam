@@ -29,7 +29,11 @@ nothing. It used to say *Ready*. The phase is now *not ready*, and the text says
 enough. Commit the deletion.
 
 **A sparse checkout is checked whole.** `settle`, `yidam run` and the `--staged` gates read the files
-that yours leaves out.
+that yours leaves out. `settle` does not write one of those files. Where a stale block is in one,
+the phase is *not ready*. Run `git sparse-checkout disable`, then settle again.
+
+**Line endings make no block stale.** With `core.autocrlf=true`, `regen --check` failed in a fresh clone
+over blocks that were right. It now passes, and `settle` agrees with it.
 
 **What to do.** Where `settle` names an edited file, commit or stash it, then settle again. Where it names
 only a block, look for a file that git ignores. Commit it or move it, then settle again. In a

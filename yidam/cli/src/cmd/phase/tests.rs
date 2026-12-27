@@ -220,6 +220,7 @@ fn a_block_that_a_refresh_does_not_clear_is_its_own_reason() {
         failed: None,
         untracked: false,
         hidden: false,
+        absent: vec![],
         unchecked: None,
     };
     let remaining = ["second".to_string()];

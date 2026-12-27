@@ -2272,6 +2272,9 @@ does. A shallow clone is refused, because a block needs the whole history. Where
 cannot be written, no checkout can be made. The phase is then *not ready*, with the reason
 `blocks-not-checked`. A block that no generator writes is read from the commit too. A file whose
 change git was told not to show, by `skip-worktree` or `assume-unchanged`, is named and not refreshed.
+A refresh is written only over the tracked file itself. Where a sparse checkout leaves that file out,
+or something else is in its place, `settle` writes nothing. It names the file and says how to bring
+it back. A block is compared as git stores it, so `core.autocrlf` makes none stale.
 
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a

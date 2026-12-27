@@ -1258,6 +1258,15 @@ fn not_ready(
                     ),
                 },
             )
+        } else if !regen.absent.is_empty() {
+            (
+                Reason::BlocksStaleOverEdits,
+                format!(
+                    "{stale} REGEN block(s) are stale on the commit at HEAD, and this checkout does \
+                     not hold: {}",
+                    regen.dirty.join(", ")
+                ),
+            )
         } else if !regen.dirty.is_empty() {
             (
                 Reason::BlocksStaleOverEdits,
@@ -1498,9 +1507,24 @@ struct RegenSettle {
     /// Whether `dirty` holds files whose change git was told not to show.
     #[serde(skip)]
     hidden: bool,
+    /// Where not empty, `dirty` is these: the files of stale blocks that this checkout does not
+    /// hold, so a refresh of them could not be written here.
+    #[serde(skip)]
+    absent: Vec<Absent>,
     /// Why the commit's blocks were not compared. `not_ready` carries it.
     #[serde(skip)]
     unchecked: Option<String>,
+}
+
+/// A file that a refresh changes and that is not here to be refreshed (#2919).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Absent {
+    file: String,
+    /// `HEAD` holds it, so it was left out here: by a sparse checkout, or by hand under a
+    /// `skip-worktree` flag. `false` for one that the refresh would add.
+    left_out: bool,
+    /// What is in its place: its own path, or that of a folder it is in.
+    occupied: Option<String>,
 }
 
 /// The remote-tracking ref that holds branch `name`, as `<remote>/<name>`, where one does.
@@ -1957,6 +1981,7 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
         failed: blocks.failed,
         untracked: blocks.untracked,
         hidden: blocks.hidden,
+        absent: blocks.absent,
         unchecked: blocks.unchecked,
     })
 }
@@ -1969,6 +1994,7 @@ struct Blocks {
     dirty: Vec<String>,
     untracked: bool,
     hidden: bool,
+    absent: Vec<Absent>,
     failed: Option<String>,
     unchecked: Option<String>,
 }
@@ -2026,6 +2052,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
     let mut dirty = Vec::new();
     let mut untracked = false;
     let mut hides = false;
+    let mut absent = Vec::new();
     if !stale.is_empty() && !edited.is_empty() {
         dirty.clone_from(&edited);
     } else if !stale.is_empty() {
@@ -2033,10 +2060,17 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         untracked = !dirty.is_empty();
         if dirty.is_empty() {
             let files = refresh_of(root, &head.tree)?;
-            dirty = hidden(root)?;
-            dirty.retain(|f| files.contains(f));
-            hides = !dirty.is_empty();
-            if !hides {
+            // All of the refresh or none of it, so nothing is staged beside a block left stale.
+            absent = not_here(root, &files)?;
+            if !absent.is_empty() {
+                stale.clone_from(&head.stale);
+            }
+            if absent.is_empty() {
+                dirty = hidden(root)?;
+                dirty.retain(|f| files.iter().any(|(file, _)| file == f));
+                hides = !dirty.is_empty();
+            }
+            if absent.is_empty() && !hides {
                 take_refresh(root, &head.tree, &files)?;
                 staged = staged_against(root, "HEAD")?;
                 // Asked of the commit again rather than assumed: a generator that reads outside
@@ -2060,14 +2094,25 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
     let mut committed = head.stale.clone();
     committed.retain(|s| !staged.contains(&s.file));
     if stale.is_empty() && !committed.is_empty() {
-        dirty = head.read_by_regen(root, &others)?;
+        let mut files = refresh_of(root, &head.tree)?;
+        files.retain(|(f, _)| committed.iter().any(|s| s.file == *f) && !edited.contains(f));
+        absent = not_here(root, &files)?;
+        // No edit here explains a block in a file that was left out, so that is said first.
+        let left_out = absent.iter().any(|a| a.left_out);
+        if !left_out {
+            dirty = head.read_by_regen(root, &others)?;
+        }
         // Not ready even where nothing explains it. What is edited here may be what the block
         // counts, or hold the refresh, so those files are the ones to settle first.
         edited.retain(|f| !staged.contains(f));
-        untracked = !dirty.is_empty() || edited.is_empty();
-        if !untracked {
+        let explained = !dirty.is_empty() || !edited.is_empty();
+        if explained && !left_out {
+            absent.clear();
+        }
+        untracked = absent.is_empty() && (!dirty.is_empty() || edited.is_empty());
+        if absent.is_empty() && !untracked {
             dirty = edited;
-        } else if dirty.is_empty() {
+        } else if absent.is_empty() && dirty.is_empty() {
             // A refresh, or an edit beside the block, that git was told not to show.
             dirty = hidden(root)?;
             dirty.retain(|f| committed.iter().any(|s| s.file == *f));
@@ -2076,6 +2121,9 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         }
         stale = committed;
     }
+    if !absent.is_empty() {
+        dirty = absent.iter().map(|a| a.file.clone()).collect();
+    }
 
     Ok(Blocks {
         stale,
@@ -2083,45 +2131,128 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         dirty,
         untracked,
         hidden: hides,
+        absent,
         failed: None,
         unchecked: None,
     })
 }
 
-/// The files that the refresh of `HEAD` in `tree` changes. One it would add is left out where
-/// something of the person's is in its way.
-fn refresh_of(root: &Path, tree: &str) -> Result<Vec<String>> {
-    let args = ["diff", "--name-only", "--no-renames"];
-    let mut files = listed(root, &[&args[..], &["HEAD", tree]].concat())?;
-    let added = listed(
-        root,
-        &[&args[..], &["--diff-filter=A", "HEAD", tree]].concat(),
-    )?;
-    files.retain(|f| {
-        let at = root.join(f);
-        let blocked = at.symlink_metadata().is_ok() || at.ancestors().any(Path::is_file);
-        !(added.contains(f) && blocked)
-    });
-    Ok(files)
+/// The files that the refresh of `HEAD` in `tree` changes, and whether `HEAD` holds each.
+fn refresh_of(root: &Path, tree: &str) -> Result<Vec<(String, bool)>> {
+    let of = |filter| {
+        let args = ["diff", "--name-only", "--no-renames", filter, "HEAD", tree];
+        listed(root, &args)
+    };
+    let held = of("--diff-filter=a")?.into_iter().map(|f| (f, true));
+    let added = of("--diff-filter=A")?.into_iter().map(|f| (f, false));
+    Ok(held.chain(added).collect())
+}
+
+/// Which of `files`, from [`refresh_of`], cannot be written here without touching something that is
+/// not the tracked file: one that is missing, or that has something else in its place or in the
+/// place of a folder it is in.
+///
+/// `git restore` replaces whatever is there, and git is not asked: it was told to pass over a file
+/// that is flagged, so it names none of this (#2919).
+fn not_here(root: &Path, files: &[(String, bool)]) -> Result<Vec<Absent>> {
+    let mut out = Vec::new();
+    for (file, held) in files {
+        let mut occupied = None;
+        let mut missing = false;
+        let mut at = std::path::PathBuf::new();
+        let mut parts = file.split('/').peekable();
+        while let Some(part) = parts.next() {
+            at.push(part);
+            let last = parts.peek().is_none();
+            let right = match root.join(&at).symlink_metadata() {
+                Ok(m) if last => *held && m.is_file(),
+                Ok(m) => m.is_dir(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing = true;
+                    break;
+                }
+                Err(e) => return Err(e).with_context(|| format!("looking for {file}")),
+            };
+            if !right {
+                occupied = Some(crate::paths::slash(&at));
+                break;
+            }
+        }
+        if occupied.is_some() || (missing && *held) {
+            out.push(Absent {
+                file: file.clone(),
+                left_out: *held,
+                occupied,
+            });
+        }
+    }
+    // One deleted under `assume-unchanged` is an edit git does not show, and is named as that.
+    if out.iter().any(|a| a.occupied.is_none()) {
+        let hidden = hidden(root)?;
+        out.retain(|a| a.occupied.is_some() || !hidden.contains(&a.file));
+    }
+    Ok(out)
 }
 
 /// Write and stage `files` as `tree` holds them. Each is replaced whole, so none may differ here
-/// from `HEAD`, by [`edited`] or by [`hidden`].
+/// from `HEAD`, by [`edited`] or by [`hidden`], and none may be [`not_here`].
 ///
 /// Taken from the commit's checkout and not generated here, where a file git ignores would be
 /// counted (#2919).
-fn take_refresh(root: &Path, tree: &str, files: &[String]) -> Result<()> {
+fn take_refresh(root: &Path, tree: &str, files: &[(String, bool)]) -> Result<()> {
     if files.is_empty() {
         return Ok(());
     }
     let source = format!("--source={tree}");
     let mut args = vec!["restore", &source, "--staged", "--worktree"];
     args.extend(["--ignore-skip-worktree-bits", "--"]);
-    args.extend(files.iter().map(String::as_str));
+    args.extend(files.iter().map(|(f, _)| f.as_str()));
+    let flags = flagged(root)?;
     git(root, None, &args, None)
         .context("staging the refreshed REGEN blocks")
         .map_err(|e| explain_blocked(root, e, "The blocks were not refreshed"))?;
+    // git writes a new entry for each, without the flags the person set on the old one.
+    for (flag, on) in [
+        (
+            "--assume-unchanged",
+            (|f| f.assumed) as fn(&Flagged) -> bool,
+        ),
+        ("--skip-worktree", |f| f.skipped),
+    ] {
+        let names: String = flags
+            .iter()
+            .filter(|f| on(f) && files.iter().any(|(file, _)| *file == f.file))
+            .filter(|f| root.join(&f.file).symlink_metadata().is_ok())
+            .map(|f| format!("{}\0", f.file))
+            .collect();
+        if !names.is_empty() {
+            let args = ["update-index", flag, "-z", "--stdin"];
+            git(root, None, &args, Some(&names)).context("putting back the flags of a file")?;
+        }
+    }
     Ok(())
+}
+
+/// A tracked file flagged by `git update-index`, so that git does not report a change to it.
+struct Flagged {
+    file: String,
+    assumed: bool,
+    skipped: bool,
+}
+
+fn flagged(root: &Path) -> Result<Vec<Flagged>> {
+    // `<tag> <path>`. The tag is `S` for `skip-worktree`, and lower case for `assume-unchanged`.
+    let entries = listed(root, &["ls-files", "-v"])?;
+    let flagged = entries.iter().filter_map(|entry| {
+        let (tag, file) = entry.split_once(' ')?;
+        let f = Flagged {
+            file: file.to_string(),
+            assumed: tag.chars().all(|c| c.is_ascii_lowercase()),
+            skipped: tag.eq_ignore_ascii_case("s"),
+        };
+        (f.assumed || f.skipped).then_some(f)
+    });
+    Ok(flagged.collect())
 }
 
 /// The tracked files that differ here from `HEAD` and that git was told not to report: flagged
@@ -2131,17 +2262,12 @@ fn take_refresh(root: &Path, tree: &str, files: &[String]) -> Result<()> {
 /// with the flags taken off. A file that a sparse checkout leaves out carries the second flag too,
 /// and is no edit.
 fn hidden(root: &Path) -> Result<Vec<String>> {
-    // `<tag> <path>`. The tag is `S` for `skip-worktree`, and lower case for `assume-unchanged`.
-    let mut flagged: Vec<String> = Vec::new();
-    for entry in listed(root, &["ls-files", "-v"])? {
-        let Some((tag, path)) = entry.split_once(' ') else {
-            continue;
-        };
-        let left_out = tag.eq_ignore_ascii_case("s") && root.join(path).symlink_metadata().is_err();
-        if !left_out && (tag == "S" || tag.chars().all(|c| c.is_ascii_lowercase())) {
-            flagged.push(path.to_string());
-        }
-    }
+    let left_out = |f: &Flagged| f.skipped && root.join(&f.file).symlink_metadata().is_err();
+    let flagged: Vec<String> = flagged(root)?
+        .into_iter()
+        .filter(|f| !left_out(f))
+        .map(|f| f.file)
+        .collect();
     if flagged.is_empty() {
         return Ok(flagged);
     }
@@ -2512,7 +2638,9 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
             "\n  The REGEN blocks of the commit were not checked, so nothing says they hold:\n  {why}\n"
         );
     }
-    if g.untracked && g.dirty.is_empty() {
+    if !g.absent.is_empty() {
+        out.push_str(&render_absent(g));
+    } else if g.untracked && g.dirty.is_empty() {
         let _ = writeln!(
             out,
             "\n  {} REGEN block(s) differ from what the commit alone gives:",
@@ -2593,6 +2721,33 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
              `yidam regen --check` lists the generators.\n",
         );
     }
+    out
+}
+
+/// The files a refresh could not be written to because they are not here, and how to put them back.
+fn render_absent(g: &RegenSettle) -> String {
+    let mut out = format!(
+        "\n  {} REGEN block(s) stale on the commit at HEAD. A refresh changes {} file(s) that this\n  \
+         checkout does not hold, so nothing was refreshed:\n",
+        g.stale.len(),
+        g.absent.len()
+    );
+    for a in &g.absent {
+        let _ = match &a.occupied {
+            Some(at) => writeln!(out, "    {}  (something else is at {at})", a.file),
+            None => writeln!(out, "    {}", a.file),
+        };
+    }
+    if g.absent.iter().any(|a| a.occupied.is_some()) {
+        out.push_str("  Move what is in the way somewhere else first.\n");
+    }
+    if g.absent.iter().any(|a| a.left_out) {
+        out.push_str(
+            "  A sparse checkout or a `skip-worktree` flag leaves a file out. `git sparse-checkout disable`\n  \
+             writes every such file and takes off those flags.\n",
+        );
+    }
+    out.push_str("  Then run `yidam phase settle` again.\n");
     out
 }
 

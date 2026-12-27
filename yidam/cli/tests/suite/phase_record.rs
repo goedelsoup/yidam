@@ -2903,6 +2903,188 @@ fn settle_keeps_an_edit_that_git_does_not_show() {
     }
 }
 
+/// [`with_current_block`], where two stale blocks are committed: one in `README.md`, and one in
+/// `packages/README.md`, whose folder a sparse checkout can leave out.
+fn with_two_stale_blocks() -> Fixture {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    put(&f, "packages/README.md", PACKAGES);
+    commit_all(&f, "scaffold: packages");
+    f
+}
+
+/// Not ready over `packages/README.md` alone, with nothing written, staged or merged. Answers the
+/// text of the refusal.
+#[track_caller]
+fn refuses_what_is_not_here(f: &Fixture) -> String {
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-stale-over-edits"], "{report}");
+    assert_eq!(
+        report["regen"]["dirty"],
+        serde_json::json!([PACKAGES_INDEX])
+    );
+    assert_eq!(report["regen"]["staged"], serde_json::json!([]), "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    assert!(
+        !text.contains("Ready.") && !text.contains("git merge"),
+        "{text}"
+    );
+    assert!(!text.contains("that git ignores"), "{text}");
+    refuses_to_merge(f, PACKAGES_INDEX);
+    assert_eq!(git(&f.root(), &["diff", "--cached", "--name-only"]), "");
+    let now = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    assert_eq!(now, readme, "half a refresh was written");
+    text
+}
+
+const PACKAGES_INDEX: &str = "packages/README.md";
+
+/// A refresh replaces the tracked file and nothing else. Where a file of the person's is in the
+/// place of its folder, that file is kept, and `settle` names it and says what to do (#2919).
+#[test]
+fn settle_writes_no_refresh_over_a_file_that_is_not_the_tracked_one() {
+    let sparse = |f: &Fixture| {
+        let set = ["sparse-checkout", "set", "--cone", ".yidam/corpus", "docs"];
+        git(&f.root(), &set);
+        assert!(!f.root().join("packages").exists());
+    };
+    let flagged = |f: &Fixture| {
+        git(
+            &f.root(),
+            &["update-index", "--skip-worktree", PACKAGES_INDEX],
+        );
+        std::fs::remove_dir_all(f.root().join("packages")).unwrap();
+    };
+    for (by_flag, ignored) in [(false, ""), (false, "/packages\n"), (true, "")] {
+        let f = with_two_stale_blocks();
+        put(&f, ".git/info/exclude", ignored);
+        if by_flag {
+            flagged(&f);
+        } else {
+            sparse(&f);
+        }
+        put(&f, "packages", "MY NOTES\n");
+        let text = refuses_what_is_not_here(&f);
+        assert!(text.contains("something else is at packages)"), "{text}");
+        let notes = std::fs::read_to_string(f.root().join("packages")).unwrap();
+        assert_eq!(notes, "MY NOTES\n");
+
+        // What it says to do is enough.
+        assert!(text.contains("git sparse-checkout disable"), "{text}");
+        std::fs::rename(f.root().join("packages"), f.dir.path().join("notes")).unwrap();
+        git(&f.root(), &["sparse-checkout", "disable"]);
+        f.ok(&["phase", "settle", "--merge"]);
+        holds_in_a_clone(&f, "main");
+    }
+}
+
+/// Nor is it written through a link that is in the place of the file or of its folder.
+#[cfg(unix)]
+#[test]
+fn settle_writes_no_refresh_through_a_link_that_git_does_not_show() {
+    use std::os::unix::fs::symlink;
+    for folder in [true, false] {
+        let f = with_two_stale_blocks();
+        git(
+            &f.root(),
+            &["update-index", "--skip-worktree", PACKAGES_INDEX],
+        );
+        let mine = f.dir.path().join("mine");
+        std::fs::rename(f.root().join("packages"), &mine).unwrap();
+        let occupied = if folder { "packages" } else { PACKAGES_INDEX };
+        if folder {
+            symlink(&mine, f.root().join("packages")).unwrap();
+        } else {
+            std::fs::create_dir(f.root().join("packages")).unwrap();
+            symlink(mine.join("README.md"), f.root().join(PACKAGES_INDEX)).unwrap();
+        }
+        let text = refuses_what_is_not_here(&f);
+        let said = format!("something else is at {occupied})");
+        assert!(text.contains(&said), "{text}");
+        let link = f.root().join(occupied).symlink_metadata().unwrap();
+        assert!(link.is_symlink());
+        let kept = std::fs::read_to_string(mine.join("README.md")).unwrap();
+        assert_eq!(kept, PACKAGES);
+    }
+}
+
+/// A block that is stale only in a file the sparse checkout leaves out is not refreshed, because
+/// the file would then be written here. The advice is to bring the file back, and it is enough.
+#[test]
+fn settle_brings_back_no_file_that_a_sparse_checkout_leaves_out() {
+    let f = with_current_block();
+    put(&f, PACKAGES_INDEX, PACKAGES);
+    commit_all(&f, "scaffold: packages");
+    let set = ["sparse-checkout", "set", "--cone", ".yidam/corpus", "docs"];
+    git(&f.root(), &set);
+    // An edit elsewhere does not explain it, and is not what is named.
+    put(&f, "docs/found.md", "edited\n");
+    let text = refuses_what_is_not_here(&f);
+    assert!(text.contains("git sparse-checkout disable"), "{text}");
+    assert!(!f.root().join("packages").exists());
+
+    git(&f.root(), &["restore", "docs/found.md"]);
+    git(&f.root(), &["sparse-checkout", "disable"]);
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// A refresh leaves a file flagged as it was.
+#[test]
+fn settle_keeps_the_flags_of_a_file_it_refreshes() {
+    let f = with_two_stale_blocks();
+    let flag = |flag, file| git(&f.root(), &["update-index", flag, file]);
+    flag("--assume-unchanged", "README.md");
+    flag("--assume-unchanged", PACKAGES_INDEX);
+    flag("--skip-worktree", PACKAGES_INDEX);
+    let flags = || git(&f.root(), &["ls-files", "-v", "README.md", PACKAGES_INDEX]);
+    let before = flags();
+    assert_eq!(
+        before.lines().collect::<Vec<_>>(),
+        ["h README.md", "s packages/README.md"]
+    );
+    for _ in 0..2 {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(report["ready"], true, "{report}");
+        let staged = serde_json::json!(["README.md", PACKAGES_INDEX]);
+        assert_eq!(report["regen"]["staged"], staged, "{report}");
+        assert_eq!(flags(), before);
+    }
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
+/// `core.autocrlf` writes `\r\n` in a checkout, and `regen` writes `\n`. git stores the same content
+/// for both, so neither makes a block stale (#2919).
+#[test]
+fn settle_reads_a_block_as_git_stores_it() {
+    let f = with_current_block();
+    git(&f.root(), &["config", "core.autocrlf", "true"]);
+    let ready = |staged: serde_json::Value| {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(report["ready"], true, "{report}");
+        assert_eq!(report["regen"]["staged"], staged, "{report}");
+    };
+    let readme = || std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    // As `regen` left it, and as a clone of this repository would hold it.
+    assert!(!readme().contains('\r'));
+    ready(serde_json::json!([]));
+    std::fs::remove_file(f.root().join("README.md")).unwrap();
+    git(&f.root(), &["checkout", "--", "README.md"]);
+    assert!(readme().contains("\r\n"));
+    ready(serde_json::json!([]));
+    f.ok(&["regen", "--check"]);
+
+    // A wrong block is still found, and refreshed.
+    stale_again(&f, "status");
+    ready(serde_json::json!(["README.md"]));
+    git(&f.root(), &["commit", "-q", "-m", "regen: README"]);
+    ready(serde_json::json!([]));
+    f.ok(&["phase", "settle", "--merge"]);
+    holds_in_a_clone(&f, "main");
+}
+
 /// "Ready" says that the commit was checked. Where no checkout can be made it was not (#2919).
 #[cfg(unix)]
 #[test]

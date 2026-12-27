@@ -564,7 +564,11 @@ pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Resul
             update_regen(text, command, new_content)
         }
     });
-    if updated == original {
+    // A checkout can hold `\r\n` where the commit holds `\n`, by `core.autocrlf` or an `eol`
+    // attribute, and a generator writes `\n`. That is no difference, as in `write_generated`: git
+    // stores the same content for both (#2919).
+    let stored = |text: &str| text.replace("\r\n", "\n");
+    if updated == original || stored(&updated) == stored(&original) {
         return Ok(());
     }
     // A node file is YAML before it is prose. A body that would leave a parsed node unparsed is
@@ -942,6 +946,18 @@ Fields: node count, open questions.\n\
         let once = update_regen(input, "yidam status", "content");
         let twice = update_regen(&once, "yidam status", "content");
         assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn line_endings_alone_rewrite_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("README.md");
+        let text = "a\r\n<!-- REGEN: yidam status -->\r\none\r\ntwo\r\n<!-- /REGEN -->\r\n";
+        std::fs::write(&path, text).unwrap();
+        update_file_regen(&path, "yidam status", "one\ntwo").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        update_file_regen(&path, "yidam status", "one\nthree").unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("three"));
     }
 
     #[test]
