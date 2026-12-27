@@ -131,3 +131,28 @@ fn a_shadowed_pin_stops_no_command() {
     assert_eq!(said, as_usual);
     assert!(!said.is_empty());
 }
+
+/// The gate's verdict is its exit code. `lint` also gives it on stderr, in lines of its own
+/// (#2944).
+#[test]
+fn lint_exits_with_its_verdict() {
+    let example = Example::materialize("incidents");
+    let entry = example.path().join(".yidam/catalog/broken.md");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(
+        entry,
+        "---\nname: broken\nsummary: A source.\n---\n\nSee [it](./gone.md).\n",
+    )
+    .unwrap();
+    for (args, owed) in [(&["lint"][..], 1), (&["lint", "--warn"], 0)] {
+        let heard = common::run(&example.path(), args);
+        assert_eq!(heard.code, owed, "yidam {args:?}: {}", heard.said());
+        assert!(
+            !heard.stderr.is_empty(),
+            "yidam {args:?} says nothing there"
+        );
+        let (code, said) = unheard(&example.path(), args, "");
+        assert_eq!(code, Some(owed), "yidam {args:?}: {said}");
+        assert_eq!(said, heard.stdout, "yidam {args:?}");
+    }
+}

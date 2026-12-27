@@ -314,7 +314,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         // dependencies: one sibling missing on this machine must not stop every other
         // dependency from installing.
         if let (Some(export), None) = (&dep.export, dep.pinned_path()) {
-            eprintln!(
+            crate::stderr::log_line!(
                 "  FAIL {name}: {}",
                 super::config::export_refusal(dep, export)
             );
@@ -324,7 +324,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         // Before the copy is verified, which would read it through the link.
         if !dep.is_live_path() {
             if let Err(e) = refuse_links(tonpa_dir, name) {
-                eprintln!("  FAIL {name}: {e:#}");
+                crate::stderr::log_line!("  FAIL {name}: {e:#}");
                 failed.push(name.clone());
                 continue;
             }
@@ -338,7 +338,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             if let Some(lk) = &existing {
                 // Left for its owner to delete, rather than replaced.
                 if let Some(why) = git_dir_installed(name, tonpa_dir, lk) {
-                    eprintln!("  FAIL {name}: {why}");
+                    crate::stderr::log_line!("  FAIL {name}: {why}");
                     failed.push(name.clone());
                     continue;
                 }
@@ -384,7 +384,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                     changed = true;
                 }
                 Err(e) => {
-                    eprintln!("  FAIL {name}: {e:#}");
+                    crate::stderr::log_line!("  FAIL {name}: {e:#}");
                     failed.push(name.clone());
                 }
             }
@@ -405,7 +405,7 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         match install_fetched(name, dep, tonpa_dir, &mut lock).await {
             Ok(moved) => changed |= moved,
             Err(e) => {
-                eprintln!("  FAIL {name}: {e:#}");
+                crate::stderr::log_line!("  FAIL {name}: {e:#}");
                 failed.push(name.clone());
             }
         }
@@ -537,7 +537,7 @@ pub async fn cmd_update(
         // declaration and in the lock, in one step. This is the refresh a consumer of local
         // siblings used to do by hand across every copied file.
         if let (Some(export), None) = (&dep.export, dep.pinned_path()) {
-            eprintln!(
+            crate::stderr::log_line!(
                 "  FAIL {n}: {}",
                 super::config::export_refusal(&dep, export)
             );
@@ -545,7 +545,7 @@ pub async fn cmd_update(
             continue;
         }
         if let Err(e) = refuse_links(tonpa_dir, n) {
-            eprintln!("  FAIL {n}: {e:#}");
+            crate::stderr::log_line!("  FAIL {n}: {e:#}");
             failed.push(n.clone());
             continue;
         }
@@ -561,7 +561,7 @@ pub async fn cmd_update(
                         .find(|p| &p.name == n && p.rev.as_deref() == Some(rev))
                     {
                         if let Some(why) = git_dir_installed(n, tonpa_dir, p) {
-                            eprintln!("  FAIL {n}: {why}");
+                            crate::stderr::log_line!("  FAIL {n}: {why}");
                             failed.push(n.clone());
                         } else if verify_installed(n, tonpa_dir, p).unwrap_or(false) {
                             counted |= correct_nodes(p, corpus_nodes(n, &tonpa_dir.join(n)));
@@ -580,7 +580,7 @@ pub async fn cmd_update(
                     config_changed = true;
                 }
                 Err(e) => {
-                    eprintln!("  FAIL {n}: {e:#}");
+                    crate::stderr::log_line!("  FAIL {n}: {e:#}");
                     failed.push(n.clone());
                 }
             }
@@ -601,7 +601,7 @@ pub async fn cmd_update(
             }
             Ok(Fetched::Current { counted: c }) => counted |= c,
             Err(e) => {
-                eprintln!("  FAIL {n}: {e:#}");
+                crate::stderr::log_line!("  FAIL {n}: {e:#}");
                 failed.push(n.clone());
             }
         }

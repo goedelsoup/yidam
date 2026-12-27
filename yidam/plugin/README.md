@@ -141,9 +141,9 @@ claude plugin update yidam@yidam
 Then restart Claude Code. It does not update this plugin by itself unless you turn on auto-update
 for the marketplace.
 
-The Codex and Antigravity installs come from the default branch, so there the plugin can be ahead
-of every released binary. The binary's refusal is the same. If you already have the latest
-release, wait for the next one.
+The [Antigravity](#antigravity) install comes from the latest CLI release too. The Codex install
+comes from the default branch, so there the plugin can be ahead of every released binary. The
+binary's refusal is the same. If you already have the latest release, wait for the next one.
 
 ## What it does not carry
 
@@ -186,10 +186,11 @@ and the tests here hold the files to each other and to the binary.
 ### Install
 
 Install `yidam` first ([docs/installation.md](../../docs/installation.md)). Then install the
-plugin from a clone, since no install from a subdirectory of a repository is documented:
+plugin from a clone, since no install from a subdirectory of a repository is documented. Clone the
+`plugin-release` branch, which holds the latest CLI release:
 
 ```bash
-git clone https://github.com/goedelsoup/yidam
+git clone --branch plugin-release https://github.com/goedelsoup/yidam
 ```
 
 ```bash
@@ -198,6 +199,8 @@ agy plugin install "$PWD/yidam/yidam/plugin"
 
 Without `agy`, copy the folder to `~/.gemini/config/plugins/yidam` for every project, or to
 `.agents/plugins/yidam` in one.
+
+To update after a release, run `git pull` in the clone, then install or copy the folder again.
 
 ### Use
 
@@ -280,6 +283,10 @@ removed, with the server answering from an example corpus. The desktop app's own
 not been tried.
 
 ### Install
+
+This install comes from the default branch, not from a release. Codex documents a `git-subdir`
+source that could name the `plugin-release` branch. No install of this plugin from one has been
+tried, so the entry still names the folder ([#2733](https://github.com/goedelsoup/yidam/issues/2733)).
 
 Install `yidam` first ([docs/installation.md](../../docs/installation.md)). Then:
 
@@ -365,7 +372,8 @@ workflow to one branch name, and
 [`install-channels.yml`](../../.github/workflows/install-channels.yml) checks after each release
 that the branch and the release are the same commit.
 
-Codex and Antigravity do not use that branch yet: both install from the default branch.
+The [Antigravity](#antigravity) clone line names that branch too, and the same test holds it.
+Codex does not use it yet: it installs from the default branch.
 
 `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) is what a person sees
 in `/plugin list`; bump it when the skills, the launcher or the hooks module change, and in

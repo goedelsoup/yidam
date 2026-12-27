@@ -269,17 +269,15 @@ type SchemaSourceRow = Row<'sources'>
  *
  * `cited_by` is what makes a source placeable under the node that draws on it; without it a
  * client had to re-resolve every link in the corpus, which is the re-implementation this
- * contract exists to prevent. A CLI older than 0.6.0 does not emit it. `used_by` and `drift`
- * are retained for compatibility (RFC-0053): empty and null from the CLI that retired the
- * stored list, an object from an older one, and absent from one older still. `drift` is
- * **computed by the CLI** — recomputing it here would be the editor forming a second opinion
- * about a verdict.
+ * contract exists to prevent. A CLI older than 0.6.0 does not emit it. `used_by` is retained
+ * for compatibility (RFC-0053): empty once a repository has run `yidam migrate used-by`. A CLI
+ * before 0.37.0 also sends `drift`, null on every row since 0.27.0, and nothing here reads it.
  */
 export type SourceRow = Pick<
   SchemaSourceRow,
   'entry' | 'type' | 'description' | 'obtained' | 'citations' | 'nodes' | 'elsewhere'
 > &
-  Older<SchemaSourceRow, 'cited_by' | 'used_by' | 'drift'>
+  Older<SchemaSourceRow, 'cited_by' | 'used_by'>
 
 /** `catalog audit`. */
 export type CatalogAuditReport = Envelope & { sources: SourceRow[] }

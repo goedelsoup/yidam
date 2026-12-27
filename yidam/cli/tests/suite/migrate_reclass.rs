@@ -105,6 +105,12 @@ fn a_split_that_names_no_instance_or_every_one_is_refused() {
             "`gage` already exists — a split writes a new class",
         ),
         (&["reach", "a/b", "tailwater"], "`a/b` is not a class name"),
+        (&["reach", "9a", "tailwater"], "`9a` is not a class name"),
+        (
+            &["reach", "true", "tailwater"],
+            "`true` is not a class name",
+        ),
+        (&["reach", "yes", "tailwater"], "`yes` is not a class name"),
         (
             &["nowhere", "canyon", "tailwater"],
             "class `nowhere` has no nowhere.ont.yml",

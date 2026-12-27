@@ -209,7 +209,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 worktree of HEAD, and the gate runs there. Unstaged edits and untracked files are left out.
 History checks still read the repository's history. The report names the repository, not the
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
-HEAD and an index with no unmerged paths. A submodule that is checked out here is read at the
+HEAD, the corpus in the index, and no unmerged paths there. A submodule that is checked out here is read at the
 commit in the index. Where it cannot be read whole and a REGEN block reads what is missing,
 `regen --check --staged` exits 2 and names both. Otherwise the gate prints a warning.
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
@@ -3046,7 +3046,8 @@ A path `.yidam/private-paths` declares private that **intersects** one of those 
 direction — refuses the push, naming the path. This is the rule
 `sadhana/github/workflows/release.yml` already applies to a bundle, for the reason it gives:
 *the artifact outlives the access.* A declared directory holding only a `README.md` or a
-`.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
+`.gitkeep` is intent rather than material and does not refuse. `.yidam/bundle.yiz` is an output, so
+declaring it refuses the bundle before one is built. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
 **A bundle that says `uncommitted: true` is refused**, because the commit it names does not hold its

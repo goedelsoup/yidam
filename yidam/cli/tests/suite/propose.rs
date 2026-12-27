@@ -2505,6 +2505,178 @@ fn accept_takes_a_draft_that_moves_one_finding_onto_the_line_of_another() {
     assert!(run.stdout.contains("d.md:9 (was"), "{}", run.stdout);
 }
 
+// ── a finding whose words count lines, and one that shares a line (#2966) ─────
+
+/// A concept with a dangling edge, eleven lines long, which [`ENTRY`] cites past its end.
+fn cites_past_the_end(root: &Path) {
+    put(
+        root,
+        ".yidam/corpus/concept/x.yml",
+        "class: concept\nlabel: X\ndescription: |\n  A concept. [verified]\nproperties:\n  \
+         claim_tag: verified\nlinks:\n  - target: ../concept.ont.yml\n    relationship: \
+         instance-of\n  - target: ./gone.yml\n    relationship: refines\n",
+    );
+    put(root, ENTRY, &linking(&["../corpus/concept/x.yml#L99"]));
+}
+
+/// The question on `x.yml` makes it longer, so what `lint` says of the citation counts other
+/// lines, and the question on the entry moves it.
+#[test]
+fn accept_follows_a_finding_whose_words_count_lines() {
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        cites_past_the_end(root);
+        commit(root, "catalog: a source");
+        let lint = common::run(root, &["lint"]);
+        assert!(lint.said().contains("(11 lines)"), "{}", lint.said());
+        assert!(propose(root, &[]).success());
+        let all = drafts(root);
+        if blessed {
+            common::run(root, &["lint", "--bless"]).ok();
+            commit(root, "refresh: baseline");
+        }
+        assert_eq!(all.len(), 2, "{all:?}");
+        let both: Vec<&str> = ["accept"]
+            .into_iter()
+            .chain(all.iter().map(String::as_str))
+            .collect();
+        let run = propose(root, &both);
+        assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+        assert!(
+            run.stdout.contains("(was .yidam/catalog/d.md:7)"),
+            "{}",
+            run.stdout
+        );
+        assert!(!run.stdout.contains("d.md:14\n"), "{}", run.stdout);
+        let lint = common::run(root, &["lint"]);
+        assert!(!lint.said().contains("(11 lines)"), "{}", lint.said());
+        assert!(lint.said().contains("past the end"), "{}", lint.said());
+    }
+}
+
+/// The question changes the line the finding is on and the count in its words at once.
+#[test]
+fn accept_takes_the_question_on_a_file_that_cites_itself() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, ENTRY, &linking(&["./d.md#L99"]));
+    commit(root, "catalog: a source");
+    assert!(propose(root, &[]).success());
+    let run = accepted(root, &drafts(root)[0]);
+    assert!(
+        run.stdout.contains("(was .yidam/catalog/d.md:7)"),
+        "{}",
+        run.stdout
+    );
+}
+
+/// Which line a passage is on now is a measurement too. A citation that quotes other words is
+/// another one, though it names the same lines.
+#[test]
+fn accept_follows_a_quoted_citation_whose_passage_moved_and_no_other() {
+    let dir = quiet();
+    let root = dir.path();
+    // Both files at once: the citation on another line, and the passage it quotes on another.
+    let write = |above: usize, words: &str| {
+        let blank = "\n".repeat(above);
+        let link = format!("It says \"The {words} passage of them all\" ([here](./e.md#L2)).");
+        put(root, ENTRY, &format!("{}{blank}{link}\n", linking(&[])));
+        let held = "The first passage of them all.\n\nThe second passage of them all.\n";
+        let other = linking(&[]).replace("name: d", "name: e");
+        put(
+            root,
+            ".yidam/catalog/e.md",
+            &format!("{other}{blank}{held}"),
+        );
+    };
+    write(0, "first");
+    commit(root, "catalog: a source");
+    let lint = common::run(root, &["lint"]);
+    assert!(
+        lint.said().contains("[slid-line-citation]"),
+        "{}",
+        lint.said()
+    );
+    assert!(lint.said().contains("is now at L7"), "{}", lint.said());
+    let bad = hand_drafted(root, "other", |_| write(3, "second"));
+    refuses(root, &["slid-line-citation", "d.md:10"], &[&bad]);
+    let good = hand_drafted(root, "same", |_| write(3, "first"));
+    let run = accepted(root, &good);
+    assert!(run.stdout.contains("d.md:10 (was"), "{}", run.stdout);
+}
+
+/// [`ENTRY`] with a link on line 7 and one on line 9, and a draft that takes the second out and
+/// puts the first on line 9 beside a new one.
+fn sharing_a_line(root: &Path, first: &str, second: &str, new: &str, blessed: bool) -> String {
+    put(root, ENTRY, &linking(&[first, "", second]));
+    commit(root, "catalog: a source");
+    if blessed {
+        common::run(root, &["lint", "--bless"]).ok();
+        commit(root, "refresh: baseline");
+    }
+    hand_drafted(root, "shared", |root| {
+        let shared = format!("{first}) and [it]({new}");
+        put(root, ENTRY, &linking(&["", "", &shared]));
+    })
+}
+
+/// The one that went does not pay for the new one, and its entry does not forgive it.
+#[test]
+fn accept_refuses_a_new_finding_on_the_line_another_moved_to() {
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        let bad = sharing_a_line(root, "./gone-a.md", "./gone-b.md", "./gone-c.md", blessed);
+        refuses(root, &["d.md:9", "gone-c"], &[&bad]);
+    }
+}
+
+/// The same on the line that the moved finding left.
+#[test]
+fn accept_refuses_a_new_finding_on_a_line_the_file_moved_past() {
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        put(root, ENTRY, &linking(&["./gone-b.md", "./gone-a.md"]));
+        commit(root, "catalog: a source");
+        if blessed {
+            common::run(root, &["lint", "--bless"]).ok();
+            commit(root, "refresh: baseline");
+        }
+        let bad = hand_drafted(root, "bad", |root| {
+            put(root, ENTRY, &linking(&["./gone-c.md", "", "./gone-a.md"]));
+        });
+        refuses(root, &["d.md:7", "gone-c"], &[&bad]);
+    }
+}
+
+/// Both edges at once: the citation that moved also counts other lines, and the one beside it
+/// is new.
+#[test]
+fn accept_refuses_a_new_citation_beside_one_whose_words_changed() {
+    let x = "../corpus/concept/x.yml#L99";
+    for blessed in [true, false] {
+        let dir = quiet();
+        let root = dir.path();
+        cites_past_the_end(root);
+        let bad = sharing_a_line(root, x, "./d.md#L98", "./d.md#L97", blessed);
+        let grown = hand_drafted(root, "grown", |root| {
+            append(root, ".yidam/corpus/concept/x.yml", "# one\n# two\n");
+        });
+        let before = state(root);
+        let run = propose(root, &["accept", &bad, &grown]);
+        run.refuted();
+        assert!(
+            run.stderr.contains("d.md:9 — `./d.md#L97`"),
+            "{}",
+            run.stderr
+        );
+        assert!(!run.stderr.contains("x.yml#L99"), "{}", run.stderr);
+        assert_eq!(state(root), before);
+    }
+}
+
 /// Nothing would close a question there, and a lander refuses the draft (#2963).
 #[test]
 fn a_finding_on_a_file_no_lander_takes_is_listed() {

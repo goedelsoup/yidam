@@ -202,7 +202,7 @@ fn verify_step_text(step: &VerifyStep) -> Option<String> {
 
 fn render_verify_step(step: &VerifyStep) {
     if let Some(text) = verify_step_text(step) {
-        eprintln!("{text}");
+        crate::stderr::log_line!("{text}");
     }
 }
 

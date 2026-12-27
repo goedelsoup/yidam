@@ -3298,29 +3298,19 @@ fn declarations(
 ///
 /// It is held from both sides: a name that some report prints is a stale excuse, and so is one that
 /// the roster does not list.
-const UNPRINTED: &[(&[&str], &str)] = &[
-    (
-        &[
-            "catalog audit: sources[].drift.citing_not_claimed",
-            "catalog audit: sources[].drift.claimed_not_citing",
-        ],
-        "`drift` is null on every row since RFC-0053 §2.6. Whether the roster should promise the \
-         two at all is the open question of #2810",
-    ),
-    (
-        &[
-            "catalog fetch: fetched[].archived[].added",
-            "catalog fetch: fetched[].archived[].asked",
-            "catalog fetch: fetched[].archived[].captured",
-            "catalog fetch: fetched[].archived[].followed",
-            "catalog fetch: fetched[].archived[].location",
-            "catalog fetch: fetched[].archived[].matches",
-            "catalog fetch: fetched[].archived[].sha256",
-        ],
-        "a row is an answer from the Wayback Machine, whose address is compiled in, and no test \
+const UNPRINTED: &[(&[&str], &str)] = &[(
+    &[
+        "catalog fetch: fetched[].archived[].added",
+        "catalog fetch: fetched[].archived[].asked",
+        "catalog fetch: fetched[].archived[].captured",
+        "catalog fetch: fetched[].archived[].followed",
+        "catalog fetch: fetched[].archived[].location",
+        "catalog fetch: fetched[].archived[].matches",
+        "catalog fetch: fetched[].archived[].sha256",
+    ],
+    "a row is an answer from the Wayback Machine, whose address is compiled in, and no test \
          asks it",
-    ),
-];
+)];
 
 /// Every name the suites say they print, as the roster writes it, `<command>: <path>` with
 /// ` = <value>` after it for a value.

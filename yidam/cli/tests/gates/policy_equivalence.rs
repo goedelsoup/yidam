@@ -183,6 +183,35 @@ fn the_derived_decision_says_what_derived_may_push_says() {
     }
 }
 
+/// The bundle's own file, with no bundle there: the checkout a release starts from (#2720).
+/// The two agree, the bundle is refused, and a source declared while empty still is not.
+#[test]
+fn both_count_the_bundles_own_file_before_it_is_built() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".yidam/roles")).unwrap();
+
+    for (p, refused) in [
+        (".yidam/bundle.yiz", Some(Derived::Bundle)),
+        (".yidam/roles", None),
+        (".yidam/index", None),
+        (".yidam/bundle.yiz.old", None),
+    ] {
+        let declared = vec![p.to_string()];
+        for d in Derived::ALL {
+            let rust = derived_may_push(root, d, &declared);
+            let policy = decide(
+                root,
+                "disclose/derived",
+                &input::derived(root, d, &declared),
+            );
+            let case = format!("derived kind={} declared={p}, absent", d.kind());
+            agree(&case, &rust, &policy);
+            assert_eq!(rust.is_push(), refused != Some(d), "{case}");
+        }
+    }
+}
+
 /// A repository that declared nothing is the common case, and both must permit everything.
 #[test]
 fn nothing_declared_private_refuses_nothing_on_either_side() {

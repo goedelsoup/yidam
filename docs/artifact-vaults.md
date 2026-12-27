@@ -109,6 +109,7 @@ A path `.yidam/private-paths` declares private that intersects one of those refu
 and names it. That is the same rule the release workflow applies to a bundle, for the reason it
 gives: *the artifact outlives the access.* [Every other command that
 publishes](sharing-derivations.md#two-audiences-are-two-repositories) refuses for it too.
+Declaring `.yidam/bundle.yiz` refuses the bundle whether or not one is built yet.
 The push then exits 1. A refused catalog artifact is skipped instead, and the push exits 0.
 
 **A bundle built over uncommitted edits is refused too.** Its manifest says `uncommitted: true`, so

@@ -244,7 +244,9 @@ fn render_get_step(step: &GetStep) {
     };
     match step {
         GetStep::At(_) => println!("{text}"),
-        GetStep::Fetched { .. } | GetStep::Held | GetStep::Passed(_) => eprintln!("{text}"),
+        GetStep::Fetched { .. } | GetStep::Held | GetStep::Passed(_) => {
+            crate::stderr::log_line!("{text}")
+        }
     }
 }
 

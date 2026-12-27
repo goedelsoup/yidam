@@ -15,10 +15,10 @@
 //! `main` writes with these too, so what it says before or after a command never changes the
 //! command's exit code (#2796).
 //!
-//! `cmd/serve/`, `model.rs` and `tiers.rs` deny `clippy::print_stderr`, so an `eprintln!` in any
-//! of them fails clippy. The last two are there because loading a corpus runs them, which a
-//! server does while it answers probes and again after each write. A module that starts to run
-//! during a request has to be added by hand: the lint does not follow a call.
+//! So does a command, for a line of its own (#2944). The crate and its binary deny
+//! `clippy::print_stderr`, so a new `eprintln!` or `eprint!` in either fails clippy. The tests
+//! under `tests/` are crates of their own and may use both. The lint does not see a `writeln!`
+//! to stderr: `export --format llms` has one whose failure is the command's error (#2984).
 #![cfg_attr(
     not(feature = "serve-http"),
     allow(dead_code, reason = "only `serve --http` starts the queue")
@@ -36,6 +36,14 @@ macro_rules! log_line {
     };
 }
 pub(crate) use log_line;
+
+/// `eprint!` as [`log_line!`] is `eprintln!`: for text that ends its own last line.
+macro_rules! log_text {
+    ($($arg:tt)*) => {
+        $crate::stderr::text(format_args!($($arg)*))
+    };
+}
+pub(crate) use log_text;
 
 /// The most a [`Queue`] holds for a reader who is behind, in bytes. It allocates two buffers of
 /// this size, one filling and one being written. A full one is over a thousand refused tokens.
@@ -56,6 +64,18 @@ pub(crate) fn log(line: Arguments<'_>) {
     match QUEUE.get() {
         Some(queue) => queue.push(line),
         None => write_line(&mut std::io::stderr(), line),
+    }
+}
+
+/// Text with its own line ends, as it is. The queue ends each thing it is given with a newline, so
+/// there the last one is taken off.
+pub(crate) fn text(text: Arguments<'_>) {
+    match QUEUE.get() {
+        Some(queue) => {
+            let text = text.to_string();
+            queue.push(format_args!("{}", text.strip_suffix('\n').unwrap_or(&text)));
+        }
+        None => write_text(&mut std::io::stderr(), text),
     }
 }
 
@@ -104,6 +124,11 @@ pub(crate) fn start_of(text: &str, at_most: usize) -> &str {
 /// One line, to a writer that a test can break.
 fn write_line(to: &mut impl Write, line: Arguments<'_>) {
     let _ = writeln!(to, "{line}");
+}
+
+/// Text, to a writer that a test can break.
+fn write_text(to: &mut impl Write, text: Arguments<'_>) {
+    let _ = write!(to, "{text}");
 }
 
 /// From here on, no thread of this process waits for whoever reads its stderr.
@@ -353,6 +378,10 @@ mod tests {
         write_line(&mut heard, format_args!("bound {}", 1));
         assert_eq!(heard, b"bound 1\n");
         write_line(&mut Broken, format_args!("bound {}", 2));
+        heard.clear();
+        write_text(&mut heard, format_args!("one\ntwo {}\n", 2));
+        assert_eq!(heard, b"one\ntwo 2\n");
+        write_text(&mut Broken, format_args!("one\n"));
     }
 
     #[test]

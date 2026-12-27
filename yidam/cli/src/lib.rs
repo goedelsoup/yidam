@@ -34,6 +34,8 @@
 // because it also reaches every test target, where unwrapping is the idiom.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(unfulfilled_lint_expectations))]
+// `log_line!` in place of `eprintln!`, which panics where nobody can read stderr. See `stderr`.
+#![deny(clippy::print_stderr)]
 
 /// A gate's findings as a forge renders them: GitHub workflow commands and SARIF (#2540).
 mod annotate;
@@ -148,7 +150,6 @@ mod stderr;
 mod table;
 /// Which public names are experimental or deprecated (#2536). Public because `main.rs` marks its
 /// help from it and the gates read it.
-#[deny(clippy::print_stderr)] // See `stderr`.
 pub mod tiers;
 /// What git tracks at a root (#1635). Private: `coupling` and the commands are its callers.
 mod tracked;
@@ -197,7 +198,6 @@ pub mod outbound;
 ))]
 pub mod runtime;
 
-#[deny(clippy::print_stderr)] // See `stderr`.
 pub mod model;
 
 /// What each fuzz target does with its bytes (#2544). In no build but the fuzzers' and this

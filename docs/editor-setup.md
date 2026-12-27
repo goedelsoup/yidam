@@ -199,11 +199,11 @@ catalog entry. Only nodes that cite something get children.
 
 The edge comes from the CLI: `catalog audit` gained `cited_by`, naming the corpus instances
 that link to each entry — resolved by the same function `catalog-uncited` gates on. Its
-`used-by` and `drift` fields are kept for compatibility, and `drift` is now always null. The editor inverts source → nodes into node → sources, which
+`used_by` field is kept for compatibility. The editor inverts source → nodes into node → sources, which
 is a re-index of what the report said rather than a second opinion about what a citation is.
 
-An unretrieved source says `not obtained` and is not reddened, and drift is a tooltip: both
-are already verdicts elsewhere, in the lint diagnostics and the Health view.
+An unretrieved source says `not obtained` and is not reddened: that is already a verdict
+elsewhere, in the lint diagnostics and the Health view.
 
 Health also opens with a **Setup** row from `yidam doctor` — the right binary, a recorded
 provenance, a prelude that is not too stale. It is a precondition rather than a gate, so only

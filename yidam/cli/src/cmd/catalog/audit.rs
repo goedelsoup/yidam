@@ -117,9 +117,6 @@ struct SourceRow {
     /// The entry's declared `used-by`, verbatim. Empty when it declares none — which, once
     /// `yidam migrate used-by` has run, is every entry (RFC-0053 §2.6).
     used_by: Vec<String>,
-    /// Always `null`. It compared that list to the citations; with the citations the only
-    /// record there is nothing to compare. Kept so a reader of the report keeps parsing.
-    drift: Option<crate::cmd::lint::checks::UsedByDrift>,
     /// What the entry says it has obtained, verbatim. Empty when it says nothing.
     ///
     /// The records rather than a count, for the reason [`Cited`] gives about paths: a count
@@ -297,7 +294,6 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
                 counts,
                 cited_by: cited.nodes,
                 used_by,
-                drift: None,
                 artifacts,
             });
             rows.push(format!(

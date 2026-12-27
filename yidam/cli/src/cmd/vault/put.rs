@@ -77,7 +77,7 @@ fn put_stdout_text(outcome: &PutOutcome) -> String {
 
 /// Print the outcome: everything a person wants to read to stderr, the digest alone to stdout.
 fn render_put(outcome: &PutOutcome) {
-    eprintln!("{}", put_stderr_text(outcome));
+    crate::stderr::log_line!("{}", put_stderr_text(outcome));
     println!("{}", put_stdout_text(outcome));
 }
 

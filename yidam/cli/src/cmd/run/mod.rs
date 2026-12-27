@@ -725,7 +725,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
                 break;
             }
             if rounds == REFOLD_ROUNDS {
-                eprintln!(
+                crate::stderr::log_line!(
                     "note: `{name}` reads {}, and the REGEN block there moves each time this \
                      step's receipt does, so the step is stale as of the commit that ran it. \
                      Narrow its `reads` to leave that file out.",
@@ -1862,7 +1862,7 @@ fn fold_blocks(
         Ok(None) if !say => return Ok((Vec::new(), Vec::new())),
         Err(_) if !say => return Ok((Vec::new(), Vec::new())),
         Ok(None) => {
-            eprintln!(
+            crate::stderr::log_line!(
                 "note: a shallow clone cannot generate REGEN blocks, so this step landed without \
                  them. After `git fetch --unshallow`, sync the checkout and run \
                  `yidam regen --fold`."
@@ -1870,7 +1870,7 @@ fn fold_blocks(
             return Ok((Vec::new(), Vec::new()));
         }
         Err(e) => {
-            eprintln!(
+            crate::stderr::log_line!(
                 "note: the REGEN blocks could not be refreshed for this step ({e:#}), so it \
                  landed without them. Sync the checkout and run `yidam regen --fold`."
             );

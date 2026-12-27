@@ -242,7 +242,7 @@ fn render_push_step(step: &PushStep) {
             println!("  → {store}");
         }
         PushStep::Uncached(a) => {
-            eprintln!("  not cached, nothing to send: {} ({})", a.hash, a.rel);
+            crate::stderr::log_line!("  not cached, nothing to send: {} ({})", a.hash, a.rel);
         }
         PushStep::WouldSend(a, explain) => {
             println!("  would send {} ({})", a.hash, a.rel);

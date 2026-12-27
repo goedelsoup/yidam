@@ -555,7 +555,7 @@ pub fn catalog_unobtained_but_cited(sources: &[Source], cites: &[Vec<String>]) -
 /// writes `tailwater.yml`, not `.yidam/corpus/concept/tailwater.yml`. Comparing full paths
 /// would report drift on every entry whose author spelled the node the way the convention
 /// asks them to.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsedByDrift {
     /// Names the list claims, that no node citing this entry carries.
     pub claimed_not_citing: Vec<String>,
@@ -576,8 +576,9 @@ pub struct UsedByDrift {
 /// where new material enters.
 ///
 /// `yidam migrate used-by` asks it what a deleted list claimed that nothing cites
-/// (RFC-0053 §2.2). It used to be shared by the retired drift check, `catalog-audit`'s `drift`
-/// field and `catalog-reconcile`; one function is what kept them from answering differently.
+/// (RFC-0053 §2.2). It used to be shared by the retired drift check, the `drift` field
+/// `catalog audit` had until `cli/v0.37.0`, and `catalog-reconcile`; one function is what kept
+/// them from answering differently.
 pub fn used_by_drift(used_by: Option<&[String]>, citing: &[String]) -> Option<UsedByDrift> {
     let used_by = used_by?;
     let claimed: HashSet<&str> = used_by.iter().map(|u| basename(u)).collect();
@@ -1038,10 +1039,9 @@ mod tests {
         )]
     }
 
-    /// `None` and an empty drift are different answers, and the report emits them as
-    /// different values — `null` for an entry that never claimed anything, an object with two
-    /// empty arrays for one whose claim holds. Collapsing them would make an entry that keeps
-    /// its list current indistinguishable from one that has none.
+    /// `None` and an empty drift are different answers: an entry that never claimed anything,
+    /// and one whose claim holds. Collapsing them would make an entry that keeps its list
+    /// current indistinguishable from one that has none.
     #[test]
     fn an_absent_used_by_list_is_not_drift_and_an_accurate_one_is_not_either() {
         assert_eq!(used_by_drift(None, &["a.yml".into()]), None);

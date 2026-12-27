@@ -271,14 +271,16 @@ fn pull_step_warning(step: &PullStep) -> Option<String> {
 
 fn render_pull_step(step: &PullStep) {
     if let Some(text) = pull_step_warning(step) {
-        eprintln!("{text}");
+        crate::stderr::log_line!("{text}");
         return;
     }
     match step {
-        PullStep::Aside(heading, line) => eprintln!("{heading}: {line}"),
-        PullStep::Kept(line) => eprintln!("{KEPT_LOCAL}: {line}"),
+        PullStep::Aside(heading, line) => crate::stderr::log_line!("{heading}: {line}"),
+        PullStep::Kept(line) => crate::stderr::log_line!("{KEPT_LOCAL}: {line}"),
         PullStep::Held(_) | PullStep::Damaged { .. } | PullStep::KeptDamaged { .. } => {}
-        PullStep::Absent { vault, a } => eprintln!("{} is not in `{vault}` ({})", a.hash, a.rel),
+        PullStep::Absent { vault, a } => {
+            crate::stderr::log_line!("{} is not in `{vault}` ({})", a.hash, a.rel)
+        }
         PullStep::Fetched { vault, a, .. } => {
             println!("fetched {} from `{vault}` ({})", a.hash, a.rel);
         }

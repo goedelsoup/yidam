@@ -152,9 +152,8 @@ Two things the row deliberately does **not** say:
   description. A node citing one is `catalog-unobtained-but-cited`, which is Error severity
   and already reaches the editor as a diagnostic and a Health row; a second red mark here
   would be the tree rendering a verdict it did not compute.
-- **`used-by` drift is a tooltip, and now a silent one.** An older CLI reported an entry's
-  hand-written list disagreeing with the citations as a `drift` field. An entry no longer
-  stores that list, so the CLI sends `drift: null` and the tooltip says nothing.
+- **Nothing is said of a `used-by` list.** A catalog entry no longer stores what cites it, so
+  there is no second list for the citations to disagree with.
 
 The filter narrows nodes, and a kept node keeps its sources. A term matching a source name
 keeps nothing: both filtered views are indexed by node, and a filter that sometimes meant
