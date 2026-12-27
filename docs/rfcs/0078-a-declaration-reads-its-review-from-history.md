@@ -35,6 +35,14 @@
     retrieval and is not a promotion system. This RFC borrows the visible mark and that
     limit. It does not borrow the stored flag (§Alternatives).
 
+> **Amendment proposed 2026-12-26 (#2923). Not built.** The Problem section says an agent in an
+> ordinary session commits *"under the operator's own git identity, with no trailer"*. The first
+> half holds. The second does not: across 22 derived repositories, 501 of the 526 commits to a
+> class file carry a `Co-Authored-By:` line naming a model, and this RFC reads none of them. §8
+> adds `agents` to `review`, the co-author lines that name an agent. `state` keeps its three
+> words and what each one means. **Attribution, signature and review stay three separate facts,
+> and nothing here records the third.**
+
 ## Summary
 
 Each declaration in a class file gets a derived `review: { state, commit }`. `commit` is the
@@ -376,6 +384,122 @@ allowed-signers path as configuration of that repository alone. `licensed_edges`
 graph report each have a case that reaches the field. The MCP page, the CLI reference and the
 release note describe it.
 
+### 8. The agents a writer commit names *(proposed 2026-12-26, #2923; not built)*
+
+**Measured.** Non-merge commits reachable from `HEAD` in 22 derived repositories, read on
+2026-12-26. "Tool" is §3's signal. "Agent" is any other commit with a co-author line naming a
+model.
+
+| Commits | Tool | Agent | Neither |
+|---|---|---|---|
+| All (35,097) | 15,018 | 18,240 | 1,839 |
+| Touching a `*.ont.yml` (526) | 0 | 501 | 25 |
+
+No commit to a class file there has the tool signal, so `drafted` describes none of those
+declarations. A declaration one of the 501 wrote reads `unattested`, or `attested` where a trusted
+key signed. In either case the reader is not told that history names an agent. Of the 15,018
+commits with the tool signal, 1,085 also name one.
+
+These are commits, not declarations, and one operator runs all 22 repositories. They show that
+the signal exists. They do not show how common it is elsewhere.
+
+**Three facts, kept apart.**
+
+| Fact | Where it is read | What it establishes |
+|---|---|---|
+| Attribution | `agents` | The commit declares that an agent took part |
+| Signature | `state: attested` | A holder of a key this clone trusts committed these bytes (§6) |
+| Review | nowhere | Nothing. No field says that a person read the declaration |
+
+**The field.** `review` gains one optional member:
+
+```json
+"review": {
+  "state": "attested",
+  "commit": "5f0c…",
+  "agents": ["Claude Opus 5.5 <noreply@anthropic.com>"]
+}
+```
+
+`agents` holds each matching co-author line of the writer commit, in the order the message has
+them and as written. It is absent, never empty, when none matches. The line is kept whole
+because its name part is the only record of which model it was. yidam does not parse a model or a
+version out of it.
+
+**It does not change `state`.** A commit can be signed, name an agent, do both or do neither, and
+one word cannot hold two facts:
+
+| Writer commit | `state` | `agents` |
+|---|---|---|
+| Authored by a tool | `drafted` | present where the message also names an agent |
+| Names an agent, signed by a trusted key | `attested` | present |
+| Names an agent, not signed | `unattested` | present |
+| Names no agent | as §3 and §4 say | absent |
+
+The second row is the case §6 describes: a machine that signs every commit, with an agent
+working through it. `attested` is still true there, and it now has the other half beside it.
+
+**Which lines match.** The trailers are read as git reads them, with
+`%(trailers:key=Co-authored-by,valueonly)`, whose key match ignores case. A line names an agent
+when the address in its angle brackets is on a list compiled into yidam. The whole address is
+compared, ignoring case. The name is never matched, since a person may be called Claude.
+
+The list starts with `noreply@anthropic.com`, the only agent address in the 19,325 co-author
+lines measured. Another harness's address joins when a real commit or the vendor's
+documentation shows it. #2924 asks what each supported harness writes. The docs print the list.
+
+A human co-author's address is not on it, so a pair of people reads as it does now. The list is
+not configurable: a key in `config.toml` would be tracked content that changes what
+history is said to hold.
+
+**What an absent `agents` means.** Only that the writer commit has no line yidam recognizes. It
+does not mean that a person wrote the declaration, nor that anyone reviewed it. A harness may
+omit the line, an operator may turn it off, and a rewritten message drops it.
+
+**What a present one means.** The commit declares an agent, and that is all:
+
+- **It can be forged, and it can be removed.** Forging it adds a doubt and removes none. Removing
+  it takes a new commit, which is judged on its own message.
+- **It speaks for the commit, not the entry.** Where a person and an agent each wrote a
+  declaration in one commit, both carry the line.
+- **It speaks for the writer alone.** An agent's description that a person then rewords has the
+  person's commit as its writer. §2 is unchanged.
+- **Its text comes from whoever wrote the commit.** A client treats it as data, like any other
+  text a corpus holds.
+
+**Where it is read.** On every surface that carries `review`. The co-author trailer joins the
+one `log` call that already reads each writer, so no process is added. The text rendering prints
+no `review` and does not change.
+
+**What it gates.** Nothing. §6's limits hold for this field: no ranking, no licensing, no lint
+check, and no state promoted by it. It grants an agent nothing and discounts nothing, which is
+RFC-0012's division of weight from record.
+
+**Versioning, when built.** `licensed_edges` gains an optional output property, so the MCP
+contract takes a minor bump, and `report.schema.json` and the editor types gain the member. No
+class-file key, no SDK or parity change, and nothing owed on upgrade. No commit is rewritten.
+
+**Prose, when built.** The tool's `response.notes`, the schema descriptions and the docs each say
+two things: `attested` beside `agents` is a signed commit an agent took part in and not a
+review, and an absent `agents` means unknown.
+
+**Tests, when built.** One case for each of: an agent co-author; a human co-author; a human whose
+name is an agent's; one of each on a commit; two agents; a tool author with an agent co-author; a
+trusted signature with an agent co-author; the key and the address in another case; and a person
+rewording an agent's declaration.
+
+**Alternatives considered.**
+
+- **A fourth `state`, ranked above the signature.** #2923 first recommended it. A signed commit
+  that names an agent would lose the signature, and ranked below it would lose the agent.
+- **Read it as `drafted`.** `drafted` says that a tool wrote the commit. A co-author line says an
+  agent took part, and a person may have written most of it.
+- **A new trailer family** (`Agent-Id:`, `Agent-Model:`). It would describe only future commits,
+  and the existing line already describes most past ones.
+- **A registry of agents to check the line against.** RFC-0012 made the seat the unit that
+  persists, with a model as its occupant. §4 declines a registry of the people who edit a
+  corpus. Outside a sangha nothing yet needs either.
+
 ## What this does not touch
 
 - **`get_node`.** It returns a node instance: its content and its links. It returns no
@@ -431,6 +555,8 @@ telling its clones which keys to trust. yidam asks for neither.
    Some hosts add one to a squash for each squashed author, which would keep `drafted`
    across the last row of §2's table. No. The signals are the author and `Proposed-from:`,
    and a third is cheap to add once a corpus shows the loss.
+   *(§8 proposes reading a co-author line for a different fact, and into a field of its own. The
+   answer here stands: it is not a tool signal.)*
 2. **Does an absent field say why it is absent?** A reader cannot tell a shallow clone from
    an uncommitted edit. No reason is carried. The four cases in §5 are each visible to the
    person at the clone, and a reason code is a second closed set to version.
