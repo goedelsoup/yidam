@@ -2268,7 +2268,10 @@ looks current in your checkout. `settle` asks this of the commit alone. It runs 
 checkout of the commit, every time. So the phase is ready only where `regen --check` would pass on a
 fresh clone. The files here only explain a wrong count. Where none does, `settle` says so and names
 the block. A change staged or edited in the block's own file does not excuse it. Only a staged refresh
-does. A shallow clone is refused, because a block needs the whole history.
+does. A shallow clone is refused, because a block needs the whole history. Where git's directory
+cannot be written, no checkout can be made. The phase is then *not ready*, with the reason
+`blocks-not-checked`. A block that no generator writes is read from the commit too. A file whose
+change git was told not to show, by `skip-worktree` or `assume-unchanged`, is named and not refreshed.
 
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a

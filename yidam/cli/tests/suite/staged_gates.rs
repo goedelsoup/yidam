@@ -549,3 +549,18 @@ fn a_staged_lint_reads_the_index_of_the_root_it_is_given() {
         r.stdout
     );
 }
+
+/// The index holds what a sparse checkout leaves out of the working tree, and a commit would too,
+/// so the gates read it (#2919).
+#[test]
+fn a_staged_run_reads_what_a_sparse_checkout_leaves_out() {
+    let tmp = clean();
+    let root = tmp.path();
+    git(root, &["sparse-checkout", "set", "--cone", "docs"]);
+    assert!(!root.join(".yidam/corpus/concept/low-flow.yml").exists());
+    for gate in GATES {
+        let staged = [gate, &["--staged"][..]].concat();
+        let r = run(root, &staged);
+        assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+    }
+}

@@ -72,10 +72,17 @@ pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
 const PINNED_CONFIG: &[(&str, &str)] =
     &[("core.quotepath", "false"), ("log.showSignature", "false")];
 
-/// Configuration that stops git starting a program of the person's in a scratch checkout: a hook,
-/// and the one `core.fsmonitor` can name, which `core.hooksPath` does not govern (#2919).
-const SCRATCH_CONFIG: &[(&str, &str)] =
-    &[("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false")];
+/// Configuration for a scratch checkout. The first two stop git starting a program of the person's
+/// there: a hook, and the one `core.fsmonitor` can name, which `core.hooksPath` does not govern
+/// (#2919).
+///
+/// `git worktree add` copies the patterns of a sparse checkout to the new one. A scratch checkout
+/// stands for a commit, so it holds all of it, and the third says so.
+const SCRATCH_CONFIG: &[(&str, &str)] = &[
+    ("core.hooksPath", "/dev/null"),
+    ("core.fsmonitor", "false"),
+    ("core.sparseCheckout", "false"),
+];
 
 /// The separator after which git reads no more options.
 ///
@@ -149,7 +156,7 @@ impl Git {
         self
     }
 
-    /// Run none of the person's programs: [`SCRATCH_CONFIG`], for a call that makes or fills a
+    /// Run none of the person's programs, and leave no file out: [`SCRATCH_CONFIG`], for a call that makes or fills a
     /// scratch checkout from outside it. One that runs inside gets it unasked.
     pub(crate) fn for_scratch(mut self) -> Self {
         for (k, val) in SCRATCH_CONFIG {

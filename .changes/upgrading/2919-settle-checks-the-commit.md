@@ -18,8 +18,18 @@ was one, and so was anything git ignores. The files here now only explain the an
 
 **It takes longer.** Each `settle` makes that checkout, which took 0.8 seconds on a large repository.
 
-**A shallow clone now stops `settle` with an error.** The check needs the whole history. Only a commit
-with no REGEN block is settled there.
+**A shallow clone now stops `settle` with an error, exit code 2.** The check needs the whole history.
+Only a commit with no REGEN block is settled there. A CI job that runs `settle` needs a full checkout.
+For `actions/checkout`, set `fetch-depth: 0`.
+
+**A new reason: `blocks-not-checked`.** Where git's directory cannot be written, `settle` can check
+nothing. It used to say *Ready*. The phase is now *not ready*, and the text says why.
+
+**A marker that no generator writes is read from the commit.** Deleting it in your checkout is not
+enough. Commit the deletion.
+
+**A sparse checkout is checked whole.** `settle`, `yidam run` and the `--staged` gates read the files
+that yours leaves out.
 
 **What to do.** Where `settle` names an edited file, commit or stash it, then settle again. Where it names
 only a block, look for a file that git ignores. Commit it or move it, then settle again. In a

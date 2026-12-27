@@ -341,23 +341,62 @@ pub(crate) fn unclaimed_blocks(root: &std::path::Path) -> Result<Vec<crate::rege
             continue;
         }
         let text = std::fs::read_to_string(&path).with_context(|| format!("reading {rel}"))?;
-        // A node file holds inline blocks only (RFC-0058 §2.3): its prose is a YAML scalar.
-        let unclaimed = if crate::regen::is_node_file(&rel) {
-            let inline = crate::regen::block_commands(&text, true);
-            crate::regen::unclaimed_among(inline, &known, &parameterised)
-        } else {
-            crate::regen::unclaimed_in(&text, &known, &parameterised)
-        };
-        found.extend(
-            unclaimed
-                .into_iter()
-                .map(|generator| crate::regen::Unclaimed {
-                    file: rel.clone(),
-                    generator,
-                }),
-        );
+        found.extend(unclaimed_of(&rel, &text, &known, &parameterised));
     }
     Ok(found)
+}
+
+/// [`unclaimed_blocks`] of the commit `rev`, whatever the working tree holds.
+pub(crate) fn unclaimed_blocks_at(
+    root: &std::path::Path,
+    rev: &str,
+) -> Result<Vec<crate::regen::Unclaimed>> {
+    let entries = crate::git::Git::new(root)
+        .args(["ls-tree", "-r", rev])
+        .nul_fields()?;
+    // `<mode> <type> <object>`, a tab and the path. A file has a mode that begins `100`: a link
+    // holds a path and a submodule a commit.
+    let files: Vec<(String, &str)> = entries
+        .iter()
+        .filter(|entry| entry.starts_with("100"))
+        .filter_map(|entry| entry.split_once('\t'))
+        .filter(|(_, rel)| crate::regen::reads_regen(rel))
+        .filter_map(|(meta, rel)| Some((meta.split(' ').nth(2)?.to_string(), rel)))
+        .collect();
+    let objects: Vec<String> = files.iter().map(|(object, _)| object.clone()).collect();
+    let blobs = super::lint::history::read_blobs(root, &objects);
+    let (known, parameterised) = claimable();
+    let mut found = Vec::new();
+    for (object, rel) in files {
+        let text = blobs
+            .get(&object)
+            .with_context(|| format!("reading {rel} at {rev}"))?;
+        found.extend(unclaimed_of(rel, text, &known, &parameterised));
+    }
+    Ok(found)
+}
+
+/// The blocks of one file, `rel` holding `text`, that no generator writes.
+fn unclaimed_of(
+    rel: &str,
+    text: &str,
+    known: &[&str],
+    parameterised: &[&str],
+) -> Vec<crate::regen::Unclaimed> {
+    // A node file holds inline blocks only (RFC-0058 §2.3): its prose is a YAML scalar.
+    let unclaimed = if crate::regen::is_node_file(rel) {
+        let inline = crate::regen::block_commands(text, true);
+        crate::regen::unclaimed_among(inline, known, parameterised)
+    } else {
+        crate::regen::unclaimed_in(text, known, parameterised)
+    };
+    unclaimed
+        .into_iter()
+        .map(|generator| crate::regen::Unclaimed {
+            file: rel.to_string(),
+            generator,
+        })
+        .collect()
 }
 
 /// What `yidam regen` was asked to do.
