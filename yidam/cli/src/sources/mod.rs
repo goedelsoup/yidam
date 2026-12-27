@@ -723,11 +723,6 @@ fn check_paginate(
             p.items
         ));
     }
-    if let Some(until) = &p.until {
-        if until.trim_start_matches('!').split('/').all(str::is_empty) {
-            error(format!("{} is an empty path", at("until")));
-        }
-    }
     if let Some(media) = &s.resolve.media {
         if !search::is_json(media) {
             error(format!(

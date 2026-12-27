@@ -184,7 +184,7 @@ pub struct Paginate {
     /// for a page that is one array.
     pub items: String,
     /// The path of a boolean that ends the paging when true, or with a leading `!` when not
-    /// true: `!exceededTransferLimit`. Absent, a page shorter than `size` is the last.
+    /// true: `!exceededTransferLimit`. It names a value beside the records. Absent, a page shorter than `size` is the last.
     #[serde(default)]
     pub until: Option<String>,
 }
@@ -205,7 +205,19 @@ impl Paginate {
     /// refuses on it, since nothing makes the check run first.
     pub fn form(&self) -> Result<Paging<'_>, String> {
         let form = match (&self.offset, self.link, &self.cursor, &self.next) {
-            (Some(offset), false, None, None) => return Ok(Paging::Offset(offset)),
+            (Some(offset), false, None, None) => {
+                if let Some(until) = &self.until {
+                    let path = until.strip_prefix('!').unwrap_or(until);
+                    if path.starts_with('!') {
+                        return Err(format!(
+                            "takes its `until` path `{until}` with more than one leading `!`; \
+                             write one, or none"
+                        ));
+                    }
+                    self.names_one_value("until", path)?;
+                }
+                return Ok(Paging::Offset(offset));
+            }
             (None, true, None, None) => Paging::Link,
             (None, false, Some(param), Some(path)) => Paging::Cursor { param, path },
             (None, false, Some(_), None) => {
@@ -240,29 +252,46 @@ impl Paginate {
                 ));
             }
         }
-        // A `*` is looked up as a key named `*`, which no page has, so page 1 would be the last.
         if let Paging::Cursor { path, .. } = form {
-            let at = super::endpoint::segments(path);
-            if at.is_empty() || at.contains(&"*") {
-                return Err(format!(
-                    "takes its `next` path `{path}`, which does not name one value in a page"
-                ));
-            }
-        }
-        // A cursor among the records cannot be relied on. Under a page that is an array there is
-        // no key to hold one, and `data/99/id` is absent from any page shorter than it expects.
-        // Each reads as a last page, and page 1 would be recorded as the whole.
-        if let Paging::Cursor { path, .. } = form {
-            let records = super::endpoint::array_path(&self.items);
-            if records.is_some_and(|at| super::endpoint::segments(path).starts_with(&at)) {
-                return Err(format!(
-                    "takes its `next` path `{path}` from inside the records at `{}`, where a page \
-                     that holds none reads as the last; name a value beside them",
-                    self.items
-                ));
-            }
+            self.names_one_value("next", path)?;
         }
         Ok(form)
+    }
+
+    /// Whether `path`, the value of `key`, names one value beside the records of a page. One that
+    /// does not is absent from every page. An absent `next`, or an `until` with a leading `!`,
+    /// makes a page the last, so page 1 would be recorded as the whole.
+    ///
+    /// A `*` is looked up as a key named `*`. Under a page that is an array there is no key at
+    /// all. And the records are taken out of a page before the path is read, because
+    /// `data/99/id` would be absent from any page shorter than it expects. A path above the
+    /// records is found and holds them, so it is never `true` and never a cursor.
+    fn names_one_value(&self, key: &str, path: &str) -> Result<(), String> {
+        let at = super::endpoint::segments(path);
+        if at.is_empty() || at.contains(&"*") {
+            return Err(format!(
+                "takes its `{key}` path `{path}`, which does not name one value in a page"
+            ));
+        }
+        // An `items` that is no array path is refused by its own rule.
+        let Some(records) = super::endpoint::array_path(&self.items) else {
+            return Ok(());
+        };
+        if at.starts_with(&records) {
+            return Err(format!(
+                "takes its `{key}` path `{path}` from inside the records at `{}`, where it is \
+                 never found; name a value beside them",
+                self.items
+            ));
+        }
+        if records.starts_with(&at) {
+            return Err(format!(
+                "takes its `{key}` path `{path}` from above the records at `{}`, where it holds \
+                 them and not a value; name a value beside them",
+                self.items
+            ));
+        }
+        Ok(())
     }
 }
 

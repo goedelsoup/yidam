@@ -303,6 +303,11 @@ fn a_paged_scheme_checks_in_each_form() {
         r#"{ offset = "$offset", limit = "$limit", size = 1000, items = "*" }"#,
         r#"{ link = true, items = "*" }"#,
         r#"{ cursor = "after", next = "meta/next_cursor", items = "data/*" }"#,
+        // Beside the records: elsewhere, under a name theirs begins, and under one parent.
+        r#"{ offset = "o", items = "data/*", until = "meta/done" }"#,
+        r#"{ offset = "o", items = "data/*", until = "data_done" }"#,
+        r#"{ offset = "o", items = "data/rows/*", until = "!data/more" }"#,
+        r#"{ cursor = "c", next = "data/next", items = "data/rows/*" }"#,
     ] {
         let dir = corpus();
         pack(&dir.path().join(".yidam/sources/scholarly"), &paged(form));
@@ -323,7 +328,7 @@ fn each_paginate_rule_is_held() {
             "no `size`",
         ),
         (
-            r#"{ offset = "$offset", size = 10, items = "*", until = "done" }"#,
+            r#"{ offset = "$offset", size = 10, items = "rows/*", until = "done" }"#,
             "no `limit` parameter",
         ),
         (
@@ -335,7 +340,7 @@ fn each_paginate_rule_is_held() {
             "is 0",
         ),
         (
-            r#"{ offset = "a&b", items = "*", until = "done" }"#,
+            r#"{ offset = "a&b", items = "rows/*", until = "done" }"#,
             "not a query parameter name",
         ),
         (
@@ -343,8 +348,40 @@ fn each_paginate_rule_is_held() {
             "does not name an array",
         ),
         (
-            r#"{ offset = "o", items = "*", until = "!" }"#,
-            "empty path",
+            r#"{ offset = "o", items = "rows/*", until = "!" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", items = "rows/*", until = "!meta/*" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", items = "rows/*", until = "!!" }"#,
+            "more than one leading `!`",
+        ),
+        (
+            r#"{ offset = "o", items = "rows/*", until = "!!more" }"#,
+            "more than one leading `!`",
+        ),
+        (
+            r#"{ offset = "o", items = "data/rows/*", until = "!data" }"#,
+            "from above the records",
+        ),
+        (
+            r#"{ cursor = "c", next = "data", items = "data/rows/*" }"#,
+            "from above the records",
+        ),
+        (
+            r#"{ offset = "o", items = "data/*", until = "!data/0/more" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ offset = "o", items = "data/*", until = "data" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ offset = "o", items = "*", until = "!more" }"#,
+            "from inside the records",
         ),
         (r#"{ items = "*" }"#, "names none of"),
         (r#"{ link = false, items = "*" }"#, "names none of"),
@@ -391,7 +428,7 @@ fn each_paginate_rule_is_held() {
             "from inside the records",
         ),
         (
-            r#"{ offset = "o", items = "*", until = "done", page = 1 }"#,
+            r#"{ offset = "o", items = "rows/*", until = "done", page = 1 }"#,
             "page",
         ),
     ] {
@@ -400,7 +437,7 @@ fn each_paginate_rule_is_held() {
         assert_refused(dir.path(), needle);
     }
     let dir = corpus();
-    let xml = paged(r#"{ offset = "o", items = "*", until = "done" }"#).replace(
+    let xml = paged(r#"{ offset = "o", items = "rows/*", until = "done" }"#).replace(
         "/fullTextXML\" }",
         "/fullTextXML\", media = \"application/xml\" }",
     );
