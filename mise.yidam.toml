@@ -332,7 +332,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if shallow_local "$origin"; then exit 1; fi
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
-git -C "$tmp/yidam" checkout --quiet "$commit" --
+case "$commit" in
+  -*) false ;;
+  *) git -C "$tmp/yidam" checkout --quiet "$commit" -- ;;
+esac || {
+  echo "ERROR: cannot check out '$commit' from $origin. YIDAM_SOURCE_COMMIT names a commit." >&2
+  exit 1
+}
 # What this compiles is `yidam/cli/Cargo.toml`'s `default` set, with one exception. That set
 # includes `vector-read`, which links ONNX Runtime's prebuilt, and that prebuilt needs glibc
 # 2.38 and a newer libstdc++ (release.yml builds the default Linux binary on a host that has
