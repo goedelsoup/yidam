@@ -946,6 +946,67 @@ fn migrations_that_cannot_proceed_write_nothing() {
     }
 }
 
+/// A new name goes into the file bare, so one YAML reads as something else is refused before
+/// anything is written (#2928). `true` and `null` would parse, and stop being the name.
+#[test]
+fn a_new_name_no_query_can_write_is_refused_and_writes_nothing() {
+    let c = Corpus::new();
+    // Nothing links to it, so no `target:` stands in the way of renaming it.
+    let lone = c.path().join(".yidam/corpus/lone.ont.yml");
+    std::fs::write(lone, "class: lone\nlabel: Lone\n").unwrap();
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "establish: a class nothing links to"]);
+    for name in [
+        "a: b", "a\\q: b", "a b", "a #b", "a/b", "", "9a", "true", "null",
+    ] {
+        for (kind, args) in [
+            ("property", ["migrate", "property", "gage", "units", name]),
+            ("type", ["migrate", "retype", "gage", "units", name]),
+        ] {
+            let (ok, out) = c.run(&args);
+            assert!(!ok, "{args:?} should be refused:\n{out}");
+            let why = format!("`{name}` is not a {kind} name");
+            assert!(out.contains(&why), "{args:?}:\n{out}");
+            assert!(!c.dirty(), "{args:?} touched the tree");
+        }
+        let (ok, out) = c.run(&["migrate", "class", "lone", name]);
+        assert!(!ok, "{name:?} should be refused:\n{out}");
+        assert!(
+            out.contains(&format!("`{name}` is not a class name")),
+            "{out}"
+        );
+        assert!(!c.dirty(), "{name:?} touched the tree");
+    }
+}
+
+/// The rule turns away no name a corpus in this repository gives a class, a property or a type.
+#[test]
+fn every_name_an_example_uses_can_be_migrated_to() {
+    let root = repo_root();
+    let mut names = std::collections::BTreeSet::new();
+    for file in tracked_under(&root, "examples/") {
+        let Some(class) = file.strip_suffix(".ont.yml") else {
+            continue;
+        };
+        names.insert(class.rsplit('/').next().unwrap().to_string());
+        let text = std::fs::read_to_string(root.join(&file)).unwrap();
+        let ont: yidam_core::yaml::Value = yidam_core::yaml::from_str(&text).unwrap();
+        for p in ont["properties"].as_sequence().into_iter().flatten() {
+            names.extend(
+                ["name", "type"]
+                    .iter()
+                    .filter_map(|k| Some(p[*k].as_str()?.to_string())),
+            );
+        }
+    }
+    assert!(names.len() > 50, "the examples were not read: {names:?}");
+    let c = Corpus::new();
+    for name in &names {
+        let (_, out) = c.run(&["migrate", "property", "gage", "units", name, "--dry-run"]);
+        assert!(!out.contains("is not a property name"), "{out}");
+    }
+}
+
 #[test]
 fn a_dry_run_prints_the_plan_and_changes_nothing() {
     let c = Corpus::new();
