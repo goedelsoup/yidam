@@ -339,6 +339,38 @@ fn settling_a_phase_carries_the_entries() {
     assert!(!tracked.contains(ENTRY), "{tracked}");
 }
 
+/// A native skill entry staged by hand is somebody's text, and the refresh of the same entry is
+/// not (#2893).
+#[test]
+fn settling_a_phase_refuses_an_entry_edited_by_hand() {
+    let c = listed();
+    c.git(&["branch", "-M", "main"]);
+    ok(
+        &c,
+        &["phase", "start", "sorting", "--type", "Investigation"],
+    );
+    c.git(&["switch", "-q", "phase/sorting"]);
+    // The skill's description moves, so its entry is stale.
+    let moved = skill("triage", "built").replace("what arrived", "what came");
+    write(&c, ".yidam/skills/triage.md", &moved);
+    commit(&c);
+    ok(&c, &["phase", "settle"]);
+    let refreshed = c.read(ENTRY);
+    assert!(refreshed.contains("what came"), "{refreshed}");
+
+    write(&c, ENTRY, &format!("{refreshed}\nPersonal prose.\n"));
+    c.git(&["add", ENTRY]);
+    let (merged, said) = c.run(&["phase", "settle", "--merge"]);
+    assert!(!merged, "{said}");
+    assert!(said.contains(ENTRY), "{said}");
+
+    write(&c, ENTRY, &refreshed);
+    c.git(&["add", ENTRY]);
+    ok(&c, &["phase", "settle", "--merge"]);
+    let landed = common::git::out(c.path(), &["show", &format!("main:{ENTRY}")]);
+    assert_eq!(landed.trim(), refreshed.trim());
+}
+
 /// An entry `regen` wrote is not a phase's work: one that holds nothing else is not ready (#2852).
 #[test]
 fn a_phase_that_only_refreshed_an_entry_is_not_ready() {

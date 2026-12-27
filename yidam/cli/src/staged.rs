@@ -337,13 +337,30 @@ impl Scratch {
     }
 
     fn remove(&self) {
-        let _ = Git::new(&self.top)
-            .args(["worktree", "remove", "--force"])
-            .arg(&self.path)
-            .run();
-        let _ = std::fs::remove_dir_all(&self.path);
+        remove_worktree(&self.top, &self.path);
         let _ = Git::new(&self.top).args(["worktree", "prune"]).run();
     }
+}
+
+/// Remove the scratch worktree at `path`, and git's record of it once `prune` has run.
+///
+/// A run killed while git was making the checkout leaves git's own lock on the record. One
+/// `--force` does not pass a lock, and `prune` keeps a locked record for good (#2893).
+fn remove_worktree(top: &Path, path: &Path) {
+    let git = |args: &[&str]| {
+        let _ = Git::new(top).args(args).arg(path).run();
+    };
+    git(&["worktree", "unlock"]);
+    git(&["worktree", "remove", "--force", "--force"]);
+    let _ = std::fs::remove_dir_all(path);
+}
+
+/// Whether `path` is a scratch checkout, or inside one.
+pub(crate) fn in_scratch(path: &Path) -> bool {
+    path.components().any(|c| {
+        let name = c.as_os_str().to_str();
+        name.is_some_and(|n| n.starts_with(STAGED) || n.starts_with(FOLD))
+    })
 }
 
 /// How the scratch entries of a staged run begin, before the pid.
@@ -375,11 +392,7 @@ fn sweep(top: &Path, git_dir: &Path) {
         }
         let path = e.path();
         if path.is_dir() {
-            let _ = Git::new(top)
-                .args(["worktree", "remove", "--force"])
-                .arg(&path)
-                .run();
-            let _ = std::fs::remove_dir_all(&path);
+            remove_worktree(top, &path);
         } else {
             let _ = std::fs::remove_file(&path);
         }

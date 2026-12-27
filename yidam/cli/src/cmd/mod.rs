@@ -201,7 +201,9 @@ pub use model::ModelArgs;
 pub use native_skills::{native_skills, NativeSkillsArgs};
 pub use policy::PolicyArgs;
 pub use record::RecordArgs;
-pub(crate) use regen::{fold_for, refresh_quietly, refreshed_tree, stale_blocks, unclaimed_blocks};
+pub(crate) use regen::{
+    fold_for, refresh_quietly, stale_blocks, unclaimed_blocks, Refreshed, RegenFailed,
+};
 pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
 pub use replay::ReplayArgs;

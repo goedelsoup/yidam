@@ -208,6 +208,13 @@ impl Git {
             v.push("-c".into());
             v.push(format!("{k}={val}").into());
         }
+        // A hook is the person's, for their own checkouts. git runs `post-index-change` for a
+        // read that refreshes the index too, so this is asked here and not of each caller
+        // (#2893).
+        if self.cwd.as_deref().is_some_and(crate::staged::in_scratch) {
+            v.push("-c".into());
+            v.push("core.hooksPath=/dev/null".into());
+        }
         v.extend(self.args.iter().cloned());
         if !self.revs.is_empty() {
             v.push(END_OF_OPTIONS.into());

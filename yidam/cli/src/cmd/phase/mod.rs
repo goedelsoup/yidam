@@ -1173,6 +1173,10 @@ struct SettleReport {
     remaining: Vec<String>,
     /// Whether this phase has produced what `PHASES.md` requires before a merge.
     ready: bool,
+    /// Every reason it is not ready, in the order the text gives them. Empty when `ready` (#2897).
+    not_ready: Vec<NotReady>,
+    /// The files whose state here `--merge` refuses, whether or not the phase is ready (#2896).
+    merge_refuses: Vec<MergeRefuses>,
     /// The `--no-ff` merge subject, checked against the closed vocabulary. **Drafted, never
     /// written** — see the module doc.
     subject: String,
@@ -1189,6 +1193,156 @@ struct SettleReport {
     /// What `--merge` wrote. Absent without `--merge`, where nothing is written.
     #[serde(skip_serializing_if = "Option::is_none")]
     merged: Option<Merged>,
+}
+
+/// One thing that stops a phase settling: a word a program can match, and the sentence for it.
+#[derive(Debug, serde::Serialize)]
+struct NotReady {
+    reason: Reason,
+    because: String,
+}
+
+/// Why a phase is not ready. The schema's `not_ready[].reason` names the same words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Reason {
+    /// The branch holds no commit its baseline lacks.
+    NoCommits,
+    /// No output, and no step that ran.
+    NothingProduced,
+    /// Steps of the recorded plan have not completed.
+    StepsRemaining,
+    /// A generator refused what it read, so no block could be compared.
+    RegenFailed,
+    /// A block counts files that no commit holds.
+    BlocksReadUncommitted,
+    /// A block is stale over a checkout that differs from `HEAD`, so nothing was refreshed.
+    BlocksStaleOverEdits,
+    /// A block is still stale after the refresh.
+    BlocksStaleAfterRefresh,
+    /// A block names a command no generator writes.
+    BlocksUnclaimed,
+}
+
+/// Every reason the phase described is not ready, or none.
+///
+/// `ready` is this list being empty, so the flag and the reasons cannot disagree.
+fn not_ready(
+    commits: usize,
+    worked: bool,
+    baseline: &str,
+    remaining: &[String],
+    regen: &RegenSettle,
+) -> Vec<NotReady> {
+    let mut why = Vec::new();
+    let mut say = |reason, because| why.push(NotReady { reason, because });
+    if let Some(failed) = &regen.failed {
+        say(Reason::RegenFailed, failed.clone());
+    }
+    let stale = regen.stale.len();
+    if stale > 0 {
+        let (reason, because) = if regen.untracked {
+            (
+                Reason::BlocksReadUncommitted,
+                match regen.dirty.is_empty() {
+                    true => format!(
+                        "{stale} REGEN block(s) say what a checkout of the commit alone does not"
+                    ),
+                    false => format!(
+                        "{stale} REGEN block(s) depend on file(s) that are not committed: {}",
+                        regen.dirty.join(", ")
+                    ),
+                },
+            )
+        } else if !regen.dirty.is_empty() {
+            (
+                Reason::BlocksStaleOverEdits,
+                format!(
+                    "{stale} REGEN block(s) are stale, and the checkout differs from HEAD in: {}",
+                    regen.dirty.join(", ")
+                ),
+            )
+        } else {
+            (
+                Reason::BlocksStaleAfterRefresh,
+                format!("{stale} REGEN block(s) are still stale after a refresh"),
+            )
+        };
+        say(reason, because);
+    }
+    if !regen.unclaimed.is_empty() {
+        let n = regen.unclaimed.len();
+        say(
+            Reason::BlocksUnclaimed,
+            format!("{n} REGEN block(s) name a command no generator writes"),
+        );
+    }
+    if !worked {
+        say(
+            Reason::NothingProduced,
+            "the phase changed no file of its own, and no step of it ran".to_string(),
+        );
+    }
+    if commits == 0 {
+        say(
+            Reason::NoCommits,
+            format!("the branch has no commit that {baseline} lacks"),
+        );
+    }
+    if !remaining.is_empty() {
+        say(
+            Reason::StepsRemaining,
+            format!(
+                "{} step(s) of the plan never completed: {}",
+                remaining.len(),
+                remaining.join(", ")
+            ),
+        );
+    }
+    why
+}
+
+/// A file `--merge` refuses over: a word a program can match, and the sentence for it.
+#[derive(Debug, serde::Serialize)]
+struct MergeRefuses {
+    file: String,
+    reason: Differs,
+    because: &'static str,
+}
+
+/// How a file here is neither the commit's nor a refresh. The schema's `merge_refuses[].reason`
+/// names the same words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Differs {
+    /// Staged, with a difference outside every REGEN block, or none to compare with.
+    StagedChange,
+    /// Staged, and it differs only inside its REGEN blocks, not as a refresh of the commit would.
+    StagedBlock,
+    /// Edited and not staged.
+    UnstagedChange,
+}
+
+impl Differs {
+    fn because(self) -> &'static str {
+        match self {
+            Self::StagedChange => "staged, and not what `yidam regen` writes from the commit",
+            Self::StagedBlock => {
+                "staged with a REGEN block that is not what `yidam regen` writes from the commit. \
+                 The block was edited, or it reads a file the commit does not hold, such as an \
+                 ignored one"
+            }
+            Self::UnstagedChange => "changed here and not staged",
+        }
+    }
+
+    fn at(self, file: String) -> MergeRefuses {
+        MergeRefuses {
+            file,
+            reason: self,
+            because: self.because(),
+        }
+    }
 }
 
 /// The question `settle` asks at the end of a phase: did it build around a yidam gap? (#1469)
@@ -1340,6 +1494,10 @@ struct RegenSettle {
     /// found over them, or untracked ones that change what `regen` writes. Nothing was
     /// refreshed: see the module doc.
     dirty: Vec<String>,
+    /// What a generator said when it refused what it read, so that no block could be compared.
+    /// `stale`, `staged` and `dirty` are then empty because nothing answered them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
     /// Whether `dirty` holds untracked files, which `git reset` does not sync.
     #[serde(skip)]
     untracked: bool,
@@ -1461,7 +1619,9 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
     // skipped one was not invoked: its result stood before the phase opened.
     let ran = rec.completed.iter().filter(|s| s.outcome == "ran").count();
     let worked = !outputs.is_empty() || ran > 0;
-    let ready = commits > 0 && worked && remaining.is_empty() && regen.passed;
+    let not_ready = not_ready(commits, worked, &baseline, &remaining, &regen);
+    let ready = not_ready.is_empty();
+    let merge_refuses = merge_refuses(&root, &regen.staged)?;
     let subject = merge_subject(&slug, commits, outputs.len(), ran);
     // The subject this drafts carries `phase`, which GRAPH.md closes and `lint --commits`
     // reads. Checked here rather than assumed, because a drafted subject a person pastes is
@@ -1489,6 +1649,8 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
         ran,
         remaining,
         ready,
+        not_ready,
+        merge_refuses,
         subject,
         regen,
         revision_skew: rec
@@ -1615,12 +1777,11 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
         Some(text) => format!("phase: {} — {text}", r.phase),
     };
 
-    // The checkout is the commit, but for the blocks `settle` staged.
-    let unstaged = listed(&git(root, None, &["diff", "--name-only"], None)?);
-    let foreign: Vec<String> = staged_against(root, "HEAD")?
+    // The checkout is the commit, but for the blocks `settle` staged. Asked again rather than
+    // read off the report, because the index is what is written below.
+    let foreign: Vec<String> = merge_refuses(root, &r.regen.staged)?
         .into_iter()
-        .filter(|p| !r.regen.staged.contains(p))
-        .chain(unstaged)
+        .map(|f| f.file)
         .collect();
     if !foreign.is_empty() {
         // A block refreshed by hand over an untracked node differs too, and committing it would
@@ -1749,19 +1910,60 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
 /// one generator list `yidam regen` walks. A list here would be the third list that command
 /// exists to have prevented, and it would be wrong in the direction nobody looks — a
 /// generator added there and not here is a block this step calls current and CI calls stale.
+///
+/// A generator that refuses what it read is a phase that is not ready, not a command that failed:
+/// the blocks cannot be shown to hold, and the reader is told which file to mend (#2893).
 fn settle_regen(root: &Path) -> Result<RegenSettle> {
     let unclaimed = crate::cmd::unclaimed_blocks(root)?;
-    let mut stale = crate::cmd::stale_blocks(Some(root), crate::regen::Carrier::Next)?;
+    let blocks = match settle_blocks(root) {
+        Ok(blocks) => blocks,
+        Err(e) => match e.downcast_ref::<crate::cmd::RegenFailed>() {
+            Some(failed) => Blocks {
+                failed: Some(failed.to_string()),
+                ..Blocks::default()
+            },
+            None => return Err(e),
+        },
+    };
+    Ok(RegenSettle {
+        passed: blocks.stale.is_empty() && blocks.failed.is_none() && unclaimed.is_empty(),
+        stale: blocks.stale,
+        unclaimed,
+        staged: blocks.staged,
+        dirty: blocks.dirty,
+        failed: blocks.failed,
+        untracked: blocks.untracked,
+    })
+}
+
+/// What [`settle_blocks`] found, in [`RegenSettle`]'s words.
+#[derive(Default)]
+struct Blocks {
+    stale: Vec<crate::regen::Stale>,
+    staged: Vec<String>,
+    dirty: Vec<String>,
+    untracked: bool,
+    failed: Option<String>,
+}
+
+fn settle_blocks(root: &Path) -> Result<Blocks> {
+    use crate::cmd::Refreshed;
+    let stale_here = || {
+        crate::cmd::stale_blocks(Some(root), crate::regen::Carrier::Next)
+            .map_err(|e| crate::cmd::RegenFailed(format!("in this checkout: {e:#}")))
+    };
+    let mut stale = stale_here()?;
     let mut dirty = Vec::new();
     let mut untracked = false;
+    let others = untracked_candidates(root)?;
     if !stale.is_empty() {
         // Tracked files that differ from `HEAD`, staged or not. `diff --name-only HEAD` is
         // both halves in one read, and it is against `HEAD` rather than the index because
         // the checkout `phase run` leaves behind is the case: the index and the tree agree
         // with each other and both are one commit behind the branch.
         dirty = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
-        if dirty.is_empty() {
-            dirty = untracked_inputs(root)?;
+        if dirty.is_empty() && !others.is_empty() {
+            dirty = Refreshed::head(root)?.read_by_regen(root, &others)?;
             untracked = !dirty.is_empty();
         }
         if dirty.is_empty() {
@@ -1776,7 +1978,7 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
             // Asked again rather than assumed. A generator that reads outside the tree
             // writes a block that is stale the moment it is written — #895's defect — and
             // the only way to know is to look.
-            stale = crate::cmd::stale_blocks(Some(root), crate::regen::Carrier::Next)?;
+            stale = stale_here()?;
         }
     }
 
@@ -1785,66 +1987,123 @@ fn settle_regen(root: &Path) -> Result<RegenSettle> {
     // behind; neither is this step's to describe. By content and not by file: text staged beside
     // a block is somebody's, however current the block (#2843).
     let mut staged = staged_against(root, "HEAD")?;
-    if !staged.is_empty() {
-        let refreshed = crate::cmd::refreshed_tree(root, "HEAD", &[])?;
-        let other = staged_against(root, &refreshed)?;
+    // A block that looks current here can be a committed count of a file no commit holds, and only
+    // a checkout of the commit alone tells the two apart (#2893). Not asked where git's directory
+    // cannot be written: a scratch checkout needs that, and so does any merge.
+    let ask =
+        stale.is_empty() && !others.is_empty() && crate::worktree::write_blocked(root).is_none();
+    if !staged.is_empty() || ask {
+        let head = Refreshed::head(root)?;
+        let other = staged_against(root, &head.tree)?;
+        let mut committed = head.stale.clone();
+        // One staged already is not the commit's to answer for.
+        committed.retain(|s| !staged.contains(&s.file));
         staged.retain(|p| !other.contains(p));
+        if ask && !committed.is_empty() {
+            dirty = head.read_by_regen(root, &others)?;
+            if dirty.is_empty() {
+                // Not ready even where no candidate explains it: a block is a function of the
+                // commit, and `regen --check` fails wherever the commit is checked out. But a file
+                // that differs here may hold the refresh, which nobody has staged.
+                let edited = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+                committed.retain(|s| !edited.contains(&s.file));
+            }
+            untracked = !committed.is_empty();
+            if untracked {
+                stale = committed;
+            }
+        }
     }
 
-    Ok(RegenSettle {
-        passed: stale.is_empty() && unclaimed.is_empty(),
+    Ok(Blocks {
         stale,
-        unclaimed,
         staged,
         dirty,
         untracked,
+        failed: None,
     })
 }
 
 /// The paths at which the index differs from `tree`.
 ///
-/// Without rename detection, which names a renamed entry's new path and drops the old. A git that
+/// Without rename detection, which names a renamed entry's new path and drops the old, and
+/// whatever the person's own setting hides of a submodule: `write-tree` holds it (#2893). A git that
 /// refuses is an error: read as no difference, it would pass every staged file as a refresh.
 fn staged_against(root: &Path, tree: &str) -> Result<Vec<String>> {
-    let index = ["diff", "--cached", "--name-only", "--no-renames", tree];
+    let index = ["diff", "--cached", "--name-only", "--no-renames"];
+    let index = [&index[..], &["--ignore-submodules=none", tree]].concat();
     Ok(listed(&git(root, None, &index, None)?))
+}
+
+/// The files whose state here is neither the commit's nor a refresh `settle` staged: the ones
+/// `--merge` refuses over. `refreshed` is [`RegenSettle::staged`].
+fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>> {
+    let staged: Vec<String> = staged_against(root, "HEAD")?
+        .into_iter()
+        .filter(|p| !refreshed.contains(p))
+        .collect();
+    let specs: Vec<String> = staged
+        .iter()
+        .filter(|p| crate::regen::reads_regen(p))
+        .flat_map(|p| [format!("HEAD:{p}"), format!(":{p}")])
+        .collect();
+    let blobs = crate::cmd::lint::history::read_blobs(root, &specs);
+    let mut out: Vec<MergeRefuses> = staged
+        .into_iter()
+        .map(|file| {
+            let sides = blobs
+                .get(&format!("HEAD:{file}"))
+                .zip(blobs.get(&format!(":{file}")));
+            let outside = |text| crate::regen::outside_blocks(&file, text);
+            match sides.is_some_and(|(was, is)| outside(was) == outside(is)) {
+                true => Differs::StagedBlock.at(file),
+                false => Differs::StagedChange.at(file),
+            }
+        })
+        .collect();
+    for file in listed(&git(root, None, &["diff", "--name-only"], None)?) {
+        if !out.iter().any(|f| f.file == file) {
+            out.push(Differs::UnstagedChange.at(file));
+        }
+    }
+    Ok(out)
+}
+
+/// What yidam builds under `.yidam/`, which the scaffold's `.gitignore` names.
+const BUILT: [&str; 5] = ["bin", "embeddings", "index", "tonpa", "vault"];
+
+/// The untracked files a generator could read: Markdown, YAML and TOML.
+///
+/// Of those `git` ignores, only what is under `.yidam/` and is not something yidam builds there.
+/// An ignored node is counted like any other, and "commit it" is not what to do about a dependency
+/// `yidam tonpa install` unpacked.
+fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
+    let args = ["ls-files", "--others", "--exclude-standard"];
+    let mut others = listed(&git(root, None, &args, None)?);
+    let ignored = crate::git::Git::new(root)
+        .args(args)
+        .arg("--ignored")
+        .paths([".yidam"])
+        .paths(BUILT.iter().map(|dir| format!(":(exclude).yidam/{dir}")))
+        .run()?;
+    others.extend(listed(&ignored));
+    others.retain(|p| {
+        let ext = Path::new(p).extension().and_then(|e| e.to_str());
+        matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
+    });
+    Ok(others)
 }
 
 /// The untracked files that change what `regen` writes, or none where no block reads one.
 ///
 /// A generator walks the disk, so an untracked node is counted in a block the commit's own node
-/// count contradicts. That is asked by generating both ways, in scratch checkouts. A file `git`
-/// ignores is not asked about, nor is one that is neither Markdown, YAML nor TOML.
+/// count contradicts. That is asked by generating with each and without it, in a scratch checkout.
 fn untracked_inputs(root: &Path) -> Result<Vec<String>> {
-    let args = ["ls-files", "--others", "--exclude-standard"];
-    let mut others = listed(&git(root, None, &args, None)?);
-    others.retain(|p| {
-        let ext = Path::new(p).extension().and_then(|e| e.to_str());
-        matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
-    });
+    let others = untracked_candidates(root)?;
     if others.is_empty() {
         return Ok(others);
     }
-    let alone = crate::cmd::refreshed_tree(root, "HEAD", &[])?;
-    // Those under `.yidam/` first, so a stray note is not named beside the node that did it.
-    let corpus: Vec<&str> = others
-        .iter()
-        .map(String::as_str)
-        .filter(|p| p.starts_with(".yidam/"))
-        .collect();
-    let all: Vec<&str> = others.iter().map(String::as_str).collect();
-    for beside in [corpus, all] {
-        if beside.is_empty() {
-            continue;
-        }
-        let with = crate::cmd::refreshed_tree(root, "HEAD", &beside)?;
-        let args = ["diff", "--name-only", "--no-renames", &alone, &with];
-        let changed = listed(&git(root, None, &args, None)?);
-        if changed.iter().any(|p| !beside.contains(&p.as_str())) {
-            return Ok(beside.into_iter().map(str::to_string).collect());
-        }
-    }
-    Ok(Vec::new())
+    crate::cmd::Refreshed::head(root)?.read_by_regen(root, &others)
 }
 
 /// [`listed`], or nothing where git refused.
@@ -1885,6 +2144,10 @@ fn merge_subject(slug: &str, commits: usize, files: usize, ran: usize) -> String
 
 /// The commands a person writes the merge with, one per line.
 ///
+/// The `regen:` commit names no path, because a path would take that file from the working tree
+/// and with it an edit nobody staged. So where there is one, this is printed only while nothing but
+/// the refresh is staged: see [`staged_by_hand`].
+///
 /// `git switch <baseline>` is refused where another worktree holds the baseline, so there the
 /// merge is run in that worktree, which moves its files with its branch. This checkout then
 /// leaves the phase before it is deleted: git keeps a branch that is checked out.
@@ -1908,6 +2171,27 @@ fn by_hand(r: &SettleReport) -> String {
         }
     }
     lines.join("\n  ")
+}
+
+/// Whether something is staged that is no refresh. A printed `regen:` commit would take it (#2893).
+fn staged_by_hand(files: &[MergeRefuses]) -> bool {
+    files.iter().any(|f| f.reason != Differs::UnstagedChange)
+}
+
+/// The files `--merge` would refuse over, beside a phase that is ready (#2896).
+fn render_merge_refuses(files: &[MergeRefuses]) -> String {
+    let mut out = format!(
+        "`--merge` refuses while {} file(s) here differ from the commit:\n",
+        files.len()
+    );
+    for f in files {
+        let _ = writeln!(out, "    {}  ({})", f.file, f.because);
+    }
+    out.push_str(
+        "  If that is what `phase run` landed, `git reset --hard HEAD` syncs it. Otherwise commit them\n  \
+         on the phase, or unstage and move them out. Then run `yidam phase settle` again.\n\n",
+    );
+    out
 }
 
 fn render_settle(r: &SettleReport) -> String {
@@ -1992,6 +2276,19 @@ fn render_settle(r: &SettleReport) -> String {
             at.display()
         ),
     };
+    if !r.merge_refuses.is_empty() {
+        out.push_str(&render_merge_refuses(&r.merge_refuses));
+    }
+    if !r.regen.staged.is_empty() && staged_by_hand(&r.merge_refuses) {
+        let _ = write!(
+            out,
+            "Ready. `phase:` is an epistemic verb, so a person writes the merge. The commands are\n\
+             printed once only the refreshed blocks are staged. The drafted subject:\n\n  {}\n",
+            r.subject
+        );
+        out.push_str(&render_upstream(&r.upstream));
+        return out;
+    }
     let _ = write!(
         out,
         "Ready. `phase:` is an epistemic verb, so this drafts the merge and a person writes\n\
@@ -2044,11 +2341,34 @@ fn render_merged(r: &SettleReport, m: &Merged, mut out: String) -> String {
 /// Why the REGEN blocks stop the phase closing, and what clears each reason.
 fn render_regen_refusal(g: &RegenSettle) -> String {
     let mut out = String::new();
-    if g.untracked {
+    if let Some(failed) = &g.failed {
         let _ = write!(
             out,
-            "\n  {} REGEN block(s) stale here, and {} file(s) `regen` reads are not committed, so\n  \
-             nothing was refreshed — the block would count what the commit does not hold.\n",
+            "\n  {}\n  \
+             So no block could be compared. Correct what it names and commit that on the phase.\n  \
+             Then run `yidam phase settle` again.\n",
+            failed.replace('\n', "\n  ")
+        );
+    }
+    if g.untracked && g.dirty.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n  {} REGEN block(s) say what a checkout of the commit alone does not:",
+            g.stale.len()
+        );
+        for s in &g.stale {
+            let _ = writeln!(out, "    {}  ({})", s.file, s.generator);
+        }
+        out.push_str(
+            "  Each reads a file here that is not committed, and `settle` cannot tell which. It is\n  \
+             staged, or ignored outside `.yidam/`, or not Markdown, YAML or TOML. Commit it or move\n  \
+             it out. Then run `yidam phase settle` again.\n",
+        );
+    } else if g.untracked {
+        let _ = write!(
+            out,
+            "\n  {} REGEN block(s) depend on {} file(s) here that are not committed, so nothing was\n  \
+             refreshed: the block would say what the commit does not hold.\n",
             g.stale.len(),
             g.dirty.len()
         );
