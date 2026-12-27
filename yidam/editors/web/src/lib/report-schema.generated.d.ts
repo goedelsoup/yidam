@@ -814,6 +814,10 @@ export interface YidamReportEnvelope {
        */
       resource?: string | null;
       /**
+       * The `sha256` of the earlier record these bytes read the same as (#2838). Such a record supersedes nothing. Absent where the record names none, as every record written before the key existed does.
+       */
+      same_text_as?: string;
+      /**
        * Which vault these bytes may be stored in. `none` means the local cache and nowhere else. Routing, and not permission — `redistributable` is the other question and overrides this one.
        */
       vault?: string | null;
@@ -2422,6 +2426,10 @@ export interface YidamReportEnvelope {
        * Requests a scheme's `paginate` made to read the whole answer (#1341). `sha256` is the digest of the pages joined into one document. Absent for every location whose scheme does not page.
        */
       pages?: number;
+      /**
+       * The `sha256` of the record these bytes read the same as (#2838): the bytes changed, their text did not, and `superseded` does not count them. Written to the new record under the same name. Absent where the bytes were already held, the text changed, or the two could not be compared.
+       */
+      same_text_as?: string;
     }[];
     /**
      * Declared addresses this run did not follow, each with the reason. The commonest is a `url_template` whose slots nothing bound, and the reason names them so a reader can supply `--bind`.
@@ -2494,7 +2502,7 @@ export interface YidamReportEnvelope {
       matches: boolean | null;
     }[];
     /**
-     * Repo-relative paths of every corpus node citing this entry, when this run recorded a NEW VERSION of it — a digest from a location the entry already held a digest from (#1200). Empty on a first fetch, on a digest from a location nothing held yet, and on a run that recorded nothing. Every citing node rather than a subset, since the version did not exist until this run and nothing can yet have been read against it. `due`'s `superseded` clock carries the list after this report is gone.
+     * Repo-relative paths of every corpus node citing this entry, when this run recorded a NEW VERSION of it — a digest from a location the entry already held a digest from (#1200), whose text is not the same (#2838). Empty on a first fetch, on a digest from a location nothing held yet, and on a run that recorded nothing. Every citing node rather than a subset, since the version did not exist until this run and nothing can yet have been read against it. `due`'s `superseded` clock carries the list after this report is gone.
      */
     superseded?: string[];
   }[];

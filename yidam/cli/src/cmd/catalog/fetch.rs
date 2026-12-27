@@ -40,6 +40,7 @@ use crate::env::Env;
 use crate::parse::{parse_frontmatter, ArtifactOrigin, CatalogArtifact, CatalogLocation};
 use crate::paths::yidam_catalog_dir;
 use crate::sources::manifest::Paginate;
+use crate::sources::reading;
 use crate::sources::resolve::{Enabled, WAYBACK};
 use crate::vault::{Cache, ContentHash, Route};
 use crate::walk::walk_md_files;
@@ -88,6 +89,12 @@ pub(crate) struct Obtained {
     /// How many pages made the bytes, where the scheme declares `paginate` (#1341).
     #[serde(skip_serializing_if = "Option::is_none")]
     pages: Option<usize>,
+    /// The earlier record these bytes read the same as, where they differ from it (#2838).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    same_text_as: Option<String>,
+    /// The `charset` the server declared, which the record does not keep.
+    #[serde(skip)]
+    charset: Option<String>,
 }
 
 /// A location whose publisher answered with something other than success (RFC-0048 §5).
@@ -404,6 +411,8 @@ fn obtain(
         route,
         pack: pack_of(plan),
         pages,
+        same_text_as: None,
+        charset: fetched.charset,
     }))
 }
 
@@ -733,12 +742,55 @@ fn artifact_for(o: &Obtained, prior: Option<&CatalogArtifact>) -> CatalogArtifac
         from: Some(ArtifactOrigin::Location(o.location)),
         // A fetch reads the location's own bytes, not one of several resources behind it.
         resource: None,
+        same_text_as: o.same_text_as.clone(),
         vault: prior.and_then(|p| p.vault.clone()),
         redistributable: prior.and_then(|p| p.redistributable),
         // A reading is of these bytes, and a prior record's were of others.
         text: None,
         readings: None,
     }
+}
+
+/// The digest of the record `o` would supersede, where a reader would read the same in both
+/// (#2838). `None` where it supersedes nothing, reads differently, or cannot be compared: the
+/// earlier bytes are not in this cache, or either artifact has no reading.
+fn same_text(
+    cache: &Cache,
+    held: &[CatalogArtifact],
+    o: &Obtained,
+    ignore: &[String],
+) -> Option<String> {
+    let new = artifact_for(o, None);
+    if !superseded::supersedes(held, &new) {
+        return None;
+    }
+    if o.charset.as_deref().is_some_and(|c| !reading::is_utf8(c)) {
+        return None;
+    }
+    let before = superseded::latest_of(held, &new)?;
+    let read = |a: &CatalogArtifact| {
+        let kind = reading::Kind::of(a.media_type.as_deref()?)?;
+        let hash = ContentHash::parse(a.sha256.as_deref()?).ok()?;
+        // Re-hashed, so a damaged cache cannot settle what a committed record says.
+        if !matches!(cache.verify(&hash), Ok(crate::vault::Verdict::Intact)) {
+            return None;
+        }
+        let path = cache.path_of(&hash);
+        if std::fs::metadata(&path).ok()?.len() > reading::MAX_READ {
+            return None;
+        }
+        Some((kind, reading::of(kind, &std::fs::read(path).ok()?, ignore)?))
+    };
+    (read(before)? == read(&new)?)
+        .then(|| before.sha256.as_deref().map(|h| h.trim().to_string()))
+        .flatten()
+}
+
+/// What the report and the commit body say of bytes that changed and text that did not.
+fn unchanged_text(o: &Obtained) -> Option<String> {
+    o.same_text_as
+        .as_ref()
+        .map(|h| format!("bytes changed, text did not: it reads the same as sha256:{h}"))
 }
 
 /// Which locations to follow, and why the others were passed over.
@@ -838,6 +890,9 @@ fn message(
             o.location,
             o.followed
         );
+        if let Some(said) = unchanged_text(o) {
+            let _ = writeln!(body, "  {said}");
+        }
         // Matched by digest rather than by position: `append_artifacts` drops a record whose
         // digest the entry already holds, so `records` and `obtained` are not index-aligned
         // on a run that refreshed one location and found another unchanged.
@@ -1033,6 +1088,8 @@ pub(crate) fn fetch_in(
                     route: String::new(),
                     pack: pack_of(plan),
                     pages: None,
+                    same_text_as: None,
+                    charset: None,
                 });
                 continue;
             }
@@ -1141,6 +1198,9 @@ pub(crate) fn fetch_in(
         let mut written = None;
         let mut owed: Vec<String> = Vec::new();
         if !opts.dry_run {
+            for o in obtained.iter_mut().chain(&mut read) {
+                o.same_text_as = same_text(&cache, &held, o, packs.ignore_of(&o.declared));
+            }
             let records: Vec<CatalogArtifact> = obtained
                 .iter()
                 .chain(&read)
@@ -1293,6 +1353,9 @@ pub(crate) fn render(entries: &[EntryOutcome], dry_run: bool) -> String {
                 if o.cached { " — already held" } else { "" },
                 hang(&o.route, "      ")
             );
+            if let Some(said) = unchanged_text(o) {
+                let _ = writeln!(s, "    {said}");
+            }
         }
         for k in &e.skipped {
             let _ = writeln!(
@@ -1462,6 +1525,8 @@ mod tests {
             route: "sources (s3://x)".into(),
             pack: None,
             pages: None,
+            same_text_as: None,
+            charset: None,
         }
     }
 
@@ -1474,6 +1539,7 @@ mod tests {
             retrieved: Some("2026-01-01".into()),
             from: Some(ArtifactOrigin::Location(at)),
             resource: None,
+            same_text_as: None,
             vault: vault.map(str::to_string),
             redistributable: r,
             text: None,
@@ -1609,6 +1675,8 @@ mod tests {
             route: String::new(),
             pack: None,
             pages: None,
+            same_text_as: None,
+            charset: None,
         }
     }
 
@@ -1704,6 +1772,8 @@ mod tests {
             route: String::new(),
             pack: None,
             pages: None,
+            same_text_as: None,
+            charset: None,
         };
         for obtained in [vec![o.clone()], vec![o.clone(), o.clone()]] {
             let (subject, _) = message("e", &obtained, &[], &[], &[]);

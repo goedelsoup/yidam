@@ -408,6 +408,47 @@ fn each_paginate_rule_is_held() {
     assert_refused(dir.path(), "only JSON is paged");
 }
 
+/// #2838: a path names something from the root, in a format that has paths.
+#[test]
+fn each_ignore_rule_is_held() {
+    let at = "/fullTextXML\" }\n";
+    let media = |m: &str| format!("/fullTextXML\", media = \"{m}\" }}\n");
+    let ignoring = |paths: &str, resolve: &str| {
+        let dir = corpus();
+        let toml = GOOD.replace(at, &format!("{resolve}ignore = {paths}\n"));
+        pack(&dir.path().join(".yidam/sources/scholarly"), &toml);
+        dir
+    };
+    for m in ["application/xml", "application/rss+xml", "application/json"] {
+        let dir = ignoring(r#"["rss/channel/lastBuildDate", "rss/*/guid"]"#, &media(m));
+        let (code, said, _) = check(dir.path());
+        assert_eq!(code, 0, "{said}");
+    }
+    for path in ["", "/rss/channel", "rss//channel", "rss/channel/"] {
+        let dir = ignoring(&format!("[\"{path}\"]"), at);
+        assert_refused(dir.path(), "has an empty segment");
+    }
+    assert_refused(ignoring(r#"["*/*"]"#, at).path(), "ignore a whole level");
+    // An attribute comes last in XML. In JSON an `@` begins a key like any other.
+    for (paths, needle) in [
+        (r#"["feed/@x/y"]"#, "goes on past an attribute"),
+        (r#"["feed/@"]"#, "names no attribute"),
+    ] {
+        assert_refused(ignoring(paths, &media("text/xml")).path(), needle);
+    }
+    for (paths, m) in [
+        (r#"["feed/entry/updated/@term", "feed/@*"]"#, "text/xml"),
+        (r#"["@graph/0/@id"]"#, "application/json"),
+    ] {
+        let (code, said, _) = check(ignoring(paths, &media(m)).path());
+        assert_eq!(code, 0, "{said}");
+    }
+    for m in ["text/html", "text/csv"] {
+        let dir = ignoring(r#"["html/head"]"#, &media(m));
+        assert_refused(dir.path(), "only XML and JSON have them");
+    }
+}
+
 /// The `[search]` table `source search` asks (#1316), and the fixture its `--offline` answers
 /// from.
 const SEARCH: &str = r#"
