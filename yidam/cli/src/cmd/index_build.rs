@@ -158,6 +158,7 @@ pub fn index_build(root: Option<&std::path::Path>, model_arg: Option<String>) ->
     let mut records: Vec<EmbedRecord> = Vec::new();
     for entry in walkdir::WalkDir::new(&embeddings_dir)
         .into_iter()
+        .filter_entry(|e| !crate::walk::is_git_dir(e.file_name()))
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
     {

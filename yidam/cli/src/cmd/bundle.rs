@@ -751,6 +751,63 @@ mod tests {
         }
     }
 
+    /// A repository inside the corpus is packed by its files, not by what git keeps of it
+    /// (#2955). A submodule keeps a `.git` file there, and that is left out too.
+    #[test]
+    fn a_bundle_holds_no_nested_git_directory() {
+        use crate::git::fixture;
+        for inner in [
+            ".yidam/roles",
+            ".yidam/roles/critic",
+            ".yidam/corpus",
+            ".yidam/corpus/note",
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            fixture::init(root);
+            for (file, text) in [
+                (".yidam/corpus/note.ont.yml", "class: note\n"),
+                (".yidam/corpus/note/a.yml", "class: note\nlabel: A\n"),
+                (".yidam/roles/critic/role.toml", "name = \"critic\"\n"),
+                (".yidam/roles/judge/role.toml", "name = \"judge\"\n"),
+                (
+                    ".yidam/roles/judge/.git",
+                    "gitdir: ../../../.git/modules/judge\n",
+                ),
+            ] {
+                let at = root.join(file);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, text).unwrap();
+            }
+            let packed = || -> Vec<String> {
+                let bundle = render_bundle(&load_domain_model(root).unwrap(), false).unwrap();
+                archive_entries(&bundle).into_iter().map(|e| e.0).collect()
+            };
+            let no_git = |names: &[String]| {
+                let git = |n: &&String| n.split('/').any(|part| part == ".git");
+                assert_eq!(names.iter().find(git), None, "{inner}");
+            };
+            let before = packed();
+            no_git(&before);
+            assert!(before.iter().any(|n| n == "roles/critic/role.toml"));
+
+            // A `.git` file that names no repository would stop `git add` in the one around it.
+            std::fs::remove_file(root.join(".yidam/roles/judge/.git")).unwrap();
+            let nested = root.join(inner);
+            fixture::init(&nested);
+            fixture::git(
+                &nested,
+                &["remote", "add", "origin", "https://example.invalid/x.git"],
+            );
+            fixture::commit(&nested, "genesis: x");
+            // A branch git keeps in a file that is named as a node is.
+            fixture::git(&nested, &["branch", "fix/a.yml"]);
+            let after = packed();
+            no_git(&after);
+            assert_eq!(after, before, "{inner}");
+        }
+    }
+
     /// With no commit there is none to be wrong about, in a repository or out of one.
     #[test]
     fn a_tree_with_no_commit_is_not_uncommitted() {

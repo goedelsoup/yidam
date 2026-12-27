@@ -4,7 +4,18 @@ use walkdir::DirEntry;
 /// `max_depth` for a walk that is not depth-limited.
 const ANY_DEPTH: usize = usize::MAX;
 
-/// Every entry under `dir` that `keep` accepts, in sorted order.
+/// Whether a path component is a repository's own `.git`: its directory, or the file a submodule
+/// or a linked worktree has in its place.
+///
+/// A corpus may hold a repository of its own, such as a clone at `.yidam/roles`. What git keeps
+/// there is not the corpus's, and git writes and removes files in it while a walk is running
+/// (#2955).
+pub(crate) fn is_git_dir(name: &std::ffi::OsStr) -> bool {
+    name == ".git"
+}
+
+/// Every entry under `dir` that `keep` accepts, in sorted order. A `.git` below `dir` is never
+/// entered: see [`is_git_dir`].
 ///
 /// **The sort is here, and that is the reason this helper exists.** All six walkers below
 /// sorted; a seventh that forgot would be non-deterministic in a way no fixture with one
@@ -20,7 +31,7 @@ const ANY_DEPTH: usize = usize::MAX;
 fn walk_files(
     dir: &Path,
     max_depth: usize,
-    descend: impl FnMut(&DirEntry) -> bool,
+    mut descend: impl FnMut(&DirEntry) -> bool,
     keep: impl Fn(&DirEntry) -> bool,
 ) -> Vec<PathBuf> {
     if !dir.exists() {
@@ -29,7 +40,7 @@ fn walk_files(
     let mut files: Vec<PathBuf> = walkdir::WalkDir::new(dir)
         .max_depth(max_depth)
         .into_iter()
-        .filter_entry(descend)
+        .filter_entry(|e| (e.depth() == 0 || !is_git_dir(e.file_name())) && descend(e))
         .filter_map(|e| e.ok())
         .filter(|e| keep(e))
         .map(|e| e.path().to_owned())
@@ -229,6 +240,29 @@ mod tests {
                 .all(|p| !p.starts_with(&target)),
             "walk_rust_files descended into target/"
         );
+    }
+
+    /// A branch named `fix/a.yml` is a file of that name under `.git/refs/heads/fix`.
+    #[test]
+    fn no_walk_enters_a_nested_git_directory() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        for dir in [".git/refs/heads/fix", "note/.git/refs/heads/fix"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            for name in ["a.yml", "a.md", "a.rs"] {
+                fs::write(root.join(dir).join(name), "x").unwrap();
+            }
+        }
+        // A submodule's is a file.
+        fs::create_dir_all(root.join("note/sub")).unwrap();
+        fs::write(root.join("note/sub/.git"), "gitdir: x\n").unwrap();
+        fs::write(root.join("note/a.yml"), "class: note\n").unwrap();
+
+        assert_eq!(walk_corpus_instances(root), [root.join("note/a.yml")]);
+        assert_eq!(walk_linkable_files(root), [root.join("note/a.yml")]);
+        assert_eq!(walk_rust_files(root), Vec::<PathBuf>::new());
+        // The directory a caller names is walked, whatever its name.
+        assert_eq!(walk_linkable_files(&root.join(".git")).len(), 2);
     }
 
     /// An absent directory is empty, not an error — and still empty per walker.

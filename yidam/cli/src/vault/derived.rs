@@ -149,7 +149,8 @@ pub fn pack_to(root: &Path, d: Derived, dest: &Path) -> Result<()> {
         .context("flushing the archive")
 }
 
-/// Every file under `dir`, relative and sorted.
+/// Every file under `dir`, relative and sorted, and none under a nested `.git`
+/// ([`crate::walk::is_git_dir`]).
 ///
 /// Sorted because a directory walk is in whatever order the filesystem feels like, and two
 /// machines that disagree about it would produce two archives of the same index.
@@ -159,6 +160,9 @@ fn entries(dir: &Path) -> Result<Vec<PathBuf>> {
     while let Some(at) = stack.pop() {
         for e in std::fs::read_dir(&at).with_context(|| format!("reading {}", at.display()))? {
             let path = e?.path();
+            if path.file_name().is_some_and(crate::walk::is_git_dir) {
+                continue;
+            }
             if path.is_dir() {
                 stack.push(path);
             } else if path.is_file() {

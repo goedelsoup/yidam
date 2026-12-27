@@ -750,7 +750,7 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
     }
     for e in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let e = e.with_context(|| format!("reading {}", dir.display()))?;
-        if e.file_type()?.is_dir() {
+        if e.file_type()?.is_dir() && !crate::walk::is_git_dir(&e.file_name()) {
             let role = e.file_name().to_string_lossy().into_owned();
             out.insert(role, tree_digest(&tree_entries(&e.path())?));
         }
@@ -758,10 +758,17 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
     Ok(out)
 }
 
-/// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated.
+/// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated, as [`tree_files`]
+/// lists them.
 pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    read_files(tree_files(dir)?)
+}
+
+/// The bytes of each file a listing names. One that is gone by now is an error: it was part of
+/// the tree, and what is read without it is neither the tree before nor the tree after.
+fn read_files(files: Vec<(String, PathBuf)>) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     use anyhow::Context;
-    tree_files(dir)?
+    files
         .into_iter()
         .map(|(rel, path)| {
             let bytes =
@@ -771,11 +778,15 @@ pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
         .collect()
 }
 
-/// Every file under `dir`: its `/`-joined path below it, and where it is.
+/// Every file under `dir`: its `/`-joined path below it, and where it is. A nested `.git` is not
+/// part of the tree, and is not entered: see [`crate::walk::is_git_dir`].
 fn tree_files(dir: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
     use anyhow::Context;
     let mut files = Vec::new();
-    for e in walkdir::WalkDir::new(dir) {
+    let walk = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !crate::walk::is_git_dir(e.file_name()));
+    for e in walk {
         let e = e.with_context(|| format!("walking {}", dir.display()))?;
         if !e.file_type().is_file() {
             continue;
@@ -858,7 +869,9 @@ const UNPACKED_TREES: [&str; 2] = ["corpus", "roles"];
 
 /// Do `<dir>/corpus/` and `<dir>/roles/` hold exactly the archive's entries under them?
 ///
-/// Compared by digest, one file at a time, so neither side is held in memory.
+/// Compared by digest, one file at a time, so neither side is held in memory. A nested `.git` is
+/// on neither side: an archive an earlier release built may hold one, and [`tree_files`] lists
+/// none.
 fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> {
     crate::archive::check(archive)?;
     let mut want = std::collections::BTreeMap::new();
@@ -881,6 +894,9 @@ fn unpacked_matches_archive(archive: &[u8], dir: &Path) -> anyhow::Result<bool> 
         if !UNPACKED_TREES
             .iter()
             .any(|t| rel.strip_prefix(t).is_some_and(|r| r.starts_with('/')))
+            || rel
+                .split('/')
+                .any(|part| crate::walk::is_git_dir(part.as_ref()))
         {
             continue;
         }
@@ -1300,6 +1316,68 @@ pub fn extract_bundle(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// Git removes `objects/maintenance.lock` when its maintenance ends, which may be between the
+    /// listing of a tree and the reading of it (#2955).
+    #[test]
+    fn a_file_that_goes_between_the_listing_and_the_reading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lock = tmp.path().join("critic/.git/objects/maintenance.lock");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "").unwrap();
+        let role = tmp.path().join("critic/role.toml");
+        std::fs::write(&role, "x").unwrap();
+
+        let listed = tree_files(tmp.path()).unwrap();
+        std::fs::remove_file(&lock).unwrap();
+        let want = [("critic/role.toml".to_string(), b"x".to_vec())];
+        assert_eq!(read_files(listed.clone()).unwrap(), want);
+
+        // A file of the tree is not passed over.
+        std::fs::remove_file(&role).unwrap();
+        let e = read_files(listed).unwrap_err().to_string();
+        assert!(e.contains("role.toml"), "{e}");
+    }
+
+    /// A role is hashed by its own files, wherever a repository is among them.
+    #[test]
+    fn a_nested_git_directory_is_in_no_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("critic/deep")).unwrap();
+        std::fs::write(root.join("critic/role.toml"), "x").unwrap();
+        std::fs::write(root.join("critic/deep/a.toml"), "x").unwrap();
+        let (roles, tree) = (roles_digests(root).unwrap(), corpus_digest(root).unwrap());
+        for at in [".git", "critic/.git"] {
+            std::fs::create_dir(root.join(at)).unwrap();
+            std::fs::write(root.join(at).join("HEAD"), "x").unwrap();
+        }
+        std::fs::write(root.join("critic/deep/.git"), "gitdir: x\n").unwrap();
+        assert_eq!(roles_digests(root).unwrap(), roles);
+        assert_eq!(corpus_digest(root).unwrap(), tree);
+    }
+
+    /// An earlier release packed one, and what it built still matches its own unpacked copy.
+    #[test]
+    fn an_archive_that_holds_a_nested_git_directory_matches_its_copy() {
+        use crate::archive::hostile::{file, gz};
+        let tmp = tempfile::tempdir().unwrap();
+        let held = [
+            ("roles/critic/role.toml", "x"),
+            ("roles/.git/HEAD", "ref: refs/heads/main\n"),
+            ("roles/critic/.git/HEAD", "ref: refs/heads/main\n"),
+        ];
+        let packed: Vec<_> = held.iter().map(|(n, b)| file(n, b.as_bytes())).collect();
+        let archive = gz(&packed);
+        for (name, body) in held {
+            let at = tmp.path().join(name);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, body).unwrap();
+        }
+        assert!(unpacked_matches_archive(&archive, tmp.path()).unwrap());
+        std::fs::write(tmp.path().join("roles/critic/role.toml"), "y").unwrap();
+        assert!(!unpacked_matches_archive(&archive, tmp.path()).unwrap());
+    }
 
     /// #2899: nothing else in a manifest hides the mark, and nothing but `true` is one.
     #[test]
