@@ -276,7 +276,7 @@ the original design put all three in the CLI.
   right about `serve` and wrong about the five report commands this design spawns — `lint`,
   `graph`, `graph-check`, `status`, `open-questions` — which resolved by
   `git rev-parse --show-toplevel` from the working directory
-  ([`paths.rs:23-27`](../../yidam/cli/src/paths.rs#L23-L27): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
+  ([`paths.rs:24-28`](../../yidam/cli/src/paths.rs#L24-L28): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
   (cli/v0.16.0), and the surface passes it since #1012; a pinned binary older than that is
   asked again without the flag. See [§ A corpus inside a corpus](#a-corpus-inside-a-corpus).
 - **Loopback only, and not configurable.** The original offered `--bind` for a container; this
@@ -477,7 +477,7 @@ being built:
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1877)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1878)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
   ([`overlay.ts:486`](../../yidam/editors/web/src/lib/overlay.ts#L486): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
