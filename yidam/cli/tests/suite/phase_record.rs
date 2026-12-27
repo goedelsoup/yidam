@@ -1212,13 +1212,13 @@ fn settle_refreshes_a_stale_block_stages_it_and_writes_no_commit() {
     f.ok(&["regen", "--check"]);
 
     // The merge carries the `regen:` commit, so the draft counts it: the branch's commits
-    // plus one, and the README among the outputs.
+    // plus one. The README is in `regen.staged` and not among the outputs (#2852).
     let on_branch: usize = git(&f.root(), &["rev-list", "--count", "HEAD", "^main"])
         .parse()
         .unwrap();
     assert_eq!(report["commits"], on_branch + 1, "{report}");
     assert!(
-        report["outputs"]
+        !report["outputs"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("README.md")),
@@ -1961,6 +1961,140 @@ fn only_a_baseline_is_recorded_as_the_baseline() {
     git(&f.root(), &["switch", "-q", "main"]);
     f.ok(&["phase", "start", "b", "--type", "x"]);
     assert_eq!(f.record("b")["input"]["baseline"], "main");
+}
+
+// ── what counts as the phase's own work (#2852) ───────────────────────────────
+
+/// `settle` finds this phase not ready because nothing in it is its own, and `--merge` moves no
+/// ref.
+#[track_caller]
+fn assert_idle(f: &Fixture) {
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], false, "{report}");
+    assert_eq!(report["outputs"], serde_json::json!([]), "{report}");
+    let before = refs(f);
+    let r = f.outcome(&["phase", "settle", "--merge"]);
+    let stderr = &r.refuted().stderr;
+    assert!(
+        stderr.contains("Nothing here is this phase's own work"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("question node"), "{stderr}");
+    assert!(stderr.contains("Nothing was merged"), "{stderr}");
+    assert_eq!(refs(f), before, "a refusal moved a ref");
+}
+
+/// The record `start` commits is not an output, and neither is a REGEN block, whether `settle`
+/// staged the refresh or a person has committed it. One commit of the phase's own is enough.
+#[test]
+fn a_phase_whose_only_change_is_bookkeeping_is_not_ready() {
+    let f = corpus();
+    with_block(&f, "status");
+    f.ok(&["regen", "--commit"]);
+    f.ok(&["phase", "start", "outcome-axis", "--type", "Investigation"]);
+    git(&f.root(), &["switch", "-q", "phase/outcome-axis"]);
+    assert_idle(&f);
+
+    stale_again(&f, "status");
+    assert_idle(&f);
+    assert_eq!(
+        git(&f.root(), &["diff", "--cached", "--name-only"]),
+        "README.md",
+        "the refresh is staged and is not the phase's work"
+    );
+    git(&f.root(), &["commit", "-q", "-m", "regen: a refresh"]);
+    assert_idle(&f);
+
+    commit_on_phase(&f, &["docs/found.md"], "docs: what the phase found");
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["outputs"], serde_json::json!(["docs/found.md"]));
+    assert!(
+        report["merged"]["subject"]
+            .as_str()
+            .unwrap()
+            .ends_with("across 1 file"),
+        "{report}"
+    );
+}
+
+/// A moved file is one output, at its new path.
+#[test]
+fn a_moved_file_is_one_output() {
+    let f = corpus();
+    commit_on_phase(&f, &["docs/before.md"], "docs: a page");
+    open_and_switch(&f);
+    git(&f.root(), &["mv", "docs/before.md", "docs/after.md"]);
+    git(&f.root(), &["commit", "-q", "-m", "docs: the page moves"]);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["outputs"], serde_json::json!(["docs/after.md"]));
+    assert!(
+        report["subject"]
+            .as_str()
+            .unwrap()
+            .ends_with("across 1 file"),
+        "{report}"
+    );
+}
+
+/// Text outside a block is the phase's, in a file that also holds one.
+#[test]
+fn prose_beside_a_block_is_an_output() {
+    let f = corpus();
+    with_block(&f, "status");
+    f.ok(&["regen", "--commit"]);
+    open_and_switch(&f);
+    let readme = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put(
+        &f,
+        "README.md",
+        &format!("{readme}\nWhat the phase found.\n"),
+    );
+    commit_all(&f, "docs: a finding in the readme");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["outputs"], serde_json::json!(["README.md"]));
+    assert_eq!(report["ready"], true, "{report}");
+}
+
+/// A step that was invoked and reproduced the committed bytes is work, and the record is the only
+/// place that says so. One that was skipped was not invoked, and is not.
+#[test]
+fn a_phase_whose_steps_ran_and_changed_nothing_is_ready_and_one_that_skipped_them_is_not() {
+    let f = corpus();
+    f.ok(&["run"]);
+    f.resync();
+    open_and_switch(&f);
+    let run = f.json(&["phase", "run"]);
+    assert_eq!(run["completed"][0]["outcome"], "skipped", "{run}");
+    f.resync();
+    assert_idle(&f);
+
+    // What the first step reads moved, and what it writes did not.
+    let f = corpus();
+    f.ok(&["run"]);
+    f.resync();
+    put(
+        &f,
+        ".yidam/corpus/seed.yml",
+        "class: concept\nname: moved\n",
+    );
+    commit_all(&f, "revise: seed is renamed");
+    open_and_switch(&f);
+    let run = f.json(&["phase", "run"]);
+    assert_eq!(run["completed"][0]["outcome"], "ran", "{run}");
+    assert!(run["completed"][0].get("commit").is_none(), "{run}");
+    f.resync();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["outputs"], serde_json::json!([]), "{report}");
+    assert_eq!(report["ready"], true, "{report}");
+    let text = f.ok(&["phase", "settle", "--merge"]);
+    assert!(
+        text.contains("1 step(s) ran and changed no file here"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 step run, no file changed on the branch"),
+        "{text}"
+    );
 }
 
 // ── the cost of reading the table (#2261) ─────────────────────────────────────

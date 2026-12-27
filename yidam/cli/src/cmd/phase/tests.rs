@@ -101,7 +101,7 @@ fn a_repository_declaring_no_types_validates_against_nothing() {
 /// tool hands somebody to paste is one it is answerable for.
 #[test]
 fn the_drafted_subject_is_in_the_closed_vocabulary() {
-    let subject = merge_subject("outcome-axis", 4, 9);
+    let subject = merge_subject("outcome-axis", 4, 9, 0);
     let verb = subject.split_once(": ").unwrap().0;
     assert_eq!(verb, "phase");
     assert!(yidam_core::git::is_recognized_verb(verb));
@@ -116,7 +116,7 @@ fn the_drafted_subject_is_in_the_closed_vocabulary() {
 /// as Epistemic by fallthrough rather than by recognition.
 #[test]
 fn the_drafted_subject_carries_no_conventional_commits_scope() {
-    let subject = merge_subject("outcome-axis", 1, 1);
+    let subject = merge_subject("outcome-axis", 1, 1, 0);
     let verb = subject.split_once(": ").unwrap().0;
     assert!(!verb.contains('('), "{subject}");
     assert!(subject.contains("outcome-axis"), "{subject}");
@@ -124,8 +124,11 @@ fn the_drafted_subject_carries_no_conventional_commits_scope() {
 
 #[test]
 fn the_drafted_subject_counts_in_the_plural_it_means() {
-    assert!(merge_subject("x", 1, 1).contains("1 commit across 1 file"));
-    assert!(merge_subject("x", 2, 3).contains("2 commits across 3 files"));
+    assert!(merge_subject("x", 1, 1, 0).contains("1 commit across 1 file"));
+    assert!(merge_subject("x", 2, 3, 2).contains("2 commits across 3 files"));
+    // A phase whose steps changed no file says what they did, not "across 0 files".
+    assert!(merge_subject("x", 3, 0, 1).ends_with("1 step run, no file changed on the branch"));
+    assert!(merge_subject("x", 3, 0, 2).ends_with("2 steps run, no file changed on the branch"));
 }
 
 // ── the plan a phase records ──────────────────────────────────────────────────

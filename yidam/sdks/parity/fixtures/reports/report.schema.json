@@ -12365,14 +12365,14 @@
       "items": {
         "type": "string"
       },
-      "description": "`phase settle` only. Repository-relative paths the phase changed against the baseline."
+      "description": "`phase settle` only. Repository-relative paths the phase changed against the baseline. Its own record is not one, and neither is a file whose only change is inside its REGEN blocks: `regen.staged` lists what this run refreshed."
     },
     "ready": {
       "x-commands": [
         "phase settle"
       ],
       "type": "boolean",
-      "description": "`phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge."
+      "description": "`phase settle` only. Whether the phase has what `PHASES.md` asks for before a merge. It can be true with no `outputs`, where the record holds a step that ran and changed no file."
     },
     "regen": {
       "x-commands": [
