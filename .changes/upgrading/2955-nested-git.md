@@ -12,7 +12,7 @@ An index or embeddings archive that held a git directory changes digest too, at 
 No hash in a `tonpa.lock` changes, and an installed dependency still matches its pin.
 
 **A bundle's git directory is no longer unpacked.** Installing a bundle that an earlier release built
-leaves it out. A copy that is already installed keeps it until it is installed again.
+leaves it out. A bundle that would still unpack to one is refused, and what it wrote is removed. A copy that is already installed keeps it until it is installed again.
 
 **`yidam vault push` refuses a symbolic link inside `.yidam/index` or `.yidam/embeddings`.** Before,
 it packed what the link led to. Either directory may still be a link itself.

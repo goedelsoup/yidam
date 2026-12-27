@@ -1352,12 +1352,16 @@ pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
 ///
 /// A git directory the bundle holds is not written (#2955). It is no part of the corpus, and an
 /// earlier release may have packed one.
+///
+/// What was written is then looked at on disk. A disk may take two names for one, by case or by
+/// form, and only it can say which: directories the archive holds apart may be one git directory
+/// there. Such a bundle is refused and `dest` removed, whether or not the unpacking came to its
+/// end.
 pub fn extract_bundle(
     data: &[u8],
     dest: &Path,
 ) -> anyhow::Result<(BundleManifest, Option<String>)> {
     use anyhow::Context;
-    use std::io::Read;
     // Before anything is written: a refused bundle leaves nothing behind.
     crate::archive::check(data)?;
     refuse_unknown_version(data)?;
@@ -1367,6 +1371,41 @@ pub fn extract_bundle(
             "the bundle is laid out as a git directory, which `yidam bundle` never writes"
         );
     }
+    let unpacked = unpack_entries(data, dest, &git);
+    if let Some(at) = git_dir_on_disk(dest) {
+        std::fs::remove_dir_all(dest).with_context(|| {
+            format!(
+                "removing {}, which holds a git directory a bundle unpacked to",
+                dest.display()
+            )
+        })?;
+        anyhow::bail!(
+            "the bundle unpacks to a git directory at {}, which `yidam bundle` never writes; \
+             what was unpacked is removed",
+            at.display()
+        );
+    }
+    unpacked
+}
+
+/// The first git directory at or under `dest`, by the names the disk gives. `dest` itself is held
+/// to its layout alone. An entry that cannot be read is passed over, as git could not read it.
+fn git_dir_on_disk(dest: &Path) -> Option<PathBuf> {
+    walkdir::WalkDir::new(dest)
+        .into_iter()
+        .filter_map(Result::ok)
+        .find(|e| !crate::walk::not_git(e))
+        .map(walkdir::DirEntry::into_path)
+}
+
+/// Write the entries of an archive [`extract_bundle`] has checked, less those `git` holds.
+fn unpack_entries(
+    data: &[u8],
+    dest: &Path,
+    git: &GitEntries,
+) -> anyhow::Result<(BundleManifest, Option<String>)> {
+    use anyhow::Context;
+    use std::io::Read;
     std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
 
     // Cache the raw archive for future verify / reinstall without re-fetch
@@ -1563,6 +1602,69 @@ mod tests {
         let dest = tmp.path().join("top");
         assert!(extract_bundle(&top, &dest).is_err());
         assert!(!dest.exists());
+    }
+
+    /// Names that are different in an archive and one on a disk that folds them (APFS, NTFS). A disk
+    /// that does not has two directories, neither of them git's, and unpacks the bundle: so this
+    /// asserts the refusal only where the disk folds the names each archive relies on.
+    #[test]
+    fn a_git_directory_that_only_the_disk_makes_is_refused() {
+        use crate::archive::hostile::{file, gz};
+        let tmp = tempfile::tempdir().unwrap();
+        let folds = |a: &str, b: &str| {
+            std::fs::write(tmp.path().join(a), "").unwrap();
+            tmp.path().join(b).exists()
+        };
+        let (head, config) = ("ref: refs/heads/main\n", "[core]\n\tbare = true\n");
+        for (case, folded, held) in [
+            (
+                "case",
+                folds("\u{c9}", "\u{e9}"),
+                [
+                    ("roles/\u{c9}/HEAD", head),
+                    ("roles/\u{e9}/config", config),
+                    ("roles/\u{e9}/objects/x", "x"),
+                    ("roles/\u{e9}/refs/x", "x"),
+                ],
+            ),
+            (
+                "form",
+                folds("a\u{e9}", "ae\u{301}"),
+                [
+                    ("roles/a\u{e9}/HEAD", head),
+                    ("roles/ae\u{301}/config", config),
+                    ("roles/ae\u{301}/objects/x", "x"),
+                    ("roles/ae\u{301}/refs/x", "x"),
+                ],
+            ),
+            (
+                "letter",
+                folds("\u{17f}", "s"),
+                [
+                    ("roles/x/HEAD", head),
+                    ("roles/x/config", config),
+                    ("roles/x/object\u{17f}/x", "x"),
+                    ("roles/x/ref\u{17f}/x", "x"),
+                ],
+            ),
+        ] {
+            let mut packed = vec![file("manifest.yml", b"instances: 0\n")];
+            packed.extend(held.iter().map(|(n, b)| file(n, b.as_bytes())));
+            let dest = tmp.path().join(case);
+            // On an entry that cannot be written too, which stops the unpacking part way.
+            for last in ["roles/z/role.toml", "manifest.yml/x"] {
+                let mut packed = packed.clone();
+                packed.push(file(last, b"x"));
+                let unpacked = extract_bundle(&gz(&packed), &dest);
+                if folded {
+                    let e = unpacked.unwrap_err().to_string();
+                    assert!(e.contains("git directory"), "{case}: {e}");
+                    assert!(!dest.exists(), "{case}");
+                } else {
+                    assert_eq!(unpacked.is_ok(), last.ends_with(".toml"), "{case}");
+                }
+            }
+        }
     }
 
     /// Git commits a bare repository's files, so a pin's hash is over them, and the copy on disk
