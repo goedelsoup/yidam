@@ -263,7 +263,7 @@ impl Merged {
 /// Merge the sides' entries against the run in `checks`.
 ///
 /// `older(a, b)` is whether commit `a` is the earlier of the two. `unasked` is what it is to
-/// [`Baseline::from_checks`]: checks this run has no news about.
+/// [`Baseline::blessed`]: checks this run has no news about.
 pub(super) fn merge(
     sides: &Sides,
     checks: &[Check],

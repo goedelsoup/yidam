@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::baseline::{Baseline, Diff};
+use super::baseline::{self, Baseline, Diff};
 use super::model::{Check, SpanScope};
 use crate::report::Span;
 
@@ -332,32 +332,14 @@ fn detail_needle(detail: &str) -> Option<&str> {
 
 /// Which of a check's violations the baseline already records.
 ///
-/// Multiset, matching [`super::baseline::diff`] exactly: a node tripping the same check
+/// By [`baseline::pair`], which is how the gate pairs them: a node tripping the same check
 /// twice against one baseline entry is one debt and one regression, not two of either. Any
-/// other accounting here would disagree with the gate it is reporting on.
-fn baselined_flags(check: &Check, baseline: &Baseline) -> Vec<bool> {
-    let mut pool: Vec<&str> = baseline
-        .violations
-        .get(check.id)
-        .map(|entries| entries.iter().map(|e| e.node.as_str()).collect())
-        .unwrap_or_default();
-    check
-        .violations
-        .iter()
-        .map(|v| {
-            // Only a finding that gates can be in the baseline, and which findings gate is
-            // now a per-violation question — see `Check::severity_of`.
-            if !check.gates(v) {
-                return false;
-            }
-            match pool.iter().position(|n| *n == v.node) {
-                Some(i) => {
-                    pool.remove(i);
-                    true
-                }
-                None => false,
-            }
-        })
+/// other accounting here would disagree with the gate it is reporting on. No history is given,
+/// because which entry a finding took is not asked, only whether it took one.
+fn baselined_flags(check: &Check, held: &Baseline) -> Vec<bool> {
+    baseline::pair(check, held.entries(check.id), &[])
+        .into_iter()
+        .map(|(_, taken)| taken.is_some())
         .collect()
 }
 
@@ -494,6 +476,16 @@ mod tests {
         let c = err_check("dangling-edge", &["a.yml", "b.yml"]);
         let b = baseline_with("dangling-edge", &["a.yml"]);
         assert_eq!(baselined_flags(&c, &b), vec![true, false]);
+    }
+
+    /// The finding the baseline quotes is the one it holds, wherever it stands in the run.
+    #[test]
+    fn the_quoted_finding_is_the_baselined_one() {
+        let mut c = err_check("dangling-edge", &["a.yml", "a.yml"]);
+        c.violations[0].detail = "new".into();
+        let mut b = baseline_with("dangling-edge", &["a.yml"]);
+        b.violations.get_mut("dangling-edge").unwrap()[0].detail = "`x` broke".into();
+        assert_eq!(baselined_flags(&c, &b), vec![false, true]);
     }
 
     /// The same accounting the gate uses: two occurrences against one entry is one debt

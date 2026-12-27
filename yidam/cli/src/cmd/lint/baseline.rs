@@ -21,6 +21,10 @@
 //! as a record rather than a list of identifiers, but it is deliberately **not** compared:
 //! detail is prose, and rewording a sentence is not a corpus change.
 //!
+//! Where a node trips one check more than once, detail does choose *which* entry a finding is
+//! paired with, and so whose `since` and `note` are its own. See [`pair`]. It never decides
+//! whether a finding is accepted: a reworded one still takes an entry of its node.
+//!
 //! # Why a stale baseline fails
 //!
 //! A baselined violation that no longer occurs fails the gate exactly as an introduced one
@@ -44,13 +48,14 @@
 //! The caller draws the line by passing only ids it knows and did not ask; `diff` never
 //! guesses which of the two an unfamiliar id is.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::model::Check;
+use super::model::{Check, Violation};
 
 const HEADER: &str = "\
 # Known error-severity lint violations — this corpus's inherited debt.
@@ -144,7 +149,7 @@ const PREVIOUS_HEADERS: &[&str] = &[
 pub struct Entry {
     pub node: String,
     /// The message the check emitted when this baseline was written. Carried so the file
-    /// explains itself; never compared.
+    /// explains itself. Never part of an entry's identity; [`pair`] says what it does choose.
     #[serde(default)]
     pub detail: String,
     /// The corpus commit at which this entry was **first** recorded.
@@ -327,8 +332,8 @@ impl Baseline {
 
     /// Build a baseline from the violations of a run that gate.
     ///
-    /// `previous` is the baseline being replaced and `head` the corpus commit this run
-    /// stands at. An entry that already existed keeps the `since` it already had; only a
+    /// `previous` is the baseline being replaced. `corpus_commits` is the corpus's history,
+    /// oldest first, and its last is the `head` this run stands at. An entry that already existed keeps the `since` it already had; only a
     /// genuinely new one is stamped with `head`. That asymmetry is the mechanism: a
     /// blessing records new debt without forgiving old debt a second time, so the clock on
     /// an entry runs from the first time anyone accepted it and not from the last.
@@ -343,7 +348,18 @@ impl Baseline {
     /// checks, and one without `--commits` none of the log, and neither is grounds to
     /// forget what a fuller run recorded. An id in neither `checks` nor `unasked` is one
     /// the roster no longer has, and its entries are dropped as they always were.
-    pub fn from_checks(checks: &[Check], previous: &Self, head: &str, unasked: &[&str]) -> Self {
+    ///
+    /// Findings are paired with `previous`'s entries by [`pair`], as the gate pairs them, so a
+    /// blessing cannot move a clock or a note between two findings on a node, nor keep a newer
+    /// entry in place of one that ran out (#2846). A node's entries stay in the order the file
+    /// had them, and a new one goes after them.
+    pub fn blessed(
+        checks: &[Check],
+        previous: &Self,
+        corpus_commits: &[String],
+        unasked: &[&str],
+    ) -> Self {
+        let head = corpus_commits.last();
         let mut violations: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
         for (id, entries) in &previous.violations {
             if unasked.contains(&id.as_str()) {
@@ -356,30 +372,22 @@ impl Baseline {
             // gates. Reading `check.severity` here would have quietly recorded none of
             // them — or, for a check whose base severity is Error, all of them.
             //
-            // `inherited` is drained as it matches, so a node tripping one check twice
-            // takes two distinct stamps rather than both taking the first one's.
-            let mut inherited: Vec<&Entry> = previous
-                .violations
-                .get(check.id)
-                .map(|entries| entries.iter().collect())
-                .unwrap_or_default();
-            let mut entries: Vec<Entry> = check
-                .violations
-                .iter()
-                .filter(|v| check.gates(v))
-                .map(|v| {
-                    let carried = inherited
-                        .iter()
-                        .position(|e| e.node == v.node)
-                        .map(|i| inherited.remove(i));
-                    Entry {
+            let held = previous.entries(check.id);
+            let mut entries: Vec<(usize, Entry)> = pair(check, held, corpus_commits)
+                .into_iter()
+                .filter(|(v, _)| check.gates(v))
+                .map(|(v, carried)| {
+                    let at = carried.map_or(usize::MAX, |(at, _)| at);
+                    let carried = carried.map(|(_, e)| e);
+                    let entry = Entry {
                         node: v.node.clone(),
                         detail: v.detail.clone(),
                         since: carried
                             .and_then(|e| e.since.clone())
-                            .or_else(|| (!head.is_empty()).then(|| head.to_string())),
+                            .or_else(|| head.cloned()),
                         note: carried.and_then(|e| e.note.clone()),
-                    }
+                    };
+                    (at, entry)
                 })
                 .collect();
             if entries.is_empty() {
@@ -387,7 +395,8 @@ impl Baseline {
             }
             // Sorted so the file is stable across runs — a baseline that reorders itself
             // produces a diff on every bless and teaches people to ignore the diff.
-            entries.sort_by(|a, b| a.node.cmp(&b.node));
+            entries.sort_by(|(i, a), (j, b)| (&a.node, i).cmp(&(&b.node, j)));
+            let entries = entries.into_iter().map(|(_, e)| e).collect();
             violations.insert(check.id.to_string(), entries);
         }
         Self {
@@ -401,6 +410,70 @@ impl Baseline {
             kept_unmatched: previous.kept_unmatched.clone(),
         }
     }
+
+    /// The entries held under one check, in the file's order.
+    pub fn entries(&self, check: &str) -> &[Entry] {
+        self.violations.get(check).map_or(&[], Vec::as_slice)
+    }
+
+    /// [`Self::blessed`] for tests that name a head and no history.
+    #[cfg(test)]
+    pub fn from_checks(checks: &[Check], previous: &Self, head: &str, unasked: &[&str]) -> Self {
+        let commits: Vec<String> = Some(head.to_string())
+            .filter(|h| !h.is_empty())
+            .into_iter()
+            .collect();
+        Self::blessed(checks, previous, &commits, unasked)
+    }
+}
+
+/// Each of `check`'s findings, and the entry of `held` it is paired with, by its place there.
+/// One that does not gate has none.
+///
+/// The one rule for which entry is a finding's own, read by the gate, a blessing and the
+/// reports. Per node:
+///
+/// 1. A finding takes an entry that quotes its message.
+/// 2. A finding still without one takes the oldest entry left, whatever it quotes.
+///
+/// The first keeps two findings on a node apart, so repairing the one whose entry ran out
+/// leaves the other its own clock. The second is what makes a reworded message no change, and
+/// it takes the oldest so that a newer entry cannot hide that an older one ran out (#2846).
+/// How many findings are paired never depends on the messages, only on the counts.
+pub fn pair<'a>(
+    check: &'a Check,
+    held: &'a [Entry],
+    corpus_commits: &[String],
+) -> Vec<(&'a Violation, Option<(usize, &'a Entry)>)> {
+    let mut left: BTreeMap<&str, Vec<(usize, &Entry)>> = BTreeMap::new();
+    for (at, e) in held.iter().enumerate() {
+        left.entry(&e.node).or_default().push((at, e));
+    }
+    for entries in left.values_mut() {
+        entries.sort_by_cached_key(|(_, e)| Reverse(age(e, corpus_commits)));
+    }
+    let mut out: Vec<_> = check.violations.iter().map(|v| (v, None)).collect();
+    for quoted in [true, false] {
+        for (v, taken) in out.iter_mut().filter(|(v, _)| check.gates(v)) {
+            let Some(entries) = left.get_mut(v.node.as_str()) else {
+                continue;
+            };
+            if taken.is_none() {
+                *taken = entries
+                    .iter()
+                    .position(|(_, e)| !quoted || e.detail == v.detail)
+                    .map(|i| entries.remove(i));
+            }
+        }
+    }
+    out
+}
+
+/// How many corpus-touching commits `entry` has stood for. `None` where its clock cannot be
+/// read, which [`Reverse`] orders as the newest: such an entry never expires, so taking it
+/// first would let it stand in for one that has.
+fn age(entry: &Entry, corpus_commits: &[String]) -> Option<usize> {
+    super::history::commits_since(corpus_commits, entry.since.as_deref()?)
 }
 
 /// One baseline entry that has outlived the expiry the corpus declared.
@@ -410,6 +483,8 @@ pub struct Expired {
     pub node: String,
     /// Corpus-touching commits it has stood for.
     pub commits: usize,
+    /// The words of the finding it stopped forgiving, which a node can have two of.
+    pub detail: String,
 }
 
 /// What a run and the committed baseline disagree about.
@@ -642,74 +717,52 @@ fn compare(
 ) -> Diff {
     let mut out = Diff::default();
 
-    // Which entries have run out of time. Computed up front so that the matching below can
-    // simply decline to consume them: an expired entry is still *listed*, so it must not
-    // also be reported as stale for the violation it does still describe.
-    let expired: std::collections::HashSet<(&str, &str)> = match baseline.expire_after {
-        None => Default::default(),
-        Some(limit) => baseline
-            .violations
-            .iter()
-            .flat_map(|(id, entries)| entries.iter().map(move |e| (id.as_str(), e)))
-            .filter_map(|(id, e)| {
-                let age = super::history::commits_since(corpus_commits, e.since.as_deref()?)?;
-                (age >= limit).then_some((id, e.node.as_str()))
-            })
-            .collect(),
-    };
-
-    // Multiset accounting: for each check, walk the run's violations and consume a
-    // matching baseline entry per occurrence. Whatever is left on either side is a
-    // disagreement. A plain set would hide a node that starts tripping the same check
-    // twice, which is precisely the regression the ratchet is for.
-    //
-    // By node, each node's entries in the file's order: a violation takes the first left.
-    let mut remaining: BTreeMap<&str, BTreeMap<&str, VecDeque<&Entry>>> = baseline
+    // Multiset accounting: each finding consumes one entry of its node. Whatever is left on
+    // either side is a disagreement. A plain set would hide a node that starts tripping the
+    // same check twice, which is precisely the regression the ratchet is for.
+    let mut remaining: BTreeMap<&str, Vec<Option<&Entry>>> = baseline
         .violations
         .iter()
-        .map(|(id, entries)| {
-            let mut by_node: BTreeMap<&str, VecDeque<&Entry>> = BTreeMap::new();
-            for e in entries {
-                by_node.entry(&e.node).or_default().push_back(e);
-            }
-            (id.as_str(), by_node)
-        })
+        .map(|(id, entries)| (id.as_str(), entries.iter().map(Some).collect()))
         .collect();
 
     for check in checks {
-        let pool = remaining.entry(check.id).or_default();
-        for v in check.violations.iter().filter(|v| check.gates(v)) {
-            // Consumed either way: the entry describes this violation, and leaving it in
-            // the pool would report it as stale on top of expired.
-            let Some(entry) = pool.get_mut(v.node.as_str()).and_then(VecDeque::pop_front) else {
+        let pairs = pair(check, baseline.entries(check.id), corpus_commits);
+        for (v, taken) in pairs.into_iter().filter(|(v, _)| check.gates(v)) {
+            let Some((at, entry)) = taken else {
                 out.introduced.push((check.id.to_string(), v.node.clone()));
                 continue;
             };
-            if !expired.contains(&(check.id, v.node.as_str())) {
-                continue;
+            // Consumed whether or not it expired: the entry describes this violation, and
+            // leaving it would report it as stale on top of expired.
+            if let Some(entries) = remaining.get_mut(check.id) {
+                entries[at] = None;
             }
-            let commits = entry
-                .since
-                .as_deref()
-                .and_then(|sha| super::history::commits_since(corpus_commits, sha))
-                .unwrap_or_default();
+            // On this entry's own clock, and no other entry's on the node.
+            let Some(commits) = baseline
+                .expire_after
+                .and_then(|limit| age(entry, corpus_commits).filter(|age| *age >= limit))
+            else {
+                continue;
+            };
             out.expired.push(Expired {
                 check: check.id.to_string(),
                 node: v.node.clone(),
                 commits,
+                detail: v.detail.clone(),
             });
         }
     }
 
     for (id, leftover) in &remaining {
-        // A check that ran consumes from its pool above, so an unasked id's pool is still
-        // whole here — and it is whole because nothing looked, not because nothing matched.
+        // A check that ran consumes its entries above, so an unasked id's are all still here,
+        // and they are here because nothing looked, not because nothing matched.
         let side = if unasked.contains(id) {
             &mut out.carried
         } else {
             &mut out.resolved
         };
-        for entry in leftover.values().flatten() {
+        for entry in leftover.iter().flatten() {
             side.push((id.to_string(), entry.node.clone()));
         }
     }
@@ -726,7 +779,6 @@ fn compare(
 mod tests {
     use super::*;
     use crate::cmd::lint::model::Severity;
-    use crate::cmd::lint::model::Violation;
 
     fn err_check(id: &'static str, nodes: &[&str]) -> Check {
         Check::unregistered(
@@ -1019,6 +1071,133 @@ mod tests {
         let mut b = baseline_of(&[("dangling-edge", "a.yml")]);
         b.expire_after = Some(1);
         assert!(diff(&checks, &b, &commits(), &[]).is_clean());
+    }
+
+    /// A baseline whose entries all list `a.yml` under `dangling-edge`, one per clock.
+    fn clocks(expire_after: Option<usize>, since: &[Option<&str>]) -> Baseline {
+        let mut b = baseline_of(&vec![("dangling-edge", "a.yml"); since.len()]);
+        b.expire_after = expire_after;
+        for (e, s) in b
+            .violations
+            .get_mut("dangling-edge")
+            .unwrap()
+            .iter_mut()
+            .zip(since)
+        {
+            e.since = s.map(str::to_string);
+        }
+        b
+    }
+
+    fn ages(d: &Diff) -> Vec<usize> {
+        d.expired.iter().map(|e| e.commits).collect()
+    }
+
+    /// Each entry has its own clock, so one that ran out does not take a newer one on the same
+    /// node with it (#2846).
+    #[test]
+    fn an_expired_entry_leaves_a_newer_one_on_its_node_standing() {
+        let checks = [err_check("dangling-edge", &["a.yml", "a.yml"])];
+        for file_order in [[Some("c1"), Some("c5")], [Some("c5"), Some("c1")]] {
+            let d = diff(&checks, &clocks(Some(6), &file_order), &commits(), &[]);
+            assert_eq!(ages(&d), [6], "{file_order:?}: {d:?}");
+            assert!(d.introduced.is_empty() && d.resolved.is_empty(), "{d:?}");
+        }
+    }
+
+    /// Fewer findings than entries: the oldest entries are the ones still owed, whatever order
+    /// the file lists them in. An entry with no readable clock is taken last, so it cannot
+    /// stand in for one that ran out.
+    #[test]
+    fn the_oldest_entries_on_a_node_are_consumed_first() {
+        let run = |findings: usize, since: &[Option<&str>]| {
+            let checks = [err_check("dangling-edge", &vec!["a.yml"; findings])];
+            diff(&checks, &clocks(Some(4), since), &commits(), &[])
+        };
+        for file_order in [
+            [Some("c1"), Some("c3"), Some("c6")],
+            [Some("c6"), Some("c3"), Some("c1")],
+            [Some("c3"), Some("c6"), Some("c1")],
+        ] {
+            let d = run(2, &file_order);
+            assert_eq!(ages(&d), [6, 4], "{file_order:?}");
+            assert_eq!(d.resolved.len(), 1, "{file_order:?}: {d:?}");
+        }
+        for unread in [None, Some("rebased-away")] {
+            let d = run(1, &[unread, Some("c1")]);
+            assert_eq!(ages(&d), [6], "{unread:?}: {d:?}");
+        }
+    }
+
+    /// Findings on `a.yml` with these messages.
+    fn saying(details: &[&str]) -> [Check; 1] {
+        let found = details.iter().map(|d| Violation::new("a.yml", *d));
+        [Check::unregistered(
+            "dangling-edge",
+            "t",
+            Severity::Error,
+            "r",
+            found.collect(),
+        )]
+    }
+
+    /// Entries on `a.yml`, each its message, `since` and note, in the file's order.
+    fn holding(expire_after: usize, entries: &[(&str, &str, Option<&str>)]) -> Baseline {
+        let since: Vec<_> = entries.iter().map(|(_, s, _)| Some(*s)).collect();
+        let mut b = clocks(Some(expire_after), &since);
+        let held = b.violations.get_mut("dangling-edge").unwrap();
+        for (e, (detail, _, note)) in held.iter_mut().zip(entries) {
+            e.detail = detail.to_string();
+            e.note = note.map(str::to_string);
+        }
+        b
+    }
+
+    /// Repairing the finding whose entry ran out clears the expiry, and repairing the other
+    /// does not. A reworded one still takes the oldest entry left.
+    #[test]
+    fn a_finding_is_paired_with_the_entry_that_quotes_it() {
+        let (old, new) = (("old", "c1", None), ("new", "c5", None));
+        for held in [[old, new], [new, old]] {
+            let b = holding(6, &held);
+            let run = |found: &[&str]| {
+                let d = diff(&saying(found), &b, &commits(), &[]);
+                let expired: Vec<_> = d.expired.iter().map(|e| e.detail.clone()).collect();
+                (expired, d.introduced.len(), d.resolved.len())
+            };
+            let expired = |said: &str| vec![said.to_string()];
+            assert_eq!(run(&["new", "old"]), (expired("old"), 0, 0));
+            assert_eq!(run(&["new"]), (vec![], 0, 1), "the old one is repaired");
+            assert_eq!(run(&["old"]), (expired("old"), 0, 1));
+            assert_eq!(run(&["reworded", "new"]), (expired("reworded"), 0, 0));
+            assert_eq!(run(&["reworded"]), (expired("reworded"), 0, 1));
+            assert_eq!(run(&["third", "new", "old"]), (expired("old"), 1, 0));
+        }
+    }
+
+    /// A blessing pairs as the gate does. With nothing changed it changes nothing; with one
+    /// finding gone, what is left keeps its own clock and note, and an entry that ran out is
+    /// not dropped for a newer one.
+    #[test]
+    fn a_bless_moves_no_clock_or_note_between_findings() {
+        let (a, b, c) = (
+            ("a", "c6", None),
+            ("b", "c1", Some("why b")),
+            ("c", "rebased-away", Some("why c")),
+        );
+        for held in [[a, b, c], [c, b, a], [b, c, a], [a, c, b]] {
+            let previous = holding(6, &held);
+            let bless =
+                |found: &[&str]| Baseline::blessed(&saying(found), &previous, &commits(), &[]);
+            assert_eq!(bless(&["a", "b", "c"]), previous);
+            assert_eq!(bless(&["c", "b", "a"]), previous);
+            assert_eq!(bless(&["b"]), holding(6, &[b]));
+            assert_eq!(bless(&["a"]), holding(6, &[a]));
+            assert_eq!(
+                bless(&["reworded"]),
+                holding(6, &[("reworded", "c1", Some("why b"))])
+            );
+        }
     }
 
     // ── what a blessing preserves ─────────────────────────────────────────────
