@@ -7,8 +7,8 @@ recorded branch had been renamed or deleted.
 
 The table now names those phases at its foot while they are in flight. In
 `yidam phases --format json`, a `phase/*` row with a phase record has `baseline_assumed`, `true` or
-`false`, settled or not. Every other row leaves it out. So does a repository with no `main` or
-`master`.
+`false`, settled or not. Every other row leaves it out. With no local `main` or `master`, it is
+there only where the record names a position that is here.
 
 **What to do.** Read a marked row's state and commit count as measured from `main`. Where
 `yidam phase settle` asks for the baseline, name it with `--baseline <branch>`.

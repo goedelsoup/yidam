@@ -877,7 +877,7 @@ export interface YidamReportEnvelope {
      */
     source: "record" | "ref";
     /**
-     * `phases` only. True where the row is compared with `main` or `master` because its phase record names no baseline, or one that is not in this repository. An older CLI wrote such a record, and `phase settle` can refuse to settle it until it is told the baseline. False where the record names the baseline compared with. ABSENT where neither can be said: on a ref that is not `phase/*`, on one that carries no phase record, in a repository with no `main` or `master` to assume, and from a CLI older than this field.
+     * `phases` only. True where the row is compared with `main` or `master` because its phase record names no baseline, or one that is not in this repository. An older CLI wrote such a record, and `phase settle` can refuse to settle it until it is told the baseline. False where the record names the baseline compared with. ABSENT where neither can be said: on a ref that is not `phase/*`, on one that carries no phase record, in a repository with no local `main` or `master`, unless the record names a position that is here, and from a CLI older than this field.
      */
     baseline_assumed?: boolean;
     /**
