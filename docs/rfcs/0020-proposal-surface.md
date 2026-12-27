@@ -70,7 +70,7 @@ authority to take.** The corrections are this RFC's design.
 What survives is a smaller command than #269 imagines and a better-founded one. `propose`
 does not fix findings. It **carries** them: a finding already phrased as a question becomes an
 `open:` commit, a node the corpus itself declared over-collected becomes a `withdraw:` commit,
-and a question `propose` opened becomes a `close:` commit once its finding is gone. Three
+and a question `propose` opened becomes a `close:` commit once its finding stops gating. Three
 acts, each of which asserts nothing that was not already asserted by the finding or by the
 corpus's own declarations.
 
@@ -244,7 +244,7 @@ closed — a proposal whose finding has no quotable detail is not drafted.
 |---|---|---|
 | Record the question a finding already phrased | `open` | the finding exists |
 | Withdraw a node the corpus declared over-collected | `withdraw` | `propose.withdraw_uncited_after`, declared by the corpus |
-| Retire a question `propose` opened, whose finding is gone | `close` | the tool's own marker, and the finding's absence |
+| Retire a question `propose` opened, whose finding stopped gating | `close` | the tool's own marker, and a gate the finding does not fail |
 
 Nothing else. No edges, no retags, no new nodes, no splits, no merges.
 
@@ -515,6 +515,8 @@ the kuten measurement still read nodes. Listing it there is a contract change an
 - **A forgiven lint finding is still reported, so its question stands.** On a node `close` measures
   against the gate, and there blessing a finding closes its question. A class file is held to the
   stricter reading.
+  *Added 2026-12-26 (#2735):* the `close:` on a node says that the baseline forgives the finding, where
+  it said that the finding was gone.
 - **Only what this command wrote is removed.** A record's `id` is a digest of its check and its
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says
