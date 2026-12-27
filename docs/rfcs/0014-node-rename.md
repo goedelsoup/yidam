@@ -59,7 +59,7 @@ outgoing links") — orphans forbid a node with *no* edge; this forbids an edge 
 
 **2 — `yidam rename <old> <new>`.** A CLI command that, in a single atomic commit:
 
-- `git mv`s the node file (history preserved);
+- `git mv`s the node file (history preserved); as built, it moves the file and stages nothing (#2847);
 - scans the corpus walk (`walk_corpus_instances`) for every inbound link whose `target` resolves to
   `old`, and rewrites it to `new`;
 - is committed as an **operational** event — a rename is infrastructure, and operational commits are

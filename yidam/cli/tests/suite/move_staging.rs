@@ -1,0 +1,256 @@
+//! What `rename` and `migrate` leave in the index (#2847), over a copy of the example corpus.
+//!
+//! A commit is made from the index. Both commands used `git mv`, which stages the move, and wrote
+//! every other edit to the working tree alone. So the subject they printed committed a node at its
+//! new path with every link to it still naming the old one. They stage nothing now, and print the
+//! `git add` that stages all of it. Each half is asserted here with `graph-check --staged`, the
+//! gate that reads the index.
+
+use crate::common;
+use crate::migrate::Corpus;
+use crate::migrate_move::runs;
+
+const LOW_FLOW: &str = ".yidam/corpus/concept/low-flow.yml";
+
+/// Every command that moves a node, each with a node it moves and that node's new path.
+const MOVES: &[(&[&str], &str, &str)] = &[
+    (
+        &["rename", "concept/low-flow", "concept/low-flow-statistics"],
+        LOW_FLOW,
+        ".yidam/corpus/concept/low-flow-statistics.yml",
+    ),
+    (
+        &["rename", "concept/low-flow", "gage/low-flow"],
+        LOW_FLOW,
+        ".yidam/corpus/gage/low-flow.yml",
+    ),
+    (
+        &["migrate", "class", "gage", "gauge"],
+        ".yidam/corpus/gage/canyon-outlet.yml",
+        ".yidam/corpus/gauge/canyon-outlet.yml",
+    ),
+    (
+        &["migrate", "split", "reach", "canyon", "lower-canyon"],
+        ".yidam/corpus/reach/lower-canyon.yml",
+        ".yidam/corpus/canyon/lower-canyon.yml",
+    ),
+    (
+        &["migrate", "merge", "canyon", "reach"],
+        ".yidam/corpus/canyon/lower-canyon.yml",
+        ".yidam/corpus/reach/lower-canyon.yml",
+    ),
+];
+
+/// The index, entry by entry.
+fn index(c: &Corpus) -> String {
+    common::git::out(c.path(), &["ls-files", "--stage"])
+}
+
+/// The arguments of the `git …` command a run printed after `stage: `. None here holds a space.
+fn stage_line(text: &str) -> Vec<&str> {
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix("stage: git "))
+        .unwrap_or_else(|| panic!("no `stage:` line in {text}"));
+    line.split(' ').map(|w| w.trim_matches('\'')).collect()
+}
+
+fn subject(text: &str) -> &str {
+    text.lines()
+        .find_map(|l| l.strip_prefix("commit: "))
+        .unwrap_or_else(|| panic!("no `commit:` line in {text}"))
+}
+
+/// `graph-check` over the index and over the working tree.
+fn both_trees_pass(c: &Corpus, when: &str) {
+    for args in [&["graph-check"][..], &["graph-check", "--staged"]] {
+        let (ok, text) = c.run(args);
+        assert!(ok, "{when}, `{}` fails: {text}", args.join(" "));
+    }
+}
+
+#[test]
+fn a_move_is_in_the_index_whole_or_not_at_all() {
+    for (args, old, new) in MOVES {
+        let c = Corpus::with_questions();
+        let when = args.join(" ");
+        if when.contains("merge") {
+            // The example has no two classes that merge, so this undoes a split.
+            runs(&c, &["migrate", "split", "reach", "canyon", "lower-canyon"]);
+            c.git(&["add", "-A"]);
+            c.git(&["commit", "-qm", "sketch: a class to merge"]);
+        }
+        let before = index(&c);
+        let text = runs(&c, args);
+        assert!(c.path().join(new).is_file(), "{when}: {text}");
+        assert!(!c.path().join(old).exists(), "{when}: {text}");
+        assert_eq!(index(&c), before, "{when} changed the index");
+        both_trees_pass(&c, &when);
+
+        // What it says to run stages all of it, and the subject it prints then records all of it.
+        c.git(&stage_line(&text));
+        both_trees_pass(&c, &format!("{when}, staged"));
+        c.git(&["commit", "-qm", subject(&text)]);
+        assert!(!c.dirty(), "{when} left something out of its commit");
+        let followed = common::git::out(c.path(), &["log", "--follow", "--format=%s", "--", new]);
+        assert!(
+            followed.contains("genesis: the example corpus"),
+            "{when}: `git log --follow` stops at the move: {followed}"
+        );
+    }
+}
+
+const SIBLING: &str = ".yidam/corpus/concept/hydropeaking.yml";
+const RENAME: [&str; 3] = ["rename", "concept/low-flow", "concept/low-flow-statistics"];
+const RENAMED: &str = ".yidam/corpus/concept/low-flow-statistics.yml";
+
+/// Somebody's own staged edits, one of them in the node that moves, stay staged as they were.
+#[test]
+fn what_was_staged_before_a_move_is_left_staged() {
+    let c = Corpus::with_questions();
+    let add_line = |file: &str, line: &str| {
+        let text = format!("{line}\n{}", c.read(file));
+        std::fs::write(c.path().join(file), text).unwrap();
+    };
+    add_line(LOW_FLOW, "# staged by hand");
+    add_line(SIBLING, "# staged by hand");
+    c.git(&["add", "-A"]);
+    add_line(SIBLING, "# not staged");
+    let before = index(&c);
+    let text = runs(&c, &RENAME);
+    assert_eq!(index(&c), before);
+    both_trees_pass(&c, "over a staged edit");
+    assert!(c.read(RENAMED).contains("# staged by hand"));
+
+    c.git(&stage_line(&text));
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty());
+}
+
+/// `git add` refuses its whole command over a path git has never seen, so the old path of an
+/// untracked node is not in it.
+#[test]
+fn a_node_git_never_tracked_is_staged_at_its_new_path_alone() {
+    let c = Corpus::with_questions();
+    let node = c.read(SIBLING);
+    std::fs::write(c.path().join(".yidam/corpus/concept/fresh.yml"), node).unwrap();
+    let before = index(&c);
+    let text = runs(&c, &["rename", "concept/fresh", "concept/fresher"]);
+    assert_eq!(index(&c), before);
+    assert_eq!(
+        stage_line(&text),
+        ["add", "-A", ".yidam/corpus/concept/fresher.yml"]
+    );
+    c.git(&stage_line(&text));
+    assert!(index(&c).contains("concept/fresher.yml"));
+}
+
+/// A path is read from the directory git is run in, and the ones printed are from the top.
+#[test]
+fn the_command_works_from_the_directory_the_move_was_run_in() {
+    let c = Corpus::with_questions();
+    let below = c.path().join(".yidam/corpus");
+    let run = common::Run::of(common::yidam().current_dir(&below).args(RENAME));
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    common::git::git(&below, &stage_line(&run.stdout));
+    c.git(&["commit", "-qm", subject(&run.stdout)]);
+    assert!(!c.dirty(), "{}", run.stdout);
+}
+
+/// `git add` of an ignored path stages the rest and fails, which is a commit with the node gone.
+#[test]
+fn a_node_moved_where_git_ignores_it_is_named() {
+    let c = Corpus::with_questions();
+    std::fs::write(c.path().join(".gitignore"), "low-flow-statistics.yml\n").unwrap();
+    let text = runs(&c, &RENAME);
+    let said = format!("git ignores these, so a commit leaves them out:\n  {RENAMED}\n");
+    assert!(text.contains(&said), "{text}");
+    assert!(!stage_line(&text).contains(&RENAMED), "{text}");
+}
+
+/// Up to ten files are named. Past that it names the directories of `.yidam/` they are in.
+#[test]
+fn a_move_that_touches_many_files_names_their_directories() {
+    let c = Corpus::with_questions();
+    let node = c.read(SIBLING);
+    for n in 0..10 {
+        let file = format!(".yidam/corpus/concept/flow-{n}.yml");
+        std::fs::write(c.path().join(file), &node).unwrap();
+    }
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "observe: ten more"]);
+    let text = runs(&c, &["migrate", "class", "concept", "idea"]);
+    let args = stage_line(&text);
+    assert_eq!(args[..3], ["add", "-A", ".yidam/bench"], "{text}");
+    assert!(args.contains(&".yidam/corpus") && args.contains(&".yidam/migrations"));
+    c.git(&args);
+    both_trees_pass(&c, "a class rename, staged by directory");
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty(), "{text}");
+}
+
+/// Nothing is written by a dry run, so there is nothing to stage.
+#[test]
+fn a_dry_run_names_nothing_to_stage() {
+    let c = Corpus::with_questions();
+    for args in [
+        &["rename", "concept/low-flow", "concept/x", "--dry-run"][..],
+        &["migrate", "--dry-run", "class", "gage", "gauge"],
+    ] {
+        let text = runs(&c, args);
+        assert!(
+            !text.contains("stage: ") && text.contains("commit: "),
+            "{text}"
+        );
+    }
+}
+
+/// A node moved twice between two commits is tracked at a path the second move never saw.
+#[test]
+fn a_second_move_before_a_commit_stages_the_first_one_too() {
+    let c = Corpus::with_questions();
+    runs(&c, &RENAME);
+    let text = runs(
+        &c,
+        &["rename", "concept/low-flow-statistics", "concept/flow"],
+    );
+    assert_eq!(stage_line(&text), ["add", "-A", ".yidam"]);
+    c.git(&stage_line(&text));
+    both_trees_pass(&c, "two moves, staged");
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty(), "{text}");
+    assert!(!index(&c).contains("low-flow"), "{}", index(&c));
+}
+
+/// Two nodes moved between two commits, which one file links to. Staging the second move alone
+/// takes that file in with its link to the first node's new path, which is not in the index.
+#[test]
+fn a_move_after_another_nodes_move_stages_both() {
+    let c = Corpus::with_questions();
+    runs(&c, &RENAME);
+    let text = runs(&c, &["rename", "concept/hydropeaking", "concept/ramping"]);
+    c.git(&stage_line(&text));
+    both_trees_pass(&c, "two nodes moved, staged");
+    assert_eq!(stage_line(&text), ["add", "-A", ".yidam"]);
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty(), "{text}");
+}
+
+/// Git reads `[1]` in a path as a pattern, which `flow1.yml` matches and `flow[1].yml` need not.
+#[test]
+fn a_name_git_would_read_as_a_pattern_stages_that_file_alone() {
+    for below in ["", ".yidam/corpus"] {
+        let c = Corpus::with_questions();
+        let other = ".yidam/corpus/concept/flow1.yml";
+        // A node that does not link to the one that moves, so the move has no reason to write it.
+        let node = c.read(".yidam/corpus/concept/base-flow-separation.yml");
+        std::fs::write(c.path().join(other), node).unwrap();
+        let dir = c.path().join(below);
+        let to = ["rename", "concept/low-flow", "concept/flow[1]"];
+        let run = common::Run::of(common::yidam().current_dir(&dir).args(to));
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        common::git::git(&dir, &stage_line(&run.stdout));
+        assert!(index(&c).contains("concept/flow[1].yml"), "{}", run.stdout);
+        assert!(!index(&c).contains("concept/flow1.yml"), "{}", run.stdout);
+    }
+}

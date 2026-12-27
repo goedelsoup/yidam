@@ -130,6 +130,7 @@ mod migrate_reclass;
 mod migrate_remove;
 mod migrate_report;
 mod migrate_restructure;
+mod move_staging;
 mod native_skills;
 mod near_copies;
 mod node_id_spellings;

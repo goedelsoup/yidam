@@ -48,6 +48,7 @@ Renamed concept/low-flow.yml → concept/low-flow-statistics.yml
 The moved node records where it came from, so its ages carry:
   .yidam/corpus/concept/low-flow-statistics.yml:23  moved-from: ../concept/low-flow.yml
 
+stage: git add -A .yidam/bench/questions.yml .yidam/corpus/concept/hydropeaking.yml .yidam/corpus/concept/instream-flow-right.yml .yidam/corpus/concept/low-flow-statistics.yml .yidam/corpus/concept/low-flow.yml .yidam/corpus/gage/canyon-outlet.yml
 commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s) and 2 question citation(s) rewritten)
 
 $ yidam graph-check
