@@ -8,9 +8,14 @@ Every `intersect` command that reads the role now stops with an error. The error
 the name. This includes a role whose class and relationship are both bound, which worked before.
 
 **What to do.** Look for a name that is under both `[classes]` and `[relationships]` in a
-`role.toml`. Rename one of them there. Then rename it in the role's fixtures, in each norm's
-`selects`, in its `.rego` and `.glu` files, and in each binding or collation that maps it. No other
-role has anything to do.
+`role.toml`. Rename one of them there. Then make the same change in:
+
+- the role's fixtures
+- each norm's `selects`
+- the role's `.rego` and `.glu` files
+- each binding or collation that maps it
+
+No other role has anything to do.
 
 `intersect diff` reads the role at both commits. It refuses a range where either commit pins a role
 with the shared name. Diff from the commit that renamed it.
