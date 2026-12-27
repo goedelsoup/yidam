@@ -1383,6 +1383,7 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
     let root = resolve_root(root)?;
 
     if print_settings {
+        crate::paths::corpus_is_optional();
         // Read leniently: printing a mapping must not fail over an unrelated config error.
         let (settings, unknown) = settings_mapping(&root, repository_owns(&root));
         println!("{}", serde_json::to_string_pretty(&settings)?);

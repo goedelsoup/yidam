@@ -729,7 +729,7 @@ fn run() -> Result<()> {
     // for a repository that pins its own is the failure that reads as success.
     yidam::warn_if_shadowed();
     yidam::tiers::warn(&Cli::command(), &matches, &yidam::env::Env::process());
-    match command {
+    let ran = match command {
         Command::Status(args) => args.run(),
         Command::OpenQuestions(args) => args.run(),
         Command::CorpusIndex(args) => args.run(),
@@ -804,7 +804,9 @@ fn run() -> Result<()> {
         Command::Kuten(args) => args.run(),
         Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
-    }
+    };
+    yidam::note_absent_corpus();
+    ran
 }
 
 // Last in the file rather than beside `workflow_gate`: RFCs cite this file by line.

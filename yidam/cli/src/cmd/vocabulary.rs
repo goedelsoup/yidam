@@ -559,6 +559,7 @@ pub fn vocabulary(
     format: crate::report::Format,
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
+    crate::paths::corpus_is_optional();
     // `--check` runs before the commit exists, so what `lint --commits` reads from the
     // commit — its parents, its paths — is read from the repository (#1518). Only asked
     // when there is a subject to check.

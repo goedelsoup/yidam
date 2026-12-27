@@ -1421,6 +1421,7 @@ fn target_candidates(graph: &GraphReport, from_id: &str, relationship: &str) -> 
 /// which the specification does not give a code: 0, as it always was.
 pub fn serve_lsp(root: Option<&Path>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
+    crate::paths::corpus_is_optional();
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let stdout = std::io::stdout();

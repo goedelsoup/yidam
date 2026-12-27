@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::env::{self, Env};
 
@@ -87,8 +88,19 @@ pub fn repo_root() -> Result<PathBuf> {
 /// directory a `..` names. `<abs>/repo/../side` was walked as written, its lexical ancestors
 /// included `<abs>/repo`, and a directory holding no corpus read that repository and exited 0.
 /// A root that is printed is printed normalized under either spelling.
+///
+/// **An inferred root that holds no corpus is noted, not refused** (#2828).
+/// [`note_absent_corpus`] says so once the command has run.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
-    resolve_root_in(explicit, &Env::process())
+    let root = resolve_root_in(explicit, &Env::process())?;
+    // A named root with no `.yidam/` was refused above, so this one was inferred.
+    if !root.join(".yidam").is_dir() {
+        *absent() = Some(Absent {
+            root: root.clone(),
+            optional: false,
+        });
+    }
+    Ok(root)
 }
 
 /// [`resolve_root`] against an environment passed in (#2241).
@@ -285,6 +297,8 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     if root.join(".yidam").is_dir() {
         return Ok(());
     }
+    // Every message below says it, so `note_absent_corpus` does not say it again.
+    absent().take();
 
     if is_unbootstrapped_clone(root) {
         anyhow::bail!(
@@ -340,6 +354,91 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
         root.display(),
         outside_git_remedy()
     )
+}
+
+/// An inferred root that [`resolve_root`] handed to a command, and that held no `.yidam/`.
+#[derive(Debug, Clone)]
+struct Absent {
+    root: PathBuf,
+    /// Whether the command has an answer without a corpus. See [`corpus_is_optional`].
+    optional: bool,
+}
+
+/// What [`note_absent_corpus`] has to say, if anything.
+///
+/// Process state, because the two ends are apart. Only [`resolve_root`] knows that a root was
+/// inferred and held nothing, and only `main` knows that the command is over. Printing from
+/// `resolve_root` would put the note above the refusal of every gate, which says the same thing.
+static ABSENT: Mutex<Option<Absent>> = Mutex::new(None);
+
+fn absent() -> MutexGuard<'static, Option<Absent>> {
+    ABSENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The command that is running answers without a corpus: `policy check` from the rules this
+/// binary carries, `index verify --index` from the directory it is given. The absence is then
+/// worth a line only where the working directory is inside a corpus. Call it after
+/// [`resolve_root`].
+pub fn corpus_is_optional() {
+    if let Some(absent) = absent().as_mut() {
+        absent.optional = true;
+    }
+}
+
+/// Say on stderr that the command read a root holding no corpus (#2828).
+///
+/// `main` calls it after every command. A corpus in `sub/` of a git repository is not at the
+/// toplevel, so `yidam status` run inside `sub/` printed 0 nodes and exited 0, and nothing said
+/// that the corpus had not been read. The root is still the toplevel and the exit code does not
+/// change.
+///
+/// Silent where the root was named or held a corpus, where [`require_yidam_repo`] already
+/// refused, and for a command that takes its root another way: [`working_root`], or
+/// [`resolve_root_in`] as `doctor` and `hook` do.
+pub fn note_absent_corpus() {
+    let Some(absent) = absent().take() else {
+        return;
+    };
+    let here = std::env::current_dir().ok();
+    if let Some(note) = absent_corpus_note(&absent, here.as_deref()) {
+        // Not `eprintln!`: an editor that has gone away must not turn `serve --lsp`'s exit
+        // into a panic.
+        crate::stderr::log_line!("{note}");
+    }
+}
+
+/// The text of [`note_absent_corpus`], for a process standing in `here`.
+///
+/// The corpus it names is the one `--root .` reads, by the walk [`resolve_root_in`] makes. With
+/// none to name, the template and a clone that has not been bootstrapped get no note: neither is
+/// meant to hold a corpus yet. A bare repository gets none either way. It has no working tree
+/// for a `.yidam/` to be in, `diff` reads its revisions all the same, and `--root` refuses it.
+fn absent_corpus_note(absent: &Absent, here: Option<&Path>) -> Option<String> {
+    let root = &absent.root;
+    let around = here.and_then(|h| h.ancestors().find(|d| d.join(".yidam").is_dir()));
+    if around.is_none()
+        && (absent.optional || is_template_root(root) || is_unbootstrapped_clone(root))
+    {
+        return None;
+    }
+    let bare = crate::git::Git::new(root)
+        .args(["rev-parse", "--is-bare-repository"])
+        .try_run();
+    if bare.as_deref() == Some("true") {
+        return None;
+    }
+    let next = match around {
+        Some(corpus) => format!(
+            "The working directory is inside the corpus at {}. Pass `--root .` to read it.",
+            corpus.display()
+        ),
+        None => "Pass `--root <DIR>` to name a corpus.".to_string(),
+    };
+    Some(format!(
+        "note: {} has no .yidam/ directory. With no `--root`, that is where yidam looks for the \
+         corpus.\n      {next}",
+        root.display()
+    ))
 }
 
 pub fn yidam_corpus_dir(root: &Path) -> PathBuf {

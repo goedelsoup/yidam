@@ -63,6 +63,7 @@ fn fetch(root: Option<&Path>, _from: Option<&Path>, _model: Option<String>) -> R
     // The root first, as the vector build resolves it: a `--root` naming no corpus is the
     // refusal either build gives, and it is the one that quotes the path it was handed.
     let root = crate::paths::resolve_root(root)?;
+    crate::paths::corpus_is_optional();
     anyhow::bail!(
         "`model fetch` needs the `vector-read` feature — this build embeds nothing, so it reads \
          no model for {}.\n  Reinstall from any release channel, or `cargo install yidam \
@@ -76,6 +77,7 @@ fn fetch(root: Option<&Path>, from: Option<&Path>, model: Option<String>) -> Res
     use crate::embedding::{self, Runtime, DEFAULT_MODEL};
 
     let root = crate::paths::resolve_root(root)?;
+    crate::paths::corpus_is_optional();
     let config = crate::config::Config::at(&root);
     let cfg = config.strict()?;
     let name = model

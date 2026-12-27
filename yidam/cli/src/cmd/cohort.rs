@@ -789,7 +789,10 @@ pub fn cohort(root: Option<&std::path::Path>, roots: &[PathBuf], opts: Options) 
     // is the shape #918 went looking for, and #1000 is what makes a wrong one say so: this is
     // the only command in the roster that could be handed a directory holding no corpus and
     // print a survey anyway.
-    let root = crate::paths::resolve_root(root)?;
+    //
+    // `resolve_root_in`, so that an inferred root with no corpus is not noted (#2828): the
+    // corpora that are read here are the members, and each is named.
+    let root = crate::paths::resolve_root_in(root, &crate::env::Env::process())?;
     let report = collect(roots, opts.paths);
     if opts.format.is_json() {
         return crate::report::emit(&root, report);

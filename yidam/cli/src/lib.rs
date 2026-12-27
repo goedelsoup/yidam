@@ -311,7 +311,7 @@ pub fn core_schemas_rendered() -> anyhow::Result<Vec<(&'static str, String)>> {
 #[doc(hidden)]
 pub use cmd::declared_checks;
 #[doc(hidden)]
-pub use paths::{running_binary_note, warn_if_shadowed};
+pub use paths::{note_absent_corpus, running_binary_note, warn_if_shadowed};
 pub use report::Format;
 /// How `main` says why a command failed, before it exits.
 #[doc(hidden)]

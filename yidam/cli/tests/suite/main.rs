@@ -22,6 +22,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod absent_corpus_note;
 mod absolute_root_dotdot;
 mod acyclic_ends;
 mod antigravity_plugin;
