@@ -41,7 +41,7 @@ cheap is gone.
 
 The rules themselves are unusually well specified, which is what makes this worth building.
 Thirteen checks with stable ids and three severities live in
-[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L184) carrying `id`,
+[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L202) carrying `id`,
 `title`, `severity`, `rationale`, and a `Vec<Violation{node, detail}>`
 ([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L82)). This is already an
 editor diagnostic in all but serialization.

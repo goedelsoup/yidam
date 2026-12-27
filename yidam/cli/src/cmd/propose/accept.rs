@@ -39,9 +39,12 @@
 //! longer forgiven, so both are charged. Its words are read without what they measure, such as
 //! the length of a file that a draft beside it adds lines to: [`Violation::about`] (#2966).
 //!
-//! **A swap is counted only where lines stood still (#2966).** Once a draft has moved the
-//! findings of a file, line 9 is another line than it was. What was on it and is gone then says
-//! nothing of what is on it now: it leaves the count, and its entry forgives nothing there.
+//! **Where a finding of a file was followed to another line, a swap on a line of that file is not
+//! counted (#2966).** Line 9 is then another line than it was. A finding that is gone from it
+//! leaves the count, and its entry forgives nothing there. The rule needs a finding that was
+//! followed, and not only lines that moved. A draft can add lines above the one finding a file
+//! has, remove it, and put another on the line of its old number. Nothing was followed there,
+//! so that is a swap like any other, and it is taken.
 //!
 //! [`Violation::about`]: crate::cmd::lint::model::Violation::about
 //!
@@ -507,7 +510,7 @@ impl Gate {
     }
 
     /// The places in [`Gate::said`] `before` of each finding that is gone from a line of a file
-    /// whose lines the drafts moved.
+    /// in which another was followed to a new line.
     fn gone(&self, before: &Self, moved: &[Moved]) -> BTreeSet<usize> {
         let file = |node: &str| before.files.of(node).map(str::to_string);
         let shifted: BTreeSet<Option<String>> = moved.iter().map(|m| file(&m.from)).collect();

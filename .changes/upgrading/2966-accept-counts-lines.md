@@ -8,5 +8,8 @@ cites itself is taken too.
 
 **A new finding on the line that another one moved to is refused.** A draft could fix a finding on
 line 9, move another one there, and add a third beside it. `accept` counted the fixed one against
-the new one, and took the draft. A draft may move the lines of
-a file. A finding that is gone from one then no longer pays for a new one on that line. A baseline entry for it does not forgive the new one either.
+the new one, and took the draft. It now refuses that draft, whether or not the baseline held the
+fixed one.
+
+**One swap is still taken.** A draft fixes the only finding on a line and puts another of the same
+check on that line. If `accept` followed no other finding of the file to a new line, it takes the draft.

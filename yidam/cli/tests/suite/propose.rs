@@ -2632,7 +2632,7 @@ fn accept_refuses_a_new_finding_on_the_line_another_moved_to() {
     }
 }
 
-/// The line a finding left is another line too, once the file's lines have moved.
+/// The same on the line that the moved finding left.
 #[test]
 fn accept_refuses_a_new_finding_on_a_line_the_file_moved_past() {
     for blessed in [true, false] {
