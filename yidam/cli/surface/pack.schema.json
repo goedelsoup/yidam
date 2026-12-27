@@ -320,7 +320,7 @@
         },
         "ignore": {
           "default": [],
-          "description": "Paths a re-fetch leaves out when it compares what it got with the record before it\n(#2838): `rss/channel/lastBuildDate`. They address XML by element name and JSON by key or\nindex, from the root, and `*` is any one of either. A path matching nothing removes\nnothing.",
+          "description": "Paths a re-fetch leaves out when it compares what it got with the record before it\n(#2838): `rss/channel/lastBuildDate`. They address XML by element name and JSON by key or\nindex, from the root, and `*` is any one of either. In XML a last segment `@name` is an\nattribute, as in `feed/entry/updated/@term`, and `@*` is all of them. A path matching\nnothing removes nothing.",
           "items": {
             "type": "string"
           },

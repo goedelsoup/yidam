@@ -2625,8 +2625,8 @@ local-registry
 state, or an API asked at several endpoints, is many sources. Record which one each artifact is
 with `resource:`. A new state's file is then not read as a new version of the others.
 
-New bytes with the **same text** are not a new version. For HTML and XML, the fetch compares the
-visible text with the latest record of the source. A pack's
+New bytes that **say the same** are not a new version. The fetch compares HTML and XML with the
+latest record of the source, leaving out scripts, comments and layout. A pack's
 [`ignore`](source-packs.md#when-only-a-timestamp-changes) names paths to leave out. Where the two
 match, the new record names the earlier one in `same_text_as:`. The report and the commit say `bytes changed, text did not`,
 and no node is owed a re-read. The answer is on the record, so `yidam due` needs neither artifact.

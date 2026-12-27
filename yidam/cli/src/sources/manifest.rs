@@ -118,8 +118,9 @@ pub struct Scheme {
     pub extract: Option<String>,
     /// Paths a re-fetch leaves out when it compares what it got with the record before it
     /// (#2838): `rss/channel/lastBuildDate`. They address XML by element name and JSON by key or
-    /// index, from the root, and `*` is any one of either. A path matching nothing removes
-    /// nothing.
+    /// index, from the root, and `*` is any one of either. In XML a last segment `@name` is an
+    /// attribute, as in `feed/entry/updated/@term`, and `@*` is all of them. A path matching
+    /// nothing removes nothing.
     #[serde(default)]
     pub ignore: Vec<String>,
     /// The identifiers this one leads to.

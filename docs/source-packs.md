@@ -456,15 +456,21 @@ The report says `bytes changed, text did not`.
 
 | Format | What is compared |
 |---|---|
-| HTML | Its visible text: no scripts, styles, comments or tags, and whitespace collapsed. |
-| XML | The same, without the paths in `ignore`. |
-| JSON | The document without the paths in `ignore`. Without an `ignore`, JSON is not compared. |
+| XML | Element names, attribute names and values, and text. |
+| HTML and XHTML | The text, the `alt` and `value` attributes, table rows and cells, and scripts typed as JSON. |
+| JSON | Every key and value, without the paths in `ignore`. Without an `ignore`, JSON is not compared. |
 | Anything else | Nothing. A new digest is a new version. |
 
 The media type the server declared picks the format.
+
+- **In XML**, whitespace, comments and processing instructions do not count. Nor does the order of attributes. A namespace declaration such as `xmlns:dc` is an attribute like any other.
+- **In HTML**, a script typed `application/json` or `application/ld+json` is content. Every other script is left out, and so is every style and comment.
+- **No other HTML attribute counts.** A change to `href`, `datetime`, a `<meta>` tag's `content` or an `<ol>` tag's `start` does not supersede.
+- Whitespace in HTML is collapsed, except inside `<pre>`.
+
 A document that cannot be read supersedes by its digest.
-That covers a parse failure, a page with no visible text, and a file over 64 MiB.
-It also covers text that is not UTF-8.
+That covers a parse failure, a document with nothing to compare, and a file over 64 MiB.
+It also covers bytes that are not UTF-8, or that the server or the document declares in another encoding.
 So does a fetch on a machine whose cache no longer holds the earlier bytes.
 
 An RSS feed states when it was built, as text. Name that element in `ignore`:
@@ -474,18 +480,20 @@ An RSS feed states when it was built, as text. Name that element in `ignore`:
 pattern = '^[a-z-]+$'
 type    = "document"
 resolve = { template = "https://example.org/feeds/{id}.rss", media = "application/rss+xml" }
-ignore  = ["rss/channel/lastBuildDate"]
+ignore  = ["rss/channel/lastBuildDate", "rss/channel/item/guid/@isPermaLink"]
 ```
 
 - A path starts at the root, and `/` joins its names.
-- In XML each name is an element's, with its prefix. Attributes are never compared.
+- In XML each name is an element's, with its prefix. A last name of `@name` is an attribute, and `@*` is every attribute of that element.
 - In JSON each name is an object's key or an array's index, such as `meta/generated` or `rows/0/at`.
-- `*` is any one name, so `rss/channel/item/*` is everything inside each item.
-- A path leaves out all that is under it.
-- A path that matches nothing leaves out nothing. The changed text then supersedes, and nothing warns.
+- `*` is any one element, key or index. It is never an attribute.
+- A path to an element or a key leaves out all that is under it.
+- A path that matches nothing leaves out nothing. The change then supersedes, and nothing warns.
+- `ignore` has no effect on HTML. It does on XHTML.
 
-**A change outside the text is not a new version.** A link's target, an image and an XML attribute are such changes.
-A page that a script fills in may show the same text over new data.
+**An `ignore` that is too wide hides real changes.** The pack's author answers for that.
+Where the paths leave no value at all, there is nothing to compare, and the digest decides.
+
 Both digests stay on the entry, so `bytes changed, text did not` is what to look for.
 
 ### `[search]`
@@ -663,7 +671,7 @@ It verifies that:
 - each `pin` binds from `mutable`, writes `{pin}`, and its scheme's pattern has a `pin` group
 - every recorded pin read answers a value that pins a resolving identifier
 - each `paginate` names query parameters, an array path, and how to know the last page
-- each `ignore` path has no empty name and is not only `*`
+- each `ignore` path has no empty name and is not only `*`, and in XML an `@name` comes last
 - a scheme with `ignore` and a `media` answers in XML or JSON
 - a `[search]` holds to the rules under [`[search]`](#search)
 - no two enabled packs declare one scheme

@@ -875,7 +875,7 @@ pub fn catalog_entry_schema() -> Value {
                             "pattern": "^[0-9a-f]{64}$",
                             "description": "The `sha256` of the earlier record these bytes \
                                             read the same as. `yidam catalog fetch` writes it \
-                                            when the bytes changed and the visible text did \
+                                            when the bytes changed and what they say did \
                                             not. Such a record supersedes nothing."
                         },
                         "vault": {

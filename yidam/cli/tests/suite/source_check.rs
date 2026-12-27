@@ -383,6 +383,20 @@ fn each_ignore_rule_is_held() {
         assert_refused(dir.path(), "has an empty segment");
     }
     assert_refused(ignoring(r#"["*/*"]"#, at).path(), "ignore a whole level");
+    // An attribute comes last in XML. In JSON an `@` begins a key like any other.
+    for (paths, needle) in [
+        (r#"["feed/@x/y"]"#, "goes on past an attribute"),
+        (r#"["feed/@"]"#, "names no attribute"),
+    ] {
+        assert_refused(ignoring(paths, &media("text/xml")).path(), needle);
+    }
+    for (paths, m) in [
+        (r#"["feed/entry/updated/@term", "feed/@*"]"#, "text/xml"),
+        (r#"["@graph/0/@id"]"#, "application/json"),
+    ] {
+        let (code, said, _) = check(ignoring(paths, &media(m)).path());
+        assert_eq!(code, 0, "{said}");
+    }
     for m in ["text/html", "text/csv"] {
         let dir = ignoring(r#"["html/head"]"#, &media(m));
         assert_refused(dir.path(), "only XML and JSON have them");

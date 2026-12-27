@@ -1594,6 +1594,36 @@ fn a_json_answer_is_compared_only_past_ignored_paths() {
     Refetched::new(json, "", &doc("12:01"), &doc("12:02")).supersedes();
 }
 
+/// What a feed says in an attribute counts as its text does, unless the pack ignores it.
+#[test]
+fn a_changed_attribute_supersedes_unless_it_is_ignored() {
+    let doc =
+        |rate: &str| format!("<r><subject>Rates</subject><Cube rate=\"{rate}\"/></r>").into_bytes();
+    let (a, b) = (doc("1.08"), doc("1.19"));
+    Refetched::new("text/xml", "", &a, &b).supersedes();
+    Refetched::new("text/xml", "\"r/Cube/@rate\"", &a, &b).reads_the_same();
+}
+
+/// Data a page carries for its scripts is content, and the scripts are not.
+#[test]
+fn changed_json_in_a_script_supersedes() {
+    let doc = |n: u32| {
+        format!(
+            "<title>Rates</title><script id=\"__NEXT_DATA__\" type=\"application/json\">\
+             {{\"rate\":{n}}}</script>"
+        )
+        .into_bytes()
+    };
+    Refetched::new("text/html", "", &doc(1), &doc(2)).supersedes();
+}
+
+/// The server's `charset` is not on the record, and is read when the bytes arrive.
+#[test]
+fn a_page_declared_in_another_encoding_supersedes() {
+    let (a, b) = (page("n1", "Four."), page("n2", "Four."));
+    Refetched::new("text/html; charset=ISO-2022-JP", "", &a, &b).supersedes();
+}
+
 /// No reading, so the digest decides, as it did.
 #[test]
 fn what_cannot_be_read_supersedes() {

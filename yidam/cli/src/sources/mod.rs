@@ -651,6 +651,8 @@ fn check_pin_fixture(
 /// them.
 fn check_ignore(name: &str, s: &manifest::Scheme, out: &mut Findings<'_>) {
     let mut error = |m: String| out.error("pack.toml", format!("[scheme.{name}] ignore {m}"));
+    // In JSON an `@` begins a key like any other, as `@id` does in JSON-LD.
+    let of_xml = s.resolve.media.as_deref().and_then(reading::Kind::of) == Some(reading::Kind::Xml);
     for path in &s.ignore {
         let segments: Vec<&str> = path.split('/').collect();
         if segments.iter().any(|s| s.trim().is_empty()) {
@@ -660,6 +662,12 @@ fn check_ignore(name: &str, s: &manifest::Scheme, out: &mut Findings<'_>) {
         } else if segments.iter().all(|s| *s == "*") {
             error(format!(
                 "`{path}` names nothing, so it would ignore a whole level"
+            ));
+        } else if of_xml && segments.contains(&"@") {
+            error(format!("`{path}` names no attribute after its `@`"));
+        } else if of_xml && segments.iter().rev().skip(1).any(|s| s.starts_with('@')) {
+            error(format!(
+                "`{path}` goes on past an attribute, which holds nothing: put `@name` last"
             ));
         }
     }

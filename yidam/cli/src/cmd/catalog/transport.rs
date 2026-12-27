@@ -71,6 +71,9 @@ pub struct Fetched {
     /// guessing from the URL's extension would put a claim in a committed record that no
     /// server ever made.
     pub media_type: Option<String>,
+    /// The `charset` that parameter named. Not recorded: it says how to read these bytes, and a
+    /// re-fetch's comparison (#2838) does that once.
+    pub charset: Option<String>,
 }
 
 /// A publisher's answer that was not a 2xx. Data for the entry, not an error for the run.
@@ -506,10 +509,14 @@ impl Session {
             if resp.content_length().is_some_and(|n| n > max) {
                 return Err(too_large(max)).with_context(|| format!("GET {url}"));
             }
-            let media_type = resp
+            let content_type = resp
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.to_str().ok());
+            let charset = content_type
+                .and_then(crate::sources::reading::charset)
+                .map(str::to_string);
+            let media_type = content_type
                 .map(|v| v.split(';').next().unwrap_or(v).trim().to_string())
                 .filter(|v| !v.is_empty());
             let decode = decodes(
@@ -561,7 +568,10 @@ impl Session {
             std::fs::rename(&tmp, dest).with_context(|| {
                 format!("moving {} into place at {}", tmp.display(), dest.display())
             })?;
-            Ok(Ok(Fetched { media_type }))
+            Ok(Ok(Fetched {
+                media_type,
+                charset,
+            }))
         })
     }
 
@@ -690,7 +700,7 @@ pub fn read_local(src: &Path, dest: &Path) -> Result<Fetched> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     std::fs::copy(src, dest)
         .with_context(|| format!("copying {} to {}", src.display(), dest.display()))?;
-    Ok(Fetched { media_type: None })
+    Ok(Fetched::default())
 }
 
 #[cfg(test)]
@@ -704,10 +714,7 @@ mod tests {
         std::fs::write(&src, b"a,b\n1,2\n").unwrap();
         let dest = tmp.path().join("out/staged");
 
-        assert_eq!(
-            read_local(&src, &dest).unwrap(),
-            Fetched { media_type: None }
-        );
+        assert_eq!(read_local(&src, &dest).unwrap(), Fetched::default());
         assert_eq!(std::fs::read(&dest).unwrap(), b"a,b\n1,2\n");
     }
 
@@ -998,7 +1005,8 @@ mod tests {
             assert_eq!(
                 got,
                 Ok(Fetched {
-                    media_type: Some("text/csv".into())
+                    media_type: Some("text/csv".into()),
+                    charset: Some("utf-8".into()),
                 })
             );
             assert_eq!(std::fs::read(&dest).unwrap(), b"a,b\n1,2\n");
@@ -1140,7 +1148,8 @@ mod tests {
             assert_eq!(
                 got,
                 Ok(Fetched {
-                    media_type: Some("application/gzip".into())
+                    media_type: Some("application/gzip".into()),
+                    ..Fetched::default()
                 })
             );
             assert_eq!(std::fs::read(&dest).unwrap(), gz);

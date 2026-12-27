@@ -72,7 +72,7 @@
             "type": "string"
           },
           "same_text_as": {
-            "description": "The `sha256` of the earlier record these bytes read the same as. `yidam catalog fetch` writes it when the bytes changed and the visible text did not. Such a record supersedes nothing.",
+            "description": "The `sha256` of the earlier record these bytes read the same as. `yidam catalog fetch` writes it when the bytes changed and what they say did not. Such a record supersedes nothing.",
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },

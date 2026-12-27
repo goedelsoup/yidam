@@ -92,6 +92,9 @@ pub(crate) struct Obtained {
     /// The earlier record these bytes read the same as, where they differ from it (#2838).
     #[serde(skip_serializing_if = "Option::is_none")]
     same_text_as: Option<String>,
+    /// The `charset` the server declared, which the record does not keep.
+    #[serde(skip)]
+    charset: Option<String>,
 }
 
 /// A location whose publisher answered with something other than success (RFC-0048 §5).
@@ -404,6 +407,7 @@ fn obtain(
         pack: pack_of(plan),
         pages,
         same_text_as: None,
+        charset: fetched.charset,
     }))
 }
 
@@ -755,6 +759,9 @@ fn same_text(
     if !superseded::supersedes(held, &new) {
         return None;
     }
+    if o.charset.as_deref().is_some_and(|c| !reading::is_utf8(c)) {
+        return None;
+    }
     let before = superseded::latest_of(held, &new)?;
     let read = |a: &CatalogArtifact| {
         let kind = reading::Kind::of(a.media_type.as_deref()?)?;
@@ -1077,6 +1084,7 @@ pub(crate) fn fetch_in(
                     pack: pack_of(plan),
                     pages: None,
                     same_text_as: None,
+                    charset: None,
                 });
                 continue;
             }
@@ -1513,6 +1521,7 @@ mod tests {
             pack: None,
             pages: None,
             same_text_as: None,
+            charset: None,
         }
     }
 
@@ -1662,6 +1671,7 @@ mod tests {
             pack: None,
             pages: None,
             same_text_as: None,
+            charset: None,
         }
     }
 
@@ -1758,6 +1768,7 @@ mod tests {
             pack: None,
             pages: None,
             same_text_as: None,
+            charset: None,
         };
         for obtained in [vec![o.clone()], vec![o.clone(), o.clone()]] {
             let (subject, _) = message("e", &obtained, &[], &[], &[]);
