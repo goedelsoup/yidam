@@ -424,10 +424,11 @@ fn split_tip(tip: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// `<hash>:.yidam/sangha/dispatch/<name>.toml`, for the seat `branch` names.
-fn declaration_spec(branch: &str, hash: &str) -> String {
+/// `<hash>:.yidam/sangha/dispatch/<name>.toml`, for the seat `branch` names. `prefix` is
+/// [`crate::git::prefix`].
+fn declaration_spec(prefix: &str, branch: &str, hash: &str) -> String {
     let name = branch.trim_start_matches("ma/");
-    format!("{hash}:{}", declaration_path(name))
+    format!("{hash}:{prefix}{}", declaration_path(name))
 }
 
 /// Each resolution's stated value and the registry rows at the tips it names.
@@ -437,6 +438,10 @@ fn declaration_spec(branch: &str, hash: &str) -> String {
 /// seconds on a corpus with 70 of them. Each blob is parsed once and shared, because several
 /// records naming one tip is the common case, not the exception.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudit> {
+    if records.is_empty() {
+        return Vec::new();
+    }
+    let prefix = crate::git::prefix(root);
     // Every distinct registry any record asks for, and each seat's dispatch declaration beside it.
     let revspecs: BTreeSet<String> = records
         .iter()
@@ -445,7 +450,12 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
             let (branch, hash) = split_tip(t);
             Some((branch, hash?))
         })
-        .flat_map(|(branch, hash)| [format!("{hash}:{REGISTRY}"), declaration_spec(branch, hash)])
+        .flat_map(|(branch, hash)| {
+            [
+                format!("{hash}:{prefix}{REGISTRY}"),
+                declaration_spec(&prefix, branch, hash),
+            ]
+        })
         .collect();
     let revspecs: Vec<String> = revspecs.into_iter().collect();
     let blobs = read_blobs(root, &revspecs);
@@ -470,7 +480,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
                     continue;
                 }
                 let row = hash
-                    .and_then(|h| registries.get(&format!("{h}:{REGISTRY}")))
+                    .and_then(|h| registries.get(&format!("{h}:{prefix}{REGISTRY}")))
                     .and_then(|rows| rows.iter().find(|row| row.branch == branch))
                     .cloned();
                 seats.push(SeatAtTip {
@@ -478,7 +488,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
                     tip: tip.clone(),
                     row,
                     dispatched: hash
-                        .is_some_and(|h| blobs.contains_key(&declaration_spec(branch, h))),
+                        .is_some_and(|h| blobs.contains_key(&declaration_spec(&prefix, branch, h))),
                 });
             }
             IndependenceAudit {

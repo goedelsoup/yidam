@@ -191,9 +191,10 @@ fn series(root: &Path) -> Result<Vec<Point>> {
         .filter(|s| is_checkpoint_candidate(s))
         .collect();
     candidates.reverse();
+    let prefix = crate::git::prefix(root);
     sample_indices(candidates.len(), MAX_POINTS)
         .into_iter()
-        .map(|i| point(root, &candidates[i].hash))
+        .map(|i| point(root, &prefix, &candidates[i].hash))
         .collect()
 }
 
@@ -232,22 +233,22 @@ fn population_revs(root: &Path) -> Vec<&'static str> {
 /// report a corpus's early history as divergent from a practice it had not yet adopted —
 /// the vintage error, one level up. An adoption or a re-vendor appears as the reading
 /// changing between points, which is the honest shape of the event.
-fn point(root: &Path, sha: &str) -> Result<Point> {
+fn point(root: &Path, prefix: &str, sha: &str) -> Result<Point> {
+    let show = |path: &str| show(root, sha, &format!("{prefix}{path}"));
     let subjects = read_subjects(root, Some(sha));
     let population: Vec<&Subject> = subjects.iter().filter(|s| in_population(s)).collect();
     // The registers this point's own tree declared, for the reason the baseline below is
     // read there too: a declaration made later is not one the history was written under.
-    let registers = show(root, sha, ".yidam/config.toml")
+    let registers = show(".yidam/config.toml")
         .map_or_else(kuten::Registers::corpus_only, |t| historical_registers(&t));
     let m = kuten::commit_measurement(&population, &registers);
 
-    let reading = match show(root, sha, kuten::DECISION_PATH)
-        .and_then(|t| kuten::Declaration::parse(&t).ok())
+    let reading = match show(kuten::DECISION_PATH).and_then(|t| kuten::Declaration::parse(&t).ok())
     {
         None => "no kuten".to_string(),
         Some(d) => {
             let profile_rel = format!("{}/{}/kuten.yml", kuten::VENDORED_DIR, d.name);
-            match show(root, sha, &profile_rel).and_then(|t| kuten::Profile::parse(&t).ok()) {
+            match show(&profile_rel).and_then(|t| kuten::Profile::parse(&t).ok()) {
                 None => format!("kuten `{}` declared, no profile vendored", d.name),
                 Some(mut p) => {
                     // The two slots a historical point cannot answer. `question_pressure`
@@ -257,7 +258,7 @@ fn point(root: &Path, sha: &str) -> Result<Point> {
                     // every point. `rubric` names score's criteria and measures nothing.
                     p.question_pressure = None;
                     p.rubric = None;
-                    let vintage = show(root, sha, ".yidam/.vendor/prelude/GRAPH.md")
+                    let vintage = show(".yidam/.vendor/prelude/GRAPH.md")
                         .map_or_else(kuten::Vintage::absent, |t| kuten::Vintage::read(&t));
                     reading_of(&kuten::compare(&p, &m, &vintage), d.revision != p.revision)
                 }
@@ -333,7 +334,8 @@ fn commit_date(root: &Path, sha: &str) -> Result<String> {
     Ok(crate::cmd::export::unix_to_iso(secs)[..10].to_string())
 }
 
-/// A file as one commit's tree holds it. `None` covers both "not there yet" and "not a
+/// A file as one commit's tree holds it, named from the top of the repository: a caller puts
+/// [`crate::git::prefix`] in front of a path named from the corpus root (#2826). `None` covers both "not there yet" and "not a
 /// commit this clone has" — and the second cannot happen under `regen`'s own whole-history
 /// precondition, which is the same clone-shape contract this block lives under.
 fn show(root: &Path, sha: &str, path: &str) -> Option<String> {

@@ -142,6 +142,9 @@ fn change_stream(root: &Path) -> Vec<CommitChanges> {
 fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
     // `core.quotepath=false` comes from the runner, and it matters here: `--raw` quotes a
     // non-ASCII path exactly as `--name-status` does, and the parser below tests a prefix.
+    //
+    // `--relative` because git names a path from the top of the repository, and a corpus may
+    // sit below it (#2826). Every reader of these paths wants them from `root`.
     let Some(text) = crate::git::Git::new(root)
         .args([
             "log",
@@ -149,6 +152,7 @@ fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
             "--raw",
             "--no-abbrev",
             "--no-renames",
+            "--relative",
             "--format=C %H %at",
         ])
         .args(walk)

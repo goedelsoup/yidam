@@ -853,6 +853,20 @@ pub(crate) fn phase_tally(root: &Path, refs: &[PhaseRef], base: &Baselines) -> P
     tally
 }
 
+/// Where `root` sits in its git repository: `sub/`, and empty at the top.
+///
+/// Git reads `<rev>:<path>` from the top of the repository, so this goes in front of a path
+/// named from `root`. It is this and not a `./`, because git takes no relative path in a bare
+/// repository (#2818). For the paths git prints, `--relative` does the same.
+pub(crate) fn prefix(root: &Path) -> String {
+    // `.lines()`, not `.run()`: a directory name may start with a space.
+    Git::new(root)
+        .args(["rev-parse", "--show-prefix"])
+        .lines()
+        .and_then(|lines| lines.into_iter().next())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::fixture::{git, git_out};

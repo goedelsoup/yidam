@@ -18,12 +18,14 @@ pub struct Subject {
     /// How many parents the commit has. Two or more means git may have written the
     /// subject, which is what [`is_merge`] turns on.
     pub parents: usize,
-    /// The repository-relative paths the commit touched, as `--name-only` reports them.
+    /// The paths the commit touched under the root, named from there, as `--name-only
+    /// --relative` reports them.
     ///
     /// **Empty is a real state and not a parse failure.** `git log --name-only` prints no
     /// names for a merge commit, so every merge arrives here with nothing — which
     /// [`Touch::None`](crate::kuten::Touch::None) handles by keeping the commit under the
-    /// corpus register.
+    /// corpus register. So does a commit that touched only what lies outside a root below the
+    /// top of its repository.
     pub paths: Vec<String>,
     /// The message after the subject line, as git's `%b` gives it — empty when there is none.
     ///
@@ -115,6 +117,9 @@ pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
         // has the pre-image; this reader wants the paths a commit touched, and a rename is
         // a presentation of a diff rather than a fact about them (#697).
         "--no-renames".to_string(),
+        // Git names a path from the top of the repository, and the register globs are written
+        // from the corpus root, which may be below it (#2826).
+        "--relative".to_string(),
     ];
     args.extend(revs.iter().map(|r| r.to_string()));
     // The range, when there is one, is already the last element of `args` — a `.rev()` here

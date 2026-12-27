@@ -369,8 +369,16 @@ impl CatalogLog {
     /// `None` when git cannot answer at all.
     fn read(root: &Path, catalog: &str) -> Option<Self> {
         // `core.quotepath=false` comes from the runner, so a non-ASCII path arrives as written.
+        // `--relative`, so it is named from `root` as the entries are (#2826).
         let text = crate::git::Git::new(root)
-            .args(["log", "--raw", "--no-abbrev", "-M", "--format=C %H %ct"])
+            .args([
+                "log",
+                "--raw",
+                "--no-abbrev",
+                "-M",
+                "--relative",
+                "--format=C %H %ct",
+            ])
             .paths([catalog])
             .try_run()?;
         let mut log = Self {
@@ -518,7 +526,7 @@ impl Touched {
     /// `None` when git refuses.
     fn read(root: &Path) -> Option<Self> {
         let text = crate::git::Git::new(root)
-            .args(["log", "--format=C %H %P", "--name-only"])
+            .args(["log", "--format=C %H %P", "--name-only", "--relative"])
             .rev("HEAD")
             .try_run()?;
         let mut t = Self {

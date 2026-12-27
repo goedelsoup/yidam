@@ -260,20 +260,13 @@ pub(crate) fn parse_range(range: &str) -> (String, String) {
 /// Files as past revisions of the repository hold them, each named from the corpus root.
 struct Blobs<'a> {
     root: &'a Path,
-    /// The root's place in its repository: `sub/`, and empty at the top.
+    /// [`crate::git::prefix`].
     prefix: String,
 }
 
 impl<'a> Blobs<'a> {
-    /// Git reads `<rev>:<path>` from the top of the repository. The prefix is put in front, and
-    /// not a `./`, because git takes no relative path in a bare repository (#2818).
     fn new(root: &'a Path) -> Self {
-        // `.lines()`, not `.run()`: a directory name may start with a space.
-        let prefix = crate::git::Git::new(root)
-            .args(["rev-parse", "--show-prefix"])
-            .lines()
-            .and_then(|lines| lines.into_iter().next())
-            .unwrap_or_default();
+        let prefix = crate::git::prefix(root);
         Self { root, prefix }
     }
 

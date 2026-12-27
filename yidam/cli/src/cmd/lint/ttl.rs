@@ -125,9 +125,16 @@ impl History {
 pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
     let rel = dir.strip_prefix(root).unwrap_or(dir);
     // `core.quotepath=false` from the runner: `--name-only` escapes a non-ASCII path, and
-    // the names below are matched against the directory listing.
+    // the names below are matched against the directory listing. `--relative`, because that
+    // listing is named from `root` and git names a path from the top of the repository (#2826).
     let Some(text) = crate::git::Git::new(root)
-        .args(["log", "--date=short", "--format=%x00%ad", "--name-only"])
+        .args([
+            "log",
+            "--date=short",
+            "--format=%x00%ad",
+            "--name-only",
+            "--relative",
+        ])
         .revs(crate::git::next_parents(root))
         .paths([rel])
         .try_run()
