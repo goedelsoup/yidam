@@ -4867,6 +4867,10 @@
             ],
             "description": "`phases` only. Which evidence decided `state`. RFC-0028 \u00a73 ranks two sources rather than collapsing them \u2014 `RefKind` answers WHAT IS THIS REF and the phase record answers WHAT HAPPENED IN THIS RUN, and collapsing them recreates #272's defect one level up. `ref` where no record exists, and wherever the answer is about the baseline: `position`, `settled` and `rewritten` are facts a record committed on the phase's own branch cannot hold. `record` only where ref shape says `active` and a record refines it."
           },
+          "baseline_assumed": {
+            "type": "boolean",
+            "description": "`phases` only. True where the row is compared with `main` or `master` because its phase record names no baseline, or one that is not in this repository. An older CLI wrote such a record, and `phase settle` can refuse to settle it until it is told the baseline. False otherwise. ABSENT where the ref carries no phase record, as `type` is, and where the CLI is older than this field."
+          },
           "ref_name": {
             "type": "string",
             "description": "The git ref to read, which is not the phase's name when the phase lives only on a remote."

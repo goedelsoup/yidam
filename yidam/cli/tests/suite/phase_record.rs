@@ -1941,6 +1941,44 @@ fn a_resolution_branch_is_not_compared_with_a_phase_records_baseline() {
     assert_eq!(row_of_q2(&f)["state"], "active");
 }
 
+/// `phases` compares a phase with `main` where its record names no baseline, or one that is gone.
+/// It says so in both formats, and says nothing where the record decided (#2895).
+#[test]
+fn phases_says_where_it_assumed_the_baseline() {
+    const SAID: &str = "compared with main because it was assumed";
+    let f = clerks_phase();
+    assert_eq!(row_of_q2(&f)["baseline_assumed"], false);
+    // The record names `main`, and `main` is what it is compared with.
+    git(&f.root(), &["switch", "-q", "main"]);
+    f.ok(&["phase", "start", "q3", "--type", "investigation"]);
+    // Opened by hand, so there is no record to say either way.
+    git(&f.root(), &["branch", "phase/by-hand"]);
+    let report = f.json(&["phases"]);
+    for row in report["phases"].as_array().unwrap() {
+        let recorded = ["phase/q2", "phase/q3"].contains(&row["ref_name"].as_str().unwrap());
+        let assumed = row.get("baseline_assumed");
+        assert_eq!(assumed, recorded.then_some(&false.into()), "{row}");
+    }
+    assert!(!f.ok(&["phases"]).contains(SAID));
+
+    git(&f.root(), &["branch", "-m", "ma/clerk", "ma/registrar"]);
+    assert_eq!(row_of_q2(&f)["baseline_assumed"], true, "the name is gone");
+    git(&f.root(), &["branch", "-m", "ma/registrar", "ma/clerk"]);
+    assert_eq!(row_of_q2(&f)["baseline_assumed"], false);
+
+    git(&f.root(), &["switch", "-q", "phase/q2"]);
+    forget_the_baseline(&f, "q2");
+    assert_eq!(row_of_q2(&f)["baseline_assumed"], true);
+    let report = f.json(&["phases"]);
+    common::assert_prints("phases", [&report], &["phases[].baseline_assumed"]);
+    let text = f.ok(&["phases"]);
+    let note = text.split_once(SAID).expect(&text).1;
+    assert!(
+        note.contains("phase/q2") && !note.contains("phase/q3"),
+        "{text}"
+    );
+}
+
 /// Only a baseline is recorded as one. `--from` refuses any other branch, and a phase opened on
 /// one records none, which in a repository with no positions still settles onto `main`.
 #[test]

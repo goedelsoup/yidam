@@ -877,6 +877,10 @@ export interface YidamReportEnvelope {
      */
     source: "record" | "ref";
     /**
+     * `phases` only. True where the row is compared with `main` or `master` because its phase record names no baseline, or one that is not in this repository. An older CLI wrote such a record, and `phase settle` can refuse to settle it until it is told the baseline. False otherwise. ABSENT where the ref carries no phase record, as `type` is, and where the CLI is older than this field.
+     */
+    baseline_assumed?: boolean;
+    /**
      * The git ref to read, which is not the phase's name when the phase lives only on a remote.
      */
     ref_name: string;

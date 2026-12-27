@@ -2279,6 +2279,7 @@
     {"name":"phase start: record","tier":"stable"},
     {"name":"phase start: type","tier":"stable"},
     {"name":"phases: phases","tier":"stable"},
+    {"name":"phases: phases[].baseline_assumed","tier":"stable"},
     {"name":"phases: phases[].commits","tier":"stable"},
     {"name":"phases: phases[].name","tier":"stable"},
     {"name":"phases: phases[].owner","tier":"stable"},

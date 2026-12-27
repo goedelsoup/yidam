@@ -27,6 +27,16 @@ pub(crate) struct PhaseRow {
     /// which they are reading — an inferred `active` is *this ref has not landed*, and a
     /// recorded one is *this phase's plan completed*.
     pub source: &'static str,
+    /// Whether the record left the baseline to be assumed, so that `main` or `master` stands in
+    /// for it here (#2895). `None` for a ref that carries no phase record, as `type` is.
+    ///
+    /// `phase settle` refuses to assume it where the repository has more than one baseline. A
+    /// table refuses nothing, so it says that it assumed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline_assumed: Option<bool>,
+    /// The baseline this row was compared with, for the text to name.
+    #[serde(skip)]
+    pub baseline: Option<String>,
     pub ref_name: String,
     pub owner: String,
     pub started: String,
@@ -293,13 +303,26 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
             .unwrap_or("—")
             .to_string();
 
+        // Only a phase settles onto a recorded baseline: see [`baselines`].
         let record = records.remove(ref_name);
+        let assumed = record
+            .as_ref()
+            .filter(|_| phase.kind == crate::git::RefKind::Phase)
+            .map(|rec| {
+                let named = rec.input.baseline.as_deref();
+                // Compared with a position, or with the default its record names.
+                let read = baselines.is_recorded(ref_name)
+                    || named.is_some() && named == baseline.name.as_deref();
+                baseline.name.is_some() && !read
+            });
         let (state, source) = state_of(root, phase, baseline, record.as_ref());
         rows.push(PhaseRow {
             name: humanize(slug),
             state,
             r#type: record.map(|rec| rec.r#type),
             source,
+            baseline_assumed: assumed,
+            baseline: baseline.name.clone(),
             ref_name: ref_name.to_string(),
             owner,
             started,
@@ -385,6 +408,22 @@ pub(crate) fn render_phases(rows: &[PhaseRow]) -> String {
             "{inferred} in-flight row(s) carry no phase record, so their state is inferred \
              from the ref.\n`yidam phase start` snapshots what a phase begins from; \
              `yidam phase run` records its steps."
+        ));
+    }
+    // By name, unlike the count above: which phase settles elsewhere is what a reader has to know.
+    let assumed: Vec<&PhaseRow> = rows
+        .iter()
+        .filter(|r| r.baseline_assumed == Some(true))
+        .collect();
+    if let Some(base) = assumed.first().and_then(|r| r.baseline.as_deref()) {
+        let refs: Vec<&str> = assumed.iter().map(|r| r.ref_name.as_str()).collect();
+        lines.push(String::new());
+        lines.push(format!(
+            "{} row(s) are compared with {base} because it was assumed: their phase record names \
+             no baseline, or one that is not here.\n  {}\n\
+             `yidam phase settle --baseline <branch>` settles such a phase where it belongs.",
+            refs.len(),
+            refs.join("\n  ")
         ));
     }
     lines.join("\n")
@@ -559,6 +598,8 @@ mod tests {
                 state: "position".into(),
                 r#type: None,
                 source: "ref",
+                baseline_assumed: None,
+                baseline: None,
                 ref_name: "ma/substrate".into(),
                 owner: "goedelsoup".into(),
                 started: "2026-06-20".into(),
@@ -569,6 +610,8 @@ mod tests {
                 state: "settled".into(),
                 r#type: Some("Synthesis".into()),
                 source: "ref",
+                baseline_assumed: None,
+                baseline: None,
                 ref_name: "rigpa/glacial".into(),
                 owner: "goedelsoup".into(),
                 started: "2026-06-28".into(),

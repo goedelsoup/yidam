@@ -2194,6 +2194,10 @@ refuses and asks for `--baseline <branch>`. It asks the same where the recorded 
 renamed or deleted. `--baseline` never overrules a record whose branch still exists,
 here or on a remote. Where only a remote has it, `settle` prints the `git branch` that makes it here.
 
+`yidam phases` does not refuse such a record. It compares the phase with `main`, and names it at the
+foot of the table as one whose baseline was assumed. In `--format json` that row has
+`baseline_assumed: true`.
+
 **A phase in which nothing happened is not ready.** The record `phase start` commits is not an
 output. Neither is a file whose only change is a refreshed REGEN block. A phase that looked and found
 nothing says so in a question node, and that node is an output. A step that *ran* is work too, though
