@@ -1244,10 +1244,15 @@ fn not_ready(
         let (reason, because) = if regen.untracked {
             (
                 Reason::BlocksReadUncommitted,
-                format!(
-                    "{stale} REGEN block(s) depend on file(s) that are not committed: {}",
-                    regen.dirty.join(", ")
-                ),
+                match regen.dirty.is_empty() {
+                    true => format!(
+                        "{stale} REGEN block(s) say what a checkout of the commit alone does not"
+                    ),
+                    false => format!(
+                        "{stale} REGEN block(s) depend on file(s) that are not committed: {}",
+                        regen.dirty.join(", ")
+                    ),
+                },
             )
         } else if !regen.dirty.is_empty() {
             (
@@ -1297,11 +1302,47 @@ fn not_ready(
     why
 }
 
-/// A file `--merge` refuses over, and why.
+/// A file `--merge` refuses over: a word a program can match, and the sentence for it.
 #[derive(Debug, serde::Serialize)]
 struct MergeRefuses {
     file: String,
+    reason: Differs,
     because: &'static str,
+}
+
+/// How a file here is neither the commit's nor a refresh. The schema's `merge_refuses[].reason`
+/// names the same words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Differs {
+    /// Staged, with a difference outside every REGEN block, or none to compare with.
+    StagedChange,
+    /// Staged, and it differs only inside its REGEN blocks, not as a refresh of the commit would.
+    StagedBlock,
+    /// Edited and not staged.
+    UnstagedChange,
+}
+
+impl Differs {
+    fn because(self) -> &'static str {
+        match self {
+            Self::StagedChange => "staged, and not what `yidam regen` writes from the commit",
+            Self::StagedBlock => {
+                "staged with a REGEN block that is not what `yidam regen` writes from the commit. \
+                 The block was edited, or it reads a file the commit does not hold, such as an \
+                 ignored one"
+            }
+            Self::UnstagedChange => "changed here and not staged",
+        }
+    }
+
+    fn at(self, file: String) -> MergeRefuses {
+        MergeRefuses {
+            file,
+            reason: self,
+            because: self.because(),
+        }
+    }
 }
 
 /// The question `settle` asks at the end of a phase: did it build around a yidam gap? (#1469)
@@ -1960,7 +2001,14 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         staged.retain(|p| !other.contains(p));
         if ask && !committed.is_empty() {
             dirty = head.read_by_regen(root, &others)?;
-            untracked = !dirty.is_empty();
+            if dirty.is_empty() {
+                // Not ready even where no candidate explains it: a block is a function of the
+                // commit, and `regen --check` fails wherever the commit is checked out. But a file
+                // that differs here may hold the refresh, which nobody has staged.
+                let edited = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+                committed.retain(|s| !edited.contains(&s.file));
+            }
+            untracked = !committed.is_empty();
             if untracked {
                 stale = committed;
             }
@@ -2007,32 +2055,38 @@ fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>>
                 .get(&format!("HEAD:{file}"))
                 .zip(blobs.get(&format!(":{file}")));
             let outside = |text| crate::regen::outside_blocks(&file, text);
-            let because = if sides.is_some_and(|(was, is)| outside(was) == outside(is)) {
-                "staged with a REGEN block that is not what `yidam regen` writes from the commit. \
-                 The block was edited, or it reads a file the commit does not hold, such as an \
-                 ignored one"
-            } else {
-                "staged, and not what `yidam regen` writes from the commit"
-            };
-            MergeRefuses { file, because }
+            match sides.is_some_and(|(was, is)| outside(was) == outside(is)) {
+                true => Differs::StagedBlock.at(file),
+                false => Differs::StagedChange.at(file),
+            }
         })
         .collect();
     for file in listed(&git(root, None, &["diff", "--name-only"], None)?) {
         if !out.iter().any(|f| f.file == file) {
-            let because = "changed here and not staged";
-            out.push(MergeRefuses { file, because });
+            out.push(Differs::UnstagedChange.at(file));
         }
     }
     Ok(out)
 }
 
+/// What yidam builds under `.yidam/`, which the scaffold's `.gitignore` names.
+const BUILT: [&str; 5] = ["bin", "embeddings", "index", "tonpa", "vault"];
+
 /// The untracked files a generator could read: Markdown, YAML and TOML.
 ///
-/// Not one that `git` ignores. A dependency `yidam tonpa install` unpacked is such a file, and
-/// "commit it" is not what to do about it.
+/// Of those `git` ignores, only what is under `.yidam/` and is not something yidam builds there.
+/// An ignored node is counted like any other, and "commit it" is not what to do about a dependency
+/// `yidam tonpa install` unpacked.
 fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
     let args = ["ls-files", "--others", "--exclude-standard"];
     let mut others = listed(&git(root, None, &args, None)?);
+    let ignored = crate::git::Git::new(root)
+        .args(args)
+        .arg("--ignored")
+        .paths([".yidam"])
+        .paths(BUILT.iter().map(|dir| format!(":(exclude).yidam/{dir}")))
+        .run()?;
+    others.extend(listed(&ignored));
     others.retain(|p| {
         let ext = Path::new(p).extension().and_then(|e| e.to_str());
         matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
@@ -2090,19 +2144,17 @@ fn merge_subject(slug: &str, commits: usize, files: usize, ran: usize) -> String
 
 /// The commands a person writes the merge with, one per line.
 ///
+/// The `regen:` commit names no path, because a path would take that file from the working tree
+/// and with it an edit nobody staged. So where there is one, this is printed only while nothing but
+/// the refresh is staged: see [`staged_by_hand`].
+///
 /// `git switch <baseline>` is refused where another worktree holds the baseline, so there the
 /// merge is run in that worktree, which moves its files with its branch. This checkout then
 /// leaves the phase before it is deleted: git keeps a branch that is checked out.
 fn by_hand(r: &SettleReport) -> String {
     let mut lines = Vec::new();
     if !r.regen.staged.is_empty() {
-        // Its files and no more: whatever else is staged is not a refresh (#2893).
-        let files: Vec<String> = r.regen.staged.iter().map(|f| shell_word(f)).collect();
-        lines.push(format!(
-            "git commit -m \"{}\" -- {}",
-            regen_subject(&r.phase),
-            files.join(" ")
-        ));
+        lines.push(format!("git commit -m \"{}\"", regen_subject(&r.phase)));
     }
     let merge = format!("merge --no-ff -m \"{}\" {}", r.subject, r.branch);
     match &r.baseline_at {
@@ -2121,13 +2173,9 @@ fn by_hand(r: &SettleReport) -> String {
     lines.join("\n  ")
 }
 
-/// `path` as one word of a POSIX shell command.
-fn shell_word(path: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "/._-+@%,:=".contains(c);
-    if path.chars().all(plain) && !path.is_empty() {
-        return path.to_string();
-    }
-    format!("'{}'", path.replace('\'', r"'\''"))
+/// Whether something is staged that is no refresh. A printed `regen:` commit would take it (#2893).
+fn staged_by_hand(files: &[MergeRefuses]) -> bool {
+    files.iter().any(|f| f.reason != Differs::UnstagedChange)
 }
 
 /// The files `--merge` would refuse over, beside a phase that is ready (#2896).
@@ -2231,6 +2279,16 @@ fn render_settle(r: &SettleReport) -> String {
     if !r.merge_refuses.is_empty() {
         out.push_str(&render_merge_refuses(&r.merge_refuses));
     }
+    if !r.regen.staged.is_empty() && staged_by_hand(&r.merge_refuses) {
+        let _ = write!(
+            out,
+            "Ready. `phase:` is an epistemic verb, so a person writes the merge. The commands are\n\
+             printed once only the refreshed blocks are staged. The drafted subject:\n\n  {}\n",
+            r.subject
+        );
+        out.push_str(&render_upstream(&r.upstream));
+        return out;
+    }
     let _ = write!(
         out,
         "Ready. `phase:` is an epistemic verb, so this drafts the merge and a person writes\n\
@@ -2292,7 +2350,21 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
             failed.replace('\n', "\n  ")
         );
     }
-    if g.untracked {
+    if g.untracked && g.dirty.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n  {} REGEN block(s) say what a checkout of the commit alone does not:",
+            g.stale.len()
+        );
+        for s in &g.stale {
+            let _ = writeln!(out, "    {}  ({})", s.file, s.generator);
+        }
+        out.push_str(
+            "  Each reads a file here that is not committed, and `settle` cannot tell which. It is\n  \
+             staged, or ignored outside `.yidam/`, or not Markdown, YAML or TOML. Commit it or move\n  \
+             it out. Then run `yidam phase settle` again.\n",
+        );
+    } else if g.untracked {
         let _ = write!(
             out,
             "\n  {} REGEN block(s) depend on {} file(s) here that are not committed, so nothing was\n  \

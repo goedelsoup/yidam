@@ -1467,6 +1467,12 @@ fn every_phase_report_carries_what_the_contract_declares() {
     put(&f, "README.md", UNCOUNTABLE);
     let failed = f.json(&["phase", "settle"]);
     f.resync();
+    // An edit staged inside a block.
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let edited = readme.replace("<!-- /REGEN -->", "Mine.\n<!-- /REGEN -->");
+    put_and_add(&f, "README.md", &edited);
+    let block = f.json(&["phase", "settle"]);
+    f.resync();
     let node = ".yidam/corpus/concept/extra.yml";
     put(&f, node, "class: concept\nname: extra\n");
     let counted = f.json(&["phase", "settle"]);
@@ -1474,7 +1480,7 @@ fn every_phase_report_carries_what_the_contract_declares() {
     git(&root, &["branch", "-f", "main", "HEAD"]);
     let level = f.json(&["phase", "settle"]);
     let settles = [
-        &open, &asked, &dirty, &staged, &unclaimed, &merged, &failed, &counted, &level,
+        &open, &asked, &dirty, &staged, &unclaimed, &merged, &failed, &block, &counted, &level,
     ];
     common::assert_emits("phase settle", settles, &[]);
     // Always null: the merge carries the refreshed blocks, so no commit goes before it.
@@ -2313,13 +2319,13 @@ fn reasons(report: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-/// The files `settle` says `--merge` would refuse over, each with its sentence.
-fn refused(report: &serde_json::Value) -> Vec<(String, String)> {
+/// The files `settle` says `--merge` would refuse over, each with its word and its sentence.
+fn refused(report: &serde_json::Value) -> Vec<(String, String, String)> {
     let word = |v: &serde_json::Value| v.as_str().unwrap().to_string();
     let files = report["merge_refuses"].as_array().unwrap();
     files
         .iter()
-        .map(|r| (word(&r["file"]), word(&r["because"])))
+        .map(|r| (word(&r["file"]), word(&r["reason"]), word(&r["because"])))
         .collect()
 }
 
@@ -2377,35 +2383,75 @@ fn a_ready_settle_names_the_files_that_merge_would_refuse() {
     let files = refused(&report);
     assert_eq!(files.len(), 2, "{files:?}");
     assert_eq!(files[0].0, "notes.md");
-    assert!(files[0].1.starts_with("staged"), "{files:?}");
+    assert_eq!(files[0].1, "staged-change");
     assert_eq!(files[1].0, "docs/found.md");
-    assert!(files[1].1.contains("not staged"), "{files:?}");
+    assert_eq!(files[1].1, "unstaged-change");
     let text = f.ok(&["phase", "settle"]);
     assert!(text.contains("Ready."), "{text}");
-    for (file, because) in &files {
+    for (file, _, because) in &files {
         assert!(text.contains(&format!("{file}  ({because})")), "{text}");
     }
     let stderr = refuses_to_merge(&f, "notes.md");
     assert!(stderr.contains("docs/found.md"), "{stderr}");
 }
 
-/// The printed `regen:` commit takes the refreshed files and leaves what else is staged.
+/// The commands `settle` prints for a person, run one after another in `dir`, up to the merge.
+fn run_as_printed(f: &Fixture, text: &str, dir: &str) {
+    let line = text.lines().map(str::trim);
+    let line = line
+        .clone()
+        .find(|l| l.starts_with("git commit"))
+        .expect(text);
+    let (args, subject) = line.split_once(" -m ").unwrap();
+    let args: Vec<&str> = args.split(' ').skip(1).collect();
+    let args = [&args[..], &["-q", "-m", subject.trim_matches('"')]].concat();
+    git(&f.root().join(dir), &args);
+}
+
+/// The printed `regen:` commit takes the staged refresh and no edit made since, in the same file or
+/// in one of the same name below, wherever it is run.
 #[test]
 fn the_printed_regen_commit_takes_only_the_refresh() {
+    let f = with_current_block();
+    commit_on_phase(&f, &["docs/README.md"], "docs: a page of the same name");
+    stale_again(&f, "status");
+    f.ok(&["phase", "settle"]);
+    let refreshed = std::fs::read_to_string(f.root().join("README.md")).unwrap();
+    put(&f, "README.md", &format!("{refreshed}\nMid-edit.\n"));
+    put(&f, "docs/README.md", "Mid-edit.\n");
+
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["ready"], true, "{report}");
+    let files = refused(&report);
+    let words: Vec<_> = files.iter().map(|(f, r, _)| (&f[..], &r[..])).collect();
+    let edited = "unstaged-change";
+    assert_eq!(words, [("README.md", edited), ("docs/README.md", edited)]);
+    run_as_printed(&f, &f.ok(&["phase", "settle"]), "docs");
+    let took = git(&f.root(), &["show", "--name-only", "--format=", "HEAD"]);
+    assert_eq!(took, "README.md");
+    let landed = git(&f.root(), &["show", "HEAD:README.md"]);
+    assert_eq!(landed, refreshed.trim_end());
+}
+
+/// With something else staged, the `regen:` commit would take it and `git merge` would refuse, so
+/// no command is printed until it is out of the index.
+#[test]
+fn settle_prints_no_commands_while_something_else_is_staged() {
     let f = with_current_block();
     stale_again(&f, "status");
     f.ok(&["phase", "settle"]);
     put_and_add(&f, "notes.md", "Mine.\n");
     let text = f.ok(&["phase", "settle"]);
-    let line = text.lines().find(|l| l.contains("git commit")).unwrap();
-    let files = line.split_once("\" ").unwrap().1.split(' ');
-    let commit = ["commit", "-q", "-m", "regen: x"];
-    let commit: Vec<&str> = commit.into_iter().chain(files).collect();
-    git(&f.root(), &commit);
-    let took = git(&f.root(), &["show", "--name-only", "--format=", "HEAD"]);
-    assert_eq!(took, "README.md", "{line}");
-    let left = git(&f.root(), &["diff", "--cached", "--name-only"]);
-    assert_eq!(left, "notes.md");
+    assert!(
+        text.contains("Ready.") && text.contains("notes.md"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("git commit") && !text.contains("git merge"),
+        "{text}"
+    );
+    git(&f.root(), &["reset", "-q", "--", "notes.md"]);
+    assert!(f.ok(&["phase", "settle"]).contains("git merge --no-ff"));
 }
 
 /// Only the file that changes a block is named, whatever lies beside it under `.yidam/`.
@@ -2476,22 +2522,63 @@ fn a_committed_count_is_refreshed_once_the_untracked_file_is_gone() {
     f.ok(&["regen", "--check"]);
 }
 
-/// A node git ignores is refreshed into the block here, and the refusal says a file the commit
-/// does not hold can do that.
+/// A node git ignores is counted like any other, and is named, in a block that is committed and in
+/// one that is not.
 #[test]
-fn a_refresh_that_counts_an_ignored_file_is_refused_with_its_cause() {
+fn settle_names_an_ignored_node_that_a_block_counts() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
     let f = with_current_block();
-    put(&f, ".git/info/exclude", ".yidam/corpus/concept/extra.yml\n");
-    put(
-        &f,
-        ".yidam/corpus/concept/extra.yml",
-        "class: concept\nname: extra\n",
+    put(&f, ".git/info/exclude", &format!("{NODE}\n.yidam/tonpa/\n"));
+    put(&f, NODE, "class: concept\nname: extra\n");
+    put(&f, ".yidam/tonpa/dep/a.md", "Installed.\n");
+    for args in [&["phase", "settle"][..], &["regen", "--commit"]] {
+        let report = f.json(&["phase", "settle"]);
+        assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+        assert_eq!(report["regen"]["dirty"], serde_json::json!([NODE]));
+        f.ok(args);
+    }
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+    refuses_to_merge(&f, NODE);
+}
+
+/// A committed count that nothing here explains is still wrong wherever the commit is checked out,
+/// so the phase is not ready and the text says what to look for. Here the node is staged.
+#[test]
+fn settle_refuses_a_committed_count_it_cannot_explain() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    let f = with_current_block();
+    put_and_add(&f, NODE, "class: concept\nname: extra\n");
+    put(&f, "notes.md", "Mine.\n");
+    f.ok(&["regen"]);
+    git(
+        &f.root(),
+        &["commit", "-q", "-m", "regen: a count", "--", "README.md"],
     );
-    let files = refused(&f.json(&["phase", "settle"]));
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+    assert_eq!(report["regen"]["dirty"], serde_json::json!([]), "{report}");
+    assert_eq!(report["regen"]["stale"][0]["file"], "README.md");
+    let stderr = refuses_to_merge(&f, "README.md");
+    assert!(stderr.contains("cannot tell which"), "{stderr}");
+}
+
+/// A block refreshed here by `yidam regen` and not staged is an edit of the person's, and not a
+/// count of something uncommitted.
+#[test]
+fn a_refresh_nobody_staged_is_not_a_count_of_an_uncommitted_file() {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    put(&f, "notes.md", "Mine.\n");
+    f.ok(&["regen"]);
+    let report = f.json(&["phase", "settle"]);
+    assert!(reasons(&report).is_empty(), "{report}");
+    let files = refused(&report);
     assert_eq!(files.len(), 1, "{files:?}");
-    assert_eq!(files[0].0, "README.md");
-    assert!(files[0].1.contains("ignored"), "{files:?}");
-    refuses_to_merge(&f, "README.md");
+    assert_eq!(
+        (&files[0].0[..], &files[0].1[..]),
+        ("README.md", "unstaged-change")
+    );
 }
 
 /// Where `regen` fails on the commit and a staged edit mends it, the phase is not ready and says so.

@@ -2238,6 +2238,7 @@
     {"name":"phase settle: merge_refuses","tier":"stable"},
     {"name":"phase settle: merge_refuses[].because","tier":"stable"},
     {"name":"phase settle: merge_refuses[].file","tier":"stable"},
+    {"name":"phase settle: merge_refuses[].reason","values":["staged-block","staged-change","unstaged-change"],"tier":"stable"},
     {"name":"phase settle: merged","tier":"stable"},
     {"name":"phase settle: merged.deleted","tier":"stable"},
     {"name":"phase settle: merged.merge","tier":"stable"},

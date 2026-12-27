@@ -250,10 +250,13 @@ fn every_reason_is_in_the_schema() {
         schema["properties"]["not_ready"]["items"]["properties"]["reason"]["enum"],
         serde_json::json!(words)
     );
-}
-
-#[test]
-fn a_path_in_a_printed_command_is_one_word() {
-    assert_eq!(shell_word("docs/a-b.md"), "docs/a-b.md");
-    assert_eq!(shell_word("docs/it's here.md"), r"'docs/it'\''s here.md'");
+    let words = [
+        Differs::StagedChange,
+        Differs::StagedBlock,
+        Differs::UnstagedChange,
+    ];
+    assert_eq!(
+        schema["properties"]["merge_refuses"]["items"]["properties"]["reason"]["enum"],
+        serde_json::json!(words)
+    );
 }
