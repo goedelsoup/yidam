@@ -249,3 +249,59 @@ fn the_other_checks_tell_a_verdict_from_an_input_they_cannot_read() {
     exits(2, &here, &["show", "reach/nowhere"]);
     exits(2, &here, &["signal", "reach/nowhere", "status"]);
 }
+
+/// The audit prints what it found and used to exit 0, under a help group that says it gates (#2727).
+#[test]
+fn the_seed_audit_tells_a_sound_set_from_one_with_a_problem() {
+    let audit = ["samudaya-audit"];
+    let seed = "samudaya/axiom-reach.md";
+
+    exits(0, &corpus(|_| ()).path(), &audit);
+    let sound = corpus(|root| write(root, seed, "---\nkind: axiom\n---\n# Reach\n\nA reach.\n"));
+    let r = exits(0, &sound.path(), &audit);
+    assert!(r.stdout.contains("Seeds found: 1"), "{}", r.said());
+
+    for (text, says) in [
+        ("---\nkind: axoim\n---\n# Reach\n", "unknown kind 'axoim'"),
+        ("# Reach\n", "missing 'kind:' field"),
+        ("---\nkind: axiom\n---\nA reach.\n", "missing title"),
+        (
+            "---\nkind: augmentation\n---\n# Reach\n",
+            "augmentation missing 'constitutional: true|false'",
+        ),
+        (
+            "---\nkind: \"axiom\n---\n# Reach\n",
+            "frontmatter does not parse",
+        ),
+    ] {
+        let bad = corpus(|root| write(root, seed, text));
+        let r = exits(1, &bad.path(), &audit);
+        assert!(r.stderr.contains(says), "{}", r.said());
+        assert!(r.stderr.contains("1 issue(s) found"), "{}", r.said());
+        // The summary is still printed: a finding does not cut the report short.
+        assert!(r.stdout.contains("Seeds found: 1"), "{}", r.said());
+    }
+
+    // An article with no rule, or a rule with no cases, is noted and fails nothing. Beside a
+    // real issue it is not counted.
+    let article = "---\nkind: augmentation\nconstitutional: true\n---\n# Reach\n\nA norm.\n";
+    let rule = "samudaya/axiom-reach.rego";
+    let bare = corpus(|root| write(root, seed, article));
+    let untried = corpus(|root| {
+        write(root, seed, article);
+        write(root, rule, "package yidam.norm\n");
+    });
+    for (set, says) in [
+        (&bare, "note: samudaya/axiom-reach.md: constitutional"),
+        (&untried, "has no axiom-reach_test.rego beside it"),
+    ] {
+        let r = exits(0, &set.path(), &audit);
+        assert!(r.stderr.contains(says), "{}", r.said());
+        assert!(!r.stderr.contains("issue(s)"), "{}", r.said());
+    }
+    write(&bare.path(), "samudaya/hint-x.md", "# X\n");
+    let r = exits(1, &bare.path(), &audit);
+    assert!(r.stderr.contains("1 issue(s) found"), "{}", r.said());
+
+    exits(2, &sound.path(), &["samudaya-audit", "--no-such-flag"]);
+}

@@ -185,7 +185,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 | `lint` | Corpus quality checks against the baseline ratchet |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `gates run [gate]…` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
-| `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)* |
+| `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)*. A constitutional augmentation with no `.rego` rule, or a rule with no cases, is a note and not a problem |
 | `derive check` | Does each argument under `[derive] paths` hold to the corpus it cites? See [below](#derive) |
 
 `lint` carries the most flags of any command, because it is the one with a ratchet:

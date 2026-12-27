@@ -48,7 +48,8 @@ conduct norms) do not persist once samudaya is consumed.
 
 `yidam samudaya-audit` validates all of this — unknown kinds, missing titles, augmentations
 without the `constitutional:` flag — and prints a `[review]` line for each constitutional
-augmentation so it can be checked against the constitution before genesis.
+augmentation so it can be checked against the constitution before genesis. It exits 1 on any
+problem. An article with no rule beside it is a note, not a problem.
 
 ## Examples
 

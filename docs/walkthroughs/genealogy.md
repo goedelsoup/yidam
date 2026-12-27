@@ -194,7 +194,7 @@ Copy it into the repository being bootstrapped, not this one:
 
 ```sh
 yidam clone ../my-genealogy
-cp -R samudaya/examples/genealogy/*.md ../my-genealogy/samudaya/
+cp -R samudaya/examples/genealogy/* ../my-genealogy/samudaya/
 cd ../my-genealogy && yidam samudaya-audit
 ```
 
