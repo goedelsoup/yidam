@@ -1459,4 +1459,23 @@ mod tests {
             "{adds:?}"
         );
     }
+
+    /// `cat-file` reads one request to a line, so a path that holds a newline is not asked for.
+    /// Asked for, it would shift each later answer onto the wrong path.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_holding_a_newline_is_absent_and_shifts_no_other() {
+        use crate::git::fixture::{commit, init, write};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for (path, text) in [("a\nb.yml", "odd"), ("c.yml", "c"), ("d.yml", "d")] {
+            write(root, path, text);
+        }
+        commit(root, "genesis: three files");
+        let paths = ["a\nb.yml", "c.yml", "d.yml", "gone.yml"].map(str::to_string);
+        let found = present(root, "", &["HEAD".to_string()], &paths.into());
+        let held = ["c.yml", "d.yml"].map(|p| ("HEAD".to_string(), p.to_string()));
+        assert_eq!(found, held.into());
+    }
 }

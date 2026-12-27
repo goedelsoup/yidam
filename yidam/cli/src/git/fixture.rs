@@ -93,7 +93,14 @@ pub(crate) const FIXTURE_EMAIL: &str = "t@t.co";
 
 /// File names git writes as a C string unless it is asked with `-z`, and one a trim would change.
 #[cfg(unix)]
-pub(crate) const ODD: [&str; 4] = ["q\"uote", "back\\slash", "a\ttab", " lead"];
+pub(crate) const ODD: [&str; 6] = [
+    "q\"uote",
+    "back\\slash",
+    "a\ttab",
+    " lead",
+    "x\u{1e}y",
+    "z\u{1f}w",
+];
 
 /// The date every fixture commit carries unless one is given.
 ///

@@ -65,17 +65,26 @@ pub(crate) fn raw_changes(fields: Vec<String>) -> Vec<(String, Vec<RawChange>)> 
     out
 }
 
-/// What a caller of [`named_changes`] starts its `--format` with, as `%x1e`.
-const HEADER: char = '\u{1e}';
-
-/// A `log --name-only -z` listing: each header, with the paths under it.
+/// A `log --name-only -z` listing: the `N` fields of each header, with the paths under it.
 ///
-/// Only the caller's `%x1e` tells a header from a path.
-pub(crate) fn named_changes(fields: Vec<String>) -> Vec<(String, Vec<String>)> {
-    let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    for field in fields {
-        if let Some(header) = field.strip_prefix(HEADER) {
-            out.push((header.to_string(), Vec::new()));
+/// The caller's `--format` starts with `%x00` and puts a `%x00` between fields, the first of which
+/// is never empty. No path is empty either, so an empty field is where a record starts, and the
+/// fields after it are taken by their place. Any other mark could be a byte of a path: `-z` hands
+/// on a `0x1e` that git would otherwise have escaped.
+pub(crate) fn named_changes<const N: usize>(
+    fields: Vec<String>,
+) -> Vec<([String; N], Vec<String>)> {
+    let mut out: Vec<([String; N], Vec<String>)> = Vec::new();
+    let mut fields = fields.into_iter();
+    while let Some(field) = fields.next() {
+        if field.is_empty() {
+            let header: Vec<String> = fields
+                .by_ref()
+                .skip_while(String::is_empty)
+                .take(N)
+                .collect();
+            let Ok(header) = header.try_into() else { break };
+            out.push((header, Vec::new()));
         } else if let Some((_, paths)) = out.last_mut() {
             // The newline is git's, before the first path only.
             let path = match paths.is_empty() {
@@ -174,9 +183,23 @@ mod tests {
 
     #[test]
     fn a_name_only_listing_gives_each_header_its_paths() {
-        let got = named_changes(fields("\u{1e}one^@\na b.md^@c\\d.md^@\u{1e}two^@"));
-        let paths = vec!["a b.md".to_string(), "c\\d.md".to_string()];
-        assert_eq!(got, [("one".into(), paths), ("two".into(), vec![])]);
+        // An empty second field, no paths, and paths that hold the bytes a format might mark with.
+        let got = named_changes(fields(
+            "^@one^@^@\na b.md^@\u{1e}c\\d.md^@e\u{1f}f^@^@two^@x^@^@three^@^@\n\u{1e}g^@",
+        ));
+        let header = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        let paths = |paths: &[&str]| paths.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            [
+                (
+                    header("one", ""),
+                    paths(&["a b.md", "\u{1e}c\\d.md", "e\u{1f}f"])
+                ),
+                (header("two", "x"), vec![]),
+                (header("three", ""), paths(&["\u{1e}g"])),
+            ]
+        );
     }
 
     #[test]

@@ -84,18 +84,13 @@ impl Subject {
 /// usually what you want, since the log *is* the record and its legibility is not a
 /// property of the last twenty commits.
 ///
-/// # Why a record separator
+/// # Why NULs
 ///
-/// The format is prefixed with `%x1e`, because `--name-only` makes a commit's output span
-/// an unknown number of lines and the old line-per-commit parse cannot see where one commit
-/// ends. Splitting the whole output on `\x1e` puts each commit back in one piece.
-///
-/// # Why the body ends in a NUL
-///
-/// A body spans lines, so nothing line-shaped says where it stops and the paths start. The
-/// `%x00` after `%b` does: a record is `hash\0parents\0subject\0body\0`, then the NUL `-z`
-/// ends the header with, a newline, and each path with a NUL after it. `%b` rather than `%B`,
-/// because `%B` repeats the subject.
+/// A body spans lines and a commit touches any number of files, so nothing line-shaped says
+/// where a body stops, where the paths start or where a commit ends. A NUL can be in none of
+/// them. A record is `\0hash\0parents\0subject\0body\0`, then each path with a NUL after it, and
+/// [`named_changes`](crate::git::named_changes) reads it. `%b` rather than `%B`, because `%B`
+/// repeats the subject.
 pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
     read_subjects_of(root, range.as_slice())
 }
@@ -104,11 +99,7 @@ pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
 pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
     let mut args = vec![
         "log".to_string(),
-        // Without this git writes a name holding a quote, a backslash or a control character as
-        // a C string, and the register globs would then be matched against the quoting rather
-        // than against the path (#2827).
-        "-z".to_string(),
-        "--format=%x1e%H%x00%P%x00%s%x00%b%x00".to_string(),
+        "--format=%x00%H%x00%P%x00%s%x00%b".to_string(),
         "--name-only".to_string(),
         // Rename detection is on by default and `--name-only` prints only a rename's
         // destination, so a commit moving a node *out* of the corpus register reads as
@@ -124,36 +115,24 @@ pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
     // The range, when there is one, is already the last element of `args` — a `.rev()` here
     // would need the caller to hand the two apart, and every caller's range comes from
     // `lint`'s own `--since`, not from a revision a person typed at this command.
-    let Some(text) = crate::git::Git::new(root).args(&args).try_run() else {
-        return vec![];
-    };
-    parse_records(&text)
+    crate::git::Git::new(root)
+        .args(&args)
+        .nul_fields()
+        .map(parse_records)
+        .unwrap_or_default()
 }
 
-/// Split `git log`'s output on the record separator and read one [`Subject`] from each.
-pub(crate) fn parse_records(text: &str) -> Vec<Subject> {
-    text.split('\u{1e}')
-        .filter_map(|record| {
-            let mut fields = record.splitn(5, '\0');
-            let hash = fields.next()?;
-            let parents = fields.next()?;
-            let subject = fields.next()?;
-            let body = fields.next()?;
-            let paths = fields.next()?;
-            Some(Subject {
-                hash: hash.to_string(),
-                verb: verb_of(subject),
-                text: subject.to_string(),
-                parents: parents.split_whitespace().count(),
-                body: body.trim_end().to_string(),
-                paths: paths
-                    .strip_prefix("\0\n")
-                    .unwrap_or_default()
-                    .split('\0')
-                    .filter(|p| !p.is_empty())
-                    .map(str::to_string)
-                    .collect(),
-            })
+/// Read one [`Subject`] from each record of `git log`'s output.
+pub(crate) fn parse_records(fields: Vec<String>) -> Vec<Subject> {
+    crate::git::named_changes(fields)
+        .into_iter()
+        .map(|([hash, parents, subject, body], paths)| Subject {
+            hash,
+            verb: verb_of(&subject),
+            text: subject,
+            parents: parents.split_whitespace().count(),
+            body: body.trim_end().to_string(),
+            paths,
         })
         .collect()
 }
@@ -345,11 +324,16 @@ mod tests {
     // `--name-only` gives one commit an unknown number of fields, so the record separator is
     // what puts it back together. These pin the shape git actually emits.
 
+    /// The fields of what git printed, as `Git::nul_fields` splits them.
+    fn printed(out: &str) -> Vec<String> {
+        out.split_terminator('\0').map(str::to_string).collect()
+    }
+
     #[test]
     fn a_record_carries_its_paths() {
-        let out = "\u{1e}aaaaaaaa\0bbbbbbbb\0extract: a thing\0\0\0\n\
+        let out = "\0aaaaaaaa\0bbbbbbbb\0extract: a thing\0\0\n\
                    .yidam/corpus/a.md\0web/index.html\0";
-        let s = parse_records(out);
+        let s = parse_records(printed(out));
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].verb, "extract");
         assert_eq!(s[0].paths, vec![".yidam/corpus/a.md", "web/index.html"]);
@@ -359,8 +343,8 @@ mod tests {
     fn a_merge_record_carries_no_paths() {
         // git prints no names for a merge commit without `-m`, which is where
         // `Touch::None` comes from in the field rather than in a fixture.
-        let out = "\u{1e}aaaaaaaa\0bbbbbbbb cccccccc\0Merge branch 'x'\0\0\0";
-        let s = parse_records(out);
+        let out = "\0aaaaaaaa\0bbbbbbbb cccccccc\0Merge branch 'x'\0\0";
+        let s = parse_records(printed(out));
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].parents, 2);
         assert!(s[0].paths.is_empty());
@@ -369,10 +353,10 @@ mod tests {
     #[test]
     fn records_do_not_bleed_into_each_other() {
         // A path ends in the NUL a header field ends in; this asserts the boundary is the
-        // separator and not the NUL.
-        let out = "\u{1e}aaaaaaaa\0p\0extract: one\0\0\0\nweb/index.html\0\
-                   \u{1e}bbbbbbbb\0p\0open: two\0\0\0\n.yidam/corpus/b.md\0";
-        let s = parse_records(out);
+        // empty field and not the NUL alone.
+        let out = "\0aaaaaaaa\0p\0extract: one\0\0\nweb/index.html\0\
+                   \0bbbbbbbb\0p\0open: two\0\0\n.yidam/corpus/b.md\0";
+        let s = parse_records(printed(out));
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].paths, vec!["web/index.html"]);
         assert_eq!(s[1].paths, vec![".yidam/corpus/b.md"]);
@@ -382,10 +366,10 @@ mod tests {
     /// after `%b` is the boundary between them.
     #[test]
     fn a_body_line_is_not_read_as_a_path() {
-        let out = "\u{1e}aaaaaaaa\0p\0resolve: which permit fields\0\
-                   ## What changed\n\nweb/index.html is named here, not touched.\n\0\0\n\
+        let out = "\0aaaaaaaa\0p\0resolve: which permit fields\0\
+                   ## What changed\n\nweb/index.html is named here, not touched.\n\0\n\
                    .yidam/corpus/a.md\0";
-        let s = parse_records(out);
+        let s = parse_records(printed(out));
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].paths, vec![".yidam/corpus/a.md"]);
         assert_eq!(

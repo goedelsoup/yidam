@@ -19,4 +19,7 @@ flight read as rewritten.
 A corpus in a directory whose name holds spaces could have an absent file read as present. It no
 longer can. The MCP tool `doubt` now works on a corpus below the top of its repository.
 
+A path that holds a newline still reads as absent in some places. There, a file is asked for by its
+path at a commit. `lint` reads a sangha's resolutions that way, and `review` reads class files so.
+
 Nothing changes for a corpus with none of these.

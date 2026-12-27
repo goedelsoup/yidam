@@ -2398,4 +2398,23 @@ mod tests {
         assert_eq!(fast, reference_open_question_age(root));
         assert_eq!(uncited_age(root), reference_uncited_age(root));
     }
+
+    /// `cat-file` reads one request to a line, so a path that holds a newline is not asked for.
+    /// Asked for, it would shift each later answer onto the wrong path.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_holding_a_newline_is_absent_and_shifts_no_other() {
+        use crate::git::fixture::{commit, init, write};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        for (path, text) in [("a\nb.yml", "odd"), ("c.yml", "c"), ("d.yml", "d")] {
+            write(root, path, text);
+        }
+        commit(root, "genesis: three files");
+        let asked = ["a\nb.yml", "c.yml", "d.yml"].map(|p| format!("HEAD:{p}"));
+        let read = read_blobs(root, &asked);
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert_eq!((&*read["HEAD:c.yml"], &*read["HEAD:d.yml"]), ("c", "d"));
+    }
 }

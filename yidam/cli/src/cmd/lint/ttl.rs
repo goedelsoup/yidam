@@ -130,7 +130,7 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
         .args([
             "log",
             "--date=short",
-            "--format=%x1e%ad",
+            "--format=%x00%ad",
             "--name-only",
             "--relative",
         ])
@@ -141,7 +141,7 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
         return HashMap::new();
     };
     let mut dates: HashMap<String, String> = HashMap::new();
-    for (date, paths) in crate::git::named_changes(listing) {
+    for ([date], paths) in crate::git::named_changes(listing) {
         for path in paths {
             // Newest first, so the first sighting of a path is its last commit.
             dates.entry(path).or_insert_with(|| date.clone());

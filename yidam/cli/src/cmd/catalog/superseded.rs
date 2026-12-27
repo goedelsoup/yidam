@@ -505,7 +505,7 @@ impl Touched {
     /// `None` when git refuses.
     fn read(root: &Path) -> Option<Self> {
         let listing = crate::git::Git::new(root)
-            .args(["log", "--format=%x1e%H %P", "--name-only", "--relative"])
+            .args(["log", "--format=%x00%H %P", "--name-only", "--relative"])
             .rev("HEAD")
             .nul_fields()
             .ok()?;
@@ -513,7 +513,7 @@ impl Touched {
             parents: HashMap::new(),
             by_path: HashMap::new(),
         };
-        for (head, paths) in crate::git::named_changes(listing) {
+        for ([head], paths) in crate::git::named_changes(listing) {
             let mut f = head.split_whitespace().map(str::to_string);
             let sha = f.next().unwrap_or_default();
             t.parents.insert(sha.clone(), f.collect());
