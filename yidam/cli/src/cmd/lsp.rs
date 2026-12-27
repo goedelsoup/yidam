@@ -66,14 +66,17 @@ struct Server {
     /// code actions every time the cursor moves, so the answer is read from here and never
     /// from another lint.
     fixable: Vec<Fixable>,
-    /// A change arrived and judging it did not finish, so what the client was last told is not
-    /// about the text it holds. Set before a change is applied, cleared once one is judged: a
-    /// panic between the two leaves it set (#2781).
-    unjudged: bool,
+    /// Why the last change was not judged, so what the client was last told is not about the
+    /// text it holds. Set to [`PANICKED`] before a change is applied, and settled by
+    /// [`Server::judge`]: a panic between the two leaves it set (#2781).
+    unjudged: Option<String>,
     /// `initialize` was answered. Until it is, nothing else is.
     initialized: bool,
     shutdown: bool,
 }
+
+/// Why a change was not judged, where nothing got as far as saying so.
+const PANICKED: &str = "see the server's stderr";
 
 /// The code and the message a request is refused with.
 type Refusal = (i32, String);
@@ -370,7 +373,7 @@ impl Server {
             graph: None,
             baseline_error: None,
             fixable: Vec::new(),
-            unjudged: false,
+            unjudged: None,
             initialized: false,
             shutdown: false,
         }
@@ -427,12 +430,12 @@ impl Server {
     /// Publish on what the last change left, with nothing kept from before it.
     fn judge(&mut self, out: &mut dyn Write) {
         self.graph = None;
-        self.publish(out);
-        self.unjudged = false;
+        self.unjudged = self.publish(out).err();
     }
 
-    /// Run every check through the overlay and publish, clearing what has gone clean.
-    fn publish(&mut self, out: &mut dyn Write) {
+    /// Run every check through the overlay and publish, clearing what has gone clean. An error
+    /// is why nothing was published.
+    fn publish(&mut self, out: &mut dyn Write) -> Result<(), String> {
         // Emptied first, so a baseline that does not parse leaves nothing to offer: `lint --fix`
         // refuses to run under one.
         self.fixable.clear();
@@ -446,12 +449,13 @@ impl Server {
                 report
             }
             Err(e) => {
-                let message = format!("yidam: {e:#}");
+                let why = format!("{e:#}");
+                let message = format!("yidam: {why}");
                 if self.baseline_error.as_deref() != Some(message.as_str()) {
                     show_error(out, &message);
                     self.baseline_error = Some(message);
                 }
-                return;
+                return Err(why);
             }
         };
 
@@ -516,6 +520,7 @@ impl Server {
             );
         }
         let _ = out.flush();
+        Ok(())
     }
 
     /// Act on one message, and say whether the session goes on.
@@ -595,13 +600,14 @@ impl Server {
             "textDocument/rename" => self.rename(params).map_err(|why| (-32803, why))?,
             // The web editor's marker (#607), sent after a change to learn that the change has
             // been judged. `null` says it has, and that editor then shows what was published, or
-            // a clean node where nothing was. So where judging panicked this is an error, which
-            // it reports as no verdict.
-            "$/yidam/barrier" if self.unjudged => {
-                let why = "the last change was not judged: see the server's stderr";
-                return Err((-32603, why.to_string()));
-            }
-            "$/yidam/barrier" => Value::Null,
+            // a clean node where nothing was. So where judging panicked, or the baseline did not
+            // load (#2808), this is an error, which it reports as no verdict.
+            "$/yidam/barrier" => match &self.unjudged {
+                Some(why) => {
+                    return Err((-32603, format!("the last change was not judged: {why}")));
+                }
+                None => Value::Null,
+            },
             _ => return Err((-32601, format!("method not found: {method}"))),
         })
     }
@@ -623,7 +629,7 @@ impl Server {
                     ));
                     return;
                 };
-                self.unjudged = true;
+                self.unjudged = Some(PANICKED.to_string());
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.set(path, text.clone());
                 }
@@ -631,7 +637,7 @@ impl Server {
                 self.judge(out);
             }
             "textDocument/didSave" => {
-                self.unjudged = true;
+                self.unjudged = Some(PANICKED.to_string());
                 self.judge(out);
             }
             "textDocument/didClose" => {
@@ -639,7 +645,7 @@ impl Server {
                     .as_str()
                     .unwrap_or("")
                     .to_string();
-                self.unjudged = true;
+                self.unjudged = Some(PANICKED.to_string());
                 if let Some(path) = uri_to_path(&uri) {
                     self.overlay.clear(&path);
                 }
@@ -1457,7 +1463,7 @@ fn run<R: BufRead, W: Write>(
         // A panic is a defect here, and the client's next message is not where to pay for it.
         // The panic hook has said where it was. What it left half done is built again by the
         // next change that is judged, and until then `unjudged` says so.
-        let unjudged = server.unjudged;
+        let unjudged = server.unjudged.clone();
         let handled =
             std::panic::catch_unwind(AssertUnwindSafe(|| server.handle(&message, &mut *out)));
         match handled {
@@ -1468,7 +1474,7 @@ fn run<R: BufRead, W: Write>(
                 Some(id) => refuse(out, id, -32603, "internal error: see the server's stderr"),
                 // A notification has no reply, and the findings on screen are now about older
                 // text. Said once, and not on every keystroke until a change is judged.
-                None if server.unjudged && !unjudged => show_error(
+                None if server.unjudged.is_some() && server.unjudged != unjudged => show_error(
                     out,
                     "yidam: could not judge the last change, so the findings shown are out of \
                      date. See the server's stderr",

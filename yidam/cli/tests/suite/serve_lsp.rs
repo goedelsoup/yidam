@@ -443,6 +443,48 @@ fn a_change_that_was_not_judged_is_not_reported_as_judged() {
     editor.ends_cleanly();
 }
 
+/// #2808. A baseline that does not load judges nothing either, so the barrier is refused the same
+/// way and says why. A panic under that baseline is its own news, with its own reason.
+#[test]
+fn a_change_under_a_baseline_that_does_not_load_is_not_reported_as_judged() {
+    let mut editor = Editor::start();
+    let baseline = editor.example.path().join(".yidam/lint-baseline.yml");
+    let before = std::fs::read(&baseline).ok();
+    std::fs::write(&baseline, "not: [valid").unwrap();
+    editor.is_serving();
+    let node = editor.uri(NODE);
+    for (id, uri, shown, why) in [
+        (10, node.as_str(), 1, "lint-baseline.yml"),
+        (11, node.as_str(), 0, "lint-baseline.yml"),
+        (12, PANICS, 1, "stderr"),
+    ] {
+        let opened = json!({"textDocument": {"uri": uri, "text": ""}});
+        editor.notify("textDocument/didOpen", opened);
+        editor.request(id, "$/yidam/barrier", json!({}));
+        let (refused, before) = editor.answer(id);
+        assert_eq!(refused["error"]["code"], -32603, "{refused}");
+        let said = refused["error"]["message"].as_str().unwrap();
+        assert!(said.contains("not judged") && said.contains(why), "{said}");
+        assert_eq!(before.len(), shown, "{before:#?}");
+        assert!(
+            before.iter().all(|m| m["method"] == "window/showMessage"),
+            "{before:#?}"
+        );
+    }
+
+    match before {
+        Some(bytes) => std::fs::write(&baseline, bytes).unwrap(),
+        None => std::fs::remove_file(&baseline).unwrap(),
+    }
+    editor.notify("textDocument/didSave", json!({}));
+    editor.request(13, "$/yidam/barrier", json!({}));
+    let (judged, before) = editor.answer(13);
+    assert_eq!(judged, json!({"jsonrpc": "2.0", "id": 13, "result": null}));
+    let mine = findings(&before, &node);
+    assert!(!mine.is_empty(), "the empty buffer has findings");
+    editor.ends_cleanly();
+}
+
 // ── the lifecycle ────────────────────────────────────────────────────────────
 
 /// Requests of every kind: the standard's, this server's own, and one nobody has.
