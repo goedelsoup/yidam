@@ -459,7 +459,7 @@ A page with no next link is the last. So is one where `next` is absent, `null` o
 Test the `next` path on a source of more than one page.
 A wrong path reads like a last page, so only the first page is recorded.
 `next` and `until` must each name one value beside the records, not inside the array `items` names.
-`source check` and `catalog fetch` refuse a path inside it, and one that holds a `*`.
+`source check` and `catalog fetch` refuse a path inside it, one that leads to it, and one that holds a `*`.
 So a page that is an array takes neither.
 
 Some services send a cursor on every page, and mark the end with an empty page or `has_more: false`.

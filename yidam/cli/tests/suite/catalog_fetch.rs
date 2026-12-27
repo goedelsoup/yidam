@@ -1559,7 +1559,8 @@ fn a_paginate_that_is_no_one_form_asks_nothing() {
 }
 
 /// A `next` or an `until` inside the records, or one that is no single value, reads as absent on
-/// any page, so page 1 would be the whole (#2837, #2942). Each pack is refused before anything is asked, though nothing made `source check` run.
+/// any page, so page 1 would be the whole (#2837, #2942). One above them holds them, and is never
+/// `true`. Each pack is refused before anything is asked, though nothing made `source check` run.
 #[test]
 fn a_path_no_page_can_hold_asks_nothing() {
     for (form, needle) in [
@@ -1590,6 +1591,18 @@ fn a_path_no_page_can_hold_asks_nothing() {
         (
             r#"{ offset = "o", until = "!meta/*", items = "data/*" }"#,
             "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", until = "!!", items = "data/*" }"#,
+            "more than one leading `!`",
+        ),
+        (
+            r#"{ offset = "o", until = "!data", items = "data/rows/*" }"#,
+            "`until` path `data` from above the records",
+        ),
+        (
+            r#"{ cursor = "c", next = "data", items = "data/rows/*" }"#,
+            "`next` path `data` from above the records",
         ),
     ] {
         let s = stage_paged(9, Some(form));

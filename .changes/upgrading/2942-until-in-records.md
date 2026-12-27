@@ -5,6 +5,10 @@ now refused where it goes inside the records, such as `until = "!data/0/more"` w
 `items = "data/*"`. So is any `until` with `items = "*"`, and a path that holds a `*`. Such a path
 was never found. With a leading `!`, page 1 was then recorded as the whole source, and nothing said so.
 
+Two more are refused for the same reason. One is a path above the records, such as `until = "!data"`
+with `items = "data/rows/*"`, which holds the records and is never true. A cursor's `next` may not
+name one either. The other is a path with more than one leading `!`.
+
 `yidam source check` reports the pack. `yidam catalog fetch` skips its locations and asks nothing.
 No pack the template ships is affected.
 

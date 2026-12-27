@@ -200,7 +200,14 @@ impl Paginate {
         let form = match (&self.offset, self.link, &self.cursor, &self.next) {
             (Some(offset), false, None, None) => {
                 if let Some(until) = &self.until {
-                    self.names_one_value("until", until.strip_prefix('!').unwrap_or(until))?;
+                    let path = until.strip_prefix('!').unwrap_or(until);
+                    if path.starts_with('!') {
+                        return Err(format!(
+                            "takes its `until` path `{until}` with more than one leading `!`; \
+                             write one, or none"
+                        ));
+                    }
+                    self.names_one_value("until", path)?;
                 }
                 return Ok(Paging::Offset(offset));
             }
@@ -250,7 +257,8 @@ impl Paginate {
     ///
     /// A `*` is looked up as a key named `*`. Under a page that is an array there is no key at
     /// all. And the records are taken out of a page before the path is read, because
-    /// `data/99/id` would be absent from any page shorter than it expects.
+    /// `data/99/id` would be absent from any page shorter than it expects. A path above the
+    /// records is found and holds them, so it is never `true` and never a cursor.
     fn names_one_value(&self, key: &str, path: &str) -> Result<(), String> {
         let at = super::endpoint::segments(path);
         if at.is_empty() || at.contains(&"*") {
@@ -258,11 +266,21 @@ impl Paginate {
                 "takes its `{key}` path `{path}`, which does not name one value in a page"
             ));
         }
-        let records = super::endpoint::array_path(&self.items);
-        if records.is_some_and(|records| at.starts_with(&records)) {
+        // An `items` that is no array path is refused by its own rule.
+        let Some(records) = super::endpoint::array_path(&self.items) else {
+            return Ok(());
+        };
+        if at.starts_with(&records) {
             return Err(format!(
                 "takes its `{key}` path `{path}` from inside the records at `{}`, where it is \
                  never found; name a value beside them",
+                self.items
+            ));
+        }
+        if records.starts_with(&at) {
+            return Err(format!(
+                "takes its `{key}` path `{path}` from above the records at `{}`, where it holds \
+                 them and not a value; name a value beside them",
                 self.items
             ));
         }
