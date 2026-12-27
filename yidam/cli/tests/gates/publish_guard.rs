@@ -149,6 +149,37 @@ fn manual_runs_build_but_do_not_publish() {
     );
 }
 
+/// #2899: what is published is asked about after it is built and before it is sent. The guard job
+/// runs in a checkout with no bundle in it, so its own gate cannot see the mark.
+///
+/// `suite/vault.rs` runs this same command over a marked bundle and a clean one.
+#[test]
+fn a_built_bundle_is_gated_before_it_is_published() {
+    let w: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&workflow()).expect("release.yml parses");
+    let steps = w["jobs"]["bundle"]["steps"]
+        .as_sequence()
+        .expect("bundle steps");
+    let at = |what: &str, is: &dyn Fn(&yidam_core::yaml::Value) -> bool| {
+        steps
+            .iter()
+            .position(is)
+            .unwrap_or_else(|| panic!("no step that {what}"))
+    };
+    let built = at("builds the bundle", &|s| {
+        s["run"]
+            .as_str()
+            .is_some_and(|r| r.contains("yidam export --format bundle"))
+    });
+    let asked = at("asks the gate", &|s| {
+        s["run"].as_str() == Some("yidam policy gate disclose/derived --kind bundle")
+    });
+    let sent = at("publishes", &|s| s["name"].as_str() == Some("Publish"));
+    assert!(built < asked && asked < sent, "{built} {asked} {sent}");
+    assert!(steps[asked]["if"].is_null(), "the gate is conditional");
+    assert!(steps[asked]["continue-on-error"].is_null());
+}
+
 /// Opting in is required, and the check must come before anything is built.
 #[test]
 fn publishing_requires_an_explicit_opt_in() {

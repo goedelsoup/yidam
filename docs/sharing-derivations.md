@@ -52,6 +52,11 @@ names the files, and `tonpa` prints one when it installs the bundle. Neither ref
 clean tree does not have the field. Neither does one built before `cli/v0.37.0`, so its absence is
 no promise.
 
+**Sending such a bundle is refused.** `yidam vault push --bundle` refuses it, and so does `yidam
+policy gate disclose/derived --kind bundle`, which `release.yml` runs before it publishes. Commit the
+edits and build the bundle again. To send it as it is, pass `--allow-uncommitted` to either command.
+A rule in `.yidam/policy/` does not accept one.
+
 The field is what git reports, and that has limits.
 
 - **Not seen:** an edit behind a symlinked `.yidam` or `.yidam/corpus`, or in a file marked
@@ -135,8 +140,12 @@ safe refuses to publish.
 2. **No declared-private material may enter the bundle.** See below.
 3. **`yidam graph-check` must pass.** Publishing a corpus that fails its own gate ships
    broken edges to every consumer, where they read as the producer's claims.
-4. **`yidam export --format bundle`**, attached to the release as `bundle.yiz` — that exact
-   name, because that is what the consumer resolves.
+4. **`yidam export --format bundle`** builds the bundle.
+5. **The bundle must not say `uncommitted: true`.** The workflow asks `yidam policy gate
+   disclose/derived --kind bundle` again, now that there is a bundle to read. To publish one on
+   purpose, add `--allow-uncommitted` to that line of your `release.yml`.
+6. **The bundle is attached to the release as `bundle.yiz`** — that exact name, because that is
+   what the consumer resolves.
 
 ### The privacy guard, and why it is not ci.yml's
 
@@ -276,6 +285,11 @@ runs `install` and `verify`. A person decides to `update`.
 The lock also records the `public_base` a dependency declares, if it declares one. A lock written by
 an older `yidam` has none. `install` and `update` add it from the copy already installed, once, and
 print the line. An entry with no base does not change.
+
+The lock records `uncommitted = true`, beside `commit`, for a bundle whose manifest says so. The
+locked commit then does not hold all of what is installed. The field is absent for any other
+bundle. A lock written before `cli/v0.37.0` does not have it, and still reads. `install` and
+`update` add it from the bundle already installed, and print the line.
 
 A fetched dependency is **stale by construction**: it is whatever was published, until
 someone updates it. That is not a defect. It is the only property that makes a consumer's

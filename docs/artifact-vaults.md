@@ -111,6 +111,11 @@ gives: *the artifact outlives the access.* [Every other command that
 publishes](sharing-derivations.md#two-audiences-are-two-repositories) refuses for it too.
 The push then exits 1. A refused catalog artifact is skipped instead, and the push exits 0.
 
+**A bundle built over uncommitted edits is refused too.** Its manifest says `uncommitted: true`, so
+the commit it names does not hold its contents. Commit the edits and build it again. Or pass
+`--allow-uncommitted` to send it as it is. See [What a bundle
+is](sharing-derivations.md#what-a-bundle-is).
+
 **A text reading goes where its PDF goes.** `catalog extract` records a reading under the PDF's
 record. The reading takes the PDF's `vault` and `redistributable`. The text of a document has the
 licence of the document.

@@ -89,6 +89,12 @@ pub enum PolicyCommand {
         /// the job stays hermetic.
         #[arg(long)]
         public: bool,
+        /// Accept a bundle whose manifest says `uncommitted: true`, for `--kind bundle`
+        ///
+        /// `.yidam/bundle.yiz` is refused otherwise, where it is there: the commit it names does
+        /// not hold its contents.
+        #[arg(long, requires = "kind")]
+        allow_uncommitted: bool,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
@@ -121,8 +127,16 @@ pub fn run(root: Option<&std::path::Path>, sub: PolicyCommand) -> Result<()> {
             decision,
             kind,
             public,
+            allow_uncommitted,
             format,
-        } => gate(&root, &decision, kind.as_deref(), public, format),
+        } => gate(
+            &root,
+            &decision,
+            kind.as_deref(),
+            public,
+            allow_uncommitted,
+            format,
+        ),
         PolicyCommand::Test { format } => test(&root, format),
     }
 }
@@ -137,9 +151,16 @@ fn gate(
     decision: &str,
     kind: Option<&str>,
     public: bool,
+    allow_uncommitted: bool,
     format: Format,
 ) -> Result<()> {
     crate::paths::require_yidam_repo(root)?;
+    let of_bundle = decision == "disclose/derived" && kind == Some("bundle");
+    if allow_uncommitted && !of_bundle {
+        anyhow::bail!(
+            "`--allow-uncommitted` is about a bundle — use it with `disclose/derived --kind bundle`"
+        );
+    }
     // A line it cannot apply refuses, `disclose/at_rest` included: read as "nothing declared",
     // the material it was meant to name would sit in a public repository with this job green.
     let declared =
@@ -165,8 +186,24 @@ fn gate(
     };
 
     let mut policies = Policies::load(root)?;
-    let verdict = policies.decide(decision, &doc)?;
+    let mut verdict = policies.decide(decision, &doc)?;
+    let by_rule = !verdict.allow;
+    if of_bundle && !allow_uncommitted {
+        if let Some(msg) = crate::cmd::bundle::refuse_uncommitted(root) {
+            verdict.allow = false;
+            verdict.deny.push(crate::policy::Denial {
+                rule: "uncommitted-bundle".to_string(),
+                msg,
+            });
+        }
+    }
     render(root, decision, &verdict, true, format)?;
+    if !verdict.allow && !by_rule {
+        return Err(GateFailed::saying(format!(
+            "{decision} refused. `--allow-uncommitted` accepts this bundle as it is"
+        ))
+        .into());
+    }
     if !verdict.allow {
         return Err(GateFailed::saying(format!(
             "{decision} refused. The rule is `.yidam/policy/` or the default this binary \
