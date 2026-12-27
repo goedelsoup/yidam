@@ -116,6 +116,11 @@ derives from the tip.* That is checked, not asserted, on two counts:
 - **Only staged block files differ.** The diff from the tip's tree to the merge's tree lists
   only the files `settle` staged. `foreign` is computed already. This holds it on the other
   side.
+
+  *Revised in implementation (#2843).* `foreign` asked which files hold a block, not what was
+  staged in them. So text typed beside a block passed as a refresh of it. The staged files are now
+  compared with a tree `regen` writes from the tip, in a scratch checkout. A file that differs from
+  that tree is foreign.
 - **The blocks are current.** `regen --check` over the merge's tree passes. `settle`'s second
   check already asks this of the staged index, and the index is the merge's tree.
 

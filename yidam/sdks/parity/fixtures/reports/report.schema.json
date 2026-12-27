@@ -8797,7 +8797,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "The Rego rule that fired, fully qualified."
+            "description": "The rule that refused. A Rego rule's own name, or `uncommitted-bundle`, which `policy gate` answers itself for a bundle built over uncommitted edits."
           },
           "msg": {
             "type": "string",
@@ -12457,14 +12457,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Files whose refreshed blocks are staged and not yet committed."
+          "description": "Files staged and not yet committed whose only difference from `HEAD` is what `regen` writes there. A file staged with any other change is not listed, and `--merge` refuses it."
         },
         "dirty": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed."
+          "description": "Tracked files that differ from `HEAD`, where a stale block was found over them. Or, where none does, untracked files that change what `regen` writes. Nothing was refreshed."
         }
       },
       "description": "`phase settle` only. What it did about the REGEN blocks, and what it could not do."

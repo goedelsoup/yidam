@@ -158,6 +158,28 @@ pub(super) fn warn_if_uncommitted(root: &std::path::Path, model: &DomainModel) -
     Ok(true)
 }
 
+/// The flag that accepts a bundle [`refuse_uncommitted`] would refuse, as each command spells it.
+const ALLOW_UNCOMMITTED: &str = "--allow-uncommitted";
+
+/// Why the bundle at `root` may not be sent, where it says that its commit does not hold its
+/// contents (#2899). `None` where it does not say so, and where there is no bundle.
+///
+/// `vault push --bundle` and `policy gate disclose/derived --kind bundle` ask this, and the
+/// scaffold's `release.yml` asks the gate. Not a rule in `.yidam/policy/`: a repository that
+/// replaced `disclose/derived` before this existed would accept every marked bundle and not know.
+/// The flag is the one way to accept one.
+pub(super) fn refuse_uncommitted(root: &std::path::Path) -> Option<String> {
+    let bundle = crate::vault::Derived::Bundle.path(root);
+    let marked = crate::deps::says_uncommitted(std::fs::File::open(bundle).ok()?);
+    marked.then(|| {
+        format!(
+            "`.yidam/bundle.yiz` says `uncommitted: true`: it was built over uncommitted edits, so \
+             the commit it names does not hold its contents. Commit them and build it again, or \
+             pass `{ALLOW_UNCOMMITTED}` to accept it"
+        )
+    })
+}
+
 /// Serialize `model` into the `.yiz` bundle format and return the raw bytes.
 ///
 /// This function is **pure**: it reads no files and has no side effects.

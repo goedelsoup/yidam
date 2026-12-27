@@ -270,29 +270,60 @@ fn git_dir(top: &Path) -> Result<PathBuf> {
     let dir = Git::new(top)
         .args(["rev-parse", "--absolute-git-dir"])
         .run()
-        .context("finding the git directory a staged run works under")?;
+        .context("finding the git directory a scratch worktree goes under")?;
     Ok(PathBuf::from(dir.trim()))
 }
 
-/// A detached worktree of HEAD under the git directory, removed when dropped.
-struct Scratch {
+/// A detached worktree under the git directory, removed when dropped.
+///
+/// An interrupt drops nothing, so [`sweep`] removes what a killed run left, at the next run.
+pub(crate) struct Scratch {
     top: PathBuf,
     path: PathBuf,
 }
 
 impl Scratch {
-    fn add(top: &Path) -> Result<Self> {
+    /// The directory it is checked out in.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// A name under the git directory that nothing holds, before anything is written there.
+    fn reserve(top: &Path, kind: &str) -> Result<Self> {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let git_dir = git_dir(top)?;
         sweep(top, &git_dir);
-        let path = git_dir.join(format!("yidam-staged-{}-{n}", std::process::id()));
+        let path = git_dir.join(format!("{kind}{}-{n}", std::process::id()));
         let scratch = Self {
             top: top.to_path_buf(),
             path,
         };
         // A leftover from an interrupted run would make `worktree add` refuse the path.
         scratch.remove();
+        Ok(scratch)
+    }
+
+    /// `rev`, checked out whole: what REGEN blocks are generated in (RFC-0054 §2.2).
+    ///
+    /// Large files are fetched as any checkout of the person's would fetch them. A generator can
+    /// read one, and a pointer in its place would give another block.
+    pub(crate) fn checkout(top: &Path, rev: &str) -> Result<Self> {
+        let scratch = Self::reserve(top, FOLD)?;
+        Git::new(top)
+            // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
+            .config("core.hooksPath", "/dev/null")
+            .args(["worktree", "add", "--detach", "--quiet"])
+            .arg(&scratch.path)
+            .arg(rev)
+            .run()
+            .context("checking out the commit to generate its REGEN blocks")?;
+        Ok(scratch)
+    }
+
+    /// HEAD with nothing checked out, for a staged run to read its tree into.
+    fn add(top: &Path) -> Result<Self> {
+        let scratch = Self::reserve(top, STAGED)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
             .config("core.hooksPath", "/dev/null")
@@ -315,7 +346,12 @@ impl Scratch {
     }
 }
 
-/// Remove what a staged run killed before its cleanup left: each `yidam-staged-<pid>-…` under
+/// How the scratch entries of a staged run begin, before the pid.
+const STAGED: &str = "yidam-staged-";
+/// How the checkouts REGEN blocks are generated in begin.
+const FOLD: &str = "yidam-fold-";
+
+/// Remove what a run killed before its cleanup left: each [`STAGED`] or [`FOLD`] entry under
 /// the git directory whose process is gone, worktree or index copy, and then the worktree
 /// records that pointed at them. A live run's entries are left alone.
 fn sweep(top: &Path, git_dir: &Path) {
@@ -328,7 +364,7 @@ fn sweep(top: &Path, git_dir: &Path) {
         let name = e.file_name();
         let Some(pid) = name
             .to_str()
-            .and_then(|n| n.strip_prefix("yidam-staged-"))
+            .and_then(|n| n.strip_prefix(STAGED).or_else(|| n.strip_prefix(FOLD)))
             .and_then(|rest| rest.split('-').next())
             .and_then(|p| p.parse::<u32>().ok())
         else {
@@ -517,11 +553,14 @@ mod tests {
         let dead_tree = git_dir.join(format!("yidam-staged-{}-0", u32::MAX));
         let dead_index = git_dir.join(format!("yidam-staged-{}-index", u32::MAX));
         let live = git_dir.join(format!("yidam-staged-{}-index", std::process::id()));
+        let dead_fold = git_dir.join(format!("yidam-fold-{}-0", u32::MAX));
         std::fs::create_dir_all(dead_tree.join("x")).unwrap();
+        std::fs::create_dir_all(dead_fold.join("x")).unwrap();
         std::fs::write(&dead_index, "").unwrap();
         std::fs::write(&live, "").unwrap();
         sweep(tmp.path(), &git_dir);
         assert!(!dead_tree.exists());
+        assert!(!dead_fold.exists());
         assert!(!dead_index.exists());
         assert!(live.exists());
     }

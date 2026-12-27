@@ -2204,10 +2204,13 @@ here or on a remote. Where only a remote has it, `settle` prints the `git branch
 output. Neither is a file whose only change is a refreshed REGEN block. A phase that looked and found
 nothing says so in a question node, and that node is an output. A step that *ran* is work too, though
 it reproduced the bytes already committed. `settle` then says that no file changed. A step that was
-*skipped* is not. To abandon an empty phase, delete its branch: `git branch -D phase/<name>`.
+*skipped* is not. To abandon an empty phase, switch to its baseline,
+then delete the branch: `git branch -D phase/<name>`.
 
 It refuses anything it would have to resolve. The baseline must be an ancestor of the phase.
-The checkout must be the commit, apart from the blocks `settle` staged. The baseline must not
+The checkout must be the commit, apart from the blocks `settle` staged. A staged file is a refreshed
+block only where it is exactly what `regen` writes from the commit. Text staged beside a block is
+refused, and so is a new file that holds one. The baseline must not
 be checked out in another worktree. There, `settle` prints the commands that merge in that
 worktree. Each refusal says *Nothing was merged.* It never merges a
 `propose/*` branch. [RFC-0026 §2](rfcs/0026-orchestrator-layer.md) and PHASES.md state the
@@ -2217,8 +2220,9 @@ The REGEN step is `regen --check`, then `regen`, then `regen --check` again. A s
 refreshed and staged. `--merge` writes them into the merge. The printed sequence opens with the
 `regen:` commit instead, because `git merge --no-ff` refuses a dirty index. A block still stale after the refresh, or one no
 generator writes, is *not ready*, with the remedy `regen --check` prints. Nothing is refreshed
-from a checkout that differs from `HEAD`. A block generated from that tree would not hold
-against the commit. `settle` names the files and the sync instead.
+from a checkout that differs from `HEAD`, or that holds an untracked file a block would count. A
+block generated from that tree would not hold against the commit. `settle` names the files and what
+to do about them instead.
 
 `settle` also asks one question of the template. Did the phase add files outside the laid-out
 directories, and cite no issue on the template's tracker? Then it drafts a `from:derived-repo`
@@ -2448,7 +2452,7 @@ knowledge claim, only the time to re-fetch.
 | `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
 | `vault path <sha256>` | Where the artifact sits locally, or exit 1 — so `… \|\| fetch` works |
 | `vault verify` | Re-hash every cached artifact; exits 1 if any is not what it claims. A [selection](#selecting-artifacts) narrows |
-| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
+| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote. `--allow-uncommitted` sends a bundle that says `uncommitted: true` |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
@@ -2969,6 +2973,9 @@ direction — refuses the push, naming the path. This is the rule
 `.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
+**A bundle that says `uncommitted: true` is refused**, because the commit it names does not hold its
+contents. `--allow-uncommitted` accepts it. It is taken only with `--bundle`.
+
 **A refused `--index`, `--embeddings` or `--bundle` exits 1**, and so does its `--dry-run`. Another
 artifact named in the same command is still sent, recorded and committed first. The refused one is
 not. A catalog artifact that is refused is skipped and leaves the exit at 0.
@@ -3084,7 +3091,7 @@ evaluated in-process — there is no daemon, no sidecar, and no network.
 |---|---|
 | `policy check` | Compile every rule; report each decision and whether it is inherited or this repository's own. Exits 1 if a rule names a builtin this build does not carry, and 2 if a rule does not compile |
 | `policy eval --decision <name>` | Ask one decision about one situation. Reads the input as JSON from `--input <file>` or stdin; `--explain` names the rule that fired |
-| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls |
+| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls. With `--kind bundle` it also refuses a `.yidam/bundle.yiz` that says `uncommitted: true`, unless `--allow-uncommitted` is passed |
 | `policy test` | Run every `test_*` rule in every `*_test.rego` |
 
 `check`, `eval` and `test` need no repository. The default policy is compiled in. Somebody
@@ -3174,7 +3181,8 @@ compiled-in mapping and reads no corpus.
 
 **A bundle over uncommitted edits says so.** Where a file it packs differs from `HEAD`, `bundle`,
 `export --format bundle` and `export --format web` warn and write `uncommitted: true` in the
-bundle's manifest. They exit 0. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
+bundle's manifest. They exit 0. `vault push --bundle` and `policy gate` then refuse to send it,
+unless you pass `--allow-uncommitted`. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
 
 **A declared private path refuses the export.** `export`, in every format, and `bundle` write
 nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and
