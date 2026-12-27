@@ -332,7 +332,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if shallow_local "$origin"; then exit 1; fi
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
-git -C "$tmp/yidam" checkout --quiet "$commit"
+git -C "$tmp/yidam" checkout --quiet "$commit" --
 # What this compiles is `yidam/cli/Cargo.toml`'s `default` set, with one exception. That set
 # includes `vector-read`, which links ONNX Runtime's prebuilt, and that prebuilt needs glibc
 # 2.38 and a newer libstdc++ (release.yml builds the default Linux binary on a host that has
@@ -767,7 +767,15 @@ if shallow_local "$origin"; then exit 1; fi
 echo "fetching $origin at $ref …"
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
 if [ "$ref" != "HEAD" ]; then
-  git -C "$tmp/yidam" checkout --quiet "$ref"
+  # Without the closing `--`, git reads a name that is no ref as a path: `yidam` checked out the
+  # directory, moved nothing and vendored HEAD (#2856). A leading `-` would be an option.
+  case "$ref" in
+    -*) false ;;
+    *) git -C "$tmp/yidam" checkout --quiet "$ref" -- ;;
+  esac || {
+    echo "ERROR: cannot check out '$ref' from $origin. YIDAM_REF names a branch, tag or commit." >&2
+    exit 1
+  }
 fi
 commit=$(git -C "$tmp/yidam" rev-parse HEAD)
 # NO-ROLLBACK BEGIN
