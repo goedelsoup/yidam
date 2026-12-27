@@ -1730,6 +1730,10 @@ clock in `yidam due` counts and ages it. `--format json` holds its words too, in
 removes a record you wrote or edited, or one a reader left. When the finding is gone from a record
 you edited, the run says so. Removing it is then yours.
 
+A class file holds one question for each check. Its question stands while `lint` reports that check
+there, even about another finding. The run then lists the finding that has no question, and names the
+question that stands.
+
 #### A question on a node
 
 `propose` closes a question on a node or a catalog entry once its finding stops failing the gate. The

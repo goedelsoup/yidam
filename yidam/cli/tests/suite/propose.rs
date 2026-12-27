@@ -2029,3 +2029,70 @@ fn accept_counts_what_several_drafts_bring_across_them() {
     assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
 }
+
+const NONE_FAILS: &str = "no finding is failing the gate";
+
+/// A class file keeps its question while its check reports another finding there (RFC-0020). The
+/// run says so, and does not say that nothing fails (#2922).
+#[test]
+fn a_class_file_finding_with_no_question_is_reported_with_the_one_that_stands() {
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::write(root.join(".yidam/config.toml"), "").unwrap();
+    let class = root.join(".yidam/corpus/concept.ont.yml");
+    let bound = |n: &str| format!("    cardinality: bogus-{n}\n");
+    let second = format!(
+        "  - relationship: near\n    target: concept\n    direction: out\n    description: Near.\n{}",
+        bound("b")
+    );
+    append(
+        root,
+        ".yidam/corpus/concept.ont.yml",
+        &(bound("a") + &second),
+    );
+    commit(root, "revise: two bad bounds");
+    assert_quoted(root, &[("open", "bogus-a")]);
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+
+    // Its own finding still fails: nothing to list, and nothing untrue to say.
+    let skipped = |root: &Path| {
+        json(root, &["--dry-run"])["skipped"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let text = propose(root, &["--dry-run"]).stdout;
+    assert!(
+        text.contains("The gate is failing") && !text.contains(NONE_FAILS),
+        "{text}"
+    );
+    assert!(skipped(root).is_empty());
+
+    let held = std::fs::read_to_string(&class).unwrap();
+    std::fs::write(&class, held.replacen(&bound("a"), "", 1)).unwrap();
+    commit(root, "revise: the first is fixed");
+    assert_quoted(root, &[]);
+    let id = held.split("- id: ").nth(1).unwrap().lines().next().unwrap();
+    let rows = skipped(root);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["check"], "edge-cardinality-invalid");
+    assert_eq!(rows[0]["node"], ".yidam/corpus/concept.ont.yml");
+    let text = propose(root, &["--dry-run"]).stdout;
+    for said in [rows[0]["reason"].as_str().unwrap(), &text] {
+        for word in [id, "bogus-a", "bogus-b"] {
+            assert!(said.contains(word), "{word}: {said}");
+        }
+    }
+    assert!(!text.contains(NONE_FAILS), "{text}");
+
+    // With both fixed the question is retired, and then nothing fails.
+    let held = std::fs::read_to_string(&class).unwrap();
+    std::fs::write(&class, held.replacen(&bound("b"), "", 1)).unwrap();
+    commit(root, "revise: and the second");
+    assert_quoted(root, &[("close", "bogus-a")]);
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    let text = propose(root, &["--dry-run"]).stdout;
+    assert!(text.contains(NONE_FAILS), "{text}");
+}

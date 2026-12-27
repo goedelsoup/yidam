@@ -171,6 +171,10 @@ impl Live {
             .insert((check.into(), node.into(), detail.into()));
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.findings.is_empty()
+    }
+
     /// Whether any finding of `check` on `node` is among them.
     pub fn any(&self, check: &str, node: &str) -> bool {
         self.words(check, node).next().is_some()
@@ -206,6 +210,28 @@ impl Live {
             None => self.any(&m.check, node),
         }
     }
+}
+
+/// Why `e` gets no question in a class file whose questions of its check are all about other
+/// findings. `None` where it has none of its check, or one about a finding in `live`.
+///
+/// A class file is matched by check and file (RFC-0020), so the question that stands there is
+/// neither retired nor joined by another. The report names it instead (#2922).
+pub fn asked_of_another(live: &Live, e: &Eligible, text: &str) -> Option<String> {
+    let held = crate::findings::parse(text);
+    let held: Vec<_> = held.iter().filter(|f| f.check == e.check).collect();
+    if held.iter().any(|f| live.holds_record(&e.node, f)) {
+        return None;
+    }
+    let f = held.first()?;
+    Some(format!(
+        "this finding fails and has no question: {}. A class file holds one question for each \
+         check, and `{}` already stands there about another finding: {}. Once that one is \
+         settled, remove its record and the next run asks about this one",
+        flat(&e.detail),
+        f.id,
+        flat(&f.detail)
+    ))
 }
 
 /// The findings of a run that are in `live`, as [`Eligible`] rows.
