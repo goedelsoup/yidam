@@ -995,6 +995,27 @@ fn windows_path_of_url(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+/// The byte a percent-escape names, given the bytes after its `%`. `None` unless the first two
+/// are hex digits.
+///
+/// Not `from_str_radix`, which takes a sign and so read `%+1` as the byte 1 (#2824). Bytes and
+/// not text, because two bytes on can be inside a character.
+pub fn escaped_byte(after: &[u8]) -> Option<u8> {
+    let [high, low, ..] = after else {
+        return None;
+    };
+    Some(hex(*high)? << 4 | hex(*low)?)
+}
+
+fn hex(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// Whether `s` begins with a drive, `C:`, and a separator or nothing.
 fn has_drive(s: &str) -> bool {
     matches!(s.as_bytes(), [d, b':'] | [d, b':', b'/', ..] if d.is_ascii_alphabetic())

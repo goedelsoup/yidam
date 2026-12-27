@@ -234,18 +234,14 @@ fn percent_decode(s: &str) -> Result<String> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let hex = bytes
-                .get(i + 1..i + 3)
-                .and_then(|h| std::str::from_utf8(h).ok())
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            match hex {
+            match crate::paths::escaped_byte(&bytes[i + 1..]) {
                 Some(b) => {
                     out.push(b);
                     i += 3;
                 }
                 None => bail!(
                     "vault url has an invalid percent-escape at byte {i}: {:?}",
-                    &s[i..s.len().min(i + 3)]
+                    s[i..].chars().take(3).collect::<String>()
                 ),
             }
         } else {
@@ -409,6 +405,24 @@ mod tests {
     fn an_invalid_percent_escape_is_an_error_rather_than_a_literal() {
         assert!(open_err("file:///mnt/bad%2").contains("percent-escape"));
         assert!(open_err("file:///mnt/bad%zz").contains("percent-escape"));
+        // `from_str_radix` takes a sign, so this was the byte 1.
+        assert!(open_err("file:///mnt/bad%+1").contains("percent-escape"));
+    }
+
+    /// The message quotes the escape, and a slice of three bytes ended inside the character (#2824).
+    #[test]
+    fn a_percent_escape_cut_short_by_a_multi_byte_character_is_refused() {
+        for (url, quoted) in [
+            ("file:///mnt/%aé", r#"byte 5: "%aé""#),
+            ("file:///mnt/%é/x", r#"byte 5: "%é/""#),
+            ("file:///mnt/%日本", r#"byte 5: "%日本""#),
+        ] {
+            let err = open_err(url);
+            assert!(err.contains("percent-escape"), "{url}: {err}");
+            assert!(err.contains(quoted), "{url}: {err}");
+        }
+        let err = anchor("file:%aé", Path::new("/repo")).unwrap_err();
+        assert!(err.to_string().contains("percent-escape"), "{err}");
     }
 
     /// An `s3://` url now resolves to a real store in a build carrying `vault-s3`, so what is

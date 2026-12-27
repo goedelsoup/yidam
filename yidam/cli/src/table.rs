@@ -665,11 +665,8 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3])
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-            {
+        if bytes[i] == b'%' {
+            if let Some(b) = crate::paths::escaped_byte(&bytes[i + 1..]) {
                 out.push(b);
                 i += 3;
                 continue;
@@ -995,6 +992,11 @@ mod tests {
         assert_eq!(
             row_fragment("row=OH%2C1,3").unwrap(),
             vec!["OH,1".to_string(), "3".to_string()]
+        );
+        // Digits only. A sign is not one, and what is no escape is kept as written.
+        assert_eq!(
+            row_fragment("row=%+1,%aé,%4,%41").unwrap(),
+            ["%+1", "%aé", "%4", "A"]
         );
         assert!(row_fragment("L3").is_none());
         let d = decl();
