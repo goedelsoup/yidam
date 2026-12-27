@@ -343,7 +343,7 @@ impl Drop for Restore {
     fn drop(&mut self) {
         for (path, text) in &self.0 {
             if let Err(e) = std::fs::write(path, text) {
-                eprintln!(
+                crate::stderr::log_line!(
                     "could not put the conflict back in {} ({e}); `git checkout -m -- <file>` does",
                     path.display()
                 );

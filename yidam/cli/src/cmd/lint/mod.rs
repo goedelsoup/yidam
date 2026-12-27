@@ -1322,7 +1322,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
             None => {
                 let said = format!("No conflict in {}. Nothing to resolve.", baseline::RELATIVE);
                 match opts.format.is_json() {
-                    true => eprintln!("{said}"),
+                    true => crate::stderr::log_line!("{said}"),
                     false => println!("{said}"),
                 }
                 None
@@ -1335,7 +1335,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
         let said = resolve::write(&root, &sides, &all)?;
         // The JSON report is stdout's whole content.
         match opts.format.is_json() {
-            true => eprint!("{said}"),
+            true => crate::stderr::log_text!("{said}"),
             false => print!("{said}"),
         }
     }
@@ -1416,7 +1416,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // baseline that does not parse must not be able to fail it (#1623).
     if opts.warn_only {
         let n: usize = all.iter().map(|c| c.violations.len()).sum();
-        eprintln!("{}", warn_line(n));
+        crate::stderr::log_line!("{}", warn_line(n));
         return Ok(());
     }
 
@@ -1433,31 +1433,35 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
         return Ok(());
     }
     if let Some(line) = carried_line(&d) {
-        eprintln!("\n{line}");
+        crate::stderr::log_line!("\n{line}");
     }
     if let Some(line) = d.argument.line() {
-        eprintln!("\n{line}");
+        crate::stderr::log_line!("\n{line}");
     }
 
     if !d.introduced.is_empty() {
-        eprintln!("\nnot in the baseline — introduced by this change:");
+        crate::stderr::log_line!("\nnot in the baseline — introduced by this change:");
         for i in &d.introduced {
-            eprintln!("  [{}] {}", i.check, i.node);
+            crate::stderr::log_line!("  [{}] {}", i.check, i.node);
         }
     }
     if !d.expired.is_empty() {
-        eprintln!("\nbaselined, and out of time — the corpus agreed to deal with these:");
+        crate::stderr::log_line!(
+            "\nbaselined, and out of time — the corpus agreed to deal with these:"
+        );
         for e in &d.expired {
-            eprintln!(
+            crate::stderr::log_line!(
                 "  [{}] {} — baselined {} commit(s) ago",
-                e.check, e.node, e.commits
+                e.check,
+                e.node,
+                e.commits
             );
         }
         // Deliberately does not offer `--bless`. Blessing carries the original `since`
         // forward rather than restamping it, so it would print a reassuring line and
         // change nothing — the two ways out are to fix the finding or to argue, in a
         // decision record, for more time (RFC-0066 §5.2).
-        eprintln!(
+        crate::stderr::log_line!(
             "\nA baseline is a scheduled repayment, not a permanent exemption, and blessing\n\
              again will not clear these — the clock runs from when the debt was first\n\
              accepted. Fix them, or write a decision record that argues why this corpus\n\
@@ -1466,11 +1470,13 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
         );
     }
     if !d.resolved.is_empty() {
-        eprintln!("\nin the baseline but no longer occurring — the baseline is stale:");
+        crate::stderr::log_line!(
+            "\nin the baseline but no longer occurring — the baseline is stale:"
+        );
         for (check, node) in &d.resolved {
-            eprintln!("  [{check}] {node}");
+            crate::stderr::log_line!("  [{check}] {node}");
         }
-        eprintln!(
+        crate::stderr::log_line!(
             "\nfixing a violation is good; leaving it listed is not. A baseline permitted to be\n\
              wrong drifts, and one that over-lists silently re-permits what it over-lists."
         );
@@ -1478,7 +1484,9 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // Only when blessing would actually do something. An expired entry is not fixed by
     // re-recording it, and telling somebody otherwise sends them round a loop.
     if !d.introduced.is_empty() || !d.resolved.is_empty() {
-        eprintln!("\nrun `yidam lint --bless` to record the current state as the new baseline.");
+        crate::stderr::log_line!(
+            "\nrun `yidam lint --bless` to record the current state as the new baseline."
+        );
     }
     Err(GateFailed::saying(verdict(&d)).into())
 }

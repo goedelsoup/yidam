@@ -12,8 +12,8 @@ on that.
 | A command that could not run | Exits 101 | Exits 2 |
 | A command or a flag that `yidam` does not know | Exits 101 | Exits 2 |
 
-The lines that could not be written are lost. A command that prints lines of its own on stderr, such
-as `yidam lint` with findings, can still exit 101.
+The lines that could not be written are lost. Some commands print lines of their own on stderr, as
+`yidam lint` does with findings. Those keep their exit code too (#2944).
 
 A stderr that is open and full is another matter. `yidam serve --mcp` over stdio still waits for
 someone to read it.

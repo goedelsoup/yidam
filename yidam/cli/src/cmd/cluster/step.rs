@@ -177,7 +177,7 @@ pub(super) fn step_in(
     crate::cmd::run::outputs::check_readable(root, input, &produced.outputs)?;
     if !produced.stderr.is_empty() {
         // Passed through, not recorded: a pod's log is not provenance, and the receipt is.
-        eprint!("{}", produced.stderr);
+        crate::stderr::log_text!("{}", produced.stderr);
     }
 
     let receipt = Receipt {

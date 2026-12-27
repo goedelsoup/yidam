@@ -78,9 +78,11 @@ pub(super) fn run(o: &Overrides) -> Result<()> {
     // Said on stderr too, so an operator who never reads the YAML still learns that a
     // binding's record will not land from this workflow (#2326).
     for k in &s.skipped {
-        eprintln!(
+        crate::stderr::log_line!(
             "warning: intersect/{} is not a step: {}. {}.",
-            k.name, k.why, k.instead
+            k.name,
+            k.why,
+            k.instead
         );
     }
     Ok(())

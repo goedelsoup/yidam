@@ -156,7 +156,7 @@ fn refuse_unread(
             None => vec![],
         };
         if readers.is_empty() {
-            eprintln!(
+            crate::stderr::log_line!(
                 "warning: not every file of the submodule at {} could be read at {commit}, the \
                  commit in the index. The gate ran without the rest.",
                 u.path

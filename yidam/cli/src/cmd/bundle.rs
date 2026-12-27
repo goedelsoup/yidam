@@ -129,7 +129,7 @@ pub(super) fn warn_if_uncommitted(root: &std::path::Path, model: &DomainModel) -
         n => format!(" and {n} more"),
     };
     let named: Vec<&str> = files.iter().take(NAMED).map(String::as_str).collect();
-    eprintln!(
+    crate::stderr::log_line!(
         "warning: the bundle is built over uncommitted edits, so commit {} does not hold its \
          contents: {}{more}. Its manifest.yml says `uncommitted: true`.",
         model.provenance.commit,

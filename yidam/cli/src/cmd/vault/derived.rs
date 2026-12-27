@@ -522,10 +522,10 @@ fn send_derived(
 fn render_derived_step(step: &DerivedStep) {
     match step {
         DerivedStep::Local(d) => {
-            eprintln!("{}: routed to the local cache; nothing to send", d.kind());
+            crate::stderr::log_line!("{}: routed to the local cache; nothing to send", d.kind());
         }
-        DerivedStep::Unroutable(d, why) => eprintln!("{}: {why}", d.kind()),
-        DerivedStep::Elsewhere(d, name) => eprintln!(
+        DerivedStep::Unroutable(d, why) => crate::stderr::log_line!("{}: {why}", d.kind()),
+        DerivedStep::Elsewhere(d, name) => crate::stderr::log_line!(
             "{}: routed to `{name}`, which `--vault` leaves out; nothing to send",
             d.kind()
         ),
@@ -798,13 +798,13 @@ fn fetch_derived(
 
 fn render_derived_pull_step(step: &DerivedPullStep) {
     match step {
-        DerivedPullStep::Unrecorded { d, lock } => eprintln!(
+        DerivedPullStep::Unrecorded { d, lock } => crate::stderr::log_line!(
             "{lock} names no {} — `yidam vault push --{}` on a machine that has one records \
              it.",
             d.kind(),
             d.kind()
         ),
-        DerivedPullStep::Elsewhere(d, name) => eprintln!(
+        DerivedPullStep::Elsewhere(d, name) => crate::stderr::log_line!(
             "{}: recorded in `{name}`, which `--vault` leaves out; nothing to fetch",
             d.kind()
         ),
@@ -813,7 +813,7 @@ fn render_derived_pull_step(step: &DerivedPullStep) {
             hash,
             vault,
             store,
-        } => eprintln!("{} {hash} is not in `{vault}` ({store})", d.kind()),
+        } => crate::stderr::log_line!("{} {hash} is not in `{vault}` ({store})", d.kind()),
         DerivedPullStep::Unpacked { d, hash, path } => println!("{} {hash} → {path}", d.kind()),
     }
 }

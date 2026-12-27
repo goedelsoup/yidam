@@ -384,7 +384,7 @@ pub fn reading<T>(f: impl FnOnce() -> T) -> T {
     let read = CheckMode::enter(&READ);
     let out = f();
     for line in read_notes(&read.end()) {
-        eprintln!("{line}");
+        crate::stderr::log_line!("{line}");
     }
     out
 }

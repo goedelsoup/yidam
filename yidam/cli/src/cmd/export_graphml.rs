@@ -81,9 +81,10 @@ pub(crate) fn render_graphml(model: &DomainModel) -> Result<String> {
     for node in &nodes {
         for (target, relationship) in &node.links {
             if !known.contains(target.as_str()) {
-                eprintln!(
+                crate::stderr::log_line!(
                     "[warn] graphml: dangling link {} → {} — edge skipped",
-                    node.id, target
+                    node.id,
+                    target
                 );
                 continue;
             }
