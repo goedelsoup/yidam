@@ -4481,23 +4481,23 @@ fn a_role_that_gives_a_class_and_a_relationship_one_name_is_refused() {
     let binding = root.join(".yidam/intersections/evidence.toml");
     one_name(&binding);
 
-    let refused = |dir: &Path, args: &[&str]| {
+    // The host's own roles sit at the same path, so the message says whose role it is.
+    let refused = |dir: &Path, corpus: &str, args: &[&str]| {
         let said = intersect(dir, args).failed().said();
-        for needle in [
-            ".yidam/roles/evidence/role.toml",
-            "`source` is both a class and a relationship",
-        ] {
-            assert!(said.contains(needle), "{args:?} lacks {needle:?}:\n{said}");
-        }
+        let needle = format!(
+            ".yidam/roles/evidence/role.toml in `{corpus}`: `source` is both a class and a \
+             relationship"
+        );
+        assert!(said.contains(&needle), "{args:?} lacks {needle:?}:\n{said}");
     };
-    refused(&rules, &["check"]);
-    refused(&root, &["run", "evidence"]);
+    refused(&rules, ".", &["check"]);
+    refused(&root, "rules", &["run", "evidence"]);
     let bound = std::fs::read_to_string(&binding).unwrap();
     let class_only = &bound[..bound.find("[layers.relationships.source]").unwrap()];
     std::fs::write(&binding, class_only).unwrap();
-    refused(&root, &["run", "evidence"]);
+    refused(&root, "rules", &["run", "evidence"]);
     std::fs::write(&binding, class_only.replace("source = [\"exhibit\"]\n", "")).unwrap();
-    refused(&root, &["run", "evidence"]);
+    refused(&root, "rules", &["run", "evidence"]);
 }
 
 /// A role that declares no parameter writes no `parameters`, and a norm with no value for a

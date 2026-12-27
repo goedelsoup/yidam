@@ -875,7 +875,7 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
         // A gap carries the term alone, so two gaps on one name read as one (#2829).
         if file.classes.contains_key(rel) {
             bail!(
-                "{toml_rel}: `{rel}` is both a class and a relationship; a gap names a term by its \
+                "{what}: `{rel}` is both a class and a relationship; a gap names a term by its \
                  name alone, so give one of them another name"
             );
         }

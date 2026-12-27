@@ -15,6 +15,9 @@ the name. This includes a role whose class and relationship are both bound, whic
 - the role's `.rego` and `.glu` files
 - each binding or collation that maps it
 
+If the role is another repository's, you cannot rename it. Stay on the yidam you have until that
+repository renames it. Then move your pin to the renamed role, change your binding and upgrade.
+
 No other role has anything to do.
 
 `intersect diff` reads the role at both commits. It refuses a range where either commit pins a role
