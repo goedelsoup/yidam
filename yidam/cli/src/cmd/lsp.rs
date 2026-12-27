@@ -121,13 +121,10 @@ pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let mut out: Vec<u8> = Vec::with_capacity(rest.len());
     let mut left = rest.as_bytes();
     while let [first, after @ ..] = left {
-        let escaped = match (first, after) {
-            (b'%', [high, low, after @ ..]) => hex(*high)
-                .zip(hex(*low))
-                .map(|(high, low)| (high << 4 | low, after)),
-            _ => None,
+        let (byte, after) = match crate::paths::escaped_byte(after) {
+            Some(byte) if *first == b'%' => (byte, &after[2..]),
+            _ => (*first, after),
         };
-        let (byte, after) = escaped.unwrap_or((*first, after));
         out.push(byte);
         left = after;
     }
@@ -141,16 +138,6 @@ pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
 /// one it can cause. A defect it borrows is gone once that is fixed, as #2793 was.
 #[cfg(debug_assertions)]
 const PANICS: &str = "yidam-test:panic";
-
-/// The value of one hex digit. Not `from_str_radix`, which takes a sign and so read `%+1`.
-fn hex(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
-    }
-}
 
 /// `/a/b c.yml` → `file:///a/b%20c.yml`.
 ///
