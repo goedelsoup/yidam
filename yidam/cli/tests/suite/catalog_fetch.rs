@@ -1903,14 +1903,23 @@ fn a_changed_attribute_supersedes_unless_it_is_ignored() {
 /// Data a page carries for its scripts is content, and the scripts are not.
 #[test]
 fn changed_json_in_a_script_supersedes() {
-    let doc = |n: u32| {
+    let doc = |nonce: &str, n: u32| {
         format!(
-            "<title>Rates</title><script id=\"__NEXT_DATA__\" type=\"application/json\">\
-             {{\"rate\":{n}}}</script>"
+            "<!DOCTYPE html><title>Rates</title><script nonce=\"{nonce}\" id=\"__NEXT_DATA__\" \
+             type=\"application/json\">{{\"rate\":{n}}}</script>"
         )
         .into_bytes()
     };
-    Refetched::new("text/html", "", &doc(1), &doc(2)).supersedes();
+    Refetched::new("text/html", "", &doc("n1", 1), &doc("n2", 2)).supersedes();
+    Refetched::new("text/html", "", &doc("n1", 1), &doc("n2", 1)).reads_the_same();
+}
+
+/// XML keeps its figures in attributes, which a page's reading leaves out.
+#[test]
+fn xml_served_as_html_supersedes() {
+    let doc =
+        |rate: &str| format!("<r><subject>Rates</subject><Cube rate=\"{rate}\"/></r>").into_bytes();
+    Refetched::new("text/html", "", &doc("1.08"), &doc("1.19")).supersedes();
 }
 
 /// The server's `charset` is not on the record, and is read when the bytes arrive.

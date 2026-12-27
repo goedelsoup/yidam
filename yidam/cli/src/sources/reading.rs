@@ -8,9 +8,10 @@
 //! - **XML** is read as its element names, attributes and text. An attribute's place in its tag
 //!   does not matter. A namespace declaration is an attribute like any other. Comments,
 //!   processing instructions and whitespace are left out, and `<a/>` is `<a></a>`.
-//! - **HTML**, XHTML included, is read as its text, its `alt` and `value` attributes, the rows and
-//!   cells of its tables, and any script typed as JSON. Other scripts, styles, comments, tags and
-//!   attributes are left out. Whitespace is collapsed, except inside `<pre>`.
+//! - **HTML**, XHTML included, is read as its text, its `alt` and `value` attributes, where its
+//!   tables, rows, cells and form controls stand, and any script typed as JSON. Other scripts,
+//!   styles, comments, tags and attributes are left out. Whitespace is collapsed, except inside
+//!   `<pre>`, where every tag counts by its name.
 //! - **JSON** is read only where the scheme names paths to ignore, as its own text without them.
 //! - A scheme's `ignore` paths are removed from XML and JSON before either is compared.
 //!
@@ -141,6 +142,7 @@ impl Reading {
         self.gap();
     }
 
+    /// Where a tag stood. Inside `<pre>` whitespace is text, so there a tag is marked instead.
     fn gap(&mut self) {
         self.gap |= self.pre == 0;
     }
@@ -177,7 +179,8 @@ fn ignored_attr(ignore: &[Vec<&str>], at: &[&str], name: &str) -> bool {
     })
 }
 
-/// A tag's attributes, whether it closes itself, and how far past its name it ends.
+/// A tag's attributes in order of name, whether it closes itself, and how far past its name it
+/// ends.
 struct Tag<'a> {
     attrs: Vec<(String, &'a str)>,
     closed: bool,
@@ -206,22 +209,8 @@ impl<'a> Tag<'a> {
         loop {
             ws(&mut i);
             match b.get(i)? {
-                b'>' => {
-                    let closed = false;
-                    return Some(Self {
-                        attrs,
-                        closed,
-                        end: i + 1,
-                    });
-                }
-                b'/' if b.get(i + 1) == Some(&b'>') => {
-                    let closed = true;
-                    return Some(Self {
-                        attrs,
-                        closed,
-                        end: i + 2,
-                    });
-                }
+                b'>' => break,
+                b'/' if b.get(i + 1) == Some(&b'>') => break,
                 b'/' => {
                     i += 1;
                     continue;
@@ -253,10 +242,14 @@ impl<'a> Tag<'a> {
                     value = &s[from..i];
                 }
             }
-            if !attrs.iter().any(|(n, _)| *n == name) {
-                attrs.push((name, value));
-            }
+            attrs.push((name, value));
         }
+        // The sort is stable, so the first of two is the one kept.
+        attrs.sort_by(|(a, _), (b, _)| a.cmp(b));
+        attrs.dedup_by(|(b, _), (a, _)| a == b);
+        let closed = b[i] == b'/';
+        let end = i + 1 + usize::from(closed);
+        Some(Self { attrs, closed, end })
     }
 
     /// An XML tag, from the end of its name. `None` where it is not well formed.
@@ -268,7 +261,9 @@ impl<'a> Tag<'a> {
             for (end, closed) in [(">", false), ("/>", true)] {
                 if let Some(after) = rest.strip_prefix(end) {
                     let end = s.len() - after.len();
-                    return Some(Self { attrs, closed, end });
+                    attrs.sort();
+                    let twice = attrs.windows(2).any(|w| w[0].0 == w[1].0);
+                    return (!twice).then_some(Self { attrs, closed, end });
                 }
             }
             let (name, after) = rest.split_once('=')?;
@@ -276,7 +271,7 @@ impl<'a> Tag<'a> {
             let after = after.trim_start();
             let quote = after.chars().next().filter(|c| matches!(c, '"' | '\''))?;
             let (value, after) = after[1..].split_once(quote)?;
-            if !is_xml_name(name) || value.contains('<') || attrs.iter().any(|(n, _)| n == name) {
+            if !is_xml_name(name) || value.contains('<') {
                 return None;
             }
             attrs.push((name.to_string(), value));
@@ -301,6 +296,28 @@ fn html_text(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether an HTML tag's place is marked in a reading. An empty cell holds its place, or a figure
+/// could move to the next column unseen, and so does any element that takes a `value` and has
+/// none. A table's own tags say which one a cell is in. Inside `<pre>` a tag is all that says a
+/// line ended, or where.
+fn placed(name: &str, out: &Reading) -> bool {
+    out.pre > 0
+        || matches!(
+            name,
+            "table"
+                | "tr"
+                | "td"
+                | "th"
+                | "button"
+                | "data"
+                | "input"
+                | "li"
+                | "meter"
+                | "option"
+                | "progress"
+        )
+}
+
 /// What an opening HTML tag adds to a reading, or `None` where it says the page is not UTF-8.
 fn html_open(name: &str, tag: &Tag, skip: impl Fn(&str) -> bool, out: &mut Reading) -> Option<()> {
     if name == "meta" {
@@ -315,8 +332,7 @@ fn html_open(name: &str, tag: &Tag, skip: impl Fn(&str) -> bool, out: &mut Readi
         }
     }
     out.gap();
-    // An empty cell holds its place, or a figure could move to the next column unseen.
-    if matches!(name, "tr" | "td" | "th") {
+    if placed(name, out) {
         out.mark(&format!("<{name}>"));
     }
     for attr in ["alt", "value"] {
@@ -326,6 +342,19 @@ fn html_open(name: &str, tag: &Tag, skip: impl Fn(&str) -> bool, out: &mut Readi
         }
     }
     Some(())
+}
+
+/// What an HTML end tag adds to a reading.
+fn html_close(name: &str, out: &mut Reading) {
+    if name == "pre" {
+        out.pre = out.pre.saturating_sub(1);
+    }
+    out.gap();
+    // Text after a table is not in its last cell. A cell's own end tag may be left out, so it
+    // says nothing.
+    if out.pre > 0 || name == "table" {
+        out.mark(&format!("</{name}>"));
+    }
 }
 
 /// An attribute's value in double quotes, whichever it was written in, its whitespace collapsed.
@@ -340,42 +369,57 @@ fn holds_json(tag: &Tag) -> bool {
     tag.get("type").and_then(Kind::of) == Some(Kind::Json)
 }
 
+/// Whether a declaration, from after its `<!`, is `DOCTYPE html`. `s` is in lower case.
+fn declares_html(s: &str) -> bool {
+    s.strip_prefix("doctype")
+        .and_then(|s| s.trim_start().strip_prefix("html"))
+        .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_whitespace() || c == '>'))
+}
+
+/// A page is one that says it is HTML: by its DOCTYPE, or by a first tag of `<html>`. Any other
+/// markup served as HTML may be XML, whose names and attributes this reading would leave out.
 fn html(text: &str, out: &mut Reading) -> Option<()> {
     // The same length byte for byte, so an index into one is an index into the other.
     let lower = text.to_ascii_lowercase();
     let mut at = 0;
+    let mut page = false;
     while let Some(open) = text[at..].find('<').map(|i| at + i) {
         out.push(&text[at..open]);
         let rest = &lower[open + 1..];
         let closing = rest.starts_with('/');
         let named = &rest[usize::from(closing)..];
         if let Some(body) = rest.strip_prefix("!--") {
-            let past = |end: &str| body.find(end).map(|i| i + end.len());
             let len = if body.starts_with('>') {
                 1
             } else if body.starts_with("->") {
                 2
             } else {
-                past("-->").into_iter().chain(past("--!>")).min()?
+                // The first `-->` or `--!>`, found in one pass. A page may hold many comments.
+                body.match_indices('>')
+                    .map(|(i, _)| i)
+                    .find(|i| body[..*i].ends_with("--") || body[..*i].ends_with("--!"))?
+                    + 1
             };
             at = open + 4 + len;
         } else if rest.starts_with("![cdata[") {
             // Text inside an `<svg>`, a comment anywhere else.
             return None;
         } else if rest.starts_with(['!', '?']) {
+            page |= rest.strip_prefix('!').is_some_and(declares_html);
             at = open + 2 + rest.find('>')?;
         } else if named.starts_with(|c: char| c.is_ascii_alphabetic()) {
             let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>');
             let len = named.find(ends)?;
             let name = &named[..len];
+            page |= name == "html";
+            if !page {
+                return None;
+            }
             let past = open + 1 + usize::from(closing) + len;
             let tag = Tag::html(&text[past..])?;
             at = past + tag.end;
             if closing {
-                if name == "pre" {
-                    out.pre = out.pre.saturating_sub(1);
-                }
-                out.gap();
+                html_close(name, out);
                 continue;
             }
             html_open(name, &tag, |_| false, out)?;
@@ -409,7 +453,7 @@ fn html(text: &str, out: &mut Reading) -> Option<()> {
         }
     }
     out.push(&text[at..]);
-    Some(())
+    page.then_some(())
 }
 
 /// Where in `s` the end tag `</name` starts. Nothing before it is markup.
@@ -484,13 +528,15 @@ fn xml(text: &str, ignore: &[Vec<&str>], out: &mut Reading) -> Option<()> {
                 return None;
             }
             if open.is_empty() {
-                page = local(name) == "html";
+                page = is_xhtml(name, &tag);
             }
             open.push(name);
             if dropped.is_none() {
                 let skip = |attr: &str| ignored_attr(ignore, &open, attr);
                 if ignored(ignore, &open) {
                     dropped = Some(open.len() - 1);
+                    // It stood between its neighbours, inside `<pre>` too.
+                    out.gap = true;
                 } else if page {
                     let name = local(name);
                     html_open(&name, &tag, skip, out)?;
@@ -501,10 +547,8 @@ fn xml(text: &str, ignore: &[Vec<&str>], out: &mut Reading) -> Option<()> {
                         _ => {}
                     }
                 } else {
-                    let mut attrs: Vec<_> = tag.attrs.iter().filter(|(n, _)| !skip(n)).collect();
-                    attrs.sort();
                     let mut mark = format!("<{name}");
-                    for (n, v) in attrs {
+                    for (n, v) in tag.attrs.iter().filter(|(n, _)| !skip(n)) {
                         for part in [" ", n, "=", &quoted(v)] {
                             mark.push_str(part);
                         }
@@ -529,15 +573,22 @@ fn xml(text: &str, ignore: &[Vec<&str>], out: &mut Reading) -> Option<()> {
     open.is_empty().then_some(())
 }
 
+/// Whether an XML document's root is a page's: `html`, in the XHTML namespace.
+fn is_xhtml(root: &str, tag: &Tag) -> bool {
+    let (declared_by, name) = match root.split_once(':') {
+        Some((prefix, name)) => (format!("xmlns:{prefix}"), name),
+        None => ("xmlns".to_string(), root),
+    };
+    let namespace = tag.attrs.iter().find(|(n, _)| *n == declared_by);
+    name == "html" && namespace.is_some_and(|(_, v)| *v == "http://www.w3.org/1999/xhtml")
+}
+
 /// What an end tag adds to a reading of XML.
 fn close(name: &str, page: bool, out: &mut Reading) {
     if !page {
         return out.mark(&format!("</{name}>"));
     }
-    if local(name) == "pre" {
-        out.pre = out.pre.saturating_sub(1);
-    }
-    out.gap();
+    html_close(&local(name), out);
 }
 
 /// A name without its namespace prefix, as HTML writes it.
@@ -672,18 +723,26 @@ mod tests {
         }
     }
 
+    /// A page's reading, from what follows its DOCTYPE.
     fn html(s: &str) -> Option<String> {
-        read(Kind::Html, s, &[])
+        read(Kind::Html, &format!("<!DOCTYPE html>{s}"), &[])
     }
 
     fn xml(s: &str) -> Option<String> {
         read(Kind::Xml, s, &[])
     }
 
+    fn either(kind: Kind, s: &str) -> Option<String> {
+        match kind {
+            Kind::Html => html(s),
+            _ => read(kind, s, &["none"]),
+        }
+    }
+
     /// Each pair is read, and is not read the same.
     fn differ(kind: Kind, pairs: &[(&str, &str)]) {
         for (a, b) in pairs {
-            let (x, y) = (read(kind, a, &["none"]), read(kind, b, &["none"]));
+            let (x, y) = (either(kind, a), either(kind, b));
             assert!(x.is_some() && y.is_some(), "{a}\n{b}\n{x:?} {y:?}");
             assert_ne!(x, y, "{a}\n{b}");
         }
@@ -691,7 +750,7 @@ mod tests {
 
     fn agree(kind: Kind, pairs: &[(&str, &str)]) {
         for (a, b) in pairs {
-            let (x, y) = (read(kind, a, &["none"]), read(kind, b, &["none"]));
+            let (x, y) = (either(kind, a), either(kind, b));
             assert!(x.is_some(), "{a}");
             assert_eq!(x, y, "{a}\n{b}");
         }
@@ -732,6 +791,38 @@ mod tests {
                 // The same, where spaces make the columns.
                 ("<pre>a  5   -</pre>", "<pre>a  -   5</pre>"),
                 ("<pre>5    .</pre>", "<pre>5  .</pre>"),
+                // And where only a tag ends the line.
+                ("<pre>Rate 1<br>0</pre>", "<pre>Rate 10</pre>"),
+                (
+                    "<pre><div>1</div><div>25</div></pre>",
+                    "<pre><div>12</div><div>5</div></pre>",
+                ),
+                (
+                    "<pre>1<div>2</div>5</pre>",
+                    "<pre>1<div>25</div></pre>",
+                ),
+                // Out of the last cell, and out of a table inside another.
+                (
+                    "<table><td>Total<td></table>5",
+                    "<table><td>Total<td>5</table>",
+                ),
+                (
+                    "<table><td>A<table><td>5</table><td>6</table>",
+                    "<table><td>A<table><td>5<td>6</table></table>",
+                ),
+                (
+                    "<table><td>A<table><td>5</table></table>",
+                    "<table><td>A<td><table>5</table></table>",
+                ),
+                // From one control to the next.
+                (
+                    "<p>T<input name=low value=5><input name=high>",
+                    "<p>T<input name=low><input name=high value=5>",
+                ),
+                (
+                    "<p>T<meter value=5></meter><meter></meter>",
+                    "<p>T<meter></meter><meter value=5></meter>",
+                ),
                 // Data a script holds, beside a constant title.
                 (
                     "<title>T</title><script id=__NEXT_DATA__ type=\"application/json\">{\"r\":1}</script>",
@@ -789,6 +880,10 @@ mod tests {
                     "<table>\n<tr>\n<td class=b> 5 ",
                 ),
                 ("<input value='a  b'>", "<input class=x value=\"a b\">"),
+                (
+                    "<pre>5 <a href=/1>x</a></pre>",
+                    "<pre>5 <a href=/2>x</a></pre>",
+                ),
             ],
         );
     }
@@ -811,6 +906,55 @@ mod tests {
             assert_eq!(html(page), None, "{page}");
         }
         assert_eq!(of(Kind::Html, b"<p>caf\xe9</p>", &[]), None);
+    }
+
+    /// XML served as HTML would lose its names and attributes, which are what it says.
+    #[test]
+    fn only_a_document_that_says_it_is_html_is_read_as_html() {
+        let served = |s: &str| read(Kind::Html, s, &[]);
+        for doc in [
+            "<r><subject>Rates</subject><Cube rate='1.08'/></r>",
+            "<?xml version='1.0'?><!-- <html> --><r>T<low>5</low><high/></r>",
+            "<!DOCTYPE htmlish><r>5</r>",
+            "<!DOCTYPE r><r><html>5</html></r>",
+            "</p><html>5",
+            "<p>5</p>",
+            "5",
+        ] {
+            assert_eq!(served(doc), None, "{doc}");
+        }
+        for page in [
+            "<!doctype\nHTML><title>T</title>5",
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><title>T</title>5",
+            "<!-- x --><HTML lang=en>T 5",
+            "<?xml version='1.0'?><html xmlns='http://www.w3.org/1999/xhtml'>T 5</html>",
+        ] {
+            assert_eq!(served(page).as_deref(), Some("T 5"), "{page}");
+        }
+    }
+
+    /// Each of these took minutes when a comment searched the rest of the page, or an attribute
+    /// those before it. The reading runs on its own thread, so a slow one fails and does not hang.
+    #[test]
+    fn a_long_document_is_read_in_time_linear_in_its_length() {
+        let attrs: String = (0..300_000).map(|i| format!(" a{i}='1'")).collect();
+        let (done, read_in) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let comments = "<!--x-->".repeat(600_000);
+            let ends = "<!--x--!>".repeat(600_000);
+            for (kind, page) in [
+                (Kind::Html, format!("<html>T{comments}")),
+                (Kind::Html, format!("<html>T{ends}")),
+                (Kind::Html, format!("<html{attrs}>T")),
+                (Kind::Xml, format!("<a{attrs}>T</a>")),
+            ] {
+                let _ = done.send(of(kind, page.as_bytes(), &[]).is_some());
+            }
+        });
+        for page in 0..4 {
+            let read = read_in.recv_timeout(std::time::Duration::from_secs(60));
+            assert_eq!(read, Ok(true), "document {page}");
+        }
     }
 
     /// Two ISO-2022-JP characters end in the byte of a `<`, and what follows would be a tag.
@@ -865,6 +1009,16 @@ mod tests {
             "{at}"
         );
         assert!(feed(&["rss/@xmlns:a"]).starts_with("<rss> "));
+        // An ignored element still parts the text on either side of it.
+        let parted = |s: &str| read(Kind::Xml, s, &["r/t", "html/pre/t"]).unwrap();
+        assert_eq!(parted("<r>1<t>x</t>2</r>"), "<r> 1 2 </r>");
+        assert_eq!(parted("<r>1<t>x</t>2</r>"), parted("<r>1<t>y</t>2</r>"));
+        let pre = |s: &str| {
+            parted(&format!(
+                "<html xmlns='http://www.w3.org/1999/xhtml'><pre>{s}</pre></html>"
+            ))
+        };
+        assert_ne!(pre("1<t>x</t>2"), pre("12"));
         // A path matching nothing removes nothing: a prefix, another case, no prefix.
         for miss in [
             "rss/channel/lastbuilddate",
@@ -911,7 +1065,8 @@ mod tests {
     /// XHTML is a page, whatever syntax it is in.
     #[test]
     fn xhtml_is_read_as_html_is() {
-        let page = |s: &str| xml(&format!("<html xmlns='x'><body>{s}</body></html>"));
+        const NS: &str = "xmlns='http://www.w3.org/1999/xhtml'";
+        let page = |s: &str| xml(&format!("<html {NS}><body>{s}</body></html>"));
         assert_eq!(
             page("<script>n1</script><style>s</style><p class='c'>a</p>").as_deref(),
             Some("a")
@@ -919,6 +1074,9 @@ mod tests {
         for (a, b) in [
             ("<td>5</td><td/>", "<td/><td>5</td>"),
             ("<pre>5  .</pre>", "<pre>5 .</pre>"),
+            ("<pre>1<br/>0</pre>", "<pre>10</pre>"),
+            ("<table><td/></table>5", "<table><td>5</td></table>"),
+            ("<input value='5'/><input/>", "<input/><input value='5'/>"),
             ("T<img alt='1'/>", "T<img alt='2'/>"),
             (
                 "T<script type='application/json'>1</script>",
@@ -931,9 +1089,22 @@ mod tests {
         assert_eq!(page("T<meta charset='EUC-JP'/>"), None);
         let ignoring = |s: &str| read(Kind::Xml, s, &["html/input/@value", "html/i"]);
         assert_eq!(
-            ignoring("<html>T<input value='1'/><i>1</i></html>"),
-            ignoring("<html>T<input value='2'/><i>2</i></html>")
+            ignoring(&format!("<html {NS}>T<input value='1'/><i>1</i></html>")),
+            ignoring(&format!("<html {NS}>T<input value='2'/><i>2</i></html>"))
         );
+        // A root of that name in no namespace, or another, is XML like any other.
+        let cube = |ns: &str, rate: &str| {
+            xml(&format!(
+                "<h:html xmlns:h='{ns}'>T<Cube rate='{rate}'/></h:html>"
+            ))
+        };
+        assert_ne!(cube("x", "1.08"), cube("x", "1.19"));
+        assert_ne!(
+            xml("<html>T<Cube rate='1.08'/></html>"),
+            xml("<html>T<Cube rate='1.19'/></html>")
+        );
+        let xhtml = cube("http://www.w3.org/1999/xhtml", "1.08");
+        assert_eq!(xhtml.as_deref(), Some("T"));
         let beer = "<beer><style>IPA</style></beer>";
         assert!(xml(beer).unwrap().contains("IPA"));
     }

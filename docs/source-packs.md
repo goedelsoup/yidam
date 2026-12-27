@@ -495,16 +495,22 @@ The report says `bytes changed, text did not`.
 | Format | What is compared |
 |---|---|
 | XML | Element names, attribute names and values, and text. |
-| HTML and XHTML | The text, the `alt` and `value` attributes, table rows and cells, and scripts typed as JSON. |
+| HTML and XHTML | The text, the `alt` and `value` attributes, the place of tables, cells and form controls, and scripts typed as JSON. |
 | JSON | Every key and value, without the paths in `ignore`. Without an `ignore`, JSON is not compared. |
 | Anything else | Nothing. A new digest is a new version. |
 
-The media type the server declared picks the format.
+The media type the server declared picks the format, and the document confirms it:
+
+- An answer served as `text/html` must have an HTML `DOCTYPE`, or `<html>` as its first tag. Any other is not read, since it may be XML.
+- An answer served as XML is read as XHTML where its root is `html` in the namespace `http://www.w3.org/1999/xhtml`. Any other is read as XML.
+
+What each format compares:
 
 - **In XML**, whitespace, comments and processing instructions do not count. Nor does the order of attributes. A namespace declaration such as `xmlns:dc` is an attribute like any other.
-- **In HTML**, a script typed `application/json` or `application/ld+json` is content. Every other script is left out, and so is every style and comment.
-- **No other HTML attribute counts.** A change to `href`, `datetime`, a `<meta>` tag's `content` or an `<ol>` tag's `start` does not supersede.
-- Whitespace in HTML is collapsed, except inside `<pre>`.
+- **In HTML**, a script typed as JSON is content. Its type is `application/json`, `text/json`, or one that ends in `+json`. Every other script is left out, and so is every style and comment.
+- **No other HTML attribute counts.** A change to `href`, `datetime`, `colspan`, a `<meta>` tag's `content` or an `<ol>` tag's `start` does not supersede.
+- A hidden input's `value` counts. A page that writes a new token into one supersedes on every fetch.
+- Whitespace in HTML is collapsed, except inside `<pre>`. There the name of every tag counts too.
 
 A document that cannot be read supersedes by its digest.
 That covers a parse failure, a document with nothing to compare, and a file over 64 MiB.
