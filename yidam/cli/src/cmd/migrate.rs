@@ -408,10 +408,9 @@ pub struct MigrateReport {
     /// reaches for, and for the same reason: inventing one costs twice, because
     /// `lint --commits` reports it and `classify_commit` files it as Epistemic.
     pub commit_subject: String,
-    /// What to stage before that commit, once applied. The printed report's alone: JSON names
-    /// every file already, under `edits`, `moves`, `changes`, `record` and `decision`.
-    #[serde(skip)]
-    pub(crate) to_stage: Option<ToStage>,
+    /// What to stage before that commit: the paths the printed `git add` names. JSON has it on
+    /// every run, empty where there is nothing to stage (#2898).
+    pub(crate) to_stage: ToStage,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -451,7 +450,7 @@ impl MigrateReport {
             blocked: vec![],
             record: String::new(),
             commit_subject: String::new(),
-            to_stage: None,
+            to_stage: ToStage::default(),
         }
     }
 
@@ -2412,7 +2411,7 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
             }
         );
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2460,7 +2459,7 @@ fn render_locations(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2520,7 +2519,7 @@ fn render_used_by(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2576,7 +2575,7 @@ fn render_pins(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2645,7 +2644,7 @@ fn render_references(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2697,7 +2696,7 @@ fn render_findings(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2750,7 +2749,7 @@ fn render_routes(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 
@@ -2875,7 +2874,7 @@ fn render_scaffold(r: &MigrateReport) -> String {
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }
-    out.push_str(&to_stage::render(r.to_stage.as_ref(), &r.commit_subject));
+    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
 }
 

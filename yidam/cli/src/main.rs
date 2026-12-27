@@ -725,6 +725,11 @@ fn run() -> Result<()> {
         command().print_help()?;
         std::process::exit(2);
     };
+    // Before the two warnings, so that neither keeps a server from starting (#2859).
+    #[cfg(feature = "serve-http")]
+    if let Command::Serve(args) = &command {
+        args.never_wait_for_stderr()?;
+    }
     // Before doing any work, and for every subcommand: a `yidam` from elsewhere answering
     // for a repository that pins its own is the failure that reads as success.
     yidam::warn_if_shadowed();

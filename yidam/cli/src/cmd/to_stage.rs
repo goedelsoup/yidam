@@ -20,18 +20,25 @@ const NAMED: usize = 10;
 
 const YIDAM: &str = ".yidam/";
 
-/// How to stage what a command wrote.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How to stage what a command wrote. The default is a run with nothing to stage.
+///
+/// JSON carries [`Self::paths`] alone, as a plain array (#2898).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
 pub(crate) struct ToStage {
+    /// What the command names, each path as it is on disk: not quoted, and with no pathspec magic.
+    paths: Vec<String>,
     /// The whole `git add` command. Empty where git ignores everything that was written.
+    #[serde(skip)]
     command: String,
     /// Paths it wrote that git ignores, so that no `git add` of them works.
+    #[serde(skip)]
     ignored: Vec<String>,
 }
 
 /// How to stage `files`, each a repository-relative path that was written, moved or deleted.
-/// `None` where there is no repository to stage into, or nothing git would take.
-pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> Option<ToStage> {
+/// Empty where there is no repository to stage into.
+pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> ToStage {
     let names = |git: Git| -> Option<BTreeSet<String>> {
         let out = git.try_run()?;
         let names = out.split('\0').filter(|n| !n.is_empty());
@@ -39,7 +46,9 @@ pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> 
     };
     // `git add` refuses its whole command over a path that is neither on disk nor in the index,
     // which is what the old path of an untracked node is.
-    let tracked = names(Git::new(root).args(["ls-files", "-z"]))?;
+    let Some(tracked) = names(Git::new(root).args(["ls-files", "-z"])) else {
+        return ToStage::default();
+    };
     let on_disk = |f: &String| root.join(f).exists();
     let mut paths: BTreeSet<String> = files
         .into_iter()
@@ -67,9 +76,6 @@ pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> 
     } else if paths.len() > NAMED {
         paths = paths.iter().map(|p| area(p).to_string()).collect();
     }
-    if paths.is_empty() && ignored.is_empty() {
-        return None;
-    }
     // Every path is from the top of the repository, and git reads one from where it is run.
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     let here = std::env::current_dir().is_ok_and(|cwd| same(&cwd, root));
@@ -78,10 +84,11 @@ pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> 
         true => String::new(),
         false => format!("git add -A {}", words.collect::<Vec<_>>().join(" ")),
     };
-    Some(ToStage {
+    ToStage {
+        paths: paths.into_iter().collect(),
         command,
         ignored: ignored.into_iter().collect(),
-    })
+    }
 }
 
 /// The directory of `.yidam/` a path is in, or the path itself where it is in none.
@@ -119,18 +126,16 @@ fn quoted(path: &str) -> String {
 }
 
 /// The lines a report ends with: what to stage, then the subject to commit it under.
-pub(crate) fn render(to_stage: Option<&ToStage>, subject: &str) -> String {
+pub(crate) fn render(to_stage: &ToStage, subject: &str) -> String {
     let mut out = String::new();
-    if let Some(s) = to_stage {
-        if !s.ignored.is_empty() {
-            out.push_str("\ngit ignores these, so a commit leaves them out:");
-            for path in &s.ignored {
-                let _ = write!(out, "\n  {path}");
-            }
+    if !to_stage.ignored.is_empty() {
+        out.push_str("\ngit ignores these, so a commit leaves them out:");
+        for path in &to_stage.ignored {
+            let _ = write!(out, "\n  {path}");
         }
-        if !s.command.is_empty() {
-            let _ = write!(out, "\nstage: {}", s.command);
-        }
+    }
+    if !to_stage.command.is_empty() {
+        let _ = write!(out, "\nstage: {}", to_stage.command);
     }
     let _ = write!(out, "\ncommit: {subject}");
     out
@@ -173,7 +178,7 @@ mod tests {
         }
         let line = || {
             let files = [".yidam/x.yml", "AGENTS.md"].map(String::from);
-            to_stage(tmp.path(), files).unwrap().command
+            to_stage(tmp.path(), files).command
         };
         assert_eq!(line(), "git add -A :/.yidam/x.yml :/AGENTS.md");
         std::fs::remove_file(tmp.path().join(".yidam/a.yml")).unwrap();
@@ -191,7 +196,9 @@ mod tests {
     fn there_is_nothing_to_stage_outside_a_repository() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.md"), "a\n").unwrap();
-        assert_eq!(to_stage(tmp.path(), ["a.md".to_string()]), None);
-        assert_eq!(render(None, "migrate: a"), "\ncommit: migrate: a");
+        let none = to_stage(tmp.path(), ["a.md".to_string()]);
+        assert_eq!(none, ToStage::default());
+        assert_eq!(render(&none, "migrate: a"), "\ncommit: migrate: a");
+        assert_eq!(serde_json::to_string(&none).unwrap(), "[]");
     }
 }

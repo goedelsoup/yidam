@@ -2,7 +2,8 @@
 //!
 //! A migration's report is one struct and every operation fills a different part of it, so no
 //! single run carries it. Each operation here runs with `--dry-run`, over a corpus made to give
-//! it something to say, and between them they carry every field the contract declares.
+//! it something to say, and one is applied, because a dry run has nothing to stage. Between them
+//! they carry every field the contract declares.
 
 use crate::common::{assert_emits, assert_shape};
 use crate::migrate::{carrying_a_legacy_paragraph, with_old_agents, with_old_scaffold};
@@ -15,7 +16,12 @@ const ENTRY: &str = ".yidam/catalog/usgs-nwis.md";
 
 /// `migrate <operation> --dry-run --format json`: the report, whatever the exit status.
 fn plan(c: &Corpus, operation: &[&str]) -> serde_json::Value {
-    let args = [&["migrate", "--dry-run", "--format", "json"], operation].concat();
+    report(c, &[&["migrate", "--dry-run"], operation].concat())
+}
+
+/// `args` with `--format json` after the command: the report, whatever the exit status.
+pub(crate) fn report(c: &Corpus, args: &[&str]) -> serde_json::Value {
+    let args = [&args[..1], &["--format", "json"], &args[1..]].concat();
     let out = crate::common::yidam()
         .current_dir(c.path())
         .args(&args)
@@ -98,6 +104,9 @@ fn every_migration_reports_what_the_contract_declares() {
     let claims = "used-by:\n  - ../corpus/reach/withdrawn.yml\n";
     std::fs::write(c.path().join(ENTRY), format!("{head}{claims}{tail}")).unwrap();
     docs.push(plan(&c, &["used-by"]));
+
+    let c = Corpus::new();
+    docs.push(report(&c, &["migrate", "class", "gage", "station"]));
 
     assert_emits("migrate", &docs, &[]);
     assert_shape("migrate", &docs, &[]);

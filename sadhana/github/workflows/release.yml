@@ -303,6 +303,13 @@ jobs:
           ls -l .yidam/bundle.yiz
           sha256sum .yidam/bundle.yiz > bundle.yiz.sha256
 
+      # A bundle names the commit it was built at. Where a step above changed a
+      # file it packs, that commit does not hold what a consumer would install,
+      # and the bundle's manifest says `uncommitted: true`. The gate refuses it.
+      # To publish one on purpose, add `--allow-uncommitted` to this line.
+      - name: The bundle must hold what its commit holds
+        run: yidam policy gate disclose/derived --kind bundle
+
       - name: Publish
         if: startsWith(github.ref, 'refs/tags/v')
         env:

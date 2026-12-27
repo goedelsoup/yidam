@@ -670,6 +670,9 @@ yidam: 4661 line(s) were dropped here, because stderr did not take them in time
 If you see that line, read stderr all the time, or send it to a file. A client can cause a line
 with no token, so an unread pipe can be filled from outside.
 
+ONNX Runtime embeds a query, and has log lines of its own. They go the same way, and start with
+`onnxruntime:`. It says only errors, unless `ORT_LOG` asks for more.
+
 A server that ends with an error waits up to 2 seconds for its last lines to be read. It waits as
 long before it serves its first client, if the pipe it was started on is already full.
 

@@ -1101,6 +1101,7 @@ mod tests {
             url: "../controls".into(),
             sha256: crate::deps::corpus_digest(&copy.join("corpus")).unwrap(),
             commit: Some(commit.into()),
+            uncommitted: false,
             genesis: None,
             model: None,
             dims: None,

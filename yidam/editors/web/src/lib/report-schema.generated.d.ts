@@ -2039,6 +2039,10 @@ export interface YidamReportEnvelope {
    */
   commit_subject?: string;
   /**
+   * `rename` and `migrate`. What to stage before the commit, since neither command stages anything: the paths the `stage:` line of the text report names, relative to `root`. A moved file is here at both its old path and its new one. Past ten files it names their directories instead, and it is `.yidam` where an earlier move was not staged. Each path is as it is on disk, so stage them with `git -C <root> --literal-pathspecs add -A -- <paths>`. If the array is empty, do NOT run `git add`: with no paths that command stages every change in the repository. A path git ignores is omitted, and nothing in the report says so; only the text report lists those. Always present. Empty for a dry run, a refusal, a migration with nothing to do, a corpus in no git repository, and a run whose every written file git ignores.
+   */
+  to_stage?: string[];
+  /**
    * `regen --check` only. REGEN blocks whose committed content is not what their generator produces. Empty when `passed`. Computed by running the same generator list `yidam regen` runs — a check walking its own list would be the third list that command exists to have prevented.
    */
   stale?: {
@@ -2964,7 +2968,7 @@ export interface YidamReportEnvelope {
    */
   deny?: {
     /**
-     * The Rego rule that fired, fully qualified.
+     * The rule that refused. A Rego rule's own name, or `uncommitted-bundle`, which `policy gate` answers itself for a bundle built over uncommitted edits.
      */
     rule: string;
     /**
@@ -4846,11 +4850,11 @@ export interface YidamReportEnvelope {
       generator: string;
     }[];
     /**
-     * Files whose refreshed blocks are staged and not yet committed.
+     * Files staged and not yet committed whose only difference from `HEAD` is what `regen` writes there. A file staged with any other change is not listed, and `--merge` refuses it.
      */
     staged: string[];
     /**
-     * Tracked files that differ from `HEAD`, where a stale block was found over them. Nothing was refreshed.
+     * Tracked files that differ from `HEAD`, where a stale block was found over them. Or, where none does, untracked files that change what `regen` writes. Nothing was refreshed.
      */
     dirty: string[];
   };

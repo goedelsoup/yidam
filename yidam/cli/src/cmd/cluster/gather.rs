@@ -210,6 +210,7 @@ fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Sou
             url: lock.url.clone(),
             sha256: lock.sha256.clone(),
             commit: Some(ask.pin.clone()),
+            uncommitted: false,
             genesis: None,
             model: None,
             dims: None,
