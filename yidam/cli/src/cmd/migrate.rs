@@ -735,13 +735,19 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
     Some((s, s + item.len()))
 }
 
-/// Whether a scalar as written is `value`: the same bytes, or what YAML reads them as. Read
-/// and not only unquoted, because [`yaml_token`] writes escapes.
+/// Whether a scalar as written is `value`: the same bytes, or one quoted scalar that reads as it.
+/// Read and not only unquoted, because [`yaml_token`] writes escapes.
+///
+/// Nothing else is read. An anchor, a tag or a comment after a tab is part of what is written, and
+/// a token that matched would be replaced with it.
 fn spells(written: &str, value: &str) -> bool {
     use yidam_core::yaml::Value;
+    let quoted = written.starts_with(['"', '\''])
+        && super::rename::flow_scalar(written, 0).is_some_and(|(_, _, end)| end == written.len());
     written == value
-        || yidam_core::yaml::from_str::<Value>(written)
-            .is_ok_and(|read| read.as_str() == Some(value))
+        || quoted
+            && yidam_core::yaml::from_str::<Value>(written)
+                .is_ok_and(|read| read.as_str() == Some(value))
 }
 
 /// `value` spelled so that YAML reads it back as exactly that string.
@@ -3950,6 +3956,36 @@ mod tests {
                     assert_eq!(&flow[s..e], token);
                 }
             }
+        }
+    }
+
+    /// Only the value's own text is the value: replacing an anchor, a tag or a comment with it
+    /// would delete them, and an alias to that anchor would no longer parse.
+    #[test]
+    fn a_token_that_is_more_than_the_value_is_not_the_value() {
+        for written in ["old", "\"old\"", "'old'", "\"\\x6fld\""] {
+            assert!(spells(written, "old"), "{written}");
+        }
+        for written in [
+            "&a old",
+            "&a \"old\"",
+            "!!str old",
+            "old\t# note",
+            "\"old\"\t# note",
+            "\"old\"\t# \"note\"",
+            "'old'\t# 'note'",
+        ] {
+            assert!(!spells(written, "old"), "{written}");
+            assert_eq!(
+                list_item_on(&format!("  - {written}"), "old"),
+                None,
+                "{written}"
+            );
+            assert_eq!(
+                values_item_on(&format!("values: [{written}, b]"), "old"),
+                None,
+                "{written}"
+            );
         }
     }
 

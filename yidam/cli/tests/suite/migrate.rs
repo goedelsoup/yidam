@@ -522,6 +522,38 @@ fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
     }
 }
 
+/// A value written with an anchor, a tag or a comment after a tab is more than the value, on the
+/// declaration or on an instance. The rename is refused and nothing is written.
+#[test]
+fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
+    let old = "cubic feet per second";
+    let rename = ["migrate", "value", "gage", "units", old, "cfs"];
+    for written in [
+        format!("&u {old}"),
+        format!("!!str {old}"),
+        format!("{old}\t# note"),
+        format!("\"{old}\"\t# \"note\""),
+    ] {
+        let declared = Corpus::new();
+        with_units_set(&declared, &format!("    values:\n      - {written}\n"));
+        let held = Corpus::new();
+        with_units_set(&held, &format!("    values: [{old}]\n"));
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = held
+            .read(node)
+            .replace(&format!("units: {old}"), &format!("units: {written}"));
+        assert!(text.contains(&written), "the fixture drifted:\n{text}");
+        std::fs::write(held.path().join(node), text).unwrap();
+        held.git(&["commit", "-qam", "migrate: a value written another way"]);
+        for c in [declared, held] {
+            assert!(c.gate_is_clean(), "{written}");
+            let (ok, out) = c.run(&rename);
+            assert!(!ok && out.contains("cannot rewrite"), "{written}: {out}");
+            assert!(!c.dirty(), "{written}");
+        }
+    }
+}
+
 /// The refusals, each of which leaves the tree as it found it: no set, a value outside it,
 /// and a rename onto a value already in it, which would merge two.
 #[test]
