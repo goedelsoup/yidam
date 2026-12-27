@@ -105,7 +105,11 @@ pub fn name_from_url(url: &str) -> String {
 
 // ── I/O ───────────────────────────────────────────────────────────────────────
 
+/// The lock's name in `.yidam/tonpa/`, as [`crate::paths::tonpa_lock_path`] spells it.
+pub(super) const LOCK_FILE: &str = "tonpa.lock";
+
 pub fn save_config(config: &TonpaConfig, path: &Path) -> Result<()> {
+    crate::deps::refuse_linked_config(path)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -116,6 +120,7 @@ pub fn save_config(config: &TonpaConfig, path: &Path) -> Result<()> {
 
 pub fn save_lock(lock: &LockFile, path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
+        crate::deps::refuse_linked(parent, LOCK_FILE)?;
         std::fs::create_dir_all(parent)?;
     }
     let text = toml::to_string_pretty(lock).context("serialising tonpa.lock")?;

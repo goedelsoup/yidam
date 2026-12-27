@@ -319,9 +319,11 @@ fn swap_in_bundle(
     swap_in(tonpa_dir, name, |fresh| extract_bundle(data, fresh))
 }
 
-/// Refuse to install `name` where a link stands in the way of its copy or of its staging.
+/// Refuse to install or remove `name` where a link stands in the way of its copy, of its staging
+/// or of the lock that is saved after it.
 pub(super) fn refuse_links(tonpa_dir: &Path, name: &str) -> Result<()> {
     crate::deps::refuse_linked(tonpa_dir, name)?;
+    crate::deps::refuse_linked(tonpa_dir, super::config::LOCK_FILE)?;
     for staged in ["new", "old"] {
         crate::deps::refuse_linked(tonpa_dir, &format!("{SWAP_DIR}/{name}.{staged}"))?;
     }

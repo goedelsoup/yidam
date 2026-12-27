@@ -3519,9 +3519,9 @@ fn a_step_over_a_linked_dependency_directory_is_refused() {
         "--vault-url",
         &vault,
     ]);
-    assert_ne!(code, 0, "{stdout}");
+    assert_eq!(code, 2, "{stdout}{stderr}");
     assert!(
-        stderr.contains("`.yidam/tonpa` is a symlink, so nothing is installed through it"),
+        stderr.contains("`.yidam/tonpa` is a symlink, so nothing is installed"),
         "{stderr}"
     );
     let left = |dir: &Path| {

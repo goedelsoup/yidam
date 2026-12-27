@@ -1440,10 +1440,10 @@ pub fn extract_bundle(
     unpacked
 }
 
-/// Refuse to install at `<tonpa_dir>/<rel>` through a link.
+/// Refuse to change what is at `<tonpa_dir>/<rel>` through a link.
 ///
 /// `.yidam`, `.yidam/tonpa` and each directory from there down to `rel` itself are looked at and
-/// not followed. An install makes every one of them a directory, and one not there yet is fine.
+/// not followed. tonpa makes every one of them itself, and one not there yet is fine.
 ///
 /// What installs calls this before it fetches or makes anything, rather than [`extract_bundle`]
 /// at the end of it: by then the directories are made, and a pinned path is not unpacked at all.
@@ -1459,6 +1459,20 @@ pub(crate) fn refuse_linked(tonpa_dir: &Path, rel: &str) -> anyhow::Result<()> {
     }
     match held.iter().find(|at| is_link(at)) {
         Some(at) => Err(linked(tonpa_dir, at)),
+        None => Ok(()),
+    }
+}
+
+/// [`refuse_linked`] for `.yidam/tonpa.toml`, which is beside `.yidam/tonpa` and not in it.
+#[cfg(feature = "tonpa")]
+pub(crate) fn refuse_linked_config(config_path: &Path) -> anyhow::Result<()> {
+    let tonpa_dir = config_path.with_extension("");
+    match [config_path.parent(), Some(config_path)]
+        .into_iter()
+        .flatten()
+        .find(|at| is_link(at))
+    {
+        Some(at) => Err(linked(&tonpa_dir, at)),
         None => Ok(()),
     }
 }
@@ -1484,8 +1498,8 @@ fn is_link(at: &Path) -> bool {
 fn linked(tonpa_dir: &Path, at: &Path) -> anyhow::Error {
     let root = tonpa_dir.ancestors().nth(2).unwrap_or(tonpa_dir);
     anyhow::anyhow!(
-        "`{}` is a symlink, so nothing is installed through it; remove it, or put a real \
-         directory in its place",
+        "`{}` is a symlink, so nothing is installed, written or removed through it; remove it, \
+         or put a real file or directory in its place",
         crate::paths::rel_to(root, at)
     )
 }

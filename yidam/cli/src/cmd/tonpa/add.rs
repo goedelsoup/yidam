@@ -31,6 +31,7 @@ pub async fn cmd_add(
 ) -> Result<()> {
     let mut config = load_config(config_path)?;
     let mut lock = load_lock(lock_path)?;
+    crate::deps::refuse_linked_config(config_path)?;
 
     let mut dep = parse_source(source)?;
     // An export is read at a commit, so only a pinned path has one (RFC-0063 §1).

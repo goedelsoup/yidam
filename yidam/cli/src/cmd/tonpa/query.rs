@@ -519,6 +519,7 @@ pub async fn cmd_update(
         return Ok(());
     }
 
+    crate::deps::refuse_linked_config(config_path)?;
     let mut changed = false;
     let mut config_changed = false;
     // A node count or a base corrected in the lock (#1960, #2568). It saves the lock, but it
