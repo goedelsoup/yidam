@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::Result;
 use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
@@ -292,9 +293,10 @@ fn ort_dylib(env: &Env) -> Option<PathBuf> {
     env.path(&env::ORT_DYLIB_PATH)
 }
 
-/// What `ORT_LOG` says. One that cannot be read says nothing, as `ort` has it.
+/// What `ORT_LOG` says, exactly as set. `ort` compares it untrimmed and so does every other
+/// command, through `ort` (#2911). One that is not UTF-8 says nothing, as `ort` has it.
 fn ort_log(env: &Env) -> Option<String> {
-    env.string(&env::ORT_LOG).ok().flatten()
+    env.raw(&env::ORT_LOG)?.to_str().map(str::to_string)
 }
 
 impl Runtime {
@@ -415,19 +417,49 @@ fn log_through_queue(
     if !crate::stderr::is_queued() {
         return Ok(());
     }
-    let least = least_severe(runtime.ort_log.as_deref());
-    let ours = environment
-        .with_logger(std::sync::Arc::new(move |level, _, _, at, message| {
-            if level >= least {
-                crate::stderr::log_line!("onnxruntime: {level:?}: {message} ({at})");
-            }
-        }))
-        .commit();
     // One for each process: the second embedder finds the first one's.
-    if ours {
+    static DONE: Mutex<bool> = Mutex::new(false);
+    once_it_succeeds(&DONE, || {
+        let least = least_severe(runtime.ort_log.as_deref());
+        environment
+            .with_logger(std::sync::Arc::new(move |level, _, _, at, message| {
+                if level >= least {
+                    for line in prefixed(level, at, message) {
+                        crate::stderr::log_line!("{line}");
+                    }
+                }
+            }))
+            .commit();
         ort::environment::Environment::current()?.set_log_level(least);
+        Ok(())
+    })
+}
+
+/// Run `f` unless it has succeeded before. A caller who comes while it runs waits for it.
+///
+/// ONNX Runtime takes its options once, and the environment made of them may still fail. So a
+/// second call has to go on to the level even though the options are already there (#2911).
+fn once_it_succeeds(done: &Mutex<bool>, f: impl FnOnce() -> Result<()>) -> Result<()> {
+    let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+    if !*done {
+        f()?;
+        *done = true;
     }
     Ok(())
+}
+
+/// What ONNX Runtime said, with where it came from on each line of it, so that a line in the
+/// middle of a message is known for ONNX Runtime's too (#2911).
+fn prefixed<'a>(
+    level: ort::logging::LogLevel,
+    at: &'a str,
+    message: &'a str,
+) -> impl Iterator<Item = String> + 'a {
+    // A message with nothing in it is still one line.
+    message
+        .trim_end()
+        .split('\n')
+        .map(move |line| format!("onnxruntime: {level:?}: {} ({at})", line.trim_end()))
 }
 
 /// What `ort` takes a value of `ORT_LOG` to mean: these five words, and `error` for any other.
@@ -467,6 +499,55 @@ fn runtime(runtime: &Runtime) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ort`'s own reading of the variable is an exact match, so a space is another word (#2911).
+    #[test]
+    fn the_log_level_is_read_exactly_as_ort_reads_it() {
+        use ort::logging::LogLevel;
+        for (value, level) in [
+            ("info", LogLevel::Info),
+            (" info", LogLevel::Error),
+            ("info ", LogLevel::Error),
+            ("INFO", LogLevel::Error),
+            ("", LogLevel::Error),
+        ] {
+            let read = ort_log(&Env::of(&[("ORT_LOG", value)]));
+            assert_eq!(least_severe(read.as_deref()), level, "{value:?}");
+        }
+        assert_eq!(ort_log(&Env::default()), None);
+    }
+
+    #[test]
+    fn every_line_of_a_message_says_whose_it_is() {
+        let said =
+            |message| prefixed(ort::logging::LogLevel::Info, "a.cc:1", message).collect::<Vec<_>>();
+        assert_eq!(said("one"), ["onnxruntime: Info: one (a.cc:1)"]);
+        assert_eq!(
+            said("one\r\ntwo\n"),
+            [
+                "onnxruntime: Info: one (a.cc:1)",
+                "onnxruntime: Info: two (a.cc:1)"
+            ]
+        );
+        assert_eq!(said(""), ["onnxruntime: Info:  (a.cc:1)"]);
+    }
+
+    /// The environment that cannot be made the first time is made the second, level and all.
+    #[test]
+    fn what_failed_is_tried_again_and_what_succeeded_is_not() {
+        let done = Mutex::new(false);
+        let mut ran = 0;
+        let mut run = |result| {
+            once_it_succeeds(&done, || {
+                ran += 1;
+                result
+            })
+        };
+        assert!(run(Err(anyhow::anyhow!("no environment"))).is_err());
+        assert!(run(Ok(())).is_ok());
+        assert!(run(Err(anyhow::anyhow!("not reached"))).is_ok());
+        assert_eq!(ran, 2);
+    }
 
     /// The default the config falls back to has to be one this build can actually resolve, or
     /// every index build and every query fails on a name nobody chose.

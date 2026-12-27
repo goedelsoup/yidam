@@ -678,6 +678,14 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     address is followed only on the scheme, host and port that answered. Without `paginate`, an
     answer that is not HTML and links a next page is refused. A page refused partway records
     nothing. Settled in #2837 (§5).
+20. **A re-fetch supersedes when its text changes, not its bytes.** The digest alone was the rule,
+    and a build date or a nonce then owed every citing node a re-read at each fetch. XML
+    is compared by its names, attributes and text, and HTML by its text, `alt`, `value`, table
+    cells and JSON scripts. XML and JSON leave out the paths a scheme lists in `ignore`, where
+    `@name` is an attribute; JSON is compared only where a scheme lists some. Where either side has no reading, the digest decides. The new
+    record names the one it matches in `same_text_as:`, because the clock is computed on machines
+    that hold neither artifact. Any other change to an HTML page, such as a link's
+    target, is reported and does not supersede. Settled in #2838 (§5).
 
 ## Open questions
 

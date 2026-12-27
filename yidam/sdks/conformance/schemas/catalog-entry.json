@@ -71,6 +71,11 @@
             "description": "YYYY-MM-DD. When these bytes were obtained — distinct from the entry's own `retrieved:`, which is about the record.",
             "type": "string"
           },
+          "same_text_as": {
+            "description": "The `sha256` of the earlier record these bytes read the same as. `yidam catalog fetch` writes it when the bytes changed and what they say did not. Such a record supersedes nothing.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "sha256": {
             "description": "64 lowercase hex characters. Lowercase because hex is case-insensitive and a content-addressed store is not — two spellings would be two keys for one artifact.",
             "pattern": "^[0-9a-f]{64}$",

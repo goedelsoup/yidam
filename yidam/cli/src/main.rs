@@ -702,11 +702,11 @@ fn run() -> Result<()> {
             // whole tool. This is the one place the short listing can mislead, so it is the
             // one place that says where the rest are.
             if e.kind() == ErrorKind::InvalidSubcommand {
-                eprintln!(
+                yidam::say_last(format_args!(
                     "note: `yidam --help-all` lists every command, not just the common ones."
-                );
+                ));
             }
-            eprintln!("\n{}", yidam::running_binary_note());
+            yidam::say_last(format_args!("\n{}", yidam::running_binary_note()));
             std::process::exit(2);
         }
         Err(e) => e.exit(),
@@ -725,11 +725,13 @@ fn run() -> Result<()> {
         command().print_help()?;
         std::process::exit(2);
     };
-    // Before the two warnings, so that neither keeps a server from starting (#2859).
+    // Before the two warnings, so that neither keeps a server from starting (#2859). Held to the
+    // end, so a panic in one of them is heard as one in the server is (#2914).
     #[cfg(feature = "serve-http")]
-    if let Command::Serve(args) = &command {
-        args.never_wait_for_stderr()?;
-    }
+    let _heard = match &command {
+        Command::Serve(args) => Some(args.never_wait_for_stderr()?),
+        _ => None,
+    };
     // Before doing any work, and for every subcommand: a `yidam` from elsewhere answering
     // for a repository that pins its own is the failure that reads as success.
     yidam::warn_if_shadowed();

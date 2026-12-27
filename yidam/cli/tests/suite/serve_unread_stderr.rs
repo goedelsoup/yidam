@@ -299,37 +299,71 @@ fn a_flood_of_refused_tokens_is_answered_and_every_dropped_line_is_counted() {
 fn shadowed_repo() -> tempfile::TempDir {
     let repo = fixture_repo();
     std::fs::create_dir_all(repo.path().join(".yidam/bin")).unwrap();
-    std::fs::write(repo.path().join(".yidam/bin/yidam"), "another binary").unwrap();
+    let pin = format!(".yidam/bin/yidam{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(repo.path().join(pin), "another binary").unwrap();
     repo
+}
+
+/// The status of a request that a tokenless server answers and one with a token may refuse, or
+/// `None` if nobody answered it.
+fn listed(addr: &str, token: &str) -> Option<u16> {
+    let list = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    let ask = format!(
+        "POST /mcp HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n\
+         Content-Length: {}\r\n\r\n{list}",
+        list.len()
+    );
+    let response = send(addr, &ask).ok()?;
+    (!response.is_empty()).then(|| status_of(&response))
 }
 
 /// Start a server where another binary is pinned, with this for its stderr, and ask if it is up.
 ///
 /// `main` warns of the pin before the command runs. The port is chosen here, since nobody can
-/// read which one the server chose.
+/// read which one the server chose. Another process can take it in between (#2914), and then the
+/// server ends with 2 and is given another. The token is this server's own, so an answer that
+/// depends on it came from no other.
 fn starts_with_its_pin_shadowed(stderr: PipeWriter) {
     let repo = shadowed_repo();
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = free.local_addr().unwrap();
-    drop(free);
-    let mut server = Serving(
-        common::yidam()
-            .env_remove(yidam::env::SERVE_TOKEN.name)
-            .current_dir(repo.path())
-            .args(["serve", "--mcp", "--http", "--port"])
-            .arg(addr.port().to_string())
-            .stdout(Stdio::null())
-            .stderr(stderr)
-            .spawn()
-            .expect("the binary starts"),
-    );
-    let deadline = Instant::now() + PATIENCE;
-    while TcpStream::connect(addr).is_err() {
-        assert_eq!(server.0.try_wait().unwrap(), None, "the server ended");
-        assert!(Instant::now() < deadline, "the server never started");
-        std::thread::sleep(Duration::from_millis(20));
+    let conf = tempfile::TempDir::new().unwrap();
+    let file = conf.path().join("token");
+    const TRIES: usize = 5;
+    for attempt in 1..=TRIES {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = free.local_addr().unwrap();
+        drop(free);
+        let token = format!("only-{}-{}", addr.port(), std::process::id());
+        std::fs::write(&file, &token).unwrap();
+        let mut server = Serving(
+            common::yidam()
+                .env_remove(yidam::env::SERVE_TOKEN.name)
+                .current_dir(repo.path())
+                .args(["serve", "--mcp", "--http", "--port"])
+                .arg(addr.port().to_string())
+                .arg("--token-file")
+                .arg(&file)
+                .stdout(Stdio::null())
+                .stderr(stderr.try_clone().unwrap())
+                .spawn()
+                .expect("the binary starts"),
+        );
+        let addr = addr.to_string();
+        let deadline = Instant::now() + PATIENCE;
+        let ended = loop {
+            if listed(&addr, &token) == Some(200) && listed(&addr, "another") == Some(401) {
+                healthy(&addr);
+                return;
+            }
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "the server never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(ended.code(), Some(2), "the server ended");
+        eprintln!("attempt {attempt} of {TRIES}: port {addr} was taken");
     }
-    healthy(&addr.to_string());
+    panic!("the server ended with 2 on each of {TRIES} ports");
 }
 
 /// The pipe the last server filled, which a supervisor hands to the next one (#2859).
@@ -341,13 +375,30 @@ fn a_shadowed_pin_keeps_no_server_from_starting_while_stderr_is_full() {
     drop(reader);
 }
 
-/// The queue drops the warning that cannot be written. Every other command still panics on it,
-/// which is #2796.
+/// The queue drops the warning that cannot be written. [`closed_stderr`] has the other commands,
+/// which have no queue.
+///
+/// [`closed_stderr`]: super::closed_stderr
 #[test]
 fn a_shadowed_pin_keeps_no_server_from_starting_when_nobody_can_read() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     starts_with_its_pin_shadowed(writer);
+}
+
+/// A start that is refused is over in the 2 seconds the last line waits, with the warning and the
+/// reason both unread (#2859). The limit leaves the rest for a machine that is busy.
+#[test]
+fn a_shadowed_pin_keeps_no_refusal_from_ending_while_stderr_is_full() {
+    let repo = shadowed_repo();
+    let (reader, writer) = std::io::pipe().unwrap();
+    let _full = Full::keep(writer.try_clone().unwrap());
+    let started = Instant::now();
+    let mut server = Serving::start(repo.path(), &["--bind", "nope"], writer);
+    assert_eq!(server.ended().code(), Some(2));
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(20), "it took {took:?} to end");
+    drop(reader);
 }
 
 /// And where somebody reads, the warning is heard, before anything the server says itself.
@@ -459,6 +510,30 @@ mod onnx_runtime {
     fn it_logs_nothing_unless_asked() {
         let repo = indexed_repo();
         let (_server, addr, stderr, _writer) = announced(repo.path(), &[]);
+        retrieve(&addr);
+        let _ = send(&addr, "nonsense\r\n\r\n");
+        let (said, _) = read_until(stderr, |line| line.starts_with("connection error: "));
+        assert_eq!(said.len(), 1, "{said:?}");
+    }
+
+    /// `ort` compares `ORT_LOG` exactly as it is set, so a space makes `verbose` a word it does
+    /// not know. `yidam retrieve` leaves the variable to `ort`, and the server reads it itself
+    /// (#2911): neither says a word more than the other does.
+    #[test]
+    fn it_reads_the_level_as_ort_does() {
+        let repo = indexed_repo();
+        let spaced = Some(("ORT_LOG", " verbose"));
+        let ran = common::yidam()
+            .envs(spaced)
+            .current_dir(repo.path())
+            .args(["retrieve", "a claim"])
+            .output()
+            .unwrap();
+        let by_ort = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{by_ort}");
+        assert!(!by_ort.contains("onnxruntime"), "{by_ort}");
+
+        let (_server, addr, stderr, _writer) = announced_with(repo.path(), &[], spaced);
         retrieve(&addr);
         let _ = send(&addr, "nonsense\r\n\r\n");
         let (said, _) = read_until(stderr, |line| line.starts_with("connection error: "));

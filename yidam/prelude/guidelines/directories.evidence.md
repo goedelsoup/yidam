@@ -121,6 +121,13 @@ node citing Ohio's until an edit made only to satisfy the clock (#1432). A recor
 keyed record and an unkeyed one are two sources, because the unkeyed one says nothing about which
 resource it was.
 
+## same-text-as
+
+A feed that states when it was built has new bytes on every fetch. By its digest each one was a new
+edition, and `yidam due` held every citing node for a re-read that had nothing to find (#2838). The
+fetch compares what the document says instead, and keeps its answer here, because the comparison needs both
+artifacts and another machine may hold neither. A record without the key supersedes by its digest.
+
 ## bytes-present-is-per-machine
 
 Every check in `yidam lint` reads the working tree and nothing else. A gate whose verdict depended

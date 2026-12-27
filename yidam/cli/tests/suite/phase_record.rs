@@ -1947,6 +1947,54 @@ fn settle_names_the_branch_to_make_where_only_the_remote_has_the_position() {
     assert_eq!(f.json(&renamed)["baseline"], "ma/registrar");
 }
 
+/// A remote's own name may hold a slash. The position it holds still outranks `--baseline`, and
+/// is still listed (#2921).
+#[test]
+fn a_position_on_a_remote_whose_name_has_a_slash_is_found() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(&root, &["remote", "add", "team/origin", "/nowhere"]);
+    git(
+        &root,
+        &[
+            "update-ref",
+            "refs/remotes/team/origin/ma/clerk",
+            "ma/clerk",
+        ],
+    );
+    git(&root, &["branch", "-q", "-D", "ma/clerk"]);
+
+    let before = refs(&f);
+    let (_, stderr, ok) = f.run(&["phase", "settle", "--baseline", "main", "--merge"]);
+    assert!(!ok, "main overruled a baseline the remote still has");
+    assert!(
+        stderr.contains("git branch ma/clerk team/origin/ma/clerk"),
+        "{stderr}"
+    );
+    assert_eq!(refs(&f), before, "a refusal moved a ref");
+
+    let report = f.json(&["phases"]);
+    let rows = report["phases"].as_array().unwrap();
+    let held = "team/origin/ma/clerk";
+    let row = rows.iter().find(|r| r["ref_name"] == held);
+    assert_eq!(row.expect("not listed")["state"], "position", "{report}");
+}
+
+/// `x/ma/clerk` on a remote is a branch of that name, and not the position `ma/clerk`.
+#[test]
+fn a_branch_that_only_ends_like_the_position_does_not_hold_it() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(&root, &["remote", "add", "origin", "/nowhere"]);
+    git(
+        &root,
+        &["update-ref", "refs/remotes/origin/x/ma/clerk", "ma/clerk"],
+    );
+    git(&root, &["branch", "-m", "ma/clerk", "ma/registrar"]);
+    let settle = ["phase", "settle", "--baseline", "ma/registrar"];
+    assert_eq!(f.json(&settle)["baseline"], "ma/registrar");
+}
+
 /// Only a phase settles onto what a record names. A resolution branch that carries a phase's
 /// record, under the same last segment, still settles onto `main`.
 #[test]

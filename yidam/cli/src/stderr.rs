@@ -12,6 +12,9 @@
 //! in this program does: with no server there is nobody for a wait to hold up, and over stdio the
 //! one client holds both ends.
 //!
+//! `main` writes with these too, so what it says before or after a command never changes the
+//! command's exit code (#2796).
+//!
 //! `cmd/serve/`, `model.rs` and `tiers.rs` deny `clippy::print_stderr`, so an `eprintln!` in any
 //! of them fails clippy. The last two are there because loading a corpus runs them, which a
 //! server does while it answers probes and again after each write. A module that starts to run
@@ -71,16 +74,6 @@ pub(crate) fn log_always(line: Arguments<'_>) {
     }
 }
 
-/// A warning that `main` gives before the command runs.
-///
-/// With no queue this is `eprintln!`, panic and all, which is #2796.
-pub(crate) fn warn_first(line: Arguments<'_>) {
-    match QUEUE.get() {
-        Some(queue) => queue.push(line),
-        None => eprintln!("{line}"),
-    }
-}
-
 /// Wait until no line is waiting to be written, for [`LAST_WAIT`] at most.
 pub(crate) fn flush() {
     if let Some(queue) = QUEUE.get() {
@@ -90,12 +83,12 @@ pub(crate) fn flush() {
 
 /// The last line before this process exits. `main` calls it with why a command failed.
 ///
-/// The queue's thread ends with the process, so this waits for it. With no queue this is
-/// `eprintln!`, panic and all, which is #2796.
+/// The queue's thread ends with the process, so this waits for it. A write that fails is dropped,
+/// so the process exits with the code it was going to and not with a panic's (#2796).
 pub fn say_last(line: Arguments<'_>) {
     match QUEUE.get() {
         Some(queue) => queue.push_last(line, LAST_WAIT),
-        None => eprintln!("{line}"),
+        None => write_line(&mut std::io::stderr(), line),
     }
 }
 
@@ -140,7 +133,9 @@ pub(crate) fn never_wait() -> std::io::Result<HeardOnPanic> {
 }
 
 /// Waits for the queue when it is dropped by a panic. An error is [`say_last`]'s to wait for.
-pub(crate) struct HeardOnPanic;
+/// With no queue there is nothing to wait for.
+#[must_use = "a panic after this is dropped may end the process before its message is written"]
+pub struct HeardOnPanic;
 
 impl Drop for HeardOnPanic {
     fn drop(&mut self) {
