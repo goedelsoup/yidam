@@ -1,8 +1,9 @@
 use anyhow::Result;
 use std::path::Path;
 
+use crate::cmd::phases::phase_tally;
 use crate::corpus::Corpus;
-use crate::git::{genesis_date, phase_tally};
+use crate::git::genesis_date;
 use crate::paths::{yidam_catalog_dir, yidam_corpus_dir, yidam_index_dir};
 use crate::regen::update_file_regen;
 

@@ -89,7 +89,7 @@ use clap::Subcommand;
 
 use crate::capabilities::{Manifest, MANIFEST};
 use crate::cmd::propose::write::{
-    commit_tree, current_branch, git, head, short_of, swap_branch, Swap, TempIndex,
+    branch_tip, commit_tree, current_branch, git, head, short_of, swap_branch, Swap, TempIndex,
 };
 use crate::cmd::run::receipt::sha256;
 use crate::paths::require_yidam_repo;
@@ -161,6 +161,13 @@ pub enum PhaseCommand {
         /// then switch to the baseline and delete the phase branch
         #[arg(long)]
         merge: bool,
+        /// The baseline to settle onto, by name, where the phase's record cannot say
+        ///
+        /// For a phase that an older yidam opened in a repository with `ma/*` branches, and for
+        /// one whose baseline has been renamed. Refused where it disagrees with a record whose
+        /// baseline still exists.
+        #[arg(long, value_name = "BRANCH")]
+        baseline: Option<String>,
         /// With `--merge`, what the phase produced — replaces the drafted tally in the subject
         #[arg(long, value_name = "TEXT", requires = "merge")]
         summary: Option<String>,
@@ -181,9 +188,10 @@ pub fn run(sub: PhaseCommand) -> Result<()> {
         PhaseCommand::Run { dry_run, format } => run_phase(dry_run, format),
         PhaseCommand::Settle {
             merge,
+            baseline,
             summary,
             format,
-        } => settle(merge.then_some(summary), format),
+        } => settle(baseline.as_deref(), merge.then_some(summary), format),
     }
 }
 
@@ -313,6 +321,16 @@ fn branch_exists(root: &Path, branch: &str) -> bool {
     .is_ok()
 }
 
+/// Whether `name` is an elector's position, `ma/<name>`.
+fn is_position(name: &str) -> bool {
+    name.strip_prefix("ma/").is_some_and(|n| !n.is_empty())
+}
+
+/// Whether `name` is a branch PHASES.md settles a phase onto.
+fn is_baseline(root: &Path, name: &str) -> bool {
+    is_position(name) || crate::git::base_branch(root).as_deref() == Some(name)
+}
+
 /// The baseline a phase begins from: the branch checked out, or the one `--from` names.
 ///
 /// A detached HEAD is never read as a baseline, even at `main`'s own commit. Which branch a
@@ -335,15 +353,13 @@ fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Res
              yidam phase start {slug} --type {kind} --from {base}"
         );
     };
-    let is_base = crate::git::base_branch(root).as_deref() == Some(named);
-    let is_position = named.strip_prefix("ma/").is_some_and(|n| !n.is_empty());
-    if !is_base && !is_position {
+    if !is_baseline(root, named) {
         bail!(
             "`{named}` is not a baseline — PHASES.md branches a phase from `main`, or from the \
              elector's `ma/<name>` position.\n  Name one of those with `--from`."
         );
     }
-    let Some(tip) = crate::cmd::propose::write::branch_tip(root, named) else {
+    let Some(tip) = branch_tip(root, named) else {
         bail!(
             "there is no local branch `{named}` to branch a phase from.\n  \
              `git branch --list main 'ma/*'` lists the baselines here."
@@ -402,6 +418,8 @@ pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Resu
 
     let input = Input {
         commit: parent.clone(),
+        // The branch checked out may be no baseline at all, and then there is none to record.
+        baseline: is_baseline(&root, &from).then(|| from.clone()),
         manifest_sha256: at.digest(MANIFEST)?,
         config_sha256: at.digest(".yidam/config.toml")?,
         kuten: held.name.clone(),
@@ -1137,7 +1155,7 @@ struct SettleReport {
     phase: String,
     r#type: String,
     branch: String,
-    /// The baseline this phase settles onto — `main`, or `master` where that is the name.
+    /// The baseline this phase settles onto: `main`, `master` or an elector's `ma/<name>`.
     baseline: String,
     /// Commits unique to the branch. `PHASES.md`: *a phase that never produces commits is an
     /// open inquiry thread, not a settled phase.*
@@ -1317,16 +1335,95 @@ struct RegenSettle {
     dirty: Vec<String>,
 }
 
+/// The remote-tracking ref that holds branch `name`, as `<remote>/<name>`, where one does.
+fn remote_copy(root: &Path, name: &str) -> Option<String> {
+    let pattern = format!("refs/remotes/*/{name}");
+    let args = ["for-each-ref", "--format=%(refname:lstrip=2)", &pattern];
+    paths(git(root, None, &args, None)).into_iter().next()
+}
+
+/// The branch this phase settles onto: the one its record names (#2840).
+///
+/// `named` is `--baseline`, for a record that cannot say. That is one an older binary wrote, or
+/// one whose branch is gone. A record that names a branch still here outranks it, because a
+/// phase settled elsewhere carries the rest of its own baseline there with it, unresolved.
+///
+/// A record naming none, in a repository with no `ma/*` branch, can only mean `main`.
+fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String> {
+    let recorded = rec.input.baseline.as_deref();
+    let here = |name: &str| branch_tip(root, name).is_some();
+    if let Some(recorded) = recorded.filter(|b| !here(b)) {
+        if let Some(remote) = remote_copy(root, recorded) {
+            bail!(
+                "this phase was opened from {recorded}, and this clone holds it only as {remote}.\n  \
+                 Make the branch here, then settle again:\n\n    git branch {recorded} {remote}\n\n  \
+                 If {recorded} was renamed or deleted, drop the old name, then name the baseline \
+                 with `--baseline`:\n\n    git branch -d -r {remote}"
+            );
+        }
+    }
+    if let Some(named) = named {
+        // Any recorded baseline is outranked only once its branch is gone.
+        if let Some(recorded) = recorded.filter(|b| *b != named && here(b)) {
+            bail!(
+                "this phase was opened from {recorded}, so it settles onto {recorded} and not \
+                 onto {named}.\n  \
+                 `--baseline` is for a phase whose record names no baseline, or one that is gone."
+            );
+        }
+        if !is_baseline(root, named) {
+            bail!(
+                "`{named}` is not a baseline — PHASES.md settles a phase onto `main`, or onto \
+                 the elector's `ma/<name>` position."
+            );
+        }
+        if !here(named) {
+            bail!("there is no local branch `{named}` to settle this phase onto.");
+        }
+        return Ok(named.to_string());
+    }
+    let positions: Vec<crate::git::PhaseRef> = crate::git::phase_refs(root)
+        .into_iter()
+        .filter(|r| r.kind == crate::git::RefKind::Position)
+        .collect();
+    if let Some(recorded) = recorded.filter(|b| is_position(b)) {
+        if here(recorded) {
+            return Ok(recorded.to_string());
+        }
+        bail!(
+            "this phase was opened from {recorded}, and there is no such branch now.\n  \
+             If it was renamed, name it: `yidam phase settle --baseline <branch>`. \
+             `git branch --list main 'ma/*'` lists the baselines here."
+        );
+    }
+    let base = crate::git::base_branch(root);
+    if rec.input.baseline.is_none() && !positions.is_empty() {
+        let names: Vec<&str> = base
+            .iter()
+            .map(String::as_str)
+            .chain(positions.iter().map(|r| r.name.as_str()))
+            .collect();
+        bail!(
+            "this phase's record does not say which baseline it was opened from, and this \
+             repository has more than one: {}.\n  \
+             An older yidam opened it, or it was opened from a branch that is not a baseline. \
+             Name the one it settles onto:\n\n    yidam phase settle --baseline <branch>",
+            names.join(", ")
+        );
+    }
+    base.context(
+        "no `main` or `master` to settle onto — PHASES.md settles a phase onto the baseline",
+    )
+}
+
 /// `settle`, and with `merge` (the `--summary`, if any) the merge written.
-fn settle(merge: Option<Option<String>>, format: Format) -> Result<()> {
+fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) -> Result<()> {
     let root = crate::paths::working_root()?;
     require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "phase settle")?;
     let (branch, slug, rec) = current_phase(&root)?;
 
-    let Some(baseline) = crate::git::base_branch(&root) else {
-        bail!("no `main` or `master` to settle onto — PHASES.md settles a phase onto the baseline");
-    };
+    let baseline = settles_onto(&root, &rec, named)?;
 
     let not_base = format!("^{baseline}");
     let commits = git(
@@ -1916,10 +2013,12 @@ mod args_tests {
         {
             PhaseCommand::Settle {
                 merge,
+                baseline,
                 summary,
                 format,
             } => {
                 assert!(merge);
+                assert_eq!(baseline, None);
                 assert_eq!(summary.as_deref(), Some("two nodes"));
                 assert!(!format.is_json());
             }

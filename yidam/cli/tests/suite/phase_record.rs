@@ -1702,6 +1702,267 @@ fn settle_merge_refuses_a_baseline_checked_out_in_another_worktree() {
     assert_eq!(refs(&f), before);
 }
 
+// ── the baseline a phase settles back onto (#2840) ────────────────────────────
+
+/// `yidam init --example rulebook`: three electors, each on an `ma/*` branch.
+fn collective() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let f = Fixture { dir };
+    std::fs::create_dir(f.root()).unwrap();
+    common::git::init(&f.root(), "t@yidam.test", "Tester");
+    git(&f.root(), &["config", "commit.gpgsign", "false"]);
+    f.ok(&["init", "--example", "rulebook"]);
+    f
+}
+
+/// [`collective`], with phase `q2` opened from `ma/clerk`, checked out, and one commit into it.
+fn clerks_phase() -> Fixture {
+    let f = collective();
+    git(&f.root(), &["switch", "-q", "ma/clerk"]);
+    f.ok(&["phase", "start", "q2", "--type", "investigation"]);
+    git(&f.root(), &["switch", "-q", "phase/q2"]);
+    commit_on_phase(&f, &["docs/q2.md"], "docs: what the clerk found");
+    f
+}
+
+fn sha(f: &Fixture, rev: &str) -> String {
+    git(&f.root(), &["rev-parse", rev])
+}
+
+/// The row `yidam phases` prints for phase `q2`, read at `root`.
+fn row_of_q2(f: &Fixture) -> serde_json::Value {
+    let report = f.json(&["phases"]);
+    let rows = report["phases"].as_array().unwrap();
+    rows.iter()
+        .find(|r| r["ref_name"].as_str().unwrap().ends_with("phase/q2"))
+        .unwrap_or_else(|| panic!("no row for q2: {report}"))
+        .clone()
+}
+
+/// Rewrite the record on the phase checked out as an older binary would have written it.
+fn forget_the_baseline(f: &Fixture, slug: &str) {
+    let rel = format!(".yidam/phases/{slug}.yml");
+    let text = std::fs::read_to_string(f.root().join(&rel)).unwrap();
+    let older: String = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("baseline:"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(older, text, "the record named no baseline: {text}");
+    put(f, &rel, &older);
+    commit_all(f, "scaffold: a record from before the baseline was held");
+}
+
+/// A phase opened from an elector's position settles onto it, and `main` does not move.
+#[test]
+fn settle_merge_lands_a_phase_on_the_position_it_was_opened_from() {
+    let f = clerks_phase();
+    assert_eq!(f.record("q2")["input"]["baseline"], "ma/clerk");
+    let (main, clerk, tip) = (sha(&f, "main"), sha(&f, "ma/clerk"), sha(&f, "HEAD"));
+    // The opening commit and the one above: the clerk's own position is not the phase's work.
+    let row = row_of_q2(&f);
+    assert_eq!(
+        (&row["state"], &row["commits"]),
+        (&"active".into(), &2.into())
+    );
+
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["baseline"], "ma/clerk", "{report}");
+    assert_eq!(report["commits"], 2, "{report}");
+    assert_eq!(sha(&f, "main"), main, "main moved");
+    assert_eq!(sha(&f, "ma/clerk^1"), clerk);
+    assert_eq!(sha(&f, "ma/clerk^2"), tip);
+    assert_eq!(
+        git(&f.root(), &["branch", "--show-current"]),
+        "ma/clerk",
+        "the checkout is left on the baseline"
+    );
+    assert!(report["merged"]["deleted"].as_bool().unwrap(), "{report}");
+}
+
+/// Without `--merge` the commands name the position, and the phase they settle reads settled:
+/// here, in `yidam status`, and in a clone that holds both branches only as remote ones.
+#[test]
+fn a_phase_settled_by_hand_onto_its_position_reads_settled() {
+    let f = clerks_phase();
+    let main = sha(&f, "main");
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["baseline"], "ma/clerk", "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    assert!(text.contains("git switch ma/clerk"), "{text}");
+    assert!(!text.contains("git switch main"), "{text}");
+
+    f.resync();
+    let root = f.root();
+    git(&root, &["switch", "-q", "ma/clerk"]);
+    let merge = "phase: q2 — what the clerk found";
+    git(&root, &["merge", "-q", "--no-ff", "-m", merge, "phase/q2"]);
+    assert_eq!(sha(&f, "main"), main);
+    assert_eq!(row_of_q2(&f)["state"], "settled");
+    let status = f.json(&["status"]);
+    // The example's own resolution branch is the other one.
+    assert_eq!(status["settled_phases"], 2, "{status}");
+    assert_eq!(status["active_phases"], 0, "{status}");
+
+    let clone = Fixture {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    git(&root, &["switch", "-q", "main"]);
+    git(
+        clone.dir.path(),
+        &["clone", "-q", root.to_str().unwrap(), "repo"],
+    );
+    let row = row_of_q2(&clone);
+    assert_eq!(row["ref_name"], "origin/phase/q2");
+    assert_eq!(row["state"], "settled", "{row}");
+}
+
+/// An older record names no baseline. Where the repository has positions it could mean any of
+/// them, so `settle` asks and moves nothing; where it has none it can only mean `main`.
+#[test]
+fn a_record_naming_no_baseline_settles_onto_main_or_asks() {
+    let f = clerks_phase();
+    forget_the_baseline(&f, "q2");
+    let before = refs(&f);
+    for args in [&["phase", "settle"][..], &["phase", "settle", "--merge"]] {
+        let (_, stderr, ok) = f.run(args);
+        assert!(!ok);
+        assert!(
+            stderr.contains("--baseline <branch>") && stderr.contains("main, ma/"),
+            "{stderr}"
+        );
+    }
+    assert_eq!(refs(&f), before, "a refusal moved a ref");
+    let main = sha(&f, "main");
+    let named = ["phase", "settle", "--baseline", "ma/clerk", "--merge"];
+    assert_eq!(f.json(&named)["baseline"], "ma/clerk");
+    assert_eq!(sha(&f, "main"), main);
+
+    let f = corpus();
+    open_and_switch(&f);
+    forget_the_baseline(&f, "outcome-axis");
+    commit_on_phase(&f, &["docs/a.md"], "docs: an output");
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["baseline"], "main", "{report}");
+    assert!(report["merged"].is_object(), "{report}");
+}
+
+/// The position may have been renamed or deleted since. `settle` says so rather than falling back
+/// to `main`, and takes the new name; a name the record contradicts is refused.
+#[test]
+fn settle_takes_a_renamed_baseline_by_name_and_no_other() {
+    let f = clerks_phase();
+    let before = refs(&f);
+    let (_, stderr, ok) = f.run(&["phase", "settle", "--baseline", "main", "--merge"]);
+    assert!(!ok, "the record was overruled");
+    assert!(stderr.contains("was opened from ma/clerk"), "{stderr}");
+    assert_eq!(refs(&f), before);
+
+    git(&f.root(), &["branch", "-m", "ma/clerk", "ma/registrar"]);
+    let before = refs(&f);
+    let (_, stderr, ok) = f.run(&["phase", "settle", "--merge"]);
+    assert!(!ok, "a phase whose baseline is gone was settled");
+    assert!(
+        stderr.contains("ma/clerk") && stderr.contains("--baseline"),
+        "{stderr}"
+    );
+    for (name, why) in [("docs", "not a baseline"), ("ma/clerk", "no local branch")] {
+        let (_, stderr, ok) = f.run(&["phase", "settle", "--baseline", name]);
+        assert!(!ok);
+        assert!(stderr.contains(why), "{stderr}");
+    }
+    assert_eq!(refs(&f), before);
+    // Compared with `main` for want of its own baseline, so it is still listed and in flight.
+    assert_eq!(row_of_q2(&f)["state"], "active");
+
+    let (main, registrar) = (sha(&f, "main"), sha(&f, "ma/registrar"));
+    f.ok(&["phase", "settle", "--baseline", "ma/registrar", "--merge"]);
+    assert_eq!(sha(&f, "main"), main);
+    assert_eq!(sha(&f, "ma/registrar^1"), registrar);
+}
+
+/// A clone holding the position only as `origin/ma/clerk` is told how to make the branch.
+#[test]
+fn settle_names_the_branch_to_make_where_only_the_remote_has_the_position() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(
+        &root,
+        &["update-ref", "refs/remotes/origin/ma/clerk", "ma/clerk"],
+    );
+    git(&root, &["branch", "-q", "-D", "ma/clerk"]);
+    let (_, stderr, ok) = f.run(&["phase", "settle"]);
+    assert!(!ok);
+    assert!(
+        stderr.contains("git branch ma/clerk origin/ma/clerk"),
+        "{stderr}"
+    );
+    assert_eq!(row_of_q2(&f)["commits"], 2);
+
+    // The branch still exists, so `--baseline` cannot overrule the record here either.
+    let before = refs(&f);
+    for name in ["main", "ma/clerk"] {
+        let (_, stderr, ok) = f.run(&["phase", "settle", "--baseline", name, "--merge"]);
+        assert!(!ok, "{name} overruled a baseline the remote still has");
+        assert!(
+            stderr.contains("git branch ma/clerk origin/ma/clerk"),
+            "{stderr}"
+        );
+        assert_eq!(refs(&f), before, "a refusal moved a ref");
+    }
+
+    // Renamed, with the old name left behind on the remote. The refusal says how to drop it.
+    git(&root, &["branch", "ma/registrar", "origin/ma/clerk"]);
+    let renamed = ["phase", "settle", "--baseline", "ma/registrar"];
+    let (_, stderr, ok) = f.run(&renamed);
+    assert!(!ok);
+    assert!(
+        stderr.contains("git branch -d -r origin/ma/clerk"),
+        "{stderr}"
+    );
+    git(&root, &["branch", "-q", "-d", "-r", "origin/ma/clerk"]);
+    assert_eq!(f.json(&renamed)["baseline"], "ma/registrar");
+}
+
+/// Only a phase settles onto what a record names. A resolution branch that carries a phase's
+/// record, under the same last segment, still settles onto `main`.
+#[test]
+fn a_resolution_branch_is_not_compared_with_a_phase_records_baseline() {
+    let f = clerks_phase();
+    let root = f.root();
+    git(&root, &["branch", "rigpa/q2", "phase/q2"]);
+    git(&root, &["switch", "-q", "main"]);
+    let merge = "rigpa: q2 — what the positions agreed";
+    git(&root, &["merge", "-q", "--no-ff", "-m", merge, "rigpa/q2"]);
+    let report = f.json(&["phases"]);
+    let rows = report["phases"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["ref_name"] == "rigpa/q2").unwrap();
+    assert_eq!(row["state"], "settled", "{row}");
+    assert_eq!(row_of_q2(&f)["state"], "active");
+}
+
+/// Only a baseline is recorded as one. `--from` refuses any other branch, and a phase opened on
+/// one records none, which in a repository with no positions still settles onto `main`.
+#[test]
+fn only_a_baseline_is_recorded_as_the_baseline() {
+    let f = corpus();
+    git(&f.root(), &["switch", "-q", "-c", "draft"]);
+    let from = ["phase", "start", "a", "--type", "x", "--from", "draft"];
+    let (_, stderr, ok) = f.run(&from);
+    assert!(!ok);
+    assert!(stderr.contains("`draft` is not a baseline"), "{stderr}");
+
+    f.ok(&["phase", "start", "a", "--type", "x"]);
+    assert!(f.record("a")["input"]["baseline"].is_null());
+    git(&f.root(), &["switch", "-q", "phase/a"]);
+    commit_on_phase(&f, &["docs/a.md"], "docs: an output");
+    assert_eq!(f.json(&["phase", "settle"])["baseline"], "main");
+
+    git(&f.root(), &["switch", "-q", "main"]);
+    f.ok(&["phase", "start", "b", "--type", "x"]);
+    assert_eq!(f.record("b")["input"]["baseline"], "main");
+}
+
 // ── the cost of reading the table (#2261) ─────────────────────────────────────
 
 /// How many git processes `yidam phases` starts in a repository holding `settled` refs at the

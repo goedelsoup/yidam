@@ -69,6 +69,14 @@ pub fn slug_of(ref_or_name: &str) -> &str {
 pub struct Input {
     /// The baseline commit the phase branched from. Never the working tree.
     pub commit: String,
+    /// The branch the phase settles back onto: `main`, `master` or an elector's `ma/<name>`
+    /// (#2840). The commit cannot say, because two baselines can stand at one.
+    ///
+    /// Absent from a record an older binary wrote, and where the phase began on a branch that is
+    /// no baseline. An older binary reads past it, and its `phase run` writes the record back
+    /// without it, which leaves a record that names none rather than one that names the wrong one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<String>,
     /// `.yidam/capabilities.toml`'s digest at `commit`, or the digest of nothing where that
     /// commit holds none.
     pub manifest_sha256: String,
@@ -222,6 +230,7 @@ mod tests {
     fn input() -> Input {
         Input {
             commit: "a".repeat(40),
+            baseline: Some("main".into()),
             manifest_sha256: "m".repeat(64),
             config_sha256: "c".repeat(64),
             kuten: Some("inquiry".into()),
@@ -250,6 +259,31 @@ mod tests {
     fn a_record_round_trips() {
         let r = opened();
         assert_eq!(Record::parse(&r.to_yaml().unwrap()).unwrap(), r);
+    }
+
+    /// A record written before the baseline was held still reads, and its bytes do not change
+    /// when it is written back: an older record needs no migration.
+    #[test]
+    fn a_record_without_a_baseline_round_trips_without_one() {
+        let mut older = opened();
+        older.input.baseline = None;
+        let text = older.to_yaml().unwrap();
+        assert!(!text.contains("baseline"), "{text}");
+        let read = Record::parse(&text).unwrap();
+        assert_eq!(read, older);
+        assert_eq!(read.to_yaml().unwrap(), text);
+    }
+
+    /// The other direction: a reader that does not know a field reads past it, which is what an
+    /// older binary does with `baseline`.
+    #[test]
+    fn a_field_this_binary_does_not_know_is_read_past() {
+        let text = opened()
+            .to_yaml()
+            .unwrap()
+            .replace("  baseline: main\n", "  baseline: main\n  from_later: x\n");
+        assert!(text.contains("from_later"), "{text}");
+        assert_eq!(Record::parse(&text).unwrap(), opened());
     }
 
     /// The whole point of the record, in three lines: a phase that has never run and a phase
@@ -347,6 +381,7 @@ mod tests {
             "Investigation",
             Input {
                 commit: "a".repeat(40),
+                baseline: None,
                 manifest_sha256: String::new(),
                 config_sha256: String::new(),
                 kuten: None,

@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 239,
+    "covered": 241,
     "of": 803,
     "rows": [
       {
@@ -202,11 +202,11 @@
       },
       {
         "name": "phase",
-        "cells": "----------x"
+        "cells": "--------x-x"
       },
       {
         "name": "phases",
-        "cells": "----------x"
+        "cells": "--------x-x"
       },
       {
         "name": "policy",

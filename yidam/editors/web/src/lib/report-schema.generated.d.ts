@@ -4725,7 +4725,11 @@ export interface YidamReportEnvelope {
      */
     commit: string;
     /**
-     * The digest of `.yidam/capabilities.toml`, or of nothing where there is none.
+     * The baseline's name: `main`, `master` or an elector's `ma/<name>`. It is what `phase settle` settles onto. Absent where the phase began on a branch that is not a baseline.
+     */
+    baseline?: string;
+    /**
+     * The digest of `.yidam/capabilities.toml` at `commit`, or of nothing where there is none.
      */
     manifest_sha256: string;
     /**
@@ -4788,7 +4792,7 @@ export interface YidamReportEnvelope {
     held: number | null;
   };
   /**
-   * `phase settle` only. The branch the phase settles onto: `main`, or `master` where that is its name.
+   * `phase settle` only. The branch the phase settles onto, which is the one it was opened from: `main`, `master` or an elector's `ma/<name>`.
    */
   baseline?: string;
   /**
