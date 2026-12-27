@@ -139,23 +139,41 @@ pub struct Scheme {
 /// ```toml
 /// paginate = { offset = "resultOffset", items = "features/*", until = "!exceededTransferLimit" }
 /// paginate = { offset = "$offset", limit = "$limit", size = 1000, items = "*" }
+/// paginate = { link = true, items = "*" }
+/// paginate = { cursor = "after", next = "meta/next_cursor", items = "data/*" }
 /// ```
 ///
 /// A paged service answers a single `GET` with its first page and HTTP 200, so the page looks
-/// like the whole. With this declared, a fetch asks page after page, each at the offset the
-/// records already received reach, and records one artifact: the first page's document with
-/// every page's records at `items`. The offset advances by what arrived and not by `size`,
-/// because a server whose own cap is lower than the size asked returns fewer and says nothing
-/// else.
+/// like the whole. With this declared, a fetch asks page after page, and records one artifact:
+/// the first page's document with every page's records at `items`. Only JSON is paged.
 ///
-/// The fetch stops where `until` says, or else on a page shorter than `size`. Only JSON is
-/// paged.
+/// Exactly one of `offset`, `link` and `cursor` says how the next page is asked for.
+///
+/// By `offset`, each page is asked at the offset the records already received reach. It
+/// advances by what arrived and not by `size`, because a server whose own cap is lower than the
+/// size asked returns fewer and says nothing else. The fetch stops where `until` says, or else
+/// on a page shorter than `size`.
+///
+/// By `link` or `cursor`, each page names the next, and the one that names none is the last
+/// (#2837). A page size goes in the address itself. Neither takes `limit`, `size` or `until`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Paginate {
     /// The query parameter carrying how many records to skip.
-    pub offset: String,
+    #[serde(default)]
+    pub offset: Option<String>,
+    /// Whether the next page is the address in the answer's `Link` header with `rel="next"`.
+    /// It is followed only on the scheme, host and port that answered.
+    #[serde(default)]
+    pub link: bool,
+    /// The query parameter the next page's cursor goes in. Paired with `next`.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// The path in a page of the next page's cursor, a string or a number. The last page has
+    /// nothing there, `null`, or an empty string. Paired with `cursor`.
+    #[serde(default)]
+    pub next: Option<String>,
     /// The query parameter carrying how many records to ask for. Paired with `size`.
     #[serde(default)]
     pub limit: Option<String>,
@@ -169,6 +187,83 @@ pub struct Paginate {
     /// true: `!exceededTransferLimit`. Absent, a page shorter than `size` is the last.
     #[serde(default)]
     pub until: Option<String>,
+}
+
+/// How a paged scheme's next page is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paging<'a> {
+    /// The query parameter carrying how many records were received.
+    Offset(&'a str),
+    /// The `Link: rel="next"` header.
+    Link,
+    /// The query parameter, and the path in a page of what goes in it.
+    Cursor { param: &'a str, path: &'a str },
+}
+
+impl Paginate {
+    /// The one form declared, or why it is not one. `source check` reports it and a fetch
+    /// refuses on it, since nothing makes the check run first.
+    pub fn form(&self) -> Result<Paging<'_>, String> {
+        let form = match (&self.offset, self.link, &self.cursor, &self.next) {
+            (Some(offset), false, None, None) => return Ok(Paging::Offset(offset)),
+            (None, true, None, None) => Paging::Link,
+            (None, false, Some(param), Some(path)) => Paging::Cursor { param, path },
+            (None, false, Some(_), None) => {
+                return Err("names a `cursor` parameter and no `next` path to fill it from".into())
+            }
+            (None, false, None, Some(_)) => {
+                return Err("names a `next` path and no `cursor` parameter to send it in".into())
+            }
+            (None, false, None, None) => {
+                return Err(
+                    "names none of `offset`, `link = true` and `cursor`, so nothing says how the \
+                     next page is asked for"
+                        .into(),
+                )
+            }
+            _ => {
+                return Err(
+                    "names more than one of `offset`, `link` and `cursor` with `next`; write one"
+                        .into(),
+                )
+            }
+        };
+        for (key, set) in [
+            ("limit", self.limit.is_some()),
+            ("size", self.size.is_some()),
+            ("until", self.until.is_some()),
+        ] {
+            if set {
+                return Err(format!(
+                    "takes `{key}` only with `offset`: a page that names no next page is the \
+                     last, and a page size goes in the address"
+                ));
+            }
+        }
+        // A `*` is looked up as a key named `*`, which no page has, so page 1 would be the last.
+        if let Paging::Cursor { path, .. } = form {
+            let at = super::endpoint::segments(path);
+            if at.is_empty() || at.contains(&"*") {
+                return Err(format!(
+                    "takes its `next` path `{path}`, which does not name one value in a page"
+                ));
+            }
+        }
+        // A cursor among the records cannot be relied on. Under a page that is an array there is
+        // no key to hold one, and `data/99/id` is absent from any page shorter than it expects.
+        // Each reads as a last page, and page 1 would be recorded as the whole.
+        if let Paging::Cursor { path, .. } = form {
+            let records = super::endpoint::array_path(&self.items);
+            if records.is_some_and(|at| super::endpoint::segments(path).starts_with(&at)) {
+                return Err(format!(
+                    "takes its `next` path `{path}` from inside the records at `{}`, where a page \
+                     that holds none reads as the last; name a value beside them",
+                    self.items
+                ));
+            }
+        }
+        Ok(form)
+    }
 }
 
 /// A read `source add` makes to fix a mutable identifier to one version (#1343):
@@ -1139,6 +1234,9 @@ pinned = "x@{pin}"
 
 [scheme.doi.paginate]
 offset = "offset"
+link = true
+cursor = "after"
+next = "meta/next"
 limit = "limit"
 size = 100
 items = "*"

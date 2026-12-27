@@ -34,7 +34,7 @@ use super::location::{self, Plan};
 use super::paging;
 use super::record;
 use super::superseded;
-use super::transport::{self, Policy, Session};
+use super::transport::{self, Next, Policy, Session};
 use crate::cmd::operational::{Commit, Writer};
 use crate::env::Env;
 use crate::parse::{parse_frontmatter, ArtifactOrigin, CatalogArtifact, CatalogLocation};
@@ -360,11 +360,17 @@ fn obtain(
         }
     };
     // A page that says it was cut short is not the source. Recorded, its digest would stand for
-    // a dataset it holds the first thousand rows of.
-    if pages.is_none()
-        && !matches!(plan, Plan::File { .. })
-        && paging::truncated(&staged).with_context(|| format!("reading {}", staged.display()))?
-    {
+    // a dataset it holds the first thousand rows of. A paged read has refused its own.
+    let cut = if pages.is_some() || matches!(plan, Plan::File { .. }) {
+        None
+    } else if paging::truncated(&staged).with_context(|| format!("reading {}", staged.display()))? {
+        Some(format!("`{}: true`", paging::TRUNCATED))
+    } else if fetched.next != Next::None && !paging::is_html(fetched.media_type.as_deref()) {
+        Some("a `Link` header naming a next page".to_string())
+    } else {
+        None
+    };
+    if let Some(cut) = cut {
         let how = match plan {
             Plan::Identifier { .. } => "its scheme declares no `paginate`",
             _ => "a `url` is fetched in one request; cite it by an identifier whose scheme declares `paginate`",
@@ -373,8 +379,7 @@ fn obtain(
             plan.followed(),
             200,
             format!(
-                "HTTP 200 with `{}: true`: the publisher sent one page of a longer answer, and {how}",
-                paging::TRUNCATED
+                "HTTP 200 with {cut}: the publisher sent one page of a longer answer, and {how}"
             ),
         )));
     }
@@ -425,7 +430,7 @@ fn obtain_pages(
     staged: &Path,
     net: &mut Network,
 ) -> Result<std::result::Result<(transport::Fetched, usize), PageRefused>> {
-    let mut pager = paging::Pager::new(p, url);
+    let mut pager = paging::Pager::new(p, url).map_err(anyhow::Error::msg)?;
     let mut first = None;
     let (mut held, most) = (0, net.session.max_paged());
     loop {
@@ -454,7 +459,7 @@ fn obtain_pages(
         }
         let bytes =
             std::fs::read(staged).with_context(|| format!("reading {}", staged.display()))?;
-        let step = pager.take(bytes);
+        let step = pager.take(bytes, &fetched.next);
         first.get_or_insert(fetched);
         match step {
             Ok(paging::Step::More) => continue,

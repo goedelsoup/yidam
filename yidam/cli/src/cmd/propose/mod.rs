@@ -54,7 +54,7 @@ use crate::cmd::lint::{self, baseline};
 use crate::corpus::{Corpus, DecisionRecord};
 use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir};
 use decline::{Declines, Withheld};
-use draft::{Change, Closed, Proposal};
+use draft::{Change, Closed, Live, Proposal};
 
 pub struct Options {
     /// Draft everything and write nothing.
@@ -220,6 +220,10 @@ pub struct ProposeReport {
     /// Recorded calls that must hit one gap before a question is drafted for it. `null` means
     /// none is ever drafted here.
     pub open_gap_after: Option<usize>,
+    /// Whether any finding fails the gate. For [`render`] alone, which must not say that none
+    /// does (#2922).
+    #[serde(skip)]
+    pub failing: bool,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -252,6 +256,8 @@ struct Drafts<'a> {
     left: BTreeMap<String, String>,
     declines: Declines,
     withheld: Vec<Withheld>,
+    /// Whether any finding fails the gate.
+    failing: bool,
 }
 
 impl<'a> Drafts<'a> {
@@ -265,6 +271,7 @@ impl<'a> Drafts<'a> {
             left: BTreeMap::new(),
             declines,
             withheld: Vec::new(),
+            failing: false,
         }
     }
 
@@ -332,18 +339,28 @@ fn rel(root: &Path, p: &Path) -> String {
     crate::paths::slash(p.strip_prefix(root).unwrap_or(p))
 }
 
-/// The `(check, node)` pairs the gate is failing on right now.
+/// The findings the gate is failing on right now.
 ///
 /// Introduced *and* expired, because both fail the gate and both are somebody's outstanding
 /// work. They are different events — one is what this change did, the other is what the
 /// repository agreed to deal with and has not — but a proposal carries the finding either
 /// way, and the finding is the same.
-fn gating(root: &Path, checks: &[lint::model::Check]) -> Result<BTreeSet<(String, String)>> {
+fn gating(root: &Path, checks: &[lint::model::Check]) -> Result<Live> {
     let d = baseline::gate(root, checks)?.diff;
-    let mut out: BTreeSet<(String, String)> = d.introduced.into_iter().collect();
-    out.extend(d.expired.into_iter().map(|e| (e.check, e.node)));
+    // A dated finding's words count the commits since.
+    let dated = |id: &str| checks.iter().any(|c| c.id == id && c.escalation_eligible);
+    let mut out = Live::default();
+    for i in &d.introduced {
+        out.insert(&i.check, &i.node, &i.detail, dated(&i.check));
+    }
+    for e in &d.expired {
+        out.insert(&e.check, &e.node, &e.detail, dated(&e.check));
+    }
     Ok(out)
 }
+
+/// The check on a source record past the `ttl_days` its corpus declared.
+const EXPIRED_SOURCE: &str = "catalog-expired";
 
 /// Every finding `lint` has at `root`.
 fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
@@ -380,25 +397,29 @@ fn plan<'a>(
     head: &str,
     decisions: &[DecisionRecord],
 ) -> Result<Drafts<'a>> {
-    let gates = gating(root, checks)?;
+    // What `close:` measures against: everything still true, however it became true.
+    let mut live = gating(root, checks)?;
+    let failing = !live.is_empty();
 
     // Findings that are live but do not gate, because the corpus licensed being asked about
     // them rather than the gate deciding. Today that is one check: an expired source record,
     // licensed by the `ttl_days` this corpus declared — the same shape as
     // `withdraw_uncited_after` licensing a deletion. Severity is not the licence; a
     // declaration is.
-    let licensed: BTreeSet<(String, String)> = checks
-        .iter()
-        .filter(|c| c.id == "catalog-expired")
-        .flat_map(|c| {
-            c.violations
-                .iter()
-                .map(move |v| (c.id.to_string(), v.node.clone()))
-        })
+    for c in checks.iter().filter(|c| c.id == EXPIRED_SOURCE) {
+        for v in &c.violations {
+            // Its words count the days.
+            live.insert(c.id, &v.node, &v.detail, true);
+        }
+    }
+    // The files the close pass below reads. A class file is not one of them.
+    let closable: BTreeSet<String> = crate::walk::walk_corpus_instances(&yidam_corpus_dir(root))
+        .into_iter()
+        .chain(crate::walk::walk_md_files(&yidam_catalog_dir(root)))
+        .map(|path| rel(root, &path))
         .collect();
-    // What `close:` measures against: everything still true, however it became true.
-    let live: BTreeSet<(String, String)> = gates.union(&licensed).cloned().collect();
     let mut drafts = Drafts::new(root, decisions);
+    drafts.failing = failing;
 
     // ── withdraw ────────────────────────────────────────────────────────────
     let mut withdrawn: BTreeSet<String> = BTreeSet::new();
@@ -417,7 +438,9 @@ fn plan<'a>(
     // ── open ────────────────────────────────────────────────────────────────
     //
     // Skipping a node already carrying this check's question is what makes a re-run at a
-    // later HEAD additive rather than a second copy of everything still outstanding.
+    // later HEAD additive rather than a second copy of everything still outstanding. One
+    // question for each check on a node, about the first finding that is live. A question about
+    // a finding that is not live does not count where the close pass below retires it (#2883).
     //
     // One pass over the gating findings and the licensed ones, because both can land on one
     // catalog entry and the commits on a file have to be drafted in the order they are made.
@@ -428,10 +451,23 @@ fn plan<'a>(
         let text = drafts.text(&e.node);
         // Records first, legacy paragraphs beside them: a corpus mid-migration carries both,
         // and a question already asked in either form must not be asked again.
+        let retired = closable.contains(&e.node);
+        if !retired {
+            if let Some(reason) = draft::asked_of_another(&live, &e, &read(root, &e.node)) {
+                // One row for the check and the file, about the first finding with no question.
+                let said = |s: &Skipped| s.check == e.check && s.node == e.node;
+                if !drafts.skipped.iter().any(said) {
+                    drafts.skip(&e.check, &e.node, reason);
+                }
+                continue;
+            }
+        }
         if crate::findings::parse(&text)
             .iter()
-            .any(|f| f.check == e.check)
-            || draft::marked(&text).iter().any(|m| m.check == e.check)
+            .any(|f| f.check == e.check && (!retired || live.holds_record(&e.node, f)))
+            || draft::marked(&text)
+                .iter()
+                .any(|m| m.check == e.check && (!retired || live.holds_paragraph(&e.node, m)))
         {
             continue;
         }
@@ -448,7 +484,7 @@ fn plan<'a>(
             );
             continue;
         }
-        let (drafted, refusal) = if licensed.contains(&(e.check.clone(), e.node.clone())) {
+        let (drafted, refusal) = if e.check == EXPIRED_SOURCE {
             (
                 draft::open_source_proposal(head, &e, &text),
                 "it has no closing frontmatter fence, so the record cannot be written where a \
@@ -475,29 +511,26 @@ fn plan<'a>(
     // the baseline now forgives. [`Closed`] has why, and the commit says which. Read from the
     // corpus rather than from the run's proposals, because a question opened at an earlier
     // HEAD is exactly the one that needs retiring.
-    let closable = crate::walk::walk_corpus_instances(&yidam_corpus_dir(root))
-        .into_iter()
-        .chain(crate::walk::walk_md_files(&yidam_catalog_dir(root)));
-    for path in closable {
-        let node = rel(root, &path);
+    let asked: BTreeSet<&str> = checks.iter().map(|c| c.id).collect();
+    for node in closable {
         if withdrawn.contains(&node) {
             continue;
         }
         // Records, by id. A question whose prose an author rewrote is still closable, which
         // is the failure the marker could not survive.
         //
-        // A reader's doubt is not a lint finding and is never in `live`, so without the first
-        // clause this arm would retire every one of them on the next run (RFC-0088 §3).
+        // A check this run did not ask says nothing of its findings either way, so its record
+        // stands (#2862). The typed calculator checks are in some builds and not in others. So
+        // does the record of a check no build knows, and a reader's doubt, whose check is no
+        // `lint` id (RFC-0088 §3). Removing one of those is a person's, as in a class file.
         for f in crate::findings::parse(&drafts.text(&node)) {
-            if f.check == crate::findings::READER_DOUBT
-                || live.contains(&(f.check.clone(), node.clone()))
-            {
+            if !asked.contains(f.check.as_str()) || live.holds_record(&node, &f) {
                 continue;
             }
             if drafts.declined(&f.check, &node) {
                 continue;
             }
-            let why = Closed::of_record(checks, &node, &f);
+            let why = Closed::of_record(checks, &live, &node, &f);
             if let Some(p) = draft::close_record_proposal(&node, &drafts.text(&node), &f, why) {
                 drafts.push(p);
             }
@@ -508,12 +541,13 @@ fn plan<'a>(
         loop {
             let text = drafts.text(&node);
             let Some(m) = draft::marked(&text).into_iter().find(|m| {
-                !live.contains(&(m.check.clone(), node.clone()))
+                asked.contains(m.check.as_str())
+                    && !live.holds_paragraph(&node, m)
                     && !drafts.declined(&m.check, &node)
             }) else {
                 break;
             };
-            let why = Closed::of_paragraph(checks, &node, &m);
+            let why = Closed::of_paragraph(checks, &live, &node, &m);
             if !drafts.push(draft::close_proposal(&node, &text, &m, why)) {
                 break;
             }
@@ -610,6 +644,7 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
         mut skipped,
         declines,
         withheld,
+        failing,
         ..
     } = drafts;
     skipped.extend(declines.unmatched(&withheld));
@@ -634,6 +669,7 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
         withheld,
         revise_class_after: cfg.propose.revise_class_after,
         open_gap_after: cfg.propose.open_gap_after,
+        failing,
     };
     Ok(Planned {
         report,
@@ -673,10 +709,14 @@ fn undrafted(r: &ProposeReport) -> String {
 /// count that reads as a verdict.
 fn render(r: &ProposeReport, dry_run: bool) -> String {
     if r.proposals.is_empty() {
-        let mut out = if r.withheld.is_empty() {
-            "Nothing to propose: no finding is failing the gate.".to_string()
-        } else {
+        let mut out = if !r.withheld.is_empty() {
             "Nothing to propose: what this run would draft is declined on the record.".to_string()
+        } else if r.failing {
+            "Nothing to propose. The gate is failing, and each finding that fails it is on a file \
+             that already holds a question of its check, or is listed here with the reason."
+                .to_string()
+        } else {
+            "Nothing to propose: no finding is failing the gate.".to_string()
         };
         let notes = undrafted(r);
         if !notes.is_empty() {

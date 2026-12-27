@@ -13,6 +13,9 @@ sidebar is its version of the contents table, so publishing it would ship a seco
 
 ## Contents
 
+Start with [Guides](guides.md) to try a workflow or [Reference](reference.md)
+to find a command, setting or rule.
+
 The sidebar in [`yidam/web/docs/astro.config.mjs`](../yidam/web/docs/astro.config.mjs) is the
 contents table, and the [published site](https://goedelsoup.github.io/yidam/) is how to read it.
 It is gated in both directions: a page missing from the sidebar fails the build, and a sidebar
@@ -40,3 +43,25 @@ Those live in `corpus/`, the domain's `docs/`, or `sadhana/docs/` respectively.
 
 New pages must be written to the [style guide](style-guide.md) and added to the sidebar, or the
 docs build fails.
+
+## Updating diagrams
+
+See the [integration plan for **How yidam works**](../yidam/web/docs/visual-guide-integration.md)
+for [how docs and guides share the site](../yidam/web/docs/visual-guide-integration.md#how-docs-and-guides-share-the-site),
+accessibility review and release checks.
+
+Edit the SVG in [the diagrams directory](../yidam/web/docs/public/diagrams/).
+Use classes such as `fill-text-primary`, `stroke-border-ui` and `font-mono`.
+Give the SVG a plain-text title and description with IDs `title` and `desc`.
+The site uses the description for the expandable text version. Include arrow
+directions, decision outcomes and table values that short alt text leaves out.
+The renderer writes the embedded `<style>` block from the shared design tokens.
+Keep confidence colours for explicitly labelled claim states. The PNG uses
+the renderer's available fonts, so check long labels after regeneration.
+Run `npm run --prefix yidam/web/docs diagrams` to regenerate the PNG previews with
+the docs site's installed dependencies. Keep the SVG and its preview together.
+
+Use a plain Markdown image for the PNG and a separate link to the SVG, as in
+[Inside a proposal](inside-a-proposal.md). This keeps the preview visible in readers
+that skip SVG or nested image links. The [diagram test](../yidam/web/docs/test/diagrams.mjs)
+checks the Markdown, preview dimensions and published paths for each guide.

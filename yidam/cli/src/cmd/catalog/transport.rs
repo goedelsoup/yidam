@@ -74,6 +74,21 @@ pub struct Fetched {
     /// The `charset` that parameter named. Not recorded: it says how to read these bytes, and a
     /// re-fetch's comparison (#2838) does that once.
     pub charset: Option<String>,
+    /// What the answer's `Link` header says comes after it (#2837).
+    pub next: Next,
+}
+
+/// The next page an answer's `Link` header names.
+#[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Next {
+    /// It names none.
+    #[default]
+    None,
+    /// Its address: absolute, on the origin that answered, and holding no credential.
+    Page(String),
+    /// It names one that is not followed, and why.
+    Unfollowed(String),
 }
 
 /// A publisher's answer that was not a 2xx. Data for the entry, not an error for the run.
@@ -170,6 +185,96 @@ pub fn with_query_credentials(url: &str, credentials: &[Credential]) -> String {
         }
     }
     out
+}
+
+/// The page an answer's `Link` targets name, if this request may be repeated to it (#2837).
+///
+/// The publisher's answer chooses this address, so it is held to the scheme, host and port that
+/// answered. It is never `http` where `https` was asked, whatever a redirect did between, and a
+/// request carrying a credential is held to the origin first asked as well.
+///
+/// A service may echo a query credential in the link. That parameter is dropped, since
+/// [`with_query_credentials`] adds it as the request is sent. An address still holding a
+/// credential anywhere else is refused, since a report may print it.
+#[cfg(feature = "catalog-fetch")]
+fn next_page(
+    targets: &[String],
+    asked: &str,
+    answered: &reqwest::Url,
+    credentials: &[Credential],
+) -> Next {
+    let refuse = |why: &str| Next::Unfollowed(why.to_string());
+    let Ok(asked) = reqwest::Url::parse(asked) else {
+        return refuse("follows an address that cannot be read");
+    };
+    let mut page: Option<reqwest::Url> = None;
+    for target in targets {
+        let Ok(mut url) = answered.join(target) else {
+            return refuse("is an address that cannot be read");
+        };
+        url.set_fragment(None);
+        // The origin alone is named: the rest of the address may echo a credential.
+        let to = url.origin().ascii_serialization();
+        if url.origin() != answered.origin() {
+            return Next::Unfollowed(format!(
+                "is on `{to}`, and `{}` answered; a next page is followed only on the scheme, \
+                 host and port that answered",
+                answered.origin().ascii_serialization()
+            ));
+        }
+        if asked.scheme() == "https" && url.scheme() != "https" {
+            return Next::Unfollowed(format!("is on `{to}`, and `https` was asked"));
+        }
+        if !credentials.is_empty() && url.origin() != asked.origin() {
+            return Next::Unfollowed(format!(
+                "is on `{to}`, and the credential was sent to `{}`",
+                asked.origin().ascii_serialization()
+            ));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return refuse("carries a user name or a password");
+        }
+        drop_query_credentials(&mut url, credentials);
+        if credentials.iter().any(|c| holds(&url, &c.value)) {
+            return refuse("repeats the credential this request carried");
+        }
+        if page.as_ref().is_some_and(|p| *p != url) {
+            return refuse("is not one address: the header names several");
+        }
+        page = Some(url);
+    }
+    page.map_or(Next::None, |u| Next::Page(u.into()))
+}
+
+/// Remove each parameter a query credential is sent in, leaving the others as they are written.
+#[cfg(feature = "catalog-fetch")]
+fn drop_query_credentials(url: &mut reqwest::Url, credentials: &[Credential]) {
+    let sent = |name: &str| {
+        credentials
+            .iter()
+            .any(|c| matches!(&c.place, Place::Query { param } if param == name))
+    };
+    let Some(query) = url.query() else { return };
+    let raw = query.split('&').filter(|p| !p.is_empty());
+    let pairs: Vec<(&str, bool)> = raw
+        .zip(url.query_pairs())
+        .map(|(raw, (name, _))| (raw, sent(&name)))
+        .collect();
+    if pairs.iter().any(|(_, sent)| *sent) {
+        let kept: Vec<&str> = pairs.iter().filter(|p| !p.1).map(|p| p.0).collect();
+        let kept = kept.join("&");
+        url.set_query((!kept.is_empty()).then_some(&kept));
+    }
+}
+
+/// Whether `url` holds `secret`, as it is or percent-encoded.
+#[cfg(feature = "catalog-fetch")]
+fn holds(url: &reqwest::Url, secret: &str) -> bool {
+    url.as_str().contains(secret)
+        || url.as_str().contains(&encode_component(secret))
+        || url
+            .query_pairs()
+            .any(|(n, v)| n.contains(secret) || v.contains(secret))
 }
 
 /// When each host was last asked, across one run.
@@ -527,6 +632,14 @@ impl Session {
                 url,
             );
 
+            let targets: Vec<String> = resp
+                .headers()
+                .get_all(reqwest::header::LINK)
+                .iter()
+                .flat_map(|v| super::paging::next_links(&String::from_utf8_lossy(v.as_bytes())))
+                .collect();
+            let next = next_page(&targets, url, resp.url(), &policy.credentials);
+
             // Streamed into `<dest>.partial`, then renamed. The reasoning is
             // `vault::Cache::put_file`'s: `rename` is atomic only within a filesystem, and a
             // half-written file under a name a digest asserts is the one failure content
@@ -571,6 +684,7 @@ impl Session {
             Ok(Ok(Fetched {
                 media_type,
                 charset,
+                next,
             }))
         })
     }
@@ -761,6 +875,88 @@ mod tests {
         assert_eq!(contact(&env(&[(CONTACT.name, "  ")])), Ok(None));
         assert_eq!(contact(&env(&[])), Ok(None));
         assert!(contact(&env(&[(CONTACT.name, "a\r\nX-Injected: 1")])).is_err());
+    }
+
+    /// What `target` in a `Link` header leads to, where `asked` was asked and `answered` replied.
+    #[cfg(feature = "catalog-fetch")]
+    fn after(targets: &[&str], asked: &str, answered: &str, credentials: &[Credential]) -> Next {
+        let targets: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
+        let answered = reqwest::Url::parse(answered).unwrap();
+        next_page(&targets, asked, &answered, credentials)
+    }
+
+    #[cfg(feature = "catalog-fetch")]
+    #[test]
+    fn a_next_page_is_followed_only_on_the_origin_that_answered() {
+        let asked = "https://a.example/r?n=2";
+        for (target, to) in [
+            ("https://a.example/r?p=2", "https://a.example/r?p=2"),
+            ("https://A.example:443/r?p=2#x", "https://a.example/r?p=2"),
+            ("/s?p=2", "https://a.example/s?p=2"),
+            ("?p=2", "https://a.example/r?p=2"),
+        ] {
+            let got = after(&[target], asked, asked, &[]);
+            assert_eq!(got, Next::Page(to.into()), "{target}");
+        }
+        for target in [
+            "https://b.example/r?p=2",
+            "//b.example/r?p=2",
+            "http://a.example/r?p=2",
+            "https://a.example:8443/r?p=2",
+            r"https://b.example\@a.example/r",
+            "https://a.example@b.example/r",
+            "https://u:p@a.example/r",
+            "https://sub.a.example/r",
+            "file:///etc/passwd",
+            "http://[",
+        ] {
+            let got = after(&[target], asked, asked, &[]);
+            assert!(matches!(got, Next::Unfollowed(_)), "{target}: {got:?}");
+        }
+        assert_eq!(after(&[], asked, asked, &[]), Next::None);
+        let twice = after(&["?p=2", "/r?p=2"], asked, asked, &[]);
+        assert_eq!(twice, Next::Page("https://a.example/r?p=2".into()));
+        let got = after(&["?p=2", "?p=3"], asked, asked, &[]);
+        assert!(matches!(got, Next::Unfollowed(_)), "{got:?}");
+    }
+
+    /// The host that answered may be one a redirect led to. It is followed there, unless it is
+    /// `http` and `https` was asked, or a credential was sent elsewhere.
+    #[cfg(feature = "catalog-fetch")]
+    #[test]
+    fn a_next_page_after_a_redirect_is_held_to_what_was_asked_too() {
+        let moved = after(&["?p=2"], "https://a.example/r", "https://b.example/r", &[]);
+        assert_eq!(moved, Next::Page("https://b.example/r?p=2".into()));
+        let down = after(&["?p=2"], "https://a.example/r", "http://a.example/r", &[]);
+        assert!(matches!(down, Next::Unfollowed(_)), "{down:?}");
+        let key = [query_key("s3cret")];
+        let port = "https://a.example:8443/r";
+        let got = after(&["?p=2"], "https://a.example/r", port, &key);
+        assert!(matches!(got, Next::Unfollowed(_)), "{got:?}");
+    }
+
+    /// A service that builds its link from the request echoes the key it was sent.
+    #[cfg(feature = "catalog-fetch")]
+    #[test]
+    fn a_credential_echoed_in_a_next_page_is_dropped_or_the_page_refused() {
+        let key = [query_key("s3 cret")];
+        let Place::Query { param } = &key[0].place else {
+            panic!("a query credential");
+        };
+        let asked = "https://a.example/r";
+        let echoed = format!("?q=a%20b&{param}=s3%20cret&p=2");
+        let answered = format!("{asked}?{param}=s3%20cret");
+        assert_eq!(
+            after(&[&echoed], asked, &answered, &key),
+            Next::Page("https://a.example/r?q=a%20b&p=2".into())
+        );
+        for other in ["?token=s3%20cret&p=2", "?token=s3+cret", "/s3%20cret/r"] {
+            let got = after(&[other], asked, &answered, &key);
+            let Next::Unfollowed(why) = got else {
+                panic!("{other}: {got:?}");
+            };
+            assert!(!why.contains("cret"), "{why}");
+        }
     }
 
     fn query_key(v: &str) -> Credential {
@@ -1007,6 +1203,7 @@ mod tests {
                 Ok(Fetched {
                     media_type: Some("text/csv".into()),
                     charset: Some("utf-8".into()),
+                    ..Fetched::default()
                 })
             );
             assert_eq!(std::fs::read(&dest).unwrap(), b"a,b\n1,2\n");

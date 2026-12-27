@@ -11,6 +11,8 @@ So the roster below is the roster you have. It says nothing about the prose. A d
 here, or in a long help, is written by hand. It can fall behind the behaviour it describes,
 which is what #873 was.
 
+For a worked example, [follow a query from the CLI to a Git tree](inside-a-query.md).
+
 Three conventions run through the whole surface.
 
 **A `*` means the command rewrites files in the repository it is run against.** That was
@@ -362,6 +364,10 @@ No submodule is needed. The prelude is committed as files, and the gates install
   commands those jobs list in a job of your own.
 
 ### `derive`
+
+[Trace a claim through three repositories](trace-a-claim.md) to compare a citation failure with a failed memo check.
+
+The [obligations register](walkthroughs/obligations-register.md#quoting-the-contract) shows how to check a quotation against its source.
 
 A memo, dossier or finding carries a claim out of the repository. `agent-conduct.md` gives
 that claim three rules, and `derive check` holds it to them
@@ -943,6 +949,7 @@ game — src/lib.rs changed in 4 commits since 86ba7d0 (now 1d062a6d)
 
 Moving `commit:` is a new edition for the `superseded` clock only when the file's object changed.
 Re-dating a read of unchanged code supersedes nothing.
+[Replay a changed file and a new pin](new-evidence.md) to compare the two clocks in a working example.
 
 **A pin with a `symbol` is measured at the symbol** in a build with the `symbol-pins` feature
 (RFC-0051 §4.1). Rust, Python and TypeScript files are parsed, and the grammar follows the
@@ -1012,6 +1019,8 @@ Each clock names its own remedy in the report. The distinction is visible where 
 only here.
 
 ### Coverage: what the corpus lacks
+
+[See how a query works](inside-a-query.md) or [find gaps in a curriculum](walkthroughs/curriculum-map.md#the-question-a-folder-cannot-answer).
 
 Every other clock asks whether what a corpus holds is fresh. None of them can see what it lacks.
 A corpus that tracks a session's bills can hold 28 of 1,555 and report nothing owed.
@@ -1155,6 +1164,8 @@ only mean to read. `yidam doctor` is the read-only check.
 
 ## The corpus and its history
 
+[Follow a correction](new-evidence.md) or [compare two inventory revisions](walkthroughs/a-change-to-an-inventory.md#the-diff).
+
 | Command | What it does |
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
@@ -1240,6 +1251,8 @@ your request did not take effect.
 
 ### What rests on a node
 
+[Trace a claim to its sources](trace-a-claim.md) or [check a newsroom finding](walkthroughs/investigative-journalism.md#the-question-a-folder-cannot-answer).
+
 `neighbors` follows every link both ways. Three flags restrict it, at every hop:
 
 | Flag | Follows |
@@ -1291,6 +1304,8 @@ present, not that the question is answerable. The output says so every time. A q
 only stopwords prints `query-no-terms` in place of a share.
 
 ### The query language
+
+[Follow a query through the graph](inside-a-query.md) or [find a recurring incident factor](walkthroughs/incident-retrospectives.md#the-question-a-folder-cannot-answer).
 
 `query`, `pack` and `estimate` share one language. A query is a class anchor and a sequence of
 typed hops:
@@ -1671,6 +1686,8 @@ into the migration record.
 
 ### `propose` is deliberately small
 
+[Follow a proposal into Git](inside-a-proposal.md) or [see how expired evidence prompts a draft](walkthroughs/assurance-case.md#the-question-a-folder-cannot-answer).
+
 Four acts only. `open` records a finding's question against the node it is about. `withdraw`
 deletes a node this corpus declared over-collected via `[propose] withdraw_uncited_after`.
 `close` retires a question this command opened whose finding stopped failing the gate.
@@ -1730,6 +1747,10 @@ clock in `yidam due` counts and ages it. `--format json` holds its words too, in
 removes a record you wrote or edited, or one a reader left. When the finding is gone from a record
 you edited, the run says so. Removing it is then yours.
 
+A class file holds one question for each check. Its question stands while `lint` reports that check
+there, even about another finding. The run then lists the finding that has no question, and names the
+question that stands.
+
 #### A question on a node
 
 `propose` closes a question on a node or a catalog entry once its finding stops failing the gate. The
@@ -1744,11 +1765,21 @@ you edited, the run says so. Removing it is then yours.
 
 Many findings name or count other nodes, so an edit elsewhere can change their words.
 
+A node gets one question for each check, about the first finding there that fails the gate. Say that
+finding is fixed and another still fails. `propose` then drafts a `close:` for the first and an `open:`
+for the other. A finding whose words changed is treated the same way.
+
+A question whose check this build did not ask is left standing. So is one whose check no build knows.
+Removing that one is yours.
+
 Blessing a finding is this corpus answering for it, so its question closes. If the entry expires, the
 finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
 not close a question there.
 
 ### Reviewing what `propose` drafted
+
+[Inside a proposal](inside-a-proposal.md) walks through a review in a disposable repository.
+[Review two dependent drafts](two-agents.md) to see how a failed pick affects the review branch.
 
 `yidam propose list` shows every open `propose/*` branch, whoever wrote it. Each draft is listed
 with its commit, its verb and the files it changes. It says whether the current branch still holds
@@ -1773,7 +1804,8 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 | A conflict | Aborts, and names the files. It also names an earlier draft on the same file that you left out |
 | A finding the drafts bring to the gate | Puts the branch back, and prints the finding |
 | A gate that was already red | Takes the drafts, and lists what still fails |
-| A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless` |
+| A draft that lowers `escalate_after` or `expire_after`, so that a finding fails | Takes the drafts, and says that they brought it |
+| A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless`. It names each expired finding a blessing leaves red |
 | An `expire_record` that does not argue `expire_after` | Takes the drafts and says so, unless a draft caused it |
 
 It says `The gate passes` only where `yidam lint` exits 0 on the same tree.
@@ -2390,6 +2422,10 @@ When `land` refuses, it still writes a record to `--out`, holding `refused` and 
 The pod still fails. That record is what `status` shows.
 
 ## Index and embeddings
+
+[Inside retrieval](inside-retrieval.md) traces one node from YAML to passage vectors and a context pack.
+
+The [language documentation walkthrough](walkthroughs/language-documentation.md) shows a keyword search without an index.
 
 | Command | What it does |
 |---|---|
@@ -3367,10 +3403,18 @@ in a goal's `expect`, in `goals.yml`. So does each `yidam migrate` step that mov
 Comments, order and every other byte stay as written. The plan lists each of these edits, and the
 count includes them.
 
-`migrate class` also renames the class in a goal's `anchored` query. No other migration edits a
-query. After a `split` or a `merge`, read the queries that name either class. `bench` says so where
-one names a class that is gone. After `property` or `value`, read the queries that filter on what
-changed.
+`migrate class` also renames the class in a goal's `anchored` query. After a `split` or a `merge`,
+read the queries that name either class. `bench` says so where one names a class that is gone.
+
+`migrate property` and `migrate value` rewrite a query's filters, at each step that names the class.
+Some filters are left as they are:
+
+- A `*` step, because it is at any class.
+- A value filter that would then select other values. An example is `~` with part of a value.
+
+The report names each goal it leaves, with the reason, and changes nothing in that goal.
+`move-property`, `remove-property`, `retype` and `move-edge` rewrite no query. They name each goal
+whose query uses what changed. In `--format json` these goals are rows of `unhandled`.
 
 A set that cannot be read is left alone, and the report names it. An id or a query
 with an escape in it cannot be edited in place. It refuses the whole command. So does a goal that
@@ -3511,6 +3555,8 @@ The nodes go on one `migrate:` commit on `propose/import/<dir>/<HEAD>`. Review i
 edges `lint` names, and merge it. Run again at the same `HEAD`, the import changes nothing.
 
 ### `tonpa` subcommands
+
+[Run the two-repository lab](across-repositories.md) to see which version the consumer reads before and after an update.
 
 | Subcommand | Effect |
 |---|---|

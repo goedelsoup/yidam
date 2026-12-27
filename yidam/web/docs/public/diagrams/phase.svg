@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 370" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">How a phase joins main</title>
+  <desc id="desc">At the first commit, main holds the baseline. The phase/base-flow-method branch starts there. The second commit records the input with scaffold. The third revises a node with revise. The fourth merges that branch into main with a phase commit. The two intermediate commits remain visible.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+  </style>
+  <rect y="-58" width="600" height="370" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">An inquiry on its own branch</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Guide · 04</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="18" class="font-ui fill-text-primary">
+    <text x="34" y="40" font-weight="500" class="font-mono">main</text>
+    <text x="565" y="40" text-anchor="end">Time →</text>
+    <path d="M35 84H565" stroke-width="5" class="stroke-surface-inverse"/>
+    <path d="M76 84C136 84 114 201 184 201H416C486 201 464 84 524 84" fill="none" stroke-width="5" class="stroke-text-accent"/>
+    <g class="fill-surface-inverse"><circle cx="76" cy="84" r="14"/><circle cx="524" cy="84" r="14"/></g>
+    <g class="fill-text-accent"><circle cx="184" cy="201" r="14"/><circle cx="416" cy="201" r="14"/></g>
+    <g text-anchor="middle">
+      <g font-weight="500" font-size="16" class="fill-text-inverse">
+        <text x="76" y="90">1</text><text x="184" y="207">2</text>
+        <text x="416" y="207">3</text><text x="524" y="90">4</text>
+      </g>
+      <text x="76" y="126">Baseline</text><text x="524" y="126">Merge</text>
+      <rect x="172" y="136" width="256" height="36" rx="4" class="fill-tone-gold-bg"/>
+      <text x="300" y="160" font-size="17" class="fill-tone-gold-fg font-mono">phase/base-flow-method</text>
+      <g font-weight="500" class="fill-tone-gold-fg">
+        <text x="184" y="247">Record the input</text>
+        <text x="416" y="247">Revise a node</text>
+      </g>
+      <g font-size="17" class="font-mono">
+        <text x="184" y="276">scaffold:</text><text x="416" y="276">revise:</text>
+        <text x="524" y="151">phase:</text>
+      </g>
+    </g>
+  </g>
+</svg>

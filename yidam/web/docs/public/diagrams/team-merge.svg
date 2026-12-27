@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 450" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Two edits, one reviewed answer</title>
+  <desc id="desc">Both questions reach review. One answer supplies cubic feet per second. The other keeps the periods separate. Git reports a conflict at the same insertion point. The reviewer checks both claims against Canyon Outlet and writes one paragraph in a merge with two parents. Close both questions, validate and fast-forward main.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="450" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Two edits, one reviewed answer</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Team · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="128" y="16" width="344" height="47" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="46" font-weight="500" class="fill-text-inverse">Review · both questions accepted</text>
+      <path d="M300 63V82H156V102" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M300 82H444V102" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="104" width="264" height="68" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <rect x="312" y="104" width="264" height="68" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="156" y="131" font-size="16" class="font-mono">answer/units</text>
+      <text x="444" y="131" font-size="16" class="font-mono">answer/periods</text>
+      <text x="156" y="156">Cubic feet per second</text>
+      <text x="444" y="156">Keep periods separate</text>
+      <path d="M156 172V204" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 172V204" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="206" width="552" height="62" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="300" y="231" font-weight="500">Git conflict · same insertion point</text>
+      <text x="300" y="254">Check both claims against the Canyon Outlet gage.</text>
+      <path d="M300 268V295" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="297" width="552" height="50" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="300" y="328" font-weight="500">Merge commit · one paragraph, two parents</text>
+      <text x="300" y="377">Close both questions  →  validate  →  fast-forward main</text>
+    </g>
+  </g>
+</svg>

@@ -4,6 +4,7 @@ use flate2::Compression;
 use std::io::Write;
 use tar::Builder;
 
+use super::yaml_text::quoted;
 use crate::model::{load_domain_model, DomainModel};
 use crate::paths::resolve_root;
 
@@ -14,38 +15,6 @@ fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<
     header.set_cksum();
     tar.append_data(&mut header, path, data)?;
     Ok(())
-}
-
-/// `text` as a double-quoted YAML scalar that reads back as `text` (#2848).
-///
-/// Not the YAML library's own writer, which leaves a plain word bare: a manifest is quoted
-/// throughout, and one that needs no escape keeps the bytes it always had. The escapes are the
-/// ones JSON and YAML share.
-fn quoted(text: &str) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            // What YAML does not count as printable, and the line breaks YAML 1.1 folds.
-            c if c.is_control()
-                || matches!(
-                    c,
-                    '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
-                ) =>
-            {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// [`quoted`], and `null` for a field the manifest states it has no value for.

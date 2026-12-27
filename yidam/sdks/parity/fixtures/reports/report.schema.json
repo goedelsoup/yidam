@@ -7038,15 +7038,16 @@
             "type": "string"
           },
           "line": {
-            "type": "integer"
+            "type": "integer",
+            "description": "For a goal, the line its `id` is on, and not its query's."
           },
           "text": {
             "type": "string",
-            "description": "The line, trimmed."
+            "description": "The line of a reference, trimmed. For a goal, or a bench set that cannot be read, a message that says why it was left."
           }
         }
       },
-      "description": "`rename` and `migrate`. Markdown references to a renamed path. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told."
+      "description": "`rename` and `migrate`. Markdown references to a renamed path, a bench set that cannot be read, and each goal whose query a migration affects and does not rewrite. Reported, NEVER rewritten: RFC-0014 scopes the rewrite to the corpus walk, and the difference between 'renamed' and 'renamed and quietly broke the README' is whether anybody was told."
     },
     "blocked": {
       "x-commands": [

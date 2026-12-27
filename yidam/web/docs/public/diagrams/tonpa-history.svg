@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 422" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Keep both sides of the disagreement</title>
+  <desc id="desc">The local dispute cites edition one, which attributes both periods to the gage. The reviewed answer cites edition three, excludes the earlier rows and marks the question answered. The original pin still identifies edition one. The answered_at field identifies edition three.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="422" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Keep both sides of the disagreement</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Tonpa · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="153" y="34" font-weight="500">Original disagreement</text>
+      <text x="447" y="34" font-weight="500">Reviewed correction</text>
+      <rect x="22" y="52" width="264" height="80" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <rect x="314" y="52" width="264" height="80" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="154" y="80" font-weight="500">analysis · disputed</text>
+      <text x="446" y="80" font-weight="500">analysis · answered</text>
+      <text x="154" y="108">Earlier rows in doubt</text>
+      <text x="446" y="108">Exclude the earlier rows</text>
+      <path d="M154 132V183" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M446 132V183" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="222" y="161" font-size="16" class="font-mono">cites</text>
+      <text x="514" y="161" font-size="16" class="font-mono">cites</text>
+      <rect x="22" y="185" width="264" height="68" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <rect x="314" y="185" width="264" height="68" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="154" y="211" font-weight="500">registry · edition 1</text>
+      <text x="446" y="211" font-weight="500">registry · edition 3</text>
+      <text x="154" y="237">Both periods</text>
+      <text x="446" y="237">One period</text>
+      <rect x="22" y="274" width="556" height="71" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="301" font-weight="500" class="fill-text-inverse">The local question keeps both commit IDs</text>
+      <text x="300" y="328" font-size="16" class="fill-text-inverse font-mono">pin = edition 1      answered_at = edition 3</text>
+    </g>
+  </g>
+</svg>

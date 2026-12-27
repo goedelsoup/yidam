@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 472" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">One repository, two ways to read it</title>
+  <desc id="desc">A person runs yidam query. An agent connects to yidam serve --mcp. Both read the same .yidam directory. Under corpus, gage.ont.yml defines the class and gage/canyon-outlet.yml describes one instance. The catalog entry usgs-nwis.md identifies its source. Git records genesis, a revision and each later change.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="472" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">One repository, two readers</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Guide · 01</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g text-anchor="middle" font-size="18" class="font-ui fill-text-primary">
+    <g class="fill-surface-inverse">
+      <rect x="24" y="22" width="264" height="76" rx="4"/>
+      <rect x="312" y="22" width="264" height="76" rx="4"/>
+    </g>
+    <g font-weight="500" class="fill-text-inverse">
+      <text x="156" y="52">Person · CLI</text>
+      <text x="444" y="52">Agent · MCP client</text>
+    </g>
+    <g font-size="16" class="fill-text-inverse font-mono">
+      <text x="156" y="78">yidam query</text>
+      <text x="444" y="78">yidam serve --mcp</text>
+    </g>
+    <g stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M156 98v36"/><path d="M444 98v36"/>
+    </g>
+    <rect x="24" y="136" width="552" height="177" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+    <text x="300" y="168" font-weight="500">Files in .yidam/</text>
+    <g class="fill-surface-overlay stroke-border-ui-strong">
+      <rect x="38" y="187" width="147" height="106" rx="4"/>
+      <rect x="200" y="187" width="200" height="106" rx="4"/>
+      <rect x="415" y="187" width="147" height="106" rx="4"/>
+    </g>
+    <g font-weight="500" class="fill-tone-rigpa-fg">
+      <text x="112" y="218">Classes</text><text x="300" y="218">Instances</text><text x="488" y="218">Sources</text>
+    </g>
+    <g font-size="15" class="font-mono">
+      <text x="112" y="251">corpus/<tspan x="112" dy="21">gage.ont.yml</tspan></text>
+      <text x="300" y="251">corpus/gage/<tspan x="300" dy="21">canyon-outlet.yml</tspan></text>
+      <text x="488" y="251">catalog/<tspan x="488" dy="21">usgs-nwis.md</tspan></text>
+    </g>
+    <path d="M300 314v42" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+    <text x="317" y="339" text-anchor="start" font-size="15">git commit</text>
+    <path d="M56 366H544" stroke-width="3" class="stroke-text-accent"/>
+    <g class="fill-text-accent"><circle cx="84" cy="366" r="7"/><circle cx="300" cy="366" r="7"/><circle cx="516" cy="366" r="7"/></g>
+    <g font-size="16" class="fill-tone-gold-fg"><text x="84" y="395">genesis</text><text x="300" y="395">revision</text><text x="516" y="395">later change</text></g>
+  </g>
+</svg>

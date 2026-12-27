@@ -1,0 +1,57 @@
+---
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+
+const sidebar = Astro.locals.docsNavigation;
+function containsCurrent(items: typeof sidebar): boolean {
+  return items.some(item => item.type === 'link' ? item.isCurrent : containsCurrent(item.entries));
+}
+
+// The first page of each section is its landing page. Use Starlight's URLs
+// so the header stays within the release the reader opened.
+const sections = sidebar.flatMap(group => {
+  if (group.type !== 'group' || !['Guides', 'Reference'].includes(group.label)) return [];
+  const first = group.entries[0];
+  if (first?.type !== 'link') throw new Error(`Missing landing page for ${group.label}`);
+  const current = first.isCurrent ? 'page' : containsCurrent(group.entries) ? 'location' : undefined;
+  return [{ label: group.label, href: first.href, current } as const];
+});
+---
+<SiteTitle />
+<nav aria-label="Documentation sections" class="sections print:hidden">
+  {sections.map(({ label, href, current }) => <a href={href} aria-current={current}>{label}</a>)}
+</nav>
+<style>
+  .sections {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-inline: 1.5rem 1rem;
+  }
+  .sections a {
+    display: grid;
+    align-items: center;
+    min-height: 44px;
+    color: var(--text-secondary);
+    font: 500 .875rem/1.4 var(--font-ui);
+    text-decoration: none;
+    border-block-end: 2px solid transparent;
+  }
+  .sections a[aria-current], .sections a:hover {
+    color: var(--text-primary);
+    border-color: var(--action-bg);
+  }
+  .sections a:focus-visible { outline: 2px solid var(--text-link); outline-offset: 1px; }
+  @media (max-width: 32rem) {
+    .sections { gap: .875rem; margin-inline: 1rem 0; }
+    .sections a { font-size: .8125rem; }
+  }
+  @media (max-width: 24rem) {
+    :global(.title-wrapper .site-title span) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+</style>

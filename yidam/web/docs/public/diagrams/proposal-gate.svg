@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 446" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">How propose accept compares lint results</title>
+  <desc id="desc">Before the cherry-pick, collect every reported check and node pair. After the pick, compare failing pairs against that set. If none is new, keep the picks and report remaining failures. A new failing pair restores the review branch and reports the failure. The draft commits remain available.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .fill-tone-ma-fg{fill:#601f52}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-base{stroke:#faf8f4}
+    .stroke-text-secondary{stroke:#5a5449}
+    .stroke-tone-ma-fg{stroke:#601f52}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="446" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">How acceptance checks for regressions</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Write · 03</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="17" text-anchor="middle" class="font-ui fill-text-primary">
+    <g class="fill-surface-raised stroke-text-secondary">
+      <rect x="18" y="18" width="214" height="89" rx="4"/>
+      <rect x="368" y="18" width="214" height="89" rx="4"/>
+    </g>
+    <g font-weight="500">
+      <text x="125" y="47">Before the pick</text><text x="475" y="47">After the pick</text>
+    </g>
+    <text x="125" y="73">All reported pairs</text><text x="475" y="73">Failing pairs</text>
+    <g font-size="15" class="font-mono fill-tone-gold-fg">
+      <text x="125" y="95">check + node</text><text x="475" y="95">check + node</text>
+    </g>
+    <text x="300" y="52" font-size="16">Cherry-pick</text>
+    <g fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M232 67H366"/><path d="M125 107V150"/><path d="M475 107V150"/>
+      <path d="M154 208V265"/><path d="M446 208V265"/>
+    </g>
+    <rect x="58" y="152" width="484" height="56" rx="4" class="fill-surface-inverse"/>
+    <text x="300" y="187" font-weight="500" class="fill-text-inverse">Is any failing pair new?</text>
+    <g font-weight="500" stroke-width="10" paint-order="stroke" class="stroke-surface-base">
+      <text x="154" y="242" class="fill-tone-rigpa-fg">No</text><text x="446" y="242" class="fill-tone-ma-fg">Yes</text>
+    </g>
+    <rect x="18" y="267" width="272" height="99" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+    <rect x="310" y="267" width="272" height="99" rx="4" class="fill-tone-ma-bg stroke-tone-ma-fg"/>
+    <text x="154" y="298" font-weight="500" class="fill-tone-rigpa-fg">Keep all picks</text>
+    <text x="154" y="326">Report any failures<tspan x="154" dy="22">that remain.</tspan></text>
+    <text x="446" y="298" font-weight="500" class="fill-tone-ma-fg">Restore the branch</text>
+    <text x="446" y="326">Report the new failure.<tspan x="446" dy="22">Drafts stay available.</tspan></text>
+  </g>
+</svg>

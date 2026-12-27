@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 474" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Two commits share the unchanged concept file</title>
+  <desc id="desc">HEAD points back to its parent, HEAD~1. The earlier tree selects Canyon Outlet version one, with two concept links including Low flow. The later tree selects version two, with one link and no Low flow reference. Both trees point to the same unchanged Low flow blob. The changed edge belongs to the gage file.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="git" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+    <marker id="edge" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-accent"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="474" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">One changed file across two trees</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Read · 04</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="17" text-anchor="middle" class="font-ui fill-text-primary">
+    <g class="fill-surface-inverse"><rect x="28" y="20" width="208" height="48" rx="4"/><rect x="364" y="20" width="208" height="48" rx="4"/></g>
+    <g font-size="18" class="font-mono fill-text-inverse">
+      <text x="132" y="51">HEAD~1</text><text x="468" y="51">HEAD</text>
+    </g>
+    <g fill="none" stroke-width="2" marker-end="url(#git)" class="stroke-text-secondary">
+      <path d="M364 44H238"/><path d="M132 68V105"/><path d="M468 68V105"/>
+      <path d="M132 155V205"/><path d="M468 155V205"/>
+      <path d="M236 131H276V316"/><path d="M364 131H324V316"/>
+    </g>
+    <text x="300" y="34" font-size="15">parent</text>
+    <g class="fill-surface-raised stroke-text-secondary">
+      <rect x="28" y="107" width="208" height="48" rx="4"/><rect x="364" y="107" width="208" height="48" rx="4"/>
+    </g>
+    <text x="132" y="137">Earlier tree</text><text x="468" y="137">Later tree</text>
+    <g class="fill-surface-overlay stroke-border-ui-strong">
+      <rect x="12" y="207" width="240" height="76" rx="4"/><rect x="348" y="207" width="240" height="76" rx="4"/>
+      <rect x="175" y="318" width="250" height="78" rx="4"/>
+    </g>
+    <g font-weight="500" class="fill-tone-rigpa-fg">
+      <text x="132" y="236">Canyon Outlet · v1</text><text x="468" y="236">Canyon Outlet · v2</text>
+      <text x="300" y="349">Low flow</text>
+    </g>
+    <text x="132" y="263">Two concept links</text><text x="468" y="263">One concept link</text>
+    <text x="300" y="376">One unchanged blob</text>
+    <path d="M132 283V357H173" fill="none" stroke-dasharray="6 4" stroke-width="2" marker-end="url(#edge)" class="stroke-text-accent"/>
+    <text x="71" y="344" font-size="15" class="fill-tone-gold-fg font-mono">sources-from</text>
+  </g>
+</svg>

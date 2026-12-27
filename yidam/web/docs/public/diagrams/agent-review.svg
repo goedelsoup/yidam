@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 429" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Who changes the answer?</title>
+  <desc id="desc">The agent drafts a doubt over MCP. The reviewer accepts it as an open event, revises Low flow to explain the units and closes the finding. A fast-forward brings all three events to main. The original draft remains on the proposal branch.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="429" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Who changes the answer?</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Agent · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="130" y="35" font-weight="500">MCP agent</text>
+      <text x="421" y="35" font-weight="500">Reviewer</text>
+      <rect x="22" y="56" width="216" height="72" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="130" y="84" font-size="16" class="font-mono">doubt</text>
+      <text x="130" y="109">Draft a question</text>
+      <path d="M238 92H298" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="300" y="56" width="278" height="72" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="439" y="84" font-size="16" class="font-mono">open:</text>
+      <text x="439" y="109">Accept the checked draft</text>
+      <path d="M439 128V151" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="300" y="152" width="278" height="72" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="439" y="180" font-size="16" class="font-mono">revise:</text>
+      <text x="439" y="205">Explain the units in Low flow</text>
+      <path d="M439 224V247" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="300" y="248" width="278" height="72" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="439" y="276" font-size="16" class="font-mono">close:</text>
+      <text x="439" y="301">Remove the open finding</text>
+      <path d="M300 284H240" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="22" y="248" width="216" height="72" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="130" y="276" font-size="16" class="font-mono fill-text-inverse">main</text>
+      <text x="130" y="301" class="fill-text-inverse">Fast-forward</text>
+      <text x="130" y="176">The draft remains on</text>
+      <text x="130" y="202" font-size="16" class="font-mono">propose/doubt/…</text>
+      <text x="300" y="354">Git keeps all three events in the reviewed history.</text>
+    </g>
+  </g>
+</svg>

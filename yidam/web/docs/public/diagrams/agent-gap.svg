@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 394" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Where are the units?</title>
+  <desc id="desc">The agent asks which units apply to 7Q10 at Canyon Outlet. The context pack defines Low flow as a seven-day mean discharge but omits the units. A separate get_node call for the gage returns discharge code 00060 and cubic feet per second. The agent infers that the mean keeps the record’s units.</desc>
+  <style>
+    .fill-status-inference-bg{fill:#fdf4e3}
+    .fill-status-inference-fg{fill:#764800}
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-status-inference-border{stroke:#f0d090}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="394" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Where are the units?</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Agent · 01</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="18" width="556" height="50" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="49" font-weight="500" class="fill-text-inverse">Which units apply to 7Q10 at Canyon Outlet?</text>
+      <text x="152" y="106" font-size="16" class="font-mono">pack</text>
+      <text x="448" y="106" font-size="16" class="font-mono">get_node</text>
+      <rect x="22" y="122" width="260" height="96" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <rect x="318" y="122" width="260" height="96" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="152" y="149" font-weight="500">Low flow</text>
+      <text x="152" y="176">Seven-day mean discharge</text>
+      <text x="152" y="200">Units unspecified</text>
+      <text x="448" y="149" font-weight="500">Canyon Outlet gage</text>
+      <text x="448" y="176">Discharge · 00060</text>
+      <text x="448" y="200">Cubic feet per second</text>
+      <path d="M152 218V238H300V259" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M448 218V238H300" fill="none" stroke-width="2" class="stroke-text-secondary"/>
+      <rect x="62" y="260" width="476" height="54" rx="4" class="fill-status-inference-bg stroke-status-inference-border"/>
+      <text x="300" y="293" font-weight="500" class="fill-status-inference-fg">Inference · The mean keeps the units of the record.</text>
+    </g>
+  </g>
+</svg>

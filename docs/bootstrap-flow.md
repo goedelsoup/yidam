@@ -1,7 +1,21 @@
 # The bootstrap flow
 
-This is the onboarding flow for a new derived repository. It is the most interaction-dense
-surface in the system.
+Run `yidam clone ~/my-corpus` from a template checkout. Open the new repository with
+an agent and describe the domain. The [quickstart](quickstart.md#4-make-your-own--the-bootstrap-dialogue)
+covers the commands.
+
+![The template supplies a new repository with optional seeds, a scaffold and guidance. You and an agent choose classes and links before genesis.](../yidam/web/docs/public/diagrams/bootstrap.png)
+
+[Enlarge the bootstrap flow](../yidam/web/docs/public/diagrams/bootstrap.svg)
+
+**What survives bootstrap?** Look for the choices you made in `.yidam/decisions/` and
+the classes and instances in `.yidam/corpus/`. The inherited guidance lives in
+`.yidam/.vendor/prelude/`. The root file `.yidam.toml` records the template revision.
+
+Bootstrap removes `samudaya/` and `sadhana/` after using them. For example, a seed
+might suggest that a gage can point to a concept. If you accept that relationship,
+look for it in the gage class under `edges`. The [Low flow diagram](visual-guide.md#the-neighborhood-of-low-flow)
+shows how one station uses that relationship.
 
 ## Overview
 

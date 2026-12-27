@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 423" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">The proposal writer uses its own staging area</title>
+  <desc id="desc">The checkout starts with HEAD and main at A. The writer builds a temporary Git index from the tree of A and stages the finding there. The new tree becomes commit D with parent A. The proposal branch points to D. The user’s index, working files and HEAD stay as they were.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="423" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">Where the draft is staged</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Write · 02</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="17" text-anchor="middle" class="font-ui fill-text-primary">
+    <rect x="20" y="16" width="221" height="330" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+    <rect x="294" y="16" width="286" height="330" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+    <g font-weight="500">
+      <text x="130" y="49">Your checkout</text>
+      <text x="437" y="49" class="fill-tone-rigpa-fg">Proposal writer</text>
+    </g>
+    <rect x="39" y="70" width="182" height="58" rx="4" class="fill-surface-inverse"/>
+    <text x="130" y="105" class="fill-text-inverse font-mono">HEAD · main · A</text>
+    <g stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M221 99H314"/><path d="M437 141V175"/><path d="M437 233V267"/>
+    </g>
+    <g class="fill-surface-raised stroke-border-ui-strong">
+      <rect x="316" y="70" width="242" height="71" rx="4"/>
+      <rect x="316" y="177" width="242" height="56" rx="4"/>
+    </g>
+    <text x="437" y="98" font-weight="500">Temporary index</text>
+    <text x="437" y="122" font-size="16">Tree of A + finding</text>
+    <text x="437" y="200">New tree and commit D</text>
+    <text x="437" y="221" font-size="15">Parent · A</text>
+    <rect x="316" y="269" width="242" height="56" rx="4" class="fill-tone-rigpa-fg"/>
+    <text x="437" y="303" class="font-mono fill-text-inverse">propose/A → D</text>
+    <path d="M57 177H204M57 232H204" class="stroke-border-ui"/>
+    <text x="130" y="164" font-size="16" class="fill-text-secondary">Still at A</text>
+    <text x="130" y="211">Your index</text>
+    <text x="130" y="266">Working files</text>
+    <text x="130" y="310" font-weight="500" class="fill-text-secondary">Unchanged</text>
+  </g>
+</svg>

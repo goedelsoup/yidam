@@ -416,6 +416,8 @@ It never asks `read`. Two pins of one source are one source to `source add`.
 Some services answer a query with its first page, and HTTP 200.
 ArcGIS stops at the layer's `maxRecordCount`, and sets `exceededTransferLimit: true`.
 Socrata stops at 1,000 rows, and says nothing.
+GitHub sends a `Link` header that names the next page.
+Others put a cursor for the next page in the body.
 A scheme for such a service declares `paginate`:
 
 ```toml
@@ -426,24 +428,60 @@ resolve  = { template = "https://{host}/{layer}/query?where=1%3D1&outFields=*&f=
 paginate = { offset = "resultOffset", items = "features/*", until = "!exceededTransferLimit" }
 ```
 
+Exactly one of three forms says how the next page is asked for:
+
+| Form | The next page |
+|---|---|
+| `offset` | The same address, with the number of records read so far in this query parameter. |
+| `link = true` | The address in the answer's `Link` header with `rel="next"`. |
+| `cursor` and `next` | The same address, with the value at the path `next` in the query parameter `cursor`. |
+
 | Key | Required | Value |
 |---|---|---|
-| `offset` | yes | The query parameter that holds how many records were read so far. |
 | `items` | yes | The path of the record array in a page, ending in `/*`. `*` alone is a page that is an array. |
-| `until` | no | A path in a page. The page is the last when it is true. A leading `!` makes it last when it is not true. |
+| `until` | with `offset` only | A path in a page. The page is the last when it is true. A leading `!` makes it last when it is not true. |
 | `limit` | with `size` | The query parameter that asks for a page size. |
 | `size` | with `limit` | The page size to ask for. |
 
-A scheme needs `until`, or `limit` and `size`. Without `until`, a page shorter than `size` is the last.
+The `offset` form needs `until`, or `limit` and `size`. Without `until`, a page shorter than `size` is the last.
 Socrata's form is `{ offset = "$offset", limit = "$limit", size = 1000, items = "*" }`.
 
 The offset grows by the records each page held, so a host's lower cap loses nothing.
+
+The cursor forms are:
+
+```toml
+paginate = { link = true, items = "*" }
+paginate = { cursor = "after", next = "meta/next_cursor", items = "data/*" }
+```
+
+The first request is the scheme's address as written, so put a page size there.
+A page with no next link is the last. So is one where `next` is absent, `null` or empty.
+Test the `next` path on a source of more than one page.
+A wrong path reads like a last page, so only the first page is recorded.
+`next` must name a value beside the records, not inside the array `items` names.
+`source check` and `catalog fetch` refuse a path inside it.
+
+Some services send a cursor on every page, and mark the end with an empty page or `has_more: false`.
+No form reads such a service yet.
+`catalog fetch` refuses it and records nothing: the cursor repeats, or the pages do not end.
+
+A next link is followed only on the scheme, host and port that answered.
+It is asked with the same contact, spacing and credentials as the first page.
+
+`catalog fetch` stops after 10,000 pages, and refuses a cursor that repeats.
+Where any page is refused, nothing is recorded, not even the pages before it.
+A last page that says `exceededTransferLimit: true` is refused too, in every form.
+
 `catalog fetch` joins the pages into one JSON document, and records one artifact.
-The last page's `until` key is kept, so the document does not say it was cut short.
+The last page's `until` or `next` value is kept, so the document does not say it was cut short.
 A single page is recorded as it arrived.
 
 Without `paginate`, `catalog fetch` refuses an answer with `exceededTransferLimit: true`.
+It also refuses one whose `Link` header names a `next`. This holds for a plain `url` too.
 The refusal is a finding on the entry, and nothing is recorded.
+An HTML answer is not refused for its `Link` header, since sites send one for navigation.
+An answer is HTML when its `Content-Type` is `text/html` or `application/xhtml+xml`.
 
 ### When only a timestamp changes
 
@@ -670,7 +708,7 @@ It verifies that:
 - every recorded listing or catalog picks a name that resolves
 - each `pin` binds from `mutable`, writes `{pin}`, and its scheme's pattern has a `pin` group
 - every recorded pin read answers a value that pins a resolving identifier
-- each `paginate` names query parameters, an array path, and how to know the last page
+- each `paginate` is one form, and names query parameters, an array path, and how to know the last page
 - each `ignore` path has no empty name and is not only `*`, and in XML an `@name` comes last
 - a scheme with `ignore` and a `media` answers in XML or JSON
 - a `[search]` holds to the rules under [`[search]`](#search)

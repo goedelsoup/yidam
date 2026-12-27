@@ -76,6 +76,13 @@ impl Corpus {
         self.dir.path()
     }
 
+    /// Every file a migration wrote under `.yidam/` that no commit holds.
+    fn untracked(&self) -> Vec<String> {
+        let args = ["ls-files", "--others", "--exclude-standard", ".yidam"];
+        let listed = common::git::out(self.path(), &args);
+        listed.lines().map(str::to_string).collect()
+    }
+
     pub(crate) fn git(&self, args: &[&str]) {
         common::git::git(self.path(), args);
     }
@@ -448,6 +455,105 @@ fn a_value_rename_keeps_the_quoting_of_a_block_list_item() {
     assert!(c.gate_is_clean());
 }
 
+/// #2870: the value typed is the value read back, from the class file, the instances and both
+/// records, whatever it holds, and it can be renamed again.
+#[test]
+fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
+    use yidam_core::yaml::Value;
+    let parsed = |c: &Corpus, file: &str| -> Value {
+        let text = c.read(file);
+        yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}\n{text}"))
+    };
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values: [cubic feet per second, cubic metres per second]\n",
+    );
+    let mut from = "cubic feet per second";
+    for to in [
+        "a\\q: b",
+        "C:\\temp: x",
+        "say \"so\": c\\d",
+        "one\ntwo: \"3\"",
+        " led and trailed ",
+        "yes",
+        "1.0",
+        "null",
+        "~",
+    ] {
+        let before = c.untracked();
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", from, to]);
+        assert!(ok, "{to:?}: {out}");
+        let class = parsed(&c, ".yidam/corpus/gage.ont.yml");
+        let units = class["properties"].as_sequence().unwrap().iter();
+        let units = units.filter(|p| p["name"].as_str() == Some("units"));
+        let set: Vec<_> = units
+            .flat_map(|p| p["values"].as_sequence().unwrap())
+            .collect();
+        assert_eq!(set[0].as_str(), Some(to));
+        assert_eq!(set[1].as_str(), Some("cubic metres per second"));
+        let node = parsed(&c, ".yidam/corpus/gage/valley-bridge.yml");
+        assert_eq!(node["properties"]["units"].as_str(), Some(to));
+
+        let records: Vec<_> = c
+            .untracked()
+            .into_iter()
+            .filter(|f| !before.contains(f))
+            .collect();
+        assert_eq!(records.len(), 2, "{records:?}");
+        for file in records {
+            let record = parsed(&c, &file);
+            let keys: &[&str] = match file.contains("/decisions/") {
+                true => &["summary", "decision"],
+                false => &["summary"],
+            };
+            for key in keys {
+                let said = record[*key].as_str().unwrap();
+                assert!(said.contains(&format!("`{to}`")), "{file} {key}: {said:?}");
+            }
+        }
+        let subject = out
+            .lines()
+            .find_map(|l| l.strip_prefix("commit: "))
+            .unwrap();
+        assert!(subject.ends_with("file(s))"), "{subject}");
+        assert!(c.gate_is_clean(), "{to:?}");
+        from = to;
+    }
+}
+
+/// A value written with an anchor, a tag or a comment after a tab is more than the value, on the
+/// declaration or on an instance. The rename is refused and nothing is written.
+#[test]
+fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
+    let old = "cubic feet per second";
+    let rename = ["migrate", "value", "gage", "units", old, "cfs"];
+    for written in [
+        format!("&u {old}"),
+        format!("!!str {old}"),
+        format!("{old}\t# note"),
+        format!("\"{old}\"\t# \"note\""),
+    ] {
+        let declared = Corpus::new();
+        with_units_set(&declared, &format!("    values:\n      - {written}\n"));
+        let held = Corpus::new();
+        with_units_set(&held, &format!("    values: [{old}]\n"));
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = held
+            .read(node)
+            .replace(&format!("units: {old}"), &format!("units: {written}"));
+        assert!(text.contains(&written), "the fixture drifted:\n{text}");
+        std::fs::write(held.path().join(node), text).unwrap();
+        held.git(&["commit", "-qam", "migrate: a value written another way"]);
+        for c in [declared, held] {
+            assert!(c.gate_is_clean(), "{written}");
+            let (ok, out) = c.run(&rename);
+            assert!(!ok && out.contains("cannot rewrite"), "{written}: {out}");
+            assert!(!c.dirty(), "{written}");
+        }
+    }
+}
+
 /// The refusals, each of which leaves the tree as it found it: no set, a value outside it,
 /// and a rename onto a value already in it, which would merge two.
 #[test]
@@ -507,6 +613,112 @@ fn a_value_rename_outside_the_declared_set_is_refused() {
         assert!(out.contains("Cannot migrate"), "{args:?}:\n{out}");
         assert!(out.contains(why), "{args:?}:\n{out}");
         assert!(!c.dirty(), "{args:?} touched the tree");
+    }
+}
+
+/// The goal set of `streamflow`, with `rows` added as goals, and committed.
+fn with_goals(c: &Corpus, rows: &str) {
+    let text = c.read(GOALS) + rows;
+    std::fs::write(c.path().join(GOALS), text).unwrap();
+    c.git(&["commit", "-qam", "migrate: more goals"]);
+}
+
+const GOALS: &str = ".yidam/bench/goals.yml";
+
+/// A goal at any class, which a migration of `gage.units` affects and cannot answer for.
+const ANY_CLASS: &str = "
+  - {id: any-class, question: q, kind: one-hop, anchored: '*[units=\"cubic feet per second\"]',
+     flat: q, expect: [gage/valley-bridge], why: w}
+";
+
+/// One string, because the coverage matrix reads the bare name of an example out of a test's
+/// strings, and `property` is one.
+const RENAME_UNITS: &str = "property gage units unit";
+
+/// What `bench --keyword` says of the anchored arm of `goal`.
+fn anchored(c: &Corpus, goal: &str) -> serde_json::Value {
+    let (ok, out) = c.run(&["bench", "--keyword", "--format", "json"]);
+    assert!(ok, "{out}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let goals = json["goals"].as_array().unwrap();
+    let found = goals.iter().find(|g| g["id"] == goal);
+    found.unwrap_or_else(|| panic!("no goal {goal}"))["anchored"].clone()
+}
+
+/// #2887: a goal's query filters on the property and on the value by their new names, and still
+/// passes. One at any class is named and left.
+#[test]
+fn a_property_and_a_value_rename_reach_a_goals_filter() {
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values: [cubic feet per second, cubic metres per second]\n",
+    );
+    with_goals(&c, ANY_CLASS);
+    let goal = "no-station-publishes-in-metric";
+    let was = anchored(&c, goal);
+    assert_eq!(was["negative"], "pass", "{was}");
+
+    let mut text = c.read(GOALS);
+    for (args, old, new) in [
+        (
+            ["value", "gage", "units", "cubic metres per second", "m3/s"].as_slice(),
+            "gage[units=\"cubic metres per second\"]",
+            "gage[units=\"m3/s\"]",
+        ),
+        (
+            &RENAME_UNITS.split(' ').collect::<Vec<_>>(),
+            "gage[units=\"m3/s\"]",
+            "gage[unit=\"m3/s\"]",
+        ),
+    ] {
+        let args = [&["migrate", "--format", "json"], args].concat();
+        let (ok, out) = c.run(&args);
+        assert!(ok, "{out}");
+        let changed = text.replace(old, new);
+        assert_ne!(changed, text);
+        assert_eq!(c.read(GOALS), changed, "only that filter changes");
+        text = changed;
+        assert_eq!(anchored(&c, goal), was);
+
+        let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let staged = json["to_stage"].as_array().unwrap();
+        assert!(staged.iter().any(|p| p == GOALS), "{out}");
+        let left = json["unhandled"].as_array().unwrap();
+        // The value the last goal asks for is not the one the first migration renames.
+        let named = usize::from(args.contains(&"unit"));
+        assert_eq!(left.len(), named, "{out}");
+        for row in left {
+            assert_eq!(row["file"], GOALS);
+            assert!(row["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("goal `any-class`: "));
+        }
+    }
+}
+
+/// #2887: what no rewrite can say again is named, in the text too, and the goals are not touched.
+#[test]
+fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
+    for (args, goals) in [
+        (["remove-property", "gage", "units"].as_slice(), 2),
+        (&["retype", "gage", "units", "text"], 2),
+        (&["move-property", "gage", "units", "reach", "--keep"], 2),
+        (&["move-edge", "gage", "sources-from", "reach"], 2),
+    ] {
+        let c = Corpus::new();
+        with_goals(&c, ANY_CLASS);
+        let was = c.read(GOALS);
+        let args = [&["migrate"], args].concat();
+        let (ok, out) = c.run(&args);
+        assert!(ok, "{args:?}: {out}");
+        assert_eq!(c.read(GOALS), was, "{args:?}");
+        let says = format!("{goals} goal(s) this affects, whose query was NOT rewritten");
+        assert!(out.contains(&says), "{args:?}: {out}");
+        assert!(out.contains(&format!("{GOALS}:")), "{args:?}: {out}");
+        let stage = out.lines().find(|l| l.starts_with("stage: ")).unwrap();
+        assert!(!stage.contains(GOALS), "{args:?}: {stage}");
     }
 }
 

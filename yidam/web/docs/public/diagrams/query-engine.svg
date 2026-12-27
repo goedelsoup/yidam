@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 568" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Three routes into one query engine</title>
+  <desc id="desc">A current CLI query reads the working files. A CLI query with --at rebuilds the graph from Git objects at the chosen commit. An MCP tools/call uses the server’s in-memory snapshot. All three enter query::run_on, which parses, checks, walks and projects the results. The report includes rows, diagnostics and cost.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="568" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">Three routes to one evaluator</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Read · 01</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g text-anchor="middle" font-size="17" class="font-ui fill-text-primary">
+    <g class="fill-surface-inverse">
+      <rect x="18" y="20" width="180" height="70" rx="4"/>
+      <rect x="210" y="20" width="180" height="70" rx="4"/>
+      <rect x="402" y="20" width="180" height="70" rx="4"/>
+    </g>
+    <g font-weight="500" class="fill-text-inverse">
+      <text x="108" y="48">CLI · now</text><text x="300" y="48">CLI · revision</text><text x="492" y="48">MCP · stdio</text>
+    </g>
+    <g font-size="16" class="fill-text-inverse font-mono">
+      <text x="108" y="73">yidam query</text><text x="300" y="73">query --at</text><text x="492" y="73">tools/call</text>
+    </g>
+    <g fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M108 90v31"/><path d="M300 90v31"/><path d="M492 90v31"/>
+      <path d="M108 212v28h192v26"/><path d="M492 212v28H300v26"/>
+    </g>
+    <path d="M300 212v30" stroke-width="2" class="stroke-text-secondary"/>
+    <g class="fill-surface-raised stroke-text-secondary">
+      <rect x="18" y="123" width="180" height="89" rx="4"/>
+      <rect x="210" y="123" width="180" height="89" rx="4"/>
+      <rect x="402" y="123" width="180" height="89" rx="4"/>
+    </g>
+    <g font-weight="500">
+      <text x="108" y="151">Working tree</text><text x="300" y="151">Git objects</text><text x="492" y="151">Server snapshot</text>
+    </g>
+    <g font-size="16">
+      <text x="108" y="179">Read the files<tspan x="108" dy="20">on this invocation</tspan></text>
+      <text x="300" y="179">Rebuild from the<tspan x="300" dy="20">selected commit</tspan></text>
+      <text x="492" y="179">Reuse the graph<tspan x="492" dy="20">in memory</tspan></text>
+    </g>
+    <rect x="18" y="268" width="564" height="131" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+    <text x="300" y="301" font-size="18" font-weight="500" class="font-mono fill-tone-rigpa-fg">query::run_on</text>
+    <g class="fill-surface-raised stroke-border-ui-strong">
+      <rect x="36" y="323" width="105" height="52" rx="4"/>
+      <rect x="177" y="323" width="105" height="52" rx="4"/>
+      <rect x="318" y="323" width="105" height="52" rx="4"/>
+      <rect x="459" y="323" width="105" height="52" rx="4"/>
+    </g>
+    <g stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M141 349h34"/><path d="M282 349h34"/><path d="M423 349h34"/><path d="M300 399v32"/>
+    </g>
+    <text x="89" y="355">Parse</text><text x="230" y="355">Check</text><text x="371" y="355">Walk</text><text x="512" y="355">Project</text>
+    <rect x="104" y="433" width="392" height="56" rx="4" class="fill-surface-inverse"/>
+    <text x="300" y="467" class="fill-text-inverse">QueryReport · rows, diagnostics and cost</text>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
 /**
@@ -12,6 +12,7 @@ import { dirname, relative, resolve, sep } from 'node:path';
  * resolved against the file it appears in and sent to whichever surface actually
  * holds the target:
  *
+ *   - a diagram in public/     → its asset URL under this build’s base
  *   - another published page  → its route on this site
  *   - anything else in the repo → the file on GitHub
  *   - nothing at all           → a build failure, because it is dead on GitHub too
@@ -46,6 +47,7 @@ const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i;
 
 interface HastNode {
   type: string;
+  value?: string;
   tagName?: string;
   properties?: Record<string, unknown>;
   children?: HastNode[];
@@ -86,23 +88,50 @@ function isInside(parent: string, child: string): boolean {
   return rel !== '' && !rel.startsWith('..') && !rel.startsWith(sep);
 }
 
+// The same text describes the standalone vector and the reflowable alternative.
+// These authored SVGs use plain text title/desc elements. Emit HAST text nodes
+// so that SVG markup can never become part of the surrounding document.
+function diagramDetails(path: string): HastNode {
+  const svg = readFileSync(path, 'utf8');
+  const title = svg.match(/<title id="title">([^<]+)<\/title>/)?.[1];
+  const desc = svg.match(/<desc id="desc">([^<]+)<\/desc>/)?.[1];
+  if (!title || !desc) throw new Error(`Missing diagram title or description in ${path}`);
+  return {
+    type: 'element', tagName: 'details', properties: { className: ['diagram-text'] },
+    children: [
+      { type: 'element', tagName: 'summary', children: [{ type: 'text', value: `Text version · ${title}` }] },
+      { type: 'element', tagName: 'p', children: [{ type: 'text', value: desc }] },
+    ],
+  };
+}
+
 export function rewriteRepoLinks(opts: RewriteOptions) {
   const prefix = opts.base.replace(/\/+$/, '');
+
+  const publicDir = resolve(opts.repoRoot, 'yidam/web/docs/public');
 
   return function attach() {
     return function transform(tree: HastNode, file: { data?: any; path?: string }) {
       const sourceId: string | undefined = file?.data?.astro?.frontmatter?.[SOURCE_ID];
       if (!sourceId) return;
 
+      // Landing pages start with a short list of tasks, also readable in plain Markdown.
+      if (['index', 'guides', 'reference'].includes(sourceId)) {
+        const choices = tree.children?.find(child => child.tagName === 'ul');
+        if (choices) choices.properties = { className: ['starting-points'] };
+      }
+
       const sourceDir = dirname(resolve(opts.docsDir, `${sourceId}.md`));
       const dead: string[] = [];
+      const details = new Map<HastNode, HastNode>();
 
       walk(tree, (node) => {
-        if (node.type !== 'element' || node.tagName !== 'a') return;
-        const href = node.properties?.href;
+        if (node.type !== 'element' || (node.tagName !== 'a' && node.tagName !== 'img')) return;
+        const attr = node.tagName === 'img' ? 'src' : 'href';
+        const href = node.properties?.[attr];
         if (typeof href !== 'string' || href === '') return;
 
-        if (href.startsWith(CORPORA_URL)) {
+        if (attr === 'href' && href.startsWith(CORPORA_URL)) {
           const rest = href.slice(CORPORA_URL.length);
           const name = rest.split(/[/#?]/)[0];
           if (name === '' || !existsSync(resolve(opts.repoRoot, 'examples', name, '.yidam'))) {
@@ -125,6 +154,19 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
           return;
         }
 
+        // The embedded image and its full-size link share a path on GitHub and on Pages.
+        if (isInside(publicDir, target) && statSync(target).isFile()) {
+          const asset = relative(publicDir, target).split(sep).map(encodeURIComponent).join('/');
+          if (attr === 'href' && /^diagrams\/[\w-]+\.svg$/.test(asset)) {
+            details.set(node, diagramDetails(target));
+          }
+          node.properties![attr] = `${prefix}/${asset}${fragment}`;
+          return;
+        }
+        if (attr === 'src') {
+          throw new Error(`docs/${sourceId}.md: local image ${href} must be in yidam/web/docs/public/`);
+        }
+
         if (isInside(opts.docsDir, target) && target.endsWith('.md')) {
           const id = relative(opts.docsDir, target).replace(/\.md$/, '').split(sep).join('/');
           if (opts.published.has(id)) {
@@ -138,6 +180,16 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
         const repoPath = relative(opts.repoRoot, target).split(sep).join('/');
         node.properties!.href = `${opts.repoUrl}/${kind}/${opts.branch}/${repoPath}${fragment}`;
       });
+
+      if (details.size && tree.children) {
+        tree.children = tree.children.flatMap((block) => {
+          if (block.tagName === 'table') {
+            block.properties = { ...block.properties, tabIndex: 0 };
+          }
+          const link = block.children?.find(child => details.has(child));
+          return link ? [block, details.get(link)!] : [block];
+        });
+      }
 
       if (dead.length > 0) {
         throw new Error(

@@ -74,8 +74,10 @@ use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::rename::{Edit, Unhandled};
+use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
+use super::yaml_text::{needs_escape, quoted};
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -364,8 +366,13 @@ pub struct MigrateReport {
     pub units: Option<(usize, &'static str)>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
-    /// Markdown references to a renamed path. Reported, never rewritten.
+    /// Markdown references to a renamed path, and each goal whose query this affects and does not
+    /// rewrite. Reported, never rewritten.
     pub unhandled: Vec<Unhandled>,
+    /// How many of `unhandled` are goals. The goal set was read where there is one, so then every
+    /// row in that file is a goal, and otherwise the row is the set that could not be.
+    #[serde(skip)]
+    pub goals_left: usize,
     /// References lifted out of evidence-tag details. Empty for every ontology operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lifted: Vec<super::migrate_references::Lift>,
@@ -440,6 +447,7 @@ impl MigrateReport {
             units: None,
             violations: vec![],
             unhandled: vec![],
+            goals_left: 0,
             lifted: vec![],
             prose_details: 0,
             findings: vec![],
@@ -678,19 +686,23 @@ fn mapping_key_on(line: &str, key: &str) -> Option<(usize, usize)> {
 
 /// An item of a flow-form `values: [a, b, c]` line reading `value`, with its byte range.
 ///
-/// The item is matched as written or inside its quotes, and the range is the item as written,
+/// The item is matched as written or as it reads, and the range is the item as written,
 /// quotes included — a value rename rewrites the whole token, as a requote does. Not a YAML
 /// parse, for the reason [`raw_scalar_on`] is not: every other byte of the line stays.
 fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
     let (start, _, list) = raw_scalar_on(line, "values")?;
     let inner = list.strip_prefix('[')?.strip_suffix(']')?;
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     let mut item_start = 0;
     for (i, c) in inner
         .char_indices()
         .chain(std::iter::once((inner.len(), ',')))
     {
         match quote {
+            // Inside double quotes a backslash takes the next character with it.
+            Some(_) if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
             Some(q) if c == q => quote = None,
             Some(_) => {}
             None if matches!(c, '"' | '\'') => quote = Some(c),
@@ -698,7 +710,7 @@ fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
                 let raw = &inner[item_start..i];
                 let lead = raw.len() - raw.trim_start().len();
                 let item = raw.trim();
-                if !item.is_empty() && (item == value || unquoted(item) == Some(value)) {
+                if !item.is_empty() && spells(item, value) {
                     let s = start + 1 + item_start + lead;
                     return Some((s, s + item.len()));
                 }
@@ -723,43 +735,62 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
         item = &item[..hash];
     }
     let item = item.trim_end();
-    if item.is_empty() || (item != value && unquoted(item) != Some(value)) {
+    if item.is_empty() || !spells(item, value) {
         return None;
     }
     let s = indent + 2 + lead;
     Some((s, s + item.len()))
 }
 
+/// Whether a scalar as written is `value`: the same bytes, or one quoted scalar that reads as it.
+/// Read and not only unquoted, because [`yaml_token`] writes escapes.
+///
+/// Nothing else is read. An anchor, a tag or a comment after a tab is part of what is written, and
+/// a token that matched would be replaced with it.
+fn spells(written: &str, value: &str) -> bool {
+    use yidam_core::yaml::Value;
+    let quoted = written.starts_with(['"', '\''])
+        && super::rename::flow_scalar(written, 0).is_some_and(|(_, _, end)| end == written.len());
+    written == value
+        || quoted
+            && yidam_core::yaml::from_str::<Value>(written)
+                .is_ok_and(|read| read.as_str() == Some(value))
+}
+
 /// `value` spelled so that YAML reads it back as exactly that string.
 ///
 /// Bare where bare reads back as itself — the candidate is parsed rather than reasoned about,
 /// which is what keeps `true`, `24` and `null` from silently leaving the set they were renamed
-/// into — and double-quoted otherwise. The flow-list separators are quoted whether or not the
-/// parser would mind them in a block, because the declaration may be written either way.
+/// into — and quoted otherwise. The YAML writer is asked too, for a word this parser reads as
+/// text and a YAML 1.1 one does not: `yes`, `off`. The flow-list separators are quoted whether or
+/// not the parser would mind them in a block, because the declaration may be written either way.
 pub(super) fn yaml_token(value: &str) -> String {
+    use yidam_core::yaml::{from_str, to_string, Value};
     let plain = !value.is_empty()
         && value.trim() == value
-        && !value.contains(['"', '\'', ',', '[', ']', '{', '}', '#', '\n'])
-        && matches!(
-            yidam_core::yaml::from_str::<yidam_core::yaml::Value>(value),
-            Ok(yidam_core::yaml::Value::String(s)) if s == value
-        );
+        && !value.contains(['"', '\'', ',', '[', ']', '{', '}', '#'])
+        && !value.contains(needs_escape)
+        && matches!(from_str::<Value>(value), Ok(Value::String(s)) if s == value)
+        && to_string(value).is_ok_and(|w| !w.starts_with(['"', '\'']));
     if plain {
         value.to_string()
-    } else if !value.contains('"') {
-        format!("\"{value}\"")
-    } else {
+    } else if value.contains('"') && !value.contains(needs_escape) {
         format!("'{}'", value.replace('\'', "''"))
+    } else {
+        quoted(value)
     }
 }
 
-/// `to`, written the way `written` was: quoted with the same quote where it had one, bare
-/// where a bare spelling reads back as itself, and otherwise quoted.
+/// `to`, written the way `written` was: quoted with the same quote where it had one that can
+/// hold `to`, bare where a bare spelling reads back as itself, and otherwise quoted.
 fn written_like(written: &str, to: &str) -> String {
-    match written.chars().next() {
-        Some(q @ ('"' | '\'')) if unquoted(written).is_some() && !to.contains(q) => {
-            format!("{q}{to}{q}")
-        }
+    match written
+        .chars()
+        .next()
+        .filter(|_| unquoted(written).is_some())
+    {
+        Some('"') if !to.contains('"') => quoted(to),
+        Some('\'') if !to.contains('\'') && !to.contains(needs_escape) => format!("'{to}'"),
         _ => yaml_token(to),
     }
 }
@@ -837,6 +868,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
     }
     plan_bench_sets(root, op, &mut report);
+    plan_goal_filters(root, corpus, op, &mut report);
     if report.blocked.is_empty() {
         // A reference lift's unit of work is a reference and not an edit: only the tags it
         // collapses are edits, so counting those would report a third of what it did.
@@ -929,7 +961,8 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         };
         report.commit_subject = format!(
             "migrate: {} ({count} {unit}(s) across {files} file(s))",
-            act(op.kind(), &op.summary())
+            // A subject is one line, and a value may hold a line break.
+            act(op.kind(), &op.summary()).replace(['\r', '\n'], " ")
         );
     }
     report
@@ -988,6 +1021,75 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
         report.moves.clear();
         report.moved_from.clear();
     }
+}
+
+/// Follow a renamed property or value into the filters of the goal set's queries, and name each
+/// goal this affects and cannot rewrite (#2887).
+fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) {
+    if !report.blocked.is_empty() {
+        return;
+    }
+    // Planned, so the class file parsed: this reads it again as it still is.
+    let declared =
+        |class: &str| read_declaration(corpus, class, &mut MigrateReport::new(root, corpus, op));
+    let lost = |class, property, what| rename_filters::Change::Lost {
+        class,
+        property,
+        what,
+    };
+    let change = match op {
+        Operation::PropertyRename { class, old, new } => {
+            rename_filters::Change::Property { class, old, new }
+        }
+        Operation::ValueRename {
+            class,
+            property,
+            from,
+            to,
+        } => {
+            let Some(contract) = declared(class) else {
+                return;
+            };
+            let of = |(name, kind): (String, String)| (name == *property).then_some(kind);
+            rename_filters::Change::Value {
+                class,
+                property,
+                from,
+                to,
+                set: declared_values(&contract, property),
+                declared: declared_properties(&contract)
+                    .into_iter()
+                    .find_map(of)
+                    .unwrap_or_default(),
+            }
+        }
+        Operation::PropertyRetype {
+            class,
+            property,
+            new_type,
+        } => lost(class, property, format!("is now `{new_type}`")),
+        Operation::MoveProperty(m) => lost(&m.from, &m.property, format!("moved to `{}`", m.to)),
+        Operation::RemoveProperty(m) => lost(&m.class, &m.property, "was removed".to_string()),
+        Operation::MoveEdge(m) => {
+            let edges = declared(&m.from).map(|c| c.edges).unwrap_or_default();
+            rename_filters::Change::Edge {
+                class: &m.from,
+                relationship: &m.relationship,
+                targets: edges
+                    .into_iter()
+                    .filter(|e| e.relationship == m.relationship && e.direction != "in")
+                    .map(|e| e.target)
+                    .collect(),
+                to: &m.to,
+            }
+        }
+        _ => return,
+    };
+    let done = rename_questions::refilter(root, &change);
+    report.edits.extend(done.edits);
+    report.unhandled.extend(done.unread);
+    report.goals_left = done.left.len();
+    report.unhandled.extend(done.left);
 }
 
 /// A class must exist to be migrated, and the name it is going to must be free.
@@ -1391,7 +1493,7 @@ fn plan_value_rename(
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         if let Some((line, written)) = property_value_line(&text, property) {
-            if written == from || unquoted(&written) == Some(from) {
+            if spells(&written, from) {
                 edits.push((file, line, written));
                 continue;
             }
@@ -2385,7 +2487,16 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         }
     }
     let (left, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(&left));
+    match r.goals_left {
+        0 => {
+            let what = match r.operation {
+                "class-rename" | "split" | "merge" => "ids",
+                _ => "queries",
+            };
+            out.push_str(&rename_questions::render_unread(&left, what));
+        }
+        _ => out.push_str(&rename_questions::render_left(&left)),
+    }
     if !prose.is_empty() {
         let _ = write!(
             out,
@@ -3872,6 +3983,96 @@ mod tests {
         assert_eq!(written_like("extant", "24"), "\"24\"");
         assert_eq!(written_like("extant", "a, b"), "\"a, b\"");
         assert_eq!(written_like("extant", "say \"so\""), "'say \"so\"'");
+        assert_eq!(written_like("extant", "yes"), "\"yes\"");
+        assert_eq!(written_like("extant", r"C:\temp"), r"C:\temp");
+        assert_eq!(written_like("'ruin'", r"a\q: b"), r"'a\q: b'");
+    }
+
+    /// Text YAML would read as something else in one quoting or another (#2870).
+    const AWKWARD: [&str; 27] = [
+        r"a\q: b",
+        r"C:\temp: x",
+        r"C:\temp",
+        r"ends in \",
+        "say \"so\"",
+        "it's",
+        "it's \"so\"",
+        "a: b",
+        "a:",
+        "one\ntwo",
+        "\"one\"\ntwo",
+        "it's\ntwo",
+        "a\tb",
+        " led",
+        "trailed ",
+        " ",
+        "yes",
+        "Off",
+        "1.0",
+        "null",
+        "~",
+        "true",
+        "a #b",
+        "a, b",
+        "- a",
+        "\u{85}\u{2028}\u{feff}",
+        "\u{1f600}",
+    ];
+
+    /// #2870: whatever the old spelling was, the new one reads back as the text asked for, on its
+    /// own and in both spellings of a `values:` list, and is found there again.
+    #[test]
+    fn a_written_value_reads_back_as_itself() {
+        for to in AWKWARD {
+            for was in ["old", "\"old\"", "'old'"] {
+                let token = written_like(was, to);
+                assert!(!token.contains('\n'), "{to:?} over {was} took two lines");
+                let flow = format!("values: [a, {token}, z]");
+                for text in [
+                    flow.clone(),
+                    format!("values:\n  - a\n  - {token}\n  - z\n"),
+                ] {
+                    let read = yaml(&text);
+                    let set: Vec<_> = read["values"].as_sequence().unwrap().iter().collect();
+                    let set: Vec<_> = set.iter().map(|v| v.as_str()).collect();
+                    assert_eq!(set, [Some("a"), Some(to), Some("z")], "{text}");
+                }
+                if !to.contains(" #") {
+                    let (s, e) = values_item_on(&flow, to).unwrap_or_else(|| panic!("{flow}"));
+                    assert_eq!(&flow[s..e], token);
+                }
+            }
+        }
+    }
+
+    /// Only the value's own text is the value: replacing an anchor, a tag or a comment with it
+    /// would delete them, and an alias to that anchor would no longer parse.
+    #[test]
+    fn a_token_that_is_more_than_the_value_is_not_the_value() {
+        for written in ["old", "\"old\"", "'old'", "\"\\x6fld\""] {
+            assert!(spells(written, "old"), "{written}");
+        }
+        for written in [
+            "&a old",
+            "&a \"old\"",
+            "!!str old",
+            "old\t# note",
+            "\"old\"\t# note",
+            "\"old\"\t# \"note\"",
+            "'old'\t# 'note'",
+        ] {
+            assert!(!spells(written, "old"), "{written}");
+            assert_eq!(
+                list_item_on(&format!("  - {written}"), "old"),
+                None,
+                "{written}"
+            );
+            assert_eq!(
+                values_item_on(&format!("values: [{written}, b]"), "old"),
+                None,
+                "{written}"
+            );
+        }
     }
 
     /// A lone quote both opens and closes.

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 425" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Which claim does the source support?</title>
+  <desc id="desc">The USGS catalog identifies discharge code 00060. It establishes the measurement scale but cannot justify pooling. The gage records changed operations, supporting separation as an inference. Neither source supplies a method for the transition year. Whether to split or exclude that year remains open.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="425" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Which claim does the source support?</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Claims · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="154" y="30" font-weight="500">Read the evidence</text>
+      <text x="448" y="30" font-weight="500">Limit the conclusion</text>
+      <rect x="22" y="52" width="264" height="78" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="154" y="83" font-weight="500">USGS NWIS catalog</text>
+      <text x="154" y="108" font-size="16">Discharge uses code 00060.</text>
+      <path d="M286 91H313" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="315" y="52" width="263" height="78" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="446" y="83" font-weight="500">Same measurement scale</text>
+      <text x="446" y="108" font-size="16">Pooling still needs evidence.</text>
+      <rect x="22" y="150" width="264" height="78" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="154" y="181" font-weight="500">Canyon Outlet gage</text>
+      <text x="154" y="206" font-size="16">Operations changed.</text>
+      <path d="M286 189H313" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="315" y="150" width="263" height="78" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="446" y="181" font-weight="500">Keep periods separate</text>
+      <text x="446" y="206" font-size="16">Retain as an inference.</text>
+      <rect x="22" y="248" width="264" height="78" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="154" y="279" font-weight="500">Missing method</text>
+      <text x="154" y="304" font-size="16">No rule for the change year.</text>
+      <path d="M286 287H313" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="315" y="248" width="263" height="78" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="446" y="279" font-weight="500">Leave a question open</text>
+      <text x="446" y="304" font-size="16">Split that year or exclude it?</text>
+      <text x="300" y="352" font-size="15">A citation supports only the part of a claim it actually addresses.</text>
+    </g>
+  </g>
+</svg>

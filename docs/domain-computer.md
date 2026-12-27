@@ -22,6 +22,8 @@ single connector source, invoke the connector inline rather than deferring.
 
 ## Calculators
 
+[See the repository layout](visual-guide.md#the-repository) or [run a calculator over an inventory](walkthroughs/corpus-to-warehouse.md#a-calculator-over-the-inventory).
+
 - Pure, deterministic transforms
 - No network, no filesystem; same input always produces same output
 - Named by what they compute: `lowflow`, `curve-number`, `et`

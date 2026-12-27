@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 453" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Two readers, one proposal branch</title>
+  <desc id="desc">Both agents read Low flow at A. One asks about 7Q10 units and publishes Q1 on the shared proposal branch. The other asks whether periods can be pooled. Its first write finds that the branch moved. It retries from Q1 and appends Q2. Main stays at A.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+    .stroke-tone-ma-border{stroke:#edd0e8}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="453" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Two readers, one proposal branch</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Team · 01</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="16" width="556" height="46" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="45" font-weight="500" class="fill-text-inverse">main  ·  A  ·  Low flow</text>
+      <path d="M156 62V90" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 62V90" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="92" width="264" height="67" rx="4" class="fill-tone-ma-bg stroke-tone-ma-border"/>
+      <rect x="312" y="92" width="264" height="67" rx="4" class="fill-tone-ma-bg stroke-tone-ma-border"/>
+      <text x="156" y="119" font-weight="500">Agent 1 · Units</text>
+      <text x="444" y="119" font-weight="500">Agent 2 · Periods</text>
+      <text x="156" y="143">Which units for 7Q10?</text>
+      <text x="444" y="143">Can we pool the records?</text>
+      <path d="M156 159V193" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 159V193" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="195" width="264" height="67" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="312" y="195" width="264" height="67" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="156" y="222" font-weight="500">Q1 published</text>
+      <text x="156" y="246">Creates the branch</text>
+      <text x="444" y="222" font-weight="500">Branch moved</text>
+      <text x="444" y="246">Retry from Q1</text>
+      <path d="M156 262V300" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 262V300" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="302" width="264" height="48" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="312" y="302" width="264" height="48" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <path d="M288 326H311" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="156" y="332" font-weight="500">Q1 · Units</text>
+      <text x="444" y="332" font-weight="500">Q2 · Periods</text>
+      <text x="300" y="380" font-size="16" class="font-mono">propose/doubt/&lt;A&gt;     ·     main stays at A</text>
+    </g>
+  </g>
+</svg>

@@ -262,7 +262,7 @@ fn two_questions_on_one_node_close_in_an_order_that_removes_both() {
     let p = ".yidam/corpus/concept/lonely.yml";
     let before = read(root, p);
     let mut text = before.clone();
-    for check in ["orphan-out", "dangling-links"] {
+    for check in ["orphan-out", "dangling-edge"] {
         let f = crate::findings::Finding::open(check, "It was so.", "abc1234");
         text = crate::findings::add(&text, &f).unwrap();
     }
@@ -514,6 +514,7 @@ fn the_report_says_nothing_was_merged() {
         withheld: Vec::new(),
         revise_class_after: None,
         open_gap_after: None,
+        failing: false,
     };
     let text = render(&r, false);
     assert!(
@@ -544,6 +545,7 @@ fn a_quiet_run_says_the_withdrawal_threshold_is_undeclared() {
         withheld: Vec::new(),
         revise_class_after: None,
         open_gap_after: None,
+        failing: false,
     };
     let text = render(&r, false);
     assert!(text.contains("withdraw_uncited_after"), "{text}");

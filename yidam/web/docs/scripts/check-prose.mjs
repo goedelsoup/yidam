@@ -50,7 +50,7 @@ const UNPUBLISHED = new Set(['README.md']);
 
 /** Tier 1 — task pages. The reader is executing something; ceiling 20. */
 export const TIER1 = new Set([
-  'index.md', 'quickstart.md', 'first-corpus-by-hand.md', 'installation.md', 'configuration.md',
+  'index.md', 'guides.md', 'reference.md', 'quickstart.md', 'first-corpus-by-hand.md', 'installation.md', 'configuration.md',
   'troubleshooting.md',
   'editor-setup.md', 'upgrading.md', 'mcp-server.md', 'artifact-vaults.md',
   'sharing-derivations.md', 'cli-reference.md', 'cluster-runs.md', 'source-packs.md',
@@ -58,7 +58,7 @@ export const TIER1 = new Set([
 
 /** Tier 2 — reference. Descriptive rather than procedural; ceiling 25. */
 export const TIER2 = new Set([
-  'vocabulary.md', 'information-architecture.md', 'git-branch-model.md', 'bootstrap-flow.md',
+  'across-repositories.md', 'trace-a-claim.md', 'agent-walkthrough.md', 'two-agents.md', 'when-agents-disagree.md', 'new-evidence.md', 'inside-a-proposal.md', 'inside-a-query.md', 'inside-retrieval.md', 'visual-guide.md', 'vocabulary.md', 'information-architecture.md', 'git-branch-model.md', 'bootstrap-flow.md',
   'domain-computer.md', 'web-interface.md', 'sangha-resolution-flow.md',
   'constitutional-governance.md', 'conduct-norms.md', 'quality-rubric.md', 'test-harness.md',
   'post-genesis-measurement.md', 'style-guide.md', 'threat-model.md',

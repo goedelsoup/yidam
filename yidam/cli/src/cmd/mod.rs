@@ -94,6 +94,7 @@ mod record;
 mod regen;
 pub(crate) mod registry;
 mod rename;
+mod rename_filters;
 pub(crate) mod rename_questions;
 mod replay;
 mod retrieve;
@@ -122,6 +123,7 @@ pub(crate) mod tracked;
 mod vault;
 mod vocabulary;
 mod web;
+mod yaml_text;
 
 pub use args::{FormatArg, GateFormatArg, RootArg};
 pub use backfill::BackfillArgs;

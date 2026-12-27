@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 426" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">The four concept and gage links touching Low flow</title>
+  <desc id="desc">Start at low-flow.yml. Three arrows enter it. Hydropeaking and Instream flow right each refine Low flow. Canyon Outlet gage uses the relationship sources-from. One arrow leaves Low flow and points to Base-flow separation through refines. Renaming Low flow affects all three incoming links.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-base{stroke:#faf8f4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="426" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">Which files point to Low flow?</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Guide · 02</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="18" text-anchor="middle" class="font-ui fill-text-primary">
+    <g class="fill-surface-overlay stroke-border-ui-strong">
+      <rect x="22" y="22" width="180" height="76" rx="4"/>
+      <rect x="210" y="22" width="180" height="76" rx="4"/>
+      <rect x="177" y="292" width="246" height="54" rx="4"/>
+    </g>
+    <rect x="398" y="22" width="180" height="76" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+    <text x="112" y="67">Hydropeaking</text>
+    <text x="300" y="56">Instream<tspan x="300" dy="22">flow right</tspan></text>
+    <text x="488" y="56">Canyon Outlet<tspan x="488" dy="22">gage</tspan></text>
+    <g fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M112 98V196H190"/><path d="M300 98V161"/><path d="M488 98V196H410"/>
+      <path d="M300 230V290"/>
+    </g>
+    <g font-size="16" stroke-width="9" paint-order="stroke" class="fill-text-secondary font-mono stroke-surface-base">
+      <text x="112" y="135">refines</text><text x="300" y="135">refines</text>
+      <text x="488" y="135">sources-from</text><text x="300" y="265">refines</text>
+    </g>
+    <rect x="192" y="163" width="216" height="67" rx="4" class="fill-surface-inverse"/>
+    <text x="300" y="191" font-size="21" font-weight="500" class="fill-text-inverse">Low flow</text>
+    <text x="300" y="214" font-size="16" class="fill-text-inverse font-mono">low-flow.yml</text>
+    <text x="300" y="326">Base-flow separation</text>
+  </g>
+</svg>

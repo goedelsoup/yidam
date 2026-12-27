@@ -2,6 +2,8 @@
 
 The constitution is invariant across all derived repos. It cannot be overridden by resolution.
 
+[See Article V in practice](when-agents-disagree.md) when a resolution introduces an open question.
+
 **Article I — Primacy of the Prelude**: The prelude cannot be overridden by resolution.
 
 **Article II — Epistemic Equality**: No elector's position is privileged by identity, seniority, or model. Human and agent electors are equal.
