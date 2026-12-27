@@ -252,7 +252,9 @@ key of any file on that page's list. The page also lists the kinds of file whose
 
 A deprecation notice names the release the name leaves in. The name stays until that release,
 whichever tier it has. A later release may withdraw the notice or name a later release in it, and
-may not name an earlier one.
+may not name an earlier one. A new notice may not name a release earlier than any earlier notice for
+that name did, withdrawn ones included. The same holds for the notice that a name becomes
+experimental.
 
 A stable name becomes experimental only at a major. A release before that ships it with a notice of
 its own, which names the major. The upgrade note of that major lists it.
