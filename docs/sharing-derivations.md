@@ -143,7 +143,8 @@ safe refuses to publish.
 4. **`yidam export --format bundle`** builds the bundle.
 5. **The bundle must not say `uncommitted: true`.** The workflow asks `yidam policy gate
    disclose/derived --kind bundle` again, now that there is a bundle to read. To publish one on
-   purpose, add `--allow-uncommitted` to that line of your `release.yml`.
+   purpose, add `--allow-uncommitted` to that line of your `release.yml`. This step also asks your
+   own `disclose/derived` rule, even where there is no `.yidam/private-paths`.
 6. **The bundle is attached to the release as `bundle.yiz`** — that exact name, because that is
    what the consumer resolves.
 
