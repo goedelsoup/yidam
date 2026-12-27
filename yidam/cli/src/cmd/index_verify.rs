@@ -231,6 +231,9 @@ pub fn index_verify(
         Some(_) => Some(crate::paths::resolve_root(root)?),
         None => crate::paths::resolve_root(None).ok(),
     };
+    if index.is_some() {
+        crate::paths::corpus_is_optional();
+    }
     let index = index.unwrap_or_else(|| {
         root.clone()
             .map(|r| crate::paths::yidam_index_dir(&r))

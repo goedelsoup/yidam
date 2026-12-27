@@ -115,6 +115,7 @@ pub fn run(root: Option<&std::path::Path>, sub: PolicyCommand) -> Result<()> {
         Some(_) => crate::paths::resolve_root(root)?,
         None => crate::paths::resolve_root(None).unwrap_or_else(|_| PathBuf::from(".")),
     };
+    crate::paths::corpus_is_optional();
     match sub {
         PolicyCommand::Check { format } => check(&root, format),
         PolicyCommand::Eval {

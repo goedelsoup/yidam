@@ -511,7 +511,7 @@ have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1069)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L810)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1199)) and `index-verify`
-([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L269)) all print, then
+([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
 fail.
 
 > **Corrected in #706, and labelled rather than re-pointed.** Two of these four had slid:

@@ -36,8 +36,13 @@ field of every JSON report says which one was resolved.
 
 **A named `--root` must hold a corpus.** So must a `YIDAM_ROOT`. A directory with no `.yidam/`
 is refused, not reported empty. The working directory is not held to that. Run a report from
-nowhere and it still prints what it found. Naming a directory is an assertion; being somewhere is
-not.
+nowhere and it still prints what it found, under the same exit code. Naming a directory is an
+assertion; being somewhere is not.
+
+**With no root named, a report over no corpus says so on stderr.** The note names the directory
+that has no `.yidam/`. The usual case is a corpus in `sub/` of a git repository, read from inside
+`sub/`. The toplevel is the root there, not `sub/`, and the note says to pass `--root .`. Stdout
+is unchanged, `--format json` included. A gate refuses instead, as it always has.
 
 The commands that **refuse** it are the `*` ones that author a commit or name a repository to
 derive. They ignore `YIDAM_ROOT` as well, and act on the repository they are run from.
