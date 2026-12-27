@@ -66,7 +66,9 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
         return Ok(());
     }
 
-    // Walk samudaya/ for .md files, skipping examples/ and README.md
+    // Walk samudaya/ for .md files, skipping README.md and the one directory samudaya/examples/.
+    // A repository may itself be under a directory named `examples`.
+    let examples = samudaya.join("examples");
     let mut seed_files: Vec<_> = walkdir::WalkDir::new(&samudaya)
         .into_iter()
         .filter_entry(crate::walk::not_git)
@@ -75,7 +77,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
             e.file_type().is_file()
                 && e.path().extension().is_some_and(|x| x == "md")
                 && e.file_name().to_str() != Some("README.md")
-                && !e.path().components().any(|c| c.as_os_str() == "examples")
+                && !e.path().starts_with(&examples)
         })
         .map(|e| e.path().to_owned())
         .collect();
@@ -154,10 +156,10 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
 
     // Print issues
     for issue in &issues {
-        eprintln!("[warn]  {issue}");
+        crate::stderr::log_line!("[warn]  {issue}");
     }
     for note in &notes {
-        eprintln!("note: {note}");
+        crate::stderr::log_line!("note: {note} (this does not fail the audit)");
     }
 
     // Summary
@@ -182,7 +184,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     if issues.is_empty() {
         return Ok(());
     }
-    eprintln!();
+    crate::stderr::log_line!("");
     Err(crate::report::GateFailed::saying(format!(
         "{} issue(s) found in samudaya/ seeds.",
         issues.len()

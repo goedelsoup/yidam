@@ -12,5 +12,8 @@ though `yidam --help` lists it with the gates. It exits 1 on any of these:
 `note:`, not `[warn]`. So is a rule with no `_test.rego`. Neither counts as an issue, and neither fails
 the audit.
 
+**Seeds are read in a repository under a directory named `examples`.** The audit skipped them all there
+and exited 0. It skips only `samudaya/examples/`.
+
 **What to do.** Nothing, if no script runs this command. No workflow or task that yidam scaffolds runs
 it. A script that runs it under `set -e`, or before `&&`, now stops at a bad seed. Fix the seed it names.

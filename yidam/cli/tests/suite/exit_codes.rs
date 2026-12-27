@@ -297,10 +297,23 @@ fn the_seed_audit_tells_a_sound_set_from_one_with_a_problem() {
     ] {
         let r = exits(0, &set.path(), &audit);
         assert!(r.stderr.contains(says), "{}", r.said());
+        assert!(r.stderr.contains("does not fail"), "{}", r.said());
         assert!(!r.stderr.contains("issue(s)"), "{}", r.said());
     }
     write(&bare.path(), "samudaya/hint-x.md", "# X\n");
     let r = exits(1, &bare.path(), &audit);
+    assert!(r.stderr.contains("1 issue(s) found"), "{}", r.said());
+
+    // Only `samudaya/examples/` is skipped, not every seed of a repository that is itself under
+    // a directory named `examples`.
+    let tmp = tempfile::tempdir().unwrap();
+    let nested = tmp.path().join("examples/mine");
+    std::fs::create_dir_all(nested.join(".git")).unwrap();
+    write(&nested, "samudaya/examples/stub.md", "no header\n");
+    let r = exits(0, &nested, &audit);
+    assert!(r.stdout.contains("no seed files"), "{}", r.said());
+    write(&nested, seed, "# Reach\n");
+    let r = exits(1, &nested, &audit);
     assert!(r.stderr.contains("1 issue(s) found"), "{}", r.said());
 
     exits(2, &sound.path(), &["samudaya-audit", "--no-such-flag"]);
