@@ -297,6 +297,60 @@ fn due_counts_the_commits_a_pinned_file_changed_in() {
     assert!(catalog.contains("changed in 1 commit since"), "{catalog}");
 }
 
+/// Three phases: one that changes the corpus, one that changes only a file outside it, and one
+/// that a squash merge landed.
+fn phases(r: &Repo) {
+    let outside = |name: &str| {
+        let path = r.dir.path().join("src").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "text\n").unwrap();
+    };
+    let node = |name: &str| {
+        let path = format!(".yidam/corpus/concept/{name}.yml");
+        r.write(&path, "class: concept\n");
+    };
+    r.write(".yidam/config.toml", "[due]\nphases_after = 1\n");
+    r.write(".yidam/corpus/concept.ont.yml", "class: concept\n");
+    r.commit(1, "genesis: a class");
+    r.switch(&["-c", "phase/inside"]);
+    node("inside");
+    r.commit(2, "establish: a node");
+    r.switch(&["-c", "phase/outside", "main"]);
+    outside("lib.rs");
+    r.commit(3, "feat: a file outside the corpus");
+    r.switch(&["-c", "phase/squashed", "main"]);
+    node("one");
+    r.commit(4, "establish: one");
+    node("two");
+    outside("two.rs");
+    r.commit(5, "establish: two");
+    r.switch(&["main"]);
+    git(r.dir.path(), &["merge", "-q", "--squash", "phase/squashed"]);
+    r.commit(6, "phase: squashed");
+}
+
+#[test]
+fn a_phase_in_flight_is_counted_as_one() {
+    let repos = both(phases);
+    let [top, sub] = repos.each_ref().map(|r| r.json(&["due"]));
+    assert_same(&top, &sub);
+    let clock = clock(&sub, "phases");
+    assert_eq!(clock["overdue"], 2, "{clock:#}");
+    let [top, sub] = repos.each_ref().map(|r| r.json(&["phases"]));
+    assert_same(&top, &sub);
+    // `diff.relative` in a user's config moves what git names a path from.
+    for relative in ["false", "true"] {
+        for r in &repos {
+            git(r.dir.path(), &["config", "diff.relative", relative]);
+            let report = r.json(&["status"]);
+            let counts = ["active_phases", "rewritten_phases", "settled_phases"];
+            let counts = counts.map(|key| report[key].as_u64());
+            let at = (r.at, relative);
+            assert_eq!(counts, [Some(2), Some(1), Some(0)], "{at:?} {report:#}");
+        }
+    }
+}
+
 #[test]
 fn practice_and_score_read_the_same_declaration() {
     let repos = both(inquiry);

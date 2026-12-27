@@ -10,6 +10,8 @@ what they report for a corpus at the top:
   seats' branches and the commits resolutions landed in.
 - `due` reads the ontology, question, catalog and superseded clocks. It counts the commits that
   changed a pinned file, where it said 0.
+- `due`, `status` and `phases` see a `phase/` or `rigpa/` branch that is in flight. They called it
+  rewritten, so `due` said that nothing was in flight.
 - `status` counts expired sources, and `fit` says how long a relationship has gone undeclared.
 - `practice` and `score` read the kuten each commit held.
 - `[object] paths` are matched from the corpus root.
