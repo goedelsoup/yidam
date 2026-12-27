@@ -1103,6 +1103,26 @@ pub(super) fn check_class(corpus: &Path, class: &str, report: &mut MigrateReport
     true
 }
 
+/// Refuse `name` where a migration is about to give it to a class, a property or a type, and it
+/// is not an identifier that YAML reads as text (#2928).
+///
+/// Refused and not quoted: [`crate::cmd::query::lang::ident_ok`] is the rule a query reads a
+/// class or a property by, so a quoted one would parse and never be asked for. That rule admits
+/// `true` and `yes`, which a YAML reader may take for a boolean: the Python SDK reads `yes` as
+/// one. [`yaml_token`] knows those words, and leaves bare only what needs no quoting.
+pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport) {
+    if !crate::cmd::query::lang::ident_ok(name) {
+        report.blocked.push(format!(
+            "`{name}` is not a {kind} name: use letters, digits, `-` and `_`, starting with a \
+             letter or `_`"
+        ));
+    } else if yaml_token(name) != name {
+        report.blocked.push(format!(
+            "`{name}` is not a {kind} name: written bare, some YAML readers do not take it as text"
+        ));
+    }
+}
+
 fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &mut MigrateReport) {
     if !check_class(corpus, old, report) {
         return;
@@ -1115,9 +1135,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
             "`{new}` already exists — renaming onto it would lose it"
         ));
     }
-    if new.is_empty() || new.contains('/') {
-        report.blocked.push(format!("`{new}` is not a class name"));
-    }
+    check_new_name("class", new, report);
     if !report.blocked.is_empty() {
         return;
     }
@@ -1258,6 +1276,7 @@ fn plan_property_rename(
     if old == new {
         report.blocked.push("the two names are the same".into());
     }
+    check_new_name("property", new, report);
     let declared = declared_properties(&contract);
     if !declared.iter().any(|(n, _)| n == old) {
         report
@@ -1656,6 +1675,7 @@ fn plan_property_retype(
             .push(format!("`{class}.{property}` is already `{new_type}`"));
         return;
     }
+    check_new_name("type", new_type, report);
     // A metric aggregates over a `number` and groups by a `string` (RFC-0071 §3). A retype
     // that took its property off that type would leave the metric invalid, so it is refused
     // by name: the author removes or redefines the metric first (RFC-0071 §6).

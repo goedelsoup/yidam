@@ -536,33 +536,25 @@ fn only_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 
 /// Whether the bundle `archive` is says it was built over uncommitted edits (#2899).
 ///
+/// The one reading of the mark: what sends a bundle asks this, and so does what installs one
+/// (#2908). A bundle is marked where any manifest in it says so, since `yidam bundle` writes one.
+///
 /// The field alone, whatever else the manifest states: a `bundle_version` this build does not
 /// read, or another field of the wrong type, must not make a marked bundle pass for a clean one.
 /// `false` for bytes that are no bundle, which carry no mark.
 pub(crate) fn says_uncommitted(archive: impl std::io::Read) -> bool {
-    use std::io::Read as _;
     #[derive(serde::Deserialize)]
     struct Stated {
         #[serde(default, deserialize_with = "only_true")]
         uncommitted: bool,
     }
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
-    let Ok(entries) = archive.entries() else {
-        return false;
-    };
-    for entry in entries {
-        let Ok(entry) = entry else { return false };
-        if !entry.path().is_ok_and(|p| is_manifest(&p)) {
-            continue;
-        }
-        let mut text = String::new();
-        return entry
-            .take(crate::archive::MAX_MANIFEST)
-            .read_to_string(&mut text)
-            .is_ok()
-            && yidam_core::yaml::from_str::<Stated>(&text).is_ok_and(|m| m.uncommitted);
-    }
-    false
+    let mut marked = false;
+    // An archive that breaks off keeps the mark it gave before it did.
+    let _ = each_manifest(archive, |text| {
+        marked |= yidam_core::yaml::from_str::<Stated>(text).is_ok_and(|m| m.uncommitted);
+        Ok(())
+    });
+    marked
 }
 
 /// The `bundle_version` this build reads, and the one `yidam bundle` writes.
@@ -597,11 +589,14 @@ fn is_manifest(path: &Path) -> bool {
         .eq(Path::new("manifest.yml").components())
 }
 
-/// Refuse an archive whose manifest states a version this build does not read. Every entry
-/// that would unpack as the manifest is asked, since the last one written is the one left.
-fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
-    use std::io::Read;
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(data)));
+/// `f` of each entry of `archive` that would unpack as the manifest. Bytes that are not UTF-8 are
+/// replaced, and cost the manifest nothing else.
+fn each_manifest(
+    archive: impl std::io::Read,
+    mut f: impl FnMut(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    use std::io::Read as _;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     for entry in archive.entries()? {
         let entry = entry?;
         if is_manifest(&entry.path()?) {
@@ -609,12 +604,19 @@ fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
             entry
                 .take(crate::archive::MAX_MANIFEST)
                 .read_to_end(&mut buf)?;
-            if let Some(why) = unknown_version(&String::from_utf8_lossy(&buf)) {
-                anyhow::bail!("the bundle is refused: {why}");
-            }
+            f(&String::from_utf8_lossy(&buf))?;
         }
     }
     Ok(())
+}
+
+/// Refuse an archive whose manifest states a version this build does not read. Every entry
+/// that would unpack as the manifest is asked, since the last one written is the one left.
+fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
+    each_manifest(data, |text| match unknown_version(text) {
+        Some(why) => anyhow::bail!("the bundle is refused: {why}"),
+        None => Ok(()),
+    })
 }
 
 /// Decode a `manifest.yml` body. A manifest that does not parse decodes as all-absent
@@ -1373,7 +1375,7 @@ pub fn shadowed(root: &Path, config: &TonpaConfig) -> Vec<ShadowedDependency> {
 }
 
 /// The `manifest.yml` inside a bundle's archive, which is what the lock's hash covers. The copy
-/// unpacked beside it is a file anybody may have edited.
+/// unpacked beside it is a file anybody may have edited. Its mark is [`says_uncommitted`]'s.
 #[cfg(feature = "tonpa")]
 pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
     use std::io::Read;
@@ -1387,10 +1389,16 @@ pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
             entry
                 .take(crate::archive::MAX_MANIFEST)
                 .read_to_end(&mut buf)?;
-            return Ok(parse_manifest(&String::from_utf8_lossy(&buf)));
+            return Ok(BundleManifest {
+                uncommitted: says_uncommitted(data),
+                ..parse_manifest(&String::from_utf8_lossy(&buf))
+            });
         }
     }
-    Ok(BundleManifest::default())
+    Ok(BundleManifest {
+        uncommitted: says_uncommitted(data),
+        ..Default::default()
+    })
 }
 
 /// Unpack a bundle into `dest`, and decode the `manifest.yml` it carried.
@@ -1400,7 +1408,8 @@ pub(crate) fn archived_manifest(data: &[u8]) -> anyhow::Result<BundleManifest> {
 /// of its fields into `tonpa.lock`, and a manifest read through `unwrap_or_default()` put a pin
 /// in the lock saying the bundle declared none of them (#1081). Absence is legitimate in this
 /// format — an older bundle predates the fields — which is exactly why an unreadable manifest
-/// cannot be told from one by looking at the decoded value.
+/// cannot be told from one by looking at the decoded value. The mark is [`says_uncommitted`]'s,
+/// and is there whether or not the rest decoded.
 ///
 /// A git directory the bundle holds is not written (#2955). It is no part of the corpus, and an
 /// earlier release may have packed one.
@@ -1437,7 +1446,9 @@ pub fn extract_bundle(
             at.display()
         );
     }
-    unpacked
+    let (mut manifest, unreadable) = unpacked?;
+    manifest.uncommitted = says_uncommitted(data);
+    Ok((manifest, unreadable))
 }
 
 /// Refuse to change what is at `<tonpa_dir>/<rel>` through a link.
@@ -1877,6 +1888,60 @@ mod tests {
         assert!(!says("index/manifest.yml", "uncommitted: true\n"));
         assert!(!says_uncommitted(&b"a bundle"[..]));
         assert!(!says_uncommitted(&b""[..]));
+    }
+
+    /// #2908: the gate, `tonpa install` and `tonpa install` again read one mark from one bundle,
+    /// however odd its manifests are.
+    #[test]
+    fn a_marked_bundle_is_marked_to_every_reader() {
+        use crate::archive::hostile::{file, gz};
+        const MARKED: &[u8] = b"commit: \"abc1234\"\nuncommitted: true\n";
+        const CLEAN: &[u8] = b"commit: \"abc1234\"\n";
+        let not_utf8 = [&b"domain: \"caf\xe9\"\n"[..], MARKED].concat();
+        let mistyped = b"commit: [abc1234]\nuncommitted: true\n";
+        let tmp = tempfile::tempdir().unwrap();
+        for (case, manifests, want) in [
+            ("clean", vec![("manifest.yml", CLEAN)], false),
+            ("marked", vec![("manifest.yml", MARKED)], true),
+            ("not UTF-8", vec![("manifest.yml", &not_utf8[..])], true),
+            (
+                "the last of two",
+                vec![("manifest.yml", CLEAN), ("manifest.yml", MARKED)],
+                true,
+            ),
+            (
+                "the first of two",
+                vec![("manifest.yml", MARKED), ("manifest.yml", CLEAN)],
+                true,
+            ),
+            ("another spelling", vec![("./manifest.yml", MARKED)], true),
+            (
+                "another field mistyped",
+                vec![("manifest.yml", &mistyped[..])],
+                true,
+            ),
+        ] {
+            let mut entries: Vec<_> = manifests.iter().map(|(n, b)| file(n, b)).collect();
+            entries.push(file("corpus/a.yml", b"label: a\n"));
+            let bundle = gz(&entries);
+            assert_eq!(says_uncommitted(&bundle[..]), want, "{case}: sent");
+            let (read, _) = extract_bundle(&bundle, &tmp.path().join(case)).unwrap();
+            assert_eq!(read.uncommitted, want, "{case}: installed");
+            #[cfg(feature = "tonpa")]
+            assert_eq!(
+                archived_manifest(&bundle).unwrap().uncommitted,
+                want,
+                "{case}: installed again"
+            );
+        }
+        // Cut off after the manifest, inside the next entry.
+        let whole = gz(&[file("manifest.yml", MARKED), file("corpus/a.yml", b"a")]);
+        let mut tar = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&whole[..]), &mut tar)
+            .unwrap();
+        let mut cut = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut cut, &tar[..1100]).unwrap();
+        assert!(says_uncommitted(&cut.finish().unwrap()[..]));
     }
 
     /// D9 of RFC-0099 (#2598). The second version also changes a field's type, which is what a

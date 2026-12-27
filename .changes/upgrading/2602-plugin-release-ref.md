@@ -15,5 +15,5 @@ claude plugin update yidam@yidam
 
 Auto-update is off by default for this marketplace, so nothing changes until you do.
 
-If a skill names a tool or flag your binary lacks, upgrade `yidam`. The Codex and Antigravity
-installs are unchanged, and still come from the default branch.
+If a skill names a tool or flag your binary lacks, upgrade `yidam`. The Codex install is
+unchanged, and still comes from the default branch.

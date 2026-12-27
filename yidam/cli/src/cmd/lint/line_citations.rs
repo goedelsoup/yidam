@@ -192,6 +192,12 @@ impl LineCitation {
         format!("{}#{}", self.target, render_fragment(self.fragment))
     }
 
+    /// Which citation a finding is about: the lines it names, and the words it quotes of them.
+    /// Neither changes when the cited file grows, as the clauses below do.
+    fn about(&self) -> String {
+        format!("{} {}", self.anchor(), words(&self.quotes.join(" ")))
+    }
+
     /// ` — the passage is now at L255-L258`, or nothing when it cannot be located.
     ///
     /// Written as a clause so a message reads the same with and without it: the check
@@ -1005,6 +1011,7 @@ pub fn dead_line_citation(citations: &[LineCitation]) -> Check {
         .filter_map(|c| {
             c.dead_reason().map(|why| {
                 Violation::new(format!("{}:{}", c.file, c.line), why + &c.moved_clause())
+                    .concerning(c.about())
                     .fixed_by(c.fix.clone())
             })
         })
@@ -1058,6 +1065,7 @@ pub fn slid_line_citation(citations: &[LineCitation]) -> Check {
                     c.moved_clause()
                 ),
             )
+            .concerning(c.about())
             .fixed_by(c.fix.clone())
         })
         .collect();
@@ -1106,6 +1114,7 @@ pub fn citation_label_not_cited(citations: &[LineCitation]) -> Check {
                     c.moved_clause()
                 ),
             )
+            .concerning(format!("{} {}", c.label, c.anchor()))
             .fixed_by(c.fix.clone())
         })
         .collect();

@@ -68,7 +68,6 @@ pub(crate) fn rerun(
         .strip_prefix(&top)
         .map(Path::to_path_buf)
         .unwrap_or_default();
-    refuse_unread(&unread, &below, &scratch.path, &top, reads)?;
     // Joining an empty path appends a separator, and the envelope's `root` would then end in
     // one that a working-tree run's does not.
     let child_root = if below.as_os_str().is_empty() {
@@ -76,12 +75,32 @@ pub(crate) fn rerun(
     } else {
         scratch.path.join(&below)
     };
-    // The child is given a `--root`, and would refuse this one as a root somebody named. Refused
-    // here, an inferred one is said to be inferred, as without `--staged` (#2917).
-    if !child_root.join(".yidam").is_dir() {
+    // The child is given a `--root`, and walks up from it to the nearest corpus. With none here it
+    // would pass the scratch tree and read the working tree's, or another repository's (#2957).
+    // A link can lead there too.
+    let corpus = child_root.join(".yidam");
+    let leads_away = outside(&scratch.path, &corpus);
+    if leads_away || !corpus.is_dir() {
+        // Where the working tree has none either, the refusal is the one it gets without
+        // `--staged`, and an inferred root is said to be inferred (#2917).
         let root = crate::paths::resolve_root_noted(root, env)?;
         crate::paths::require_yidam_repo(&root)?;
+        if leads_away {
+            bail!(
+                "the corpus at {} is not in the commit: in the index, a link to it leads out of \
+                 the staged tree\n  \
+                 --staged checks what the next commit would hold. Run the gate without --staged.",
+                resolved.display()
+            );
+        }
+        bail!(
+            "the corpus at {} is not staged: the index holds no .yidam/ directory there\n  \
+             --staged checks what the next commit would hold. Run `git add .yidam` in that \
+             directory, or run the gate without --staged.",
+            resolved.display()
+        );
     }
+    refuse_unread(&unread, &below, &scratch.path, &top, reads)?;
     let exe = std::env::current_exe().context("finding this yidam binary to run again")?;
     let mut cmd = Command::new(exe);
     cmd.args(forwarded(args))
@@ -292,7 +311,9 @@ fn hook_index(top: &Path, env: &Env) -> Option<PathBuf> {
 /// nothing of the person's (RFC-0070 §2). So it reads a copy, made beside the scratch
 /// worktrees under the git directory and removed before this returns.
 fn staged_tree(top: &Path, env: &Env) -> Result<String> {
-    let index = match hook_index(top, env) {
+    let named = hook_index(top, env);
+    let own = named.is_none();
+    let index = match named {
         Some(index) => index,
         None => top.join(
             Git::new(top)
@@ -303,8 +324,16 @@ fn staged_tree(top: &Path, env: &Env) -> Result<String> {
         ),
     };
     let copy = IndexCopy(git_dir(top)?.join(format!("yidam-staged-{}-index", std::process::id())));
-    std::fs::copy(&index, &copy.0)
-        .with_context(|| format!("copying the index at {} for a staged run", index.display()))?;
+    match std::fs::copy(&index, &copy.0) {
+        // A repository where nothing was ever staged has no index file. git reads that as an
+        // empty index, and so it reads a copy that is not there.
+        Err(e) if own && e.kind() == std::io::ErrorKind::NotFound => {}
+        copied => {
+            copied.with_context(|| {
+                format!("copying the index at {} for a staged run", index.display())
+            })?;
+        }
+    }
     // The only location variable a staged run sets, and only for these two calls.
     let at_copy = || Git::new(top).env("GIT_INDEX_FILE", &copy.0);
     if let Some(tree) = at_copy().args(["write-tree"]).try_run() {
