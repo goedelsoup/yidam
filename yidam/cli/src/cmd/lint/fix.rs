@@ -355,7 +355,7 @@ pub(super) fn run(root: &Path, opts: &Options, before: Vec<Check>) -> Result<Opt
     if opts.dry_run {
         let plan = plan(root)?;
         print!("{}", diff(&plan));
-        eprint!("{}", summary(&plan, "would fix"));
+        crate::stderr::log_text!("{}", summary(&plan, "would fix"));
         return Ok(None);
     }
     let was_stale = stale(&before)?;
@@ -381,7 +381,7 @@ pub(super) fn run(root: &Path, opts: &Options, before: Vec<Check>) -> Result<Opt
     said.push_str(&commands(&after));
     // The JSON report is stdout's whole content.
     match opts.format.is_json() {
-        true => eprint!("{said}"),
+        true => crate::stderr::log_text!("{said}"),
         false => print!("{said}"),
     }
     Ok(Some(after))

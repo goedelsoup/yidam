@@ -152,7 +152,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
 
     // Print issues
     for issue in &issues {
-        eprintln!("[warn]  {issue}");
+        crate::stderr::log_line!("[warn]  {issue}");
     }
 
     // Summary
@@ -176,8 +176,8 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
 
     if !issues.is_empty() {
         let ni = issues.len();
-        eprintln!();
-        eprintln!("{ni} issue(s) found in samudaya/ seeds.");
+        crate::stderr::log_line!("");
+        crate::stderr::log_line!("{ni} issue(s) found in samudaya/ seeds.");
     }
 
     Ok(())

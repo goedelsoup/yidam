@@ -70,7 +70,7 @@ pub(crate) fn of_corpus(root: &Path) -> Result<Option<String>> {
 /// Say that a bundle of `root` will carry no base though the corpus declares one.
 pub(crate) fn warn_if_unusable(root: &Path) {
     if let Err(why) = of_corpus(root) {
-        eprintln!(
+        crate::stderr::log_line!(
             "warning: {why:#}. The bundle carries no public base, so a corpus that installs it \
              cites none of these nodes."
         );

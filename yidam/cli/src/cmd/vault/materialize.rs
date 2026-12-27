@@ -70,7 +70,7 @@ pub(super) fn materialize(
     if let Some(e) = outcome.stopped {
         return Err(e);
     }
-    eprint!("{}", materialize_summary(&outcome));
+    crate::stderr::log_text!("{}", materialize_summary(&outcome));
     // A damaged artifact is not placed, and the run says so by failing with the remedy
     // `verify` gives for the same finding (#2164).
     match outcome.damaged() {
@@ -445,7 +445,7 @@ fn render_materialize_step(step: &MaterializeStep) {
         println!("{text}");
     }
     if let Some(text) = materialize_step_warning(step) {
-        eprintln!("{text}");
+        crate::stderr::log_line!("{text}");
     }
 }
 

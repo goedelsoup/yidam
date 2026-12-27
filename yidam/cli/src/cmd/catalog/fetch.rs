@@ -635,7 +635,7 @@ fn read_capture(
             Err(e) => format!("{e:#}"),
         },
     };
-    eprintln!("--archive: {value} was added unread — {why}");
+    crate::stderr::log_line!("--archive: {value} was added unread — {why}");
     None
 }
 
@@ -1243,7 +1243,7 @@ pub(crate) fn fetch_in(
     }
     if opts.archive {
         if let Some(note) = nothing_to_archive(planned, looked, opts.archive_urls, waiting) {
-            eprintln!("{note}");
+            crate::stderr::log_line!("{note}");
         }
     }
     Ok(out)

@@ -6,6 +6,8 @@
 // because it also reaches every test target, where unwrapping is the idiom.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(unfulfilled_lint_expectations))]
+// `yidam::say_last` in place of `eprintln!`, for the reason `stderr.rs` gives.
+#![deny(clippy::print_stderr)]
 
 use anyhow::Result;
 use clap::error::ErrorKind;

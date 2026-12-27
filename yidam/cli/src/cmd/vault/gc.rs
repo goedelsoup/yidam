@@ -659,8 +659,12 @@ fn render_gc_step(step: &GcStep) {
         println!("{text}");
     }
     match step {
-        GcStep::Unremoved { hash, error } => eprintln!("could not remove {hash}: {error}"),
-        GcStep::Unswept { name, error } => eprintln!("could not remove {name}: {error}"),
+        GcStep::Unremoved { hash, error } => {
+            crate::stderr::log_line!("could not remove {hash}: {error}")
+        }
+        GcStep::Unswept { name, error } => {
+            crate::stderr::log_line!("could not remove {name}: {error}")
+        }
         GcStep::Reclaimed { .. }
         | GcStep::Removed(..)
         | GcStep::Swept(_)

@@ -230,14 +230,14 @@ pub async fn install_package(
     // to be written as `None`, and `None` is indistinguishable from a bundle built before the
     // fields existed. `doctor`'s `corpora` line reports the same state on a later run.
     if let Some(why) = malformed {
-        eprintln!(
+        crate::stderr::log_line!(
             "  warning: {name}'s manifest.yml does not parse ({why}) — pinning it \
              without a commit, genesis or index model"
         );
     }
 
     if manifest.uncommitted {
-        eprintln!(
+        crate::stderr::log_line!(
             "  warning: {name} was built over uncommitted edits, so commit {} does not hold all \
              of what it carries",
             manifest.commit.as_deref().unwrap_or("unknown")
@@ -281,7 +281,7 @@ pub async fn install_package(
 /// The base to lock for `name`, saying so where it declares one that cannot be used.
 pub fn usable(name: &str, declared: Result<Option<String>>) -> Option<String> {
     declared.unwrap_or_else(|why| {
-        eprintln!("  warning: {name}: {why:#} — its nodes are not cited");
+        crate::stderr::log_line!("  warning: {name}: {why:#} — its nodes are not cited");
         None
     })
 }

@@ -1396,7 +1396,7 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
         let (settings, unknown) = settings_mapping(&root, repository_owns(&root));
         println!("{}", serde_json::to_string_pretty(&settings)?);
         if !unknown.is_empty() {
-            eprintln!(
+            crate::stderr::log_line!(
                 "not mapped — yidam does not know which files these validate: {}",
                 unknown
                     .iter()
@@ -1485,10 +1485,12 @@ pub fn schema(root: Option<&std::path::Path>, print_settings: bool, force: bool)
     // On stderr and after the writes, so every readable class is still compiled. A schema
     // an earlier run wrote for the class is left as it was, and `lint` fails on the file.
     for u in &unreadable {
-        eprintln!(
+        crate::stderr::log_line!(
             "not compiled — {} does not parse ({}); `yidam lint` reports it as malformed-yaml. \
              .yidam/schemas/{} was not written.",
-            u.rel, u.reason, u.file
+            u.rel,
+            u.reason,
+            u.file
         );
     }
 

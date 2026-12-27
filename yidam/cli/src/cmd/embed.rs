@@ -657,7 +657,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
     // asked as a question.
     let signals = crate::computed::Signals::load(&root);
     for problem in &signals.problems {
-        eprintln!("[warn] {problem}");
+        crate::stderr::log_line!("[warn] {problem}");
     }
     // What a `--where` may bound a search by, read from the same two declarations the query
     // check reads (#1029). Loaded once; every node's record consults them.
@@ -722,7 +722,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
         let class = class_of_path(path);
         let out = node_record_path(&embeddings_dir, &corpus_dir, path, &class);
         if let Some(e) = &node.malformed {
-            eprintln!("[warn] skipping {}: {e}", node.rel);
+            crate::stderr::log_line!("[warn] skipping {}: {e}", node.rel);
             skipped += 1;
             // The node is still there, only unreadable, so its last record is kept.
             keep.insert(out);
@@ -774,7 +774,7 @@ pub fn embed(root: Option<&std::path::Path>, opts: EmbedOptions) -> Result<()> {
             let class = class_of_path(under);
             let out = node_record_path(&records_dir, &dep.dir, &node.path, &class);
             if let Some(e) = &node.malformed {
-                eprintln!(
+                crate::stderr::log_line!(
                     "[warn] skipping {}::{}: {e}",
                     dep.name,
                     crate::paths::slash(under)

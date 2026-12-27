@@ -716,7 +716,9 @@ mod tests {
         ];
         for name in names {
             if !only_the_exact_name_is_an_artifact(name) {
-                eprintln!("skipped: the filesystem refused a name with a tab or a newline");
+                crate::stderr::log_line!(
+                    "skipped: the filesystem refused a name with a tab or a newline"
+                );
             }
         }
     }

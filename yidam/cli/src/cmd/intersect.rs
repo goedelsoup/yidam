@@ -2298,7 +2298,7 @@ fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let corpora = Corpora::open(root, &binding)?;
     let (report, basis) = evaluate(&binding, &corpora)?;
     for warning in &basis.warnings {
-        eprintln!("{warning}");
+        crate::stderr::log_line!("{warning}");
     }
     Ok((report, basis))
 }

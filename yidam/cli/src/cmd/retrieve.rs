@@ -77,7 +77,7 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
     let stale = status.as_ref().map(|s| s.stale_nodes);
     payload["stale_nodes"] = serde_json::json!(stale);
     if let Some(n) = stale.filter(|n| *n > 0) {
-        eprintln!("{}", stale_notice(n));
+        crate::stderr::log_line!("{}", stale_notice(n));
     }
     // A dependency's rows are said stale only where one was shown (#2349): the notice is about
     // the passages in front of the reader, and a dependency nothing matched has none there.
@@ -86,7 +86,7 @@ pub fn retrieve(root: Option<&std::path::Path>, query: &str, opts: Options) -> R
         .map(|s| stale_dependencies_shown(&s.stale_dependencies, &payload));
     payload["stale_dependencies"] = serde_json::json!(shown);
     for name in shown.iter().flatten() {
-        eprintln!("{}", stale_dependency_notice(name));
+        crate::stderr::log_line!("{}", stale_dependency_notice(name));
     }
 
     // **Emitted, then failed.** A rejection is an answer and not a crash, so it is rendered

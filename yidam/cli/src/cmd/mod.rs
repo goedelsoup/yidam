@@ -105,7 +105,6 @@ mod samudaya_audit;
 mod sangha;
 mod schema;
 pub(crate) mod score;
-#[deny(clippy::print_stderr)] // See `crate::stderr`.
 pub(crate) mod serve;
 mod show;
 pub(crate) mod signal;
