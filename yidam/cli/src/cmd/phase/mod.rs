@@ -323,7 +323,7 @@ fn branch_exists(root: &Path, branch: &str) -> bool {
 }
 
 /// Whether `name` is an elector's position, `ma/<name>`.
-fn is_position(name: &str) -> bool {
+pub(crate) fn is_position(name: &str) -> bool {
     name.strip_prefix("ma/").is_some_and(|n| !n.is_empty())
 }
 

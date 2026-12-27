@@ -5,8 +5,10 @@ older yidam wrote no baseline into the phase record. Where the repository has `m
 `phase settle` refuses such a record, and `phases` said nothing. It also said nothing where the
 recorded branch had been renamed or deleted.
 
-The table now names those phases at its foot. In `yidam phases --format json`, each row with a phase
-record has `baseline_assumed`, `true` or `false`. A row with no record leaves it out.
+The table now names those phases at its foot while they are in flight. In
+`yidam phases --format json`, a `phase/*` row with a phase record has `baseline_assumed`, `true` or
+`false`, settled or not. Every other row leaves it out. So does a repository with no `main` or
+`master`.
 
-**What to do.** Read a marked row's state and commit count as measured from `main`. To settle such a
-phase onto another baseline, use `yidam phase settle --baseline <branch>`.
+**What to do.** Read a marked row's state and commit count as measured from `main`. Where
+`yidam phase settle` asks for the baseline, name it with `--baseline <branch>`.

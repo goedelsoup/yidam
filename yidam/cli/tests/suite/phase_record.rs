@@ -1977,6 +1977,46 @@ fn phases_says_where_it_assumed_the_baseline() {
         note.contains("phase/q2") && !note.contains("phase/q3"),
         "{text}"
     );
+    assert!(note.contains("--baseline <branch>"), "{text}");
+
+    // A resolution branch carries the record and is not a phase that settles by it.
+    git(&f.root(), &["branch", "rigpa/q2", "phase/q2"]);
+    let report = f.json(&["phases"]);
+    let rows = report["phases"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["ref_name"] == "rigpa/q2").unwrap();
+    assert!(row["type"].is_string(), "{row}");
+    assert!(row.get("baseline_assumed").is_none(), "{row}");
+}
+
+/// With no position, `settle` takes `main` without asking, so the note gives no advice. A settled
+/// phase is not named, and its JSON row still says that the baseline was assumed (#2895).
+#[test]
+fn the_note_on_an_assumed_baseline_asks_for_nothing_that_settle_would_not() {
+    const SAID: &str = "because it was assumed";
+    let f = corpus();
+    open_and_switch(&f);
+    forget_the_baseline(&f, "outcome-axis");
+    let assumed = || f.json(&["phases"])["phases"][0]["baseline_assumed"].clone();
+    assert_eq!(assumed(), true);
+    let text = f.ok(&["phases"]);
+    assert!(text.contains(SAID), "{text}");
+    assert!(!text.contains("--baseline"), "{text}");
+
+    commit_on_phase(&f, &["docs/a.md"], "docs: an output");
+    f.ok(&["phase", "settle"]);
+    let merge = "phase: outcome-axis — an output";
+    git(&f.root(), &["switch", "-q", "main"]);
+    git(
+        &f.root(),
+        &["merge", "-q", "--no-ff", "-m", merge, "phase/outcome-axis"],
+    );
+    assert_eq!(assumed(), true);
+    let text = f.ok(&["phases"]);
+    assert!(text.contains("settled") && !text.contains(SAID), "{text}");
+
+    // Nothing to assume, and nothing compared.
+    git(&f.root(), &["branch", "-m", "main", "trunk"]);
+    assert!(assumed().is_null());
 }
 
 /// Only a baseline is recorded as one. `--from` refuses any other branch, and a phase opened on
