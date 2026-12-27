@@ -1,0 +1,160 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+const kinds = ['All docs', 'How yidam works', 'Walkthrough', 'Reference'];
+---
+<docs-search>
+  <button data-open-modal disabled aria-label="Search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
+    <Icon name="magnifier" />
+    <span class="sl-hidden md:sl-block">Search</span>
+    <kbd class="sl-hidden md:sl-block">Ctrl K</kbd>
+  </button>
+  <dialog aria-label="Search documentation">
+    <div class="bar">
+      <input type="search" aria-label="Search documentation" placeholder="Search documentation" />
+      <button data-close>Close</button>
+    </div>
+    {import.meta.env.DEV ? <p>{Astro.locals.t('search.devWarning')}</p> : (
+      <>
+        <fieldset aria-label="Page type">
+          {kinds.map((kind, i) => (
+            <label><input type="radio" name="kind" value={i ? kind : ''} checked={!i} /><span>{kind}</span></label>
+          ))}
+        </fieldset>
+        <p role="status" aria-atomic="true">Try “retrieval”, “MCP” or “evidence”.</p>
+        <ol aria-label="Search results"></ol>
+        <button data-more hidden>Show more pages</button>
+      </>
+    )}
+  </dialog>
+</docs-search>
+<script>
+  import { setupSearch } from '../search';
+  const root = document.querySelector('docs-search')!;
+  const open = root.querySelector<HTMLButtonElement>('[data-open-modal]')!;
+  const dialog = root.querySelector('dialog')!;
+  const input = dialog.querySelector('input')!;
+  if (/Mac|iPhone|iPad|iPod/.test(navigator.platform)) open.querySelector('kbd')!.textContent = '⌘ K';
+  open.disabled = false;
+  open.onclick = () => {
+    dialog.showModal();
+    document.body.setAttribute('data-search-modal-open', '');
+    input.focus();
+    input.select();
+  };
+  dialog.addEventListener('click', event => {
+    if ((event.target as Element).closest('a, [data-close]')) dialog.close();
+    if (event.target === dialog) {
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
+    }
+  });
+  dialog.onclose = () => document.body.removeAttribute('data-search-modal-open');
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (dialog.open) dialog.close();
+      else open.click();
+    }
+  });
+  if (!import.meta.env.DEV) setupSearch(dialog, input);
+</script>
+<style is:global>
+  body[data-search-modal-open] { overflow: hidden; }
+  docs-search { display: contents; }
+  docs-search button, docs-search input {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    min-height: 2.75rem;
+  }
+  docs-search button, docs-search label, docs-search summary { cursor: pointer; }
+  docs-search [data-open-modal] {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    min-width: 2.75rem;
+    justify-content: center;
+  }
+  @media (min-width: 50rem) {
+    docs-search [data-open-modal] {
+      width: min(100%, 22rem);
+      padding-inline: .85rem;
+      border: 1px solid var(--border-ui-strong);
+      border-radius: .5rem;
+      background: var(--surface-base);
+      font: .9375rem var(--font-ui);
+    }
+    docs-search kbd { margin-inline-start: auto; font-size: .8rem; }
+  }
+  docs-search dialog {
+    margin: 7dvh auto auto;
+    width: min(43rem, 96vw);
+    max-width: none;
+    max-height: 86dvh;
+    padding: 1rem 1.4rem;
+    border: 1px solid var(--border-ui);
+    border-radius: .8rem;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    font: 1rem/1.5 var(--font-ui);
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+  docs-search dialog::backdrop { background: color-mix(in srgb, var(--surface-inverse) 45%, transparent); }
+  docs-search .bar { display: flex; align-items: center; gap: .75rem; }
+  docs-search input[type=search] {
+    flex: 1;
+    min-width: 0;
+    padding-inline: .75rem;
+    background: var(--surface-base);
+    border: 1px solid var(--border-ui-strong);
+    border-radius: .4rem;
+  }
+  docs-search fieldset {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin: .8rem 0;
+    padding: 0;
+    border: 0;
+    gap: .3rem;
+  }
+  docs-search label { position: relative; }
+  docs-search label input { position: absolute; opacity: 0; inset: 0; width: 100%; cursor: pointer; }
+  docs-search label span {
+    display: grid;
+    place-items: center;
+    min-height: 2.75rem;
+    font-size: .875rem;
+    font-weight: 600;
+    border-radius: .4rem;
+    background: var(--surface-overlay);
+  }
+  docs-search label :checked + span { color: var(--surface-base); background: var(--text-primary); }
+  docs-search label :focus-visible + span, docs-search :is(button, a, summary, input):focus-visible {
+    outline: 2px solid var(--text-link);
+    outline-offset: 2px;
+  }
+  docs-search p, docs-search li div { font-size: .9rem; color: var(--text-secondary); }
+  docs-search ol { list-style: none; margin: 0; padding: 0; }
+  docs-search li { border-top: 1px solid var(--border-ui); padding-top: .85rem; margin-block: .85rem; }
+  docs-search small {
+    color: var(--text-accent);
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    font-size: .75rem;
+  }
+  docs-search a { display: block; padding-block: .35rem; color: var(--text-link); text-underline-offset: .2em; }
+  docs-search small + a { color: var(--text-primary); font-size: 1.15rem; font-weight: 650; text-decoration: none; }
+  docs-search a:hover { text-decoration: underline; color: var(--text-link-hover); }
+  docs-search mark { background: var(--surface-accent); color: var(--text-primary); font-weight: 700; }
+  docs-search summary, docs-search [data-more] { padding-block: .5rem; color: var(--text-link); font-size: .9rem; }
+  @media (max-width: 40rem) {
+    docs-search dialog { padding: .8rem; margin-top: 2dvh; max-height: 96dvh; }
+    docs-search fieldset { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (forced-colors: active) {
+    docs-search label :checked + span { border: 2px solid Highlight; }
+  }
+</style>

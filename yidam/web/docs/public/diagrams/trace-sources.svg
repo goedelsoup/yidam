@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 471" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Read the memo backwards</title>
+  <desc id="desc">The memo flags earlier rows for review. Its local citations name Canyon Outlet and support the recommendation. Briefing relies on analysis, which disputes the registry’s attribution. The installation log dates the station after the change. Registry cites its first register, which assigns both periods to the station. Compare the two original records.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="471" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Read the memo backwards</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Trace · 01</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="14" width="556" height="47" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="44" font-weight="500" class="fill-text-inverse">Memo   ·   Flag the earlier rows for review.</text>
+      <path d="M159 61V93" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="272" y="82" font-size="15">Cited local span</text>
+      <rect x="22" y="94" width="268" height="72" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="156" y="122" font-size="16" font-weight="500" class="font-mono">briefing</text>
+      <text x="156" y="147">Flag earlier rows.</text>
+      <path d="M290 130H329" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="330" y="94" width="248" height="72" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="454" y="122" font-weight="500">Review request</text>
+      <text x="454" y="147" font-size="16">Names Canyon Outlet.</text>
+      <rect x="22" y="208" width="268" height="72" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="156" y="236" font-size="16" font-weight="500" class="font-mono">analysis</text>
+      <text x="156" y="261">Question the attribution.</text>
+      <path d="M290 244H329" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="330" y="208" width="248" height="72" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="454" y="236" font-weight="500">Installation log</text>
+      <text x="454" y="261" font-size="16">Installed after the change.</text>
+      <rect x="22" y="322" width="268" height="72" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="156" y="350" font-size="16" font-weight="500" class="font-mono">registry</text>
+      <text x="156" y="375">Record spans both periods.</text>
+      <path d="M290 358H329" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="330" y="322" width="248" height="72" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="454" y="350" font-weight="500">First register</text>
+      <text x="454" y="375" font-size="16">Lists both periods.</text>
+      <path d="M156 166V207" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="271" y="192" font-size="15">Cites the analysis</text>
+      <path d="M156 280V321" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="279" y="306" font-size="15">Disputes the registry</text>
+    </g>
+  </g>
+</svg>

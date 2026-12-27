@@ -3,6 +3,11 @@
 A yidam corpus is a git repository whose files are a knowledge graph. Every change to it
 passes a gate.
 
+- [**Guides** Learn how the graph works, build your first corpus or try a walkthrough.](guides.md)
+- [**Reference** Look up a command, connect an agent or diagnose a failed check.](reference.md)
+
+[See the rename below in a diagram](visual-guide.md#the-neighborhood-of-low-flow).
+
 ## The gate, once
 
 This runs against [`examples/streamflow/`](../examples/streamflow/), a worked corpus of eight

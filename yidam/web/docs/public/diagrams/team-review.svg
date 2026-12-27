@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 402" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Why taking Q2 alone fails</title>
+  <desc id="desc">Q1 creates the findings list. Q2 adds to that list. Picking Q2 directly onto A fails because the earlier lines are missing. The pick aborts and review stays at A. Selecting both replays Q1 before Q2. The gate passes and both questions reach review. Both drafts remain available.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="402" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Why taking Q2 alone fails</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Team · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="16" width="556" height="51" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="48" font-weight="500" class="fill-text-inverse">Q1 creates the findings list. Q2 appends to it.</text>
+      <text x="156" y="106" font-weight="500">Select Q2 only</text>
+      <text x="444" y="106" font-weight="500">Select Q2 and Q1</text>
+      <rect x="24" y="123" width="264" height="74" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <rect x="312" y="123" width="264" height="74" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="156" y="152" font-size="16" class="font-mono">A → Q2</text>
+      <text x="444" y="152" font-size="16" class="font-mono">A → Q1 → Q2</text>
+      <text x="156" y="179">Missing earlier lines</text>
+      <text x="444" y="179">Replay in branch order</text>
+      <path d="M156 197V229" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 197V229" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="231" width="264" height="70" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <rect x="312" y="231" width="264" height="70" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="156" y="259" font-weight="500">Conflict · pick aborted</text>
+      <text x="444" y="259" font-weight="500">Gate passes</text>
+      <text x="156" y="284">Review stays at A</text>
+      <text x="444" y="284">Both questions on review</text>
+      <text x="300" y="329">The draft commits remain available on the proposal branch.</text>
+    </g>
+  </g>
+</svg>

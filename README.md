@@ -123,6 +123,18 @@ the [CLI reference](https://goedelsoup.github.io/yidam/cli-reference/) for a com
 [Configuration](https://goedelsoup.github.io/yidam/configuration/) for a key or an environment
 variable, and [RFCs](https://goedelsoup.github.io/yidam/rfcs/README/) for a design under review.
 
+[Explore yidam in diagrams](docs/visual-guide.md), from the first files in a repository to a merged inquiry.
+
+[Inside a query](docs/inside-a-query.md) follows a read through the CLI, MCP and Git.
+[Inside retrieval](docs/inside-retrieval.md) follows a phrase from search to agent context.
+[Inside a proposal](docs/inside-a-proposal.md) follows a write from preview to merge.
+[From question to answer](docs/agent-walkthrough.md) ties the three paths together in one streamflow example.
+[Two agents, one graph](docs/two-agents.md) follows concurrent drafts through review and a merge conflict.
+[When agents disagree](docs/when-agents-disagree.md) follows a clean merge through evidence review and collective resolution.
+[When evidence changes](docs/new-evidence.md) traces a correction back to a settled claim in a runnable lab.
+[Across repositories](docs/across-repositories.md) follows a disputed citation through three upstream editions.
+[Trace a claim](docs/trace-a-claim.md) follows a memo through three repositories to the original logs.
+
 ## Naming
 
 The names are borrowed from Tibetan Buddhist practice, and the register is deliberate. Each

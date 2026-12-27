@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 410" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">A correction moves two clocks</title>
+  <desc id="desc">At settled both clocks are clear. At source-changed only catalog is due. At repinned only superseded is due. At gage-revised both are clear even though Low flow still repeats the old advice. At reviewed both remain clear and the advice has been corrected.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="410" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">A correction moves two clocks</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Evidence · 01</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="130" y="35" font-weight="500">Git checkpoint</text>
+      <text x="315" y="35" font-size="16" class="font-mono">catalog</text>
+      <text x="478" y="35" font-size="16" class="font-mono">superseded</text>
+      <text x="130" y="75" font-size="16" class="font-mono">settled</text>
+      <rect x="239" y="50" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="315" y="75" font-weight="500">OK</text>
+      <rect x="402" y="50" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="478" y="75" font-weight="500">OK</text>
+      <text x="130" y="123" font-size="16" class="font-mono">source-changed</text>
+      <rect x="239" y="98" width="152" height="38" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="315" y="123" font-weight="500">Due</text>
+      <rect x="402" y="98" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="478" y="123" font-weight="500">OK</text>
+      <text x="130" y="171" font-size="16" class="font-mono">repinned</text>
+      <rect x="239" y="146" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="315" y="171" font-weight="500">OK</text>
+      <rect x="402" y="146" width="152" height="38" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="478" y="171" font-weight="500">Due</text>
+      <text x="130" y="219" font-size="16" class="font-mono">gage-revised</text>
+      <rect x="239" y="194" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="315" y="219" font-weight="500">OK</text>
+      <rect x="402" y="194" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="478" y="219" font-weight="500">OK</text>
+      <text x="130" y="267" font-size="16" class="font-mono">reviewed</text>
+      <rect x="239" y="242" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="315" y="267" font-weight="500">OK</text>
+      <rect x="402" y="242" width="152" height="38" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="478" y="267" font-weight="500">OK</text>
+      <rect x="22" y="298" width="556" height="40" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="324" font-weight="500" class="fill-text-inverse">At gage-revised, Low flow still repeats the old advice.</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 421" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">What the next agent inherits</title>
+  <desc id="desc">Before review, concept/low-flow says to keep two periods separate at this station. It has no direct register citation. After review the same ID says only one period belongs to the station, so a before-and-after test is unavailable. A new sourced-from edge points to the corrected register.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="421" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">What the next agent inherits</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Evidence · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="154" y="34" font-weight="500">Before · settled</text>
+      <text x="446" y="34" font-weight="500">After · reviewed</text>
+      <rect x="22" y="51" width="264" height="58" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <rect x="314" y="51" width="264" height="58" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="154" y="86" font-size="16"  class="font-mono fill-text-inverse">concept/low-flow</text>
+      <text x="446" y="86" font-size="16"  class="font-mono fill-text-inverse">concept/low-flow</text>
+      <rect x="22" y="120" width="264" height="78" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="154" y="151" font-weight="500">Keep the two periods</text>
+      <text x="154" y="175">separate at this station.</text>
+      <rect x="314" y="120" width="264" height="78" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="446" y="151" font-weight="500">One period only</text>
+      <text x="446" y="175">No before-and-after test.</text>
+      <text x="154" y="232" font-size="15">No direct register citation</text>
+      <path d="M446 198V248" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="506" y="230" font-size="15">sourced-from</text>
+      <rect x="314" y="250" width="264" height="41" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="446" y="276" font-weight="500">Corrected register</text>
+      <path d="M22 310H578" class="stroke-border-ui"/>
+      <text x="300" y="342" font-weight="500">Same node ID   ·   revised text   ·   one new citation</text>
+    </g>
+  </g>
+</svg>

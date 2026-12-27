@@ -297,6 +297,8 @@ build reproducible when the producer's corpus is under active revision.
 
 ### Path dependencies
 
+[See how a pin works](across-repositories.md) or [compare two rule corpora](walkthroughs/two-ceilings-over-one-inventory.md).
+
 A sibling repository, read where it sits:
 
 ```sh
@@ -365,6 +367,8 @@ the corpus at the pin.
 
 ## What changes once a dependency is installed
 
+[Trace a citation across repositories](across-repositories.md) or [compare three corpora through one role](walkthroughs/one-role-over-many-corpora.md).
+
 Deliberately narrow: **readable and searchable, never an edge target.**
 
 **Retrieval spans dependencies, on both arms.** `serve --mcp`'s `retrieve` and
@@ -426,11 +430,10 @@ not surfacing the node at all.
 **Its `path` points into the dependency** — `.yidam/tonpa/<pkg>/corpus/<class>/<name>.yml`,
 never into the local corpus. An agent that opens the file gets someone else's file.
 
-**Nothing else reads a dependency.** Not `graph`, not `neighbors`, not `graph-check`, not
-`lint`, not `status`. Traversal does not cross the boundary, and no local edge resolves to a
-foreign node. Reports stay local, and that is a correctness property rather than a
-limitation: a `status` or `lint` that silently counted another repository's nodes would make
-every corpus metric in every derived repository meaningless.
+**Graph traversal stays inside each corpus.** A local edge cannot resolve to a foreign
+node. A local `cites:` entry can name one. Lint checks its target and quoted span
+against the installed dependency. The [two-repository lab](across-repositories.md)
+shows how a moved pin and a changed sentence produce different findings.
 
 > **Both halves are in the same build.** `serve --mcp` used to need `--features index`
 > while `tonpa` was in the light default set, so the binary that could fetch a dependency
@@ -462,13 +465,11 @@ stale — and under this boundary it needs none, because nothing local depends o
 holding still. That is most of why the boundary is where it is.
 
 Recall what a bundle omits: no sangha, no elector register, no resolution history. A
-consumer receives a producer's conclusions with none of the apparatus that made them
-accountable. A claim tag that means *"this elector body checked this"* in the producing
+consumer receives a producer's conclusions without the full deliberation behind them. A claim tag that means *"this elector body checked this"* in the producing
 repository means *"someone's elector body checked something"* here.
 
-**`cites-external` — a genuine cross-corpus edge — is deferred to its own argued change.**
-It wants an RFC and a rule for the far side moving. It does not want to be shipped because a
-fetch already worked.
+Put `cites:` beside `links:` in the local file. The citation preserves the other
+corpus’s words and observed standing. Explain agreement or disagreement in local prose.
 
 ## Working in a repository that has dependencies
 

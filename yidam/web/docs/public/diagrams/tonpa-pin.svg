@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 396" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">When the old citation breaks</title>
+  <desc id="desc">First read with edition one installed is clean. Publishing edition two upstream leaves that result unchanged. Installing edition two produces a pin warning. Installing edition three produces a span error and a warning. After review, the revised citation passes against edition three. Only that final check uses the corrected sentence.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-tone-ma-fg{stroke:#601f52}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="396" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">When the old citation breaks</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Tonpa · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="146" y="34" font-weight="500">Event</text>
+      <text x="326" y="34" font-weight="500">Installed</text>
+      <text x="483" y="34" font-weight="500">Citation check</text>
+      <text x="146" y="74">First read</text>
+      <text x="326" y="74" font-size="16" class="font-mono">1</text>
+      <rect x="389" y="49" width="188" height="37" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="483" y="73" font-weight="500" font-size="16">Clean</text>
+      <text x="146" y="120">Registry publishes 2</text>
+      <text x="326" y="120" font-size="16" class="font-mono">1</text>
+      <rect x="389" y="95" width="188" height="37" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="483" y="119" font-weight="500" font-size="16">Clean</text>
+      <text x="146" y="166">Analysis installs 2</text>
+      <text x="326" y="166" font-size="16" class="font-mono">2</text>
+      <rect x="389" y="141" width="188" height="37" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="483" y="165" font-weight="500" font-size="16">Pin warning</text>
+      <text x="146" y="212">Analysis installs 3</text>
+      <text x="326" y="212" font-size="16" class="font-mono">3</text>
+      <rect x="389" y="187" width="188" height="37" rx="4" class="fill-tone-ma-bg stroke-tone-ma-fg"/>
+      <text x="483" y="211" font-weight="500" font-size="16">Span error + warning</text>
+      <text x="146" y="258">Review complete</text>
+      <text x="326" y="258" font-size="16" class="font-mono">3</text>
+      <rect x="389" y="233" width="188" height="37" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="483" y="257" font-weight="500" font-size="16">New citation clean</text>
+      <rect x="22" y="286" width="556" height="40" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="312" font-weight="500" class="fill-text-inverse">Only the last row checks the corrected sentence.</text>
+    </g>
+  </g>
+</svg>

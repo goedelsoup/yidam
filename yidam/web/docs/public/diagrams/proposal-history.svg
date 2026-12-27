@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 402" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">What fast-forwarding the reviewed change does</title>
+  <desc id="desc">First, main stays at A and the proposal points at draft D. Next, accepting the draft creates reviewed commit R on the review branch. D and R both have parent A. Finally, main fast-forwards to R. Review and main now name R, while the proposal still names D.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <rect y="-58" width="600" height="402" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">What moves when you merge</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Write · 04</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="17" class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="43">1   Draft</text><text x="22" y="145">2   Accept</text><text x="22" y="259">3   Merge</text>
+    </g>
+    <g font-size="15" class="fill-text-secondary">
+      <text x="22" y="68">MCP writes D</text>
+      <text x="22" y="170">Pick D onto<tspan x="22" dy="20">review</tspan></text>
+      <text x="22" y="284">Move main to R</text>
+    </g>
+    <path d="M22 104H578M22 218H578" class="stroke-border-ui"/>
+    <g stroke-width="3" fill="none" class="stroke-text-secondary">
+      <path d="M216 56H366"/>
+      <path d="M216 161C278 161 290 134 366 134M216 161C278 161 290 190 366 190"/>
+      <path d="M216 276C278 276 290 249 366 249M216 276C278 276 290 305 366 305"/>
+    </g>
+    <g class="fill-surface-inverse"><circle cx="216" cy="56" r="18"/><circle cx="216" cy="161" r="18"/><circle cx="216" cy="276" r="18"/></g>
+    <g class="fill-text-accent"><circle cx="366" cy="56" r="18"/><circle cx="366" cy="134" r="18"/><circle cx="366" cy="249" r="18"/></g>
+    <g class="fill-tone-rigpa-fg"><circle cx="366" cy="190" r="18"/><circle cx="366" cy="305" r="18"/></g>
+    <g font-weight="500" text-anchor="middle" class="fill-text-inverse">
+      <text x="216" y="62">A</text><text x="216" y="167">A</text><text x="216" y="282">A</text>
+      <text x="366" y="62">D</text><text x="366" y="140">D</text><text x="366" y="255">D</text>
+      <text x="366" y="196">R</text><text x="366" y="311">R</text>
+    </g>
+    <g font-size="16" class="font-mono">
+      <text x="216" y="27" text-anchor="middle">main</text><text x="216" y="132" text-anchor="middle">main</text>
+      <g class="fill-tone-gold-fg"><text x="403" y="62">propose/A</text><text x="403" y="140">propose/A</text><text x="403" y="255">propose/A</text></g>
+      <g class="fill-tone-rigpa-fg"><text x="403" y="196">review</text><text x="403" y="311">review + main</text></g>
+    </g>
+  </g>
+</svg>

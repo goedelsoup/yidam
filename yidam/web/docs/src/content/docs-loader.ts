@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { DOCS_BASE, REPO_BASE, docId, findMdFiles, publishedIds, resolveFrom } from './docs-source.ts';
+import { addReplays } from './replays.ts';
 import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
 
 /** The repository this site publishes, and the branch it is built from. */
@@ -98,7 +99,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
             data: parsed,
             body,
             rendered: {
-              html,
+              html: addReplays(id, html),
               metadata: {
                 headings: metadata.headings,
                 imagePaths: [],

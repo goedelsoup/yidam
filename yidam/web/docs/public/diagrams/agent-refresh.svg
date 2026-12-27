@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 392" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">When can the next agent see it?</title>
+  <desc id="desc">In a fresh session, look for cubic feet per second in Low flow. Before merge, checkout and index are at A and both answers are no. After merge, checkout B supplies the words in the pack but index A still lacks them. After rebuilding at B, both answers are yes.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="392" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">When can the next agent see it?</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Agent · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="300" y="32">Does Low flow include “cubic feet per second”?</text>
+      <text x="99" y="79" font-weight="500">Fresh session</text>
+      <text x="275" y="79" font-weight="500">Pack text</text>
+      <text x="464" y="79" font-weight="500">Indexed passage</text>
+      <text x="99" y="115" font-weight="500">Before merge</text>
+      <text x="99" y="138" font-size="16" class="font-mono">A / A</text>
+      <rect x="185" y="94" width="180" height="54" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="275" y="127" font-weight="500">No</text>
+      <rect x="372" y="94" width="180" height="54" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="462" y="127" font-weight="500">No</text>
+      <text x="99" y="181" font-weight="500">After merge</text>
+      <text x="99" y="204" font-size="16" class="font-mono">B / A</text>
+      <rect x="185" y="160" width="180" height="54" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="275" y="193" font-weight="500">Yes</text>
+      <rect x="372" y="160" width="180" height="54" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="462" y="193" font-weight="500">No</text>
+      <text x="99" y="247" font-weight="500">After rebuild</text>
+      <text x="99" y="270" font-size="16" class="font-mono">B / B</text>
+      <rect x="185" y="226" width="180" height="54" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="275" y="259" font-weight="500">Yes</text>
+      <rect x="372" y="226" width="180" height="54" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="462" y="259" font-weight="500">Yes</text>
+      <text x="300" y="314" font-size="16">Checkout / index commit     ·     A = original     ·     B = reviewed</text>
+    </g>
+  </g>
+</svg>

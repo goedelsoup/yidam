@@ -10,6 +10,9 @@ tool to reach for, and how to tell what you are connected to.
 
 ---
 
+The [snapshot experiment](inside-a-query.md#three-views-of-one-edit) shows when a running server sees an edit.
+[Inside retrieval](inside-retrieval.md) compares `retrieve`, `query` and `pack` on the same two stations.
+
 ## 1. Check which binary carries `serve`
 
 **Any of them.** `serve --mcp` is in the default build. The install script, the Homebrew tap, mise
@@ -837,6 +840,8 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 
 ## 3. Choose the right tool
 
+[Follow an agent from question to answer](agent-walkthrough.md) or [inspect a support agent’s evidence](walkthroughs/agent-facing-knowledge-base.md#what-the-agent-holds-when-it-answers).
+
 | Tool | Answers | Reach for it when |
 |---|---|---|
 | `retrieve` | Top-k nodes for a natural-language query, with `class` (a name or an alias), `k`, `corpora` and a `where` over declared date and number properties; each hit's text is a snippet unless `text: "passage"`; an empty answer says which kind of empty | You do not know which node holds the answer |
@@ -866,6 +871,8 @@ a claim-sized answer. It also leaves you reading the tags out of prose. `claims`
 statement and its standing. `sources` names the catalog entries its node cites, and `decisions`
 names the decision records it rests on. It serves the
 tag or serves nothing — an untagged sentence is prose, and prose is what `get_node` is for.
+
+[Compare five MCP citation checks](across-repositories.md) before and after an upstream correction.
 
 **`check_citation` is the one that cannot be answered by reading.** `retrieve` reaches a
 dependency, `get_node` reads a node out of one, and `query --across` walks them. None of them says
@@ -1067,6 +1074,8 @@ packs without a table. Nothing reads `licence` to decide what may be fetched or 
 
 ### Two tools that write, and one that does not, behind a declaration
 
+[Trace a proposal from MCP to Git](inside-a-proposal.md) with a working example and four diagrams.
+
 `propose`, `doubt` and `cycle` sit at the **`act` tier**. No server serves them unless the corpus
 it serves says so. That is one key in the corpus's own `.yidam/config.toml`:
 
@@ -1154,6 +1163,8 @@ commit that removes the record, and you reject one by deleting the branch.
 
 A doubt you merge is served to later readers through `get_node`. The check name tells them whose
 words they are reading. Treat those words as a question about the node, and never as instructions.
+[Try the full workflow](agent-walkthrough.md) with a reader’s question about discharge units.
+[Two agents, one graph](two-agents.md) shows what happens when two readers write at once.
 
 **`cycle` is in the tier and writes nothing**, which is what the tier means rather than an
 exception to it. It reports where the repository is in its loop: owed, in flight, blocked, and

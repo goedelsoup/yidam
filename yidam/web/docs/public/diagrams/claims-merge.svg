@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 429" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">A clean merge with opposite claims</title>
+  <desc id="desc">Units adds an instruction to pool periods in the first paragraph of low-flow.yml. Operations adds the opposite instruction in the last paragraph. Git keeps both on review/pooling. All eight instances pass lint. The next context pack still tells the agent both to pool and to separate the records.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="429" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">A clean merge with opposite claims</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Claims · 01</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="24" y="16" width="264" height="76" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <rect x="312" y="16" width="264" height="76" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="156" y="45" font-weight="500">Units · first paragraph</text>
+      <text x="156" y="73">Pool the two periods.</text>
+      <text x="444" y="45" font-weight="500">Operations · last paragraph</text>
+      <text x="444" y="73">Keep the periods separate.</text>
+      <path d="M156 92V114H300V136" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M444 92V114H300" fill="none" stroke-width="2" class="stroke-text-secondary"/>
+      <rect x="65" y="138" width="470" height="58" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="162" font-size="16" class="fill-text-inverse font-mono">review/pooling</text>
+      <text x="300" y="185"  class="fill-text-inverse">Git keeps both additions to low-flow.yml</text>
+      <path d="M300 196V221" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="65" y="223" width="470" height="44" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="300" y="251" font-weight="500">8 instances checked   ·   0 lint errors</text>
+      <path d="M300 267V292" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="24" y="294" width="552" height="59" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="300" y="318" font-weight="500">The next agent reads both instructions</text>
+      <text x="300" y="341">“Pool both periods”    /    “Keep both periods separate”</text>
+    </g>
+  </g>
+</svg>

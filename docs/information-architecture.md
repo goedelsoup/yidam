@@ -35,6 +35,8 @@ operational events, not epistemic events.
 
 ### Catalog node structure
 
+[Follow a link through a query](inside-a-query.md) or [trace a museum object’s custody](walkthroughs/museum-provenance.md).
+
 - One file per data source
 - Filename: `author-year.md` for papers, `slug.md` for datasets/APIs
 - Content: source name, type, location, one-sentence description, access constraints

@@ -1,5 +1,9 @@
 # The sangha resolution flow
 
+[When agents disagree](when-agents-disagree.md) follows a disputed claim through two rounds and a resolution record.
+
+[Revisit an earlier settlement](new-evidence.md) when new evidence undermines its premise.
+
 ## When to resolve
 
 Not every divergence warrants resolution. Appropriate moments:
@@ -9,6 +13,9 @@ Not every divergence warrants resolution. Appropriate moments:
 - A new phase of inquiry requires a common baseline
 
 ## Resolution procedure
+
+[Follow three officers through a disagreement](walkthroughs/rulebook-under-amendment.md#three-officers-and-one-disagreement)
+to see how individual positions become a shared resolution.
 
 Steps 1–3 are a **loop**, and it ends when a round adds nothing.
 

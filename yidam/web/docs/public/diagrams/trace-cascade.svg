@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 411" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">When the correction reaches a memo</title>
+  <desc id="desc">With old analysis pinned, lint and derive check pass. Installing new analysis loses the external quote, so lint fails while derive check passes. Revising local advice fixes lint but breaks a memo span. Revising the memo restores both checks. Each command tests a different link.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-tone-ma-fg{stroke:#601f52}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="411" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">When the correction reaches a memo</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Trace · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <text x="144" y="37" font-weight="500">Briefing checkpoint</text>
+      <text x="339" y="37" font-size="16" class="font-mono">lint</text>
+      <text x="498" y="37" font-size="16" class="font-mono">derive check</text>
+      <text x="145" y="93">Old analysis pinned</text>
+      <rect x="266" y="62" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="339" y="93" font-weight="500">Pass</text>
+      <rect x="424" y="62" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="497" y="93" font-weight="500">Pass</text>
+      <text x="145" y="157">New analysis installed</text>
+      <rect x="266" y="126" width="146" height="49" rx="4" class="fill-tone-ma-bg stroke-tone-ma-fg"/>
+      <text x="339" y="157" font-weight="500">Quote lost</text>
+      <rect x="424" y="126" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="497" y="157" font-weight="500">Pass</text>
+      <text x="145" y="221">Local advice revised</text>
+      <rect x="266" y="190" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="339" y="221" font-weight="500">Pass</text>
+      <rect x="424" y="190" width="146" height="49" rx="4" class="fill-tone-ma-bg stroke-tone-ma-fg"/>
+      <text x="497" y="221" font-weight="500">Span lost</text>
+      <text x="145" y="285">Memo revised</text>
+      <rect x="266" y="254" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="339" y="285" font-weight="500">Pass</text>
+      <rect x="424" y="254" width="146" height="49" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="497" y="285" font-weight="500">Pass</text>
+      <text x="300" y="335" font-size="15">Each check sees a different link in the evidence chain.</text>
+    </g>
+  </g>
+</svg>

@@ -30,84 +30,107 @@ const sidebar = [
       { slug: 'first-corpus-by-hand', label: 'Your first corpus, by hand' },
     ],
   },
-  // Before 'The model' rather than inside it. Every derived repository answers the alignment
-  // question during bootstrap, and until #613 there was no page to open when it was asked —
-  // the material existed in `prelude/skills/bootstrap.md`, which the site does not publish,
-  // and in a walkthrough labelled "(sketch)".
+  // Keep the two learning paths together. Starlight expands the current subgroup.
   {
-    label: 'Ontology',
+    label: 'Guides',
     items: [
-      { slug: 'ontology/what-an-ontology-is', label: 'What an ontology is' },
-      { slug: 'ontology/choosing-an-alignment', label: 'Choosing an alignment' },
-      { slug: 'ontology/alignment-in-practice', label: 'Alignment in practice' },
+      { slug: 'guides', label: 'Choose a guide' },
+      {
+        label: 'How yidam works',
+        collapsed: true,
+        items: [
+          { slug: 'visual-guide', label: 'The repository' },
+          { slug: 'inside-a-query', label: 'Inside a query' },
+          { slug: 'inside-retrieval', label: 'Inside retrieval' },
+          { slug: 'inside-a-proposal', label: 'Inside a proposal' },
+          { slug: 'agent-walkthrough', label: 'From question to answer' },
+          { slug: 'two-agents', label: 'Two agents, one graph' },
+          { slug: 'when-agents-disagree', label: 'When agents disagree' },
+          { slug: 'new-evidence', label: 'When evidence changes' },
+          { slug: 'across-repositories', label: 'Across repositories' },
+          { slug: 'trace-a-claim', label: 'Trace a claim' },
+        ],
+      },
+      {
+        label: 'Walkthroughs',
+        collapsed: true,
+        items: [
+          { slug: 'walkthroughs/property-research', label: 'Property research' },
+          { slug: 'walkthroughs/investigative-journalism', label: 'Investigative journalism' },
+          { slug: 'walkthroughs/incident-retrospectives', label: 'Incident retrospectives' },
+          { slug: 'walkthroughs/corpus-to-warehouse', label: 'Corpus to warehouse' },
+          { slug: 'walkthroughs/controls-over-an-inventory', label: 'Controls over an inventory' },
+          { slug: 'walkthroughs/a-change-to-an-inventory', label: 'A change to an inventory' },
+          { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Two ceilings over one inventory' },
+          { slug: 'walkthroughs/one-role-over-many-corpora', label: 'One role over many corpora' },
+          { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
+          { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
+          { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
+          { slug: 'walkthroughs/obligations-register', label: 'Obligations register' },
+          { slug: 'walkthroughs/rulebook-under-amendment', label: 'Rulebook under amendment' },
+          { slug: 'walkthroughs/curriculum-map', label: 'Curriculum map (sketch)' },
+          { slug: 'walkthroughs/assurance-case', label: 'Assurance case (sketch)' },
+          { slug: 'walkthroughs/design-bible', label: 'Design bible (sketch)' },
+          { slug: 'walkthroughs/agent-facing-knowledge-base', label: 'Agent-facing knowledge base (sketch)' },
+        ],
+      },
     ],
   },
   {
-    label: 'Governance',
+    label: 'Reference',
     items: [
-      { slug: 'sangha-resolution-flow', label: 'Sangha resolution' },
-      { slug: 'constitutional-governance', label: 'Constitutional governance' },
-      { slug: 'conduct-norms', label: 'Conduct norms' },
-    ],
-  },
-  {
-    label: 'The model',
-    items: [
-      { slug: 'vocabulary', label: 'Vocabulary' },
-      { slug: 'information-architecture', label: 'Information architecture' },
-      { slug: 'git-branch-model', label: 'Git branch model' },
-      { slug: 'bootstrap-flow', label: 'Bootstrap flow' },
-      { slug: 'domain-computer', label: 'Domain computer' },
-      { slug: 'web-interface', label: 'Web interface' },
-    ],
-  },
-  // Concept before reference. The groups above answer what a corpus is, what it is
-  // aligned to, and how it is governed; this one is the binary that operates on it,
-  // and every page here names something those groups have already defined.
-  {
-    label: 'Using yidam',
-    items: [
-      { slug: 'cli-reference', label: 'CLI reference' },
-      { slug: 'configuration', label: 'Configuration' },
-      { slug: 'editor-setup', label: 'Editor setup' },
-      { slug: 'mcp-server', label: 'Connecting an agent (MCP)' },
-      { slug: 'artifact-vaults', label: 'Artifact vaults' },
-      { slug: 'source-packs', label: 'Source packs' },
-      { slug: 'sharing-derivations', label: 'Sharing a derivation' },
-      { slug: 'cluster-runs', label: 'Running on a cluster' },
-      { slug: 'threat-model', label: 'Threat model' },
-      { slug: 'troubleshooting', label: 'Troubleshooting' },
-      // Beside troubleshooting rather than under 'The project' with `versioning`.
-      // `versioning` explains why four layers move independently, which is read
-      // once; this is read when a working setup starts behaving differently, which
-      // is the same moment somebody opens Troubleshooting.
-      { slug: 'upgrading', label: 'Upgrade notes' },
-    ],
-  },
-  // After the reference rather than before it: a walkthrough is the model and the
-  // commands run end to end on one domain, so it reads as the worked example of
-  // everything above it. Until #447 the only corpus this repository shipped was
-  // hydrology, and there was no tier at all for "what would mine look like".
-  {
-    label: 'Walkthroughs',
-    items: [
-      { slug: 'walkthroughs/property-research', label: 'Property research' },
-      { slug: 'walkthroughs/investigative-journalism', label: 'Investigative journalism' },
-      { slug: 'walkthroughs/incident-retrospectives', label: 'Incident retrospectives' },
-      { slug: 'walkthroughs/corpus-to-warehouse', label: 'Corpus to warehouse' },
-      { slug: 'walkthroughs/controls-over-an-inventory', label: 'Controls over an inventory' },
-      { slug: 'walkthroughs/a-change-to-an-inventory', label: 'A change to an inventory' },
-      { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Two ceilings over one inventory' },
-      { slug: 'walkthroughs/one-role-over-many-corpora', label: 'One role over many corpora' },
-      { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
-      { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
-      { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
-      { slug: 'walkthroughs/obligations-register', label: 'Obligations register' },
-      { slug: 'walkthroughs/rulebook-under-amendment', label: 'Rulebook under amendment' },
-      { slug: 'walkthroughs/curriculum-map', label: 'Curriculum map (sketch)' },
-      { slug: 'walkthroughs/assurance-case', label: 'Assurance case (sketch)' },
-      { slug: 'walkthroughs/design-bible', label: 'Design bible (sketch)' },
-      { slug: 'walkthroughs/agent-facing-knowledge-base', label: 'Agent-facing knowledge base (sketch)' },
+      { slug: 'reference', label: 'Find a reference' },
+      {
+        label: 'CLI and tools',
+        collapsed: true,
+        items: [
+          { slug: 'cli-reference', label: 'CLI reference' },
+          { slug: 'configuration', label: 'Configuration' },
+          { slug: 'editor-setup', label: 'Editor setup' },
+          { slug: 'mcp-server', label: 'Connecting an agent (MCP)' },
+          { slug: 'artifact-vaults', label: 'Artifact vaults' },
+          { slug: 'source-packs', label: 'Source packs' },
+          { slug: 'sharing-derivations', label: 'Sharing a derivation' },
+          { slug: 'cluster-runs', label: 'Running on a cluster' },
+          { slug: 'threat-model', label: 'Threat model' },
+          { slug: 'troubleshooting', label: 'Troubleshooting' },
+          // Beside troubleshooting rather than under 'The project' with `versioning`.
+          // `versioning` explains why four layers move independently, which is read
+          // once; this is read when a working setup starts behaving differently, which
+          // is the same moment somebody opens Troubleshooting.
+          { slug: 'upgrading', label: 'Upgrade notes' },
+        ],
+      },
+      {
+        label: 'Ontology',
+        collapsed: true,
+        items: [
+          { slug: 'ontology/what-an-ontology-is', label: 'What an ontology is' },
+          { slug: 'ontology/choosing-an-alignment', label: 'Choosing an alignment' },
+          { slug: 'ontology/alignment-in-practice', label: 'Alignment in practice' },
+        ],
+      },
+      {
+        label: 'Governance',
+        collapsed: true,
+        items: [
+          { slug: 'sangha-resolution-flow', label: 'Sangha resolution' },
+          { slug: 'constitutional-governance', label: 'Constitutional governance' },
+          { slug: 'conduct-norms', label: 'Conduct norms' },
+        ],
+      },
+      {
+        label: 'The model',
+        collapsed: true,
+        items: [
+          { slug: 'vocabulary', label: 'Vocabulary' },
+          { slug: 'information-architecture', label: 'Information architecture' },
+          { slug: 'git-branch-model', label: 'Git branch model' },
+          { slug: 'bootstrap-flow', label: 'Bootstrap flow' },
+          { slug: 'domain-computer', label: 'Domain computer' },
+          { slug: 'web-interface', label: 'Web interface' },
+        ],
+      },
     ],
   },
   {
@@ -351,10 +374,14 @@ export default defineConfig({
           href: 'https://github.com/goedelsoup/yidam',
         },
       ],
-      // Suppress the auto-rendered page title so the markdown H1 is the sole heading.
+      // The Markdown H1 supplies the page title. The title slot links related pages.
       components: {
+        SiteTitle: './src/components/SiteTitle.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
+        Search: './src/components/Search.astro',
         PageTitle: './src/components/PageTitle.astro',
       },
+      routeMiddleware: './src/route-middleware.ts',
       sidebar,
     }),
     // `llms.txt` beside the pages (#2277), from this same sidebar: the reading order a person

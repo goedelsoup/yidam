@@ -79,6 +79,8 @@ $ yidam query 'provision[#adopted-by=0]' --select label,properties.in_force_unti
 
 ## Three officers, and one disagreement
 
+[Compare a two-round disagreement](../when-agents-disagree.md) or [look up the resolution procedure](../sangha-resolution-flow.md#resolution-procedure).
+
 The April motion was carried on the 14th and says 1 January. Which date goes in `in_force_from`?
 The clerk, the auditor and the treasurer each keep a seat in this corpus, and they did not start
 out agreeing. Each wrote a position on their own `ma/*` branch:

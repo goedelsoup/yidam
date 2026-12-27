@@ -1,0 +1,389 @@
+{
+  "version": "yidam 0.36.0 (eeefaa00)",
+  "evidence": [
+    {
+      "label": "settled",
+      "note": "The two-period instruction relies on the original register.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "8b46e22b · f31bcb2c"
+        ],
+        [
+          "Station register",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "Canyon Outlet",
+          "Its record is the only one in this corpus that spans both sides of the regulation change,\n  which is why it carries most of the weight here — and why the pre- and post-change\n  segments must never be pooled into one distribution. [inference]"
+        ],
+        [
+          "Low flow",
+          "Keep both periods at Canyon Outlet separate for 7Q10 because operations changed. [inference]"
+        ]
+      ]
+    },
+    {
+      "label": "source-changed",
+      "note": "The register changed. The catalog still points to the first edition.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "b323fe51 · f31bcb2c"
+        ],
+        [
+          "Station register",
+          "Correction: Canyon Outlet began after the regulation change. Earlier rows belong to another station."
+        ],
+        [
+          "Canyon Outlet",
+          "Its record is the only one in this corpus that spans both sides of the regulation change,\n  which is why it carries most of the weight here — and why the pre- and post-change\n  segments must never be pooled into one distribution. [inference]"
+        ],
+        [
+          "Low flow",
+          "Keep both periods at Canyon Outlet separate for 7Q10 because operations changed. [inference]"
+        ]
+      ]
+    },
+    {
+      "label": "repinned",
+      "note": "The new pin exposes a direct citation that needs review.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "1d39943f · b323fe51"
+        ],
+        [
+          "Station register",
+          "Correction: Canyon Outlet began after the regulation change. Earlier rows belong to another station."
+        ],
+        [
+          "Canyon Outlet",
+          "Its record is the only one in this corpus that spans both sides of the regulation change,\n  which is why it carries most of the weight here — and why the pre- and post-change\n  segments must never be pooled into one distribution. [inference]"
+        ],
+        [
+          "Low flow",
+          "Keep both periods at Canyon Outlet separate for 7Q10 because operations changed. [inference]"
+        ]
+      ]
+    },
+    {
+      "label": "gage-revised",
+      "note": "The gage is current. Low flow still carries the withdrawn premise.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "95b9d397 · b323fe51"
+        ],
+        [
+          "Station register",
+          "Correction: Canyon Outlet began after the regulation change. Earlier rows belong to another station."
+        ],
+        [
+          "Canyon Outlet",
+          "The corrected station register places the first Canyon Outlet reading after\n  the regulation change. Earlier rows belong to another station. [verified]"
+        ],
+        [
+          "Low flow",
+          "Keep both periods at Canyon Outlet separate for 7Q10 because operations changed. [inference]"
+        ]
+      ]
+    },
+    {
+      "label": "claim-revised",
+      "note": "The comparison is gone. Two evaluation questions still assume two periods.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "09c92001 · b323fe51"
+        ],
+        [
+          "Station register",
+          "Correction: Canyon Outlet began after the regulation change. Earlier rows belong to another station."
+        ],
+        [
+          "Canyon Outlet",
+          "The corrected station register places the first Canyon Outlet reading after\n  the regulation change. Earlier rows belong to another station. [verified]"
+        ],
+        [
+          "Low flow",
+          "Canyon Outlet alone cannot support a before-and-after 7Q10 comparison. [inference]"
+        ]
+      ]
+    },
+    {
+      "label": "reviewed",
+      "note": "The questions have been revised. Git retains the original register and review.",
+      "rows": [
+        [
+          "Commit · catalog pin",
+          "eee96874 · b323fe51"
+        ],
+        [
+          "Station register",
+          "Correction: Canyon Outlet began after the regulation change. Earlier rows belong to another station."
+        ],
+        [
+          "Canyon Outlet",
+          "The corrected station register places the first Canyon Outlet reading after\n  the regulation change. Earlier rows belong to another station. [verified]"
+        ],
+        [
+          "Low flow",
+          "Canyon Outlet alone cannot support a before-and-after 7Q10 comparison. [inference]"
+        ]
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "label": "First read",
+      "note": "The quote is accurate even though the agent disputes it.",
+      "rows": [
+        [
+          "Installed text · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change. [verified]"
+        ],
+        [
+          "Quoted span · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "holds = true · gates = false",
+          "Clean"
+        ]
+      ]
+    },
+    {
+      "label": "Upstream moves",
+      "note": "The registry published edition 2. Analysis still has edition 1.",
+      "rows": [
+        [
+          "Installed text · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change. [verified]"
+        ],
+        [
+          "Quoted span · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "holds = true · gates = false",
+          "Clean"
+        ]
+      ]
+    },
+    {
+      "label": "Install notice",
+      "note": "The quote survives the revision. Read the notice before resolving the question.",
+      "rows": [
+        [
+          "Installed text · b3161e3b",
+          "Canyon Outlet covers both sides of the regulation change. [verified]\n\n  Archive review is under way. [open]"
+        ],
+        [
+          "Quoted span · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "holds = false · gates = false",
+          "warn / external-citation-pin-moved"
+        ]
+      ]
+    },
+    {
+      "label": "Install correction",
+      "note": "The quote has disappeared. Reassess the conclusion.",
+      "rows": [
+        [
+          "Installed text · 177d73d0",
+          "Canyon Outlet began after the change. Earlier rows belong to another station. [verified]"
+        ],
+        [
+          "Quoted span · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "holds = false · gates = true",
+          "error / external-citation-span-drift · warn / external-citation-pin-moved"
+        ]
+      ]
+    },
+    {
+      "label": "Review",
+      "note": "Both records now agree. The question retains both commit IDs.",
+      "rows": [
+        [
+          "Installed text · 177d73d0",
+          "Canyon Outlet began after the change. Earlier rows belong to another station. [verified]"
+        ],
+        [
+          "Quoted span · 177d73d0",
+          "Canyon Outlet began after the change. Earlier rows belong to another station."
+        ],
+        [
+          "holds = true · gates = false",
+          "Clean"
+        ]
+      ]
+    }
+  ],
+  "audience": [
+    {
+      "label": "Request",
+      "note": "Passed",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "public · verified"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ]
+      ]
+    },
+    {
+      "label": "Public advice",
+      "note": "Blocked · derive-beyond-reach",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "public · inference"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ],
+        [
+          "inference",
+          "Flag the earlier rows for review."
+        ]
+      ]
+    },
+    {
+      "label": "Attributed advice",
+      "note": "Passed",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "attributed · inference"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ],
+        [
+          "inference",
+          "Flag the earlier rows for review."
+        ]
+      ]
+    },
+    {
+      "label": "Add uncertainty",
+      "note": "Blocked · derive-beyond-reach",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "attributed · open"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ],
+        [
+          "inference",
+          "Flag the earlier rows for review."
+        ],
+        [
+          "open",
+          "The identity of the other station remains unknown."
+        ]
+      ]
+    },
+    {
+      "label": "Internal",
+      "note": "Passed",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "internal · open"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ],
+        [
+          "inference",
+          "Flag the earlier rows for review."
+        ],
+        [
+          "open",
+          "The identity of the other station remains unknown."
+        ]
+      ]
+    },
+    {
+      "label": "Broken quote",
+      "note": "Blocked · derive-span-drift. Only the request still matched. The recommendation failed.",
+      "rows": [
+        [
+          "Requested reach · reported tier",
+          "attributed · verified"
+        ],
+        [
+          "verified",
+          "The review concerns Canyon Outlet."
+        ],
+        [
+          "Missing span",
+          "Flag the earlier rows for review."
+        ]
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "label": "Before",
+      "note": "The installation log disputes the registry.",
+      "rows": [
+        [
+          "Briefing · a1bcab3d",
+          "Flag the earlier rows for review."
+        ],
+        [
+          "Analysis · fa2b1f25",
+          "We dispute the registry. Our installation log puts the earlier rows in doubt. [inference]"
+        ],
+        [
+          "Registry · ea2b0d62",
+          "Canyon Outlet covers both sides of the regulation change."
+        ],
+        [
+          "Installation log",
+          "Installation was after the regulation change."
+        ]
+      ]
+    },
+    {
+      "label": "After",
+      "note": "The corrected registry agrees with the installation log.",
+      "rows": [
+        [
+          "Briefing · 5d829148",
+          "Exclude the earlier rows from the Canyon Outlet comparison."
+        ],
+        [
+          "Analysis · 924728d1",
+          "The corrected registry agrees with our log. Exclude earlier rows from this station. [inference]"
+        ],
+        [
+          "Registry · 177d73d0",
+          "Canyon Outlet began after the change. Earlier rows belong to another station."
+        ],
+        [
+          "Installation log",
+          "Installation was after the regulation change."
+        ]
+      ]
+    }
+  ]
+}
