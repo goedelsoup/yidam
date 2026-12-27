@@ -334,6 +334,24 @@ fn a_peer_that_is_not_a_dependency_name_is_refused() {
     assert_eq!(std::fs::read_dir(kept.path()).unwrap().count(), 1);
 }
 
+/// #2908: the asker's lock says of a marked bundle what `tonpa install` would have.
+#[test]
+fn the_askers_lock_carries_the_bundles_mark() {
+    use crate::archive::hostile::{file, gz};
+    let w = World::new();
+    for (stated, want) in [("", false), ("uncommitted: true\n", true)] {
+        let manifest = format!("commit: \"aaa1111\"\n{stated}");
+        let bytes = gz(&[file("manifest.yml", manifest.as_bytes())]);
+        let mut ask = w.plan().asks[0].clone();
+        ask.lock.as_mut().unwrap().sha256 = crate::deps::sha256_hex(&bytes);
+        let root = tempfile::tempdir().unwrap();
+        let fetch = |_: &str| Ok(bytes.clone());
+        unpack(&ask, w.store().as_ref(), root.path(), &fetch).unwrap();
+        let lock = crate::deps::load_lock(&crate::paths::tonpa_lock_path(root.path())).unwrap();
+        assert_eq!(lock.packages[0].uncommitted, want, "{stated:?}");
+    }
+}
+
 /// `place` with a link at each directory on the way to the copy, and inside the copy: refused by
 /// name before a fetch, and what the link leads to is as it was. Without the link it installs.
 #[test]
