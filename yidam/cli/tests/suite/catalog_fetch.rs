@@ -1273,6 +1273,249 @@ fn a_truncated_page_is_refused_without_a_paginate_declaration() {
     );
 }
 
+// ── a service that pages by cursor (#2837) ────────────────────────────────────
+
+/// `answer` with a `Link` header.
+fn linked(answer: &str, link: &str) -> String {
+    answer.replacen("\r\n", &format!("\r\nLink: {link}\r\n"), 1)
+}
+
+const BY_LINK: &str = r#"{ link = true, items = "data/*" }"#;
+const BY_CURSOR: &str = r#"{ cursor = "after", next = "meta/next", items = "data/*" }"#;
+
+/// Fetch `loopback-paper` from a listener that gives `answers`, and hand back the run, its
+/// report and the requests. Every answer is asked for.
+fn fetch_paged(
+    paginate: Option<&str>,
+    transport: &str,
+    answers: Vec<String>,
+) -> (Staged, bool, serde_json::Value, Vec<String>) {
+    let (port, server) = serve(answers);
+    let s = stage_paged(port, paginate);
+    let pack = s.root().join(".yidam/sources/loopback/pack.toml");
+    let mut text = std::fs::read_to_string(&pack).unwrap();
+    text.push_str("\n[transport]\n");
+    text.push_str(transport);
+    std::fs::write(&pack, text).unwrap();
+    git(s.root(), &["commit", "-qam", "scaffold: its transport"]);
+    let run = s.run_env(
+        &["catalog", "fetch", "loopback-paper", "--format", "json"],
+        &[("LB_TOKEN", "s3cret-key")],
+    );
+    let seen = server.join().unwrap();
+    assert!(!run.stdout.contains("s3cret"), "{}", run.stdout);
+    let report = serde_json::from_str(&run.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}\n{}", run.stdout, run.stderr));
+    (s, run.ok, report, seen)
+}
+
+/// The refusal's `why`, where the run failed, recorded nothing and committed nothing.
+fn refused_whole((s, ok, report, _): &(Staged, bool, serde_json::Value, Vec<String>)) -> String {
+    assert!(!ok, "{report}");
+    let row = &report["fetched"][0];
+    assert!(row["obtained"].as_array().unwrap().is_empty(), "{report}");
+    assert!(row["commit"].is_null(), "{report}");
+    let entry = std::fs::read_to_string(s.root().join(".yidam/catalog/loopback-paper.md")).unwrap();
+    assert!(!entry.contains("sha256"), "{entry}");
+    row["refused"][0]["why"].as_str().unwrap().to_string()
+}
+
+/// The records of the one artifact a run holds, after asserting it was made of two pages.
+fn held_data(s: &Staged, report: &serde_json::Value) -> serde_json::Value {
+    let row = &report["fetched"][0]["obtained"];
+    assert_eq!(row.as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(row[0]["pages"], 2, "{report}");
+    let sha = row[0]["sha256"].as_str().unwrap();
+    let held = std::fs::read(s.cache().join("sha256").join(&sha[..2]).join(sha)).unwrap();
+    serde_json::from_slice(&held).unwrap()
+}
+
+/// The issue's case: HTTP 200, a `Link` naming a next page, and nothing declaring how to ask
+/// for it. A pack's scheme and a plain `url` are both refused.
+#[test]
+fn a_page_whose_link_names_a_next_is_refused_without_a_paginate_declaration() {
+    let next = "</rec-1/query?after=q>; rel=\"next\", </rec-1/query>; rel=\"first\"";
+    let page = linked(&json_ok(r#"{"data":[1]}"#), next);
+    let got = fetch_paged(None, "", vec![page.clone()]);
+    let why = refused_whole(&got);
+    assert!(why.contains("`Link` header naming a next page"), "{why}");
+    assert!(why.contains("declares no `paginate`"), "{why}");
+
+    // One whose next page could not be followed is still one page of a longer answer.
+    let away = linked(
+        &json_ok(r#"{"data":[1]}"#),
+        "<http://other.example/>; rel=next",
+    );
+    refused_whole(&fetch_paged(None, "", vec![away]));
+
+    let (port, server) = serve(vec![page]);
+    let s = stage();
+    let entry = PAPER.replace("identifier", "url").replacen(
+        "lb:rec-1",
+        &format!("http://127.0.0.1:{port}/x"),
+        1,
+    );
+    std::fs::write(s.root().join(".yidam/catalog/loopback-paper.md"), entry).unwrap();
+    git(s.root(), &["add", "-A"]);
+    git(s.root(), &["commit", "-qm", "scaffold: a url"]);
+    let run = s.run(&["catalog", "fetch", "loopback-paper"]);
+    server.join().unwrap();
+    assert!(!run.ok, "{}", run.stdout);
+    assert!(
+        run.stdout.contains("`Link` header naming a next page"),
+        "{}",
+        run.stdout
+    );
+}
+
+/// A site sends `rel="next"` on an HTML page for navigation, and a web archive sends
+/// `rel="next memento"` on every capture. Neither says the answer was cut short.
+#[test]
+fn a_link_that_is_not_about_paging_the_answer_is_recorded_as_before() {
+    let html = ok("<p>one</p>").replace("text/csv", "text/html; charset=utf-8");
+    for answer in [
+        linked(&html, "</two>; rel=\"next\""),
+        linked(
+            &ok("a,b\n"),
+            "</web/2>; rel=\"next memento\"; datetime=\"Fri, 01 Jan 2021 00:00:00 GMT\"",
+        ),
+        linked(&ok("a,b\n"), "</r>; rel=\"last\""),
+    ] {
+        let (_, ok, report, _) = fetch_paged(None, "", vec![answer]);
+        assert!(ok, "{report}");
+        assert_eq!(
+            report["fetched"][0]["obtained"].as_array().unwrap().len(),
+            1
+        );
+    }
+}
+
+/// Two pages by `Link`, made one artifact. The credential goes with both, once each, though
+/// the service echoes it in the link.
+#[test]
+fn a_two_page_answer_by_link_header_is_one_artifact() {
+    let (s, ok, report, seen) = fetch_paged(
+        Some(BY_LINK),
+        r#"auth = [{ env = "LB_TOKEN", query = "key" }]"#,
+        vec![
+            linked(
+                &json_ok(r#"{"data":[1,2],"total":3}"#),
+                "</rec-1/query?key=s3cret-key&after=a%2Bb>; rel=\"next\"",
+            ),
+            linked(
+                &json_ok(r#"{"data":[3],"total":3}"#),
+                "</rec-1/query>; rel=\"first\"",
+            ),
+        ],
+    );
+    assert!(ok, "{report}");
+    let want = "GET /rec-1/query?where=1%3D1&f=json&key=s3cret-key ";
+    assert!(seen[0].starts_with(want), "{}", seen[0]);
+    let want = "GET /rec-1/query?after=a%2Bb&key=s3cret-key ";
+    assert!(seen[1].starts_with(want), "{}", seen[1]);
+    assert_eq!(
+        held_data(&s, &report),
+        serde_json::json!({"data": [1, 2, 3], "total": 3})
+    );
+}
+
+/// Two pages by a cursor the body holds. The first request is the address as declared, the
+/// credential's header goes with both, and the artifact does not say there is more.
+#[test]
+fn a_two_page_answer_by_body_cursor_is_one_artifact() {
+    let (s, ok, report, seen) = fetch_paged(
+        Some(BY_CURSOR),
+        r#"auth = [{ env = "LB_TOKEN", header = "X-Api-Key" }]"#,
+        vec![
+            json_ok(r#"{"data":[1,2],"meta":{"next":"a+b="}}"#),
+            json_ok(r#"{"data":[3],"meta":{"next":null}}"#),
+        ],
+    );
+    assert!(ok, "{report}");
+    let want = "GET /rec-1/query?where=1%3D1&f=json ";
+    assert!(seen[0].starts_with(want), "{}", seen[0]);
+    let want = "GET /rec-1/query?where=1%3D1&f=json&after=a%2Bb%3D ";
+    assert!(seen[1].starts_with(want), "{}", seen[1]);
+    for r in &seen {
+        let r = r.to_ascii_lowercase();
+        assert!(r.contains("x-api-key: s3cret-key"), "{r}");
+    }
+    assert_eq!(
+        held_data(&s, &report),
+        serde_json::json!({"data": [1, 2, 3], "meta": {"next": null}})
+    );
+}
+
+/// A next link on another host, or another port of this one, is not asked: the other listener
+/// has nothing to accept, and the run says which address it would not follow.
+#[test]
+fn a_next_link_on_another_host_is_refused_and_never_asked() {
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    other.set_nonblocking(true).unwrap();
+    let port = other.local_addr().unwrap().port();
+    for host in ["localhost", "127.0.0.1"] {
+        let page = linked(
+            &json_ok(r#"{"data":[1]}"#),
+            &format!("<http://{host}:{port}/r?p=2>; rel=\"next\""),
+        );
+        let got = fetch_paged(
+            Some(BY_LINK),
+            r#"auth = [{ env = "LB_TOKEN", header = "X-Api-Key" }]"#,
+            vec![page],
+        );
+        let why = refused_whole(&got);
+        assert!(why.contains(&format!("`http://{host}:{port}`")), "{why}");
+        assert_eq!(
+            other.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+/// A cursor that comes round again would be asked for ever.
+#[test]
+fn a_cursor_that_repeats_is_refused_in_each_form() {
+    let body = |id: u32| format!(r#"{{"data":[{id}],"meta":{{"next":"same"}}}}"#);
+    let got = fetch_paged(
+        Some(BY_CURSOR),
+        "",
+        vec![json_ok(&body(1)), json_ok(&body(2))],
+    );
+    assert!(refused_whole(&got).contains("already asked for"));
+
+    let link = "</rec-1/query?after=same>; rel=\"next\"";
+    let page = |id: u32| linked(&json_ok(&format!(r#"{{"data":[{id}]}}"#)), link);
+    let got = fetch_paged(Some(BY_LINK), "", vec![page(1), page(2)]);
+    assert!(refused_whole(&got).contains("already asked for"));
+}
+
+/// A page refused partway records nothing of the pages before it, as paging by offset does.
+#[test]
+fn a_page_refused_partway_records_nothing() {
+    let got = fetch_paged(
+        Some(BY_CURSOR),
+        "",
+        vec![
+            json_ok(r#"{"data":[1],"meta":{"next":"b"}}"#),
+            "HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                .to_string(),
+        ],
+    );
+    let why = refused_whole(&got);
+    assert!(why.contains("HTTP 429") && why.contains("page 2"), "{why}");
+}
+
+/// A pack whose `paginate` is no one form is refused before anything is asked.
+#[test]
+fn a_paginate_that_is_no_one_form_asks_nothing() {
+    let s = stage_paged(9, Some(r#"{ cursor = "after", items = "data/*" }"#));
+    let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
+    assert!(
+        out.contains("no `next` path") && out.contains("source check"),
+        "{out}"
+    );
+}
+
 /// #1491 end to end: the bytes `catalog-fetch` caches are the universe `due` reads, by the
 /// same digest and the same cache, and a member nothing carries is named.
 #[test]

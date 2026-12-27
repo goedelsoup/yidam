@@ -28,6 +28,8 @@
   §7 gains `legislation-uk`. Decision 16.
 - **Amended 2026-12-26:** a pack that binds a host from the identifier names the host each
   credential is for, and the fetch refuses one that does not. Decision 17.
+- **Amended 2026-12-26 (#2837):** §5's `paginate` reads a service that pages by cursor, and an
+  answer whose `Link` header names a next page is refused without it.
 
 ## Summary
 
@@ -381,6 +383,25 @@ the scheme asked for. The offset advances by the records received rather than by
 for, so a host that caps lower loses nothing. The pages are joined into one JSON document and
 recorded as one artifact. Without `paginate`, an answer carrying `exceededTransferLimit: true` is
 refused, as a non-200 is.
+
+A service that pages by cursor names the next page itself (#2837), and no count of records reaches
+it. `paginate` declares that in one of two other forms. With `link = true` the next page is the
+address in the answer's `Link` header with `rel="next"`. With `cursor` and `next`, it is the
+scheme's own address with the value at the path `next` in the query parameter `cursor`. A page that
+names no next page is the last. A page whose body holds no cursor and whose `Link` header names a
+next page is refused, since one of the two is wrong.
+
+Without `paginate`, an answer whose `Link` header names a `next` is refused, for a `url` location as
+for a pack. Two such links are not paging. Sites send one on HTML for navigation, so an answer whose
+`Content-Type` is `text/html` or `application/xhtml+xml` is recorded; an answer with no
+`Content-Type` is not taken for HTML. A web archive sends `rel="next memento"` on every capture,
+for the next capture in time.
+
+The publisher's answer chooses a linked address, so it is followed only on the scheme, host and port
+that answered, and never on `http` where `https` was asked. Each page is asked with the contact,
+credentials and spacing of the first. A credential the service echoes in its link is dropped before
+the address is reported. A fetch stops at 10,000 pages, and at a cursor that repeats. A page refused
+partway records nothing, in every form: the pages before it are a fraction of the data.
 
 ### 6. Pure gluon transforms
 

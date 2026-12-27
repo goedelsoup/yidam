@@ -297,10 +297,12 @@ fn paged(paginate: &str) -> String {
 }
 
 #[test]
-fn a_paged_scheme_checks_in_either_form() {
+fn a_paged_scheme_checks_in_each_form() {
     for form in [
         r#"{ offset = "resultOffset", items = "features/*", until = "!exceededTransferLimit" }"#,
         r#"{ offset = "$offset", limit = "$limit", size = 1000, items = "*" }"#,
+        r#"{ link = true, items = "*" }"#,
+        r#"{ cursor = "after", next = "meta/next_cursor", items = "data/*" }"#,
     ] {
         let dir = corpus();
         pack(&dir.path().join(".yidam/sources/scholarly"), &paged(form));
@@ -343,6 +345,34 @@ fn each_paginate_rule_is_held() {
         (
             r#"{ offset = "o", items = "*", until = "!" }"#,
             "empty path",
+        ),
+        (r#"{ items = "*" }"#, "names none of"),
+        (r#"{ link = false, items = "*" }"#, "names none of"),
+        (
+            r#"{ offset = "o", items = "*", until = "done", link = true }"#,
+            "more than one of",
+        ),
+        (
+            r#"{ link = true, cursor = "c", next = "n", items = "*" }"#,
+            "more than one of",
+        ),
+        (r#"{ cursor = "c", items = "*" }"#, "no `next` path"),
+        (r#"{ next = "n", items = "*" }"#, "no `cursor` parameter"),
+        (
+            r#"{ link = true, items = "*", until = "done" }"#,
+            "takes `until` only with `offset`",
+        ),
+        (
+            r#"{ cursor = "c", next = "n", items = "*", limit = "l", size = 9 }"#,
+            "takes `limit` only with `offset`",
+        ),
+        (
+            r#"{ cursor = "a&b", next = "n", items = "*" }"#,
+            "paginate.cursor `a&b` is not a query parameter name",
+        ),
+        (
+            r#"{ cursor = "c", next = "data/*", items = "*" }"#,
+            "does not name one value",
         ),
         (
             r#"{ offset = "o", items = "*", until = "done", page = 1 }"#,

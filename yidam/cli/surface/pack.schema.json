@@ -149,8 +149,16 @@
     },
     "Paginate": {
       "additionalProperties": false,
-      "description": "How a paged service is read to its end (#1341):\n\n```toml\npaginate = { offset = \"resultOffset\", items = \"features/*\", until = \"!exceededTransferLimit\" }\npaginate = { offset = \"$offset\", limit = \"$limit\", size = 1000, items = \"*\" }\n```\n\nA paged service answers a single `GET` with its first page and HTTP 200, so the page looks\nlike the whole. With this declared, a fetch asks page after page, each at the offset the\nrecords already received reach, and records one artifact: the first page's document with\nevery page's records at `items`. The offset advances by what arrived and not by `size`,\nbecause a server whose own cap is lower than the size asked returns fewer and says nothing\nelse.\n\nThe fetch stops where `until` says, or else on a page shorter than `size`. Only JSON is\npaged.",
+      "description": "How a paged service is read to its end (#1341):\n\n```toml\npaginate = { offset = \"resultOffset\", items = \"features/*\", until = \"!exceededTransferLimit\" }\npaginate = { offset = \"$offset\", limit = \"$limit\", size = 1000, items = \"*\" }\npaginate = { link = true, items = \"*\" }\npaginate = { cursor = \"after\", next = \"meta/next_cursor\", items = \"data/*\" }\n```\n\nA paged service answers a single `GET` with its first page and HTTP 200, so the page looks\nlike the whole. With this declared, a fetch asks page after page, and records one artifact:\nthe first page's document with every page's records at `items`. Only JSON is paged.\n\nExactly one of `offset`, `link` and `cursor` says how the next page is asked for.\n\nBy `offset`, each page is asked at the offset the records already received reach. It\nadvances by what arrived and not by `size`, because a server whose own cap is lower than the\nsize asked returns fewer and says nothing else. The fetch stops where `until` says, or else\non a page shorter than `size`.\n\nBy `link` or `cursor`, each page names the next, and the one that names none is the last\n(#2837). A page size goes in the address itself. Neither takes `limit`, `size` or `until`.",
       "properties": {
+        "cursor": {
+          "default": null,
+          "description": "The query parameter the next page's cursor goes in. Paired with `next`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "items": {
           "description": "The path of each record in a page, as `[search]` writes `items`: `features/*`, or `*`\nfor a page that is one array.",
           "type": "string"
@@ -163,9 +171,26 @@
             "null"
           ]
         },
+        "link": {
+          "default": false,
+          "description": "Whether the next page is the address in the answer's `Link` header with `rel=\"next\"`.\nIt is followed only on the scheme, host and port that answered.",
+          "type": "boolean"
+        },
+        "next": {
+          "default": null,
+          "description": "The path in a page of the next page's cursor, a string or a number. The last page has\nnothing there, `null`, or an empty string. Paired with `cursor`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "offset": {
+          "default": null,
           "description": "The query parameter carrying how many records to skip.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "size": {
           "default": null,
@@ -187,7 +212,6 @@
         }
       },
       "required": [
-        "offset",
         "items"
       ],
       "type": "object"

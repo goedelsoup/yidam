@@ -5,18 +5,24 @@
 //! default `$limit` and says nothing. Recorded as it arrives, the page's digest would stand for
 //! the dataset.
 //!
+//! A service that pages by cursor says so in a `Link: <…>; rel="next"` header, or in a cursor
+//! its body holds (#2837).
+//!
 //! A scheme that declares `paginate` is read page by page, and the pages make one document. A
 //! response that says it was cut short, from an address nothing declares paging for, is refused.
 //!
 //! Pure, like [`super::location`]: it takes the bytes each page answered and says what to ask
 //! next. The requests are [`super::fetch`]'s.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::Value;
 
+use super::transport::{encode_component, Next};
+
 use crate::sources::endpoint::{array_path, segments};
-use crate::sources::manifest::Paginate;
+use crate::sources::manifest::{Paginate, Paging};
 
 /// The key ArcGIS REST sets on a page its record cap cut short.
 pub(crate) const TRUNCATED: &str = "exceededTransferLimit";
@@ -35,7 +41,12 @@ pub(crate) enum Step {
 /// The pages of one address, as they arrive.
 pub(crate) struct Pager<'a> {
     p: &'a Paginate,
+    form: Paging<'a>,
     base: &'a str,
+    /// The address each page named as the next: the base until one does. Unused by offset.
+    next: String,
+    /// Every address asked by link or cursor, to tell a cursor that repeats.
+    asked: HashSet<String>,
     /// Records received so far, which is the next page's offset.
     received: u64,
     pages: usize,
@@ -48,16 +59,20 @@ pub(crate) struct Pager<'a> {
 }
 
 impl<'a> Pager<'a> {
-    pub(crate) fn new(p: &'a Paginate, base: &'a str) -> Self {
-        Self {
+    /// `Err` where `p` is no one form, which planning a fetch has already refused.
+    pub(crate) fn new(p: &'a Paginate, base: &'a str) -> Result<Self, String> {
+        Ok(Self {
             p,
+            form: p.form()?,
             base,
+            next: base.to_string(),
+            asked: HashSet::from([base.to_string()]),
             received: 0,
             pages: 0,
             first: Vec::new(),
             doc: None,
             last: None,
-        }
+        })
     }
 
     /// How many pages have arrived.
@@ -66,17 +81,21 @@ impl<'a> Pager<'a> {
     }
 
     /// The address of the next page: the base with its offset, and its size when one is
-    /// declared.
+    /// declared, or the address the last page named.
     pub(crate) fn url(&self) -> String {
-        let mut url = set_param(self.base, &self.p.offset, &self.received.to_string());
+        let Paging::Offset(offset) = self.form else {
+            return self.next.clone();
+        };
+        let mut url = set_param(self.base, offset, &self.received.to_string());
         if let (Some(limit), Some(size)) = (&self.p.limit, self.p.size) {
             url = set_param(&url, limit, &size.to_string());
         }
         url
     }
 
-    /// Take the page the last [`Self::url`] answered, and say whether another follows.
-    pub(crate) fn take(&mut self, bytes: Vec<u8>) -> Result<Step, String> {
+    /// Take the page the last [`Self::url`] answered, with what its `Link` header named, and say
+    /// whether another follows.
+    pub(crate) fn take(&mut self, bytes: Vec<u8>, link: &Next) -> Result<Step, String> {
         let n = self.pages + 1;
         let mut page: Value = serde_json::from_slice(&bytes)
             .map_err(|e| format!("page {n} is not JSON, and only JSON is paged: {e}"))?;
@@ -102,24 +121,24 @@ impl<'a> Pager<'a> {
             }
         };
         let count = records.len();
-        let done = match &self.p.until {
-            Some(until) => {
-                let (negated, path) = match until.strip_prefix('!') {
-                    Some(p) => (true, p),
-                    None => (false, until.as_str()),
-                };
-                let set = matches!(at_mut(&mut page, &segments(path)), Some(Value::Bool(true)));
-                set != negated
+        let done = match self.form {
+            Paging::Offset(_) => self.last_by_offset(&mut page, n, count)?,
+            Paging::Link => self.follow(n, linked(link, n)?)?,
+            Paging::Cursor { param, path } => {
+                let cursor = cursor_at(&mut page, path, n)?;
+                // Two accounts of one page that disagree: the path is most likely wrong, and
+                // believing it would record one page as the whole.
+                if cursor.is_none() && *link != Next::None {
+                    return Err(format!(
+                        "page {n} holds no cursor at `{path}`, and its `Link` header names a next \
+                         page"
+                    ));
+                }
+                let next = cursor.map(|c| set_param(self.base, param, &encode_component(&c)));
+                self.follow(n, next)?
             }
-            None => (count as u64) < u64::from(self.p.size.unwrap_or(u32::MAX)),
         };
-        if !done && count == 0 {
-            return Err(format!(
-                "page {n} holds no records and does not say it is the last, so the next page \
-                 would ask the same offset again"
-            ));
-        }
-        // A service that does not page ignores the offset and answers every request with its
+        // A service that does not page ignores the parameter and answers every request with its
         // first page, still saying there is more.
         let hash = (count > 0).then(|| {
             use std::hash::{Hash, Hasher};
@@ -130,11 +149,14 @@ impl<'a> Pager<'a> {
             h.finish()
         });
         if hash.is_some() && hash == self.last {
+            let sent = match self.form {
+                Paging::Offset(p) | Paging::Cursor { param: p, .. } => format!("`{p}`"),
+                Paging::Link => "the address its `Link` header named".to_string(),
+            };
             return Err(format!(
-                "page {n} holds the same records as page {}, so the service ignored `{}` and \
+                "page {n} holds the same records as page {}, so the service ignored {sent} and \
                  does not page; it would be asked the same page until {MAX_PAGES}",
-                n - 1,
-                self.p.offset
+                n - 1
             ));
         }
         self.last = hash;
@@ -152,10 +174,14 @@ impl<'a> Pager<'a> {
                 if let Some(Value::Array(a)) = at_mut(doc, &at) {
                     a.extend(records);
                 }
-                // The flag that ends the paging says what the last page said, which is that
-                // nothing was left out.
-                if let Some(until) = &self.p.until {
-                    let path = segments(until.trim_start_matches('!'));
+                // The flag or cursor that ends the paging says what the last page said, which is
+                // that nothing was left out.
+                let ends = match self.form {
+                    Paging::Cursor { path, .. } => Some(path),
+                    _ => self.p.until.as_deref(),
+                };
+                if let Some(ends) = ends {
+                    let path = segments(ends.trim_start_matches('!'));
                     let last = at_mut(&mut page, &path).map(std::mem::take);
                     set_at(doc, &path, last);
                 }
@@ -172,6 +198,42 @@ impl<'a> Pager<'a> {
         Ok(if done { Step::Done } else { Step::More })
     }
 
+    /// Whether page `n` is the last of an offset-paged answer.
+    fn last_by_offset(&self, page: &mut Value, n: usize, count: usize) -> Result<bool, String> {
+        let done = match &self.p.until {
+            Some(until) => {
+                let (negated, path) = match until.strip_prefix('!') {
+                    Some(p) => (true, p),
+                    None => (false, until.as_str()),
+                };
+                let set = matches!(at_mut(page, &segments(path)), Some(Value::Bool(true)));
+                set != negated
+            }
+            None => (count as u64) < u64::from(self.p.size.unwrap_or(u32::MAX)),
+        };
+        if !done && count == 0 {
+            return Err(format!(
+                "page {n} holds no records and does not say it is the last, so the next page \
+                 would ask the same offset again"
+            ));
+        }
+        Ok(done)
+    }
+
+    /// Ask `next` after page `n`, or say that page was the last. A page may hold no records and
+    /// still name a next one, since a service that filters after it pages does that.
+    fn follow(&mut self, n: usize, next: Option<String>) -> Result<bool, String> {
+        let Some(next) = next else { return Ok(true) };
+        if !self.asked.insert(next.clone()) {
+            return Err(format!(
+                "page {n} names as its next a page this fetch already asked for, so the paging \
+                 does not end"
+            ));
+        }
+        self.next = next;
+        Ok(false)
+    }
+
     /// What is recorded: the page as it arrived when there was one, and otherwise the first
     /// page's document holding every page's records.
     pub(crate) fn into_bytes(self) -> Result<Vec<u8>, String> {
@@ -181,6 +243,118 @@ impl<'a> Pager<'a> {
             None => Err("no page arrived".into()),
         }
     }
+}
+
+/// The address page `n`'s `Link` header named, or why it is not followed.
+fn linked(link: &Next, n: usize) -> Result<Option<String>, String> {
+    match link {
+        Next::None => Ok(None),
+        Next::Page(url) => Ok(Some(url.clone())),
+        Next::Unfollowed(why) => Err(format!(
+            "the next page that page {n}'s `Link` header names {why}"
+        )),
+    }
+}
+
+/// The cursor page `n` holds at `path`. Nothing there, `null` and an empty string each say the
+/// page is the last.
+fn cursor_at(page: &mut Value, path: &str, n: usize) -> Result<Option<String>, String> {
+    match at_mut(page, &segments(path)) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok((!s.is_empty()).then(|| s.clone())),
+        Some(Value::Number(i)) => Ok(Some(i.to_string())),
+        Some(_) => Err(format!(
+            "page {n} holds something other than a string or a number at `{path}`, so it is not \
+             a cursor"
+        )),
+    }
+}
+
+/// Whether an answer's declared media type is HTML. Its `Content-Type` alone decides, and an
+/// answer that declares none is not HTML.
+///
+/// Sites send `rel="next"` on an HTML page for navigation, so there it says nothing about the
+/// page being cut short.
+pub(crate) fn is_html(media_type: Option<&str>) -> bool {
+    media_type.is_some_and(|m| {
+        m.eq_ignore_ascii_case("text/html") || m.eq_ignore_ascii_case("application/xhtml+xml")
+    })
+}
+
+/// The targets a `Link` header names as the next page (RFC 8288), as they are written.
+///
+/// A relation of `next memento` is not one: a web archive sends it on every capture, for the
+/// next capture in time (RFC 7089). Neither is a link with an `anchor`, which is about some other
+/// document.
+#[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
+pub(crate) fn next_links(header: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = header;
+    while let Some((_, after)) = rest.split_once('<') {
+        let Some((target, after)) = after.split_once('>') else {
+            break;
+        };
+        let (params, after) = link_params(after);
+        rest = after;
+        // Only the first `rel` counts, as RFC 8288 §3.3 has it.
+        let rel = params.iter().find(|(name, _)| name == "rel");
+        let is = |want: &str| {
+            rel.is_some_and(|(_, v)| {
+                v.split_ascii_whitespace()
+                    .any(|r| r.eq_ignore_ascii_case(want))
+            })
+        };
+        if is("next") && !is("memento") && !params.iter().any(|(name, _)| name == "anchor") {
+            out.push(target.trim().to_string());
+        }
+    }
+    out
+}
+
+/// The `;name=value` parameters `s` opens with, and what follows the `,` that ends them. A
+/// quoted value may hold a `;`, a `,` or a `<`.
+#[cfg_attr(not(feature = "catalog-fetch"), allow(dead_code))]
+fn link_params(s: &str) -> (Vec<(String, String)>, &str) {
+    let mut params = Vec::new();
+    let (mut name, mut value) = (String::new(), None::<String>);
+    let (mut quoted, mut escaped) = (false, false);
+    let mut end = s.len();
+    for (i, c) in s.char_indices() {
+        if quoted {
+            match c {
+                _ if escaped => {
+                    escaped = false;
+                    value.get_or_insert_default().push(c);
+                }
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => value.get_or_insert_default().push(c),
+            }
+            continue;
+        }
+        match c {
+            ',' => {
+                end = i;
+                break;
+            }
+            ';' => params.push((std::mem::take(&mut name), value.take())),
+            '=' if value.is_none() => value = Some(String::new()),
+            '"' if value.is_some() => quoted = true,
+            _ => match &mut value {
+                Some(v) => v.push(c),
+                None => name.push(c),
+            },
+        }
+    }
+    params.push((name, value));
+    let params = params
+        .into_iter()
+        .map(|(n, v)| {
+            let v = v.unwrap_or_default().trim().to_string();
+            (n.trim().to_ascii_lowercase(), v)
+        })
+        .collect();
+    (params, s.get(end + 1..).unwrap_or(""))
 }
 
 /// Whether the file at `path` is a JSON object saying it was cut short:
@@ -339,23 +513,228 @@ pub(crate) fn set_param(url: &str, name: &str, value: &str) -> String {
 mod tests {
     use super::*;
 
+    impl Pager<'_> {
+        /// [`Pager::take`] a page with no `Link` header.
+        fn page(&mut self, bytes: Vec<u8>) -> Result<Step, String> {
+            self.take(bytes, &Next::None)
+        }
+    }
+
+    fn over<'a>(p: &'a Paginate, base: &'a str) -> Pager<'a> {
+        Pager::new(p, base).unwrap()
+    }
+
+    fn by_cursor() -> Paginate {
+        Paginate {
+            offset: None,
+            link: false,
+            cursor: None,
+            next: None,
+            limit: None,
+            size: None,
+            items: "data/*".into(),
+            until: None,
+        }
+    }
+
+    fn token() -> Paginate {
+        Paginate {
+            cursor: Some("after".into()),
+            next: Some("meta/next".into()),
+            ..by_cursor()
+        }
+    }
+
+    fn header() -> Paginate {
+        Paginate {
+            link: true,
+            ..by_cursor()
+        }
+    }
+
+    fn at(url: &str) -> Next {
+        Next::Page(url.into())
+    }
+
+    fn data(ids: &[u32], next: Value) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({"data": ids, "meta": {"next": next}})).unwrap()
+    }
+
+    /// The first request is the address as declared. The cursor goes in encoded, and the joined
+    /// document says what the last page said.
+    #[test]
+    fn a_cursor_in_the_body_is_sent_in_its_parameter_until_a_page_holds_none() {
+        for last in [Value::Null, "".into()] {
+            let p = token();
+            let mut pager = over(&p, "https://x/r?n=2");
+            assert_eq!(pager.url(), "https://x/r?n=2");
+            assert_eq!(pager.page(data(&[1, 2], "a+b/=".into())), Ok(Step::More));
+            assert_eq!(pager.url(), "https://x/r?n=2&after=a%2Bb%2F%3D");
+            // A page may hold no records and still name a next one.
+            assert_eq!(pager.page(data(&[], 7.into())), Ok(Step::More));
+            assert_eq!(pager.url(), "https://x/r?n=2&after=7");
+            assert_eq!(pager.page(data(&[3], last.clone())), Ok(Step::Done));
+            assert_eq!(pager.pages(), 3);
+            let doc: Value = serde_json::from_slice(&pager.into_bytes().unwrap()).unwrap();
+            assert_eq!(
+                doc,
+                serde_json::json!({"data": [1, 2, 3], "meta": {"next": last}})
+            );
+        }
+        let p = token();
+        assert_eq!(
+            over(&p, "https://x/r").page(b"{\"data\":[1]}".to_vec()),
+            Ok(Step::Done),
+            "a page that leaves the key out is the last"
+        );
+    }
+
+    #[test]
+    fn a_link_header_is_followed_until_a_page_sends_none() {
+        let p = header();
+        let mut pager = over(&p, "https://x/r");
+        assert_eq!(pager.url(), "https://x/r");
+        let two = at("https://x/r?after=q");
+        assert_eq!(pager.take(data(&[1], Value::Null), &two), Ok(Step::More));
+        assert_eq!(pager.url(), "https://x/r?after=q");
+        assert_eq!(pager.page(data(&[2], Value::Null)), Ok(Step::Done));
+        let doc: Value = serde_json::from_slice(&pager.into_bytes().unwrap()).unwrap();
+        assert_eq!(doc["data"], serde_json::json!([1, 2]));
+    }
+
+    /// Any address asked before is a loop, not only the last one.
+    #[test]
+    fn a_cursor_that_repeats_is_refused() {
+        let p = token();
+        let mut one = over(&p, "https://x/r");
+        assert_eq!(one.page(data(&[1], "a".into())), Ok(Step::More));
+        assert_eq!(one.page(data(&[2], "b".into())), Ok(Step::More));
+        let err = one.page(data(&[3], "a".into())).unwrap_err();
+        assert!(err.contains("page 3 names as its next a page"), "{err}");
+
+        let p = header();
+        let mut two = over(&p, "https://x/r");
+        let next = at("https://x/r?p=2");
+        assert_eq!(two.take(data(&[1], Value::Null), &next), Ok(Step::More));
+        let err = two
+            .take(data(&[2], Value::Null), &at("https://x/r"))
+            .unwrap_err();
+        assert!(err.contains("already asked for"), "{err}");
+    }
+
+    /// A service that ignores the cursor and mints a new one each time is told by its records.
+    #[test]
+    fn a_service_that_ignores_its_own_cursor_is_refused() {
+        let p = token();
+        let mut one = over(&p, "https://x/r");
+        assert_eq!(one.page(data(&[1], "a".into())), Ok(Step::More));
+        let err = one.page(data(&[1], "b".into())).unwrap_err();
+        assert!(err.contains("ignored `after`"), "{err}");
+    }
+
+    #[test]
+    fn a_next_page_that_cannot_be_followed_is_refused_and_says_why() {
+        let p = header();
+        let err = over(&p, "https://x/r")
+            .take(
+                data(&[1], Value::Null),
+                &Next::Unfollowed("is on `https://y`".into()),
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "the next page that page 1's `Link` header names is on `https://y`"
+        );
+        let p = token();
+        for (cursor, link, says) in [
+            (true.into(), Next::None, "not a cursor"),
+            (serde_json::json!({"a": 1}), Next::None, "not a cursor"),
+            (Value::Null, at("https://x/r?p=2"), "holds no cursor at"),
+        ] {
+            let err = over(&p, "https://x/r")
+                .take(data(&[1], cursor), &link)
+                .unwrap_err();
+            assert!(err.contains(says), "{err}");
+        }
+    }
+
+    /// The bound holds where every page is empty and names a new cursor.
+    #[test]
+    fn a_cursor_that_never_ends_stops_at_the_bound() {
+        let p = token();
+        let mut one = over(&p, "https://x/r");
+        for i in 1..MAX_PAGES {
+            assert_eq!(one.page(data(&[], i.into())), Ok(Step::More));
+        }
+        let err = one.page(data(&[], MAX_PAGES.into())).unwrap_err();
+        assert!(err.contains("pages arrived"), "{err}");
+    }
+
+    #[test]
+    fn a_link_header_names_its_next_page_and_nothing_else_does() {
+        let next = |h: &str| next_links(h);
+        assert_eq!(
+            next("<https://x/r?a=1,2&p=2>; rel=\"next\", <https://x/r?p=9>; rel=\"last\""),
+            ["https://x/r?a=1,2&p=2"]
+        );
+        for one in [
+            "</r?p=2>;rel=next",
+            "</r?p=2> ; REL = \"prefetch NEXT\"",
+            "</r>; rel=prev; title=\"a, <b>; rel=next\", </r?p=2>; title=\"\\\"\"; rel=\"next\"",
+            "</r?p=2>; rel=next; rel=last",
+        ] {
+            assert_eq!(next(one), ["/r?p=2"], "{one}");
+        }
+        for none in [
+            "",
+            "</r>; rel=\"last\"; rel=\"next\"",
+            "</r>; title=\"rel=next\"",
+            "</r>; rel=\"nextish\"",
+            "</r>; rel",
+            "</r; rel=next",
+            "</r>; rel=next; anchor=\"#toc\"",
+            // What web.archive.org sends on a capture (RFC 7089).
+            "<http://e.org/>; rel=\"original\", <https://a/web/2/http://e.org/>; \
+             rel=\"next memento\"; datetime=\"Fri, 01 Jan 2021 00:00:00 GMT\"",
+        ] {
+            assert!(next(none).is_empty(), "{none}");
+        }
+    }
+
+    #[test]
+    fn html_is_told_by_its_media_type_alone() {
+        for m in ["text/html", "Text/HTML", "application/xhtml+xml"] {
+            assert!(is_html(Some(m)), "{m}");
+        }
+        for m in [
+            None,
+            Some("application/json"),
+            Some("text/csv"),
+            Some("application/xml"),
+        ] {
+            assert!(!is_html(m), "{m:?}");
+        }
+    }
+
     fn arcgis() -> Paginate {
         Paginate {
-            offset: "resultOffset".into(),
+            offset: Some("resultOffset".into()),
             limit: None,
             size: None,
             items: "features/*".into(),
             until: Some("!exceededTransferLimit".into()),
+            ..by_cursor()
         }
     }
 
     fn socrata(size: u32) -> Paginate {
         Paginate {
-            offset: "$offset".into(),
+            offset: Some("$offset".into()),
             limit: Some("$limit".into()),
             size: Some(size),
             items: "*".into(),
             until: None,
+            ..by_cursor()
         }
     }
 
@@ -393,11 +772,11 @@ mod tests {
     #[test]
     fn two_pages_make_one_document_that_is_not_truncated() {
         let p = arcgis();
-        let mut pager = Pager::new(&p, "https://x/FeatureServer/0/query?where=1%3D1&f=json");
+        let mut pager = over(&p, "https://x/FeatureServer/0/query?where=1%3D1&f=json");
         assert!(pager.url().ends_with("&resultOffset=0"), "{}", pager.url());
-        assert_eq!(pager.take(page(&[1, 2], true)), Ok(Step::More));
+        assert_eq!(pager.page(page(&[1, 2], true)), Ok(Step::More));
         assert!(pager.url().ends_with("&resultOffset=2"), "{}", pager.url());
-        assert_eq!(pager.take(page(&[3], false)), Ok(Step::Done));
+        assert_eq!(pager.page(page(&[3], false)), Ok(Step::Done));
         assert_eq!(pager.pages(), 2);
 
         let doc: Value = serde_json::from_slice(&pager.into_bytes().unwrap()).unwrap();
@@ -416,9 +795,9 @@ mod tests {
     #[test]
     fn a_single_page_is_kept_as_it_arrived() {
         let p = arcgis();
-        let mut pager = Pager::new(&p, "https://x/q");
+        let mut pager = over(&p, "https://x/q");
         let bytes = b"{ \"features\" : [ {\"a\":1} ] }".to_vec();
-        assert_eq!(pager.take(bytes.clone()), Ok(Step::Done));
+        assert_eq!(pager.page(bytes.clone()), Ok(Step::Done));
         assert_eq!(pager.into_bytes().unwrap(), bytes);
     }
 
@@ -427,20 +806,20 @@ mod tests {
     #[test]
     fn without_until_a_short_page_is_the_last() {
         let p = socrata(2);
-        let mut pager = Pager::new(&p, "https://data.cdc.gov/resource/abcd-1234.json");
+        let mut pager = over(&p, "https://data.cdc.gov/resource/abcd-1234.json");
         assert_eq!(
             pager.url(),
             "https://data.cdc.gov/resource/abcd-1234.json?$offset=0&$limit=2"
         );
         assert_eq!(
-            pager.take(b"[{\"a\":1},{\"a\":2}]".to_vec()),
+            pager.page(b"[{\"a\":1},{\"a\":2}]".to_vec()),
             Ok(Step::More)
         );
         assert_eq!(
             pager.url(),
             "https://data.cdc.gov/resource/abcd-1234.json?$offset=2&$limit=2"
         );
-        assert_eq!(pager.take(b"[{\"a\":3}]".to_vec()), Ok(Step::Done));
+        assert_eq!(pager.page(b"[{\"a\":3}]".to_vec()), Ok(Step::Done));
         assert_eq!(
             pager.into_bytes().unwrap(),
             b"[{\"a\":1},{\"a\":2},{\"a\":3}]".to_vec()
@@ -451,9 +830,9 @@ mod tests {
     #[test]
     fn an_empty_page_after_a_full_one_is_the_end() {
         let p = socrata(1);
-        let mut pager = Pager::new(&p, "https://x/r.json");
-        assert_eq!(pager.take(b"[1]".to_vec()), Ok(Step::More));
-        assert_eq!(pager.take(b"[]".to_vec()), Ok(Step::Done));
+        let mut pager = over(&p, "https://x/r.json");
+        assert_eq!(pager.page(b"[1]".to_vec()), Ok(Step::More));
+        assert_eq!(pager.page(b"[]".to_vec()), Ok(Step::Done));
         assert_eq!(pager.into_bytes().unwrap(), b"[1]".to_vec());
     }
 
@@ -462,20 +841,20 @@ mod tests {
     #[test]
     fn a_page_with_nothing_in_it_that_says_there_is_more_is_refused() {
         let p = arcgis();
-        let mut pager = Pager::new(&p, "https://x/q");
-        let err = pager.take(page(&[], true)).unwrap_err();
+        let mut pager = over(&p, "https://x/q");
+        let err = pager.page(page(&[], true)).unwrap_err();
         assert!(err.contains("same offset"), "{err}");
     }
 
     #[test]
     fn a_page_that_is_not_the_declared_shape_says_what_it_lacks() {
         let p = arcgis();
-        let err = Pager::new(&p, "https://x/q")
-            .take(b"a,b\n1,2\n".to_vec())
+        let err = over(&p, "https://x/q")
+            .page(b"a,b\n1,2\n".to_vec())
             .unwrap_err();
         assert!(err.contains("not JSON"), "{err}");
-        let err = Pager::new(&p, "https://x/q")
-            .take(b"{\"rows\":[]}".to_vec())
+        let err = over(&p, "https://x/q")
+            .page(b"{\"rows\":[]}".to_vec())
             .unwrap_err();
         assert!(err.contains("no array at `features`"), "{err}");
     }
@@ -485,9 +864,9 @@ mod tests {
     #[test]
     fn a_page_repeating_the_last_is_refused() {
         let p = arcgis();
-        let mut pager = Pager::new(&p, "https://x/q");
-        assert_eq!(pager.take(page(&[1, 2], true)), Ok(Step::More));
-        let err = pager.take(page(&[1, 2], true)).unwrap_err();
+        let mut pager = over(&p, "https://x/q");
+        assert_eq!(pager.page(page(&[1, 2], true)), Ok(Step::More));
+        let err = pager.page(page(&[1, 2], true)).unwrap_err();
         assert!(err.contains("same records as page 1"), "{err}");
         assert!(err.contains("`resultOffset`"), "{err}");
     }
@@ -496,8 +875,8 @@ mod tests {
     #[test]
     fn a_service_error_body_is_reported_by_its_message() {
         let p = arcgis();
-        let err = Pager::new(&p, "https://x/q")
-            .take(br#"{"error":{"code":400,"message":"Invalid or missing input parameters.","details":[]}}"#.to_vec())
+        let err = over(&p, "https://x/q")
+            .page(br#"{"error":{"code":400,"message":"Invalid or missing input parameters.","details":[]}}"#.to_vec())
             .unwrap_err();
         assert!(
             err.contains(
@@ -516,7 +895,7 @@ mod tests {
         let m: crate::sources::manifest::Manifest =
             toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let rows = m.scheme["socrata-rows"].paginate.clone().unwrap();
-        let mut pager = Pager::new(
+        let mut pager = over(
             &rows,
             "https://data.cdc.gov/resource/bi63-dtpu.json?$order=:id",
         );
@@ -526,19 +905,19 @@ mod tests {
         );
         let full: Vec<u32> = (0..50_000).collect();
         assert_eq!(
-            pager.take(serde_json::to_vec(&full).unwrap()),
+            pager.page(serde_json::to_vec(&full).unwrap()),
             Ok(Step::More)
         );
         assert!(pager.url().contains("&$offset=50000&"), "{}", pager.url());
-        assert_eq!(pager.take(b"[50000]".to_vec()), Ok(Step::Done));
+        assert_eq!(pager.page(b"[50000]".to_vec()), Ok(Step::Done));
 
         let layer = m.scheme["arcgis"].paginate.clone().unwrap();
         let base = "https://h.example.org/arcgis/rest/services/C/MapServer/0/query?where=1%3D1&outFields=*&orderByFields=OBJECTID&f=json";
-        let mut pager = Pager::new(&layer, base);
+        let mut pager = over(&layer, base);
         assert_eq!(pager.url(), format!("{base}&resultOffset=0"));
-        assert_eq!(pager.take(page(&[1, 2], true)), Ok(Step::More));
+        assert_eq!(pager.page(page(&[1, 2], true)), Ok(Step::More));
         assert_eq!(pager.url(), format!("{base}&resultOffset=2"));
-        assert_eq!(pager.take(page(&[3], false)), Ok(Step::Done));
+        assert_eq!(pager.page(page(&[3], false)), Ok(Step::Done));
     }
 
     #[test]
