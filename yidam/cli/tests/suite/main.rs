@@ -50,6 +50,7 @@ mod class_derivation;
 mod class_of_a_nested_node;
 mod claude_plugin;
 mod cli_reference;
+mod closed_stderr;
 // Runs the cluster scripts, which are POSIX shell for a Linux pod.
 #[cfg(unix)]
 mod cluster_run;

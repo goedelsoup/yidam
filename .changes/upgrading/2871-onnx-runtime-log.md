@@ -7,6 +7,7 @@ pipe that nobody reads, that search never got its answer.
 `yidam serve --http` now takes those lines and writes them as it writes its own. Each starts with
 `onnxruntime:`, then its level. The time and the process that macOS put before each line are gone.
 
-At the default level nothing changes. Every other command still leaves ONNX Runtime its own log.
+`ORT_LOG` is read exactly, with no spaces removed, as every other command has it. At the default
+level nothing changes. Every other command still leaves ONNX Runtime its own log.
 
 **What to do.** Nothing, unless something matches those lines.

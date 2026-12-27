@@ -9,6 +9,6 @@ warning now goes through the queue `serve --http` has for its other lines.
 | A pipe that is already full | The server never started | It starts, within about 2 seconds |
 | Closed | The server exited 101 | It starts, and the warning is lost |
 
-Every other command gives the warning as before.
+Every other command still waits for a full stderr to be read before it goes on.
 
 **What to do.** Nothing.

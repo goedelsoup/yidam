@@ -770,7 +770,7 @@ pub fn warn_if_shadowed() {
     let Ok(root) = repo_root() else { return };
     let running = std::env::current_exe().ok();
     if let Some(msg) = shadowed_warning(&pinned_binary(&root, running.as_deref())) {
-        crate::stderr::warn_first(format_args!("{msg}"));
+        crate::stderr::log_line!("{msg}");
     }
 }
 
