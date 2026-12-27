@@ -11,12 +11,16 @@ them, not 2.
 submodule was empty there. So a crate or package in one could make a phase *not ready* for good.
 Its files are now read, at the commit yours records.
 
-**Every kind of untracked file is looked at.** `settle` looked only at Markdown, YAML and TOML files.
-So it missed a `package.json` that `packages-index` had counted. It also names a tracked file that you
-edited, moved or deleted, where that explains the block.
+**The commit alone decides.** `settle` runs `regen` in a temporary checkout of the commit, every time.
+It used to look for uncommitted files that a block might count, and it missed some. A `package.json`
+was one, and so was anything git ignores. The files here now only explain the answer. Where none does,
+`settle` says that it cannot tell which file a block counted.
 
-**A shallow clone can now stop `settle` with an error.** One edited tracked file, or one untracked file
-of any kind, is enough. The check needs the whole history.
+**It takes longer.** Each `settle` makes that checkout, which took 0.8 seconds on a large repository.
 
-**What to do.** Where `settle` names an edited file, commit or stash it, then settle again. In a shallow
-clone, run `git fetch --unshallow` first.
+**A shallow clone now stops `settle` with an error.** The check needs the whole history. Only a commit
+with no REGEN block is settled there.
+
+**What to do.** Where `settle` names an edited file, commit or stash it, then settle again. Where it names
+only a block, look for a file that git ignores. Commit it or move it, then settle again. In a
+shallow clone, run `git fetch --unshallow` first.

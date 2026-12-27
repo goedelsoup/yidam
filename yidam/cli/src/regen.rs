@@ -551,7 +551,7 @@ fn repo_relative(path: &Path) -> String {
 pub use yidam_core::markers::update_regen;
 
 pub fn update_file_regen(path: &Path, command: &str, new_content: &str) -> Result<()> {
-    if !path.exists() {
+    if !path.exists() || crate::staged::leads_out(path) {
         return Ok(());
     }
     let original =
@@ -614,7 +614,7 @@ pub fn write_generated(path: &Path, command: &str, content: Option<&str>) -> Res
         Err(_) if !path.exists() => None,
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    if now.as_deref() == content || only_recorded(path, command) {
+    if now.as_deref() == content || crate::staged::leads_out(path) || only_recorded(path, command) {
         return Ok(());
     }
     let folder = path.parent().unwrap_or(path);

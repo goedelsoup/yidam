@@ -852,12 +852,7 @@ fn partition_plan(m: &Manifest, plan: &[&str]) -> Result<(Vec<String>, Vec<Refus
 
 /// The paths the commits between `from` and HEAD changed, which the checkout does not hold.
 fn landed_since(root: &Path, from: &str) -> Vec<String> {
-    paths(git(
-        root,
-        None,
-        &["diff", "--name-only", from, "HEAD", "--"],
-        None,
-    ))
+    listed(root, &["diff", "--name-only", from, "HEAD", "--"]).unwrap_or_default()
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1383,23 +1378,12 @@ impl UpstreamAsk {
     fn read(root: &Path, phase: &str, branch: &str, baseline: &str) -> Self {
         use crate::upstream;
         let repository = upstream::template_slug(root);
-        let unlaid: Vec<String> = git(
-            root,
-            None,
-            &[
-                "diff",
-                "--name-only",
-                "--diff-filter=A",
-                &format!("{baseline}...{branch}"),
-            ],
-            None,
-        )
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && upstream::is_unlaid(l))
-        .map(str::to_string)
-        .collect();
+        let range = format!("{baseline}...{branch}");
+        let unlaid: Vec<String> = listed(root, &["diff", "--name-only", "--diff-filter=A", &range])
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| upstream::is_unlaid(p))
+            .collect();
         let not_base = format!("^{baseline}");
         let cited = upstream::citations(root, &[branch, &not_base], &repository).issues;
         let draft = (!unlaid.is_empty() && cited.is_empty()).then(|| {
@@ -1513,9 +1497,10 @@ fn remote_copy(root: &Path, name: &str) -> Option<String> {
         "refs/remotes",
     ];
     let remotes = crate::git::remotes(root);
-    paths(git(root, None, &args, None))
-        .into_iter()
+    let refs = git(root, None, &args, None).ok()?;
+    refs.lines()
         .find(|tracking| crate::git::tracked_branch(tracking, &remotes) == Some(name))
+        .map(str::to_string)
 }
 
 /// The branch this phase settles onto: the one its record names (#2840).
@@ -1698,15 +1683,11 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
     let record = record::path(slug);
     let range = format!("{baseline}...{branch}");
     let moved = moved_from(root, &range);
-    let changed: Vec<String> = paths(git(
-        root,
-        None,
-        &["diff", "--name-only", "--no-renames", &range],
-        None,
-    ))
-    .into_iter()
-    .filter(|p| *p != record)
-    .collect();
+    let changed: Vec<String> = listed(root, &["diff", "--name-only", "--no-renames", &range])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| *p != record)
+        .collect();
     let Ok(base) = git(root, None, &["merge-base", baseline, branch], None) else {
         return changed;
     };
@@ -1964,6 +1945,10 @@ struct Blocks {
     failed: Option<String>,
 }
 
+/// Whether the blocks hold is asked of the commit: `regen` is run in a checkout of it alone, and
+/// what it writes there is what `regen --check` holds the commit to anywhere. What lies in this
+/// checkout can only explain an answer. Deciding from it means listing whatever a generator might
+/// read, and each such list has missed one (#2893, #2919).
 fn settle_blocks(root: &Path) -> Result<Blocks> {
     use crate::cmd::Refreshed;
     let stale_here = || {
@@ -1971,67 +1956,68 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
             .map_err(|e| crate::cmd::RegenFailed(format!("in this checkout: {e:#}")))
     };
     let mut stale = stale_here()?;
-    let mut dirty = Vec::new();
-    let mut untracked = false;
-    let others = untracked_candidates(root)?;
-    if !stale.is_empty() {
-        dirty = edited(root)?;
-        if dirty.is_empty() && !others.is_empty() {
-            dirty = Refreshed::head(root)?.read_by_regen(root, &others)?;
-            untracked = !dirty.is_empty();
-        }
-        if dirty.is_empty() {
-            crate::cmd::refresh_quietly(root)?;
-            let mut add = vec!["add", "--"];
-            add.extend(stale.iter().map(|s| s.file.as_str()));
-            git(root, None, &add, None)
-                .context("staging the refreshed REGEN blocks")
-                .map_err(|e| {
-                    explain_blocked(root, e, "The blocks were refreshed and not staged")
-                })?;
-            // Asked again rather than assumed. A generator that reads outside the tree
-            // writes a block that is stale the moment it is written — #895's defect — and
-            // the only way to know is to look.
-            stale = stale_here()?;
-        }
-    }
-
-    // What the index holds against `HEAD`, kept to what a refresh of `HEAD` writes. The rest of
-    // the index is somebody's work in progress, and `phase run`'s record on a checkout it left
+    let mut edited = edited(root)?;
+    // What the index holds against `HEAD`, kept below to what a refresh of `HEAD` writes. The rest
+    // of the index is somebody's work in progress, and `phase run`'s record on a checkout it left
     // behind; neither is this step's to describe. By content and not by file: text staged beside
     // a block is somebody's, however current the block (#2843).
     let mut staged = staged_against(root, "HEAD")?;
-    // A block that looks current here can be wrong on the commit: it counts a file no commit holds,
-    // or an edit here mends it. Only a checkout of the commit alone tells (#2893, #2919). Not asked
-    // where git's directory cannot be written: a scratch checkout needs that, and so does any merge.
-    let edited = edited(root)?;
-    let ask = stale.is_empty()
-        && !(others.is_empty() && edited.is_empty())
-        && crate::worktree::write_blocked(root).is_none();
-    if !staged.is_empty() || ask {
-        let head = Refreshed::head(root)?;
-        let other = staged_against(root, &head.tree)?;
-        let mut committed = head.stale.clone();
-        staged.retain(|p| !other.contains(p));
-        // A refresh that is staged goes into the merge, or into the commit printed before it. Any
-        // other change to the file leaves the commit's own block to be merged, so it excuses
-        // nothing (#2919).
-        committed.retain(|s| !staged.contains(&s.file));
-        if stale.is_empty() && !committed.is_empty() {
-            if !others.is_empty() {
-                dirty = head.read_by_regen(root, &others)?;
-            }
-            // Not ready even where no candidate explains it: a block is a function of the commit,
-            // and `regen --check` fails wherever the commit is checked out. What is edited here may
-            // be what it counts, or hold the refresh, so those files are the ones to settle first.
-            let mut edited = edited;
-            edited.retain(|f| !staged.contains(f));
-            untracked = !dirty.is_empty() || edited.is_empty();
-            if !untracked {
-                dirty = edited;
-            }
-            stale = committed;
+
+    let ask = match stale.is_empty() {
+        true => can_check_out(root),
+        // Refreshed only where nothing tracked is edited.
+        false => edited.is_empty(),
+    };
+    if staged.is_empty() && !ask {
+        let dirty = match stale.is_empty() {
+            true => Vec::new(),
+            false => edited,
+        };
+        return Ok(Blocks {
+            stale,
+            dirty,
+            ..Blocks::default()
+        });
+    }
+    let head = Refreshed::head(root)
+        .map_err(|e| explain_blocked(root, e, "The REGEN blocks were not checked"))?;
+    let others = untracked_candidates(root)?;
+    let mut dirty = Vec::new();
+    let mut untracked = false;
+    if !stale.is_empty() && !edited.is_empty() {
+        dirty.clone_from(&edited);
+    } else if !stale.is_empty() {
+        dirty = head.read_by_regen(root, &others)?;
+        untracked = !dirty.is_empty();
+        if dirty.is_empty() {
+            take_refresh(root, &head.tree)?;
+            staged = staged_against(root, "HEAD")?;
+            // Asked again rather than assumed. The refresh is the commit's, so a block still stale
+            // here reads something the commit does not hold: a file in this checkout, or, where
+            // the commit's own checkout disagrees with itself too, something outside the tree,
+            // which is #895's defect.
+            stale = stale_here()?;
+            untracked = !stale.is_empty() && !head.others_stale(&others);
         }
+    }
+
+    let other = staged_against(root, &head.tree)?;
+    staged.retain(|p| !other.contains(p));
+    // A refresh that is staged goes into the merge, or into the commit printed before it. Any
+    // other change to the file leaves the commit's own block to be merged, so it excuses
+    // nothing (#2919).
+    let mut committed = head.stale.clone();
+    committed.retain(|s| !staged.contains(&s.file));
+    if stale.is_empty() && !committed.is_empty() {
+        dirty = head.read_by_regen(root, &others)?;
+        // Not ready even where nothing explains it. What is edited here may be what the block
+        // counts, or hold the refresh, so those files are the ones to settle first.
+        edited.retain(|f| !staged.contains(f));
+        untracked = !dirty.is_empty() || edited.is_empty();
+        if !untracked {
+            dirty = edited;
+        }
+        stale = committed;
     }
 
     Ok(Blocks {
@@ -2043,14 +2029,51 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
     })
 }
 
+/// Whether `HEAD` can be checked out to ask what its blocks should hold.
+///
+/// Not where git's directory cannot be written: a scratch checkout needs that, and so does any
+/// merge. A shallow clone is refused with the reason, except where `HEAD` carries no block.
+fn can_check_out(root: &Path) -> bool {
+    (!crate::git::is_shallow(root) || crate::cmd::carries_a_block(root, "HEAD"))
+        && crate::worktree::write_blocked(root).is_none()
+}
+
+/// Write and stage what the refresh of `HEAD` in `tree` changes, over a checkout with no tracked
+/// file edited.
+///
+/// Taken from the commit's checkout and not generated here, where a file git ignores would be
+/// counted (#2919). A file it would add is left where something of the person's is in its way.
+fn take_refresh(root: &Path, tree: &str) -> Result<()> {
+    let args = ["diff", "--name-only", "--no-renames"];
+    let mut files = listed(root, &[&args[..], &["HEAD", tree]].concat())?;
+    let added = listed(
+        root,
+        &[&args[..], &["--diff-filter=A", "HEAD", tree]].concat(),
+    )?;
+    files.retain(|f| {
+        let at = root.join(f);
+        let blocked = at.symlink_metadata().is_ok() || at.ancestors().any(Path::is_file);
+        !(added.contains(f) && blocked)
+    });
+    if files.is_empty() {
+        return Ok(());
+    }
+    let source = format!("--source={tree}");
+    let mut args = vec!["restore", &source, "--staged", "--worktree", "--"];
+    args.extend(files.iter().map(String::as_str));
+    git(root, None, &args, None)
+        .context("staging the refreshed REGEN blocks")
+        .map_err(|e| explain_blocked(root, e, "The blocks were not refreshed"))?;
+    Ok(())
+}
+
 /// The tracked files whose content here differs from `HEAD`, staged or not.
 ///
 /// Against `HEAD` rather than the index, because the checkout `phase run` leaves behind is the case:
 /// the index and the tree agree with each other and both are one commit behind the branch. Without
 /// rename detection, which drops the old path: a moved node is one the commit still counts there.
 fn edited(root: &Path) -> Result<Vec<String>> {
-    let args = ["diff", "--name-only", "--no-renames", "HEAD"];
-    Ok(listed(&git(root, None, &args, None)?))
+    listed(root, &["diff", "--name-only", "--no-renames", "HEAD"])
 }
 
 /// The paths at which the index differs from `tree`.
@@ -2061,7 +2084,7 @@ fn edited(root: &Path) -> Result<Vec<String>> {
 fn staged_against(root: &Path, tree: &str) -> Result<Vec<String>> {
     let index = ["diff", "--cached", "--name-only", "--no-renames"];
     let index = [&index[..], &["--ignore-submodules=none", tree]].concat();
-    Ok(listed(&git(root, None, &index, None)?))
+    listed(root, &index)
 }
 
 /// The files whose state here is neither the commit's nor a refresh `settle` staged: the ones
@@ -2090,7 +2113,7 @@ fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>>
             }
         })
         .collect();
-    for file in listed(&git(root, None, &["diff", "--name-only"], None)?) {
+    for file in listed(root, &["diff", "--name-only"])? {
         if !out.iter().any(|f| f.file == file) {
             out.push(Differs::UnstagedChange.at(file));
         }
@@ -2112,27 +2135,33 @@ const BUILT: [&str; 8] = [
     "vault",
 ];
 
-/// The untracked files a generator could read, which is every one that can be opened.
+/// The largest untracked file looked at, in bytes. Each one is copied, and what a block reads is
+/// text a person wrote.
+const READ_WHOLE: u64 = 1024 * 1024;
+
+/// The untracked files that may explain a block the commit contradicts.
 ///
-/// Not by extension: `packages-index` reads `package.json`, `vault-status` a `.lock`, and a list of
-/// what they read would have to follow each new one (#2919).
+/// For the explanation only: whether the phase is ready is asked of the commit, so a file this
+/// leaves out costs its name and nothing else (#2919). It leaves out one over [`READ_WHOLE`], one
+/// that cannot be opened, and what an untracked repository holds, which git names by its folder.
 ///
 /// Of those `git` ignores, only what is under `.yidam/` and is not something yidam builds there.
 /// An ignored node is counted like any other, and "commit it" is not what to do about a dependency
 /// `yidam tonpa install` unpacked.
 fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
     let args = ["ls-files", "--others", "--exclude-standard"];
-    let mut others = listed(&git(root, None, &args, None)?);
+    let mut others = listed(root, &args)?;
     let ignored = crate::git::Git::new(root)
         .args(args)
         .arg("--ignored")
         .paths([".yidam"])
         .paths(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
-        .run()?;
-    others.extend(listed(&ignored));
+        .nul_fields()?;
+    others.extend(ignored);
     others.retain(|p| {
         let at = root.join(p);
-        at.is_file() && std::fs::File::open(at).is_ok()
+        let small = std::fs::metadata(&at).is_ok_and(|m| m.is_file() && m.len() <= READ_WHOLE);
+        small && std::fs::File::open(at).is_ok()
     });
     Ok(others)
 }
@@ -2149,19 +2178,9 @@ fn untracked_inputs(root: &Path) -> Result<Vec<String>> {
     crate::cmd::Refreshed::head(root)?.read_by_regen(root, &others)
 }
 
-/// [`listed`], or nothing where git refused.
-fn paths(listing: Result<String>) -> Vec<String> {
-    listed(&listing.unwrap_or_default())
-}
-
-/// The lines of a `--name-only` listing.
-fn listed(listing: &str) -> Vec<String> {
-    listing
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect()
+/// The paths a `git diff --name-only` or `git ls-files` lists.
+fn listed(root: &Path, args: &[&str]) -> Result<Vec<String>> {
+    crate::git::Git::new(root).args(args).nul_fields()
 }
 
 /// The subject of the `regen:` commit the printed sequence opens with.
@@ -2396,16 +2415,16 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
     if g.untracked && g.dirty.is_empty() {
         let _ = writeln!(
             out,
-            "\n  {} REGEN block(s) say what a checkout of the commit alone does not:",
+            "\n  {} REGEN block(s) differ from what the commit alone gives:",
             g.stale.len()
         );
         for s in &g.stale {
             let _ = writeln!(out, "    {}  ({})", s.file, s.generator);
         }
         out.push_str(
-            "  Each reads a file here that is not committed, and `settle` cannot tell which. It is\n  \
-             ignored outside `.yidam/`, or something yidam builds. Commit it or move it out. Then run\n  \
-             `yidam phase settle` again.\n",
+            "  Each counts a file that is not committed, and `settle` cannot tell which. Look for one\n  \
+             that git ignores, one in a repository of its own, one over 1 MiB, or one yidam built.\n  \
+             Commit it or move it out. Then run `yidam phase settle` again.\n",
         );
     } else if g.untracked {
         let _ = write!(

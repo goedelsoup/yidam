@@ -590,24 +590,20 @@ pub(crate) fn fold_for(
     if crate::git::is_shallow(root) {
         return Ok(None);
     }
-    let carries_a_block = crate::git::Git::new(root)
-        .args([
-            "grep",
-            "-q",
-            "--fixed-strings",
-            "<!-- REGEN:",
-            parent,
-            "--",
-            "*.md",
-            ".yidam/corpus/*.yml",
-        ])
-        .succeeded();
-    if !carries_a_block {
+    if !carries_a_block(root, parent) {
         return Ok(Some(Fold::default()));
     }
 
     let scratch = crate::staged::Scratch::checkout(root, parent)?;
     generate_fold(scratch.path(), landing).map(Some)
+}
+
+/// Whether a file a REGEN block is read in holds one at `rev`.
+pub(crate) fn carries_a_block(root: &std::path::Path, rev: &str) -> bool {
+    crate::git::Git::new(root)
+        .args(["grep", "-q", "--fixed-strings", "<!-- REGEN:", rev, "--"])
+        .args(["*.md", ".yidam/corpus/*.yml"])
+        .succeeded()
 }
 
 /// `regen` could not write the blocks: a generator refused what it read.
@@ -684,10 +680,13 @@ impl Refreshed {
     /// notes beside one node cost a few passes over the generators and no second checkout. Where any one of
     /// several would do, taking one away changes nothing, and all of them are named.
     pub(crate) fn read_by_regen(
-        self,
+        &self,
         root: &std::path::Path,
         files: &[String],
     ) -> Result<Vec<String>> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
         let at = self.scratch.path();
         copy_in(root, at, files)?;
         if !self.others_stale(files) {
@@ -738,7 +737,7 @@ impl Refreshed {
     }
 
     /// Whether a block outside `files` is stale in the checkout, or cannot be generated there.
-    fn others_stale(&self, files: &[String]) -> bool {
+    pub(crate) fn others_stale(&self, files: &[String]) -> bool {
         let at = self.scratch.path();
         stale_blocks(Some(at), crate::regen::Carrier::Next)
             .and_then(|stale| repository_paths(at, &stale))
@@ -746,13 +745,10 @@ impl Refreshed {
     }
 }
 
-/// Copy each of `files`, relative to both, from `from` to `to`.
+/// Copy each of `files`, relative to both, from `from` to the scratch checkout `to`.
 fn copy_in(from: &std::path::Path, to: &std::path::Path, files: &[String]) -> Result<()> {
     for rel in files {
-        let to = to.join(rel);
-        if let Some(dir) = to.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
+        let to = crate::staged::make_way(to, rel)?;
         std::fs::copy(from.join(rel), &to).with_context(|| format!("copying {rel}"))?;
     }
     Ok(())
@@ -761,10 +757,7 @@ fn copy_in(from: &std::path::Path, to: &std::path::Path, files: &[String]) -> Re
 /// [`fold_for`]'s half that runs inside the scratch checkout.
 fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Result<Fold> {
     for (rel, bytes) in landing {
-        let path = tree.join(rel);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
+        let path = crate::staged::make_way(tree, rel)?;
         std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
     }
     let stale = stale_blocks(Some(tree), crate::regen::Carrier::Next)?;

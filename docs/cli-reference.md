@@ -2264,10 +2264,11 @@ generator writes, is *not ready*, with the remedy `regen --check` prints. Nothin
 from a checkout that differs from `HEAD`, or that holds an untracked file a block would count. A
 block generated from that tree would not hold against the commit. `settle` names the files and what
 to do about them instead. A block already committed with such a count is *not ready* too, though it
-looks current in your checkout. A node that git ignores is named like any other. Where no file
-explains the count, `settle` says so and names the block. A change staged or edited in the block's own
-file does not excuse it. Only a staged refresh does. This check runs only while your checkout differs
-from the commit. That is an edited file or an uncommitted one. What yidam built does not count.
+looks current in your checkout. `settle` asks this of the commit alone. It runs `regen` in a temporary
+checkout of the commit, every time. So the phase is ready only where `regen --check` would pass on a
+fresh clone. The files here only explain a wrong count. Where none does, `settle` says so and names
+the block. A change staged or edited in the block's own file does not excuse it. Only a staged refresh
+does. A shallow clone is refused, because a block needs the whole history.
 
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a
