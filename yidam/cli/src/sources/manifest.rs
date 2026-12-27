@@ -350,16 +350,36 @@ pub struct Transport {
     /// Why this publisher cannot be fetched from at all.
     #[serde(default)]
     pub blocked: Option<String>,
-    /// The one host every address in the pack names, when there is one and none is bound from
-    /// an identifier. It is where a credential with no `host` goes, and the only place. Never
-    /// read from the manifest: [`Manifest::transport`] fills it, and unfilled it sends nothing.
+    /// The hosts the pack's addresses name. A credential with no `host` goes to
+    /// [`Hosts::sole`] and nowhere else, and [`Self::mismatch`] reads the rest. Never read from
+    /// the manifest: [`Manifest::transport`] fills it, and unfilled no credentialed pack is asked.
     #[serde(skip)]
-    pub sole_host: Option<String>,
+    pub hosts: Hosts,
+}
+
+impl Transport {
+    /// The hosts this pack's credentials are for, where none is for the host `url` asks and the
+    /// pack does not say that host takes none (#2901). `None` where the request may be made.
+    ///
+    /// A pack says a host takes no credential by writing the host out in an address, as `courts`
+    /// does for `static.case.law`. A host an identifier fills in says nothing. Nor does a pack
+    /// with a scope it does not write out as well: that scope may be a misspelling of the host
+    /// asked, and an address with a slot in its host can be filled to read a misspelling.
+    pub fn mismatch(&self, url: &str) -> Option<BTreeSet<&str>> {
+        if self.auth.is_empty() || self.auth.iter().any(|a| !a.is_for_another(url)) {
+            return None;
+        }
+        let scopes: BTreeSet<&str> = self.auth.iter().filter_map(Auth::host).collect();
+        let written = |h: &str| self.hosts.literal.contains(h);
+        let said = super::endpoint::host_of(url).is_some_and(|h| written(&h))
+            && scopes.iter().all(|h| written(h));
+        (!said).then_some(scopes)
+    }
 }
 
 /// The hosts a pack's addresses name: each scheme's template, listing, catalog host and pin
 /// read, and its search template.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hosts {
     /// Written out in the pack.
     pub literal: BTreeSet<String>,
@@ -424,7 +444,7 @@ impl Manifest {
     /// know which host an unscoped credential is for.
     pub fn transport(&self) -> Transport {
         Transport {
-            sole_host: self.hosts().sole().map(str::to_string),
+            hosts: self.hosts(),
             ..self.transport.clone()
         }
     }
@@ -441,7 +461,8 @@ impl Manifest {
 /// ```
 ///
 /// A credential with `host` is read and sent only on a request to that host, so a pack whose
-/// schemes reach several publishers sends each its own credential and no other (#1596).
+/// schemes reach several publishers sends each its own credential and no other (#1596). A host
+/// no credential names is refused, unless the pack writes it out ([`Transport::mismatch`]).
 ///
 /// A bare name (`auth = ["COURTLISTENER_TOKEN"]`) parses, and is refused by [`Auth::spec`]: it
 /// says which variable holds the credential and not how the publisher wants it sent, and a
@@ -970,7 +991,7 @@ ttl_days = 365
                 "[pack]\nname = \"p\"\nversion = \"0.1.0\"\n{schemes}"
             ))
             .unwrap();
-            m.transport().sole_host
+            m.transport().hosts.sole().map(str::to_string)
         };
         assert_eq!(
             sole(&["https://a.org/{id}", "https://a.org/x/{id}"]).as_deref(),
