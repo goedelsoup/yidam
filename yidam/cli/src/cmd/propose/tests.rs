@@ -132,7 +132,8 @@ fn plan_at(root: &Path, threshold: Option<usize>) -> (Vec<Proposal>, Vec<Skipped
     }
     let head = write::head(root).unwrap().1;
     let corpus = Corpus::open(root);
-    let drafts = plan(root, &checks, threshold, &head, corpus.decisions()).unwrap();
+    let found = Found::read(root, checks).unwrap();
+    let drafts = plan(root, &found, threshold, &head, corpus.decisions());
     (drafts.proposals, drafts.skipped)
 }
 

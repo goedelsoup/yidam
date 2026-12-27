@@ -384,13 +384,17 @@ pub fn write(text: &str, findings: &[Finding]) -> Option<String> {
 }
 
 /// Add one finding, or leave the document alone when it already carries that id.
+///
+/// `None` too when the record would not be read back. Markdown with no frontmatter is the case:
+/// [`write`] takes the whole text for YAML and puts the record at the end of the prose, where
+/// nothing reads it and the next run adds it again (#2937).
 pub fn add(text: &str, f: &Finding) -> Option<String> {
     let mut all = parse(text);
     if all.iter().any(|x| x.id == f.id) {
         return None;
     }
     all.push(f.clone());
-    write(text, &all)
+    write(text, &all).filter(|written| parse(written).len() == all.len())
 }
 
 /// Drop the finding with this id.

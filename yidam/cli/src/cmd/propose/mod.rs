@@ -38,6 +38,7 @@ pub mod accept;
 mod class_files;
 pub mod decline;
 pub mod draft;
+mod files;
 pub mod list;
 pub mod ontology;
 mod usage;
@@ -55,6 +56,7 @@ use crate::corpus::{Corpus, DecisionRecord};
 use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir};
 use decline::{Declines, Withheld};
 use draft::{Change, Closed, Live, Proposal};
+use files::{Files, Found};
 
 pub struct Options {
     /// Draft everything and write nothing.
@@ -194,7 +196,7 @@ mod args_tests {
 ///
 /// Reported rather than swallowed. A finding silently not proposed about is the exact failure
 /// this command exists to remove, and it would be an easy one to reintroduce here.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Skipped {
     pub check: String,
     pub node: String,
@@ -326,12 +328,17 @@ impl<'a> Drafts<'a> {
         true
     }
 
+    /// List a finding with no draft. Once, where two findings of a check on one file would say
+    /// the same.
     fn skip(&mut self, check: &str, node: &str, reason: impl Into<String>) {
-        self.skipped.push(Skipped {
+        let row = Skipped {
             check: check.into(),
             node: node.into(),
             reason: reason.into(),
-        });
+        };
+        if !self.skipped.contains(&row) {
+            self.skipped.push(row);
+        }
     }
 }
 
@@ -345,16 +352,19 @@ fn rel(root: &Path, p: &Path) -> String {
 /// work. They are different events — one is what this change did, the other is what the
 /// repository agreed to deal with and has not — but a proposal carries the finding either
 /// way, and the finding is the same.
-fn gating(root: &Path, checks: &[lint::model::Check]) -> Result<Live> {
+///
+/// The baseline is asked by the names `lint` gives, and each finding is held under its file.
+fn gating(root: &Path, checks: &[lint::model::Check], files: &Files) -> Result<Live> {
     let d = baseline::gate(root, checks)?.diff;
     // A dated finding's words count the commits since.
     let dated = |id: &str| checks.iter().any(|c| c.id == id && c.escalation_eligible);
+    let file = |node| files.of(node).unwrap_or(node);
     let mut out = Live::default();
     for i in &d.introduced {
-        out.insert(&i.check, &i.node, &i.detail, dated(&i.check));
+        out.insert(&i.check, file(&i.node), &i.detail, dated(&i.check));
     }
     for e in &d.expired {
-        out.insert(&e.check, &e.node, &e.detail, dated(&e.check));
+        out.insert(&e.check, file(&e.node), &e.detail, dated(&e.check));
     }
     Ok(out)
 }
@@ -392,13 +402,14 @@ fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
 /// and ordering the verbs is how that is arranged rather than by a special case.
 fn plan<'a>(
     root: &'a Path,
-    checks: &[lint::model::Check],
+    found: &Found,
     threshold: Option<usize>,
     head: &str,
     decisions: &[DecisionRecord],
-) -> Result<Drafts<'a>> {
+) -> Drafts<'a> {
+    let Found { checks, files, .. } = found;
     // What `close:` measures against: everything still true, however it became true.
-    let mut live = gating(root, checks)?;
+    let mut live = found.live.clone();
     let failing = !live.is_empty();
 
     // Findings that are live but do not gate, because the corpus licensed being asked about
@@ -417,21 +428,28 @@ fn plan<'a>(
         .into_iter()
         .chain(crate::walk::walk_md_files(&yidam_catalog_dir(root)))
         .map(|path| rel(root, &path))
+        .filter(|path| files.holds(path))
         .collect();
     let mut drafts = Drafts::new(root, decisions);
     drafts.failing = failing;
+    drafts.declines.locate(files);
 
     // ── withdraw ────────────────────────────────────────────────────────────
     let mut withdrawn: BTreeSet<String> = BTreeSet::new();
     if let Some(limit) = threshold {
         for e in draft::uncited(checks) {
-            if let Some(p) = draft::withdraw_proposal(head, &e, limit) {
-                if drafts.declined(&e.check, &e.node) {
-                    continue;
-                }
-                withdrawn.insert(e.node.clone());
-                drafts.push(p);
+            let Some(p) = draft::withdraw_proposal(head, &e, limit) else {
+                continue;
+            };
+            if !files.holds(&e.node) {
+                drafts.skip(&e.check, &e.node, files::NO_FILE);
+                continue;
             }
+            if drafts.declined(&e.check, &e.node) {
+                continue;
+            }
+            withdrawn.insert(e.node.clone());
+            drafts.push(p);
         }
     }
 
@@ -446,6 +464,10 @@ fn plan<'a>(
     // catalog entry and the commits on a file have to be drafted in the order they are made.
     for e in draft::eligible(checks, &live) {
         if withdrawn.contains(&e.node) {
+            continue;
+        }
+        if !files.holds(&e.node) {
+            drafts.skip(&e.check, &e.node, files::NO_FILE);
             continue;
         }
         let text = drafts.text(&e.node);
@@ -559,7 +581,7 @@ fn plan<'a>(
     drafts
         .proposals
         .sort_by(|a, b| (a.verb, &a.node).cmp(&(b.verb, &b.node)));
-    Ok(drafts)
+    drafts
 }
 
 pub fn propose(opts: Options) -> Result<()> {
@@ -614,15 +636,15 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
     let (base, head) = write::head(root)?;
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
-    let checks = checks(root)?;
+    let found = Found::read(root, checks(root)?)?;
     let corpus = Corpus::open(root);
     let mut drafts = plan(
         root,
-        &checks,
+        &found,
         cfg.propose.withdraw_uncited_after,
         &head,
         corpus.decisions(),
-    )?;
+    );
     // Read only where licensed, so a fold this binary cannot read stops nobody else.
     let folded = match cfg.propose.open_gap_after {
         Some(_) => crate::cmd::record::fold::load(root)?,
@@ -636,7 +658,7 @@ pub(crate) fn planned(root: &Path) -> Result<Planned> {
         &mut drafts,
     );
     // After every `open:`, since each draft on a file holds the text the one before it left.
-    class_files::closes(&corpus, &checks, &mut drafts);
+    class_files::closes(&corpus, &found.checks, &mut drafts);
     // Last, as `revise:` sorts last: a class file may already hold an `open:` drafted above.
     ontology::candidates(&corpus, cfg.propose.revise_class_after, &mut drafts);
     let Drafts {

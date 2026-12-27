@@ -2095,3 +2095,217 @@ fn a_class_file_finding_with_no_question_is_reported_with_the_one_that_stands() 
     let text = propose(root, &["--dry-run"]).stdout;
     assert!(text.contains(NONE_FAILS), "{text}");
 }
+
+// ── a finding that names its line (#2937) ─────────────────────────────────────
+
+const RECORD: &str = ".yidam/decisions/d.md";
+
+fn put(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A decision record whose prose links to each of `targets`, the first on line 7.
+fn linking(targets: &[&str]) -> String {
+    let links: String = targets
+        .iter()
+        .map(|t| format!("See [it]({t}).\n"))
+        .collect();
+    format!("---\nid: d\nsummary: A choice.\n---\n\n# D\n{links}")
+}
+
+/// A corpus where nothing fails but what a test adds.
+fn quiet() -> tempfile::TempDir {
+    let dir = fixture();
+    put(dir.path(), ".yidam/config.toml", "");
+    dir
+}
+
+/// Draft for real, and return what each commit does to each file: `M\t<path>`.
+fn changed(root: &Path) -> Vec<String> {
+    let run = propose(root, &[]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    let range = format!("HEAD..{}", branch(root));
+    git(
+        root,
+        &["log", "--reverse", "--format=", "--name-status", &range],
+    )
+    .lines()
+    .filter(|l| !l.is_empty())
+    .map(str::to_string)
+    .collect()
+}
+
+fn skipped(root: &Path) -> Vec<(String, String)> {
+    let report = json(root, &["--dry-run"]);
+    let rows = report["skipped"].as_array().unwrap();
+    let text = |r: &serde_json::Value, key: &str| r[key].as_str().unwrap().to_string();
+    rows.iter()
+        .map(|r| (text(r, "node"), text(r, "reason")))
+        .collect()
+}
+
+/// `lint` names the line, and the question goes in the file. No file is added.
+#[test]
+fn a_finding_that_names_its_line_is_asked_about_in_its_file() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, RECORD, &linking(&["./gone-a.md", "./gone-b.md"]));
+    commit(root, "decide: a choice");
+    let lint = common::Run::of(yidam().current_dir(root).args(["lint", "--format", "json"]));
+    assert!(
+        lint.stdout.contains(".yidam/decisions/d.md:7"),
+        "{}",
+        lint.stdout
+    );
+
+    // Two findings of one check on one file, on two lines: one question.
+    assert_eq!(changed(root), [format!("M\t{RECORD}")]);
+    let message = git(root, &["log", "-1", "--format=%B", &branch(root)]);
+    // `cluster land --drafts` refuses a draft whose trailer names anything but its path.
+    let trailer = format!("Finding: broken-prose-link {RECORD}\n");
+    assert!(message.contains(&trailer), "{message}");
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    let text = std::fs::read_to_string(root.join(RECORD)).unwrap();
+    assert_eq!(
+        text.matches("check: broken-prose-link").count(),
+        1,
+        "{text}"
+    );
+    assert!(
+        text.ends_with(&linking(&["./gone-a.md", "./gone-b.md"])[37..]),
+        "{text}"
+    );
+
+    // The question stands, though its record moved the finding to another line.
+    assert_quoted(root, &[]);
+}
+
+/// A node's question is not closed while the finding that raised it names a line of the node.
+#[test]
+fn a_question_stands_while_a_finding_on_a_line_of_its_node_does() {
+    let dir = quiet();
+    let root = dir.path();
+    let entry = ".yidam/catalog/a-source.md";
+    let body = |link: &str| format!("---\nname: a-source\n---\n\n# A source\n\n{link}\n");
+    put(root, entry, &body("See [it](./gone-a.md)."));
+    commit(root, "catalog: a source");
+    let ours = |root: &Path| {
+        let all = json(root, &["--dry-run"]);
+        let rows = all["proposals"].as_array().unwrap().clone();
+        let rows = rows.iter().filter(|p| p["check"] == "broken-prose-link");
+        rows.map(|p| (p["verb"].clone(), p["node"].clone(), p["paths"].clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ours(root), [("open".into(), entry.into(), [entry].into())]);
+    assert!(propose(root, &[]).success());
+    git(root, &["merge", "-q", "--ff-only", &branch(root)]);
+    assert_eq!(ours(root), []);
+
+    let held = std::fs::read_to_string(root.join(entry)).unwrap();
+    put(
+        root,
+        entry,
+        &held.replace("See [it](./gone-a.md).", "Gone."),
+    );
+    commit(root, "catalog: the link goes");
+    assert_eq!(ours(root), [("close".into(), entry.into(), [entry].into())]);
+}
+
+/// A colon in a name is a name where the corpus holds that file, with a line after it or not.
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_colon_in_its_name_is_asked_about_itself() {
+    let dir = quiet();
+    let root = dir.path();
+    let odd = ".yidam/decisions/a:7.md";
+    put(root, odd, &linking(&["./gone-a.md"]));
+    // What a split at the first colon, or a second one, would reach.
+    put(root, ".yidam/decisions/a", "no question goes here\n");
+    let node = ".yidam/corpus/concept/b:7.yml";
+    let cited = std::fs::read_to_string(root.join(CITED)).unwrap();
+    put(
+        root,
+        node,
+        &format!("{cited}  - target: ./gone-c.yml\n    relationship: refines\n"),
+    );
+    commit(root, "establish: two odd names");
+    // The node fails two checks, so it has two drafts.
+    let mut files = changed(root);
+    files.dedup();
+    assert_eq!(files, [format!("M\t{node}"), format!("M\t{odd}")]);
+}
+
+/// The file an earlier release named after a line does not take the question for the file.
+#[cfg(unix)]
+#[test]
+fn a_file_an_earlier_release_named_after_a_line_is_not_written_again() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, RECORD, &linking(&["./gone-a.md"]));
+    put(root, ".yidam/decisions/d.md:7", "yidam:\n  findings: []\n");
+    commit(root, "decide: a choice");
+    assert_eq!(changed(root), [format!("M\t{RECORD}")]);
+}
+
+/// What cannot hold a question is listed with the reason, once, and nothing is written.
+#[test]
+fn a_finding_on_a_file_that_cannot_hold_a_question_is_listed() {
+    let dir = quiet();
+    let root = dir.path();
+    // No frontmatter, so the record would be text in the body that nothing reads.
+    let bare = ".yidam/decisions/bare.md";
+    put(
+        root,
+        bare,
+        "# Bare\n\n[a](./gone-a.md)\n\n[b](./gone-b.md)\n",
+    );
+    // Outside `.yidam/`, where an uncommitted edit is not refused.
+    put(
+        root,
+        "docs/x.md",
+        "---\ntitle: X\n---\n\n[a](./gone-a.md)\n",
+    );
+    // On disk and in no commit.
+    put(root, ".gitignore", ".yidam/decisions/private.md\n");
+    put(
+        root,
+        ".yidam/decisions/private.md",
+        &linking(&["./gone-a.md"]),
+    );
+    commit(root, "decide: a choice");
+
+    let rows = skipped(root);
+    let on = |node: &str| rows.iter().filter(|(n, _)| n == node).collect::<Vec<_>>();
+    assert_eq!(on(bare).len(), 1, "{rows:?}");
+    assert!(on(bare)[0].1.contains("no YAML"), "{rows:?}");
+    for node in ["docs/x.md:5", ".yidam/decisions/private.md:7"] {
+        assert_eq!(on(node).len(), 1, "{rows:?}");
+        assert!(
+            on(node)[0].1.contains("committed under `.yidam/`"),
+            "{rows:?}"
+        );
+    }
+    let run = propose(root, &[]);
+    assert!(run.success(), "{}", run.stderr);
+    assert!(run.stdout.contains("Nothing to propose"), "{}", run.stdout);
+    assert_eq!(git(root, &["for-each-ref", "refs/heads/propose/"]), "");
+}
+
+/// A decline copied from `lint`, or from a draft an earlier release made, still holds.
+#[test]
+fn a_decline_that_names_a_line_holds_the_files_question_back() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, RECORD, &linking(&["./gone-a.md"]));
+    let entry =
+        |node: &str| format!("declines:\n  - node: {node}\n    finding: broken-prose-link\n");
+    for node in [RECORD.to_string(), format!("{RECORD}:7")] {
+        decline(root, "no", &entry(&node));
+        let report = json(root, &["--dry-run"]);
+        assert_eq!(report["proposals"], serde_json::json!([]), "{node}");
+        assert_eq!(report["withheld"][0]["node"], RECORD, "{report}");
+        assert_eq!(report["skipped"], serde_json::json!([]), "{node}");
+    }
+}
