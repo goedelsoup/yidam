@@ -2999,7 +2999,7 @@ pub fn migrate(
     dry_run: bool,
     format: crate::report::Format,
 ) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     crate::paths::require_yidam_repo(&root)?;
     crate::projection::refuse_if_projection(&root, "migrate")?;
     let corpus = yidam_corpus_dir(&root);

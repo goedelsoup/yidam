@@ -48,7 +48,7 @@ pub struct CatalogProfileArgs {
 impl CatalogProfileArgs {
     /// Run `yidam catalog profile` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        let root = crate::paths::working_root()?;
+        let root = crate::paths::working_corpus()?;
         print!("{}", profile(&root, &self.entry)?.text);
         Ok(())
     }

@@ -122,14 +122,14 @@ impl ProposeArgs {
                 format: self.format.value,
             }),
             Some(ProposeCommand::List { format }) => {
-                let root = crate::paths::working_root()?;
+                let root = crate::paths::working_corpus()?;
                 let report = list::report(&root)?;
                 crate::report::finish(&root, format.value, report, |r| {
                     println!("{}", list::render(r))
                 })
             }
             Some(ProposeCommand::Accept { commits }) => {
-                let root = crate::paths::working_root()?;
+                let root = crate::paths::working_corpus()?;
                 println!("{}", accept::render(&accept::accept(&root, &commits)?));
                 Ok(())
             }
@@ -563,7 +563,7 @@ fn plan<'a>(
 }
 
 pub fn propose(opts: Options) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     let report = run(&root, &opts)?;
 
     crate::report::finish(&root, opts.format, report, |r| {

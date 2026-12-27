@@ -38,7 +38,7 @@ use anyhow::{bail, Result};
 use super::egress::{Egress, CORPUS_LABEL, EGRESS_LABEL};
 use crate::capabilities::{Manifest, Run, MANIFEST};
 use crate::config::{ClusterCleanupConfig, ClusterPodConfig};
-use crate::paths::{require_yidam_repo, resolve_root};
+use crate::paths::{require_yidam_repo, resolve_root_without_flag};
 
 /// Flags that override `[cluster]` and `[vault.<name>]`.
 pub(super) struct Overrides {
@@ -71,7 +71,7 @@ const GIT_SSH: &str =
     "ssh -i /etc/yidam/git/key -o UserKnownHostsFile=/etc/yidam/git/known_hosts -o IdentitiesOnly=yes";
 
 pub(super) fn run(o: &Overrides) -> Result<()> {
-    let root = resolve_root(None)?;
+    let root = resolve_root_without_flag()?;
     require_yidam_repo(&root)?;
     let s = resolve(&root, o)?;
     print!("{}", generate(&s)?);

@@ -127,7 +127,9 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
 /// Requires the repo to be bootstrapped (`.yidam/` present); for a repo that
 /// has not adopted yidam yet, `yidam overlay --backfill` is the entry point.
 pub fn backfill(since_ref: Option<&str>) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
+    // The refusal below names the directory. The note adds the corpus a reader is standing in.
+    crate::paths::corpus_is_optional();
     crate::projection::refuse_if_projection(&root, "backfill")?;
     if !root.join(".yidam").exists() {
         anyhow::bail!(

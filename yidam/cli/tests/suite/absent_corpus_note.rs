@@ -126,16 +126,118 @@ fn a_root_the_environment_names_is_not_noted() {
     assert_eq!(got.stderr, "");
 }
 
-/// A gate says it in its refusal, once.
+/// A gate says it in its refusal, once, and names the corpus the reader is standing in, not
+/// `yidam init`, which would write a second one (#2917).
 #[test]
-fn a_command_that_refuses_an_absent_corpus_does_not_say_it_twice() {
+fn a_command_that_refuses_an_absent_corpus_names_the_one_around_the_reader() {
     let (_tmp, top) = repository("sub");
-    for args in [&["lint"][..], &["show", "concept/a"]] {
-        let got = run(&top.join("sub"), args);
-        got.failed();
-        assert_eq!(got.stderr.matches(NOTE).count(), 1, "{}", got.stderr);
-        assert!(!got.stderr.contains("note:"), "{}", got.stderr);
+    let sub = top.join("sub");
+    let at = format!("inside the corpus at {}", sub.display());
+    let refused = |args: &[&str], remedy: &str| {
+        for dir in [&sub, &sub.join(".yidam/corpus")] {
+            let got = run(dir, args);
+            got.failed();
+            assert_eq!(got.stderr.matches(NOTE).count(), 1, "{}", got.stderr);
+            for absent in ["note:", "yidam init"] {
+                assert!(!got.stderr.contains(absent), "{args:?}: {}", got.stderr);
+            }
+            for said in [&at, remedy] {
+                assert!(got.stderr.contains(said), "{args:?}: {}", got.stderr);
+            }
+        }
+    };
+    refused(&["lint"], "Pass `--root .`");
+    refused(&["show", "concept/a"], "Pass `--root .`");
+    refused(&["cluster", "status"], "Set `YIDAM_ROOT=.`");
+    for args in [
+        &["phase", "start", "x", "--type", "magic"][..],
+        &["migrate", "class", "concept", "idea"],
+        &["propose", "list"],
+        &["run"],
+    ] {
+        refused(args, "takes no other root");
     }
+    // What each names is right.
+    run(&sub, &["lint", "--warn", "--root", "."]).ok();
+    let by_variable = yidam()
+        .current_dir(&sub)
+        .env("YIDAM_ROOT", ".")
+        .args(["cluster", "status"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&by_variable.stderr);
+    assert!(!said.contains(NOTE), "{said}");
+}
+
+/// The refusal is the one it was where the reader is in no corpus, and where a root is named.
+#[test]
+fn a_refusal_outside_a_corpus_still_names_init() {
+    let (_tmp, top) = repository("sub");
+    let sub = top.join("sub");
+    let up = run(&top, &["lint"]);
+    let named = run(&sub, &["lint", "--root", ".."]);
+    for got in [&up, &named] {
+        got.failed();
+        assert!(got.stderr.contains("`yidam init`"), "{}", got.stderr);
+        assert!(!got.stderr.contains("inside"), "{}", got.stderr);
+    }
+}
+
+/// These take no `--root`, and said only that the node or the entry was not found (#2917).
+#[test]
+fn a_command_that_works_at_the_toplevel_says_so() {
+    let (_tmp, top) = repository("sub");
+    let sub = top.join("sub");
+    let at = format!("inside the corpus at {}", sub.display());
+    for args in [
+        &["rename", "concept/a", "concept/b"][..],
+        &["catalog", "extract"],
+        &["catalog", "profile", "a"],
+        &["backfill"],
+    ] {
+        let inside = run(&sub, args);
+        assert!(inside.stderr.contains(&at), "{args:?}: {}", inside.stderr);
+        for said in ["note: ", "corpus at the git toplevel"] {
+            assert!(inside.stderr.contains(said), "{args:?}: {}", inside.stderr);
+        }
+        assert!(!inside.stderr.contains("--root ."), "{}", inside.stderr);
+        // The answer itself is as it was.
+        let up = run(&top, args);
+        assert_eq!(inside.stdout, up.stdout, "{args:?}");
+        assert_eq!(inside.code, up.code, "{args:?}");
+        assert!(!up.stderr.contains("inside"), "{args:?}: {}", up.stderr);
+    }
+    // With the corpus at the top there is nothing to add.
+    let (_tmp, whole) = repository("");
+    let renamed = run(&whole, &["rename", "concept/a", "concept/b"]);
+    assert_eq!(renamed.stderr, "");
+}
+
+/// `doctor` gives the gates' remedy on its `repository` row.
+#[test]
+fn doctor_names_the_corpus_around_the_reader() {
+    let (_tmp, top) = repository("sub");
+    let sub = top.join("sub");
+    let args = ["doctor", "--only", "repository"];
+    let inside = run(&sub, &args);
+    let at = format!("inside the corpus at {}", sub.display());
+    assert!(inside.stdout.contains(&at), "{}", inside.stdout);
+    assert!(inside.stdout.contains("yidam doctor --root ."));
+    assert!(!inside.stdout.contains("yidam init"), "{}", inside.stdout);
+    for (dir, root) in [(&top, None), (&sub, Some(["--root", ".."]))] {
+        let args = [&args[..], root.as_ref().map_or(&[][..], |r| &r[..])].concat();
+        let got = run(dir, &args);
+        assert!(!got.stdout.contains("inside"), "{}", got.stdout);
+    }
+    // A clone waiting for its bootstrap is still a warning.
+    let clone = tempfile::tempdir().unwrap();
+    git(clone.path(), &["init", "-q"]);
+    std::fs::write(clone.path().join(".yidam.toml"), "[yidam]\n").unwrap();
+    let example = clone.path().join("examples/one");
+    std::fs::create_dir_all(example.join(".yidam")).unwrap();
+    let got = run(&example, &args);
+    got.ok();
+    assert!(got.stdout.contains("BOOTSTRAP.md"), "{}", got.stdout);
 }
 
 /// These have an answer with no corpus, so none is missing. Inside a corpus that was not read,

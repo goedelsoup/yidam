@@ -1187,7 +1187,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
 
 /// Rename a corpus node or a catalog entry, rewriting every edge into it.
 pub fn rename(old: &str, new: &str, dry_run: bool, format: crate::report::Format) -> Result<()> {
-    let root = crate::paths::working_root()?;
+    let root = crate::paths::working_corpus()?;
     crate::projection::refuse_if_projection(&root, "rename")?;
     let corpus = yidam_corpus_dir(&root);
     let mut report = plan(&root, &corpus, old, new);

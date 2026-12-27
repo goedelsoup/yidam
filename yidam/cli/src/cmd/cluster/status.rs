@@ -32,7 +32,7 @@ use super::egress::CORPUS_LABEL;
 use super::{Admission, Landed, StepOutcome, StepOutput};
 use crate::cmd::gather::Outcome as PeerOutcome;
 use crate::git::Git;
-use crate::paths::{require_yidam_repo, resolve_root};
+use crate::paths::{require_yidam_repo, resolve_root_without_flag};
 use crate::report::Format;
 
 /// The label Argo puts on every `Workflow` a `CronWorkflow` creates.
@@ -190,7 +190,7 @@ pub(super) struct Refs {
 // ── the command ───────────────────────────────────────────────────────────────
 
 pub(super) fn run(o: &Overrides, format: Format) -> Result<()> {
-    let root = resolve_root(None)?;
+    let root = resolve_root_without_flag()?;
     require_yidam_repo(&root)?;
     let config = crate::config::Config::at(&root);
     let cfg = config.strict()?;

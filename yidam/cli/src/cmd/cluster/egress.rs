@@ -39,7 +39,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use crate::config::{parse_cidr, ClusterEgressConfig};
-use crate::paths::{require_yidam_repo, resolve_root};
+use crate::paths::{require_yidam_repo, resolve_root_without_flag};
 
 /// The label every pod of a corpus carries, whatever its kind. The corpus-wide policy selects
 /// on it alone, so a pod whose kind label is missing or misspelt still reaches nothing.
@@ -121,7 +121,7 @@ pub(super) struct Overrides {
 }
 
 pub(super) fn run(o: &Overrides) -> Result<()> {
-    let root = resolve_root(None)?;
+    let root = resolve_root_without_flag()?;
     require_yidam_repo(&root)?;
     print!("{}", generate(&root, o)?);
     Ok(())
