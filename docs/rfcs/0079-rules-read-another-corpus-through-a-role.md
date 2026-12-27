@@ -117,7 +117,7 @@ the local `capabilities.toml` declares.
 a manifest, the corpus, skills, decisions and the index.
 [`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L681) hashes the same tree. A dependency's Rego or
+[`tree_digest`](../../yidam/cli/src/deps.rs#L722) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -838,7 +838,7 @@ an installed copy that is not the one `tonpa.lock` pins is refused, and so is on
 
 **The bundle.** A new archive entry is an addition, by the format's own rule:
 *"Consumers MUST ignore unknown fields and unknown archive paths."*
-([`bundle.rs:212`](../../yidam/cli/src/cmd/bundle.rs#L212)). An older CLI unpacks the corpus and
+([`bundle.rs:234`](../../yidam/cli/src/cmd/bundle.rs#L234)). An older CLI unpacks the corpus and
 skips the role. The conduct norms' evidence page lists what a bundle carries, and Phase 7
 edits that sentence.
 

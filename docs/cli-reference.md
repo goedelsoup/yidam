@@ -1572,6 +1572,12 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
   is still staged at the old path until you run the line.
 - A path git ignores is left out and listed.
 - Write a drafted decision's rationale before you stage it.
+- `--format json` lists the paths of the `stage:` line under `to_stage`, relative to `root` and not
+  quoted. A script runs `git -C <root> --literal-pathspecs add -A -- <paths>`.
+- **If `to_stage` is empty, do not run `git add`.** With no paths, that command stages every change in
+  the repository. The array is empty where nothing was written, where git ignores all that was, and
+  outside a git repository.
+- JSON omits a path git ignores and does not say so. Only the text report lists those.
 
 Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
 reads through it. A short node can fall below that. In a class rename, so can one whose links are
@@ -2457,7 +2463,7 @@ knowledge claim, only the time to re-fetch.
 | `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
 | `vault path <sha256>` | Where the artifact sits locally, or exit 1 — so `… \|\| fetch` works |
 | `vault verify` | Re-hash every cached artifact; exits 1 if any is not what it claims. A [selection](#selecting-artifacts) narrows |
-| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote |
+| `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote. `--allow-uncommitted` sends a bundle that says `uncommitted: true` |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
 | `vault status` | Where each named artifact goes and where it is, grouped by store. A [selection](#selecting-artifacts) narrows. `--remote` asks each vault — one HEAD per record, never a bucket listing |
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
@@ -2978,6 +2984,9 @@ direction — refuses the push, naming the path. This is the rule
 `.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
+**A bundle that says `uncommitted: true` is refused**, because the commit it names does not hold its
+contents. `--allow-uncommitted` accepts it. It is taken only with `--bundle`.
+
 **A refused `--index`, `--embeddings` or `--bundle` exits 1**, and so does its `--dry-run`. Another
 artifact named in the same command is still sent, recorded and committed first. The refused one is
 not. A catalog artifact that is refused is skipped and leaves the exit at 0.
@@ -3093,7 +3102,7 @@ evaluated in-process — there is no daemon, no sidecar, and no network.
 |---|---|
 | `policy check` | Compile every rule; report each decision and whether it is inherited or this repository's own. Exits 1 if a rule names a builtin this build does not carry, and 2 if a rule does not compile |
 | `policy eval --decision <name>` | Ask one decision about one situation. Reads the input as JSON from `--input <file>` or stdin; `--explain` names the rule that fired |
-| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls |
+| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls. With `--kind bundle` it also refuses a `.yidam/bundle.yiz` that says `uncommitted: true`, unless `--allow-uncommitted` is passed |
 | `policy test` | Run every `test_*` rule in every `*_test.rego` |
 
 `check`, `eval` and `test` need no repository. The default policy is compiled in. Somebody
@@ -3183,7 +3192,8 @@ compiled-in mapping and reads no corpus.
 
 **A bundle over uncommitted edits says so.** Where a file it packs differs from `HEAD`, `bundle`,
 `export --format bundle` and `export --format web` warn and write `uncommitted: true` in the
-bundle's manifest. They exit 0. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
+bundle's manifest. They exit 0. `vault push --bundle` and `policy gate` then refuse to send it,
+unless you pass `--allow-uncommitted`. See [What a bundle is](sharing-derivations.md#what-a-bundle-is).
 
 **A declared private path refuses the export.** `export`, in every format, and `bundle` write
 nothing when `.yidam/private-paths` covers part of what they read. `index push`, `cluster pin` and

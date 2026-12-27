@@ -33,8 +33,18 @@ impl Drop for Serving {
 
 impl Serving {
     fn start(repo: &Path, extra: &[&str], stderr: PipeWriter) -> Self {
+        Self::start_with(repo, extra, None, stderr)
+    }
+
+    fn start_with(
+        repo: &Path,
+        extra: &[&str],
+        env: Option<(&str, &str)>,
+        stderr: PipeWriter,
+    ) -> Self {
         let child = common::yidam()
             .env_remove(yidam::env::SERVE_TOKEN.name)
+            .envs(env)
             .current_dir(repo)
             .args(["serve", "--mcp", "--http", "--port", "0"])
             .args(extra)
@@ -123,8 +133,16 @@ fn read_until(
 
 /// Start a server and read its stderr to the end of what it says at startup.
 fn announced(repo: &Path, extra: &[&str]) -> (Serving, String, BufReader<PipeReader>, PipeWriter) {
+    announced_with(repo, extra, None)
+}
+
+fn announced_with(
+    repo: &Path,
+    extra: &[&str],
+    env: Option<(&str, &str)>,
+) -> (Serving, String, BufReader<PipeReader>, PipeWriter) {
     let (reader, writer) = std::io::pipe().unwrap();
-    let server = Serving::start(repo, extra, writer.try_clone().unwrap());
+    let server = Serving::start_with(repo, extra, env, writer.try_clone().unwrap());
     // The line after the address, and the last one before it is asked anything.
     let (said, stderr) = read_until(BufReader::new(reader), |line| {
         line.contains("no --allow-origin")
@@ -277,6 +295,71 @@ fn a_flood_of_refused_tokens_is_answered_and_every_dropped_line_is_counted() {
     assert!(said[0].starts_with("oauth: refused"), "{said:?}");
 }
 
+/// The fixture corpus, pinning a binary that is not the one these tests run.
+fn shadowed_repo() -> tempfile::TempDir {
+    let repo = fixture_repo();
+    std::fs::create_dir_all(repo.path().join(".yidam/bin")).unwrap();
+    std::fs::write(repo.path().join(".yidam/bin/yidam"), "another binary").unwrap();
+    repo
+}
+
+/// Start a server where another binary is pinned, with this for its stderr, and ask if it is up.
+///
+/// `main` warns of the pin before the command runs. The port is chosen here, since nobody can
+/// read which one the server chose.
+fn starts_with_its_pin_shadowed(stderr: PipeWriter) {
+    let repo = shadowed_repo();
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = free.local_addr().unwrap();
+    drop(free);
+    let mut server = Serving(
+        common::yidam()
+            .env_remove(yidam::env::SERVE_TOKEN.name)
+            .current_dir(repo.path())
+            .args(["serve", "--mcp", "--http", "--port"])
+            .arg(addr.port().to_string())
+            .stdout(Stdio::null())
+            .stderr(stderr)
+            .spawn()
+            .expect("the binary starts"),
+    );
+    let deadline = Instant::now() + PATIENCE;
+    while TcpStream::connect(addr).is_err() {
+        assert_eq!(server.0.try_wait().unwrap(), None, "the server ended");
+        assert!(Instant::now() < deadline, "the server never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    healthy(&addr.to_string());
+}
+
+/// The pipe the last server filled, which a supervisor hands to the next one (#2859).
+#[test]
+fn a_shadowed_pin_keeps_no_server_from_starting_while_stderr_is_full() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    let _full = Full::keep(writer.try_clone().unwrap());
+    starts_with_its_pin_shadowed(writer);
+    drop(reader);
+}
+
+/// The queue drops the warning that cannot be written. Every other command still panics on it,
+/// which is #2796.
+#[test]
+fn a_shadowed_pin_keeps_no_server_from_starting_when_nobody_can_read() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    starts_with_its_pin_shadowed(writer);
+}
+
+/// And where somebody reads, the warning is heard, before anything the server says itself.
+#[test]
+fn a_shadowed_pin_is_the_first_thing_a_server_says() {
+    let repo = shadowed_repo();
+    let (reader, writer) = std::io::pipe().unwrap();
+    let _server = Serving::start(repo.path(), &[], writer);
+    let (said, _) = read_until(BufReader::new(reader), |l| l.starts_with("yidam: bound "));
+    assert!(said[0].contains("a different one is answering"), "{said:?}");
+}
+
 /// A corpus that is served as far as the bind, and then does not load.
 fn broken_repo() -> tempfile::TempDir {
     let repo = fixture_repo();
@@ -331,4 +414,177 @@ fn a_server_nobody_can_read_still_ends() {
     drop(reader);
     let mut server = Serving::start(repo.path(), &[], writer);
     assert_eq!(server.ended().code(), Some(2));
+}
+
+/// ONNX Runtime is native code with a logger of its own, which wrote to stderr on the thread that
+/// embeds a query (#2871). These serve a real index, built and searched with a real session.
+#[cfg(feature = "vector-read")]
+mod onnx_runtime {
+    use super::*;
+
+    /// Ask for one search, and check that the vector arm answered it.
+    fn retrieve(addr: &str) {
+        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retrieve","arguments":{"query":"a claim"}}}"#;
+        let response = send(
+            addr,
+            &format!(
+                "POST /mcp HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{call}",
+                call.len()
+            ),
+        )
+        .expect("`retrieve` answers while stderr is full");
+        assert_eq!(status_of(&response), 200, "{response}");
+        assert!(response.contains(r#""degraded":false"#), "{response}");
+    }
+
+    #[test]
+    fn what_it_logs_stops_no_answer() {
+        let repo = indexed_repo();
+        let verbose = Some(("ORT_LOG", "verbose"));
+        let (_server, addr, stderr, writer) = announced_with(repo.path(), &[], verbose);
+        let full = Full::keep(writer);
+        retrieve(&addr);
+        healthy(&addr);
+
+        // It did log, and what it said comes out as lines of the server's own. Which comes first
+        // is the platform's.
+        drop(full);
+        let (said, _) = read_until(stderr, |l| l.starts_with("onnxruntime: Verbose: "));
+        assert!(said[0].starts_with("onnxruntime: "), "{said:?}");
+    }
+
+    /// Given a logger, `ort` asks ONNX Runtime for every line it has. The server still says only
+    /// what `ORT_LOG` asks for.
+    #[test]
+    fn it_logs_nothing_unless_asked() {
+        let repo = indexed_repo();
+        let (_server, addr, stderr, _writer) = announced(repo.path(), &[]);
+        retrieve(&addr);
+        let _ = send(&addr, "nonsense\r\n\r\n");
+        let (said, _) = read_until(stderr, |line| line.starts_with("connection error: "));
+        assert_eq!(said.len(), 1, "{said:?}");
+    }
+
+    /// The fixture corpus with a vector index, made by [`tiny_model`] where the real model would
+    /// be cached, so nothing is downloaded.
+    fn indexed_repo() -> tempfile::TempDir {
+        let repo = fixture_repo();
+        let cached = repo
+            .path()
+            .join(".fastembed_cache/models--Xenova--all-MiniLM-L6-v2");
+        let write = |file: &str, bytes: &[u8]| {
+            let path = cached.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        };
+        write("refs/main", b"tiny");
+        // The name is listed with two weights files, and which one it means is not this test's.
+        for weights in ["model.onnx", "model_quantized.onnx"] {
+            write(&format!("snapshots/tiny/onnx/{weights}"), &tiny_model());
+        }
+        write("snapshots/tiny/config.json", br#"{"pad_token_id":0}"#);
+        write("snapshots/tiny/special_tokens_map.json", b"{}");
+        write(
+            "snapshots/tiny/tokenizer_config.json",
+            br#"{"model_max_length":512,"pad_token":"[PAD]"}"#,
+        );
+        write(
+            "snapshots/tiny/tokenizer.json",
+            br#"{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],
+                "normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,
+                "decoder":null,"model":{"type":"WordLevel","vocab":{"[PAD]":0,"[UNK]":1},
+                "unk_token":"[UNK]"}}"#,
+        );
+        for args in [&["embed"][..], &["index", "build"]] {
+            let ran = common::yidam()
+                .current_dir(repo.path())
+                .args(args)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&ran.stderr);
+            assert!(ran.status.success(), "yidam {args:?}: {stderr}");
+        }
+        repo
+    }
+
+    /// An ONNX model with the inputs and the output of the default one, in protobuf by hand. Each
+    /// token's vector is its id, 384 times over.
+    fn tiny_model() -> Vec<u8> {
+        const FLOAT: u8 = 1;
+        const INT64: u8 = 7;
+        const WIDTH: u16 = 384;
+
+        /// A field that holds a small number.
+        fn number(field: u8, n: u8) -> Vec<u8> {
+            tagged(field, 0, &[n])
+        }
+        /// A field that holds bytes: a string, or a message made of other fields.
+        fn bytes(field: u8, content: &[u8]) -> Vec<u8> {
+            tagged(
+                field,
+                2,
+                &[varint(content.len()), content.to_vec()].concat(),
+            )
+        }
+        fn tagged(field: u8, wire: usize, rest: &[u8]) -> Vec<u8> {
+            [varint(usize::from(field) << 3 | wire), rest.to_vec()].concat()
+        }
+        fn varint(mut n: usize) -> Vec<u8> {
+            let mut out = Vec::new();
+            while n >= 0x80 {
+                out.push(n as u8 | 0x80);
+                n >>= 7;
+            }
+            out.push(n as u8);
+            out
+        }
+        fn node(op: &str, inputs: &[&str], output: &str, attribute: &[u8]) -> Vec<u8> {
+            let mut node: Vec<u8> = inputs.iter().flat_map(|i| bytes(1, i.as_bytes())).collect();
+            node.extend(bytes(2, output.as_bytes()));
+            node.extend(bytes(4, op.as_bytes()));
+            if !attribute.is_empty() {
+                node.extend(bytes(5, attribute));
+            }
+            bytes(1, &node)
+        }
+        /// A value of the graph, whose dimensions have names and no sizes.
+        fn value(field: u8, name: &str, of: u8, dims: &[&str]) -> Vec<u8> {
+            let shape: Vec<u8> = dims
+                .iter()
+                .flat_map(|d| bytes(1, &bytes(2, d.as_bytes())))
+                .collect();
+            let tensor = [number(1, of), bytes(2, &shape)].concat();
+            let value = [bytes(1, name.as_bytes()), bytes(2, &bytes(1, &tensor))].concat();
+            bytes(field, &value)
+        }
+
+        let to_float = [bytes(1, b"to"), number(3, FLOAT), number(20, 2)].concat();
+        let last_axis = [bytes(1, b"axes"), number(8, 2), number(20, 7)].concat();
+        let ones = [
+            number(1, 1),
+            tagged(1, 0, &varint(WIDTH.into())),
+            number(2, FLOAT),
+            bytes(8, b"ones"),
+            bytes(9, &1f32.to_le_bytes().repeat(WIDTH.into())),
+        ]
+        .concat();
+        let graph = [
+            node("Cast", &["input_ids"], "ids", &to_float),
+            node("Unsqueeze", &["ids"], "column", &last_axis),
+            node("MatMul", &["column", "ones"], "last_hidden_state", &[]),
+            bytes(2, b"tiny"),
+            bytes(5, &ones),
+            value(11, "input_ids", INT64, &["batch", "tokens"]),
+            value(11, "attention_mask", INT64, &["batch", "tokens"]),
+            value(
+                12,
+                "last_hidden_state",
+                FLOAT,
+                &["batch", "tokens", "width"],
+            ),
+        ]
+        .concat();
+        // IR version 6 and operator set 11, where `Unsqueeze` takes its axes as an attribute.
+        [number(1, 6), bytes(7, &graph), bytes(8, &number(2, 11))].concat()
+    }
 }

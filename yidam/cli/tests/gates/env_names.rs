@@ -60,6 +60,7 @@ const FIXED_BY_A_TOOL: &[(&str, &str)] = &[
     ("TMPDIR", "the C library's temporary directory"),
     ("FASTEMBED_CACHE_DIR", "fastembed's model cache"),
     ("ORT_DYLIB_PATH", "the `ort` crate's runtime library"),
+    ("ORT_LOG", "the `ort` crate's log level"),
     (
         "DATABASE",
         "the DuckDB agent's own variable, which a test sets",

@@ -266,6 +266,7 @@ pub async fn install_package(
         url: url.to_string(),
         sha256,
         commit: manifest.commit,
+        uncommitted: manifest.uncommitted,
         genesis: manifest.genesis,
         model: manifest.vector_index_model,
         dims,

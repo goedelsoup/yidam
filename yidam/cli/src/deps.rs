@@ -342,6 +342,13 @@ pub struct LockedPackage {
     pub sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// Whether the bundle says that `commit` does not hold its contents (#2900): its manifest's
+    /// [`BundleManifest::uncommitted`]. Written only where it is `true`.
+    ///
+    /// So a lock an older `tonpa` wrote reads as `false`, which is no promise that the tree was
+    /// clean. A pinned path is read from a commit, and never has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncommitted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genesis: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -442,6 +449,7 @@ pub(crate) mod test_lock {
                     url: format!("http://127.0.0.1:1/{name}.yiz"),
                     sha256: "00".to_string(),
                     commit: None,
+                    uncommitted: false,
                     genesis: None,
                     model: None,
                     dims: None,
@@ -526,6 +534,37 @@ fn only_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d)? == serde_json::Value::Bool(true))
 }
 
+/// Whether the bundle `archive` is says it was built over uncommitted edits (#2899).
+///
+/// The field alone, whatever else the manifest states: a `bundle_version` this build does not
+/// read, or another field of the wrong type, must not make a marked bundle pass for a clean one.
+/// `false` for bytes that are no bundle, which carry no mark.
+pub(crate) fn says_uncommitted(archive: impl std::io::Read) -> bool {
+    use std::io::Read as _;
+    #[derive(serde::Deserialize)]
+    struct Stated {
+        #[serde(default, deserialize_with = "only_true")]
+        uncommitted: bool,
+    }
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    let Ok(entries) = archive.entries() else {
+        return false;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else { return false };
+        if !entry.path().is_ok_and(|p| is_manifest(&p)) {
+            continue;
+        }
+        let mut text = String::new();
+        return entry
+            .take(crate::archive::MAX_MANIFEST)
+            .read_to_string(&mut text)
+            .is_ok()
+            && yidam_core::yaml::from_str::<Stated>(&text).is_ok_and(|m| m.uncommitted);
+    }
+    false
+}
+
 /// The `bundle_version` this build reads, and the one `yidam bundle` writes.
 pub(crate) const BUNDLE_VERSION: &str = "1";
 
@@ -551,6 +590,13 @@ fn unknown_version(yaml: &str) -> Option<String> {
     })
 }
 
+/// Whether an archive's entry at `path` unpacks as the manifest, `./manifest.yml` included.
+fn is_manifest(path: &Path) -> bool {
+    path.components()
+        .filter(|c| *c != std::path::Component::CurDir)
+        .eq(Path::new("manifest.yml").components())
+}
+
 /// Refuse an archive whose manifest states a version this build does not read. Every entry
 /// that would unpack as the manifest is asked, since the last one written is the one left.
 fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
@@ -558,12 +604,7 @@ fn refuse_unknown_version(data: &[u8]) -> anyhow::Result<()> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(data)));
     for entry in archive.entries()? {
         let entry = entry?;
-        let is_manifest = entry
-            .path()?
-            .components()
-            .filter(|c| *c != std::path::Component::CurDir)
-            .eq(Path::new("manifest.yml").components());
-        if is_manifest {
+        if is_manifest(&entry.path()?) {
             let mut buf = Vec::new();
             entry
                 .take(crate::archive::MAX_MANIFEST)
@@ -1259,6 +1300,36 @@ pub fn extract_bundle(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// #2899: nothing else in a manifest hides the mark, and nothing but `true` is one.
+    #[test]
+    fn a_bundle_says_it_is_uncommitted_whatever_else_it_says() {
+        use crate::archive::hostile::{file, gz};
+        let says = |name: &str, manifest: &str| {
+            let node = file("corpus/a.yml", b"uncommitted: true\n");
+            says_uncommitted(&gz(&[node, file(name, manifest.as_bytes())])[..])
+        };
+        for marked in [
+            "uncommitted: true\n",
+            "bundle_version: \"2\"\nuncommitted: true\n",
+            "commit: [abc1234]\nuncommitted: true\n",
+        ] {
+            assert!(says("manifest.yml", marked), "{marked}");
+            assert!(says("./manifest.yml", marked), "{marked}");
+        }
+        for unmarked in [
+            "",
+            "commit: \"abc1234\"\n",
+            "uncommitted: false\n",
+            "uncommitted: \"true\"\n",
+            "uncommitted: true\n  : not yaml\n",
+        ] {
+            assert!(!says("manifest.yml", unmarked), "{unmarked}");
+        }
+        assert!(!says("index/manifest.yml", "uncommitted: true\n"));
+        assert!(!says_uncommitted(&b"a bundle"[..]));
+        assert!(!says_uncommitted(&b""[..]));
+    }
 
     /// D9 of RFC-0099 (#2598). The second version also changes a field's type, which is what a
     /// breaking change to the format looks like.

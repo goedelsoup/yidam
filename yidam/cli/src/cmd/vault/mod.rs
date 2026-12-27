@@ -120,6 +120,10 @@ pub enum VaultCommand {
         /// Send `.yidam/bundle.yiz`
         #[arg(long)]
         bundle: bool,
+        /// Send the bundle though its manifest says `uncommitted: true`, which is refused
+        /// otherwise: the commit it names does not hold its contents
+        #[arg(long, requires = "bundle")]
+        allow_uncommitted: bool,
         /// Commit `.yidam/index.lock` once it records what was sent: an `index:` commit for the
         /// index or its embeddings, a `bundle:` commit for the bundle, one per artifact.
         /// Only with `--index`, `--embeddings` or `--bundle`.
@@ -198,6 +202,7 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
             index,
             embeddings,
             bundle,
+            allow_uncommitted,
             commit,
         } => match chosen(index, embeddings, bundle) {
             picked if picked.is_empty() && commit => bail!(
@@ -209,7 +214,14 @@ pub fn run(sub: VaultCommand, at: Option<&Path>) -> Result<()> {
                 push(at, dry_run, &select, artifact.as_deref(), vault.as_deref())
             }
             _ if select.is_given() || artifact.is_some() => bail!("{SELECTS_THE_CATALOG}"),
-            picked => push_derived(at, &picked, dry_run, commit, vault.as_deref()),
+            picked => push_derived(
+                at,
+                &picked,
+                dry_run,
+                commit,
+                allow_uncommitted,
+                vault.as_deref(),
+            ),
         },
         VaultCommand::Pull {
             select,

@@ -1168,6 +1168,13 @@ pub fn serve_mcp(root: Option<&Path>, profile: ProfileRequest<'_>) -> Result<()>
     run_loop(&mut state, stdin.lock(), stdout.lock())
 }
 
+/// From here on, nothing waits for whoever reads this process's stderr (#2797).
+#[cfg(feature = "serve-http")]
+fn never_wait() -> Result<crate::stderr::HeardOnPanic> {
+    crate::stderr::never_wait()
+        .map_err(|e| anyhow::anyhow!("could not start the thread that writes stderr: {e}"))
+}
+
 /// Serve the same contract over HTTP. Blocks until the process is stopped.
 ///
 /// What can be refused without the corpus is refused before the socket is bound: an address
@@ -1192,9 +1199,8 @@ pub fn serve_mcp_http(
     drafts: bool,
     profile: ProfileRequest<'_>,
 ) -> Result<()> {
-    // First, so nothing a server does waits for whoever reads its stderr (#2797).
-    let _heard = crate::stderr::never_wait()
-        .map_err(|e| anyhow::anyhow!("could not start the thread that writes stderr: {e}"))?;
+    // `main` has done this already, before its own warnings. Held here for a panic's sake.
+    let _heard = never_wait()?;
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
@@ -1684,6 +1690,16 @@ impl ServeArgs {
             return Ok(Transport::Mcp);
         }
         anyhow::bail!("name a transport — `yidam serve --lsp` or `yidam serve --mcp`")
+    }
+
+    /// Under `--http`, put the queue in front of stderr. `main` calls this before it writes a
+    /// warning, which would otherwise wait on a pipe that is already full (#2859).
+    #[cfg(feature = "serve-http")]
+    pub fn never_wait_for_stderr(&self) -> Result<()> {
+        if matches!(self.transport(), Ok(Transport::McpHttp)) {
+            never_wait()?;
+        }
+        Ok(())
     }
 
     /// The tools this run was asked to serve: `--tools`, else `YIDAM_SERVE_TOOLS` (#2230).
