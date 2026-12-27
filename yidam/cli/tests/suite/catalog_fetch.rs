@@ -1558,10 +1558,10 @@ fn a_paginate_that_is_no_one_form_asks_nothing() {
     );
 }
 
-/// A `next` inside the records, or one that is no single value, reads as absent on any page, so
-/// page 1 would be the whole. Each pack is refused before anything is asked, though nothing made `source check` run.
+/// A `next` or an `until` inside the records, or one that is no single value, reads as absent on
+/// any page, so page 1 would be the whole (#2837, #2942). Each pack is refused before anything is asked, though nothing made `source check` run.
 #[test]
-fn a_cursor_path_no_page_can_hold_asks_nothing() {
+fn a_path_no_page_can_hold_asks_nothing() {
     for (form, needle) in [
         (
             r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
@@ -1577,6 +1577,18 @@ fn a_cursor_path_no_page_can_hold_asks_nothing() {
         ),
         (
             r#"{ cursor = "after", next = "", items = "data/*" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", until = "!data/0/more", items = "data/*" }"#,
+            "`until` path `data/0/more` from inside the records",
+        ),
+        (
+            r#"{ offset = "o", until = "!more", items = "*" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ offset = "o", until = "!meta/*", items = "data/*" }"#,
             "does not name one value",
         ),
     ] {

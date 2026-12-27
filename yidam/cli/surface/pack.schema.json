@@ -204,7 +204,7 @@
         },
         "until": {
           "default": null,
-          "description": "The path of a boolean that ends the paging when true, or with a leading `!` when not\ntrue: `!exceededTransferLimit`. Absent, a page shorter than `size` is the last.",
+          "description": "The path of a boolean that ends the paging when true, or with a leading `!` when not\ntrue: `!exceededTransferLimit`. It names a value beside the records. Absent, a page shorter than `size` is the last.",
           "type": [
             "string",
             "null"

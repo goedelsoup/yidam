@@ -323,7 +323,7 @@ fn each_paginate_rule_is_held() {
             "no `size`",
         ),
         (
-            r#"{ offset = "$offset", size = 10, items = "*", until = "done" }"#,
+            r#"{ offset = "$offset", size = 10, items = "rows/*", until = "done" }"#,
             "no `limit` parameter",
         ),
         (
@@ -335,7 +335,7 @@ fn each_paginate_rule_is_held() {
             "is 0",
         ),
         (
-            r#"{ offset = "a&b", items = "*", until = "done" }"#,
+            r#"{ offset = "a&b", items = "rows/*", until = "done" }"#,
             "not a query parameter name",
         ),
         (
@@ -343,8 +343,24 @@ fn each_paginate_rule_is_held() {
             "does not name an array",
         ),
         (
-            r#"{ offset = "o", items = "*", until = "!" }"#,
-            "empty path",
+            r#"{ offset = "o", items = "rows/*", until = "!" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", items = "rows/*", until = "!meta/*" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ offset = "o", items = "data/*", until = "!data/0/more" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ offset = "o", items = "data/*", until = "data" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ offset = "o", items = "*", until = "!more" }"#,
+            "from inside the records",
         ),
         (r#"{ items = "*" }"#, "names none of"),
         (r#"{ link = false, items = "*" }"#, "names none of"),
@@ -391,7 +407,7 @@ fn each_paginate_rule_is_held() {
             "from inside the records",
         ),
         (
-            r#"{ offset = "o", items = "*", until = "done", page = 1 }"#,
+            r#"{ offset = "o", items = "rows/*", until = "done", page = 1 }"#,
             "page",
         ),
     ] {
@@ -400,7 +416,7 @@ fn each_paginate_rule_is_held() {
         assert_refused(dir.path(), needle);
     }
     let dir = corpus();
-    let xml = paged(r#"{ offset = "o", items = "*", until = "done" }"#).replace(
+    let xml = paged(r#"{ offset = "o", items = "rows/*", until = "done" }"#).replace(
         "/fullTextXML\" }",
         "/fullTextXML\", media = \"application/xml\" }",
     );
