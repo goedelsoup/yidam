@@ -2545,6 +2545,76 @@ fn a_bundle_declared_private_itself_is_not_pushed() {
     run(tmp.path(), &cache, &["export", "--format", "bundle"]).ok();
 }
 
+/// The same declaration on a checkout that holds no bundle, which is where `release.yml` asks
+/// (#2720). Each command refuses and says why it counts with no file there. Nothing else that
+/// is declared before it holds anything refuses, and neither does another artifact's gate.
+#[test]
+fn a_bundle_declared_private_is_refused_before_it_is_built() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = repo(Some(&derived_config(store.path())));
+    let src = tmp.path();
+    write(&src.join(".yidam/publishable"), b"");
+    write(
+        &src.join(".yidam/corpus/site/dam.yml"),
+        b"class: site\nlabel: Dam\n",
+    );
+    // What the scaffold ignores, so that no clone holds a bundle.
+    write(&src.join(".gitignore"), b"cache/\n.yidam/bundle.yiz\n");
+    common::git::init(src, "t@example.org", "t");
+
+    // Declare one line, commit it, and clone it as a release job does.
+    let checkout = |line: &str| {
+        write(&src.join(".yidam/private-paths"), line.as_bytes());
+        common::git::git(src, &["add", "-A"]);
+        common::git::git(
+            src,
+            &["commit", "-q", "--no-gpg-sign", "-m", "genesis: dams"],
+        );
+        let at = tempfile::tempdir().unwrap();
+        let to = at.path().join("c");
+        common::git::git(src, &["clone", "-q", ".", to.to_str().unwrap()]);
+        assert!(!to.join(".yidam/bundle.yiz").exists());
+        (at, to)
+    };
+    let gate = |kind| ["policy", "gate", "disclose/derived", "--kind", kind];
+    let push = ["vault", "push", "--bundle"];
+    let dry = ["vault", "push", "--bundle", "--dry-run"];
+
+    for line in [".yidam/bundle.yiz\n", "./.yidam//bundle.yiz/\n"] {
+        let (_at, c) = checkout(line);
+        let cache = c.join("cache");
+        let asked: [&[&str]; 3] = [&gate("bundle"), &dry, &push];
+        for args in asked {
+            let r = run(&c, &cache, args);
+            assert_eq!(r.code, 1, "{args:?} over {line:?}: {}", r.said());
+            for part in ["`.yidam/bundle.yiz` is declared private", "before the file"] {
+                assert!(r.said().contains(part), "{args:?}: {}", r.said());
+            }
+        }
+        run(&c, &cache, &gate("index")).ok();
+        run(&c, &cache, &gate("embeddings")).ok();
+        assert!(!store.path().join("sha256").exists(), "it was sent");
+        assert!(!c.join(".yidam/index.lock").exists());
+    }
+
+    for line in ["# nothing\n", "dossier/\n", ".yidam/roles/\n"] {
+        let (_at, c) = checkout(line);
+        run(&c, &c.join("cache"), &gate("bundle")).ok();
+    }
+
+    // A rule of the repository's own decides, and is told what it was told before: the path is
+    // declared, and holds nothing.
+    let (_at, c) = checkout(".yidam/bundle.yiz\n");
+    write(
+        &c.join(".yidam/policy/disclose/derived.rego"),
+        b"package yidam.disclose.derived\n\ndecision := {\"allow\": empty, \"deny\": set()}\n\n\
+          default empty := false\n\n\
+          empty if input.repo.private_paths == \
+          [{\"path\": \".yidam/bundle.yiz\", \"holds_content\": false}]\n",
+    );
+    run(&c, &c.join("cache"), &gate("bundle")).ok();
+}
+
 /// #2899: a bundle that says its commit does not hold its contents is refused by the push and by
 /// the gate, and each accepts it with the flag its refusal names. A clean one needs no flag, and
 /// neither does an export, which writes a bundle and sends none.

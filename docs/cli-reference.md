@@ -3046,7 +3046,8 @@ A path `.yidam/private-paths` declares private that **intersects** one of those 
 direction — refuses the push, naming the path. This is the rule
 `sadhana/github/workflows/release.yml` already applies to a bundle, for the reason it gives:
 *the artifact outlives the access.* A declared directory holding only a `README.md` or a
-`.gitkeep` is intent rather than material and does not refuse. Every other command that publishes
+`.gitkeep` is intent rather than material and does not refuse. `.yidam/bundle.yiz` is an output, so
+declaring it refuses the bundle before one is built. Every other command that publishes
 [asks the same rule](sharing-derivations.md#two-audiences-are-two-repositories).
 
 **A bundle that says `uncommitted: true` is refused**, because the commit it names does not hold its

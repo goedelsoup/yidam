@@ -173,6 +173,12 @@ There is one list, in the binary that packs the archive. The workflow keeps no c
 --bundle` and `yidam export` read. A test packs a bundle and fails if the list differs from what
 came out.
 
+**Declaring the bundle itself refuses too.** A line that is exactly `.yidam/bundle.yiz` refuses
+`--kind bundle` and `yidam vault push --bundle`, whether or not the file is there. A release asks
+before it builds one, so it stops at the guard. Any other declared path counts only where it holds
+something, so you can declare a directory before you fill it. To publish the bundle, take the line
+out. A rule of your own in `.yidam/policy/disclose/derived.rego` decides this in place of ours.
+
 ### Two audiences are two repositories
 
 `.yidam/private-paths` names what must not leave. It does not name what may. So every command

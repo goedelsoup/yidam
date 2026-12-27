@@ -251,12 +251,18 @@ pub fn derived_sources(d: Derived) -> &'static [&'static str] {
 /// Not a row of [`derived_sources`], which `export` reads too (#2677). An export writes a new
 /// bundle and does not send the one at that path.
 pub fn sent_sources(d: Derived) -> Vec<&'static str> {
-    let own: &[&str] = match d {
-        Derived::Bundle => &[".yidam/bundle.yiz"],
-        // Their directories are in their rows already.
-        Derived::Index | Derived::Embeddings => &[],
-    };
-    [derived_sources(d), own].concat()
+    let mut sources = derived_sources(d).to_vec();
+    sources.extend(own_file(d));
+    sources
+}
+
+/// The file `d` is sent as, where it is sent as one. An index and an embedding set are
+/// directories, and each is in its own row of [`derived_sources`] already.
+fn own_file(d: Derived) -> Option<&'static str> {
+    match d {
+        Derived::Bundle => Some(".yidam/bundle.yiz"),
+        Derived::Index | Derived::Embeddings => None,
+    }
 }
 
 /// May this computed artifact be uploaded?
@@ -278,8 +284,23 @@ pub fn sent_sources(d: Derived) -> Vec<&'static str> {
 /// but a `README.md` or a `.gitkeep` is a placeholder, and refusing on it would make the
 /// feature unusable for a repository that declared its intent before having anything to
 /// protect — which is the order this file asks people to work in.
+///
+/// **The bundle's own file counts before it is there (#2720).** The reason above is about
+/// sources, and this path is an output. `release.yml` asks before it builds, on a checkout that
+/// never holds the file, so a declaration of it alone could not count there. The path is compared
+/// whole. A declared directory above it holds `private-paths` itself, so it counts already, and
+/// [`read_private_paths`] refuses a pattern that names nothing.
 pub fn derived_may_push(root: &Path, d: Derived, private: &[String]) -> Disposition {
     for p in private {
+        if own_file(d) == Some(p.as_str()) {
+            return Disposition::Refused(format!(
+                "`{p}` is declared private and is the {} itself, so it is not sent. This counts \
+                 before the file is built, so that a release stops before it builds one. To send \
+                 the {}, take that line out of `.yidam/private-paths`",
+                d.kind(),
+                d.kind()
+            ));
+        }
         if !holds_content(&root.join(p)) {
             continue;
         }
@@ -609,6 +630,24 @@ mod tests {
         corpus_with(tmp.path(), ".yidam/corpus/dossier/.gitkeep", b"");
         let private = vec![".yidam/corpus/dossier".to_string()];
         assert!(derived_may_push(tmp.path(), Derived::Index, &private).is_push());
+    }
+
+    /// The bundle's own file counts with nothing at that path, and for a bundle only (#2720). A
+    /// source declared before it holds anything still does not.
+    #[test]
+    fn the_bundles_own_file_counts_before_it_is_built() {
+        let tmp = TempDir::new().unwrap();
+        let ask = |d, p: &str| derived_may_push(tmp.path(), d, &[p.to_string()]);
+        let own = ".yidam/bundle.yiz";
+        match ask(Derived::Bundle, own) {
+            Disposition::Refused(why) => assert!(why.contains("before the file is built"), "{why}"),
+            _ => panic!("a bundle declared private must not be sent"),
+        }
+        assert!(ask(Derived::Index, own).is_push());
+        assert!(ask(Derived::Embeddings, own).is_push());
+        for p in [".yidam/roles", ".yidam/index", ".yidam/bundle.yiz.old"] {
+            assert!(ask(Derived::Bundle, p).is_push(), "{p}");
+        }
     }
 
     /// A private path nowhere near the material is not this artifact's problem.
