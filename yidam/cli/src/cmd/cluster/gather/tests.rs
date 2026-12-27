@@ -293,6 +293,117 @@ fn a_bundle_with_an_entry_outside_itself_is_refused() {
     assert!(!dir.path().join("escape").exists());
 }
 
+/// A peer is a dependency's name, held to that rule before anything is fetched or made.
+#[test]
+fn a_peer_that_is_not_a_dependency_name_is_refused() {
+    let w = World::new();
+    let kept = tempfile::tempdir().unwrap();
+    std::fs::write(kept.path().join("kept.txt"), "kept").unwrap();
+    let never = |_: &str| -> Result<Vec<u8>> { panic!("fetched for a refused name") };
+    for (peer, why) in [
+        ("", "it is empty"),
+        ("a//b", "empty segment"),
+        ("a/", "empty segment"),
+        (".", "`.` or `..` segment"),
+        ("../up", "`.` or `..` segment"),
+        ("a/../../up", "`.` or `..` segment"),
+        ("a\\b", "backslash"),
+        ("/up", "it is absolute"),
+        (kept.path().to_str().unwrap(), "it "),
+    ] {
+        let mut ask = w.plan().asks[0].clone();
+        ask.peer = peer.to_string();
+        let scratch = tempfile::tempdir().unwrap();
+        let store = w.store();
+        let out = ask_in(&ask, None, store.as_ref(), scratch.path(), &never).unwrap();
+        assert_eq!(out.outcome, Outcome::Refused, "{peer:?}");
+        assert_eq!(out.source, None, "{peer:?}");
+        let made: Vec<_> = std::fs::read_dir(scratch.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(made, ["asked.json"], "{peer:?}");
+        let rec = fetch_record(store.as_ref(), &out.record, scratch.path()).unwrap();
+        let said = rec.report.reason.unwrap();
+        assert!(
+            said.starts_with(&format!("dependency name '{peer}' is refused: ")),
+            "{said}"
+        );
+        assert!(said.contains(why), "{peer:?}: {said}");
+    }
+    assert_eq!(std::fs::read_dir(kept.path()).unwrap().count(), 1);
+}
+
+/// `place` with a link at each directory on the way to the copy, and inside the copy: refused by
+/// name before a fetch, and what the link leads to is as it was. Without the link it installs.
+#[test]
+#[cfg(unix)]
+fn a_dependency_is_not_placed_through_a_link() {
+    let bytes = yiz("ccc3333", "site", ["id", "peak"], "1", "2");
+    let sha = crate::deps::sha256_hex(&bytes);
+    let w = World::new();
+    for (link, name) in [
+        (".yidam", "up"),
+        (".yidam/tonpa", "up"),
+        (".yidam/tonpa/up", "up"),
+        (".yidam/tonpa/org", "org/up"),
+        (".yidam/tonpa/org/up", "org/up"),
+        (".yidam/tonpa/up/corpus", "up"),
+        (".yidam/tonpa/up/fetched.yiz", "up"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, away) = (dir.path().join("root"), dir.path().join("away"));
+        // Every link above leads to a folder that is there and holds something.
+        for at in ["up", "tonpa/up", "org/up"] {
+            fixture::write(&away, &format!("{at}/kept.txt"), "kept");
+        }
+        let before = held(&away);
+        let at = root.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&away, &at).unwrap();
+
+        let store = w.store();
+        let put = |fetch: Fetch| {
+            place(
+                store.as_ref(),
+                &root,
+                name,
+                "https://peers.invalid/up.yiz",
+                &sha,
+                fetch,
+            )
+        };
+        let e = put(&|_| panic!("fetched for {link}")).unwrap_err();
+        assert!(
+            e.to_string().starts_with(&format!("`{link}` is a symlink")),
+            "{e:#}"
+        );
+        assert_eq!(held(&away), before, "{link}");
+        assert!(at.is_symlink(), "{link}");
+
+        std::fs::remove_file(&at).unwrap();
+        put(&|_| Ok(bytes.clone())).unwrap();
+        let copy = crate::paths::tonpa_dir(&root).join(name);
+        assert!(copy.join("corpus/site/one.yml").is_file(), "{link}");
+        assert_eq!(held(&away), before, "{link}");
+    }
+}
+
+/// Every path under `dir`, with a file's bytes.
+#[cfg(unix)]
+fn held(dir: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .map(|e| e.unwrap())
+        .map(|e| {
+            (
+                crate::paths::rel_to(dir, e.path()),
+                std::fs::read(e.path()).ok(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn the_cluster_builds_the_tree_a_local_gather_builds_over_the_same_pins() {
     let w = World::new();

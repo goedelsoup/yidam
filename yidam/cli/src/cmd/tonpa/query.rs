@@ -5,7 +5,9 @@ use super::config::{
     github_base, load_config, load_lock, resolve_url, save_lock, Dependency, LockFile,
     LockedPackage,
 };
-use super::install::{corpus_nodes, install_package, latest_tag, no_bundle_on, verify_installed};
+use super::install::{
+    corpus_nodes, install_package, latest_tag, no_bundle_on, refuse_links, verify_installed,
+};
 use crate::deps::git_dir_installed;
 
 // ── list ──────────────────────────────────────────────────────────────────────
@@ -319,6 +321,14 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             failed.push(name.clone());
             continue;
         }
+        // Before the copy is verified, which would read it through the link.
+        if !dep.is_live_path() {
+            if let Err(e) = refuse_links(tonpa_dir, name) {
+                eprintln!("  FAIL {name}: {e:#}");
+                failed.push(name.clone());
+                continue;
+            }
+        }
         if let Some((rel, rev)) = dep.pinned_path() {
             let existing = lock
                 .packages
@@ -530,6 +540,11 @@ pub async fn cmd_update(
                 "  FAIL {n}: {}",
                 super::config::export_refusal(&dep, export)
             );
+            failed.push(n.clone());
+            continue;
+        }
+        if let Err(e) = refuse_links(tonpa_dir, n) {
+            eprintln!("  FAIL {n}: {e:#}");
             failed.push(n.clone());
             continue;
         }

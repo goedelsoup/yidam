@@ -667,6 +667,59 @@ fn a_copy_that_holds_a_git_directory_is_reported_and_left_in_place() {
     }
 }
 
+/// `add`, `install` and `update` install through no link: each names it and exits 2, and what the
+/// link leads to is as it was. With the link gone, the same `install` installs.
+#[test]
+#[cfg(unix)]
+fn a_dependency_is_not_installed_through_a_link() {
+    let held = |dir: &std::path::Path| -> std::collections::BTreeMap<_, _> {
+        walkdir::WalkDir::new(dir)
+            .into_iter()
+            .map(|e| e.unwrap())
+            .map(|e| (e.path().to_path_buf(), std::fs::read(e.path()).ok()))
+            .collect()
+    };
+    for link in [
+        ".yidam",
+        ".yidam/tonpa",
+        ".yidam/tonpa/producer",
+        ".yidam/tonpa/.swap",
+    ] {
+        let (tmp, consumer, _, sha) = pinned_fixture();
+        let away = tmp.path().join("away");
+        let declared =
+            format!("[dependencies.producer]\npath = \"../producer\"\nrev = \"{sha}\"\n");
+        std::fs::remove_dir_all(consumer.join(".yidam")).unwrap();
+        for at in ["producer", "producer.new", "tonpa/producer"] {
+            std::fs::create_dir_all(away.join(at)).unwrap();
+            std::fs::write(away.join(at).join("kept.txt"), "kept").unwrap();
+        }
+        let at = consumer.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&away, &at).unwrap();
+
+        let said = format!("`{link}` is a symlink, so nothing is installed through it");
+        let refused = |args: &[&str]| {
+            let before = held(&away);
+            let r = run(&consumer, args);
+            assert_eq!(r.code, 2, "{link}, {args:?}: {}", r.said());
+            assert!(r.stderr.contains(&said), "{link}, {args:?}: {}", r.said());
+            assert_eq!(held(&away), before, "{link}, {args:?}");
+        };
+        refused(&["tonpa", "add", &format!("../producer@{sha}")]);
+        std::fs::write(consumer.join(".yidam/tonpa.toml"), &declared).unwrap();
+        refused(&["tonpa", "install"]);
+        refused(&["tonpa", "update"]);
+
+        std::fs::remove_file(&at).unwrap();
+        std::fs::create_dir_all(consumer.join(".yidam")).unwrap();
+        std::fs::write(consumer.join(".yidam/tonpa.toml"), &declared).unwrap();
+        let r = run(&consumer, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "{link}: {}", r.said());
+        assert!(consumer.join(".yidam/tonpa/producer/corpus").is_dir());
+    }
+}
+
 /// `update` moves the pin to the producer's HEAD, in the declaration and the lock at once —
 /// the refresh commit city-engine made by hand across 58 files.
 #[test]

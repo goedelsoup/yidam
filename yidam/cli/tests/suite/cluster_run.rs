@@ -3490,6 +3490,52 @@ fn an_intersection_runs_as_a_pod_and_lands_its_record_on_the_branch() {
     assert_eq!(c.main_tip(), tip);
 }
 
+/// A corpus whose `.yidam/tonpa` is a link: the step is refused, naming it, and what the link
+/// leads to is as it was. The control is the test above, over the same world with a directory.
+#[test]
+#[cfg(unix)]
+fn a_step_over_a_linked_dependency_directory_is_refused() {
+    let c = intersect_cluster();
+    let away = c.work.path().join("away");
+    std::fs::create_dir_all(away.join("rules")).unwrap();
+    std::fs::write(away.join("rules/kept.txt"), "kept").unwrap();
+    let root = c.e.path();
+    let tonpa = root.join(".yidam/tonpa");
+    std::fs::rename(tonpa.join("tonpa.lock"), away.join("tonpa.lock")).unwrap();
+    std::fs::remove_dir_all(&tonpa).unwrap();
+    std::os::unix::fs::symlink(&away, &tonpa).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "chore: link the dependencies"]);
+    git(&root, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+
+    let pin = c.pin();
+    let vault = c.vault_url();
+    let (stdout, stderr, code) = c.yidam(&[
+        "cluster",
+        "step",
+        INTERSECT,
+        "--bundle",
+        s(&pin["bundle"]),
+        "--vault-url",
+        &vault,
+    ]);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(
+        stderr.contains("`.yidam/tonpa` is a symlink, so nothing is installed through it"),
+        "{stderr}"
+    );
+    let left = |dir: &Path| {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(left(&away), ["rules", "tonpa.lock"]);
+    assert_eq!(left(&away.join("rules")), ["kept.txt"]);
+}
+
 /// The key fails `intersect run`, and a step is not one: the pod builds the record of a
 /// violated verdict and the lander lands it, where the command exits 1 on the same tree (#2624).
 #[test]

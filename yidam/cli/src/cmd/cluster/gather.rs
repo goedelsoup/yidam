@@ -198,6 +198,10 @@ pub(crate) fn ask_in(
 /// Put the peer's locked `.yiz` under `root/.yidam/tonpa/<peer>/`, with the one-entry lock
 /// `tonpa install` would have written beside it.
 fn unpack(ask: &Ask, store: &dyn Store, root: &Path, fetch: Fetch) -> Result<Source> {
+    // `load_lock` holds a planned peer to this. An ask is handed over as JSON.
+    if let Some(why) = crate::deps::dependency_name_refusal(&ask.peer) {
+        bail!("dependency name '{}' is refused: {why}", ask.peer);
+    }
     let Some(lock) = &ask.lock else {
         bail!("tonpa.lock has no entry for it, so there is no bundle an asker can fetch");
     };
@@ -246,7 +250,9 @@ pub(super) fn place(
 ) -> Result<Source> {
     let hash = ContentHash::parse(sha256)
         .with_context(|| format!("tonpa.lock's sha256 for {name} is not a digest"))?;
-    let dir = crate::paths::tonpa_dir(root).join(name);
+    let tonpa = crate::paths::tonpa_dir(root);
+    crate::deps::refuse_linked_copy(&tonpa, name)?;
+    let dir = tonpa.join(name);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = dir.join("fetched.yiz");
     let has = store
