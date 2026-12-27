@@ -1806,6 +1806,7 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 | A gate that was already red | Takes the drafts, and lists what still fails |
 | A draft that lowers `escalate_after` or `expire_after`, so that a finding fails | Takes the drafts, and says that they brought it |
 | A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless`. It names each expired finding a blessing leaves red |
+| A finding that a draft moves to another line | Takes the drafts, and names both lines. If the baseline holds the finding, blessing it drops its `note` and restarts its `since` |
 | An `expire_record` that does not argue `expire_after` | Takes the drafts and says so, unless a draft caused it |
 
 It says `The gate passes` only where `yidam lint` exits 0 on the same tree.

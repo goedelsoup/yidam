@@ -13,8 +13,8 @@
 //!
 //! # A draft is its finding and its node
 //!
-//! `(check, node)` is the identity the lint baseline compares on, and it is the `Finding:`
-//! trailer every draft carries, so an entry is copied from the commit it refuses. The commit
+//! `(check, node)` is the `Finding:` trailer every draft carries, so an entry is copied from the
+//! commit it refuses. A node that names a line is read as its file, as a draft is. The commit
 //! itself would not do: every `HEAD` drafts new ones. Nor would the finding's words, which
 //! count commits and so change on the next one.
 //!
@@ -106,6 +106,18 @@ impl Declines {
             }
         }
         Self(out)
+    }
+
+    /// Read each declined finding's `node:` as the file it names, as the drafts do.
+    ///
+    /// A person may copy it from `lint`, which can name a line, or from a draft made before
+    /// #2937, which took that name for a path.
+    pub(super) fn locate(&mut self, files: &super::files::Files) {
+        for d in self.0.iter_mut().filter(|d| d.key == FINDING) {
+            if let Some(file) = files.of(&d.about) {
+                d.about = file.to_string();
+            }
+        }
     }
 
     /// The record that declined `value` under `key` about a class or a node.

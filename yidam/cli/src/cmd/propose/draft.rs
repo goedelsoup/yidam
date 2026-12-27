@@ -92,8 +92,8 @@ pub struct Proposal {
     /// The subject line after `<verb>: `.
     pub subject: String,
     pub body: String,
-    /// The check this carries, and the node it is about — the same `(check, node)` identity
-    /// the baseline compares on.
+    /// The check this carries, and the file it is about, by the path `changes` writes. The
+    /// baseline may know the finding by a line of that file ([`super::files`]).
     pub check: String,
     pub node: String,
     /// The finding's own words. Quoted into [`Self::body`], and the thing
@@ -152,7 +152,7 @@ pub struct Eligible {
 ///
 /// By the finding and not by its check and node (#2883). One that fails the gate says nothing of
 /// another beside it that the baseline forgives, or of one that was fixed.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Live {
     /// `(check, node, words)` of each.
     findings: BTreeSet<(String, String, String)>,
