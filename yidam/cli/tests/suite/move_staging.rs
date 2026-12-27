@@ -266,14 +266,14 @@ fn to_stage(report: &serde_json::Value) -> Vec<&str> {
 }
 
 /// Stage `paths` the way a script does, which passes each one as it was printed.
-fn stage(c: &Corpus, paths: &[&str]) {
+fn add_literally(c: &Corpus, paths: &[&str]) {
     let add = ["--literal-pathspecs", "add", "-A", "--"];
     c.git(&[&add[..], paths].concat());
 }
 
 #[test]
 fn json_lists_the_paths_the_text_names() {
-    let list: &[&str] = &["migrate", "property", "gage", "units", "unit"];
+    let list: &[&str] = &["migrate", "remove-property", "reach", "regulated"];
     let moves = MOVES.iter().map(|(args, ..)| *args);
     for args in moves.filter(|a| a[1] != "merge").chain([list]) {
         let when = args.join(" ");
@@ -284,7 +284,7 @@ fn json_lists_the_paths_the_text_names() {
         assert_eq!(stage_line(&text)[2..], paths, "{when}");
         assert!(!paths.is_empty(), "{when}");
 
-        stage(&c, &paths);
+        add_literally(&c, &paths);
         both_trees_pass(&c, &format!("{when}, staged from JSON"));
         c.git(&["commit", "-qm", report["commit_subject"].as_str().unwrap()]);
         assert!(!c.dirty(), "{when} left something out of its commit");
@@ -311,7 +311,7 @@ fn json_lists_a_directory_where_the_text_names_one() {
     let many = report(&c, &["migrate", "class", "concept", "idea"]);
     let paths = to_stage(&many);
     assert!(paths.contains(&".yidam/corpus"), "{paths:?}");
-    stage(&c, &paths);
+    add_literally(&c, &paths);
     c.git(&["commit", "-qm", "migrate: many"]);
     assert!(!c.dirty(), "{paths:?}");
 }
@@ -327,7 +327,7 @@ fn json_lists_a_path_as_it_is_on_disk_and_leaves_out_an_ignored_one() {
         paths.contains(&odd) && paths.contains(&LOW_FLOW),
         "{paths:?}"
     );
-    stage(&c, &paths);
+    add_literally(&c, &paths);
     c.git(&["commit", "-qm", "migrate: an odd name"]);
     assert!(!c.dirty(), "{paths:?}");
 
