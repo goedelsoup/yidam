@@ -1558,18 +1558,32 @@ fn a_paginate_that_is_no_one_form_asks_nothing() {
     );
 }
 
-/// A `next` inside the records reads as absent on any page, so page 1 would be the whole. Both
-/// packs are refused before anything is asked, though nothing made `source check` run.
+/// A `next` inside the records, or one that is no single value, reads as absent on any page, so
+/// page 1 would be the whole. Each pack is refused before anything is asked, though nothing made `source check` run.
 #[test]
-fn a_cursor_taken_from_the_records_asks_nothing() {
-    for form in [
-        r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
-        r#"{ cursor = "c", next = "meta/next", items = "*" }"#,
+fn a_cursor_path_no_page_can_hold_asks_nothing() {
+    for (form, needle) in [
+        (
+            r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ cursor = "c", next = "meta/next", items = "*" }"#,
+            "from inside the records",
+        ),
+        (
+            r#"{ cursor = "after", next = "meta/*", items = "data/*" }"#,
+            "does not name one value",
+        ),
+        (
+            r#"{ cursor = "after", next = "", items = "data/*" }"#,
+            "does not name one value",
+        ),
     ] {
         let s = stage_paged(9, Some(form));
         let before = s.commit_count();
         let out = s.run(&["catalog", "fetch", "loopback-paper"]).ok();
-        assert!(out.contains("from inside the records"), "{out}");
+        assert!(out.contains(needle), "{out}");
         assert_eq!(s.commit_count(), before, "{form}");
     }
 }

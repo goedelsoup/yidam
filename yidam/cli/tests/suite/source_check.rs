@@ -375,6 +375,10 @@ fn each_paginate_rule_is_held() {
             "does not name one value",
         ),
         (
+            r#"{ cursor = "c", next = "", items = "data/*" }"#,
+            "does not name one value",
+        ),
+        (
             r#"{ cursor = "after", next = "data/99/id", items = "data/*" }"#,
             "from inside the records",
         ),

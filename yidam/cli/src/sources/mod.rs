@@ -671,21 +671,11 @@ fn check_paginate(
             check_page_size(name, p, offset, param, &mut error);
         }
         Ok(manifest::Paging::Link) => {}
-        Ok(manifest::Paging::Cursor {
-            param: cursor,
-            path,
-        }) => {
+        Ok(manifest::Paging::Cursor { param: cursor, .. }) => {
             if !param(cursor) {
                 error(format!(
                     "{} `{cursor}` is not a query parameter name",
                     at("cursor")
-                ));
-            }
-            let at_cursor = endpoint::segments(path);
-            if at_cursor.is_empty() || at_cursor.contains(&"*") {
-                error(format!(
-                    "{} `{path}` does not name one value in a page",
-                    at("next")
                 ));
             }
         }

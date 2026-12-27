@@ -233,6 +233,15 @@ impl Paginate {
                 ));
             }
         }
+        // A `*` is looked up as a key named `*`, which no page has, so page 1 would be the last.
+        if let Paging::Cursor { path, .. } = form {
+            let at = super::endpoint::segments(path);
+            if at.is_empty() || at.contains(&"*") {
+                return Err(format!(
+                    "takes its `next` path `{path}`, which does not name one value in a page"
+                ));
+            }
+        }
         // A cursor among the records cannot be relied on. Under a page that is an array there is
         // no key to hold one, and `data/99/id` is absent from any page shorter than it expects.
         // Each reads as a last page, and page 1 would be recorded as the whole.
