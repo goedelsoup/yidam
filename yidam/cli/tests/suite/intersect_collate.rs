@@ -639,6 +639,47 @@ fn a_seat_that_cannot_be_read_is_withheld_and_leaves_the_others_as_they_were() {
     assert!(text.contains("withheld (seat)"), "{text}");
 }
 
+/// A seat that binds neither the class nor the relationship its role gives one name is withheld
+/// as any seat that does not check is, and a seat that binds both is read (#2829).
+#[test]
+fn a_seat_that_leaves_a_shared_name_wholly_unbound_is_withheld_alone() {
+    let tmp = world();
+    let root = tmp.path().join("host");
+    let one_name = |text: &str| text.replace("reviewed_by", "reviewer");
+    let role = ".yidam/roles/submission/role.toml";
+    write(&root, role, &one_name(ROLE));
+    for norm in std::fs::read_dir(root.join(".yidam/corpus/standard")).unwrap() {
+        let path = norm.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, one_name(&text)).unwrap();
+    }
+    let seats = [HARBOR_SEAT, TIDEWATER_SEAT].map(one_name);
+    collation(&root, "shared", &[&seats[0], &seats[1]]);
+    let report = collate(&root, "shared").failed().json();
+    assert_eq!(report["seats"][0]["status"], "read", "{report:#}");
+    assert_eq!(report["seats"][1]["status"], "failed", "{report:#}");
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["code"], "seat-not-read");
+    let message = failures[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("`reviewer` is both a class and a relationship"),
+        "{message}"
+    );
+
+    // A seat that binds one of the two is read, and the text says which it does not bind.
+    let class_only = &seats[0][..seats[0].find("[seats.relationships.reviewer]").unwrap()];
+    collation(&root, "class-only", &[class_only]);
+    let text = intersect(&root, &["collate", "class-only"])
+        .ok()
+        .stdout
+        .clone();
+    assert!(
+        text.contains("    unbound-term  relationship reviewer  ("),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_seat_listed_later_gives_the_same_column() {
     let tmp = world();

@@ -136,7 +136,8 @@ impl Reason {
 
 /// The gaps opened, closed and carried. A gap is the same gap when its kind, layer, term and
 /// subject class are, its node is the same node where it names one, and its norm is the same
-/// where it is about one ([`about_a_norm`]).
+/// where it is about one ([`about_a_norm`]). A class and a relationship of one name are two
+/// terms: the one closing as the other opens is a row in each list (#2829).
 #[derive(Debug, Default, Serialize)]
 pub struct GapChange {
     pub opened: Vec<GapRow>,
@@ -159,6 +160,11 @@ pub struct GapRow {
     /// The norms the gap affects at the state it is listed from. Where [`about_a_norm`], the
     /// one norm it is about.
     pub norms: Vec<String>,
+    /// What each name in `term` is in the role, where the role gives a class and a relationship
+    /// one of them, or where a gap in the other list has this `term` and is not this gap. The
+    /// text prints it in place of `term`.
+    #[serde(skip)]
+    spelled: Option<String>,
 }
 
 /// A failure, as `intersect run` reports it, with the state it happened at.
@@ -476,7 +482,7 @@ fn about_a_norm(kind: &str) -> bool {
 /// A gap's identity, in `head`'s names: `(kind, layer, term, subject class, node, norms)`. A
 /// node at `base` with no counterpart at `head` is kept apart from every `head` name. The norms
 /// are empty unless [`about_a_norm`], since what a gap costs may change while it is carried.
-type GapKey = (
+type Named = (
     &'static str,
     String,
     Option<String>,
@@ -485,6 +491,9 @@ type GapKey = (
     Vec<String>,
 );
 
+/// [`Named`], and the text of [`Gap::spelled`], which tells a class from a relationship of its name.
+type GapKey = (Named, Option<String>);
+
 /// The gaps at both states, joined.
 pub(crate) fn gaps(
     identity: &Identity,
@@ -492,8 +501,9 @@ pub(crate) fn gaps(
     base: &[Gap],
     head: &[Gap],
 ) -> GapChange {
-    // key → (node at base, node at head, norms)
-    type Rows = BTreeMap<GapKey, (Option<String>, Option<String>, Vec<String>)>;
+    // key → (node at base, node at head, norms, whether the role shares a name in the term)
+    type Value = (Option<String>, Option<String>, Vec<String>, bool);
+    type Rows = BTreeMap<GapKey, Value>;
     let explode = |gaps: &[Gap], at_base: bool| -> Rows {
         let mut rows = Rows::new();
         for g in gaps {
@@ -528,21 +538,29 @@ pub(crate) fn gaps(
                 };
                 rows.insert(
                     (
-                        g.kind,
-                        g.layer.clone(),
-                        g.term.clone(),
-                        sc.clone(),
-                        node_key,
-                        about.clone(),
+                        (
+                            g.kind,
+                            g.layer.clone(),
+                            g.term.clone(),
+                            sc.clone(),
+                            node_key,
+                            about.clone(),
+                        ),
+                        g.spelled.as_ref().map(|s| s.text.clone()),
                     ),
-                    (b, h, g.norms.clone()),
+                    (
+                        b,
+                        h,
+                        g.norms.clone(),
+                        g.spelled.as_ref().is_some_and(|s| s.shared),
+                    ),
                 );
             }
         }
         rows
     };
     let (at_base, at_head) = (explode(base, true), explode(head, false));
-    let row = |key: &GapKey, (b, h, norms): &(Option<String>, Option<String>, Vec<String>)| {
+    let row = |(key, spelled): &GapKey, (b, h, norms, shared): &Value, other: &Rows| {
         let (node, was) = match key.4 {
             None => (None, None),
             Some(_) => {
@@ -558,18 +576,21 @@ pub(crate) fn gaps(
             node,
             was,
             norms: norms.clone(),
+            spelled: spelled
+                .clone()
+                .filter(|_| *shared || other.keys().any(|(named, _)| named == key)),
         }
     };
     let mut change = GapChange::default();
     for (key, value) in &at_head {
         match at_base.contains_key(key) {
             true => change.carried += 1,
-            false => change.opened.push(row(key, value)),
+            false => change.opened.push(row(key, value, &at_base)),
         }
     }
     for (key, value) in &at_base {
         if !at_head.contains_key(key) {
-            change.closed.push(row(key, value));
+            change.closed.push(row(key, value, &at_head));
         }
     }
     let order = |g: &GapRow| GAP_KINDS.iter().position(|k| *k == g.kind);
@@ -664,7 +685,8 @@ pub(crate) fn render(
     for (what, rows) in [("opened", &gaps.opened), ("closed", &gaps.closed)] {
         for g in rows {
             let mut line = format!("  {what}  {} {}", g.kind, g.layer);
-            for part in [&g.term, &g.subject_class].into_iter().flatten() {
+            let term = g.spelled.as_ref().or(g.term.as_ref());
+            for part in [term, g.subject_class.as_ref()].into_iter().flatten() {
                 let _ = write!(line, " {part}");
             }
             if let Some(node) = &g.node {
@@ -699,7 +721,7 @@ pub(crate) fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::{QuantityRow, SubjectRow, VerdictRow};
+    use super::super::super::{QuantityRow, Spelled, SubjectRow, VerdictRow};
     use super::super::Declared;
     use super::*;
     use serde_json::json;
@@ -878,6 +900,7 @@ mod tests {
             subject_class: Some(class.to_string()),
             norms: vec!["n".to_string()],
             nodes: vec![node.to_string()],
+            spelled: None,
         }
     }
 
@@ -913,6 +936,43 @@ mod tests {
         assert_eq!((change.opened.len(), change.closed.len()), (1, 1));
         assert_eq!(change.closed[0].node.as_deref(), Some("pleading/brief"));
         assert_eq!(change.closed[0].was.as_deref(), Some("filing/brief"));
+    }
+
+    /// One norm that lacks a class at `base` and the relationship of its name at `head`, with
+    /// another term at both: the two gaps differ in nothing the report's fields say (#2829).
+    #[test]
+    fn a_norm_that_lacks_a_class_and_then_a_relationship_of_its_name_is_two_gaps() {
+        let unaligned = |spelled: &str| Gap {
+            kind: "unaligned-norm",
+            layer: "l".to_string(),
+            term: Some("claim, source".to_string()),
+            subject_class: None,
+            norms: vec!["n".to_string()],
+            nodes: Vec::new(),
+            spelled: Some(Spelled {
+                text: spelled.to_string(),
+                shared: false,
+            }),
+        };
+        let (class, relationship) = (
+            "class claim, class source",
+            "class claim, relationship source",
+        );
+        let identity = Identity::read(&[], &[]);
+        let change = |base: &str, head: &str| {
+            let (base, head) = ([unaligned(base)], [unaligned(head)]);
+            gaps(&identity, &BTreeMap::new(), &base, &head)
+        };
+        let two = change(class, relationship);
+        assert_eq!((two.opened.len(), two.closed.len(), two.carried), (1, 1, 0));
+        let mut out = String::new();
+        render(&mut out, &[], &two, &[]);
+        assert!(
+            out.contains("  opened  unaligned-norm l class claim, relationship source  (n)\n")
+                && out.contains("  closed  unaligned-norm l class claim, class source  (n)\n"),
+            "{out}"
+        );
+        assert_eq!(change(class, class).carried, 1);
     }
 
     #[test]
