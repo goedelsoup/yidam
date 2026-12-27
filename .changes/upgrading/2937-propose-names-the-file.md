@@ -18,6 +18,10 @@ record for them that nothing read:
 - The record would not be read back from the file. Markdown with no frontmatter is one, and so is a
   file whose YAML does not parse.
 
+**`propose accept` takes these drafts.** The question adds lines above the finding, so `lint` then
+gives another line. `accept` counts such findings by file, and does not blame the draft. A baseline
+entry on a line that moved goes stale, and the run says to bless.
+
 **What to do.** Look for a file an earlier release added:
 
 ```sh

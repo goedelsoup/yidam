@@ -2309,3 +2309,40 @@ fn a_decline_that_names_a_line_holds_the_files_question_back() {
         assert_eq!(report["skipped"], serde_json::json!([]), "{node}");
     }
 }
+
+/// A question adds lines above the finding, so `lint` calls it by another line. `accept` does not
+/// charge the draft with that, whether the baseline holds the finding or not, and still refuses a
+/// finding that is new to the file.
+#[test]
+fn accept_does_not_charge_a_draft_with_a_finding_whose_line_moved() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, RECORD, &linking(&["./gone-a.md"]));
+    commit(root, "decide: a choice");
+    let run = common::Run::of(yidam().current_dir(root).args(["lint", "--init-baseline"]));
+    assert!(run.success(), "{}{}", run.stdout, run.stderr);
+    append(root, RECORD, "See [it](./gone-b.md).\n");
+    commit(root, "revise: a second link");
+    assert_quoted(root, &[("open", "gone-b")]);
+    assert!(propose(root, &[]).success());
+
+    let before = state(root);
+    let third = hand_drafted(root, "third", |root| {
+        put(
+            root,
+            RECORD,
+            &linking(&["./gone-c.md", "./gone-a.md", "./gone-b.md"]),
+        );
+    });
+    let refused = propose(root, &["accept", &third]);
+    assert!(!refused.success(), "{}", refused.stdout);
+    // The new one, by the line `lint` gives.
+    let named = "  [broken-prose-link] .yidam/decisions/d.md:7 — `./gone-c.md`";
+    assert!(refused.stderr.contains(named), "{}", refused.stderr);
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before.0);
+
+    let run = propose(root, &["accept", &drafts(root)[0]]);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    // The entry names a line the finding is no longer on, which `lint` fails until it is blessed.
+    assert!(run.stdout.contains("no longer occur"), "{}", run.stdout);
+}

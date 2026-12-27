@@ -30,6 +30,10 @@
 //! fixes one and adds another leaves the count where it was, and that is not one: `lint` tells
 //! two findings of a check on a node apart by nothing, so it does not report the swap either.
 //!
+//! They are counted by file, where `lint` names a line. An `open:` draft adds lines above such a
+//! finding, so its name changes and the finding does not (#2937). A baseline entry that names the
+//! old line goes stale, and that is a row of the table and no failure the drafts bring.
+//!
 //! Undoing is `git reset --keep`, which refuses to discard a local change. The drafts stay on
 //! their branch throughout, so nothing this does can lose one.
 
@@ -40,6 +44,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::decline::Declines;
+use super::files::Files;
 use super::list::{open, OpenDraft, OpenProposal};
 use super::write::{current_branch, git, head, short_of};
 use crate::cmd::lint::model::Check;
@@ -308,8 +313,19 @@ struct Gate {
     diff: baseline::Diff,
     /// Dated findings that do not fail yet. Only these can fail later with nothing done.
     waiting: Vec<Key>,
-    /// Every finding's words, and whether it is one the ratchet counts.
-    said: Vec<(Key, String, bool)>,
+    /// Every finding `lint` has.
+    said: Vec<Said>,
+    files: Files,
+}
+
+/// One finding, under the check and the file it is about.
+struct Said {
+    key: Key,
+    /// What `lint` calls it, which can be a line of the file.
+    node: String,
+    words: String,
+    /// Whether the ratchet counts it.
+    gates: bool,
 }
 
 /// How many of `rows` are `key`.
@@ -350,17 +366,23 @@ fn unargued(diff: &baseline::Diff) -> Option<String> {
 impl Gate {
     fn read(root: &Path) -> Result<Self> {
         let checks = super::checks(root)?;
+        let files = Files::committed(root)?;
         let baseline::Gated { baseline, diff } = baseline::gate(root, &checks)?;
         let mut waiting = Vec::new();
         let mut said = Vec::new();
         for c in &checks {
             for v in &c.violations {
-                let key = (c.id.to_string(), v.node.clone());
+                let key = (c.id.to_string(), files.or_name(&v.node).to_string());
                 let gates = c.gates(v);
                 if v.age.is_some() && !gates {
                     waiting.push(key.clone());
                 }
-                said.push((key, v.detail.clone(), gates));
+                said.push(Said {
+                    key,
+                    node: v.node.clone(),
+                    words: v.detail.clone(),
+                    gates,
+                });
             }
         }
         Ok(Self {
@@ -369,30 +391,44 @@ impl Gate {
             diff,
             waiting,
             said,
+            files,
         })
+    }
+
+    /// `rows`, each under its file.
+    fn by_file(&self, rows: Vec<Key>) -> Vec<Key> {
+        let file = |node: String| self.files.or_name(&node).to_string();
+        rows.into_iter().map(|(c, node)| (c, file(node))).collect()
     }
 
     /// What fails now because of the drafts, one line each.
     ///
     /// By count: how many more findings of the pair the baseline does not hold, less those a
-    /// clock moved. Never more than the rise in what fails, so an entry that leaves the
-    /// baseline with its finding already failing is not charged a second time.
+    /// clock moved, and those whose entry stands under the line they were on. Never more than the
+    /// rise in what fails, so an entry that leaves the baseline with its finding already failing
+    /// is not charged a second time.
     fn brought(&self, before: &Self) -> Vec<String> {
         let mut out = Vec::new();
         if unargued(&before.diff).is_none() {
             out.extend(unargued(&self.diff).map(|said| format!("  {said}")));
         }
-        let (now, then) = (failing(&self.diff), failing(&before.diff));
-        let (new, held) = (introduced(&self.diff), introduced(&before.diff));
+        let both = |of: fn(&baseline::Diff) -> Vec<Key>| {
+            (
+                self.by_file(of(&self.diff)),
+                before.by_file(of(&before.diff)),
+            )
+        };
+        let (now, then) = both(failing);
+        let (new, held) = both(introduced);
+        let (stale, stood) = both(|diff| diff.resolved.clone());
         for key in new.iter().collect::<BTreeSet<_>>() {
             let rise = |now: &[Key], then: &[Key]| count(now, key).saturating_sub(count(then, key));
             let escalated = rise(&before.waiting, &self.waiting);
             let brought = rise(&new, &held)
                 .min(rise(&now, &then))
-                .saturating_sub(escalated);
-            let (check, node) = key;
+                .saturating_sub(escalated + rise(&stale, &stood));
             let lines = self.words(key, before).into_iter().take(brought);
-            out.extend(lines.map(|said| format!("  [{check}] {node} — {said}")));
+            out.extend(lines.map(|s| format!("  [{}] {} — {}", key.0, s.node, s.words)));
         }
         out
     }
@@ -407,20 +443,19 @@ impl Gate {
         less(failing(&self.diff), &failing(&then))
     }
 
-    /// The words of `key`'s findings, the ones not said `before` first.
-    fn words(&self, key: &Key, before: &Self) -> Vec<&str> {
+    /// `key`'s findings, the ones whose words were not said `before` first.
+    fn words(&self, key: &Key, before: &Self) -> Vec<&Said> {
         let mut then: Vec<&str> = before
             .said
             .iter()
-            .filter(|(k, ..)| k == key)
-            .map(|(_, said, _)| said.as_str())
+            .filter(|s| s.key == *key)
+            .map(|s| s.words.as_str())
             .collect();
-        let now = self.said.iter().filter(|(k, _, gates)| *gates && k == key);
-        let (old, mut new): (Vec<&str>, Vec<&str>) =
-            now.map(|(_, said, _)| said.as_str()).partition(|said| {
-                let at = then.iter().position(|t| t == said);
-                at.map(|i| then.swap_remove(i)).is_some()
-            });
+        let now = self.said.iter().filter(|s| s.gates && s.key == *key);
+        let (old, mut new): (Vec<&Said>, Vec<&Said>) = now.partition(|s| {
+            let at = then.iter().position(|t| *t == s.words);
+            at.map(|i| then.swap_remove(i)).is_some()
+        });
         new.extend(old);
         new
     }

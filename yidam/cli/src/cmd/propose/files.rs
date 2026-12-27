@@ -31,7 +31,7 @@ pub(super) const NO_FILE: &str = "it names no file committed under `.yidam/`, an
 pub(super) struct Files(BTreeSet<String>);
 
 impl Files {
-    fn committed(root: &Path) -> Result<Self> {
+    pub fn committed(root: &Path) -> Result<Self> {
         let held = Git::new(root)
             .args(["ls-tree", "-r", "--name-only", "HEAD", "--", ".yidam"])
             .nul_fields()?;
@@ -52,6 +52,11 @@ impl Files {
             .into_iter()
             .chain([node])
             .find(|path| self.holds(path))
+    }
+
+    /// The file `node` names, or `node` where it names none.
+    pub fn or_name<'n>(&self, node: &'n str) -> &'n str {
+        self.of(node).unwrap_or(node)
     }
 }
 

@@ -358,13 +358,12 @@ fn gating(root: &Path, checks: &[lint::model::Check], files: &Files) -> Result<L
     let d = baseline::gate(root, checks)?.diff;
     // A dated finding's words count the commits since.
     let dated = |id: &str| checks.iter().any(|c| c.id == id && c.escalation_eligible);
-    let file = |node| files.of(node).unwrap_or(node);
     let mut out = Live::default();
     for i in &d.introduced {
-        out.insert(&i.check, file(&i.node), &i.detail, dated(&i.check));
+        out.insert(&i.check, files.or_name(&i.node), &i.detail, dated(&i.check));
     }
     for e in &d.expired {
-        out.insert(&e.check, file(&e.node), &e.detail, dated(&e.check));
+        out.insert(&e.check, files.or_name(&e.node), &e.detail, dated(&e.check));
     }
     Ok(out)
 }
