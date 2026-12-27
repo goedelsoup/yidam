@@ -311,12 +311,21 @@ pub fn reinstall_from_cache(name: &str, tonpa_dir: &Path) -> Result<()> {
 /// dependency name has a segment starting with a dot (#2000).
 const SWAP_DIR: &str = ".swap";
 
-/// Unpack `data` as `<tonpa_dir>/<name>/`, replacing the whole installed copy, and only once
-/// every entry of the bundle has been read.
+/// Unpack `data` as `<tonpa_dir>/<name>/`, as [`swap_in`] puts a copy in place.
+fn swap_in_bundle(
+    data: &[u8],
+    tonpa_dir: &Path,
+    name: &str,
+) -> Result<(crate::deps::BundleManifest, Option<String>)> {
+    swap_in(tonpa_dir, name, |fresh| extract_bundle(data, fresh))
+}
+
+/// Put what `write` makes at `<tonpa_dir>/<name>/`, replacing the whole installed copy, and only
+/// once `write` has returned without an error. A bundle and a pinned path both install by it.
 ///
 /// `extract_bundle` writes as it reads, and over a directory that already held a copy it
 /// overwrote the cached `bundle.yiz` with bytes that then failed to read (#1982), and left
-/// every file the new bundle no longer carries (#1983). Here the bundle is unpacked into
+/// every file the new bundle no longer carries (#1983). Here `write` is given
 /// `.swap/<name>.new`; a failure removes that and leaves the copy as it was. Then the copy
 /// is moved to `.swap/<name>.old`, the new one into its place, and the old one removed.
 ///
@@ -327,11 +336,11 @@ const SWAP_DIR: &str = ".swap";
 /// A name with a separator, `org/up`, stages as `.swap/org/up.new` and installs as `org/up/`:
 /// the copy's parent is made before the move in, and the staging parents emptied by this run
 /// are removed after it, `.swap` itself last.
-fn swap_in_bundle(
-    data: &[u8],
+pub(super) fn swap_in<T>(
     tonpa_dir: &Path,
     name: &str,
-) -> Result<(crate::deps::BundleManifest, Option<String>)> {
+    write: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
     let dest = tonpa_dir.join(name);
     let swap = tonpa_dir.join(SWAP_DIR);
     let fresh = swap.join(format!("{name}.new"));
@@ -341,8 +350,8 @@ fn swap_in_bundle(
         return Err(e);
     }
 
-    let unpacked = match extract_bundle(data, &fresh) {
-        Ok(unpacked) => unpacked,
+    let written = match write(&fresh) {
+        Ok(written) => written,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&fresh);
             prune_swap(&swap, name);
@@ -370,7 +379,7 @@ fn swap_in_bundle(
     // The new copy is in place; an `.old` this cannot remove is cleared by the next run.
     let _ = std::fs::remove_dir_all(&old);
     prune_swap(&swap, name);
-    Ok(unpacked)
+    Ok(written)
 }
 
 /// Clear what a killed run left under `.swap/` for one name, as [`swap_in_bundle`] says.

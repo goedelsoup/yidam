@@ -48,8 +48,9 @@ pub(crate) fn not_git(e: &DirEntry) -> bool {
     }
 }
 
-/// [`not_git`] by name alone, for a walk that is compared with a tree git holds. Git commits no
-/// `.git`, but it does commit the files of a bare repository, and those are in its tree.
+/// [`not_git`] by name alone, for a walk that is compared with a tree git holds. `git add` takes no
+/// `.git`, but it does take the files of a bare repository, and those are in the tree. A tree can
+/// hold a `.git` all the same, and a pin of one is refused.
 pub(crate) fn not_named_git(e: &DirEntry) -> bool {
     e.depth() == 0 || !is_git_name(e.file_name())
 }

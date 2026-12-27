@@ -946,15 +946,20 @@ impl GitEntries {
     /// Two readings, so that what is kept is one path for each `HEAD` and not one for each
     /// directory every entry is in. The second is made only where there is a `HEAD`.
     fn of(archive: &[u8]) -> anyhow::Result<Self> {
+        Self::among(|f| each_path(archive, f))
+    }
+
+    /// Of the paths `each` gives to what it is passed, joined by `/` and in lower case.
+    fn among(each: impl Fn(&mut dyn FnMut(&str)) -> anyhow::Result<()>) -> anyhow::Result<Self> {
         let mut heads = std::collections::BTreeMap::<String, Vec<&'static str>>::new();
-        each_path(archive, |path| {
+        each(&mut |path| {
             let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
             if name == "head" {
                 heads.entry(dir.to_string()).or_default();
             }
         })?;
         if !heads.is_empty() {
-            each_path(archive, |path| {
+            each(&mut |path| {
                 let mut at = 0;
                 for part in path.split('/') {
                     let kind = ["objects", "refs", "packed-refs", "commondir"]
@@ -998,8 +1003,20 @@ impl GitEntries {
     }
 }
 
+/// The first of `paths`, `/`-joined, that a git directory among them holds.
+#[cfg(feature = "tonpa")]
+pub(crate) fn first_in_git_dir(paths: &[String]) -> anyhow::Result<Option<&String>> {
+    let git = GitEntries::among(|f| {
+        paths.iter().for_each(|p| f(&p.to_ascii_lowercase()));
+        Ok(())
+    })?;
+    Ok(paths
+        .iter()
+        .find(|p| git.hold(&p.split('/').map(str::to_string).collect::<Vec<_>>())))
+}
+
 /// `f` of each entry's path, its plain components joined by `/` and in lower case.
-fn each_path(archive: &[u8], mut f: impl FnMut(&str)) -> anyhow::Result<()> {
+fn each_path(archive: &[u8], f: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
     for entry in tar::Archive::new(gz).entries()? {
         let entry = entry?;
@@ -1390,7 +1407,7 @@ pub fn extract_bundle(
 
 /// The first git directory at or under `dest`, by the names the disk gives. `dest` itself is held
 /// to its layout alone. An entry that cannot be read is passed over, as git could not read it.
-fn git_dir_on_disk(dest: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir_on_disk(dest: &Path) -> Option<PathBuf> {
     walkdir::WalkDir::new(dest)
         .into_iter()
         .filter_map(Result::ok)
