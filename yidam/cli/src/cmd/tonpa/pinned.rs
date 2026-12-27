@@ -362,6 +362,13 @@ pub fn materialize(
                 .map(move |(file, _)| format!("roles/{role}/{file}"))
         }))
         .collect();
+    // As git names them: a role may be called `..`, and joining it would hide that.
+    if let Some(path) = paths
+        .iter()
+        .find(|p| p.split('/').any(|part| matches!(part, "" | "." | "..")))
+    {
+        bail!("{name} at {sha} has a path outside itself: {path}");
+    }
     if let Some(path) = crate::deps::first_in_git_dir(&paths)? {
         return Err(holds_git_dir(name, sha, path));
     }
@@ -824,11 +831,17 @@ mod tests {
                 (format!("{dir}/{refs}/x"), "x"),
             ]
         };
+        // By its name alone: what is in it does not make it one.
+        let named = |dir: &str| vec![(format!("{dir}/config"), "[core]\n")];
         for (what, files, refused) in [
-            ("name", held("evil/.git", "objects", "refs"), true),
-            ("case", held("evil/deep/.GIT", "objects", "refs"), true),
-            ("layout", held("x.git", "objects", "refs"), true),
-            ("disk", held("x", "object\u{17f}", "ref\u{17f}"), folds),
+            ("name", named("evil/.git"), true),
+            ("case", named("evil/deep/.GIT"), true),
+            ("layout", held("x.git", "objects", "refs").to_vec(), true),
+            (
+                "disk",
+                held("x", "object\u{17f}", "ref\u{17f}").to_vec(),
+                folds,
+            ),
         ] {
             let files: Vec<_> = files.iter().map(|(p, b)| (p.as_str(), *b)).collect();
             let sha = commit_with_roles(&s, &files);
@@ -842,6 +855,49 @@ mod tests {
                 assert!(!tonpa.join("org/sib/roles").exists(), "{what}");
                 assert_eq!(std::fs::read_dir(&tonpa).unwrap().count(), 1, "{what}");
             }
+        }
+    }
+
+    /// A copy an earlier release installed may hold a git directory, and the lock it wrote is over
+    /// the files of it. It is neither intact nor merely different: what to do is said (#2955).
+    #[test]
+    fn an_installed_copy_that_holds_a_git_directory_is_named_with_what_to_do() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        for dir in ["evil/.git", "x.git"] {
+            let files = ["HEAD", "objects/x", "refs/x"].map(|f| format!("{dir}/{f}"));
+            let files: Vec<_> = files.iter().map(|f| (f.as_str(), "x")).collect();
+            let sha = commit_with_roles(&s, &files);
+            let mut locked =
+                materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+            let roles = read_roles_at(&s, &sha).unwrap();
+            for (role, files) in &roles {
+                let at = tonpa.join("sib/roles").join(role);
+                write_tree(&at, files, "sib", &sha, "role").unwrap();
+                let digest = crate::deps::tree_digest(files);
+                locked.roles.insert(role.clone(), digest);
+            }
+            let e = crate::deps::verify_installed("sib", &tonpa, &locked);
+            let e = e.map(|same| format!("verified: {same}")).unwrap_err();
+            let e = e.to_string();
+            assert!(e.contains(&format!("roles/{dir}")), "{e}");
+            assert!(e.contains("delete .yidam/tonpa/sib"), "{e}");
+            assert!(tonpa.join("sib/roles").join(dir).join("HEAD").is_file());
+        }
+    }
+
+    /// A tree may name a role `..`, which would put its files beside `roles/`.
+    #[test]
+    fn a_role_that_is_no_name_is_refused_and_the_copy_stays() {
+        let (tmp, s, first, _) = sibling();
+        let tonpa = tmp.path().join("consumer/.yidam/tonpa");
+        let locked = materialize("sib", "../sibling", &s, &first, None, &tonpa, None).unwrap();
+        for role in ["..", "."] {
+            let sha = commit_with_roles(&s, &[(&format!("{role}/x"), "x")]);
+            let e = materialize("sib", "../sibling", &s, &sha, None, &tonpa, None);
+            let e = e.map(|_| "installed").unwrap_err().to_string();
+            assert!(e.contains("outside itself"), "{e}");
+            assert!(crate::deps::verify_installed("sib", &tonpa, &locked).unwrap());
         }
     }
 

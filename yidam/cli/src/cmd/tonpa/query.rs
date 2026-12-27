@@ -6,6 +6,7 @@ use super::config::{
     LockedPackage,
 };
 use super::install::{corpus_nodes, install_package, latest_tag, no_bundle_on, verify_installed};
+use crate::deps::git_dir_installed;
 
 // ── list ──────────────────────────────────────────────────────────────────────
 
@@ -62,7 +63,10 @@ pub fn cmd_status(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
             let at = short(rev);
             match locked {
                 Some(lk) if lk.rev.as_deref() == Some(rev) => {
-                    if verify_installed(name, tonpa_dir, lk).unwrap_or(false) {
+                    if let Some(why) = git_dir_installed(name, tonpa_dir, lk) {
+                        println!("  [git directory]  {name}  → {rel} @ {at}  — {why}");
+                        issues += 1;
+                    } else if verify_installed(name, tonpa_dir, lk).unwrap_or(false) {
                         println!("  [ok]             {name}  → {rel} @ {at}  (path, pinned)");
                     } else if !crate::deps::installed_marker(name, tonpa_dir, lk).exists() {
                         println!("  [not installed]  {name}  → {rel} @ {at}  — run `yidam tonpa install`");
@@ -109,6 +113,9 @@ pub fn cmd_status(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
             Some(lk) => {
                 if !tonpa_dir.join(name).exists() {
                     println!("  [not installed]  {name}  — run `yidam tonpa install`");
+                    issues += 1;
+                } else if let Some(why) = git_dir_installed(name, tonpa_dir, lk) {
+                    println!("  [git directory]  {name}  — {why}");
                     issues += 1;
                 } else if verify_installed(name, tonpa_dir, lk).unwrap_or(false) {
                     // Installed and intact, but a fresh clone could not install it again
@@ -178,7 +185,8 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
         return Ok(());
     }
 
-    let mut failed = false;
+    // Whether a copy is one that installing alone does not mend.
+    let (mut failed, mut holding) = (false, false);
     // An export declared and not locked is what a CLI from before exports leaves behind: its
     // `install` rewrote the entry without one (RFC-0063 §1, "Older CLIs"). The hashes below
     // would pass it, because there is no export hash to compare.
@@ -220,6 +228,11 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
                 continue;
             }
         }
+        if let Some(why) = git_dir_installed(&p.name, tonpa_dir, p) {
+            println!("  FAIL  {} — {why}", p.name);
+            (failed, holding) = (true, true);
+            continue;
+        }
         if verify_installed(&p.name, tonpa_dir, p)? {
             // A base the pin does not declare is somebody else's word for where the dependency's
             // owner publishes. One missing from the lock is an older `tonpa`'s, and no lie.
@@ -256,9 +269,12 @@ pub fn cmd_verify(tonpa_dir: &Path, config_path: &Path, lock_path: &Path) -> Res
     }
 
     if failed {
-        return Err(crate::report::GateFailed::saying(
-            "verification failed — run `yidam tonpa install` to restore",
-        )
+        return Err(crate::report::GateFailed::saying(if holding {
+            "verification failed — each line above says what restores that dependency, or run \
+             `yidam tonpa install`"
+        } else {
+            "verification failed — run `yidam tonpa install` to restore"
+        })
         .into());
     }
     println!("All {} package(s) verified.", lock.packages.len());
@@ -302,6 +318,12 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                 .find(|p| &p.name == name && p.rev.as_deref() == Some(rev))
                 .cloned();
             if let Some(lk) = &existing {
+                // Left for its owner to delete, rather than replaced.
+                if let Some(why) = git_dir_installed(name, tonpa_dir, lk) {
+                    eprintln!("  FAIL {name}: {why}");
+                    failed.push(name.clone());
+                    continue;
+                }
                 // An export added or changed since the lock was written is not installed,
                 // whatever the corpus digest says.
                 // So are roles the lock does not hash (RFC-0079 §11).

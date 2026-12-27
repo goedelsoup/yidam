@@ -619,6 +619,53 @@ fn install_restores_a_pinned_path_at_its_commit() {
     assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
 }
 
+/// An installed copy that holds a git directory is not installed cleanly, and each command that
+/// looks at the copy says so and what to do. None of them deletes it (#2955).
+#[test]
+fn a_copy_that_holds_a_git_directory_is_reported_and_left_in_place() {
+    let (_tmp, consumer, _producer, sha) = pinned_fixture();
+    assert_eq!(
+        run(&consumer, &["tonpa", "add", &format!("../producer@{sha}")]).code,
+        0
+    );
+    let copy = consumer.join(".yidam/tonpa/producer");
+    let git = copy.join("roles/x.git");
+    for file in ["HEAD", "objects/x", "refs/x"] {
+        std::fs::create_dir_all(git.join(file).parent().unwrap()).unwrap();
+        std::fs::write(git.join(file), "x").unwrap();
+    }
+    for args in [
+        &["tonpa", "verify"][..],
+        &["tonpa", "status"],
+        &["tonpa", "install"],
+        &["doctor"],
+    ] {
+        let r = run(&consumer, args);
+        let said = format!("{}{}", r.stdout, r.stderr);
+        // `status` prints what it finds and exits 0 for all of it.
+        assert_eq!(r.code == 0, args.contains(&"status"), "{args:?}: {said}");
+        assert!(
+            said.contains("git directory at roles/x.git"),
+            "{args:?}: {said}"
+        );
+        assert!(
+            said.contains("delete .yidam/tonpa/producer"),
+            "{args:?}: {said}"
+        );
+        assert!(git.join("HEAD").is_file(), "{args:?} deleted it");
+    }
+
+    std::fs::remove_dir_all(&copy).unwrap();
+    for args in [
+        ["tonpa", "install"],
+        ["tonpa", "verify"],
+        ["tonpa", "status"],
+    ] {
+        let r = run(&consumer, &args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+    }
+}
+
 /// `update` moves the pin to the producer's HEAD, in the declaration and the lock at once —
 /// the refresh commit city-engine made by hand across 58 files.
 #[test]

@@ -9,21 +9,29 @@ that worktrees share. A submodule's `.git` file is left out too.
 
 A bundle of such a corpus is smaller when it is next built, so its digest changes.
 An index or embeddings archive that held a git directory changes digest too, at the next push.
-No hash in a `tonpa.lock` changes, and an installed dependency still matches its pin.
+No hash in a `tonpa.lock` changes. An installed dependency that holds no git directory still matches
+its pin.
 
 **A bundle's git directory is no longer unpacked.** Installing a bundle that an earlier release built
 leaves it out. A bundle that would still unpack to one is refused, and what it wrote is removed.
-A copy that is already installed keeps it until it is installed again.
 
 **A pinned path dependency that holds a git directory is refused.** That is one with a `rev` whose
 commit has a git directory under `.yidam/corpus` or `.yidam/roles`. The files of a bare clone are one.
-Such a pin installed before. The copy already installed stays as it was and still matches its lock.
+Such a pin installed before.
+
+**An installed dependency that holds a git directory is reported.** `yidam tonpa verify`,
+`yidam tonpa install` and `yidam doctor` fail on it, and `yidam tonpa status` shows it. Commands that check the installed copy, such as
+`yidam intersect run`, refuse it. Each names the folder to delete. None of them deletes it.
+
+**`yidam vault pull` refuses an index or embeddings archive that holds a git directory.** An earlier
+release packed one from a corpus that had it there. The index and embeddings already here are kept.
 
 **`yidam vault push` refuses a symbolic link inside `.yidam/index` or `.yidam/embeddings`.** Before,
 it packed what the link led to. Either directory may still be a link itself.
 
 **What to do.** Build the bundle again with `yidam bundle`. To clear a git directory from an installed
-dependency, delete its folder under `.yidam/tonpa/` and run `yidam tonpa install`. If a pin is
+dependency, delete its folder under `.yidam/tonpa/` and run `yidam tonpa install`. If a pull is
+refused, build the index or embeddings again and push them again. If a pin is
 refused, remove the git directory from the dependency, commit, and pin that commit. If a push names a
 link, put the files in its place. A corpus with no repository inside it, and no such link, is not
 affected.

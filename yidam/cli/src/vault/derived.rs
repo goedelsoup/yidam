@@ -217,10 +217,10 @@ pub fn unpack_from(root: &Path, d: Derived, blob: &Path) -> Result<()> {
     let staged = with_suffix(&dest, "incoming");
     let _ = std::fs::remove_dir_all(&staged);
     std::fs::create_dir_all(&staged)?;
-    let f = std::fs::File::open(blob).with_context(|| format!("opening {}", blob.display()))?;
-    tar::Archive::new(flate2::read::GzDecoder::new(f))
-        .unpack(&staged)
-        .with_context(|| format!("unpacking the {} archive", d.kind()))?;
+    if let Err(e) = unpack_staged(d, blob, &staged) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(e);
+    }
 
     let replaced = with_suffix(&dest, "replaced");
     let _ = std::fs::remove_dir_all(&replaced);
@@ -243,6 +243,25 @@ pub fn unpack_from(root: &Path, d: Derived, blob: &Path) -> Result<()> {
             Err(e).with_context(|| format!("moving the new {} into place", d.kind()))
         }
     }
+}
+
+/// Unpack `blob` into `staged`, and refuse it where that makes a git directory: a release before
+/// [`entries`] left them out packed one with the rest (#2955).
+fn unpack_staged(d: Derived, blob: &Path, staged: &Path) -> Result<()> {
+    let f = std::fs::File::open(blob).with_context(|| format!("opening {}", blob.display()))?;
+    tar::Archive::new(flate2::read::GzDecoder::new(f))
+        .unpack(staged)
+        .with_context(|| format!("unpacking the {} archive", d.kind()))?;
+    let Some(at) = crate::deps::git_dir_on_disk(staged) else {
+        return Ok(());
+    };
+    bail!(
+        "the {} archive holds a git directory at {}, so it is not unpacked, and what was here is \
+         kept.\n  Build it again with `{}` and push it again.",
+        d.kind(),
+        crate::paths::rel_to(staged, &at),
+        d.built_by()
+    )
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -476,6 +495,35 @@ mod tests {
         // Nothing is left beside it.
         assert!(!with_suffix(&out, "incoming").exists());
         assert!(!with_suffix(&out, "replaced").exists());
+    }
+
+    /// An earlier release packed what was there, a git directory included (#2955).
+    #[test]
+    fn an_archive_that_holds_a_git_directory_is_refused_and_the_old_index_stays() {
+        use crate::archive::hostile::{file, gz};
+        for d in [Derived::Index, Derived::Embeddings] {
+            for held in [
+                vec!["x/.git/config"],
+                vec!["x.git/HEAD", "x.git/objects/x", "x.git/refs/x"],
+            ] {
+                let tmp = TempDir::new().unwrap();
+                let here = d.path(tmp.path());
+                std::fs::create_dir_all(&here).unwrap();
+                std::fs::write(here.join("old"), "old").unwrap();
+                let mut packed = vec![file("new", b"new")];
+                packed.extend(held.iter().map(|n| file(n, b"x")));
+                let blob = tmp.path().join("packed");
+                std::fs::write(&blob, gz(&packed)).unwrap();
+
+                let e = unpack_from(tmp.path(), d, &blob).unwrap_err().to_string();
+                assert!(
+                    e.contains("git directory") && e.contains(d.built_by()),
+                    "{e}"
+                );
+                assert_eq!(entries(&here).unwrap(), [PathBuf::from("old")]);
+                assert!(!with_suffix(&here, "incoming").exists());
+            }
+        }
     }
 
     /// A pull replaces what is there, and leaves nothing of the old one behind.

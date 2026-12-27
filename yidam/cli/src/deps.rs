@@ -836,6 +836,9 @@ pub fn installed_marker(name: &str, tonpa_dir: &Path, locked: &LockedPackage) ->
 /// against the archive's entries, since those trees are what every reader reads. A pinned
 /// path dependency has no archive, so its entry is checked by [`corpus_digest`] over the
 /// materialised tree instead.
+///
+/// A copy that holds a git directory is an error, [`git_dir_installed`]'s, whatever its hashes:
+/// installing over it would delete what somebody may have put there, so it is left to them.
 pub fn verify_installed(
     name: &str,
     tonpa_dir: &Path,
@@ -844,6 +847,9 @@ pub fn verify_installed(
     let marker = installed_marker(name, tonpa_dir, locked);
     if !marker.exists() {
         return Ok(false);
+    }
+    if let Some(why) = git_dir_installed(name, tonpa_dir, locked) {
+        anyhow::bail!(why);
     }
     if locked.rev.is_some() {
         if corpus_digest(&marker)? != locked.sha256 {
@@ -873,6 +879,23 @@ pub fn verify_installed(
     // (#2294): its `corpus/` and `roles/` are the pin only when they hold the archive's
     // entries under them, byte for byte, and nothing else.
     unpacked_matches_archive(&data, &tonpa_dir.join(name))
+}
+
+/// What to say of an installed copy that holds a git directory, or `None` for one that does not. An
+/// earlier release could install one (#2955). For a caller that takes an error of
+/// [`verify_installed`] for a copy that is merely different.
+pub fn git_dir_installed(name: &str, tonpa_dir: &Path, locked: &LockedPackage) -> Option<String> {
+    let copy = tonpa_dir.join(name);
+    let at = git_dir_on_disk(&copy)?;
+    let pin = match locked.rev {
+        Some(_) => "; a commit that holds one is refused, so pin one that does not",
+        None => "",
+    };
+    Some(format!(
+        "the installed copy holds a git directory at {}; delete .yidam/tonpa/{name} and run \
+         `yidam tonpa install`{pin}",
+        crate::paths::rel_to(&copy, &at)
+    ))
 }
 
 /// The trees under a fetched bundle that readers read in place of its archive.
