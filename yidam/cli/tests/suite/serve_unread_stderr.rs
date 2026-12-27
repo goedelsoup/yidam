@@ -381,10 +381,11 @@ mod onnx_runtime {
         retrieve(&addr);
         healthy(&addr);
 
-        // It did log, and what it said comes out as lines of the server's own.
+        // It did log, and what it said comes out as lines of the server's own. Which comes first
+        // is the platform's.
         drop(full);
-        let (said, _) = read_until(stderr, |_| true);
-        assert!(said[0].starts_with("onnxruntime: Verbose: "), "{said:?}");
+        let (said, _) = read_until(stderr, |l| l.starts_with("onnxruntime: Verbose: "));
+        assert!(said[0].starts_with("onnxruntime: "), "{said:?}");
     }
 
     /// Given a logger, `ort` asks ONNX Runtime for every line it has. The server still says only
