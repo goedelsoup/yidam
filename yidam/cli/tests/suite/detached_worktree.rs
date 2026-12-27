@@ -475,6 +475,41 @@ fn setup_does_not_trust_what_an_interrupted_one_left() {
     assert!(linked.join(node).is_file());
 }
 
+/// A branch that commits `.yidam` or `.yidam/tonpa` as a link: named before anything is copied,
+/// and what the link leads to is as it was.
+#[test]
+fn setup_copies_nothing_through_a_link() {
+    for link in [".yidam", ".yidam/tonpa"] {
+        let desk = Desk::new();
+        let away = desk.dir.path().join("away");
+        let at = desk.linked().join(link);
+        std::fs::rename(&at, &away).unwrap();
+        std::os::unix::fs::symlink(&away, &at).unwrap();
+        let held = || -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+            walkdir::WalkDir::new(&away)
+                .into_iter()
+                .map(|e| e.unwrap().into_path())
+                .map(|p| (p.clone(), std::fs::read(p).ok()))
+                .collect()
+        };
+        let before = held();
+        let run = desk.setup();
+        run.failed();
+        says(
+            &run,
+            &[&format!(
+                "INCOMPLETE: {link} is a symlink, so nothing is installed"
+            )],
+        );
+        assert!(!run.said().contains("Ready"), "{}", run.said());
+        assert_eq!(held(), before, "{link}");
+
+        std::fs::remove_file(&at).unwrap();
+        std::fs::rename(&away, &at).unwrap();
+        says(desk.setup().ok(), &["Ready. To start"]);
+    }
+}
+
 #[test]
 fn setup_with_a_dependency_it_cannot_get_names_it_and_exits_nonzero() {
     let desk = Desk::new();

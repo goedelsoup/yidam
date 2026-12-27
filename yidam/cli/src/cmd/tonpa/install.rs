@@ -319,6 +319,17 @@ fn swap_in_bundle(
     swap_in(tonpa_dir, name, |fresh| extract_bundle(data, fresh))
 }
 
+/// Refuse to install or remove `name` where a link stands in the way of its copy, of its staging
+/// or of the lock that is saved after it.
+pub(super) fn refuse_links(tonpa_dir: &Path, name: &str) -> Result<()> {
+    crate::deps::refuse_linked(tonpa_dir, name)?;
+    crate::deps::refuse_linked(tonpa_dir, super::config::LOCK_FILE)?;
+    for staged in ["new", "old"] {
+        crate::deps::refuse_linked(tonpa_dir, &format!("{SWAP_DIR}/{name}.{staged}"))?;
+    }
+    Ok(())
+}
+
 /// Put what `write` makes at `<tonpa_dir>/<name>/`, replacing the whole installed copy, and only
 /// once `write` has returned without an error. A bundle and a pinned path both install by it.
 ///
@@ -340,6 +351,7 @@ pub(super) fn swap_in<T>(
     name: &str,
     write: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T> {
+    refuse_links(tonpa_dir, name)?;
     let dest = tonpa_dir.join(name);
     let swap = tonpa_dir.join(SWAP_DIR);
     let fresh = swap.join(format!("{name}.new"));

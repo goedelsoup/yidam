@@ -1440,6 +1440,70 @@ pub fn extract_bundle(
     unpacked
 }
 
+/// Refuse to change what is at `<tonpa_dir>/<rel>` through a link.
+///
+/// `.yidam`, `.yidam/tonpa` and each directory from there down to `rel` itself are looked at and
+/// not followed. tonpa makes every one of them itself, and one not there yet is fine.
+///
+/// What installs calls this before it fetches or makes anything, rather than [`extract_bundle`]
+/// at the end of it: by then the directories are made, and a pinned path is not unpacked at all.
+pub(crate) fn refuse_linked(tonpa_dir: &Path, rel: &str) -> anyhow::Result<()> {
+    let mut held: Vec<PathBuf> = tonpa_dir
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    held.push(tonpa_dir.to_path_buf());
+    for part in Path::new(rel).components() {
+        held.push(held[held.len() - 1].join(part));
+    }
+    match held.iter().find(|at| is_link(at)) {
+        Some(at) => Err(linked(tonpa_dir, at)),
+        None => Ok(()),
+    }
+}
+
+/// [`refuse_linked`] for `.yidam/tonpa.toml`, which is beside `.yidam/tonpa` and not in it.
+#[cfg(feature = "tonpa")]
+pub(crate) fn refuse_linked_config(config_path: &Path) -> anyhow::Result<()> {
+    let tonpa_dir = config_path.with_extension("");
+    match [config_path.parent(), Some(config_path)]
+        .into_iter()
+        .flatten()
+        .find(|at| is_link(at))
+    {
+        Some(at) => Err(linked(&tonpa_dir, at)),
+        None => Ok(()),
+    }
+}
+
+/// [`refuse_linked`], and the same of a link anywhere inside `<tonpa_dir>/<name>`: for a cluster
+/// pod, which installs into the tree it checked out. A copy that tonpa installed holds no link.
+pub(crate) fn refuse_linked_copy(tonpa_dir: &Path, name: &str) -> anyhow::Result<()> {
+    refuse_linked(tonpa_dir, name)?;
+    match walkdir::WalkDir::new(tonpa_dir.join(name))
+        .into_iter()
+        .filter_map(Result::ok)
+        .find(|e| is_link(e.path()))
+    {
+        Some(e) => Err(linked(tonpa_dir, e.path())),
+        None => Ok(()),
+    }
+}
+
+fn is_link(at: &Path) -> bool {
+    at.symlink_metadata().is_ok_and(|m| m.is_symlink())
+}
+
+fn linked(tonpa_dir: &Path, at: &Path) -> anyhow::Error {
+    let root = tonpa_dir.ancestors().nth(2).unwrap_or(tonpa_dir);
+    anyhow::anyhow!(
+        "`{}` is a symlink, so nothing is installed, written or removed through it; remove it, \
+         or put a real file or directory in its place",
+        crate::paths::rel_to(root, at)
+    )
+}
+
 /// The first git directory or `.git` file at or under `dest`, by the names the disk gives.
 pub(crate) fn git_dir_on_disk(dest: &Path) -> Option<PathBuf> {
     git_dirs_on_disk(dest)

@@ -667,6 +667,174 @@ fn a_copy_that_holds_a_git_directory_is_reported_and_left_in_place() {
     }
 }
 
+/// `add`, `install` and `update` install through no link: each names it and exits 2, and what the
+/// link leads to is as it was. With the link gone, the same `install` installs.
+#[test]
+#[cfg(unix)]
+fn a_dependency_is_not_installed_through_a_link() {
+    for link in [
+        ".yidam",
+        ".yidam/tonpa",
+        ".yidam/tonpa/producer",
+        ".yidam/tonpa/.swap",
+    ] {
+        let (tmp, consumer, _, sha) = pinned_fixture();
+        let away = tmp.path().join("away");
+        let declared =
+            format!("[dependencies.producer]\npath = \"../producer\"\nrev = \"{sha}\"\n");
+        std::fs::remove_dir_all(consumer.join(".yidam")).unwrap();
+        for at in ["producer", "producer.new", "tonpa/producer"] {
+            std::fs::create_dir_all(away.join(at)).unwrap();
+            std::fs::write(away.join(at).join("kept.txt"), "kept").unwrap();
+        }
+        let at = consumer.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&away, &at).unwrap();
+
+        let said = format!("`{link}` is a symlink, so nothing is installed, written or removed");
+        let refused = |args: &[&str]| {
+            let before = linked_to(&away);
+            let r = run(&consumer, args);
+            assert_eq!(r.code, 2, "{link}, {args:?}: {}", r.said());
+            assert!(r.stderr.contains(&said), "{link}, {args:?}: {}", r.said());
+            assert_eq!(linked_to(&away), before, "{link}, {args:?}");
+        };
+        refused(&["tonpa", "add", &format!("../producer@{sha}")]);
+        std::fs::write(consumer.join(".yidam/tonpa.toml"), &declared).unwrap();
+        refused(&["tonpa", "install"]);
+        refused(&["tonpa", "update"]);
+
+        std::fs::remove_file(&at).unwrap();
+        std::fs::create_dir_all(consumer.join(".yidam")).unwrap();
+        std::fs::write(consumer.join(".yidam/tonpa.toml"), &declared).unwrap();
+        let r = run(&consumer, &["tonpa", "install"]);
+        assert_eq!(r.code, 0, "{link}: {}", r.said());
+        assert!(consumer.join(".yidam/tonpa/producer/corpus").is_dir());
+    }
+}
+
+/// Every path under `dir`, with a file's bytes.
+#[cfg(unix)]
+fn linked_to(dir: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Option<Vec<u8>>> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .map(|e| e.unwrap())
+        .map(|e| (e.path().to_path_buf(), std::fs::read(e.path()).ok()))
+        .collect()
+}
+
+/// A fetched dependency that is installed, with one part of it then moved away and linked back:
+/// `install`, `update` and `remove` each name the link and exit 2, and change neither what it
+/// leads to nor the declaration. With the part back in its place, `remove` removes the dependency.
+#[test]
+#[cfg(unix)]
+fn a_fetched_dependency_is_not_changed_through_a_link() {
+    for (name, link) in [
+        ("upstream", ".yidam"),
+        ("upstream", ".yidam/tonpa"),
+        ("upstream", ".yidam/tonpa/upstream"),
+        ("upstream", ".yidam/tonpa/tonpa.lock"),
+        ("upstream", ".yidam/tonpa.toml"),
+        ("upstream", ".yidam/tonpa/.swap/upstream.new"),
+        ("org/up", ".yidam/tonpa"),
+        ("org/up", ".yidam/tonpa/org"),
+        ("org/up", ".yidam/tonpa/.swap/org"),
+    ] {
+        let (tmp, consumer, _) = fetched_added_as(name);
+        let away = tmp.path().join("away");
+        std::fs::create_dir(&away).unwrap();
+        let (at, moved) = (consumer.join(link), away.join("moved"));
+        let staging = link.contains(".swap");
+        if staging {
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(moved.join("up.new")).unwrap();
+            std::fs::write(moved.join("up.new/kept.txt"), "kept").unwrap();
+        } else {
+            std::fs::rename(&at, &moved).unwrap();
+        }
+        std::os::unix::fs::symlink(&moved, &at).unwrap();
+
+        let toml = consumer.join(".yidam/tonpa.toml");
+        let before = (linked_to(&away), std::fs::read(&toml).unwrap());
+        for command in ["install", "update", "remove"] {
+            let mut args = vec!["tonpa", command];
+            if command == "remove" {
+                args.push(name);
+            }
+            let r = run(&consumer, &args);
+            // `install` reads the declaration and does not write it.
+            let reads = command == "install" && link.ends_with(".toml");
+            assert_eq!(
+                r.code,
+                if reads { 0 } else { 2 },
+                "{link}, {command}: {}",
+                r.said()
+            );
+            assert_eq!(
+                r.stderr.contains(&format!("`{link}` is a symlink")),
+                !reads,
+                "{link}, {command}: {}",
+                r.said()
+            );
+            let after = (linked_to(&away), std::fs::read(&toml).unwrap());
+            assert_eq!(after, before, "{link}, {command}");
+            assert!(at.is_symlink(), "{link}, {command}");
+        }
+
+        std::fs::remove_file(&at).unwrap();
+        if !staging {
+            std::fs::rename(&moved, &at).unwrap();
+        }
+        let r = run(&consumer, &["tonpa", "remove", name]);
+        assert_eq!(r.code, 0, "{link}: {}", r.said());
+        assert!(!consumer.join(".yidam/tonpa").join(name).exists(), "{link}");
+    }
+}
+
+/// A `tonpa.lock` or `tonpa.toml` that leads to no file is not made there, by a `path` dependency
+/// with no `rev` either, which writes the declaration alone.
+#[test]
+#[cfg(unix)]
+fn a_link_to_no_file_is_not_written_through() {
+    for link in [".yidam/tonpa/tonpa.lock", ".yidam/tonpa.toml"] {
+        let (tmp, consumer, producer, sha) = pinned_fixture();
+        let made = tmp.path().join("made");
+        let at = consumer.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&made, &at).unwrap();
+        let mut runs = vec![vec![
+            "tonpa".to_string(),
+            "add".into(),
+            format!("../producer@{sha}"),
+        ]];
+        if link.ends_with(".toml") {
+            runs.push(vec!["tonpa".into(), "add".into(), "../producer".into()]);
+        } else {
+            std::fs::write(
+                consumer.join(".yidam/tonpa.toml"),
+                format!("[dependencies.up]\npath = \"../producer\"\nrev = \"{sha}\"\n"),
+            )
+            .unwrap();
+            for args in [&["install"][..], &["update"], &["remove", "up"]] {
+                let args = args.iter().map(|a| a.to_string());
+                runs.push(std::iter::once("tonpa".to_string()).chain(args).collect());
+            }
+        }
+        for args in runs {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let r = run(&consumer, &args);
+            assert_eq!(r.code, 2, "{link}, {args:?}: {}", r.said());
+            assert!(
+                r.stderr.contains(&format!("`{link}` is a symlink")),
+                "{link}, {args:?}: {}",
+                r.said()
+            );
+            assert!(!made.exists(), "{link}, {args:?}");
+        }
+        assert!(producer.join(".yidam/corpus").is_dir());
+    }
+}
+
 /// `update` moves the pin to the producer's HEAD, in the declaration and the lock at once —
 /// the refresh commit city-engine made by hand across 58 files.
 #[test]

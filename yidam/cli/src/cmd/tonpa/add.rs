@@ -5,7 +5,7 @@ use super::config::{
     github_base, github_name, load_config, load_lock, name_from_url, resolve_url, save_config,
     save_lock, Dependency, LockFile, TonpaConfig,
 };
-use super::install::{install_package, latest_tag, no_bundle_on};
+use super::install::{install_package, latest_tag, no_bundle_on, refuse_links};
 
 /// The repository a `.yidam/tonpa` directory belongs to — the root `yidam tonpa` was given
 /// (`--root`, `YIDAM_ROOT`, or the working directory), recovered from the path it built.
@@ -31,6 +31,7 @@ pub async fn cmd_add(
 ) -> Result<()> {
     let mut config = load_config(config_path)?;
     let mut lock = load_lock(lock_path)?;
+    crate::deps::refuse_linked_config(config_path)?;
 
     let mut dep = parse_source(source)?;
     // An export is read at a commit, so only a pinned path has one (RFC-0063 §1).
@@ -74,6 +75,7 @@ pub async fn cmd_add(
 
         // Pinned: resolve the commit, write the corpus as it stood there, and lock it.
         if let Some(rev) = dep.rev.clone() {
+            refuse_links(tonpa_dir, &name)?;
             let sibling = crate::worktree::sibling(&root_of(tonpa_dir), &rel);
             let sha = super::pinned::resolve(&sibling, &rev)?;
             println!("Adding {name} at {sha}");
@@ -121,6 +123,7 @@ pub async fn cmd_add(
         bail!("dependency '{name}' already declared — use `yidam tonpa update {name}` to refresh");
     }
     refuse_overlap(&name, &config, &lock)?;
+    refuse_links(tonpa_dir, &name)?;
 
     // `org/repo` is the latest release, read as its tag and declared at it (#2327). The
     // `releases/latest` address serves other bytes after the producer's next release, so a lock

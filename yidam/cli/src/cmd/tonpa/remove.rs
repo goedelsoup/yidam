@@ -15,6 +15,8 @@ pub fn cmd_remove(
     if !config.dependencies.contains_key(name) {
         bail!("no declared dependency named '{name}'");
     }
+    crate::deps::refuse_linked_config(config_path)?;
+    super::install::refuse_links(tonpa_dir, name)?;
 
     config.dependencies.remove(name);
     lock.packages.retain(|p| p.name != name);
