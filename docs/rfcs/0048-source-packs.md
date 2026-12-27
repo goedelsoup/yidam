@@ -28,6 +28,8 @@
   §7 gains `legislation-uk`. Decision 16.
 - **Amended 2026-12-26:** a pack that binds a host from the identifier names the host each
   credential is for, and the fetch refuses one that does not. Decision 17.
+- **Amended 2026-12-26 (#2901):** the fetch refuses a request to a host no scoped credential
+  names, unless the pack writes that host out. Decision 18.
 
 ## Summary
 
@@ -362,8 +364,9 @@ entry takes `host`, and is read and sent only on a request to that host. Without
 the one host the pack's addresses name. A pack whose addresses reach more than one host must scope
 every credential. So must a pack that binds a host from the identifier, or the identifier would
 choose who receives the credential. A fetch holds a pack to both of those itself, since nothing
-makes `source check` run first (decision 17). A `host` that none of the addresses reach is refused
-by `source check` alone.
+makes `source check` run first (decision 17). A request to a host no credential names is refused,
+unless an address in the pack writes that host out (decision 18). `source check` refuses a `host`
+that none of the addresses reach.
 An unset scoped variable does not make the pack unready; the request to its host is refused with
 the variable's name.
 
@@ -641,9 +644,14 @@ Settled in review on 2026-10-01. These were this RFC's open questions.
     from the identifier must scope each credential, and may name a host its bound address can be
     filled to read. The fetch refuses an unscoped credential wherever `source check` does. Sending
     that request without the credential was the alternative; the publisher's answer to an anonymous
-    request would be recorded as the source. A scoped credential is different: a request to a host
-    it does not name goes without it, as `courts` needs, so a `host` no address reaches is
-    `source check`'s finding alone. A host is matched without its port (§5).
+    request would be recorded as the source. A host is matched without its port (§5).
+18. **A scope that does not match is an error.** Where a pack scopes its credentials and none names
+    the host asked, the fetch refuses, names both hosts and exits 1. Sending the request without a
+    credential was the alternative, and #2867 shipped it; a wrong scope then fetched anonymously.
+    A pack says a host takes no credential by writing it out in an address, as `courts` does for
+    static.case.law. That request goes without one. It does not where some `host` is one no
+    address reaches, since that may misspell the host asked. A pack that declares no credential
+    is unchanged. Settled in #2901 (§5).
 
 ## Open questions
 

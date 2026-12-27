@@ -126,6 +126,12 @@ pub enum Unfollowable {
     ///
     /// Refused before any request, so a publisher never sees the request it would turn away.
     Unprovided { why: String },
+    /// Every credential the pack declares is for a host other than the one asked, and the pack
+    /// does not say that host takes none (#2901).
+    ///
+    /// Kept apart from [`Self::Refused`] because it fails the run: a scope that is wrong is not
+    /// a location to pass over.
+    Mismatched { why: String },
     /// A `url_template` whose slots nothing bound.
     ///
     /// The slots are named so the message can say `--bind site=…` rather than "some
@@ -167,9 +173,10 @@ impl Unfollowable {
                 "`{declared}` is a place rather than an endpoint — `kind: address` records \
                  where a source is held, and nothing fetches one"
             ),
-            Self::Unresolved { why, .. } | Self::Refused { why } | Self::Unprovided { why } => {
-                why.clone()
-            }
+            Self::Unresolved { why, .. }
+            | Self::Refused { why }
+            | Self::Unprovided { why }
+            | Self::Mismatched { why } => why.clone(),
             Self::Unbound { slots, declared } => format!(
                 "`{declared}` has {} nothing bound: {}. Supply {} — for example \
                  `--bind {}=…`",
@@ -294,6 +301,21 @@ pub(crate) fn policy_for(
 ) -> Result<Policy, Unfollowable> {
     let t = &r.transport;
     let pack = &r.pack;
+    // First, because nothing the environment holds would repair it. Refused and not sent
+    // without: the publisher's answer to an anonymous request would be recorded as the source.
+    if let Some(scopes) = t.mismatch(&r.url) {
+        let asked =
+            host_of(&r.url).map_or("a host that cannot be read".into(), |h| format!("`{h}`"));
+        let scopes: Vec<String> = scopes.iter().map(|h| format!("`{h}`")).collect();
+        return Err(Unfollowable::Mismatched {
+            why: format!(
+                "`{identifier}` asks {asked}, and {pack} sends its credentials only to {}. \
+                 Nothing was sent. Correct the identifier, or `host` in the pack's \
+                 [transport] auth",
+                scopes.join(", ")
+            ),
+        });
+    }
     if t.contact == Contact::Required && ctx.contact.is_none() {
         return Err(Unfollowable::Unprovided {
             why: format!(
@@ -325,7 +347,7 @@ pub(crate) fn policy_for(
         // `source check` refuses such a pack, and nothing makes a fetch run it first. Refused
         // and not sent without: the publisher would answer an anonymous request some other way.
         let asked = host_of(&r.url);
-        if a.host().is_none() && (asked.is_none() || asked != t.sole_host) {
+        if a.host().is_none() && (asked.is_none() || asked.as_deref() != t.hosts.sole()) {
             return Err(Unfollowable::Refused {
                 why: format!(
                     "`{identifier}`: {pack} sends a credential from {var} and does not say which \
@@ -756,25 +778,95 @@ auth = [{auth}]
         fn a_scoped_credential_reaches_its_tenant_and_no_spelling_of_another_host() {
             let header = r#"{ env = "T_TOKEN", header = "Authorization", host = "good.example" }"#;
             let query = r#"{ env = "T_TOKEN", query = "key", host = "good.example" }"#;
-            let sent = |local: &str| {
-                let [h, q] = [header, query].map(|auth| match tenant(local, auth, "") {
-                    Ok(Plan::Identifier { policy, .. }) => policy.credentials.len(),
-                    other => panic!("{local}: {other:?}"),
-                });
-                assert_eq!(h, q, "{local}: both forms go to the same hosts");
-                h
-            };
-            assert_eq!(sent("good.example/ENG-1"), 1);
-            for local in [
-                "evil.example/ENG-1",
-                r"evil.example\@good.example/ENG-1",
-                "good.example@evil.example/ENG-1",
-                "evil.example/@good.example/ENG-1",
-                "evil.example?@good.example/ENG-1",
-                "evil.example#@good.example/ENG-1",
-            ] {
-                assert_eq!(sent(local), 0, "{local}");
+            for auth in [header, query] {
+                // The port is not part of the scope, and case is not part of a host.
+                for local in ["good.example/ENG-1", "GOOD.example:8443/ENG-1"] {
+                    match tenant(local, auth, "") {
+                        Ok(Plan::Identifier { policy, .. }) => {
+                            assert_eq!(policy.credentials.len(), 1, "{local}")
+                        }
+                        other => panic!("{local}: {other:?}"),
+                    }
+                }
+                for (local, asked) in [
+                    ("evil.example/ENG-1", "`evil.example`"),
+                    (r"evil.example\@good.example/ENG-1", "`evil.example`"),
+                    ("good.example@evil.example/ENG-1", "`evil.example`"),
+                    ("evil.example/@good.example/ENG-1", "`evil.example`"),
+                    ("evil.example?@good.example/ENG-1", "`evil.example`"),
+                    ("evil.example#@good.example/ENG-1", "`evil.example`"),
+                    ("sub.good.example/ENG-1", "`sub.good.example`"),
+                    ("good.example./ENG-1", "`good.example.`"),
+                    ("/good.example/ENG-1", "a host that cannot be read"),
+                ] {
+                    let why = mismatched(tenant(local, auth, ""));
+                    assert!(why.contains(&format!("asks {asked},")), "{local}: {why}");
+                    assert!(why.contains("only to `good.example`."), "{local}: {why}");
+                    assert!(!why.contains("t0k"), "{why}");
+                }
             }
+        }
+
+        fn mismatched(got: Result<Plan, Unfollowable>) -> String {
+            let err = got.unwrap_err();
+            assert!(matches!(err, Unfollowable::Mismatched { .. }), "{err:?}");
+            assert!(!err.is_benign());
+            err.message()
+        }
+
+        /// Every scope is named where none matches, and one that matches is enough.
+        #[test]
+        fn several_scopes_refuse_only_a_host_none_of_them_names() {
+            let auth = r#"{ env = "T_TOKEN", query = "key", host = "a.example" },
+                          { env = "T_TOKEN", query = "key", host = "b.example" }"#;
+            assert!(tenant("b.example/ENG-1", auth, "").is_ok());
+            let why = mismatched(tenant("c.example/ENG-1", auth, ""));
+            assert!(
+                why.contains("`c.example`") && why.contains("`a.example`, `b.example`"),
+                "{why}"
+            );
+        }
+
+        /// Writing a host out in an address, with no credential for it, says it takes none.
+        #[test]
+        fn a_host_the_pack_writes_out_is_asked_without_a_credential_scoped_elsewhere() {
+            let literal = "[scheme.lit]\npattern = '^\\d+$'\ntype = \"document\"\n\
+                           resolve = { template = \"https://public.example/{id}\" }\n";
+            let auth = r#"{ env = "T_TOKEN", query = "key", host = "good.example" }"#;
+            let Plan::Identifier { policy, .. } =
+                tenant("public.example/ENG-1", auth, literal).unwrap()
+            else {
+                panic!("an identifier plans as one");
+            };
+            assert!(policy.credentials.is_empty());
+            mismatched(tenant("other.example/ENG-1", auth, literal));
+        }
+
+        /// A scope no address reaches may be a misspelling of the host asked. One credential
+        /// for the host is still enough to ask it.
+        #[test]
+        fn a_scope_no_address_reaches_refuses_even_a_host_the_pack_writes_out() {
+            let env = Env::of(&[("CR_TOKEN", "t0k")]);
+            for host in ["api.crosref.org", "API.crossref.org"] {
+                let packs = enabled(&format!(
+                    "auth = [{{ env = \"CR_TOKEN\", header = \"X-Key\", host = \"{host}\" }}]"
+                ));
+                let why = mismatched(plan(&packs, None, &env));
+                assert!(
+                    why.contains("`api.crossref.org`") && why.contains(&format!("`{host}`")),
+                    "{why}"
+                );
+            }
+        }
+
+        /// A pack with no credential asks whatever host its identifier names, as it always did.
+        #[test]
+        fn a_pack_with_no_credential_is_asked_as_before() {
+            let Plan::Identifier { policy, .. } = tenant("any.example/ENG-1", "", "").unwrap()
+            else {
+                panic!("an identifier plans as one");
+            };
+            assert_eq!(policy, Policy::default());
         }
 
         #[test]

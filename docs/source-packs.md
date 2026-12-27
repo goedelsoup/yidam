@@ -279,7 +279,14 @@ Otherwise the identifier would choose who receives the key.
 A fetch refuses such a pack too, and sends nothing.
 For a credential that several tenants or subdomains take, write one entry for each `host`.
 A `host` covers every port on it.
-A request to a host no entry names is sent without a credential.
+
+A request to a host no entry names is refused, and the refusal names both hosts.
+`catalog fetch` then exits 1. Case and port do not count, and a trailing dot does.
+A host the pack writes out in an address is asked without a credential.
+`courts` does this for `static.case.law`.
+To read a public tenant beside a private one, give it a scheme whose address writes its host out.
+That case needs every `host` in `auth` to be one the pack's addresses reach.
+
 `source check` also refuses a `host` that none of the pack's addresses reach.
 An unset scoped variable leaves the pack ready, and only a request to its host is refused.
 
