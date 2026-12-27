@@ -201,3 +201,59 @@ fn a_staged_comparison_that_fails_is_not_an_empty_one() {
     crate::git::fixture::init(tmp.path());
     assert!(staged_against(tmp.path(), "no-such-tree").is_err());
 }
+
+// ── why a phase is not ready (#2897) ──────────────────────────────────────────
+
+/// A block a refresh does not clear needs a generator that reads outside the tree, which none here
+/// does, so its reason is asked of the judgement itself. And several reasons are all given.
+#[test]
+fn a_block_that_a_refresh_does_not_clear_is_its_own_reason() {
+    let regen = RegenSettle {
+        passed: false,
+        stale: vec![crate::regen::Stale {
+            file: "README.md".into(),
+            generator: "status".into(),
+        }],
+        unclaimed: Vec::new(),
+        staged: Vec::new(),
+        dirty: Vec::new(),
+        failed: None,
+        untracked: false,
+    };
+    let remaining = ["second".to_string()];
+    let why = not_ready(1, true, "main", &remaining, &regen);
+    let words: Vec<Reason> = why.iter().map(|r| r.reason).collect();
+    assert_eq!(
+        words,
+        [Reason::BlocksStaleAfterRefresh, Reason::StepsRemaining]
+    );
+}
+
+/// The schema names the words the code can give, and no other.
+#[test]
+fn every_reason_is_in_the_schema() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../sdks/parity/fixtures/reports/report.schema.json");
+    let schema: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let words = [
+        Reason::NoCommits,
+        Reason::NothingProduced,
+        Reason::StepsRemaining,
+        Reason::RegenFailed,
+        Reason::BlocksReadUncommitted,
+        Reason::BlocksStaleOverEdits,
+        Reason::BlocksStaleAfterRefresh,
+        Reason::BlocksUnclaimed,
+    ];
+    assert_eq!(
+        schema["properties"]["not_ready"]["items"]["properties"]["reason"]["enum"],
+        serde_json::json!(words)
+    );
+}
+
+#[test]
+fn a_path_in_a_printed_command_is_one_word() {
+    assert_eq!(shell_word("docs/a-b.md"), "docs/a-b.md");
+    assert_eq!(shell_word("docs/it's here.md"), r"'docs/it'\''s here.md'");
+}

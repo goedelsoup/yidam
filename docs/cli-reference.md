@@ -2216,7 +2216,13 @@ refreshed and staged. `--merge` writes them into the merge. The printed sequence
 generator writes, is *not ready*, with the remedy `regen --check` prints. Nothing is refreshed
 from a checkout that differs from `HEAD`, or that holds an untracked file a block would count. A
 block generated from that tree would not hold against the commit. `settle` names the files and what
-to do about them instead.
+to do about them instead. A block already committed with such a count is *not ready* too, though it
+looks current in your checkout. A file that git ignores is not looked for.
+
+**A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
+staged or edited and is not a refresh, and says how it differs. In `--format json` they are
+`merge_refuses`. Where the phase is not ready, `not_ready` gives each reason as a word in `reason`
+and a sentence in `because`. Match on the word: the sentence can change.
 
 `settle` also asks one question of the template. Did the phase add files outside the laid-out
 directories, and cite no issue on the template's tracker? Then it drafts a `from:derived-repo`

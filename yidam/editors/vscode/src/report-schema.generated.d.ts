@@ -4812,6 +4812,40 @@ export interface YidamReportEnvelope {
    */
   ready?: boolean;
   /**
+   * `phase settle` only. Every reason the phase is not ready. `[]` exactly when `ready` is true. NOT required: a CLI released before this field does not emit it.
+   */
+  not_ready?: {
+    /**
+     * A word to match on. `no-commits`: the branch holds no commit its baseline lacks. `nothing-produced`: `outputs` is empty and no step ran. `steps-remaining`: see `remaining`. `regen-failed`: see `regen.failed`. `blocks-read-uncommitted`: a REGEN block depends on the untracked files in `regen.dirty`. `blocks-stale-over-edits`: a block is stale and the tracked files in `regen.dirty` differ from `HEAD`. `blocks-stale-after-refresh`: a refresh did not clear `regen.stale`. `blocks-unclaimed`: see `regen.unclaimed`.
+     */
+    reason:
+      | "no-commits"
+      | "nothing-produced"
+      | "steps-remaining"
+      | "regen-failed"
+      | "blocks-read-uncommitted"
+      | "blocks-stale-over-edits"
+      | "blocks-stale-after-refresh"
+      | "blocks-unclaimed";
+    /**
+     * The same, as a sentence for a person. Its wording is free to change.
+     */
+    because: string;
+  }[];
+  /**
+   * `phase settle` only. Files staged or changed here that are neither the commit's nor a refresh in `regen.staged`. `--merge` refuses while there is one, so this can hold files when `ready` is true. `[]` when there are none. NOT required: a CLI released before this field does not emit it.
+   */
+  merge_refuses?: {
+    /**
+     * Repository-relative path.
+     */
+    file: string;
+    /**
+     * How it differs, as a sentence for a person. Its wording is free to change.
+     */
+    because: string;
+  }[];
+  /**
    * `phase settle` only. What it did about the REGEN blocks, and what it could not do.
    */
   regen?: {
@@ -4820,7 +4854,7 @@ export interface YidamReportEnvelope {
      */
     passed: boolean;
     /**
-     * Blocks still stale. Non-empty with `dirty` empty means a refresh ran and did not clear them.
+     * Blocks still stale, or committed with what the untracked files in `dirty` say. Non-empty with `dirty` empty means a refresh ran and did not clear them.
      */
     stale: {
       /**
@@ -4850,9 +4884,13 @@ export interface YidamReportEnvelope {
      */
     staged: string[];
     /**
-     * Tracked files that differ from `HEAD`, where a stale block was found over them. Or, where none does, untracked files that change what `regen` writes. Nothing was refreshed.
+     * Tracked files that differ from `HEAD`, where a stale block was found over them. Or untracked files that change what `regen` writes: each one that does, or all of those that could where no one file does alone. Nothing was refreshed.
      */
     dirty: string[];
+    /**
+     * What a generator said when it refused what it read, so that no block could be compared. `stale`, `staged` and `dirty` are then empty because nothing answered them. Absent where every generator ran.
+     */
+    failed?: string;
   };
   /**
    * `phase settle` only. Whether the phase built around a gap in the template, and whether it said so. `ready` does not read it.
