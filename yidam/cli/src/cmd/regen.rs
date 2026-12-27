@@ -680,8 +680,8 @@ impl Refreshed {
     /// Which of `files`, held by the checkout at `root` and by no commit, change what `regen`
     /// writes here.
     ///
-    /// Each is asked by taking it away from the rest, in halves, so that a hundred notes beside
-    /// one node cost a few passes over the generators and no second checkout. Where any one of
+    /// Each is copied in once, and asked by moving it away from the rest, in halves. So a hundred
+    /// notes beside one node cost a few passes over the generators and no second checkout. Where any one of
     /// several would do, taking one away changes nothing, and all of them are named.
     pub(crate) fn read_by_regen(
         self,
@@ -697,26 +697,30 @@ impl Refreshed {
         if refresh_quietly(at).is_err() || self.others_stale(files) {
             return Ok(files.to_vec());
         }
-        self.narrow(root, files, files)
+        self.narrow(files, files)
     }
 
     /// The files of `group` whose absence changes a block, where all of `files` are in place.
-    fn narrow(
-        &self,
-        root: &std::path::Path,
-        files: &[String],
-        group: &[String],
-    ) -> Result<Vec<String>> {
+    fn narrow(&self, files: &[String], group: &[String]) -> Result<Vec<String>> {
         let at = self.scratch.path();
-        for rel in group {
-            match std::fs::remove_file(at.join(rel)) {
+        // At the top of the checkout, where no generator looks, and gone with it.
+        let aside = at.join(".yidam-aside");
+        std::fs::create_dir_all(&aside).context("making room in the scratch checkout")?;
+        let mut moved = Vec::new();
+        for (n, rel) in group.iter().enumerate() {
+            let (here, there) = (at.join(rel), aside.join(n.to_string()));
+            match std::fs::rename(&here, &there) {
+                Ok(()) => moved.push((there, here)),
                 // The refresh took it: a native skill entry whose skill is gone (#2919).
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                removed => removed.with_context(|| format!("removing {rel}"))?,
+                Err(e) => return Err(e).with_context(|| format!("moving {rel} aside")),
             }
         }
         let read = self.others_stale(files);
-        copy_in(root, at, group)?;
+        for (there, here) in &moved {
+            std::fs::rename(there, here)
+                .with_context(|| format!("putting {} back", here.display()))?;
+        }
         if !read {
             return Ok(Vec::new());
         }
@@ -724,8 +728,8 @@ impl Refreshed {
             return Ok(group.to_vec());
         }
         let (left, right) = group.split_at(group.len() / 2);
-        let mut found = self.narrow(root, files, left)?;
-        found.extend(self.narrow(root, files, right)?);
+        let mut found = self.narrow(files, left)?;
+        found.extend(self.narrow(files, right)?);
         Ok(if found.is_empty() {
             group.to_vec()
         } else {

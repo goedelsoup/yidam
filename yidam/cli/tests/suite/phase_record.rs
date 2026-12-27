@@ -2000,7 +2000,10 @@ fn a_branch_that_only_ends_like_the_position_does_not_hold_it() {
 fn a_phase_on_a_remote_whose_name_has_a_slash_is_compared_with_its_position() {
     let f = clerks_phase();
     let root = f.root();
-    git(&root, &["remote", "add", "team/origin", root.to_str().unwrap()]);
+    git(
+        &root,
+        &["remote", "add", "team/origin", root.to_str().unwrap()],
+    );
     git(&root, &["fetch", "-q", "team/origin"]);
     git(&root, &["switch", "-q", "main"]);
     git(&root, &["branch", "-q", "-D", "ma/clerk", "phase/q2"]);
@@ -2690,23 +2693,17 @@ fn settle_names_an_ignored_node_that_a_block_counts() {
 }
 
 /// A committed count that nothing here explains is still wrong wherever the commit is checked out,
-/// so the phase is not ready and the text says what to look for. Here the node is staged.
+/// so the phase is not ready and the text says what to look for. Here git ignores the manifest.
 #[test]
 fn settle_refuses_a_committed_count_it_cannot_explain() {
-    const NODE: &str = ".yidam/corpus/concept/extra.yml";
-    let f = with_current_block();
-    put_and_add(&f, NODE, "class: concept\nname: extra\n");
+    let f = with_a_package();
+    put(&f, ".git/info/exclude", "packages/web/\n");
     put(&f, "notes.md", "Mine.\n");
-    f.ok(&["regen"]);
-    git(
-        &f.root(),
-        &["commit", "-q", "-m", "regen: a count", "--", "README.md"],
-    );
     let report = f.json(&["phase", "settle"]);
     assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
     assert_eq!(report["regen"]["dirty"], serde_json::json!([]), "{report}");
-    assert_eq!(report["regen"]["stale"][0]["file"], "README.md");
-    let stderr = refuses_to_merge(&f, "README.md");
+    assert_eq!(report["regen"]["stale"][0]["file"], "packages/README.md");
+    let stderr = refuses_to_merge(&f, "packages/README.md");
     assert!(stderr.contains("cannot tell which"), "{stderr}");
 }
 
@@ -2727,6 +2724,75 @@ fn a_refresh_nobody_staged_is_not_a_count_of_an_uncommitted_file() {
         (&files[0].0[..], &files[0].1[..]),
         ("README.md", "unstaged-change")
     );
+}
+
+/// [`with_current_block`], and an untracked `package.json` that a committed `packages-index` lists.
+fn with_a_package() -> Fixture {
+    let f = with_current_block();
+    let block = "# packages\n\n<!-- REGEN: yidam packages-index -->\nx\n<!-- /REGEN -->\n";
+    put(&f, "packages/README.md", block);
+    commit_all(&f, "scaffold: packages");
+    put(&f, PACKAGE, "{\"name\": \"web\", \"version\": \"1.0.0\"}\n");
+    f.ok(&["regen", "--commit"]);
+    let index = std::fs::read_to_string(f.root().join("packages/README.md")).unwrap();
+    assert!(index.contains("web"), "{index}");
+    f
+}
+
+const PACKAGE: &str = "packages/web/package.json";
+
+/// A block can read a file of any kind, so any kind is looked at (#2919).
+#[test]
+fn settle_names_a_manifest_that_is_not_markdown_yaml_or_toml() {
+    let f = with_a_package();
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
+    assert_eq!(report["regen"]["dirty"], serde_json::json!([PACKAGE]));
+    assert!(!f.ok(&["phase", "settle"]).contains("git merge"));
+    refuses_to_merge(&f, PACKAGE);
+    git(&f.root(), &["add", PACKAGE]);
+    git(&f.root(), &["commit", "-q", "-m", "establish: web"]);
+    assert_eq!(f.json(&["phase", "settle"])["ready"], true);
+}
+
+/// A count committed from a tracked node that was edited, staged, moved or deleted is explained by
+/// that node, although the block's own file is clean. Both paths of a move are named (#2919).
+#[test]
+fn settle_names_the_tracked_node_that_a_committed_count_reads() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    const MOVED: &str = "docs/extra.yml";
+    let node = "class: concept\nname: extra\n";
+    let with_node = || {
+        let f = with_current_block();
+        put(&f, NODE, node);
+        commit_all(&f, "establish: extra");
+        f.ok(&["regen", "--commit"]);
+        f
+    };
+    let settles = |f: &Fixture, dirty: &[&str]| {
+        f.ok(&["regen", "--commit"]);
+        let edits = git(&f.root(), &["diff", "--name-only", "--no-renames", "HEAD"]);
+        assert_eq!(edits.lines().collect::<Vec<_>>(), dirty);
+        assert_not_ready(f, "blocks-stale-over-edits", dirty);
+    };
+
+    let f = with_node();
+    std::fs::remove_file(f.root().join(NODE)).unwrap();
+    settles(&f, &[NODE]);
+
+    let f = with_node();
+    git(&f.root(), &["rm", "-q", NODE]);
+    settles(&f, &[NODE]);
+
+    let f = with_node();
+    git(&f.root(), &["mv", NODE, MOVED]);
+    settles(&f, &[NODE, MOVED]);
+
+    // A node that is staged and new.
+    let f = with_current_block();
+    put_and_add(&f, NODE, node);
+    put(&f, "notes.md", "Mine.\n");
+    settles(&f, &[NODE]);
 }
 
 /// `settle` gives `reason` alone, names `dirty`, and prints neither "Ready" nor a command. Answers
@@ -2928,6 +2994,7 @@ fn a_source_builds_record_makes_no_scratch_checkout() {
         ".yidam/.crates*\n.yidam/mine.toml\n",
     );
     put(&f, ".yidam/.crates.toml", "[v1]\n");
+    put(&f, ".yidam/.crates2.json", "{}\n");
     assert_eq!(checkouts(), 0);
     put(&f, ".yidam/mine.toml", "");
     assert_eq!(checkouts(), 1, "the trace does not show a checkout");

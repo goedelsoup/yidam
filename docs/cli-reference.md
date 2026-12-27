@@ -2267,8 +2267,7 @@ to do about them instead. A block already committed with such a count is *not re
 looks current in your checkout. A node that git ignores is named like any other. Where no file
 explains the count, `settle` says so and names the block. A change staged or edited in the block's own
 file does not excuse it. Only a staged refresh does. This check runs only while your checkout differs
-from the commit. That is an edited file, or an uncommitted Markdown, YAML or TOML file. One that
-yidam built does not count.
+from the commit. That is an edited file or an uncommitted one. What yidam built does not count.
 
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a

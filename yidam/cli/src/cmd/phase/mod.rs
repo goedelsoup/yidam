@@ -1975,11 +1975,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
     let mut untracked = false;
     let others = untracked_candidates(root)?;
     if !stale.is_empty() {
-        // Tracked files that differ from `HEAD`, staged or not. `diff --name-only HEAD` is
-        // both halves in one read, and it is against `HEAD` rather than the index because
-        // the checkout `phase run` leaves behind is the case: the index and the tree agree
-        // with each other and both are one commit behind the branch.
-        dirty = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+        dirty = edited(root)?;
         if dirty.is_empty() && !others.is_empty() {
             dirty = Refreshed::head(root)?.read_by_regen(root, &others)?;
             untracked = !dirty.is_empty();
@@ -2008,7 +2004,7 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
     // A block that looks current here can be wrong on the commit: it counts a file no commit holds,
     // or an edit here mends it. Only a checkout of the commit alone tells (#2893, #2919). Not asked
     // where git's directory cannot be written: a scratch checkout needs that, and so does any merge.
-    let edited = listed(&git(root, None, &["diff", "--name-only", "HEAD"], None)?);
+    let edited = edited(root)?;
     let ask = stale.is_empty()
         && !(others.is_empty() && edited.is_empty())
         && crate::worktree::write_blocked(root).is_none();
@@ -2026,9 +2022,11 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
                 dirty = head.read_by_regen(root, &others)?;
             }
             // Not ready even where no candidate explains it: a block is a function of the commit,
-            // and `regen --check` fails wherever the commit is checked out. A file that differs
-            // here may hold the refresh, so there it is the edits that have to be settled first.
-            untracked = !dirty.is_empty() || !committed.iter().any(|s| edited.contains(&s.file));
+            // and `regen --check` fails wherever the commit is checked out. What is edited here may
+            // be what it counts, or hold the refresh, so those files are the ones to settle first.
+            let mut edited = edited;
+            edited.retain(|f| !staged.contains(f));
+            untracked = !dirty.is_empty() || edited.is_empty();
             if !untracked {
                 dirty = edited;
             }
@@ -2043,6 +2041,16 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
         untracked,
         failed: None,
     })
+}
+
+/// The tracked files whose content here differs from `HEAD`, staged or not.
+///
+/// Against `HEAD` rather than the index, because the checkout `phase run` leaves behind is the case:
+/// the index and the tree agree with each other and both are one commit behind the branch. Without
+/// rename detection, which drops the old path: a moved node is one the commit still counts there.
+fn edited(root: &Path) -> Result<Vec<String>> {
+    let args = ["diff", "--name-only", "--no-renames", "HEAD"];
+    Ok(listed(&git(root, None, &args, None)?))
 }
 
 /// The paths at which the index differs from `tree`.
@@ -2090,19 +2098,24 @@ fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>>
     Ok(out)
 }
 
-/// What yidam builds under `.yidam/`, which the scaffold's `.gitignore` names.
+/// What is built under `.yidam/`, as patterns below it that the scaffold's `.gitignore` names too.
 ///
-/// `.crates.toml` is cargo's record of the install that wrote `bin` (#2919).
-const BUILT: [&str; 6] = [
-    ".crates.toml",
+/// `.crates*` is cargo's record of the install that wrote `bin` (#2919).
+const BUILT: [&str; 8] = [
+    "*.DS_Store",
+    ".crates*",
     "bin",
+    "bundle.yiz",
     "embeddings",
     "index",
     "tonpa",
     "vault",
 ];
 
-/// The untracked files a generator could read: Markdown, YAML and TOML.
+/// The untracked files a generator could read, which is every one that can be opened.
+///
+/// Not by extension: `packages-index` reads `package.json`, `vault-status` a `.lock`, and a list of
+/// what they read would have to follow each new one (#2919).
 ///
 /// Of those `git` ignores, only what is under `.yidam/` and is not something yidam builds there.
 /// An ignored node is counted like any other, and "commit it" is not what to do about a dependency
@@ -2118,8 +2131,8 @@ fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
         .run()?;
     others.extend(listed(&ignored));
     others.retain(|p| {
-        let ext = Path::new(p).extension().and_then(|e| e.to_str());
-        matches!(ext, Some("md" | "yml" | "yaml" | "toml")) && root.join(p).is_file()
+        let at = root.join(p);
+        at.is_file() && std::fs::File::open(at).is_ok()
     });
     Ok(others)
 }
@@ -2391,8 +2404,8 @@ fn render_regen_refusal(g: &RegenSettle) -> String {
         }
         out.push_str(
             "  Each reads a file here that is not committed, and `settle` cannot tell which. It is\n  \
-             staged, or ignored outside `.yidam/`, or not Markdown, YAML or TOML. Commit it or move\n  \
-             it out. Then run `yidam phase settle` again.\n",
+             ignored outside `.yidam/`, or something yidam builds. Commit it or move it out. Then run\n  \
+             `yidam phase settle` again.\n",
         );
     } else if g.untracked {
         let _ = write!(

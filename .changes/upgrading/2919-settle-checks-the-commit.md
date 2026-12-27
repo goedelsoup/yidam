@@ -11,10 +11,12 @@ them, not 2.
 submodule was empty there. So a crate or package in one could make a phase *not ready* for good.
 Its files are now read, at the commit yours records.
 
-**A position on a remote named like `team/origin` is found (#2921).** `settle --baseline main` was
-accepted for a phase opened from an `ma/<name>` that only such a remote holds. It is now refused, as
-for any other remote. `yidam phases` and `yidam status` now count the phases such a remote
-holds, so a number in a REGEN block can rise.
+**Every kind of untracked file is looked at.** `settle` looked only at Markdown, YAML and TOML files.
+So it missed a `package.json` that `packages-index` had counted. It also names a tracked file that you
+edited, moved or deleted, where that explains the block.
 
-**What to do.** Where `settle` names an edited file, commit or stash it, then settle again. Run
-`yidam regen` if a remote of yours has a slash in its name.
+**A shallow clone can now stop `settle` with an error.** One edited tracked file, or one untracked file
+of any kind, is enough. The check needs the whole history.
+
+**What to do.** Where `settle` names an edited file, commit or stash it, then settle again. In a shallow
+clone, run `git fetch --unshallow` first.
