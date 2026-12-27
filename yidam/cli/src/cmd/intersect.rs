@@ -1768,11 +1768,46 @@ pub struct Gap {
     /// For `missing-property`: the selected nodes that carry no value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<String>,
-    /// `term` with what each name in it is in the role: "class source", "relationship source".
-    /// A role may give both one name, so a diff tells two states' gaps apart by this and not by
-    /// `term` (#2829). Not in the report. [`refuse_two_unbound`] keeps it unambiguous at one state.
+    /// What each name in `term` is in the role. The text reports read it, and the JSON does not
+    /// hold it (#2829).
     #[serde(skip)]
-    pub(crate) spelled: Option<String>,
+    pub(crate) spelled: Option<Spelled>,
+}
+
+impl Gap {
+    /// `term` as the text reports print it: where the role gives a class and a relationship one
+    /// of its names, it says which of the two is unbound.
+    fn text_term(&self) -> Option<&str> {
+        match &self.spelled {
+            Some(s) if s.shared => Some(&s.text),
+            _ => self.term.as_deref(),
+        }
+    }
+}
+
+/// A gap's `term` with what each name in it is in the role. A role may give a class and a
+/// relationship one name, so a diff tells two states' gaps apart by `text` and not by `term`.
+/// [`refuse_two_unbound`] keeps it unambiguous at one state.
+#[derive(Debug)]
+pub(crate) struct Spelled {
+    /// "class source", "relationship source", or several with a comma between.
+    pub(crate) text: String,
+    /// Whether one of the names is both a class and a relationship.
+    pub(crate) shared: bool,
+}
+
+impl Spelled {
+    fn of<T: AsRef<str>>(names: &[T], role: &RoleFile, maps: &Maps) -> Self {
+        let names = || names.iter().map(AsRef::as_ref);
+        Self {
+            text: names()
+                .map(|n| spell_term(n, role, maps))
+                .collect::<Vec<_>>()
+                .join(", "),
+            shared: names()
+                .any(|n| role.classes.contains_key(n) && role.relationships.contains_key(n)),
+        }
+    }
 }
 
 /// The five kinds of gap, in the order the report lists them (RFC-0079 §9).
@@ -2619,13 +2654,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                     subject_class: None,
                     norms: vec![norm.id.clone()],
                     nodes: Vec::new(),
-                    spelled: Some(
-                        terms
-                            .iter()
-                            .map(|t| spell_term(t, &role.file, &layer.maps))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ),
+                    spelled: Some(Spelled::of(&terms, &role.file, &layer.maps)),
                 });
                 norms.push(NormRow {
                     layer: layer.name.clone(),
@@ -2789,7 +2818,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 subject_class: None,
                 norms: naming(&|_, q| terms(q).0.contains(role_class.as_str())),
                 nodes: Vec::new(),
-                spelled: Some(spell_term(role_class, &role.file, &layer.maps)),
+                spelled: Some(Spelled::of(&[role_class], &role.file, &layer.maps)),
             });
             continue;
         }
@@ -2827,7 +2856,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 subject_class: None,
                 norms: naming(&|_, q| terms(q).1.contains(role_rel.as_str())),
                 nodes: Vec::new(),
-                spelled: Some(spell_term(role_rel, &role.file, &layer.maps)),
+                spelled: Some(Spelled::of(&[role_rel], &role.file, &layer.maps)),
             });
         }
     }
@@ -3570,7 +3599,7 @@ fn print_run(report: &RunReport) {
         println!("  gaps:");
         for gap in &report.gaps {
             let mut line = format!("    {}", gap.kind);
-            if let Some(term) = &gap.term {
+            if let Some(term) = gap.text_term() {
                 let _ = write!(line, "  {term}");
             }
             if let Some(sc) = &gap.subject_class {

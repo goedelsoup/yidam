@@ -371,6 +371,9 @@ pub struct SeatGap {
     pub norms: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<String>,
+    /// [`Gap::text_term`], which the text prints in place of `term`. Not in the JSON.
+    #[serde(skip)]
+    text_term: Option<String>,
 }
 
 fn gap_kind<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<&'static str, D::Error> {
@@ -381,6 +384,7 @@ impl SeatGap {
     fn of(seat: &str, gap: Gap) -> Self {
         Self {
             seat: seat.to_string(),
+            text_term: gap.text_term().map(str::to_string),
             kind: gap.kind,
             term: gap.term,
             subject_class: gap.subject_class,
@@ -909,7 +913,7 @@ pub(super) fn print(report: &CollateReport) {
         println!("  {}:", seat.seat);
         for gap in gaps {
             let mut line = format!("    {}", gap.kind);
-            if let Some(term) = &gap.term {
+            if let Some(term) = gap.text_term.as_ref().or(gap.term.as_ref()) {
                 let _ = write!(line, "  {term}");
             }
             if let Some(sc) = &gap.subject_class {

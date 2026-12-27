@@ -666,6 +666,18 @@ fn a_seat_that_leaves_a_shared_name_wholly_unbound_is_withheld_alone() {
         message.contains("`reviewer` is both a class and a relationship"),
         "{message}"
     );
+
+    // A seat that binds one of the two is read, and the text says which it does not bind.
+    let class_only = &seats[0][..seats[0].find("[seats.relationships.reviewer]").unwrap()];
+    collation(&root, "class-only", &[class_only]);
+    let text = intersect(&root, &["collate", "class-only"])
+        .ok()
+        .stdout
+        .clone();
+    assert!(
+        text.contains("    unbound-term  relationship reviewer  ("),
+        "{text}"
+    );
 }
 
 #[test]

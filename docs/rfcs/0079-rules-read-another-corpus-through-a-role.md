@@ -409,7 +409,8 @@ loads. An unknown subject name is a load error
 It is a gap, and the report says what it cost.
 
 A role may give a class and a relationship one name. A gap names a term by its name alone, so a
-binding must bind one of the two. One that binds neither is a load error (#2829).
+binding must bind one of the two. One that binds neither is a load error (#2829). Where one is
+bound, the text report says whether the class or the relationship is not.
 
 ### 4. Translating `selects`
 

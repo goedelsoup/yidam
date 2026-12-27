@@ -4511,6 +4511,16 @@ fn a_name_that_is_a_class_and_a_relationship_is_refused_only_with_both_unbound()
             .collect()
     };
     let one = |norm: &str| vec![("witness".to_string(), serde_json::json!([norm]))];
+    // The text of `run` and of `check` says which of the two is unbound.
+    let says = |which: &str, norm: &str| {
+        for args in [["run", "evidence"], ["check", "evidence"]] {
+            let text = intersect(&root, &args).stdout;
+            for kind in ["unbound-term", "unaligned-norm"] {
+                let row = format!("    {kind}  {which} witness  ({norm})\n");
+                assert!(text.contains(&row), "{args:?} lacks {row:?}:\n{text}");
+            }
+        }
+    };
     bind_witness(&root, true, true);
     assert_eq!(unbound(), vec![]);
     let applied = applies(&run_json(&root));
@@ -4518,8 +4528,10 @@ fn a_name_that_is_a_class_and_a_relationship_is_refused_only_with_both_unbound()
     assert_eq!(applied[4].2, ["memo/note"], "{applied:?}");
     bind_witness(&root, true, false);
     assert_eq!(unbound(), one("norm/sourced"));
+    says("relationship", "norm/sourced");
     bind_witness(&root, false, true);
     assert_eq!(unbound(), one("norm/witnessed"));
+    says("class", "norm/witnessed");
 
     bind_witness(&root, false, false);
     for args in [["run", "evidence"], ["check", "evidence"]] {

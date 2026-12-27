@@ -1371,11 +1371,13 @@ fn a_class_unbound_at_one_state_and_a_relationship_of_its_name_at_the_other_are_
     let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
     for row in [
         "  opened  unbound-term rules relationship witness\n",
+        "  opened  unaligned-norm rules relationship witness  (norm/sourced)\n",
         "  closed  unbound-term rules class witness\n",
+        "  closed  unaligned-norm rules class witness  (norm/witnessed)\n",
     ] {
         assert!(text.contains(row), "lacks {row:?}:\n{text}");
     }
-    // The same one unbound at both is one gap carried, and is named as it always was.
+    // The same one unbound at both is one gap carried.
     write(
         &root,
         ".yidam/corpus/memo/second.yml",
@@ -1385,9 +1387,10 @@ fn a_class_unbound_at_one_state_and_a_relationship_of_its_name_at_the_other_are_
     holds_gaps(&root, ("HEAD~1", "HEAD"), &[], &[], 4);
     bind_witness(&root, true, true);
     commit(&root, "feat: both are bound");
+    // Nothing opened to match it, and the text still says which it was.
     let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
     assert!(
-        text.contains("  closed  unbound-term rules witness\n"),
+        text.contains("  closed  unbound-term rules relationship witness\n"),
         "{text}"
     );
 

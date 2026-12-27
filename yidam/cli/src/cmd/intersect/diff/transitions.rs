@@ -160,7 +160,8 @@ pub struct GapRow {
     /// The norms the gap affects at the state it is listed from. Where [`about_a_norm`], the
     /// one norm it is about.
     pub norms: Vec<String>,
-    /// [`Gap::spelled`], where a gap in the other list has this `term` and is not this gap. The
+    /// What each name in `term` is in the role, where the role gives a class and a relationship
+    /// one of them, or where a gap in the other list has this `term` and is not this gap. The
     /// text prints it in place of `term`.
     #[serde(skip)]
     spelled: Option<String>,
@@ -490,7 +491,7 @@ type Named = (
     Vec<String>,
 );
 
-/// [`Named`], and [`Gap::spelled`], which tells a class from a relationship of its name.
+/// [`Named`], and the text of [`Gap::spelled`], which tells a class from a relationship of its name.
 type GapKey = (Named, Option<String>);
 
 /// The gaps at both states, joined.
@@ -500,8 +501,9 @@ pub(crate) fn gaps(
     base: &[Gap],
     head: &[Gap],
 ) -> GapChange {
-    // key → (node at base, node at head, norms)
-    type Rows = BTreeMap<GapKey, (Option<String>, Option<String>, Vec<String>)>;
+    // key → (node at base, node at head, norms, whether the role shares a name in the term)
+    type Value = (Option<String>, Option<String>, Vec<String>, bool);
+    type Rows = BTreeMap<GapKey, Value>;
     let explode = |gaps: &[Gap], at_base: bool| -> Rows {
         let mut rows = Rows::new();
         for g in gaps {
@@ -544,18 +546,21 @@ pub(crate) fn gaps(
                             node_key,
                             about.clone(),
                         ),
-                        g.spelled.clone(),
+                        g.spelled.as_ref().map(|s| s.text.clone()),
                     ),
-                    (b, h, g.norms.clone()),
+                    (
+                        b,
+                        h,
+                        g.norms.clone(),
+                        g.spelled.as_ref().is_some_and(|s| s.shared),
+                    ),
                 );
             }
         }
         rows
     };
     let (at_base, at_head) = (explode(base, true), explode(head, false));
-    let row = |(key, spelled): &GapKey,
-               (b, h, norms): &(Option<String>, Option<String>, Vec<String>),
-               other: &Rows| {
+    let row = |(key, spelled): &GapKey, (b, h, norms, shared): &Value, other: &Rows| {
         let (node, was) = match key.4 {
             None => (None, None),
             Some(_) => {
@@ -573,7 +578,7 @@ pub(crate) fn gaps(
             norms: norms.clone(),
             spelled: spelled
                 .clone()
-                .filter(|_| other.keys().any(|(named, _)| named == key)),
+                .filter(|_| *shared || other.keys().any(|(named, _)| named == key)),
         }
     };
     let mut change = GapChange::default();
@@ -716,7 +721,7 @@ pub(crate) fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::{QuantityRow, SubjectRow, VerdictRow};
+    use super::super::super::{QuantityRow, Spelled, SubjectRow, VerdictRow};
     use super::super::Declared;
     use super::*;
     use serde_json::json;
@@ -944,7 +949,10 @@ mod tests {
             subject_class: None,
             norms: vec!["n".to_string()],
             nodes: Vec::new(),
-            spelled: Some(spelled.to_string()),
+            spelled: Some(Spelled {
+                text: spelled.to_string(),
+                shared: false,
+            }),
         };
         let (class, relationship) = (
             "class claim, class source",

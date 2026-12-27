@@ -5,6 +5,8 @@ relationship by its name alone. With both unbound, `intersect run` printed the s
 command now stops with an error. The error names the role's corpus, its file and the name.
 
 Only that case is refused. A binding that binds the class, the relationship or both works as before.
+Where it binds one, the text of `run`, `check`, `collate` and `diff` now says which is unbound:
+`relationship owner`, not `owner`. The JSON is the same.
 
 **What to do.** Look for a name that is under both `[classes]` and `[relationships]` in a
 `role.toml`. If a binding of that role maps neither, do one of these:

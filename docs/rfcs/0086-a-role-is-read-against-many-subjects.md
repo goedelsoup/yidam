@@ -106,13 +106,13 @@ ask it of ten subjects in one run and get one table back.
 
 RFC-0079 reads one subject, and says so:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:895-896`](0079-rules-read-another-corpus-through-a-role.md#L895-L896)) It left
+([`RFC-0079:896-897`](0079-rules-read-another-corpus-through-a-role.md#L896-L897)) It left
 gather alone and named where the two would meet:
 *"Converging the two is the template shape in the roadmap, not this RFC."*
-([`RFC-0079:897-898`](0079-rules-read-another-corpus-through-a-role.md#L897-L898)) Its
+([`RFC-0079:898-899`](0079-rules-read-another-corpus-through-a-role.md#L898-L899)) Its
 roadmap describes this shape in one clause:
 *"One role read against several subjects and collated"*
-([`RFC-0079:1008`](0079-rules-read-another-corpus-through-a-role.md#L1008)).
+([`RFC-0079:1009`](0079-rules-read-another-corpus-through-a-role.md#L1009)).
 
 #2126 lists four questions as not decided. Each is settled here.
 
@@ -268,7 +268,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`intersect.rs:2340`](../../yidam/cli/src/cmd/intersect.rs#L2340)).
+  ([`intersect.rs:2375`](../../yidam/cli/src/cmd/intersect.rs#L2375)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -280,7 +280,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2261), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect.rs#L2296), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -331,7 +331,7 @@ Each is a failure that names the seat. Every cell of that seat is withheld. The 
 are evaluated and reported as if the failed seat were not listed, and §7 holds the binary to
 that. The run exits non-zero, for the reason RFC-0079 gives for a rule failure:
 *"because the report is then incomplete"*
-([`RFC-0079:774-775`](0079-rules-read-another-corpus-through-a-role.md#L774-L775)).
+([`RFC-0079:775-776`](0079-rules-read-another-corpus-through-a-role.md#L775-L776)).
 
 The seat still has its column. `gather` set this rule for peers, and it is the right one
 here:
