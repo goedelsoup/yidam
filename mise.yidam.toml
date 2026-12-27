@@ -1525,6 +1525,13 @@ if [ -z "$main" ] || [ ! -d "$main" ] || [ "$(cd "$main" && pwd -P)" = "$(pwd -P
   main=""
 fi
 
+# As `yidam tonpa install` refuses them, and before anything here is copied into them.
+if [ -f .yidam/tonpa.toml ]; then
+  for at in .yidam .yidam/tonpa; do
+    [ ! -L "$at" ] || incomplete "$at is a symlink, so nothing is installed, written or removed through it; remove it, or put a real directory in its place."
+  done
+fi
+
 # ── 1. The pinned binary ──────────────────────────────────────────────
 commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
 origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)

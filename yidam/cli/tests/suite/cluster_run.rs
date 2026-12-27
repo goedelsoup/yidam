@@ -3504,6 +3504,14 @@ fn a_step_over_a_linked_dependency_directory_is_refused() {
     std::fs::rename(tonpa.join("tonpa.lock"), away.join("tonpa.lock")).unwrap();
     std::fs::remove_dir_all(&tonpa).unwrap();
     std::os::unix::fs::symlink(&away, &tonpa).unwrap();
+    let held = || -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+        walkdir::WalkDir::new(&away)
+            .into_iter()
+            .map(|e| e.unwrap().into_path())
+            .map(|p| (p.clone(), std::fs::read(p).ok()))
+            .collect()
+    };
+    let before = held();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-qm", "chore: link the dependencies"]);
     git(&root, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
@@ -3524,16 +3532,7 @@ fn a_step_over_a_linked_dependency_directory_is_refused() {
         stderr.contains("`.yidam/tonpa` is a symlink, so nothing is installed"),
         "{stderr}"
     );
-    let left = |dir: &Path| {
-        let mut names: Vec<_> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        names.sort();
-        names
-    };
-    assert_eq!(left(&away), ["rules", "tonpa.lock"]);
-    assert_eq!(left(&away.join("rules")), ["kept.txt"]);
+    assert_eq!(held(), before);
 }
 
 /// The key fails `intersect run`, and a step is not one: the pod builds the record of a
