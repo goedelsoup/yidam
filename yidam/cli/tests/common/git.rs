@@ -91,6 +91,12 @@ pub fn init(dir: &Path, email: &str, name: &str) {
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.email", email]);
     git(dir, &["config", "user.name", name]);
+    // No background maintenance, which writes and removes files in `.git` while a test reads
+    // (#2955).
+    let config = dir.join(".git/config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n");
+    std::fs::write(&config, text).unwrap();
 }
 
 /// The identity git reads from the environment ahead of the config a fixture writes

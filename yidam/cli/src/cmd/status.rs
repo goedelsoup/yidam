@@ -627,6 +627,7 @@ fn count_stale_corpus_files(corpus: &Path, generated_at: u64) -> usize {
     }
     walkdir::WalkDir::new(corpus)
         .into_iter()
+        .filter_entry(crate::walk::not_git)
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
         .filter(|e| {

@@ -82,6 +82,16 @@ fn copies_below(dir: &str) -> bool {
     ) || copies(&format!("{dir}/x.yml"))
 }
 
+/// Whether `path` is in a git directory below `.yidam`, from which a bundle copies nothing. Git
+/// lists the files of a bare repository as it does any others.
+fn in_git_dir(root: &std::path::Path, path: &str) -> bool {
+    std::path::Path::new(path)
+        .ancestors()
+        .take_while(|at| *at != std::path::Path::new(".yidam"))
+        .filter(|at| !at.as_os_str().is_empty())
+        .any(|at| crate::walk::is_git_dir(&root.join(at)))
+}
+
 /// The files of a bundle of `root` that the commit its manifest names does not hold as the
 /// bundle has them (#2853). None where there is no commit to name.
 ///
@@ -103,6 +113,7 @@ fn uncommitted(root: &std::path::Path, model: &DomainModel) -> Result<Vec<String
             Some(dir) => copies_below(dir),
             None => copies(path),
         })
+        .filter(|path| !in_git_dir(root, path))
         .collect())
 }
 
@@ -748,6 +759,113 @@ mod tests {
             git_out(root, &["config", "diff.ignoreSubmodules", "all"]);
             std::fs::write(&at, "label: y\n").unwrap();
             assert_eq!(found(), want, "tracked {inner}, edited");
+        }
+    }
+
+    /// A repository inside the corpus is packed by its files, not by what git keeps of it
+    /// (#2955). A submodule keeps a `.git` file there, and that is left out too.
+    #[test]
+    fn a_bundle_holds_no_nested_git_directory() {
+        use crate::git::fixture;
+        for inner in [
+            ".yidam/roles",
+            ".yidam/roles/critic",
+            ".yidam/corpus",
+            ".yidam/corpus/note",
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            fixture::init(root);
+            for (file, text) in [
+                (".yidam/corpus/note.ont.yml", "class: note\n"),
+                (".yidam/corpus/note/a.yml", "class: note\nlabel: A\n"),
+                (".yidam/roles/critic/role.toml", "name = \"critic\"\n"),
+                (".yidam/roles/judge/role.toml", "name = \"judge\"\n"),
+                (
+                    ".yidam/roles/judge/.git",
+                    "gitdir: ../../../.git/modules/judge\n",
+                ),
+            ] {
+                let at = root.join(file);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, text).unwrap();
+            }
+            let packed = || -> Vec<String> {
+                let bundle = render_bundle(&load_domain_model(root).unwrap(), false).unwrap();
+                archive_entries(&bundle).into_iter().map(|e| e.0).collect()
+            };
+            let no_git = |names: &[String]| {
+                let git = |n: &&String| n.split('/').any(|part| part == ".git");
+                assert_eq!(names.iter().find(git), None, "{inner}");
+            };
+            let before = packed();
+            no_git(&before);
+            assert!(before.iter().any(|n| n == "roles/critic/role.toml"));
+
+            // A `.git` file that names no repository would stop `git add` in the one around it.
+            std::fs::remove_file(root.join(".yidam/roles/judge/.git")).unwrap();
+            let nested = root.join(inner);
+            fixture::init(&nested);
+            fixture::git(
+                &nested,
+                &["remote", "add", "origin", "https://example.invalid/x.git"],
+            );
+            fixture::commit(&nested, "genesis: x");
+            // A branch git keeps in a file that is named as a node is.
+            fixture::git(&nested, &["branch", "fix/a.yml"]);
+            let after = packed();
+            no_git(&after);
+            assert_eq!(after, before, "{inner}");
+        }
+    }
+
+    /// A git directory under another name is one by what it holds: a bare clone, the `.bare` that
+    /// worktrees share, or a `.git` in another case.
+    #[test]
+    fn a_bundle_holds_no_git_directory_under_another_name() {
+        use crate::git::fixture;
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, src) = (tmp.path().join("c"), tmp.path().join("src"));
+        std::fs::create_dir(&src).unwrap();
+        fixture::init(&src);
+        fixture::commit(&src, "genesis: x");
+        fixture::git(&src, &["branch", "fix/a.yml"]);
+        for (file, text) in [
+            (".yidam/corpus/note.ont.yml", "class: note\n"),
+            (".yidam/corpus/note/a.yml", "class: note\nlabel: A\n"),
+            (".yidam/roles/critic/role.toml", "name = \"critic\"\n"),
+        ] {
+            let at = root.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        }
+        fixture::init(&root);
+        fixture::commit(&root, "genesis: x");
+        let packed = || -> Vec<String> {
+            let bundle = render_bundle(&load_domain_model(&root).unwrap(), false).unwrap();
+            archive_entries(&bundle).into_iter().map(|e| e.0).collect()
+        };
+        let before = packed();
+        for at in [
+            ".yidam/roles/x.git",
+            ".yidam/roles/.bare",
+            ".yidam/roles/critic/.GIT",
+            ".yidam/corpus/note/y.git",
+            ".yidam/corpus/z",
+        ] {
+            fixture::git(&root, &["clone", "-q", "--mirror", "../src", at]);
+            assert_eq!(packed(), before, "{at}");
+            // Nothing of it is packed, so it is no reason to call the bundle uncommitted. Git
+            // names the repository a `.GIT` belongs to by its directory, where it is one.
+            if !at.ends_with(".GIT") {
+                let model = load_domain_model(&root).unwrap();
+                assert_eq!(
+                    uncommitted(&root, &model).unwrap(),
+                    Vec::<String>::new(),
+                    "{at}"
+                );
+            }
+            std::fs::remove_dir_all(root.join(at)).unwrap();
         }
     }
 
