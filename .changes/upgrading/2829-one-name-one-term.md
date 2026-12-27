@@ -1,24 +1,24 @@
-### A role may not give a class and a relationship one name
+### A binding must bind one of a class and a relationship that share a name
 
-**`yidam intersect` refuses a role that does (#2829).** A gap names the class or the relationship by
-its name alone. With both unbound, `intersect run` printed the same gap twice. `intersect diff` kept
-one row for the two. When a commit bound one of them, `diff` showed no change.
+**`yidam intersect` refuses a binding that binds neither (#2829).** A gap names the class or the
+relationship by its name alone. With both unbound, `intersect run` printed the same gap twice. The
+command now stops with an error. The error names the role's corpus, its file and the name.
 
-Every `intersect` command that reads the role now stops with an error. The error names the file and
-the name. This includes a role whose class and relationship are both bound, which worked before.
+Only that case is refused. A binding that binds the class, the relationship or both works as before.
 
 **What to do.** Look for a name that is under both `[classes]` and `[relationships]` in a
-`role.toml`. Rename one of them there. Then make the same change in:
+`role.toml`. If a binding of that role maps neither, do one of these:
 
-- the role's fixtures
-- each norm's `selects`
-- the role's `.rego` and `.glu` files
-- each binding or collation that maps it
+- Bind the class or the relationship.
+- Rename one of them in the role. Then change its fixtures, its rules, each norm's `selects` and
+  each binding to match.
 
-If the role is another repository's, you cannot rename it. Stay on the yidam you have until that
-repository renames it. Then move your pin to the renamed role, change your binding and upgrade.
+If the role is another repository's, you cannot rename it. Bind one of the two. If your corpus has
+nothing to bind, stay on the yidam you have until that repository renames it. Then move your pin to
+the renamed role and upgrade.
 
-No other role has anything to do.
+In a collation, a seat that binds neither is withheld, and the other seats are read.
 
-`intersect diff` reads the role at both commits. It refuses a range where either commit pins a role
-with the shared name. Diff from the commit that renamed it.
+`intersect diff` reads the binding at both commits, and refuses a range where either binds neither.
+It also carried one gap where the class was unbound at one commit and the relationship at the other.
+It now lists one gap closed and one opened.

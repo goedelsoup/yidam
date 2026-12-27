@@ -872,13 +872,6 @@ fn load_role(corpus: &Opened, name: &str) -> Result<Role> {
     }
 
     for (rel, decl) in &file.relationships {
-        // A gap carries the term alone, so two gaps on one name read as one (#2829).
-        if file.classes.contains_key(rel) {
-            bail!(
-                "{what}: `{rel}` is both a class and a relationship; a gap names a term by its \
-                 name alone, so give one of them another name"
-            );
-        }
         for end in [&decl.from, &decl.to] {
             if !file.classes.contains_key(end) {
                 bail!("{toml_rel}: relationship `{rel}` names `{end}`, which the role does not declare as a class");
@@ -1570,10 +1563,47 @@ fn check_layer(decl: LayerDecl, role: &Role, subject: &Opened, file: &str) -> Re
         }
     }
 
+    refuse_two_unbound(&decl, role, file)?;
+
     Ok(Layer {
         maps: decl.maps(),
         name: decl.name.unwrap_or(decl.corpus),
     })
+}
+
+/// Refuse a layer that binds neither the class nor the relationship its role gives one name
+/// (#2829). A gap names a term by its name alone, so the two gaps would read as one. With either
+/// bound there is one gap at most on the name, and the layer is read.
+fn refuse_two_unbound(decl: &LayerDecl, role: &Role, file: &str) -> Result<()> {
+    let maps = decl.maps();
+    for name in role.file.relationships.keys() {
+        if role.file.classes.contains_key(name)
+            && maps.subject_classes(name).is_empty()
+            && !maps.relationships.contains_key(name)
+        {
+            bail!(
+                "{} in `{}`: `{name}` is both a class and a relationship, and {file} binds \
+                 neither; a gap names a term by its name alone, so bind one of them, or give one \
+                 of them another name in the role",
+                role.toml_rel,
+                decl.corpus
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A name with what it is in the role, for a term `maps` leaves unbound. A name that is both is
+/// the one left unbound, since [`refuse_two_unbound`] lets one be. A term that is neither, such
+/// as a filter on a hop, is itself.
+fn spell_term(term: &str, role: &RoleFile, maps: &Maps) -> String {
+    if role.classes.contains_key(term) && maps.subject_classes(term).is_empty() {
+        format!("class {term}")
+    } else if role.relationships.contains_key(term) {
+        format!("relationship {term}")
+    } else {
+        term.to_string()
+    }
 }
 
 /// A query as it would be written.
@@ -1738,6 +1768,11 @@ pub struct Gap {
     /// For `missing-property`: the selected nodes that carry no value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<String>,
+    /// `term` with what each name in it is in the role: "class source", "relationship source".
+    /// A role may give both one name, so a diff tells two states' gaps apart by this and not by
+    /// `term` (#2829). Not in the report. [`refuse_two_unbound`] keeps it unambiguous at one state.
+    #[serde(skip)]
+    pub(crate) spelled: Option<String>,
 }
 
 /// The five kinds of gap, in the order the report lists them (RFC-0079 §9).
@@ -2584,6 +2619,13 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                     subject_class: None,
                     norms: vec![norm.id.clone()],
                     nodes: Vec::new(),
+                    spelled: Some(
+                        terms
+                            .iter()
+                            .map(|t| spell_term(t, &role.file, &layer.maps))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
                 });
                 norms.push(NormRow {
                     layer: layer.name.clone(),
@@ -2705,6 +2747,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                         subject_class: None,
                         norms: vec![norm.id.clone()],
                         nodes: Vec::new(),
+                        spelled: None,
                     });
                 }
                 norms.push(NormRow {
@@ -2746,6 +2789,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 subject_class: None,
                 norms: naming(&|_, q| terms(q).0.contains(role_class.as_str())),
                 nodes: Vec::new(),
+                spelled: Some(spell_term(role_class, &role.file, &layer.maps)),
             });
             continue;
         }
@@ -2768,6 +2812,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                             })
                         }),
                         nodes: Vec::new(),
+                        spelled: None,
                     });
                 }
             }
@@ -2782,6 +2827,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 subject_class: None,
                 norms: naming(&|_, q| terms(q).1.contains(role_rel.as_str())),
                 nodes: Vec::new(),
+                spelled: Some(spell_term(role_rel, &role.file, &layer.maps)),
             });
         }
     }
@@ -2794,6 +2840,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
             subject_class: Some(sc),
             norms: norms.into_iter().collect(),
             nodes: nodes.into_iter().collect(),
+            spelled: None,
         });
     }
     let mut subject_classes: Vec<&str> = subject.classes.iter().map(|c| c.name.as_str()).collect();
@@ -2808,6 +2855,7 @@ fn evaluate_checked(role: &Role, layer: &Layer, subject: &Opened, rules: &Opened
                 subject_class: Some(sc.to_string()),
                 norms: Vec::new(),
                 nodes: Vec::new(),
+                spelled: None,
             });
         }
     }

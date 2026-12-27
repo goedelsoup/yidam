@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:489-490`](0079-rules-read-another-corpus-through-a-role.md#L489-L490)) A token is a
+([`RFC-0079:491-492`](0079-rules-read-another-corpus-through-a-role.md#L491-L492)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:893-894`](0079-rules-read-another-corpus-through-a-role.md#L893-L894)) Its roadmap
+([`RFC-0079:895-896`](0079-rules-read-another-corpus-through-a-role.md#L895-L896)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:1007`](0079-rules-read-another-corpus-through-a-role.md#L1007))
+([`RFC-0079:1009`](0079-rules-read-another-corpus-through-a-role.md#L1009))
 
 #2127 lists five questions as not decided. Each is settled here.
 
@@ -354,6 +354,10 @@ same too: each such norm is its own gap, and its row's `norms` holds that norm a
 known by its name, as in `norms`, so one renamed between the states closes a gap and opens
 another. For the other kinds `norms` is what the gap costs, and a gap whose `norms` differ is
 carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`.
+
+A class and a relationship of one name are two terms (#2829). Where `base` leaves the class unbound
+and `head` the relationship, one gap closes and one opens. Both rows have the same `term`, and the
+text report says which is the class.
 
 In the example:
 

@@ -17,8 +17,8 @@ use serde_json::Value;
 use crate::common::git::{git, git_at, FIXTURE_DATE};
 use crate::common::{run, Run};
 use crate::intersect::{
-    commit_rules_again, judged, pin_release, pinned_world, reads, repin, unread, world, write,
-    LATER, READS_FIRST,
+    bind_witness, commit_rules_again, judged, pin_release, pinned_world, reads, repin,
+    share_a_name, unread, world, write, LATER, READS_FIRST,
 };
 
 fn commit(dir: &Path, subject: &str) {
@@ -1336,6 +1336,75 @@ fn an_unaligned_norm_opens_a_gap_while_another_lacks_the_same_term() {
         &[],
         5,
     );
+}
+
+/// A role may give a class and a relationship one name. A range over which the unbound one of the
+/// two changes closes a gap and opens another, though both rows' `term` is that name (#2829).
+#[test]
+fn a_class_unbound_at_one_state_and_a_relationship_of_its_name_at_the_other_are_two_gaps() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    share_a_name(&rules);
+    repin(&root, &commit_rules_again(&rules, "refactor: one name"));
+    bind_witness(&root, false, true);
+    commit(&root, "feat: the relationship is bound");
+    bind_witness(&root, true, false);
+    commit(
+        &root,
+        "feat: the class is bound and the relationship is not",
+    );
+    holds_gaps(
+        &root,
+        ("HEAD~1", "HEAD"),
+        &[
+            "unbound-term witness (norm/sourced)",
+            "unaligned-norm witness (norm/sourced)",
+        ],
+        &[
+            "unbound-term witness (norm/witnessed)",
+            "unaligned-norm witness (norm/witnessed)",
+            "unbound-subject-class - ()",
+        ],
+        2,
+    );
+    // The text says which is which.
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    for row in [
+        "  opened  unbound-term rules relationship witness\n",
+        "  closed  unbound-term rules class witness\n",
+    ] {
+        assert!(text.contains(row), "lacks {row:?}:\n{text}");
+    }
+    // The same one unbound at both is one gap carried, and is named as it always was.
+    write(
+        &root,
+        ".yidam/corpus/memo/second.yml",
+        "class: memo\nlabel: Second\ndescription: A second note.\n",
+    );
+    commit(&root, "feat: a second memo");
+    holds_gaps(&root, ("HEAD~1", "HEAD"), &[], &[], 4);
+    bind_witness(&root, true, true);
+    commit(&root, "feat: both are bound");
+    let text = diff(&root, "HEAD~1..HEAD", &[]).ok().stdout.clone();
+    assert!(
+        text.contains("  closed  unbound-term rules witness\n"),
+        "{text}"
+    );
+
+    // A state that binds neither is refused, by name.
+    bind_witness(&root, false, false);
+    commit(&root, "fix: neither is bound");
+    for (range, at) in [("HEAD~1..HEAD", "at head ("), ("HEAD..HEAD~1", "at base (")] {
+        let refused = diff(&root, range, &[]);
+        assert_eq!(refused.code, 2, "{range}: {}", refused.stderr);
+        for needle in [at, "`witness` is both a class and a relationship"] {
+            assert!(
+                refused.stderr.contains(needle),
+                "{range}: {}",
+                refused.stderr
+            );
+        }
+    }
 }
 
 /// The pure rename: one node moved with `yidam rename`, and one bound class renamed with

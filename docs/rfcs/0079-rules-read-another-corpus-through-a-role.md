@@ -193,8 +193,7 @@ query goes through. A rule corpus therefore learns that a norm names a property 
 not declare when it commits the norm, not when some host binds it.
 
 A class may be named as the norm class by one role only. A second role naming it is a load
-error. So is a class and a relationship of one name in one role: a gap (§9) names a term by its
-name alone, and two gaps on that name could not be told apart (#2829).
+error.
 
 **Fixtures.** A role may carry `fixtures/*.toml`: small subjects written directly in the
 role's vocabulary, so they need no binding. `intersect check` evaluates every norm against
@@ -408,6 +407,9 @@ Every name on the right of a map is checked against the subject's schema when th
 loads. An unknown subject name is a load error
 ([amended](#amendment--a-name-that-is-gone-is-a-verdict-2026-12-24): a verdict). A role name left out of a map is not an error.
 It is a gap, and the report says what it cost.
+
+A role may give a class and a relationship one name. A gap names a term by its name alone, so a
+binding must bind one of the two. One that binds neither is a load error (#2829).
 
 ### 4. Translating `selects`
 

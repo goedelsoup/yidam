@@ -4461,43 +4461,77 @@ fn a_parameter_of_another_type_or_value_or_named_selected_is_a_load_error() {
     );
 }
 
-/// A class and a relationship of one name are refused (#2829).
-///
-/// A gap names the term it could not ask by its name alone. With both unbound, two gaps read the
-/// same, and `diff` kept one row for the two, so binding the class only showed no change. Each
-/// state of the binding is refused, the one that binds the class and not the relationship too.
+/// The `evidence` role with its relationship named `witness`, as its unbound class is (#2829).
+pub(crate) fn share_a_name(rules: &Path) {
+    for file in [
+        ".yidam/roles/evidence/role.toml",
+        ".yidam/roles/evidence/fixtures/small.toml",
+        ".yidam/corpus/norm/sourced.yml",
+    ] {
+        let text = std::fs::read_to_string(rules.join(file)).unwrap();
+        assert!(text.contains("rests-on"), "{file}");
+        write(rules, file, &text.replace("rests-on", "witness"));
+    }
+}
+
+/// [`BINDING`] over the role [`share_a_name`] leaves, with its class `witness`, its relationship
+/// `witness`, both or neither bound.
+pub(crate) fn bind_witness(root: &Path, class: bool, relationship: bool) {
+    let mut text = BINDING.replace("rests-on", "witness");
+    if !relationship {
+        text.truncate(text.find("[layers.relationships.witness]").unwrap());
+    }
+    if class {
+        text = text.replace(
+            "source = [\"exhibit\"]\n",
+            "source = [\"exhibit\"]\nwitness = [\"memo\"]\n",
+        );
+    }
+    write(root, ".yidam/intersections/evidence.toml", &text);
+}
+
+/// A role that gives a class and a relationship one name is read where a binding binds either,
+/// and refused where it binds neither: a gap names a term by its name alone, so only then would
+/// two gaps read the same (#2829).
 #[test]
-fn a_role_that_gives_a_class_and_a_relationship_one_name_is_refused() {
+fn a_name_that_is_a_class_and_a_relationship_is_refused_only_with_both_unbound() {
     let tmp = world();
     let (rules, root) = (tmp.path().join("rules"), tmp.path().join("host"));
-    let one_name = |path: &Path| {
-        let text = std::fs::read_to_string(path).unwrap();
-        assert!(text.contains("rests-on"), "{}", path.display());
-        std::fs::write(path, text.replace("rests-on", "source")).unwrap();
-    };
-    one_name(&rules.join(".yidam/roles/evidence/role.toml"));
-    one_name(&rules.join(".yidam/roles/evidence/fixtures/small.toml"));
-    one_name(&rules.join(".yidam/corpus/norm/sourced.yml"));
-    let binding = root.join(".yidam/intersections/evidence.toml");
-    one_name(&binding);
+    share_a_name(&rules);
+    // The role alone has no binding to leave anything unbound.
+    intersect(&rules, &["check"]).ok();
 
-    // The host's own roles sit at the same path, so the message says whose role it is.
-    let refused = |dir: &Path, corpus: &str, args: &[&str]| {
-        let said = intersect(dir, args).failed().said();
-        let needle = format!(
-            ".yidam/roles/evidence/role.toml in `{corpus}`: `source` is both a class and a \
-             relationship"
-        );
-        assert!(said.contains(&needle), "{args:?} lacks {needle:?}:\n{said}");
+    let unbound = || -> Vec<(String, Value)> {
+        run_json(&root)["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["kind"] == "unbound-term")
+            .map(|g| (g["term"].as_str().unwrap().to_string(), g["norms"].clone()))
+            .collect()
     };
-    refused(&rules, ".", &["check"]);
-    refused(&root, "rules", &["run", "evidence"]);
-    let bound = std::fs::read_to_string(&binding).unwrap();
-    let class_only = &bound[..bound.find("[layers.relationships.source]").unwrap()];
-    std::fs::write(&binding, class_only).unwrap();
-    refused(&root, "rules", &["run", "evidence"]);
-    std::fs::write(&binding, class_only.replace("source = [\"exhibit\"]\n", "")).unwrap();
-    refused(&root, "rules", &["run", "evidence"]);
+    let one = |norm: &str| vec![("witness".to_string(), serde_json::json!([norm]))];
+    bind_witness(&root, true, true);
+    assert_eq!(unbound(), vec![]);
+    let applied = applies(&run_json(&root));
+    assert_eq!(applied[3].2, ["exhibit/deed"], "{applied:?}");
+    assert_eq!(applied[4].2, ["memo/note"], "{applied:?}");
+    bind_witness(&root, true, false);
+    assert_eq!(unbound(), one("norm/sourced"));
+    bind_witness(&root, false, true);
+    assert_eq!(unbound(), one("norm/witnessed"));
+
+    bind_witness(&root, false, false);
+    for args in [["run", "evidence"], ["check", "evidence"]] {
+        let refused = intersect(&root, &args);
+        assert_eq!(refused.code, 2, "{args:?}: {}", refused.said());
+        // The host's own roles sit at the same path, so the message says whose role it is.
+        let needle = ".yidam/roles/evidence/role.toml in `rules`: `witness` is both a class and \
+                      a relationship, and .yidam/intersections/evidence.toml binds neither";
+        let said = refused.said();
+        assert!(said.contains(needle), "{args:?} lacks {needle:?}:\n{said}");
+        assert!(said.contains("bind one of them, or give one"), "{said}");
+    }
 }
 
 /// A role that declares no parameter writes no `parameters`, and a norm with no value for a
