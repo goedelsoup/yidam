@@ -12,7 +12,4 @@ pipe it started the server on brings that about.
 
 The lines that could not be written are lost.
 
-**One start still fails with stderr closed (#2796).** `yidam serve --mcp` over stdio exits 101 in
-every repository. An error at startup exits 101 there too, and not 2. Over HTTP it exits 2.
-
 **What to do.** Nothing.

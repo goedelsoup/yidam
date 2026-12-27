@@ -315,4 +315,4 @@ pub use paths::{note_absent_corpus, running_binary_note, warn_if_shadowed};
 pub use report::Format;
 /// How `main` says why a command failed, before it exits.
 #[doc(hidden)]
-pub use stderr::say_last;
+pub use stderr::{say_last, HeardOnPanic};
