@@ -14,6 +14,12 @@ interface Pagefind {
   search(query: string, options: { filters: Record<string, string> }): Promise<{ results: Hit[] }>;
 }
 
+// Pagefind escapes angle brackets, and only those, in the text it cuts excerpts from.
+// Splitting on its own <mark> tags first keeps a decoded tag from being read as one.
+export function excerptParts(excerpt: string) {
+  return excerpt.split(/<\/?mark>/).map(text => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>'));
+}
+
 function renderPage(page: Page) {
   const item = document.createElement('li');
   const kind = document.createElement('small');
@@ -26,7 +32,7 @@ function renderPage(page: Page) {
   const sections = page.sub_results.filter(section => section.url.includes('#') && section.title !== page.meta.title);
   const excerpt = document.createElement('div');
   // Preserve Pagefind highlights without interpreting indexed text as HTML.
-  (sections[0]?.excerpt ?? page.excerpt).split(/<\/?mark>/).forEach((text, i) => {
+  excerptParts(sections[0]?.excerpt ?? page.excerpt).forEach((text, i) => {
     if (i % 2) {
       const mark = document.createElement('mark');
       mark.textContent = text;

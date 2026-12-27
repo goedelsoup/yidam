@@ -68,12 +68,17 @@ done
 #
 # Discovered, not listed. A hardcoded set stops covering new files without ever going red,
 # which is exactly how the editor's second mark went unnoticed.
+#
+# `public/diagrams/` is left out. A git pathspec's `*` crosses `/`, so the svg pattern below
+# reaches it, and what it holds are the guides' figures: `render-diagrams.mjs --check` and
+# `test/diagrams.mjs` in the docs site hold those.
 declared=$(printf '%s\n' ${manifest[@]+"${manifest[@]}"} | sort)
 found=$(git ls-files \
   'yidam/design/assets/*' \
   'yidam/web/docs/public/*.svg' \
   'yidam/web/docs/src/assets/*' \
   'yidam/editors/vscode/resources/*' \
+  ':(exclude)yidam/web/docs/public/diagrams/*' \
   | grep -Ei '\.(svg|png)$' | sort)
 
 # icon.png is generated from icon.svg by the mise task rather than by the node generator,
