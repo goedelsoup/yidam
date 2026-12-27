@@ -296,27 +296,26 @@ fn is_phase(name: &str) -> bool {
     kind_of(name).is_some()
 }
 
-/// The names of this repository's remotes, the longest first.
+/// The names of this repository's remotes. One may hold a slash: `team/origin`.
 pub(crate) fn remotes(root: &Path) -> Vec<String> {
-    let mut names = Git::new(root).arg("remote").lines().unwrap_or_default();
-    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
-    names
+    Git::new(root).arg("remote").lines().unwrap_or_default()
 }
 
-/// The branch a remote-tracking ref, as `<remote>/<branch>`, is a copy of.
+/// The branch a remote-tracking ref holds: `ma/foo` for `origin/ma/foo`.
 ///
-/// A remote's own name can hold a slash, so where one of `remotes`, from [`remotes`], begins the
-/// ref, the whole name is taken off (#2921). A ref of no remote here has only its first segment to
-/// go by.
-pub(crate) fn branch_on_remote<'a>(short: &'a str, remotes: &[String]) -> Option<&'a str> {
+/// A ref does not say where its remote's name ends, so `remotes` does (#2921). The longest one
+/// that fits is taken. A ref of no remote listed there, such as one `update-ref` wrote, is read
+/// as if its remote's name were the first segment.
+pub(crate) fn tracked_branch<'a>(tracking: &'a str, remotes: &[String]) -> Option<&'a str> {
     remotes
         .iter()
-        .find_map(|r| short.strip_prefix(r.as_str())?.strip_prefix('/'))
-        .or_else(|| short.split_once('/').map(|(_, branch)| branch))
+        .filter_map(|r| tracking.strip_prefix(r.as_str())?.strip_prefix('/'))
+        .min_by_key(|branch| branch.len())
+        .or_else(|| tracking.split_once('/').map(|(_, branch)| branch))
 }
 
-/// Reduce `git for-each-ref --format=%(refname:short) refs/heads refs/remotes` to phases, given
-/// the names from [`remotes`].
+/// Reduce `git for-each-ref --format=%(refname:short) refs/heads refs/remotes` to phases.
+/// `remotes` is [`remotes`].
 ///
 /// Deduped by name, because `ma/foo` and `origin/ma/foo` are one phase seen from two
 /// sides. Local wins: it is the ref whose tip somebody is actually moving. Sorted, because
@@ -325,11 +324,12 @@ pub(crate) fn parse_phase_refs(out: &str, remotes: &[String]) -> Vec<PhaseRef> {
     let mut by_name: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
         // A local branch is already its own name. A remote-tracking ref carries the remote
-        // ahead of it — `origin/ma/foo` — and names the same phase. `origin/HEAD` and every ordinary branch fall through both arms and are skipped.
+        // in front — `origin/ma/foo` — and names the same phase. `origin/HEAD`
+        // and every ordinary branch fall through both arms and are skipped.
         let name = if is_phase(line) {
             line
         } else {
-            match branch_on_remote(line, remotes) {
+            match tracked_branch(line, remotes) {
                 Some(branch) if is_phase(branch) => branch,
                 _ => continue,
             }
@@ -1533,29 +1533,6 @@ origin/rigpa/payload-budget
         );
     }
 
-    /// A remote's name can hold a slash, and all of it comes off. What is left has to be the phase:
-    /// a branch `x/ma/clerk` is not the position `ma/clerk`, whichever remote holds it (#2921).
-    #[test]
-    fn a_remote_whose_name_holds_a_slash_is_taken_off_whole() {
-        let remotes = ["team/origin", "origin"].map(String::from);
-        let out = "team/origin/ma/clerk\nteam/origin/phase/q2\norigin/x/ma/other\n";
-        let found: Vec<(String, String)> = parse_phase_refs(out, &remotes)
-            .into_iter()
-            .map(|r| (r.name, r.git_ref))
-            .collect();
-        let want = [
-            ("ma/clerk", "team/origin/ma/clerk"),
-            ("phase/q2", "team/origin/phase/q2"),
-        ];
-        assert_eq!(found, want.map(|(n, r)| (n.to_string(), r.to_string())));
-        // `team/ma` is the remote here, and `phase/x` the branch.
-        let remotes = ["team/ma".to_string()];
-        assert_eq!(
-            branch_on_remote("team/ma/phase/x", &remotes),
-            Some("phase/x")
-        );
-    }
-
     /// A branch on both sides is one phase, not two.
     #[test]
     fn a_phase_on_both_sides_is_counted_once_and_read_locally() {
@@ -1583,6 +1560,23 @@ origin/rigpa/payload-budget
         let refs = parse_phase_refs("origin/rigpa/schema-reach\n", &[]);
         assert_eq!(refs[0].name, "rigpa/schema-reach");
         assert_eq!(refs[0].git_ref, "origin/rigpa/schema-reach");
+    }
+
+    /// A remote's name may hold a slash, and one remote's name may begin another's.
+    #[test]
+    fn a_remote_whose_name_has_a_slash_is_taken_off_whole() {
+        let remotes = ["team", "team/origin"].map(String::from);
+        let refs = parse_phase_refs("team/ma/auditor\nteam/origin/ma/clerk\n", &remotes);
+        let read: Vec<_> = refs.iter().map(|r| (&*r.name, &*r.git_ref)).collect();
+        assert_eq!(
+            read,
+            [
+                ("ma/auditor", "team/ma/auditor"),
+                ("ma/clerk", "team/origin/ma/clerk")
+            ]
+        );
+        assert_eq!(tracked_branch("teammate/ma/x", &remotes), Some("ma/x"));
+        assert_eq!(tracked_branch("team/x/ma/y", &remotes), Some("x/ma/y"));
     }
 
     /// Ordinary branches are not phases, on either side, and `origin/HEAD` is not a

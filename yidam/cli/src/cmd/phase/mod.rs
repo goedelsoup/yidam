@@ -1515,7 +1515,7 @@ fn remote_copy(root: &Path, name: &str) -> Option<String> {
     let remotes = crate::git::remotes(root);
     paths(git(root, None, &args, None))
         .into_iter()
-        .find(|r| crate::git::branch_on_remote(r, &remotes) == Some(name))
+        .find(|tracking| crate::git::tracked_branch(tracking, &remotes) == Some(name))
 }
 
 /// The branch this phase settles onto: the one its record names (#2840).
