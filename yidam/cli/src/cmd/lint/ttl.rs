@@ -130,7 +130,9 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
         .args([
             "log",
             "--date=short",
-            "--format=%x00%ad",
+            // `%H` first: `%ad` is empty for a commit whose author date git cannot read, and
+            // [`named_changes`](crate::git::named_changes) needs a first field that never is.
+            "--format=%x00%H%x00%ad",
             "--name-only",
             "--relative",
         ])
@@ -141,7 +143,11 @@ pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
         return HashMap::new();
     };
     let mut dates: HashMap<String, String> = HashMap::new();
-    for ([date], paths) in crate::git::named_changes(listing) {
+    for ([_, date], paths) in crate::git::named_changes(listing) {
+        // Such a commit dates nothing, and a path in it keeps the date of the commit before.
+        if date.is_empty() {
+            continue;
+        }
         for path in paths {
             // Newest first, so the first sighting of a path is its last commit.
             dates.entry(path).or_insert_with(|| date.clone());
