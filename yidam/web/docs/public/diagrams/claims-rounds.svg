@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 465" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">How a position changes</title>
+  <desc id="desc">Units proposes pooling and Operations proposes separation. In round one both read the original arguments. Units withdraws pooling and proposes splitting the transition year. Operations retains separation and proposes excluding that year. Round two brings no further changes. Separation is settled. Treatment of the transition year stays open.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+    .stroke-tone-ma-border{stroke:#edd0e8}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="465" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">How a position changes</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Claims · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="15" width="264" height="62" rx="4" class="fill-tone-ma-bg stroke-tone-ma-border"/>
+      <rect x="314" y="15" width="264" height="62" rx="4" class="fill-tone-ma-bg stroke-tone-ma-border"/>
+      <text x="154" y="39" font-size="16" class="font-mono">ma/units</text>
+      <text x="446" y="39" font-size="16" class="font-mono">ma/operations</text>
+      <text x="154" y="62">Pool both periods.</text>
+      <text x="446" y="62">Keep them separate.</text>
+      <path d="M154 77V104" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M446 77V104" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="22" y="106" width="556" height="53" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="138" font-weight="500" class="fill-text-inverse">Round 1   ·   Transport arguments unchanged. Read both.</text>
+      <path d="M154 159V187" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M446 159V187" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="22" y="189" width="264" height="66" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="314" y="189" width="264" height="66" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="154" y="215" font-weight="500">Units withdraws pooling</text>
+      <text x="154" y="239">Split the transition year.</text>
+      <text x="446" y="215" font-weight="500">Operations holds its view</text>
+      <text x="446" y="239">Exclude the transition year.</text>
+      <path d="M154 255V281" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M446 255V281" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="22" y="283" width="556" height="42" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="300" y="310" font-weight="500">Round 2   ·   Both read the revision. No further changes.</text>
+      <path d="M154 325V348" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M446 325V348" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="22" y="350" width="264" height="42" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="314" y="350" width="264" height="42" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="154" y="377" font-weight="500">Settled · separate periods</text>
+      <text x="446" y="377" font-weight="500">Open · split or exclude?</text>
+    </g>
+  </g>
+</svg>

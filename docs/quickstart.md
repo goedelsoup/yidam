@@ -97,6 +97,8 @@ else. The commands that **refuse** it are the ones that author a commit into a c
 derive a repository. They refuse because naming a target and being run in one are different
 promises. `yidam --help-all` marks them with a `*`.
 
+[How yidam works](visual-guide.md) maps the files and links you will change in step 3.
+
 Four open questions out of eight nodes is not an unfinished corpus. It is what a corpus
 looks like when the claim tags are being used honestly.
 

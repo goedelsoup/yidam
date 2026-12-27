@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 400" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">When each reader sees the missing link</title>
+  <desc id="desc">Read the three counts in this order: working tree, CLI at HEAD, running MCP server. Initially all return three. Saving the edit gives two, three, three. Committing gives two, two, three. Restarting the server gives two, two, two.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-secondary{stroke:#5a5449}
+    .stroke-tone-rigpa-fg{stroke:#132e5c}
+  </style>
+  <rect y="-58" width="600" height="400" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">When each reader sees the edit</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Read · 03</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="17" class="font-ui fill-text-primary">
+    <text x="23" y="38" font-weight="500">Matches</text>
+    <text x="577" y="38" text-anchor="end">Time →</text>
+    <g text-anchor="middle">
+      <text x="207" y="82">Start</text><text x="314" y="82">Edit file</text>
+      <text x="421" y="82">Commit</text><text x="528" y="82">Restart</text>
+    </g>
+    <g stroke-dasharray="4 4" class="stroke-border-ui">
+      <path d="M207 94V310"/><path d="M314 94V310"/><path d="M421 94V310"/><path d="M528 94V310"/>
+    </g>
+    <g font-weight="500">
+      <text x="23" y="130">CLI</text><text x="23" y="208">CLI</text><text x="23" y="286">MCP</text>
+    </g>
+    <g font-size="16">
+      <text x="23" y="151">Working tree</text><text x="23" y="229" class="font-mono">--at HEAD</text><text x="23" y="307">Server graph</text>
+    </g>
+    <path d="M207 137H528 M207 215H528 M207 293H528" stroke-width="3" class="stroke-text-secondary"/>
+    <g class="fill-surface-inverse">
+      <circle cx="207" cy="137" r="20"/>
+      <circle cx="207" cy="215" r="20"/><circle cx="314" cy="215" r="20"/>
+      <circle cx="207" cy="293" r="20"/><circle cx="314" cy="293" r="20"/><circle cx="421" cy="293" r="20"/>
+    </g>
+    <g class="fill-tone-rigpa-fg">
+      <circle cx="314" cy="137" r="20"/><circle cx="421" cy="137" r="20"/><circle cx="528" cy="137" r="20"/>
+      <circle cx="421" cy="215" r="20"/><circle cx="528" cy="215" r="20"/>
+      <circle cx="528" cy="293" r="20"/>
+    </g>
+    <g fill="none" stroke-width="2" class="stroke-tone-rigpa-fg">
+      <circle cx="314" cy="137" r="26"/><circle cx="421" cy="215" r="26"/><circle cx="528" cy="293" r="26"/>
+    </g>
+    <g font-weight="500" text-anchor="middle" font-size="19" class="fill-text-inverse">
+      <text y="144"><tspan x="207">3</tspan><tspan x="314">2</tspan><tspan x="421">2</tspan><tspan x="528">2</tspan></text>
+      <text y="222"><tspan x="207">3</tspan><tspan x="314">3</tspan><tspan x="421">2</tspan><tspan x="528">2</tspan></text>
+      <text y="300"><tspan x="207">3</tspan><tspan x="314">3</tspan><tspan x="421">3</tspan><tspan x="528">2</tspan></text>
+    </g>
+  </g>
+</svg>

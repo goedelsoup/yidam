@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 474" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Follow the affected links</title>
+  <desc id="desc">The gage cites the corrected station register. Tailwater reach points to the gage through measured-by. Lower canyon points to Tailwater through downstream-of. The gage points out to Low flow and Hydropeaking through sources-from. Keep both reaches and Hydropeaking. Withdraw the comparison in Low flow and cite the register directly.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-inverse{stroke:#181614}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="474" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">Follow the affected links</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Evidence · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="170" y="12" width="260" height="44" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="300" y="40" font-weight="500">Station register · corrected</text>
+      <path d="M300 104V57" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="374" y="85" font-size="15">sourced-from</text>
+      <rect x="170" y="104" width="260" height="48" rx="4" class="fill-surface-inverse stroke-surface-inverse"/>
+      <text x="300" y="134" font-weight="500" class="fill-text-inverse">Canyon Outlet gage</text>
+      <path d="M119 217V128H169" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="66" y="184" font-size="15">measured-by</text>
+      <rect x="22" y="217" width="194" height="48" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="119" y="247" font-weight="500">Tailwater reach</text>
+      <path d="M119 328V266" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="180" y="302" font-size="15">downstream-of</text>
+      <rect x="22" y="328" width="194" height="48" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="119" y="358" font-weight="500">Lower canyon</text>
+      <path d="M373 152V184H314V216" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <path d="M373 184H501V216" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <text x="457" y="174" font-size="15">sources-from</text>
+      <rect x="236" y="217" width="156" height="48" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="314" y="247" font-weight="500">Low flow</text>
+      <rect x="412" y="217" width="166" height="48" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="495" y="247" font-weight="500">Hydropeaking</text>
+      <path d="M314 265V296" fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+      <rect x="236" y="298" width="342" height="78" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <text x="407" y="329" font-weight="500">Withdraw the comparison</text>
+      <text x="407" y="354">Cite the register directly.</text>
+      <text x="300" y="403" font-size="15">White reach and concept nodes were checked and kept.</text>
+    </g>
+  </g>
+</svg>

@@ -373,6 +373,8 @@ It names the others by host. See [cluster-runs.md](cluster-runs.md#on-cilium).
 
 ### `[due]`
 
+[Replay a source correction](new-evidence.md) or [follow a revised chapter in a design bible](walkthroughs/design-bible.md).
+
 The intervals [`yidam due`](cli-reference.md#the-practice) reads. Each is an age a subject may
 reach before that clock comes due. An absent key means the clock reports what it measured and
 never comes due.

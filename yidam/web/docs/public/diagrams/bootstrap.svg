@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 512" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">From a template checkout to your own repository</title>
+  <desc id="desc">Run yidam clone ~/my-corpus from the template. In the new repository, samudaya supplies optional seeds, sadhana supplies the scaffold and yidam/prelude supplies guidance. Agree on classes and relationships with the agent. Bootstrap records the decisions, class definitions, linked instances and inherited prelude.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="512" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">From template to corpus</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Guide · 05</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g font-size="18" text-anchor="middle" class="font-ui fill-text-primary">
+    <rect x="22" y="19" width="556" height="60" rx="4" class="fill-surface-inverse"/>
+    <text x="128" y="56" font-weight="500" class="fill-text-inverse">Template checkout</text>
+    <text x="406" y="56" class="font-mono fill-text-inverse">yidam clone ~/my-corpus</text>
+    <path d="M300 79V113" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary"/>
+    <rect x="22" y="115" width="556" height="318" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+    <text x="300" y="146" font-weight="500">New repository · ~/my-corpus</text>
+    <g class="fill-tone-gold-bg stroke-text-accent">
+      <rect x="40" y="166" width="164" height="72" rx="4"/>
+      <rect x="218" y="166" width="164" height="72" rx="4"/>
+      <rect x="396" y="166" width="164" height="72" rx="4"/>
+    </g>
+    <g font-size="17" class="font-mono fill-tone-gold-fg">
+      <text x="122" y="194">samudaya/</text><text x="300" y="194">sadhana/</text><text x="478" y="194">yidam/prelude/</text>
+    </g>
+    <text x="122" y="220">Optional seeds</text><text x="300" y="220">Scaffold</text><text x="478" y="220">Guidance</text>
+    <g stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M122 238v30"/><path d="M300 238v30"/><path d="M478 238v30"/>
+      <path d="M300 324v30"/>
+    </g>
+    <rect x="40" y="270" width="520" height="54" rx="4" class="fill-surface-inverse"/>
+    <text x="300" y="304" font-weight="500" class="fill-text-inverse">You and an agent agree on classes and links</text>
+    <rect x="40" y="356" width="520" height="60" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+    <text x="300" y="381" font-weight="500" class="fill-tone-rigpa-fg">After bootstrap</text>
+    <text x="300" y="404" font-size="17">Decisions · classes · linked instances · inherited prelude</text>
+  </g>
+</svg>

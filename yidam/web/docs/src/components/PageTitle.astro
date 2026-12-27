@@ -1,7 +1,74 @@
 ---
-// Suppress Starlight's auto-rendered page title.
-// The H1 heading in each source file serves as the visual heading,
-// so it travels correctly whether the file is read as plain Markdown or
-// rendered through this site. The frontmatter title (extracted from H1 by
-// the docs-loader) still drives the sidebar label and browser tab title.
+// The Markdown H1 supplies the page heading. Use Starlight's title slot for
+// related pages, keeping their labels and versioned URLs in the sidebar.
+import { readingPath } from '../content/reading-paths';
+
+const { id } = Astro.locals.starlightRoute;
+const sidebar = Astro.locals.docsNavigation;
+function findLink(items: typeof sidebar, slug: string): { label: string; href: string } | undefined {
+  for (const item of items) {
+    if (item.type === 'group') {
+      const link = findLink(item.entries, slug);
+      if (link) return link;
+    } else if (item.href.endsWith('/' + slug + '/')) return item;
+  }
+}
+
+const links = readingPath(id)?.map(({ kind, target, section }) => {
+  const [slug, anchor] = target.split('#');
+  const link = findLink(sidebar, slug);
+  if (!link) throw new Error(`Missing related page ${slug} for ${id}`);
+  const current = id === slug;
+  return {
+    kind, current,
+    label: current ? link.label : section ?? link.label,
+    href: link.href + (anchor ? '#' + anchor : ''),
+  };
+});
 ---
+{links && (
+  <nav aria-label="Related pages" data-pagefind-ignore class="reading-path print:hidden">
+    {links.map(({ kind, current, label, href }) => current ? (
+      <span aria-current="page"><small>{kind}</small>{label}</span>
+    ) : (
+      <a href={href}><small>{kind}</small>{label}</a>
+    ))}
+  </nav>
+)}
+<style>
+  .reading-path {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    font: 500 .9rem/1.4 var(--font-ui);
+  }
+  .reading-path > * {
+    border-block-start: 2px solid var(--border-ui);
+    padding-block: .5rem;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  .reading-path small {
+    display: block;
+    color: var(--text-secondary);
+    font-size: .75rem;
+    margin-bottom: .25rem;
+  }
+  .reading-path a { color: var(--text-link); text-decoration: none; }
+  .reading-path a:hover { color: var(--text-link-hover); border-color: currentColor; }
+  .reading-path a:focus-visible { outline: 2px solid var(--text-link); outline-offset: 2px; }
+  .reading-path [aria-current] { color: var(--text-primary); border-color: var(--action-bg); }
+  .reading-path [aria-current] small { color: var(--text-accent); }
+  @media (max-width: 36rem) {
+    .reading-path { grid-template-columns: 1fr; gap: 0; }
+    .reading-path > * {
+      display: grid;
+      grid-template-columns: 6rem 1fr;
+      align-items: center;
+      border-block-start: none;
+      border-inline-start: 2px solid var(--border-ui);
+      padding: .4rem .75rem;
+    }
+    .reading-path small { margin: 0; }
+  }
+</style>

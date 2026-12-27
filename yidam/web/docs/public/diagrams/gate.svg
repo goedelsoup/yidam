@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 450" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Two ways to move low-flow.yml</title>
+  <desc id="desc">Moving low-flow.yml with mv breaks three incoming links. If the file has already moved, restore it first. Running yidam rename updates three links and two citations. Run graph-check and lint. In this example all eight instances are clean. Review and commit the result.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-ma-bg{fill:#faf2f8}
+    .fill-tone-ma-fg{fill:#601f52}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-secondary{stroke:#5a5449}
+    .stroke-tone-ma-fg{stroke:#601f52}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="450" rx="6" class="fill-surface-base"/>
+  <g font-weight="500" class="font-ui">
+    <text x="22" y="-22" font-size="22" class="fill-text-primary">Two ways to rename a node</text>
+    <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Guide · 03</text>
+  </g>
+  <path d="M22 -3H578" class="stroke-border-ui"/>
+  <g text-anchor="middle" font-size="18" class="font-ui fill-text-primary">
+    <rect x="167" y="20" width="266" height="50" rx="4" class="fill-surface-inverse"/>
+    <text x="300" y="52" class="font-mono fill-text-inverse">low-flow.yml</text>
+    <g stroke-width="2" fill="none" marker-end="url(#tip)" class="stroke-text-secondary">
+      <path d="M300 70V88H146V109"/><path d="M300 88H454V109"/>
+      <path d="M146 193V259H329"/><path d="M454 193V218"/><path d="M454 296V319"/>
+    </g>
+    <rect x="22" y="111" width="248" height="82" rx="4" class="fill-tone-ma-bg stroke-tone-ma-fg"/>
+    <text x="146" y="143" class="font-mono">mv</text>
+    <text x="146" y="172" class="fill-tone-ma-fg">3 broken links</text>
+    <text x="155" y="224" text-anchor="start" font-size="16">Restore the file.</text>
+    <text x="155" y="245" text-anchor="start" font-size="16">Run yidam rename.</text>
+    <rect x="330" y="111" width="248" height="82" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+    <text x="454" y="143" class="font-mono">yidam rename</text>
+    <text x="454" y="172" class="fill-tone-rigpa-fg">3 links + 2 citations fixed</text>
+    <rect x="330" y="220" width="248" height="76" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+    <text x="454" y="251" class="font-mono">graph-check + lint</text>
+    <text x="454" y="277" class="fill-tone-rigpa-fg">8 clean instances</text>
+    <rect x="330" y="321" width="248" height="50" rx="4" class="fill-surface-inverse"/>
+    <text x="454" y="353" class="fill-text-inverse">Review and commit</text>
+  </g>
+</svg>

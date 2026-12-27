@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 466" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">One search phrase, two graph walks</title>
+  <desc id="desc">Both runs search for Canyon Outlet and follow sources-from to concepts. With the local index, the semantic match starts at Canyon Outlet gage and reaches Hydropeaking and Low flow. Without the index, the BM25 fallback starts at Valley Bridge gage and reaches Base-flow separation. The starting node changes the entire walk.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-surface-base{stroke:#faf8f4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="466" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">One search phrase, two graph walks</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Retrieval · 03</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="22" y="18" width="556" height="53" rx="4" class="fill-surface-inverse"/>
+      <text x="300" y="50" font-size="17" class="font-mono fill-text-inverse">gage~"Canyon Outlet" -sources-from-&gt; concept</text>
+      <path d="M300 93V384" stroke-dasharray="4 4" class="stroke-border-ui"/>
+      <g font-weight="500">
+        <text x="156" y="114" class="fill-tone-rigpa-fg">With the local index</text>
+        <text x="444" y="114" class="fill-tone-gold-fg">Without an index</text>
+      </g>
+      <text x="156" y="140">Semantic anchor</text>
+      <text x="444" y="140">BM25 fallback</text>
+      <rect x="38" y="164" width="236" height="50" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="326" y="164" width="236" height="50" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <text x="156" y="195" font-weight="500">Canyon Outlet gage</text>
+      <text x="444" y="195" font-weight="500">Valley Bridge gage</text>
+      <g fill="none" stroke-width="2" marker-end="url(#tip)" class="stroke-text-secondary">
+        <path d="M156 214V282"/><path d="M444 214V282"/>
+      </g>
+      <g font-size="16" stroke-width="10" paint-order="stroke" class="font-mono stroke-surface-base">
+        <text x="156" y="253">sources-from</text>
+        <text x="444" y="253">sources-from</text>
+      </g>
+      <g class="fill-surface-raised stroke-text-secondary">
+        <rect x="38" y="284" width="236" height="98" rx="4"/>
+        <rect x="326" y="284" width="236" height="98" rx="4"/>
+      </g>
+      <path d="M54 333H258" class="stroke-border-ui"/>
+      <text x="156" y="315">Hydropeaking</text><text x="156" y="364">Low flow</text>
+      <text x="444" y="340">Base-flow separation</text>
+    </g>
+  </g>
+</svg>

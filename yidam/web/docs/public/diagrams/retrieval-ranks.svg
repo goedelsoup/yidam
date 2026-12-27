@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -58 600 478" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">How local search combines ranks</title>
+  <desc id="desc">For Canyon Outlet, the semantic ranking compares vectors by cosine similarity and keeps the best passage. BM25 ranks keyword matches by rarity and document length. For each list containing a result, add one divided by the sum of sixty and its rank. Sort by the combined score and return up to the requested limit.</desc>
+  <style>
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-inverse{fill:#181614}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-inverse{fill:#f5f2eb}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .fill-tone-gold-bg{fill:#fdf7e0}
+    .fill-tone-gold-fg{fill:#5c4200}
+    .fill-tone-rigpa-fg{fill:#132e5c}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui-strong{stroke:#b9b0a1}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-text-accent{stroke:#7b5d00}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect y="-58" width="600" height="478" rx="6" class="fill-surface-base"/>
+  <g class="font-ui fill-text-primary">
+    <g font-weight="500">
+      <text x="22" y="-22" font-size="22">How local search combines ranks</text>
+      <text x="578" y="-23" text-anchor="end" font-size="14" letter-spacing="1" class="fill-text-accent">Retrieval · 02</text>
+    </g>
+    <path d="M22 -3H578" class="stroke-border-ui"/>
+    <g font-size="17" text-anchor="middle">
+      <rect x="110" y="16" width="380" height="50" rx="4" class="fill-surface-inverse"/>
+      <text x="300" y="47" class="font-mono fill-text-inverse">retrieve "Canyon Outlet"</text>
+      <g stroke-width="2" fill="none" marker-end="url(#tip)" class="stroke-text-secondary">
+        <path d="M300 66V85H156V106"/><path d="M300 85H444V106"/>
+        <path d="M156 211V248"/><path d="M444 211V248"/>
+        <path d="M300 329V358"/>
+      </g>
+      <rect x="22" y="108" width="268" height="103" rx="4" class="fill-surface-overlay stroke-border-ui-strong"/>
+      <rect x="310" y="108" width="268" height="103" rx="4" class="fill-tone-gold-bg stroke-text-accent"/>
+      <g font-weight="500">
+        <text x="156" y="138" class="fill-tone-rigpa-fg">Semantic · cosine</text>
+        <text x="444" y="138" class="fill-tone-gold-fg">Keyword · BM25</text>
+      </g>
+      <text x="156" y="167">Compare vectors.</text>
+      <text x="156" y="190">Keep the best passage.</text>
+      <text x="444" y="167">Count matching terms.</text>
+      <text x="444" y="190">Weight by rarity and length.</text>
+      <rect x="22" y="250" width="556" height="79" rx="4" class="fill-surface-raised stroke-text-secondary"/>
+      <text x="300" y="280" font-weight="500">Reciprocal rank fusion</text>
+      <text x="300" y="308">Add 1 / (60 + rank) for each list containing the result.</text>
+      <rect x="110" y="360" width="380" height="43" rx="4" class="fill-surface-inverse"/>
+      <text x="300" y="387" class="fill-text-inverse">Sort by total, then return up to k hits</text>
+    </g>
+  </g>
+</svg>

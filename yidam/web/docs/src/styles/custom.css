@@ -92,7 +92,7 @@
 }
 
 /* ── Header ───────────────────────────────────────────────────────────── */
-.header {
+header.header {
   box-shadow: none !important;
   border-bottom: 1px solid var(--sl-color-hairline);
 }
@@ -150,7 +150,7 @@
   font-size: 0.75rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  color: var(--text-secondary);
   margin-top: 2rem;
 }
 
@@ -213,7 +213,7 @@
   font-size: 0.6875rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  color: var(--text-secondary);
 }
 
 /* ── Code blocks ──────────────────────────────────────────────────────── */
@@ -242,3 +242,198 @@
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--docs-scrollbar-thumb); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--docs-scrollbar-thumb-hover); }
+
+/* The same paper figure serves both themes and plain Markdown readers. */
+.sl-markdown-content img[src*="/diagrams/"] {
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  margin-inline: auto;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-lg);
+  background: var(--surface-base);
+}
+
+.sl-markdown-content a[href*="/diagrams/"][href$=".svg"] {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+/* Keep the DOM and visual order identical. Only the active panel is in
+   the tab order. Older readers without :has() get the full sequence. */
+.sl-markdown-content .guide-replay {
+  min-inline-size: 0;
+  margin: 2rem 0;
+  padding: clamp(.75rem, 3vw, 1.25rem);
+  border: 1px solid var(--border-ui-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.guide-replay legend {
+  padding-inline: .4rem;
+  font: 500 1.45rem/1.2 var(--font-display);
+  color: var(--text-primary);
+}
+.guide-replay small { color: var(--text-secondary); font: .75rem var(--font-mono); }
+.sl-markdown-content .guide-replay p { margin-block: .5rem 1rem; }
+.guide-replay .replay-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.sl-markdown-content .replay-choices > * { margin: 0; }
+.guide-replay label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .45rem clamp(.35rem, 1.5vw, .65rem);
+  min-height: 44px;
+  border: 1px solid var(--border-ui-strong);
+  border-radius: var(--radius-md);
+  font: 500 .875rem/1.4 var(--font-ui);
+  cursor: pointer;
+}
+.sl-markdown-content .guide-replay input {
+  margin: 0;
+  flex: none;
+  accent-color: var(--text-accent);
+}
+.guide-replay label:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+.guide-replay label:has(:checked) {
+  color: var(--text-accent);
+  border-color: currentColor;
+  background: var(--surface-accent);
+}
+.guide-replay label:has(:focus-visible) { outline: 2px solid var(--text-link); outline-offset: 2px; }
+.guide-replay .replay-result {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: .5rem;
+}
+@supports selector(label:has(:checked)) {
+  .guide-replay .replay-result { display: none; }
+  .guide-replay label:nth-of-type(1):has(:checked) ~ .replay-result:nth-of-type(1),
+  .guide-replay label:nth-of-type(2):has(:checked) ~ .replay-result:nth-of-type(2),
+  .guide-replay label:nth-of-type(3):has(:checked) ~ .replay-result:nth-of-type(3),
+  .guide-replay label:nth-of-type(4):has(:checked) ~ .replay-result:nth-of-type(4),
+  .guide-replay label:nth-of-type(5):has(:checked) ~ .replay-result:nth-of-type(5),
+  .guide-replay label:nth-of-type(6):has(:checked) ~ .replay-result:nth-of-type(6) { display: block; }
+}
+.guide-replay .replay-result strong {
+  display: block;
+  padding: .75rem;
+  background: var(--surface-overlay);
+  border-inline-start: 3px solid var(--action-bg);
+  font: 500 1rem/1.5 var(--font-ui);
+  color: var(--text-primary);
+}
+.sl-markdown-content .guide-replay dt {
+  margin-top: 1rem;
+  color: var(--text-secondary);
+  font: 500 .825rem/1.5 var(--font-ui);
+}
+.sl-markdown-content .guide-replay dd { margin: .15rem 0 0; }
+
+.sl-markdown-content :not(pre) > code { color: var(--text-primary); }
+.sl-markdown-content a[href*="/diagrams/"][href$=".svg"],
+.sl-markdown-content .diagram-text summary {
+  padding-block: .65rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.sl-markdown-content a[href*="/diagrams/"][href$=".svg"] { display: inline-block; }
+.sl-markdown-content .diagram-text {
+  margin-block: .25rem 1.5rem;
+  padding: 0 .875rem;
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-md);
+}
+.sl-markdown-content .diagram-text summary {
+  cursor: pointer;
+  color: var(--text-primary);
+  font: 500 .9375rem/1.5 var(--font-ui);
+}
+.sl-markdown-content .diagram-text p { margin: 0 0 1rem; color: var(--text-primary); }
+.sl-markdown-content :is(summary, table, pre, a, label, .replay-result) {
+  scroll-margin-block: 7rem 2rem;
+}
+.sl-markdown-content :is(summary, table, pre, a, .replay-result):focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+@media (max-width: 26rem) {
+  .sl-markdown-content .guide-replay dd { margin-inline-start: 0; }
+  .sl-markdown-content .guide-replay legend { max-width: 100%; }
+}
+@media (forced-colors: active) {
+  .guide-replay label:has(:checked) { border: 2px solid Highlight; }
+}
+
+/* Give the two levels of the sidebar distinct voices. */
+.sidebar-content .top-level ul .group-label .large {
+  font: 500 .875rem/1.5 var(--font-ui);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.sidebar-content .top-level > li > details > summary .large {
+  font: 500 .75rem/1.5 var(--font-ui);
+  letter-spacing: .08em;
+}
+@media (max-width: 50rem) {
+  .sidebar-content .top-level :is(summary, a) {
+    min-height: 44px;
+    align-content: center;
+  }
+}
+
+/* Starlight reserves a panel for PageTitle even when the Markdown supplies
+   the only heading. Keep it when it contains related pages or a notice. */
+.main-pane .content-panel:has(> .sl-container:empty) { display: none; }
+.main-pane .content-panel:has(> .sl-container:empty) + .content-panel { border-block-start: 0; }
+
+.sidebar-content a[aria-current="page"] {
+  background: var(--text-accent);
+  color: var(--surface-base);
+}
+
+/* Task links on the homepage and the two section landings. */
+.sl-markdown-content ul.starting-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .875rem;
+  list-style: none;
+  padding: 0;
+  margin-block: 1.5rem;
+}
+.sl-markdown-content .starting-points > li { margin: 0; padding: 0; }
+.sl-markdown-content .starting-points > li > a:not([class]) {
+  display: block;
+  height: 100%;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--border-ui);
+  border-block-start: 2px solid var(--action-bg);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  text-decoration: none;
+  line-height: 1.55;
+}
+.sl-markdown-content .starting-points a strong {
+  display: block;
+  margin-bottom: .4rem;
+  color: var(--text-link);
+  font: 500 1rem/1.4 var(--font-ui);
+}
+.sl-markdown-content .starting-points a strong::after { content: ' →' / ''; }
+.sl-markdown-content .starting-points > li > a:not([class]):is(:hover, :focus-visible) {
+  background: var(--surface-accent);
+  border-color: var(--text-accent);
+}
+.sl-markdown-content .starting-points a:is(:hover, :focus-visible) strong {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

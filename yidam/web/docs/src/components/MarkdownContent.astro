@@ -1,0 +1,7 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+
+const kind = Astro.locals.searchKind;
+---
+<span hidden data-pagefind-filter={`kind:${kind}`} data-pagefind-meta={`kind:${kind}`}></span>
+<MarkdownContent><slot /></MarkdownContent>
