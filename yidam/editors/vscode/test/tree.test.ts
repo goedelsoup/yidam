@@ -191,7 +191,6 @@ const CATALOG: CatalogAuditReport = {
       // the same nodes relative to the corpus.
       cited_by: ['.yidam/corpus/concept/tailwater.yml', '.yidam/corpus/concept/low-flow.yml'],
       used_by: [],
-      drift: null,
     },
     {
       entry: 'gauge-record.md',
@@ -203,7 +202,6 @@ const CATALOG: CatalogAuditReport = {
       elsewhere: 0,
       cited_by: ['.yidam/corpus/concept/tailwater.yml'],
       used_by: ['mixing-zone.yml'],
-      drift: { claimed_not_citing: ['mixing-zone.yml'], citing_not_claimed: ['tailwater.yml'] },
     },
   ],
 }
@@ -279,33 +277,6 @@ test('a CLI older than the provenance fields yields no sources rather than throw
   assert.equal(sourcesByNode(old, INDEX.nodes).size, 0, 'no citation is resolvable')
   const tree = corpusTree(INDEX, { ...ENVELOPE, open_questions: [] }, undefined, null, old)
   assert.deepEqual(find(tree, 'node:concept/tailwater.yml')!.children, [])
-})
-
-/**
- * `drift` is guarded separately from `cited_by` because it is read on a different path —
- * the row's tooltip rather than the inversion. Unreachable from any released CLI, which
- * shipped all three fields together; covered because the type now permits it, and an
- * untested guard is the one that regresses.
- */
-test('a source whose drift is absent renders without claiming its used-by disagrees', () => {
-  const partial: CatalogAuditReport = {
-    ...ENVELOPE,
-    sources: [
-      {
-        entry: 'stage-discharge.md',
-        type: 'paper',
-        description: 'A rating-curve derivation',
-        obtained: true,
-        citations: 1,
-        nodes: 1,
-        elsewhere: 0,
-        cited_by: ['.yidam/corpus/concept/tailwater.yml'],
-      },
-    ],
-  }
-  const tree = corpusTree(INDEX, { ...ENVELOPE, open_questions: [] }, undefined, null, partial)
-  const row = find(tree, 'source:concept/tailwater.yml:stage-discharge.md')!
-  assert.ok(!row.tooltip!.includes('disagrees'), 'no list was declared, so nothing drifted')
 })
 
 /**
@@ -1216,11 +1187,6 @@ test('every view builds from the real binary’s own JSON', async (t) => {
   assert.equal(cited.cited_by.length, cited.nodes, 'the count is the list’s length')
   const uncited = catalog.sources.find((s) => s.cited_by?.length === 0)
   assert.ok(uncited, 'and one no node draws on, which is the other arm')
-  // `drift` is retained for compatibility and null on every row (RFC-0053 §2.6): an entry no
-  // longer stores what cites it, so there is nothing to compare. The tooltip stays silent.
-  for (const s of catalog.sources) {
-    assert.equal(s.drift, null, `${s.entry}: drift is null`)
-  }
 
   const sourced = corpusTree(index, open, undefined, null, catalog)
   const placed = sourced

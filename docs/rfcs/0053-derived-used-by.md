@@ -177,7 +177,8 @@ report contract 1. A consumer written against contract 1 keeps working, and the 
 goes silent in every repository, because `drift` is null.
 
 The schema's descriptions of both fields say they are retained for compatibility: `drift` is
-always null, and `used_by` is empty after `migrate used-by`. The next report contract bump removes them. `catalog-reconcile`'s own
+always null, and `used_by` is empty after `migrate used-by`. The next report contract bump removes them.
+(`drift` left earlier, in `cli/v0.37.0`, before the first roster made it a promise: #2810.) `catalog-reconcile`'s own
 report keeps its shape for the release it survives, with `reconciled` always empty.
 
 `cited_by` is the field a consumer reads. Its description already says it is computed and

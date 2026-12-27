@@ -19,7 +19,6 @@
       "elsewhere": 1,
       "cited_by": [],
       "used_by": [],
-      "drift": null,
       "artifacts": []
     },
     {
@@ -35,7 +34,6 @@
         ".yidam/corpus/concept/tailwater.yml"
       ],
       "used_by": [],
-      "drift": null,
       "artifacts": [
         {
           "sha256": "419d61a7674cb5452c1bc6ba3f2f77cb45efb05bd2fc9ae0167c84ed586020a0",

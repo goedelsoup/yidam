@@ -19,4 +19,5 @@
 # command's, so another command that drops the same path needs a line of its own.
 removed = [
     { surface = "report", name = "reconciled", release = "cli/v0.32.0", reason = "An exception: a removed field is a major bump of `format_version`, and this one left under \"1\", before removals were recorded. `catalog-reconcile` was retired and the field was always empty from cli/v0.27.0, whose upgrade note announced the removal." },
+    { surface = "report", name = "catalog audit: sources[].drift", release = "cli/v0.37.0", reason = "Null on every row since cli/v0.27.0, when an entry stopped storing the list it was compared with (RFC-0053). It left before the first roster shipped. `sources[].cited_by` says what cites an entry." },
 ]
