@@ -1786,6 +1786,83 @@ fn a_re_vendor_says_when_the_new_pin_leaves_the_old_one_behind() {
     );
 }
 
+/// A `YIDAM_REF` that names no ref or commit fails before anything is vendored (#2856).
+///
+/// `git checkout yidam` in the clone reads a top-level directory as a path to restore, and
+/// `git checkout -f` reads an option. Each succeeds and moves nothing, so the task vendored HEAD.
+/// A branch that shares its name with a directory is still a branch.
+#[test]
+fn a_re_vendor_refuses_a_ref_that_names_a_path_or_an_option() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
+    std::fs::create_dir(origin.join("docs")).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |text: &str| -> String {
+        for file in ["yidam/prelude/GRAPH.md", "docs/index.md", "mise.yidam.toml"] {
+            std::fs::write(origin.join(file), format!("# {text}\n")).unwrap();
+        }
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "--quiet", "-m", text]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let old = commit("one");
+    git(&origin, &["tag", "cli/v0.9.0"]);
+    git(&origin, &["branch", "docs"]);
+    let head = commit("two");
+
+    let run = parse("mise.yidam.toml")["yidam-vendor-update"]["run"]
+        .as_str()
+        .expect("yidam-vendor-update.run")
+        .to_string();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let pin = format!(
+        "[yidam]\norigin = \"{}\"\ncommit = \"{old}\"\n",
+        origin.display().to_string().replace('\\', "/")
+    );
+    let vendor = |yidam_ref: &str| -> (bool, String) {
+        std::fs::write(repo.join(".yidam.toml"), &pin).unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&run)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("YIDAM_REF", yidam_ref)
+            .output()
+            .expect("sh");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+    let pinned = || std::fs::read_to_string(repo.join(".yidam.toml")).unwrap();
+
+    for name in ["yidam", "mise.yidam.toml", ".", "nope", "-f", "--detach"] {
+        let (ok, stderr) = vendor(name);
+        assert!(!ok, "{name} names no commit and must fail");
+        assert!(
+            stderr.contains(&format!("ERROR: cannot check out '{name}' from ")),
+            "{name}: {stderr}"
+        );
+        assert_eq!(pinned(), pin, "{name}: the pin must not move");
+        let left: Vec<_> = std::fs::read_dir(&repo)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [".yidam.toml"], "{name}: nothing may be vendored");
+    }
+    for (name, commit) in [("docs", &old), ("cli/v0.9.0", &old), ("main", &head)] {
+        let (ok, stderr) = vendor(name);
+        assert!(ok, "{name}: {stderr}");
+        assert!(
+            pinned().contains(&format!("\"{commit}\"")),
+            "{name}: {}",
+            pinned()
+        );
+    }
+}
+
 /// `yidam-vendor-status` compares the pin with the commit `yidam-vendor-update` would take (#2742).
 ///
 /// `git ls-remote <origin> <name>` matches any path suffix, and an annotated tag's line names the
@@ -1852,7 +1929,7 @@ fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
             &["clone", "--quiet", "origin", &clone.display().to_string()],
         );
         if name != "HEAD" {
-            git(&clone, &["checkout", "--quiet", name]);
+            git(&clone, &["checkout", "--quiet", name, "--"]);
         }
         git(&clone, &["rev-parse", "HEAD"])
     };
