@@ -646,7 +646,7 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
         assert_eq!(anchored(&c, goal), was);
 
         let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-        let staged = json["to_stage"]["paths"].as_array().unwrap();
+        let staged = json["to_stage"].as_array().unwrap();
         assert!(staged.iter().any(|p| p == GOALS), "{out}");
         let left = json["unhandled"].as_array().unwrap();
         // The value the last goal asks for is not the one the first migration renames.
