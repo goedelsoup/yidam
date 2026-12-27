@@ -78,10 +78,14 @@ const PINNED_CONFIG: &[(&str, &str)] =
 ///
 /// `git worktree add` copies the patterns of a sparse checkout to the new one. A scratch checkout
 /// stands for a commit, so it holds all of it, and the third says so.
+///
+/// The last is for `submodule.recurse`. git would look for each submodule's own repository under
+/// the new worktree's record, where there is none, and fail (#2946).
 const SCRATCH_CONFIG: &[(&str, &str)] = &[
     ("core.hooksPath", "/dev/null"),
     ("core.fsmonitor", "false"),
     ("core.sparseCheckout", "false"),
+    ("submodule.recurse", "false"),
 ];
 
 /// The separator after which git reads no more options.
