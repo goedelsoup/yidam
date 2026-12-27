@@ -38,7 +38,7 @@ use crate::parse::parse_frontmatter;
 use crate::regen::{update_file_regen, write_generated};
 
 /// Where the entries go, relative to the repository root.
-const DIR: &str = ".agents/skills";
+pub(super) const DIR: &str = ".agents/skills";
 
 /// The file whose REGEN block turns the entries on, relative to the repository root.
 pub(crate) const README: &str = ".agents/skills/README.md";
@@ -48,13 +48,13 @@ pub(crate) const README: &str = ".agents/skills/README.md";
 const COMMAND: &str = "yidam native-skills";
 
 /// The file every agent reads a skill from.
-const ENTRY: &str = "SKILL.md";
+pub(super) const ENTRY: &str = "SKILL.md";
 
 /// The longest name Codex accepts.
 const NAME_MAX: usize = 64;
 
 /// How deep below [`DIR`] an agent looks for a `SKILL.md`. Codex's bound, `MAX_SCAN_DEPTH`.
-const DEPTH: usize = 6;
+pub(super) const DEPTH: usize = 6;
 
 /// The text `yidam migrate scaffold --entry native-skills` creates [`README`] with.
 pub(crate) const README_SCAFFOLD: &str = "# skills

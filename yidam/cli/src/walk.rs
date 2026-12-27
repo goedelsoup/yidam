@@ -4,6 +4,9 @@ use walkdir::DirEntry;
 /// `max_depth` for a walk that is not depth-limited.
 const ANY_DEPTH: usize = usize::MAX;
 
+/// How many directories below its own [`walk_md_files`] and [`walk_decision_files`] read.
+pub(crate) const OWN_FILES: usize = 0;
+
 /// Every entry under `dir` that `keep` accepts, in sorted order.
 ///
 /// **The sort is here, and that is the reason this helper exists.** All six walkers below
@@ -41,7 +44,7 @@ fn walk_files(
 pub fn walk_md_files(dir: &Path) -> Vec<PathBuf> {
     walk_files(
         dir,
-        1,
+        OWN_FILES + 1,
         |_| true,
         |e| {
             e.file_type().is_file()
@@ -116,7 +119,7 @@ pub fn walk_ont_files(corpus: &Path) -> Vec<PathBuf> {
 pub fn walk_decision_files(decisions_dir: &Path) -> Vec<PathBuf> {
     walk_files(
         decisions_dir,
-        1,
+        OWN_FILES + 1,
         |_| true,
         |e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == "yml"),
     )

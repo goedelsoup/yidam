@@ -3,6 +3,9 @@
 use anyhow::{Context, Result};
 use std::fmt::Write as _;
 
+use super::{build, native_skills};
+use crate::walk::OWN_FILES;
+
 mod resolve;
 
 /// A named generator: the block's name, and the function behind it.
@@ -407,12 +410,12 @@ struct Reads {
     dirs: &'static [Dir],
 }
 
-/// A directory a generator reads.
+/// A directory a generator reads, or one file.
 struct Dir {
     path: &'static str,
     /// How many directories below it are read.
     depth: usize,
-    /// The names of the files read there. Empty for any.
+    /// The files read there: a whole name, or an ending that starts with a dot. Empty for any.
     names: &'static [&'static str],
 }
 
@@ -420,71 +423,100 @@ const fn dir(path: &'static str, depth: usize, names: &'static [&'static str]) -
     Dir { path, depth, names }
 }
 
-const CORPUS: Dir = dir(".yidam/corpus", usize::MAX, &[]);
-const CATALOG: Dir = dir(".yidam/catalog", usize::MAX, &[]);
-const COMPUTED: Dir = dir(".yidam/computed", usize::MAX, &[]);
+/// The one file at `path`.
+const fn file(path: &'static str) -> Dir {
+    dir(path, 0, &[])
+}
 
-/// The generators that read a directory a submodule can be in. The others read one file, or
-/// history, or a folder whose own files are all they list.
+/// Every depth, and the documents beside the nodes: `catalog-audit` counts what those cite.
+const CORPUS: Dir = dir(".yidam/corpus", usize::MAX, &[".yml", ".md"]);
+const CATALOG: Dir = dir(".yidam/catalog", OWN_FILES, &[".md"]);
+const SKILLS: Dir = dir(".yidam/skills", OWN_FILES, &[".md"]);
+const COMPUTED: Dir = dir(".yidam/computed", OWN_FILES, &[".yml"]);
+
+const fn reads(generator: &'static str, file: Option<&'static str>, dirs: &'static [Dir]) -> Reads {
+    Reads {
+        generator,
+        file,
+        dirs,
+    }
+}
+
+/// What each generator reads that can be in a submodule. A generator is here or in
+/// [`READS_NOTHING`]. A depth or a name comes from the generator where it has one to share.
 const READS: &[Reads] = &[
-    Reads {
-        generator: "crates-index",
-        file: Some("crates/README.md"),
-        dirs: &[dir("crates", 1, &["Cargo.toml"])],
-    },
-    Reads {
-        generator: "packages-index",
-        file: Some("packages/README.md"),
-        dirs: &[dir(
+    reads(
+        "crates-index",
+        Some("crates/README.md"),
+        &[dir("crates", build::MANIFEST_DEPTH, build::CRATE_MANIFESTS)],
+    ),
+    reads(
+        "packages-index",
+        Some("packages/README.md"),
+        &[dir(
             "packages",
-            1,
-            &["Cargo.toml", "package.json", "pyproject.toml"],
+            build::MANIFEST_DEPTH,
+            build::PACKAGE_MANIFESTS,
         )],
-    },
-    Reads {
-        generator: "status",
-        file: Some("README.md"),
-        dirs: &[CORPUS, CATALOG],
-    },
-    Reads {
-        generator: "open-questions",
-        file: Some("README.md"),
-        dirs: &[CORPUS, dir(".yidam/asks", usize::MAX, &[])],
-    },
-    Reads {
-        generator: "corpus-index",
-        file: Some(".yidam/corpus/README.md"),
-        dirs: &[CORPUS],
-    },
-    Reads {
-        generator: "catalog-audit",
-        file: Some(".yidam/catalog/README.md"),
-        dirs: &[CATALOG, CORPUS],
-    },
-    Reads {
-        generator: "vault-status",
-        file: Some("README.md"),
-        dirs: &[CATALOG],
-    },
-    Reads {
-        generator: "native-skills",
-        file: Some(".agents/skills/README.md"),
-        dirs: &[
-            dir(".yidam/skills", 0, &[]),
-            dir(".agents/skills", 1, &["SKILL.md"]),
+    ),
+    reads(
+        "agents-index",
+        Some("agents/README.md"),
+        &[dir("agents", OWN_FILES, &[".md"])],
+    ),
+    reads("skills-index", Some(".yidam/skills/README.md"), &[SKILLS]),
+    reads(
+        "native-skills",
+        Some(native_skills::README),
+        &[
+            SKILLS,
+            dir(
+                native_skills::DIR,
+                native_skills::DEPTH,
+                &[native_skills::ENTRY],
+            ),
         ],
-    },
-    Reads {
-        generator: super::count::NAME,
-        file: None,
-        dirs: &[CORPUS, CATALOG, COMPUTED],
-    },
-    Reads {
-        generator: super::signal::NAME,
-        file: None,
-        dirs: &[CORPUS, COMPUTED],
-    },
+    ),
+    reads(
+        "decisions-log",
+        Some(".yidam/decisions/README.md"),
+        &[dir(".yidam/decisions", OWN_FILES, &[".yml"])],
+    ),
+    reads("status", Some("README.md"), &[CORPUS, CATALOG]),
+    reads(
+        "open-questions",
+        Some("README.md"),
+        &[CORPUS, dir(".yidam/asks", 1, &[".md"])],
+    ),
+    reads("corpus-index", Some(".yidam/corpus/README.md"), &[CORPUS]),
+    reads(
+        "catalog-audit",
+        Some(".yidam/catalog/README.md"),
+        &[CATALOG, CORPUS],
+    ),
+    reads("vault-status", Some("README.md"), &[CATALOG]),
+    reads("gates", Some("README.md"), &[file(super::gates::WORKFLOW)]),
+    reads(
+        "routes",
+        Some("AGENTS.md"),
+        &[file(super::routes::VENDORED)],
+    ),
+    reads(
+        "kuten",
+        Some("AGENTS.md"),
+        &[
+            file(crate::kuten::DECISION_PATH),
+            dir(crate::kuten::VENDORED_DIR, 1, &["kuten.yml"]),
+        ],
+    ),
+    reads(super::count::NAME, None, &[CORPUS, COMPUTED]),
+    reads(super::signal::NAME, None, &[CORPUS, COMPUTED]),
 ];
+
+/// The generators that read no file a submodule can hold. The first two write a fixed text, and
+/// `practice` reads history.
+#[cfg(test)]
+const READS_NOTHING: &[&str] = &["index-status", "bundle-status", "practice"];
 
 impl Dir {
     /// Whether what is missing of a submodule is something read here.
@@ -504,7 +536,13 @@ impl Dir {
             };
             let name = below.file_name().and_then(std::ffi::OsStr::to_str);
             below.components().count() <= self.depth.saturating_add(1)
-                && (self.names.is_empty() || name.is_some_and(|n| self.names.contains(&n)))
+                && (self.names.is_empty()
+                    || name.is_some_and(|n| {
+                        let is = |want: &&str| {
+                            *want == n || (want.starts_with('.') && n.ends_with(*want))
+                        };
+                        self.names.iter().any(is)
+                    }))
         })
     }
 }
@@ -1364,34 +1402,68 @@ mod tests {
         assert!(!generator_names().contains(&""));
     }
 
+    /// A new generator says what it reads, or that it reads nothing (#2946).
     #[test]
-    fn a_generator_that_reads_a_directory_is_one_this_command_runs() {
-        let listed = generator_names();
-        for r in READS {
-            assert!(listed.contains(&r.generator), "{}", r.generator);
-        }
+    fn every_generator_says_what_it_reads() {
+        let mut said: Vec<&str> = READS.iter().map(|r| r.generator).collect();
+        said.extend(READS_NOTHING);
+        said.sort_unstable();
+        let mut listed = generator_names();
+        listed.sort_unstable();
+        assert_eq!(
+            said, listed,
+            "READS and READS_NOTHING name each generator once"
+        );
     }
 
     /// A submodule is read where the block's walk reaches it, and a missing file only where the
     /// walk reads a file of that name (#2946).
     #[test]
     fn a_missing_submodule_is_read_only_where_the_walk_goes() {
-        let wants = |path: &str, files: &[&str]| {
+        let wants = |generator: &str, path: &str, files: &[&str]| {
             let unread = crate::staged::Unread {
                 path: path.to_string(),
                 commit: "1".repeat(40),
                 files: files.iter().map(|f| f.to_string()).collect(),
             };
-            READS[0].dirs[0].wants(&unread)
+            let row = READS.iter().find(|r| r.generator == generator).unwrap();
+            row.dirs.iter().any(|d| d.wants(&unread))
         };
-        assert!(wants("crates", &[]));
-        assert!(wants("crates/held", &[]));
-        assert!(!wants("crates/held/inner", &[]));
-        assert!(!wants("crates-old/held", &[]));
-        assert!(!wants("vendor/held", &[]));
-        assert!(wants("crates/held", &["src/lib.rs", "Cargo.toml"]));
-        assert!(!wants("crates/held", &["src/lib.rs", "src/Cargo.toml"]));
-        assert!(wants("crates", &["held/Cargo.toml"]));
+        assert!(wants("crates-index", "crates", &[]));
+        assert!(wants("crates-index", "crates/held", &[]));
+        assert!(!wants("crates-index", "crates/held/inner", &[]));
+        assert!(!wants("crates-index", "crates-old/held", &[]));
+        assert!(!wants("crates-index", "vendor/held", &[]));
+        assert!(wants(
+            "crates-index",
+            "crates/held",
+            &["a.rs", "Cargo.toml"]
+        ));
+        assert!(!wants("crates-index", "crates/held", &["src/Cargo.toml"]));
+        assert!(!wants("crates-index", "crates/held", &["NotCargo.toml"]));
+        assert!(wants("crates-index", "crates", &["held/Cargo.toml"]));
+
+        assert!(wants("native-skills", ".agents/skills/vendor/pack", &[]));
+        assert!(wants("native-skills", ".agents/skills/a/b/c/d/e/f", &[]));
+        assert!(!wants("native-skills", ".agents/skills/a/b/c/d/e/f/g", &[]));
+
+        for (generator, own) in [
+            ("catalog-audit", ".yidam/catalog"),
+            ("skills-index", ".yidam/skills"),
+            ("decisions-log", ".yidam/decisions"),
+            ("agents-index", "agents"),
+        ] {
+            assert!(wants(generator, own, &[]), "{generator}");
+            assert!(!wants(generator, &format!("{own}/x"), &[]), "{generator}");
+        }
+        assert!(wants("catalog-audit", ".yidam/catalog", &["a.md"]));
+        assert!(!wants("catalog-audit", ".yidam/catalog", &["a.pdf"]));
+        assert!(wants("corpus-index", ".yidam/corpus/a/b/c", &[]));
+
+        assert!(wants("gates", ".github", &[]));
+        assert!(wants("gates", ".github", &["workflows/ci.yml"]));
+        assert!(!wants("gates", ".github", &["workflows/other.yml"]));
+        assert!(!wants("gates", ".github/actions", &[]));
     }
 
     /// Every generator the crate has is one this command runs.

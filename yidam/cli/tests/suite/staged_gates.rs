@@ -863,10 +863,6 @@ fn a_staged_run_fetches_nothing_into_a_partial_submodule() {
 }
 
 /// A path that leaves the scratch checkout is skipped (#2946).
-///
-/// The tree holds a submodule at `Zed/b` and a link at `zed`. A disk that ignores case has one
-/// place for both, and git leaves the link there. Any other disk holds the two apart, and the
-/// submodule is read.
 #[cfg(unix)]
 #[test]
 fn a_path_that_leaves_the_scratch_checkout_is_skipped() {
@@ -882,7 +878,6 @@ fn a_path_that_leaves_the_scratch_checkout_is_skipped() {
     git(root, &["switch", "-q", "phase/look"]);
 
     let elsewhere = tempfile::tempdir().unwrap();
-    std::fs::create_dir(elsewhere.path().join("b")).unwrap();
     let target = probe.path().join("target");
     std::fs::write(&target, elsewhere.path().to_str().unwrap()).unwrap();
     let blob = common::git::out(root, &["hash-object", "-w", target.to_str().unwrap()]);
@@ -901,7 +896,7 @@ fn a_path_that_leaves_the_scratch_checkout_is_skipped() {
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     let warned = r.stderr.contains(&format!("{WARNED}Zed/b "));
     assert_eq!(warned, one_place, "{}", r.stderr);
-    let made = everything(elsewhere.path());
-    assert!(made.is_empty(), "{:?}", made.keys());
+    let made: Vec<_> = std::fs::read_dir(elsewhere.path()).unwrap().collect();
+    assert!(made.is_empty(), "{made:?}");
     assert_eq!(worktrees(root), 1);
 }

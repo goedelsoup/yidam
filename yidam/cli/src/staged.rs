@@ -460,7 +460,7 @@ impl Scratch {
                 continue;
             }
             let into = self.path.join(rel);
-            // Files are written in this checkout and nowhere else.
+            // A path that leaves the scratch checkout is skipped.
             if outside(&self.path, &into) {
                 unread.push(Unread::whole(rel, commit));
                 continue;
