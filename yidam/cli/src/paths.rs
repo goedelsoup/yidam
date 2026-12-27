@@ -23,10 +23,13 @@ pub fn working_root() -> Result<PathBuf> {
 ///
 /// A corpus in `sub/` is not at the toplevel, and these commands take no `--root`, so what they
 /// said inside `sub/` was that the node named is not one (#2917). [`require_yidam_repo`] and
-/// [`note_absent_corpus`] say which directory was read.
+/// [`note_absent_corpus`] say which directory was read. Outside a git repository there is no
+/// toplevel to speak of, and nothing is added to what the command says.
 pub fn working_corpus() -> Result<PathBuf> {
     let root = working_root()?;
-    note_if_absent(&root, Named::Never);
+    if !root.join(".yidam").is_dir() && in_git(&root) {
+        note_if_absent(&root, Named::Never);
+    }
     Ok(root)
 }
 
@@ -103,7 +106,12 @@ pub fn repo_root() -> Result<PathBuf> {
 /// **An inferred root that holds no corpus is noted, not refused** (#2828).
 /// [`note_absent_corpus`] says so once the command has run.
 pub fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
-    let root = resolve_root_in(explicit, &Env::process())?;
+    resolve_root_noted(explicit, &Env::process())
+}
+
+/// [`resolve_root`] against an environment passed in.
+pub(crate) fn resolve_root_noted(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
+    let root = resolve_root_in(explicit, env)?;
     // A named root with no `.yidam/` was refused above, so this one was inferred.
     note_if_absent(&root, Named::ByFlag);
     Ok(root)
@@ -316,18 +324,6 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     // Every message below says it, so `note_absent_corpus` does not say it again.
     let inferred = absent().take().filter(|a| a.root == root);
 
-    // First, because the remedies below are for a reader who has no corpus. `yidam init` would
-    // write a second one, at the top (#2917).
-    let here = std::env::current_dir().ok();
-    if let Some((corpus, absent)) = here.as_deref().and_then(corpus_around).zip(inferred) {
-        anyhow::bail!(
-            "not a yidam repository: {} has no .yidam/ directory\n  {}\n  {}",
-            root.display(),
-            absent.named.rule(),
-            absent.named.inside(corpus),
-        )
-    }
-
     if is_unbootstrapped_clone(root) {
         anyhow::bail!(
             "not bootstrapped yet: {} was derived from yidam and has no .yidam/ directory\n  \
@@ -335,6 +331,19 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
              .yidam.toml. The ontology dialogue that writes .yidam/ has not run, so there is \
              no corpus for this command to read yet. {BOOTSTRAP_REMEDY}",
             root.display()
+        )
+    }
+
+    // Before the remedies below, which are for a reader who has no corpus. `yidam init` would
+    // write a second one, at the top (#2917).
+    let here = std::env::current_dir().ok();
+    let within = here.as_deref().and_then(|h| corpus_within(root, h));
+    if let Some((corpus, absent)) = within.zip(inferred) {
+        anyhow::bail!(
+            "not a yidam repository: {} has no .yidam/ directory\n  {}\n  {}",
+            root.display(),
+            absent.named.rule(),
+            absent.named.inside(corpus),
         )
     }
 
@@ -361,11 +370,7 @@ pub fn require_yidam_repo(root: &Path) -> Result<()> {
     // the moment `--root` let them differ: a corpus-less directory named on the command line
     // was described as "not inside a git repository" on the strength of where the client
     // happened to start the server.
-    let in_git = crate::git::Git::new(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .succeeded();
-
-    if in_git {
+    if in_git(root) {
         anyhow::bail!(
             "not a yidam repository: {} has no .yidam/ directory\n  \
              This is a git repository, but not one yidam bootstrapped. Write the smallest \
@@ -424,8 +429,24 @@ impl Named {
 }
 
 /// The corpus that holds `here`: the one `--root .` reads, by the walk [`resolve_root_in`] makes.
-pub(crate) fn corpus_around(here: &Path) -> Option<&Path> {
+fn corpus_around(here: &Path) -> Option<&Path> {
     here.ancestors().find(|d| d.join(".yidam").is_dir())
+}
+
+/// [`corpus_around`], where that corpus is inside `root`: the one a reader was working in when
+/// the root overshot it. A corpus above `root` is another repository's, or holds a directory
+/// that is in no repository, and the remedy there is for `root` itself.
+pub(crate) fn corpus_within<'a>(root: &Path, here: &'a Path) -> Option<&'a Path> {
+    // git and the process may spell one directory two ways.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    corpus_around(here).filter(|corpus| real(corpus).starts_with(real(root)))
+}
+
+/// Whether `dir` is in a git work tree.
+fn in_git(dir: &Path) -> bool {
+    crate::git::Git::new(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .succeeded()
 }
 
 /// An inferred root that was handed to a command, and that held no `.yidam/`.
@@ -493,9 +514,10 @@ pub fn note_absent_corpus() {
 
 /// The text of [`note_absent_corpus`], for a process standing in `here`.
 ///
-/// The corpus it names is the one [`corpus_around`] finds. With none to name, the template and a clone that has not been bootstrapped get no note: neither is
-/// meant to hold a corpus yet. A bare repository gets none either way. It has no working tree
-/// for a `.yidam/` to be in, `diff` reads its revisions all the same, and `--root` refuses it.
+/// The corpus it names is the one [`corpus_around`] finds. With none to name, the template and a
+/// clone that has not been bootstrapped get no note: neither is meant to hold a corpus yet. A
+/// bare repository gets none either way. It has no working tree for a `.yidam/` to be in, `diff`
+/// reads its revisions all the same, and `--root` refuses it.
 fn absent_corpus_note(absent: &Absent, here: Option<&Path>) -> Option<String> {
     let root = &absent.root;
     // The command may have written one since, as `tonpa add` does.

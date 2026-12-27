@@ -400,7 +400,7 @@ fn corpus_not_read(s: &Subject) -> Option<Answer> {
         return None;
     }
     let here = std::env::current_dir().ok()?;
-    let corpus = crate::paths::corpus_around(&here)?;
+    let corpus = crate::paths::corpus_within(&s.root, &here)?;
     Some(Answer::fail(
         format!(
             "{} has no .yidam/, and the working directory is inside the corpus at {}",

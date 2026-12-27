@@ -169,6 +169,85 @@ fn a_command_that_refuses_an_absent_corpus_names_the_one_around_the_reader() {
     assert!(!said.contains(NOTE), "{said}");
 }
 
+/// `--staged` runs the gate again over a scratch tree, with a `--root` of its own. The refusal
+/// is about the root this process inferred, and is the one the gate gives without the flag.
+#[test]
+fn a_staged_gate_refuses_as_the_gate_does() {
+    let (_tmp, top) = repository("sub");
+    let sub = top.join("sub");
+    for args in [&["lint"][..], &["graph-check"], &["regen", "--check"]] {
+        let staged = [args, &["--staged"]].concat();
+        let got = run(&sub, &staged);
+        let at = format!("inside the corpus at {}. Pass `--root .`", sub.display());
+        assert!(got.stderr.contains(&at), "{staged:?}: {}", got.stderr);
+        let plain = run(&sub, args);
+        assert_eq!(got.stderr, plain.stderr, "{staged:?}");
+        assert_eq!(got.code, plain.code, "{staged:?}");
+        let up = run(&top, &staged);
+        assert!(up.stderr.contains("`yidam init`"), "{}", up.stderr);
+        assert_eq!(up.code, got.code, "{staged:?}");
+        let named = run(&sub, &[&staged[..], &["--root", "."]].concat());
+        assert!(!named.stderr.contains(NOTE), "{}", named.stderr);
+    }
+}
+
+/// With two corpora in one repository, the one named is the one the reader is in.
+#[test]
+fn of_two_corpora_the_one_around_the_reader_is_named() {
+    let (_tmp, top) = repository("a");
+    std::fs::create_dir_all(top.join("b/.yidam/corpus")).unwrap();
+    for (here, other) in [("a", "b"), ("b", "a")] {
+        for args in [&["lint"][..], &["lint", "--staged"], &["status"]] {
+            let got = run(&top.join(here), args);
+            let at = |dir| format!("inside the corpus at {}. Pass", top.join(dir).display());
+            assert!(got.stderr.contains(&at(here)), "{args:?}: {}", got.stderr);
+            assert!(!got.stderr.contains(&at(other)), "{args:?}: {}", got.stderr);
+        }
+    }
+}
+
+/// The root did not overshoot these: it is below the corpus, and the remedy is for the root.
+#[test]
+fn a_corpus_above_the_root_is_not_the_one_a_refusal_names() {
+    // Outside any repository, in a directory of a corpus.
+    let tmp = tempfile::tempdir().unwrap();
+    let corpus = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::create_dir_all(corpus.join(".yidam/corpus")).unwrap();
+    let docs = corpus.join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    for args in [
+        &["phase", "start", "x", "--type", "magic"][..],
+        &["lint"],
+        &["doctor", "--only", "repository"],
+    ] {
+        let got = run(&docs, args);
+        got.failed();
+        let said = got.said();
+        assert!(said.contains("is not inside a git repository"), "{said}");
+        assert!(said.contains("git init, then yidam init"), "{said}");
+        assert!(!said.contains("toplevel, and"), "{said}");
+    }
+    let renamed = run(&docs, &["rename", "concept/a", "concept/b"]);
+    assert_eq!(
+        renamed.stderr.matches(NOTE).count(),
+        0,
+        "{}",
+        renamed.stderr
+    );
+    // A repository of its own inside the corpus, and then a clone waiting for its bootstrap.
+    git(&docs, &["init", "-q"]);
+    for (pin, remedy) in [(false, "yidam init"), (true, "BOOTSTRAP.md")] {
+        if pin {
+            std::fs::write(docs.join(".yidam.toml"), "[yidam]\n").unwrap();
+        }
+        for args in [&["lint"][..], &["doctor", "--only", "repository"]] {
+            let said = run(&docs, args).said();
+            assert!(said.contains(remedy), "{args:?}: {said}");
+            assert!(!said.contains("inside the corpus"), "{args:?}: {said}");
+        }
+    }
+}
+
 /// The refusal is the one it was where the reader is in no corpus, and where a root is named.
 #[test]
 fn a_refusal_outside_a_corpus_still_names_init() {
