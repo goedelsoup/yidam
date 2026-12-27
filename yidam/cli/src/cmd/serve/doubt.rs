@@ -145,10 +145,12 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refu
 }
 
 /// The node's text at `rev`, byte for byte, or `None` where `rev` holds no such file.
+///
+/// `path` is named from the corpus root, and git reads it from the top of the repository.
 fn blob(root: &Path, rev: &str, path: &str) -> Result<Option<String>> {
     let out = crate::git::Git::new(root)
         .args(["show"])
-        .rev(format!("{rev}:{path}"))
+        .rev(format!("{rev}:{}{path}", crate::git::prefix(root)))
         .output()?;
     if !out.status.success() {
         return Ok(None);
@@ -318,6 +320,8 @@ fn land(
         &["hash-object", "-w", "--stdin"],
         Some(content),
     )?;
+    // `--cacheinfo` names a path from the top of the repository, as `blob` does.
+    let at = format!("{}{}", crate::git::prefix(root), p.node);
     write::git(
         root,
         Some(&index),
@@ -325,7 +329,7 @@ fn land(
             "update-index",
             "--add",
             "--cacheinfo",
-            &format!("100644,{object},{}", p.node),
+            &format!("100644,{object},{at}"),
         ],
         None,
     )?;
@@ -634,5 +638,26 @@ mod tests {
             tip,
             "a lost write moved the branch"
         );
+    }
+
+    /// The node is read, and the words are written, where the corpus is. The repository holds
+    /// another corpus at its top, with a node of the same name (#2915).
+    #[test]
+    fn a_corpus_below_the_top_takes_the_doubt_on_its_own_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path();
+        fixture::init(top);
+        fixture::write(top, PATH, "class: concept\nlabel: Above\n");
+        fixture::write(top, &format!("sub/{PATH}"), NODE);
+        fixture::commit(top, "genesis: two corpora");
+
+        let words = "Which record is this computed from?";
+        let r = ask(&top.join("sub"), words).unwrap();
+        let branch = r.written.unwrap().branch;
+        let at = format!("sub/{PATH}");
+        assert_eq!(git_out(top, &["diff", "--name-only", "main", &branch]), at);
+        let text = git_out(top, &["show", &format!("{branch}:{at}")]);
+        assert_eq!(findings::parse(&text)[0].detail, words);
+        assert!(ask(&top.join("sub"), words).unwrap().already);
     }
 }

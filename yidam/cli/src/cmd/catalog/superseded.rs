@@ -426,56 +426,35 @@ struct CatalogLog {
 impl CatalogLog {
     /// `None` when git cannot answer at all.
     fn read(root: &Path, catalog: &str) -> Option<Self> {
-        // `core.quotepath=false` comes from the runner, so a non-ASCII path arrives as written.
-        // `--relative`, so it is named from `root` as the entries are (#2826).
-        let text = crate::git::Git::new(root)
+        // `--relative`, so a path is named from `root` as the entries are (#2826).
+        let listing = crate::git::Git::new(root)
             .args([
                 "log",
                 "--raw",
                 "--no-abbrev",
                 "-M",
                 "--relative",
-                "--format=C %H %ct",
+                "--format=%H %ct",
             ])
             .paths([catalog])
-            .try_run()?;
+            .nul_fields()
+            .ok()?;
         let mut log = Self {
             commits: Vec::new(),
             by_path: HashMap::new(),
         };
-        for line in text.lines() {
-            if let Some(head) = line.strip_prefix("C ") {
-                let mut f = head.split_whitespace();
-                let sha = f.next().unwrap_or_default().to_string();
-                let ct: i64 = f.next().and_then(|t| t.parse().ok()).unwrap_or_default();
-                log.commits.push((sha, ct.div_euclid(86_400)));
-            } else if let Some(rest) = line.strip_prefix(':') {
-                // :<srcmode> <dstmode> <srcsha> <dstsha> <status>\t<path>[\t<newpath>]
-                let mut cols = rest.split('\t');
-                let meta: Vec<&str> = cols.next().unwrap_or_default().split_whitespace().collect();
-                let (Some(dst_blob), Some(status), Some(first)) =
-                    (meta.get(3), meta.get(4), cols.next())
-                else {
-                    continue;
-                };
-                let Some(commit) = log.commits.len().checked_sub(1) else {
-                    continue;
-                };
-                let (path, renamed_from) = match (status.as_bytes().first(), cols.next()) {
-                    (Some(b'R'), Some(to)) => (to, Some(first.to_string())),
+        for (commit, (head, changes)) in crate::git::raw_changes(listing).into_iter().enumerate() {
+            let mut f = head.split(' ');
+            let sha = f.next().unwrap_or_default().to_string();
+            let ct: i64 = f.next().and_then(|t| t.parse().ok()).unwrap_or_default();
+            log.commits.push((sha, ct.div_euclid(86_400)));
+            for c in changes {
+                log.by_path.entry(c.path).or_default().push(CatalogChange {
+                    commit,
                     // A copy leaves its source in place: the new path's history starts here.
-                    (Some(b'C'), Some(to)) => (to, None),
-                    _ => (first, None),
-                };
-                let blob = (*status != "D").then(|| (*dst_blob).to_string());
-                log.by_path
-                    .entry(path.to_string())
-                    .or_default()
-                    .push(CatalogChange {
-                        commit,
-                        renamed_from,
-                        blob,
-                    });
+                    renamed_from: c.was.filter(|_| c.status == b'R'),
+                    blob: (c.status != b'D').then_some(c.dst),
+                });
             }
         }
         Some(log)
@@ -583,26 +562,21 @@ struct Touched {
 impl Touched {
     /// `None` when git refuses.
     fn read(root: &Path) -> Option<Self> {
-        let text = crate::git::Git::new(root)
-            .args(["log", "--format=C %H %P", "--name-only", "--relative"])
+        let listing = crate::git::Git::new(root)
+            .args(["log", "--format=%x00%H %P", "--name-only", "--relative"])
             .rev("HEAD")
-            .try_run()?;
+            .nul_fields()
+            .ok()?;
         let mut t = Self {
             parents: HashMap::new(),
             by_path: HashMap::new(),
         };
-        let mut current = String::new();
-        for line in text.lines() {
-            if let Some(head) = line.strip_prefix("C ") {
-                let mut f = head.split_whitespace();
-                current = f.next().unwrap_or_default().to_string();
-                t.parents
-                    .insert(current.clone(), f.map(str::to_string).collect());
-            } else if !line.trim().is_empty() {
-                t.by_path
-                    .entry(line.trim().to_string())
-                    .or_default()
-                    .push(current.clone());
+        for ([head], paths) in crate::git::named_changes(listing) {
+            let mut f = head.split_whitespace().map(str::to_string);
+            let sha = f.next().unwrap_or_default();
+            t.parents.insert(sha.clone(), f.collect());
+            for path in paths {
+                t.by_path.entry(path).or_default().push(sha.clone());
             }
         }
         Some(t)

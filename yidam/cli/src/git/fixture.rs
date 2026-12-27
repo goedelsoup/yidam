@@ -91,6 +91,17 @@ pub(crate) fn init(dir: &Path) {
 pub(crate) const FIXTURE_AUTHOR: &str = "T";
 pub(crate) const FIXTURE_EMAIL: &str = "t@t.co";
 
+/// File names git writes as a C string unless it is asked with `-z`, and one a trim would change.
+#[cfg(unix)]
+pub(crate) const ODD: [&str; 6] = [
+    "q\"uote",
+    "back\\slash",
+    "a\ttab",
+    " lead",
+    "x\u{1e}y",
+    "z\u{1f}w",
+];
+
 /// The date every fixture commit carries unless one is given.
 ///
 /// Fixed, because a commit stamped with the clock is a commit whose *shape* — its age, which

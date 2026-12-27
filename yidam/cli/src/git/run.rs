@@ -57,11 +57,11 @@ pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
 /// config says.
 ///
 /// **`core.quotepath`** defaults to `true`, which renders a path holding any byte over 0x7f
-/// as a quoted, backslash-escaped string: `".yidam/corpus/concept/caf\303\251.yml"`. Three
-/// readers parse paths out of git — `diff --name-status`, `log --name-only`, `ls-tree`
-/// without `-z` — and the quoted form does not match the prefix any of them tests for. The
-/// effect on `yidam diff` was not a mangled name but a **dropped change**: git reported the
-/// node as modified, the report said there was nothing to report.
+/// as a quoted, backslash-escaped string: `".yidam/corpus/concept/caf\303\251.yml"`. The
+/// quoted form does not match the prefix a reader tests for, and the effect on `yidam diff`
+/// was not a mangled name but a **dropped change**. Off, git still quotes a `"`, a backslash
+/// and a control character, so a reader of paths asks with [`Git::nul_fields`]. This stays for
+/// the patch `check-diff` reads, which `-z` does not change, and for what a person is shown.
 ///
 /// **`log.showSignature`**, when a user has set it, prepends `Good "git" signature with …`
 /// to the output of anything that prints a commit — ahead of the `--format` the caller
@@ -329,6 +329,36 @@ impl Git {
                 .map(str::to_string)
                 .collect()
         })
+    }
+
+    /// Stdout of the same command with `-z`, split at its NULs: for a listing that names paths.
+    ///
+    /// Without `-z` git quotes a path holding a `"`, a backslash or a control character,
+    /// whatever `core.quotepath` says, and the quoted form matches no path (#2827). The flag and
+    /// the split are one method, so that neither is left out. Nothing is trimmed, because a file
+    /// name may start or end with a space.
+    ///
+    /// `-z` ends a `log` header with a NUL too, and starts the listing under it with a newline:
+    /// `git/listing.rs` reads that form.
+    pub fn nul_fields(self) -> Result<Vec<String>> {
+        let mut g = self;
+        // After the subcommand, so that it is an option whatever the arguments end with.
+        g.args.insert(1.min(g.args.len()), "-z".into());
+        let shown = g.display();
+        let out = g.output()?;
+        if !out.status.success() {
+            bail!(
+                "git {shown} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut fields: Vec<String> = text.split('\0').map(str::to_string).collect();
+        // Each field is ended by a NUL, so what follows the last one is no field.
+        if fields.last().is_some_and(String::is_empty) {
+            fields.pop();
+        }
+        Ok(fields)
     }
 
     /// Did git exit zero? Output is captured and discarded, so a `--quiet` probe stays

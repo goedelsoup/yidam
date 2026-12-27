@@ -298,7 +298,7 @@ fn append(root: &Path, entry: &Entry, now_secs: u64) -> Result<String> {
         .map_err(|e| anyhow::anyhow!("the system gave no random bytes ({e})"))?;
     let path = format!(
         "{}{}-{}.json",
-        dir(root)?,
+        dir(root),
         crate::dates::amz_datetime(now_secs),
         hex::encode(nonce)
     );
@@ -493,8 +493,8 @@ fn is_ancestor(root: &Path, of: &str, tip: &str) -> bool {
 
 /// Where this corpus's entries are in the ledger's tree: its path in the repository, then
 /// [`DIR`].
-fn dir(root: &Path) -> Result<String> {
-    Ok(git(root, None, &["rev-parse", "--show-prefix"], None)? + DIR)
+fn dir(root: &Path) -> String {
+    crate::git::prefix(root) + DIR
 }
 
 /// The entries `tip` holds, by path: this corpus's under `dir`, or every corpus's under `""`.
@@ -586,7 +586,7 @@ pub struct LedgerState {
 /// Read the ledger as this checkout sees it: the local branch and the remote-tracking one,
 /// together.
 pub(super) fn report(root: &Path) -> Result<ActsReport> {
-    let dir = dir(root)?;
+    let dir = dir(root);
     let tips = tips(root);
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
     for tip in &tips {

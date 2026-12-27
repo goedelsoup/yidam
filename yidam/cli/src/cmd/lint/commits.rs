@@ -391,11 +391,11 @@ mod tests {
     /// missing.
     #[test]
     fn a_well_formed_subject_does_not_hide_a_missing_section() {
-        let out = "\u{1e}aaaaaaaa\0p\0resolve: which permit fields\0\
+        let out = "\0aaaaaaaa\0p\0resolve: which permit fields\0\
                    ## What was resolved\n\nThe permit fields.\n\n\
-                   ## What changed\n\nFourteen became twelve.\n\0\n\n\
-                   .yidam/corpus/p.md\n";
-        let s = parse_records(out);
+                   ## What changed\n\nFourteen became twelve.\n\0\n\
+                   .yidam/corpus/p.md\0";
+        let s = parse_records(out.split_terminator('\0').map(str::to_string).collect());
         assert!(unrecognized_verb(&s).passed(), "the subject is well-formed");
         let sections = s[0].sections();
         assert_eq!(sections["What was resolved"], "The permit fields.");
