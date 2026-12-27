@@ -209,7 +209,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 worktree of HEAD, and the gate runs there. Unstaged edits and untracked files are left out.
 History checks still read the repository's history. The report names the repository, not the
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
-HEAD and an index with no unmerged paths. A submodule that is checked out here is read at the
+HEAD, the corpus in the index, and no unmerged paths there. A submodule that is checked out here is read at the
 commit in the index. Where it cannot be read whole and a REGEN block reads what is missing,
 `regen --check --staged` exits 2 and names both. Otherwise the gate prints a warning.
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.

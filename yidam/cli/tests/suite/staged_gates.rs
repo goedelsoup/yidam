@@ -900,3 +900,160 @@ fn a_path_that_leaves_the_scratch_checkout_is_skipped() {
     assert!(made.is_empty(), "{made:?}");
     assert_eq!(worktrees(root), 1);
 }
+
+/// Each gate, run with `--staged` and `args`, is refused with every one of `says`. It prints no
+/// report, and leaves `left` worktrees.
+fn each_is_refused(root: &Path, args: &[&str], says: &[&str], left: usize) {
+    for gate in GATES {
+        let r = run(root, &[&staged(gate), args].concat());
+        assert_eq!(r.code, 2, "{gate:?}: {}{}", r.stdout, r.stderr);
+        assert_eq!(r.stdout, "", "{gate:?}");
+        for text in says {
+            assert!(r.stderr.contains(text), "{gate:?}, {text}: {}", r.stderr);
+        }
+        assert!(!r.stderr.contains("yidam-staged"), "{}", r.stderr);
+        assert_eq!(worktrees(root), left);
+    }
+}
+
+/// [`each_is_refused`] because the corpus at `at` is in the working tree and not in the index.
+fn is_not_staged(root: &Path, args: &[&str], at: &Path) {
+    let at = format!("{} is not staged", at.canonicalize().unwrap().display());
+    each_is_refused(root, args, &[&at, "git add .yidam"], 1);
+}
+
+/// A repository with one commit, which holds no corpus.
+fn without_a_corpus(root: &Path) {
+    common::git::init(root, "fixture@yidam.test", "Fixture");
+    std::fs::write(root.join("NOTES.md"), "notes\n").unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "genesis: no corpus"]);
+}
+
+/// A corpus at the top of a repository and not in the index is not read (#2957). The scratch tree
+/// is under `.git`, so the nearest corpus above it is the working tree's.
+#[test]
+fn a_staged_run_is_refused_where_the_corpus_is_not_staged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    without_a_corpus(root);
+    copy_fixture(root);
+    is_not_staged(root, &[], root);
+    is_not_staged(root, &["--root", "."], root);
+    // An index git has not written yet is empty.
+    std::fs::remove_file(root.join(".git/index")).unwrap();
+    is_not_staged(root, &[], root);
+}
+
+/// Nor is one that is staged for deletion, with its files still here (#2957).
+#[test]
+fn a_staged_run_is_refused_where_the_corpus_is_staged_for_deletion() {
+    let tmp = clean();
+    let root = tmp.path();
+    git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+    is_not_staged(root, &[], root);
+    // The whole index, so it is empty.
+    git(root, &["rm", "-r", "-q", "--cached", "."]);
+    is_not_staged(root, &[], root);
+}
+
+/// A corpus in `sub/` that is not in the index is said to be that, and not to be outside a
+/// repository (#2957).
+#[test]
+fn a_staged_run_is_refused_where_a_corpus_below_the_top_level_is_not_staged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    without_a_corpus(root);
+    let sub = root.join("sub");
+    copy_fixture(&sub);
+    is_not_staged(root, &["--root", "sub"], &sub);
+
+    let tmp = nested();
+    let root = tmp.path();
+    git(root, &["rm", "-r", "-q", "--cached", "sub"]);
+    is_not_staged(root, &["--root", "sub"], &root.join("sub"));
+}
+
+/// A `.yidam` that is a link out of the repository is read by no staged run, for the commit holds
+/// the link alone. One that leads to a directory of the repository is read (#2957).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_is_refused_where_a_link_leads_to_the_corpus() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().join("repo");
+    std::fs::create_dir(root).unwrap();
+    without_a_corpus(root);
+    copy_fixture(&tmp.path().join("shared"));
+    let link = root.join(".yidam");
+    let shared = tmp.path().join("shared/.yidam");
+    for to in [shared.as_path(), Path::new("../shared/.yidam")] {
+        std::os::unix::fs::symlink(to, &link).unwrap();
+        git(root, &["add", ".yidam"]);
+        let says = ["is not in the commit", "a link to it leads out"];
+        each_is_refused(root, &[], &says, 1);
+        std::fs::remove_file(&link).unwrap();
+    }
+    copy_fixture(&root.join("inside"));
+    std::os::unix::fs::symlink("inside/.yidam", &link).unwrap();
+    git(root, &["add", "-A"]);
+    let r = run(root, &["graph-check", "--staged"]);
+    assert!(r.stdout.contains("Checked 4 instances"), "{}", r.stderr);
+}
+
+/// The refusal of a repository with no corpus, with one above its scratch tree.
+const NO_CORPUS: &str = "has no .yidam/ directory";
+
+/// A repository with no corpus, nested in one that has one, does not have that one read (#2953).
+#[test]
+fn a_staged_run_does_not_read_the_corpus_around_the_repository() {
+    let tmp = clean();
+    let inner = tmp.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    without_a_corpus(&inner);
+    let at = inner.canonicalize().unwrap();
+    each_is_refused(&inner, &[], &[&format!("{} {NO_CORPUS}", at.display())], 1);
+}
+
+/// A linked worktree's scratch tree is under the main checkout's git directory. Where the worktree
+/// has no corpus, the main checkout's is not read (#2953).
+#[test]
+fn a_staged_run_does_not_read_the_main_checkouts_corpus() {
+    let tmp = clean();
+    let root = tmp.path();
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    let add = ["worktree", "add", "-q", "--detach"];
+    git(root, &[&add[..], &[linked.to_str().unwrap()]].concat());
+    git(&linked, &["rm", "-r", "-q", "."]);
+    git(&linked, &["commit", "-q", "--allow-empty", "-m", "retire"]);
+    let at = linked.canonicalize().unwrap();
+    each_is_refused(&linked, &[], &[&format!("{} {NO_CORPUS}", at.display())], 2);
+}
+
+/// A corpus of which some files are staged is read as they are staged, at the top level and below
+/// it (#2957).
+#[test]
+fn a_staged_run_reads_a_corpus_that_is_staged_in_part() {
+    for at in ["", "sub"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        without_a_corpus(root);
+        let corpus = root.join(at);
+        copy_fixture(&corpus);
+        std::fs::write(corpus.join(BREAK), BROKEN).unwrap();
+        let fixture_node = corpus.join(".yidam/corpus/concept/low-flow.yml");
+        git(root, &["add", fixture_node.to_str().unwrap()]);
+        let args: &[&str] = if at.is_empty() { &[] } else { &["--root", at] };
+        for gate in GATES {
+            let r = run(root, &[&staged(gate), args].concat());
+            assert_ne!(r.code, 2, "{gate:?}: {}{}", r.stdout, r.stderr);
+            assert!(!r.stdout.contains("extra.yml"), "{gate:?}: {}", r.stdout);
+        }
+        let check = [&["graph-check", "--staged"], args].concat();
+        let r = run(root, &check);
+        assert!(r.stdout.contains("Checked 1 instances"), "{}", r.stdout);
+        git(root, &["add", corpus.join(BREAK).to_str().unwrap()]);
+        let r = run(root, &check);
+        assert!(r.stdout.contains("extra.yml"), "{}", r.stdout);
+    }
+}
