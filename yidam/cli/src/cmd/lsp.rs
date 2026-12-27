@@ -911,14 +911,15 @@ impl Server {
             // hold the path twice on a line, and each edit takes its own. A line the buffer no
             // longer has is a refusal, for the reason `apply_edits` gives.
             let line_text = text.lines().nth(e.line - 1).unwrap_or_default();
-            // The question set cites a node by id, under keys of its own (#2670).
-            let written = match e.file == rename_questions::FILE {
-                true => rename_questions::citations(&text)
+            // The question set and the goal set name a node by id, under keys of their own (#2670).
+            let written = match rename_questions::set_at(&e.file) {
+                Some(set) => set
+                    .citations(&text)
                     .into_iter()
                     .filter(|c| c.line == e.line)
                     .map(|c| (c.start, c.end, c.id))
                     .collect(),
-                false => rename::targets_on(line_text),
+                None => rename::targets_on(line_text),
             };
             let found = written
                 .into_iter()
@@ -2474,6 +2475,26 @@ mod tests {
             let at = e["range"]["start"]["character"].as_u64().unwrap() as usize;
             at > row.chars().position(|c| c == '[').unwrap()
         }));
+    }
+
+    /// So are the goal set's expected answers, each in the form it was written in (#2718).
+    #[test]
+    fn a_rename_edits_the_goal_sets_expected_answers() {
+        let (_t, root) = fixture();
+        let bench = root.join(".yidam/bench");
+        std::fs::create_dir_all(&bench).unwrap();
+        let text = "version: 1\ngoals:\n  - {id: é, flat: concept/b, anchored: concept, \
+                    expect: [concept/a, concept/b.yml]}\n";
+        std::fs::write(bench.join("goals.yml"), text).unwrap();
+        let node = on_disk(&root, "concept/b.yml");
+        let result = ask(&root, "textDocument/rename", "concept/b.yml", &node, (0, 0));
+        let set = path_to_uri(&bench.join("goals.yml"));
+        let changes = result["documentChanges"].as_array().unwrap();
+        let of_set = changes.iter().find(|c| c["textDocument"]["uri"] == set);
+        let edits = of_set.unwrap()["edits"].as_array().unwrap();
+        assert_eq!(edits.len(), 1, "{edits:?}");
+        assert_eq!(selected(text, &edits[0]["range"]), "concept/b.yml");
+        assert_eq!(edits[0]["newText"], "concept/beta.yml");
     }
 
     #[test]

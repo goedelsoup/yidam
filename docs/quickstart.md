@@ -178,10 +178,10 @@ yidam rename concept/low-flow concept/low-flow-statistics
 
 ```text
 Renamed concept/low-flow.yml → concept/low-flow-statistics.yml
-3 inbound link(s) and 2 question citation(s) rewritten across 4 file(s)
+3 inbound link(s), 2 question citation(s) and 2 expected answer(s) rewritten across 5 file(s)
   ...
-stage: git add -A .yidam/bench/questions.yml .yidam/corpus/concept/hydropeaking.yml ...
-commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s) and 2 question citation(s) rewritten)
+stage: git add -A .yidam/bench/goals.yml .yidam/bench/questions.yml ...
+commit: migrate: concept/low-flow.yml → concept/low-flow-statistics.yml (3 inbound link(s), 2 question citation(s) and 2 expected answer(s) rewritten)
 ```
 
 ```sh

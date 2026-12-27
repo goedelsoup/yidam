@@ -54,12 +54,12 @@
 //! silently left: the difference between "renamed" and "renamed and quietly broke the README"
 //! is whether anybody was told.
 //!
-//! # The question set
+//! # The question set and the goal set
 //!
-//! `.yidam/bench/questions.yml` cites nodes by id and not by path, so it is a fifth edit
-//! (#2670): each citation of the old id becomes the new one, in [`super::rename_questions`].
-//! Those edits are counted with the inbound links. A set that cannot be read is left alone and
-//! named in the report.
+//! `.yidam/bench/questions.yml` cites nodes by id and not by path, and `goals.yml` beside it
+//! expects them by id, so each is an edit too (#2670, #2718): the old id becomes the new one, in
+//! [`super::rename_questions`]. Those edits are counted apart from the inbound links. A set that
+//! cannot be read is left alone and named in the report.
 //!
 //! # Catalog entries
 //!
@@ -184,16 +184,25 @@ impl RenameReport {
     }
 
     /// What [`Self::inbound`] counts, as the summary and the commit subject both say it. The
-    /// question set's edits have a number of their own, because a citation is not a link.
+    /// edits to the question set and to the goal set each have a number of their own, because
+    /// neither is a link.
     fn counted(&self) -> String {
         let all = self.inbound().count();
         if self.catalog {
             return format!("{all} citation(s)");
         }
-        let cited = |e: &&Edit| e.file == rename_questions::FILE;
-        match self.edits.iter().filter(cited).count() {
-            0 => format!("{all} inbound link(s)"),
-            n => format!("{} inbound link(s) and {n} question citation(s)", all - n),
+        let within = |set: &rename_questions::Set| {
+            let theirs = |e: &&Edit| e.file == set.file;
+            self.edits.iter().filter(theirs).count()
+        };
+        let cited = within(&rename_questions::QUESTIONS);
+        let expected = within(&rename_questions::GOALS);
+        let links = format!("{} inbound link(s)", all - cited - expected);
+        match (cited, expected) {
+            (0, 0) => links,
+            (n, 0) => format!("{links} and {n} question citation(s)"),
+            (0, n) => format!("{links} and {n} expected answer(s)"),
+            (c, e) => format!("{links}, {c} question citation(s) and {e} expected answer(s)"),
         }
     }
 }
@@ -668,11 +677,17 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     }
     let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
     let (old_node, new_node) = (node(&from), node(&to));
-    match rename_questions::respell(root, |id| (id == old_node).then(|| new_node.clone())) {
-        rename_questions::Outcome::Untouched => {}
-        rename_questions::Outcome::Unreadable(set) => report.unhandled.push(set),
-        rename_questions::Outcome::Edited { edits, .. } => report.edits.extend(edits),
-        rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
+    let change = rename_questions::Change {
+        ids: &|id| (id == old_node).then(|| new_node.clone()),
+        class: None,
+    };
+    for set in rename_questions::SETS {
+        match rename_questions::respell(root, set, &change) {
+            rename_questions::Outcome::Untouched => {}
+            rename_questions::Outcome::Unreadable(left) => report.unhandled.push(left),
+            rename_questions::Outcome::Edited { edits, .. } => report.edits.extend(edits),
+            rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
+        }
     }
     if !report.blocked.is_empty() {
         report.edits.clear();
@@ -1066,8 +1081,9 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         } else {
             &["target"]
         };
-        let (out, missed) = if file == rename_questions::FILE && !report.catalog {
-            rename_questions::apply(&text, &edits)
+        let set = rename_questions::set_at(file).filter(|_| !report.catalog);
+        let (out, missed) = if let Some(set) = set {
+            rename_questions::apply(set, &text, &edits)
         } else {
             apply_edits(&text, &edits, |line, e| {
                 place(line, keys, &e.from).or_else(|| match report.catalog {
@@ -1153,8 +1169,8 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             moved_from_text(e)
         );
     }
-    let (set, prose) = rename_questions::apart(&r.unhandled);
-    out.push_str(&rename_questions::render_unread(set));
+    let (left, prose) = rename_questions::apart(&r.unhandled);
+    out.push_str(&rename_questions::render_unread(&left));
     if !prose.is_empty() {
         let _ = write!(
             out,

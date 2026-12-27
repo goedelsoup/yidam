@@ -3286,6 +3286,11 @@ that code. Nothing returned for another reason is a fail. The flat arm passes wh
 route it has no verdict, because it returns the nearest nodes for any question. A negative
 goal is in none of the means. The summary counts these goals on a line of their own.
 
+A goal can expect a node the corpus does not have, after a deletion for example. No arm can return
+it, so every arm's recall falls for a reason that is not the arm's. The report names the node under
+the goal, and `--format json` lists it in `expect_missing`. The scores are printed and counted in the
+means as before, and the run still exits zero.
+
 ### What `lint` holds a question set to
 
 `.yidam/bench/questions.yml` holds questions with the nodes a correct answer cites. No command
@@ -3309,12 +3314,20 @@ does not see that it is the claim the question is about.
 A finding names the question and never prints the `value` or the `standing` it expects. A person may
 be labelling answers without knowing what was expected.
 
-`yidam rename` rewrites a node's id wherever a question's `cites` or `also` names it. So does each
-`yidam migrate` step that moves nodes: `class`, `split` and `merge`. Comments, order and every other
-byte stay as written. The plan lists each of these edits, and the count includes them.
+`yidam rename` rewrites a node's id wherever a question's `cites` or `also` names it. It does the same
+in a goal's `expect`, in `goals.yml`. So does each `yidam migrate` step that moves nodes: `class`,
+`split` and `merge`. An `expect` entry keeps the form it was written in, with or without `.yml`.
+Comments, order and every other byte stay as written. The plan lists each of these edits, and the
+count includes them.
 
-A set that cannot be read is left alone, and the report names it. An id written
-with an escape in it cannot be edited in place, so it refuses the whole command.
+`migrate class` also renames the class in a goal's `anchored` query. No other migration edits a
+query. After a `split` or a `merge`, read the queries that name either class. `bench` says so where
+one names a class that is gone. After `property` or `value`, read the queries that filter on what
+changed.
+
+A set that cannot be read is left alone, and the report names it. An id or a query
+with an escape in it cannot be edited in place. It refuses the whole command. So does a goal that
+would then expect one node twice.
 
 `fit` reads the working tree and writes nothing. It exits zero whatever it finds. Each class
 gets four readings. `undeclared` lists the relationships its instances author that its

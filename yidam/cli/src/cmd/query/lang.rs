@@ -218,20 +218,25 @@ fn err(message: impl Into<String>, token: Option<usize>) -> ParseError {
 ///
 /// A backslash escapes the next character inside a quoted span, so `\"` does not close it.
 pub fn tokens(query: &str) -> Vec<String> {
+    let text = |span: std::ops::Range<usize>| query[span].to_string();
+    token_spans(query).into_iter().map(text).collect()
+}
+
+/// Where each of [`tokens`] is in `query`.
+fn token_spans(query: &str) -> Vec<std::ops::Range<usize>> {
     let mut out = Vec::new();
-    let mut cur = String::new();
+    // Where the token being read starts, while one is.
+    let mut from = None;
     let mut quoted = false;
     let mut depth = 0usize;
     let mut escaped = false;
-    for ch in query.chars() {
+    for (at, ch) in query.char_indices() {
         if escaped {
-            cur.push(ch);
             escaped = false;
             continue;
         }
         match ch {
             '\\' if quoted => {
-                cur.push(ch);
                 escaped = true;
                 continue;
             }
@@ -241,17 +246,28 @@ pub fn tokens(query: &str) -> Vec<String> {
             _ => {}
         }
         if ch.is_whitespace() && !quoted && depth == 0 {
-            if !cur.is_empty() {
-                out.push(std::mem::take(&mut cur));
-            }
-        } else {
-            cur.push(ch);
+            out.extend(from.take().map(|start| start..at));
+        } else if from.is_none() {
+            from = Some(at);
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
+    out.extend(from.map(|start| start..query.len()));
     out
+}
+
+/// `query` with each step at the class `old` moved to `new`, or none where no step is at it.
+/// Nothing else changes: not an anchor's words, a filter, a relationship or the spacing.
+pub(crate) fn rename_class(query: &str, old: &str, new: &str) -> Option<String> {
+    let mut out = query.to_string();
+    // From the end back, so that no change moves the span of another.
+    for span in token_spans(query).into_iter().rev() {
+        let token = &query[span.clone()];
+        let class = token.split(['[', '~']).next().unwrap_or_default();
+        if matches!(shape(token), Shape::Step(_)) && class == old {
+            out.replace_range(span.start..span.start + old.len(), new);
+        }
+    }
+    (out != query).then_some(out)
 }
 
 /// What a token is, by its own shape and nothing else.
