@@ -1572,6 +1572,12 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
   is still staged at the old path until you run the line.
 - A path git ignores is left out and listed.
 - Write a drafted decision's rationale before you stage it.
+- `--format json` lists the paths of the `stage:` line under `to_stage`, relative to `root` and not
+  quoted. A script runs `git -C <root> --literal-pathspecs add -A -- <paths>`.
+- **If `to_stage` is empty, do not run `git add`.** With no paths, that command stages every change in
+  the repository. The array is empty where nothing was written, where git ignores all that was, and
+  outside a git repository.
+- JSON omits a path git ignores and does not say so. Only the text report lists those.
 
 Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
 reads through it. A short node can fall below that. In a class rename, so can one whose links are

@@ -7059,6 +7059,17 @@
       "type": "string",
       "description": "`rename` and `migrate`. A suggested subject in the closed commit vocabulary. `migrate:` and not `rename:` \u2014 RFC-0014's own example uses a verb that is in no list, which `lint --commits` reports and which makes `classify_commit` file an operational commit as Epistemic."
     },
+    "to_stage": {
+      "x-commands": [
+        "migrate",
+        "rename"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "`rename` and `migrate`. What to stage before the commit, since neither command stages anything: the paths the `stage:` line of the text report names, relative to `root`. A moved file is here at both its old path and its new one. Past ten files it names their directories instead, and it is `.yidam` where an earlier move was not staged. Each path is as it is on disk, so stage them with `git -C <root> --literal-pathspecs add -A -- <paths>`. If the array is empty, do NOT run `git add`: with no paths that command stages every change in the repository. A path git ignores is omitted, and nothing in the report says so; only the text report lists those. Always present. Empty for a dry run, a refusal, a migration with nothing to do, a corpus in no git repository, and a run whose every written file git ignores."
+    },
     "stale": {
       "x-commands": ["regen"],
       "type": "array",
