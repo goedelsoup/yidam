@@ -298,22 +298,41 @@ fn is_phase(name: &str) -> bool {
     kind_of(name).is_some()
 }
 
+/// The names of this repository's remotes. One may hold a slash: `team/origin`.
+pub(crate) fn remotes(root: &Path) -> Vec<String> {
+    Git::new(root).arg("remote").lines().unwrap_or_default()
+}
+
+/// The branch a remote-tracking ref holds: `ma/foo` for `origin/ma/foo`.
+///
+/// A ref does not say where its remote's name ends, so `remotes` does (#2921). The longest one
+/// that fits is taken. A ref of no remote listed there, such as one `update-ref` wrote, is read
+/// as if its remote's name were the first segment.
+pub(crate) fn tracked_branch<'a>(tracking: &'a str, remotes: &[String]) -> Option<&'a str> {
+    remotes
+        .iter()
+        .filter_map(|r| tracking.strip_prefix(r.as_str())?.strip_prefix('/'))
+        .min_by_key(|branch| branch.len())
+        .or_else(|| tracking.split_once('/').map(|(_, branch)| branch))
+}
+
 /// Reduce `git for-each-ref --format=%(refname:short) refs/heads refs/remotes` to phases.
+/// `remotes` is [`remotes`].
 ///
 /// Deduped by name, because `ma/foo` and `origin/ma/foo` are one phase seen from two
 /// sides. Local wins: it is the ref whose tip somebody is actually moving. Sorted, because
 /// this feeds a committed REGEN block and an unstable order is a diff on every run.
-pub(crate) fn parse_phase_refs(out: &str) -> Vec<PhaseRef> {
+pub(crate) fn parse_phase_refs(out: &str, remotes: &[String]) -> Vec<PhaseRef> {
     let mut by_name: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
         // A local branch is already its own name. A remote-tracking ref carries the remote
-        // as a first segment — `origin/ma/foo` — and names the same phase. `origin/HEAD`
+        // in front — `origin/ma/foo` — and names the same phase. `origin/HEAD`
         // and every ordinary branch fall through both arms and are skipped.
         let name = if is_phase(line) {
             line
         } else {
-            match line.split_once('/') {
-                Some((_remote, rest)) if is_phase(rest) => rest,
+            match tracked_branch(line, remotes) {
+                Some(branch) if is_phase(branch) => branch,
                 _ => continue,
             }
         };
@@ -361,7 +380,7 @@ pub fn phase_refs(root: &Path) -> Vec<PhaseRef> {
             "refs/remotes",
         ])
         .try_run()
-        .map(|s| parse_phase_refs(&s))
+        .map(|s| parse_phase_refs(&s, &remotes(root)))
         .unwrap_or_default()
 }
 
@@ -1498,7 +1517,10 @@ mod tests {
     }
 
     fn names(out: &str) -> Vec<String> {
-        parse_phase_refs(out).into_iter().map(|p| p.name).collect()
+        parse_phase_refs(out, &[])
+            .into_iter()
+            .map(|p| p.name)
+            .collect()
     }
 
     /// The shape a fresh clone has: one local branch, everything else remote-tracking.
@@ -1523,7 +1545,7 @@ origin/rigpa/payload-budget
     #[test]
     fn a_phase_on_both_sides_is_counted_once_and_read_locally() {
         let out = "ma/auditor\norigin/ma/auditor\n";
-        let refs = parse_phase_refs(out);
+        let refs = parse_phase_refs(out, &[]);
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].name, "ma/auditor");
         // Local wins: it is the ref whose tip is actually moving.
@@ -1535,17 +1557,34 @@ origin/rigpa/payload-budget
     #[test]
     fn remote_first_and_local_first_agree() {
         assert_eq!(
-            parse_phase_refs("origin/ma/auditor\nma/auditor\n"),
-            parse_phase_refs("ma/auditor\norigin/ma/auditor\n")
+            parse_phase_refs("origin/ma/auditor\nma/auditor\n", &[]),
+            parse_phase_refs("ma/auditor\norigin/ma/auditor\n", &[])
         );
     }
 
     /// A phase that exists only on a remote is read through the remote-tracking ref.
     #[test]
     fn a_remote_only_phase_carries_the_ref_that_resolves() {
-        let refs = parse_phase_refs("origin/rigpa/schema-reach\n");
+        let refs = parse_phase_refs("origin/rigpa/schema-reach\n", &[]);
         assert_eq!(refs[0].name, "rigpa/schema-reach");
         assert_eq!(refs[0].git_ref, "origin/rigpa/schema-reach");
+    }
+
+    /// A remote's name may hold a slash, and one remote's name may begin another's.
+    #[test]
+    fn a_remote_whose_name_has_a_slash_is_taken_off_whole() {
+        let remotes = ["team", "team/origin"].map(String::from);
+        let refs = parse_phase_refs("team/ma/auditor\nteam/origin/ma/clerk\n", &remotes);
+        let read: Vec<_> = refs.iter().map(|r| (&*r.name, &*r.git_ref)).collect();
+        assert_eq!(
+            read,
+            [
+                ("ma/auditor", "team/ma/auditor"),
+                ("ma/clerk", "team/origin/ma/clerk")
+            ]
+        );
+        assert_eq!(tracked_branch("teammate/ma/x", &remotes), Some("ma/x"));
+        assert_eq!(tracked_branch("team/x/ma/y", &remotes), Some("x/ma/y"));
     }
 
     /// Ordinary branches are not phases, on either side, and `origin/HEAD` is not a
@@ -1568,7 +1607,7 @@ origin/rigpa/payload-budget
     /// repository held twenty-seven of these and `yidam status` counted none of them.
     #[test]
     fn the_phase_namespace_is_read() {
-        let refs = parse_phase_refs("phase/outcome-axis\norigin/phase/the-local-half\n");
+        let refs = parse_phase_refs("phase/outcome-axis\norigin/phase/the-local-half\n", &[]);
         assert_eq!(refs.len(), 2);
         assert_eq!(refs[0].name, "phase/outcome-axis");
         assert_eq!(refs[0].kind, RefKind::Phase);
@@ -1579,7 +1618,7 @@ origin/rigpa/payload-budget
     /// active phases for a repository holding one.
     #[test]
     fn each_namespace_carries_its_own_kind() {
-        let refs = parse_phase_refs("ma/auditor\nphase/outcome-axis\nrigpa/term-of-art\n");
+        let refs = parse_phase_refs("ma/auditor\nphase/outcome-axis\nrigpa/term-of-art\n", &[]);
         let kinds: Vec<RefKind> = refs.iter().map(|r| r.kind).collect();
         assert_eq!(
             kinds,

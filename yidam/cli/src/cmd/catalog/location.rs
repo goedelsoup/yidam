@@ -74,7 +74,7 @@ pub enum Plan {
         /// is looked up only with `--archive=url`, which reads the location's kind, not this.
         archive: bool,
         /// How the address is read past its first page, when its scheme says (#1341).
-        paginate: Option<Paginate>,
+        paginate: Option<Box<Paginate>>,
     },
 }
 
@@ -260,9 +260,19 @@ pub fn resolve(location: &CatalogLocation, ctx: &Context) -> Result<Plan, Unfoll
                 }
             })?;
             let policy = policy_for(value, &r, ctx)?;
+            let paginate = ctx.packs.paginate_of(&r.scheme).cloned().map(Box::new);
+            if let Some(Err(why)) = paginate.as_deref().map(Paginate::form) {
+                return Err(Unfollowable::Refused {
+                    why: format!(
+                        "`{value}`: {} [scheme.{}] paginate {why}. `yidam source check` reports \
+                         the pack",
+                        r.pack, r.scheme
+                    ),
+                });
+            }
             Ok(Plan::Identifier {
                 archive: archives(&r.transport) && r.scheme != WAYBACK,
-                paginate: ctx.packs.paginate_of(&r.scheme).cloned(),
+                paginate,
                 url: r.url,
                 declared,
                 pack: r.pack,

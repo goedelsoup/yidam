@@ -644,8 +644,8 @@ fn check_pin_fixture(
     }
 }
 
-/// A scheme's `paginate` (#1341): two query parameters a page is asked by, the records a page
-/// holds, and what says a page is the last.
+/// A scheme's `paginate` (#1341, #2837): the one way its next page is asked for, the records a
+/// page holds, and what says a page is the last.
 fn check_paginate(
     name: &str,
     s: &manifest::Scheme,
@@ -659,13 +659,57 @@ fn check_paginate(
         let v = v.strip_prefix('$').unwrap_or(v);
         !v.is_empty() && v.bytes().all(manifest::is_unreserved)
     };
-    if !param(&p.offset) {
+    match p.form() {
+        Err(why) => error(format!("[scheme.{name}] paginate {why}")),
+        Ok(manifest::Paging::Offset(offset)) => {
+            if !param(offset) {
+                error(format!(
+                    "{} `{offset}` is not a query parameter name",
+                    at("offset")
+                ));
+            }
+            check_page_size(name, p, offset, param, &mut error);
+        }
+        Ok(manifest::Paging::Link) => {}
+        Ok(manifest::Paging::Cursor { param: cursor, .. }) => {
+            if !param(cursor) {
+                error(format!(
+                    "{} `{cursor}` is not a query parameter name",
+                    at("cursor")
+                ));
+            }
+        }
+    }
+    if endpoint::array_path(&p.items).is_none() {
         error(format!(
-            "{} `{}` is not a query parameter name",
-            at("offset"),
-            p.offset
+            "{} `{}` does not name an array: write the path to it ending in `/*`, or `*` for a page that is one",
+            at("items"),
+            p.items
         ));
     }
+    if let Some(until) = &p.until {
+        if until.trim_start_matches('!').split('/').all(str::is_empty) {
+            error(format!("{} is an empty path", at("until")));
+        }
+    }
+    if let Some(media) = &s.resolve.media {
+        if !search::is_json(media) {
+            error(format!(
+                "[scheme.{name}] answers in `{media}`, and only JSON is paged"
+            ));
+        }
+    }
+}
+
+/// How an offset-paged scheme knows its last page: `until`, or a `limit` and `size`.
+fn check_page_size(
+    name: &str,
+    p: &manifest::Paginate,
+    offset: &str,
+    param: impl Fn(&str) -> bool,
+    error: &mut impl FnMut(String),
+) {
+    let at = |what: &str| format!("[scheme.{name}] paginate.{what}");
     match (&p.limit, p.size) {
         (Some(limit), Some(size)) => {
             if !param(limit) {
@@ -680,7 +724,7 @@ fn check_paginate(
                     at("size")
                 ));
             }
-            if *limit == p.offset {
+            if limit == offset {
                 error(format!(
                     "{} and `offset` name one parameter, `{limit}`",
                     at("limit")
@@ -702,25 +746,6 @@ fn check_paginate(
             "{} names a page size and no `limit` parameter to ask for it",
             at("size")
         )),
-    }
-    if endpoint::array_path(&p.items).is_none() {
-        error(format!(
-            "{} `{}` does not name an array: write the path to it ending in `/*`, or `*` for a page that is one",
-            at("items"),
-            p.items
-        ));
-    }
-    if let Some(until) = &p.until {
-        if until.trim_start_matches('!').split('/').all(str::is_empty) {
-            error(format!("{} is an empty path", at("until")));
-        }
-    }
-    if let Some(media) = &s.resolve.media {
-        if !search::is_json(media) {
-            error(format!(
-                "[scheme.{name}] answers in `{media}`, and only JSON is paged"
-            ));
-        }
     }
 }
 

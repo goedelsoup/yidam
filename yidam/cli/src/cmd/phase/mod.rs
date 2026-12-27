@@ -1488,10 +1488,16 @@ struct RegenSettle {
 
 /// The remote-tracking ref that holds branch `name`, as `<remote>/<name>`, where one does.
 fn remote_copy(root: &Path, name: &str) -> Option<String> {
-    let pattern = format!("refs/remotes/*/{name}");
-    let args = ["for-each-ref", "--format=%(refname:lstrip=2)", &pattern];
+    let args = [
+        "for-each-ref",
+        "--format=%(refname:lstrip=2)",
+        "refs/remotes",
+    ];
+    let remotes = crate::git::remotes(root);
     let refs = git(root, None, &args, None).ok()?;
-    refs.lines().next().map(str::to_string)
+    refs.lines()
+        .find(|tracking| crate::git::tracked_branch(tracking, &remotes) == Some(name))
+        .map(str::to_string)
 }
 
 /// The branch this phase settles onto: the one its record names (#2840).
