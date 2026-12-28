@@ -134,7 +134,7 @@ it knows, under a command it spells as a literal. `count` cannot: its blocks are
 document put them, and its command carries the query, so the set of `(file, command)` pairs is a
 property of the tree and not of the source. Three things assume otherwise.
 
-- [`every_generator_in_the_crate_is_listed`](../../yidam/cli/src/cmd/regen.rs#L1475-L1504) requires
+- [`every_generator_in_the_crate_is_listed`](../../yidam/cli/src/cmd/regen.rs#L1476-L1505) requires
   every `update_file_regen` call site to name its generator with a `"yidam …"` literal, so that
   the guard can see which block each one writes. A computed command has no literal.
 - `update_regen` matches its open tag by **prefix**, so `yidam count district` finds and
@@ -287,7 +287,7 @@ two documents, run. What #1097 bought is a model that says so. It did not buy sa
 every block whose command begins `yidam count `, runs each distinct query once, and writes each
 block through the single write point.
 
-[`every_generator_in_the_crate_is_listed`](../../yidam/cli/src/cmd/regen.rs#L1475-L1504) is
+[`every_generator_in_the_crate_is_listed`](../../yidam/cli/src/cmd/regen.rs#L1476-L1505) is
 amended, not exempted. Its `named == call_sites` clause exists so that the guard can see which
 block each call site writes; a call site whose command is computed is one the guard genuinely
 cannot read, and the honest amendment is to require that such a site name its generator's

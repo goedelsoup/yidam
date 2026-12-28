@@ -12,4 +12,7 @@ Each now exits 2 and names the submodule.
 without `--staged`, which reads the working tree. A submodule inside another is never read for a
 staged run, so only the second helps there.
 
+**A new linked worktree starts with no submodule checked out.** A pre-commit hook that runs these gates stops
+each commit there. Run `git submodule update --init` in the worktree first.
+
 Any other submodule that cannot be read is treated as before.
