@@ -21,6 +21,11 @@ spec:
     spec:
       serviceAccountName: run
       automountServiceAccountToken: false
+      # On SIGTERM the server takes no new call and gives the ones in progress 130 s, then 2 s
+      # for their answers to be written, and exits 0 (docs/mcp-server.md). The longest a call
+      # waits on a remote that never answers is 122 s. This is that and room to exit: a pod
+      # with nothing in progress is gone at once, and one killed sooner loses calls.
+      terminationGracePeriodSeconds: 150
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
