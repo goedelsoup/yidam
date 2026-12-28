@@ -1,0 +1,27 @@
+# Copy to .yidam/decisions/unattended-<YYYY-MM-DD>.yml, fill in every <…>, delete these comments and
+# commit it yourself, on the baseline, in a commit of its own:
+#   decide: authorize unattended rounds until <date>
+# The shape follows RFC-0102. No yidam release reads the `mandate:` block. The agent does.
+id: unattended-<YYYY-MM-DD>
+summary: Unattended research rounds on <subject>, until <date>.
+context: |
+  <What the corpus has now, and what question it cannot answer yet.>
+decision: |
+  Phases of the types listed below may land on the baseline without asking, inside these limits.
+rationale: |
+  A pilot of standing authority. It ends on its date, and a sample of what lands is audited.
+mandate:
+  scope: <One sentence. What to work on, and what is out.>
+  order:
+    # What comes first. A query where one exists, or a list of leads.
+    - <bill[stage=enacted, #^version-of=0]>
+    - <A named lead>
+  phases: [Extraction, Investigation]
+  until: <YYYY-MM-DD>
+  stop_at:
+    rounds: 20
+    proposed: 10
+  never:
+    # What is true of this corpus and not of others: people not to name, material that must stay
+    # private, hosts not to contact, branches to leave alone.
+    - <…>
