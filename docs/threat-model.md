@@ -12,6 +12,7 @@ which of those it trusts. To report a vulnerability, follow the
 | Actor | What they reach | Trusted |
 |---|---|---|
 | The corpus author | Every file in the repository you run yidam in, its configuration included | Yes |
+| An agent in your checkout | What you can reach from that shell: every tracked file, git, and `yidam` itself | Yes |
 | The author of a calculator | A process on your machine, started by `yidam run` | Yes |
 | The author of a dependency corpus | The nodes, classes and manifest in a bundle or a path dependency | No |
 | The publisher of a fetched document | The bytes `catalog fetch` stores and `catalog extract` reads | No |
@@ -43,6 +44,44 @@ ask about it, and `tonpa.lock` shows it in review.
 
 **The publisher of a document supplies bytes.** Extracting text from one never runs it. A
 document the extractor cannot read is reported, and the run goes on to the next entry.
+
+## An agent in your checkout
+
+An agent that runs in your shell acts with your rights. This is a common way to work:
+[RFC-0078](rfcs/0078-a-declaration-reads-its-review-from-history.md) §8 records a count over 22
+derived repositories, all run by one operator. Of 35,097 non-merge commits, 18,240 were not
+written by a yidam tool and name a model as co-author.
+
+Such an agent can:
+
+- **Edit any tracked file.** That includes `.yidam/config.toml`, `.yidam/capabilities.toml` and
+  `.yidam/sangha/electors.md`. The last is the
+  [trust root](rfcs/0012-elector-attestation.md) for the seats' signing keys.
+- **Accept a proposal.** `yidam propose accept` checks the drafts against the gate. It does not
+  check [who runs it](../yidam/cli/src/cmd/propose/accept.rs).
+- **Go around that command.** A plain `git merge` of the proposal branch
+  [skips its gate](inside-a-proposal.md).
+
+**So yidam cannot stop an agent approving its own proposal on that machine.** The proposal branch
+is a place to review, not a permission. [RFC-0020](rfcs/0020-proposal-surface.md) leaves accepting
+to a person at a shell, and an agent in that shell can type the same command.
+
+Nor does a loopback server add a boundary. [RFC-0029](rfcs/0029-write-tier.md) §2.2 says that its
+loopback clause reads like one and is not. Any process on the machine can reach the port.
+
+What does hold is held by something else:
+
+| What holds | Who holds it | What it depends on |
+|---|---|---|
+| A protected branch with required review | The forge | The agent has no login there that can approve or change the rule. yidam does not set the rule up |
+| A signing key the agent cannot reach | Whoever keeps the key | Where the agent can reach it, a signature does not show that a person read the bytes ([RFC-0078](rfcs/0078-a-declaration-reads-its-review-from-history.md) §6) |
+| The harness's own permissions | The harness | You set them. The [settings yidam installs](../sadhana/root/claude-settings.json) hold two hooks and no permissions, and its [optional guards](cli-reference.md#hooks-around-a-tool-call) catch mistakes, not intent |
+| A server started with `--drafts` | The server's operator | The agent has that server and no checkout. The server [holds no git key](cluster-runs.md#land-what-a-server-drafted), so all it can leave is a proposal |
+
+**Every name in history is a declaration.** Whoever makes a commit writes its author line and its
+trailers. A `Model` cell in [`electors.md`](../sadhana/sangha/electors.md) is text in a tracked
+file. A signature shows who held a key. Under one operator, keys do not tell one seat from another
+([RFC-0012](rfcs/0012-elector-attestation.md)).
 
 ## Clients of the server
 
@@ -117,6 +156,7 @@ PDF can use any amount of memory while it is read, in a process that ends with t
 - **Instructions in text an agent reads.** A dependency's node or a fetched document can hold text
   written to steer a model. yidam returns it as written, and does not filter or mark it. Treat it
   as data, and review what an agent commits after reading it.
+  [An agent in your checkout](#an-agent-in-your-checkout) says what a steered one can do.
 - **A false claim.** The gates check that a claim is cited and tagged. They do not check that it
   is true.
 - **Another user of your account.** Anything that runs as you can read the corpus, the cache and
