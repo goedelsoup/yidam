@@ -69,7 +69,7 @@ fn copies(path: &str) -> bool {
         "corpus" => nested && is("yml"),
         "skills" => !nested && is("md") && rel != "README.md",
         "decisions" => !nested && is("yml"),
-        "roles" => nested,
+        "roles" => nested && !crate::walk::has_dot_part(rel),
         _ => false,
     }
 }
@@ -175,7 +175,7 @@ pub(super) fn refuse_uncommitted(root: &std::path::Path) -> Option<String> {
 /// corpus/<class>/<name>.yml instance files, each at its path under the corpus directory
 /// skills/<name>.md      skill markdown files
 /// decisions/<name>.yml  decision record files
-/// roles/<role>/<path>   every file of every role: role.toml, fixtures, judges, measures
+/// roles/<role>/<path>   every role's files but the dot-named: role.toml, fixtures, judges, measures
 /// index/corpus.md       rendered instance table
 /// index/graph.md        graph integrity check report
 /// index/decisions.md    rendered decisions table
@@ -342,7 +342,7 @@ pub(crate) fn render_bundle(model: &DomainModel, uncommitted: bool) -> Result<Ve
     Ok(gz.finish()?)
 }
 
-/// Bundle ontology, corpus, skills, decisions, and vector index into `.yidam/bundle.yiz`.
+/// Bundle ontology, corpus, skills, decisions, roles, and vector index into `.yidam/bundle.yiz`.
 ///
 /// Backwards-compatible entry point; `yidam export --format bundle` is the canonical form.
 pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {
@@ -623,6 +623,11 @@ mod tests {
             "roles/critic/role.toml",
             "roles/critic/README.md",
             "roles/critic/fixtures/f.yml",
+            "roles/critic/.DS_Store",
+            "roles/critic/.role.toml.swp",
+            "roles/critic/.hidden/x",
+            "roles/critic/fixtures/.cache/y.yml",
+            "roles/.drafts/role.toml",
         ];
         for rel in files {
             let at = root.join(".yidam").join(rel);
@@ -733,6 +738,7 @@ mod tests {
             (".yidam/corpus/note/deep", "a.yml", true),
             (".yidam/roles", "critic/role.toml", true),
             (".yidam/roles/critic", "role.toml", true),
+            (".yidam/roles/critic/.hidden", "x.toml", false),
             (".yidam/skills", "s.md", true),
             (".yidam/skills/deep", "s.md", false),
             (".yidam/catalog", "c.md", false),
@@ -760,6 +766,31 @@ mod tests {
             std::fs::write(&at, "label: y\n").unwrap();
             assert_eq!(found(), want, "tracked {inner}, edited");
         }
+    }
+
+    /// A role is packed without its dot-named files and directories, at any depth, and one that is
+    /// itself dot-named is not packed at all.
+    #[test]
+    fn a_bundle_leaves_out_what_is_dot_named_in_a_role() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        stage_every_kind(root);
+        let model = load_domain_model(root).unwrap();
+        let mut packed: Vec<String> = archive_entries(&render_bundle(&model, false).unwrap())
+            .into_iter()
+            .map(|(path, _)| path)
+            .filter(|path| path.starts_with("roles/"))
+            .collect();
+        packed.sort();
+        assert_eq!(
+            packed,
+            [
+                "roles/critic/README.md",
+                "roles/critic/fixtures/f.yml",
+                "roles/critic/role.toml",
+            ]
+        );
     }
 
     /// A repository inside the corpus is packed by its files, not by what git keeps of it

@@ -31,6 +31,7 @@ corpus/<name>.ont.yml      class schemas
 corpus/<class>/<name>.yml  instances
 skills/<name>.md           skills
 decisions/<name>.yml       decision records
+roles/<role>/<path>        every file of every role, but those with a dot-named part
 index/corpus.md            rendered instance table
 index/graph.md             graph integrity report
 index/decisions.md         rendered decisions table
@@ -39,6 +40,12 @@ index/corpus.arrow         Arrow IPC, if an index was present
 index/meta.json            vector index metadata, if an index was present
 index/embed.config.json    embedding reproducibility contract, if an index was present
 ```
+
+**A dot-named file in a role is left out.** That is a file such as `.DS_Store` or an editor's
+`.role.toml.swp`, and every file below a directory such as `.cache/`. A fixture, judge, measure or
+role that a consumer needs must have a name with no leading dot. A left-out fixture is not reported
+to the bundle's consumer. A dependency pinned to a commit keeps the dot-named files that commit
+holds.
 
 `manifest.yml` carries `bundle_version`, `commit`, `genesis`, `genesis_hash`,
 `generated_at`, `domain`, and counts of `classes`, `instances`, `skills` and `decisions`,
