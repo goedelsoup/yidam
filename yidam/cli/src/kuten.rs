@@ -1153,12 +1153,24 @@ pub fn read_profile(root: &Path, name: &str) -> anyhow::Result<Option<Profile>> 
     if !path.exists() {
         return Ok(None);
     }
-    parse_profile(&std::fs::read_to_string(&path)?, &path.display()).map(Some)
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    parse_profile(&std::fs::read_to_string(&path)?, &path.display(), &pin).map(Some)
 }
 
-/// The profile in `text`, which was read from `at`.
-pub(crate) fn parse_profile(text: &str, at: &dyn std::fmt::Display) -> anyhow::Result<Profile> {
-    Profile::parse(text).map_err(|e| anyhow::anyhow!("{at} is not a kuten profile: {e}"))
+/// The profile in `text`, which was read from `at`. `pin` is the holding repository's, which names
+/// the release the profile was vendored from (#2749).
+pub(crate) fn parse_profile(
+    text: &str,
+    at: &dyn std::fmt::Display,
+    pin: &crate::newer::PinAt,
+) -> anyhow::Result<Profile> {
+    Profile::parse(text).map_err(|e| {
+        let newer = e
+            .downcast_ref::<yidam_core::yaml::Error>()
+            .and_then(|refused| crate::newer::cause(refused, pin));
+        let refused = anyhow::anyhow!("{at} is not a kuten profile: {e}");
+        crate::newer::explained(refused, newer)
+    })
 }
 
 /// Which way the held kuten says the arrow between corpus and object runs.

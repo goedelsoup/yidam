@@ -5,9 +5,10 @@
 //! `.yidam.toml` already says which release a repository installs, so where that is newer than
 //! this binary, the refusal says so first and names what to install.
 //!
-//! The strict readers of `.yidam/config.toml`, `.yidam/tonpa.toml`, a role's `role.toml` and
-//! fixtures, and a binding or a collation under `.yidam/intersections/` ask here (#2763). So does
-//! `doctor`'s `release` row, which needs no refusal to answer.
+//! Every strict reader of a file a person writes for a corpus asks here (#2763, #2749), and so do
+//! the readers of what a re-vendor writes from the pinned release: a pack, a kuten profile and
+//! `routes.yml`. `docs/versioning.md` lists the files. `doctor`'s `release` row asks too, and
+//! needs no refusal to answer.
 //!
 //! ## How versions compare
 //!
@@ -23,8 +24,11 @@
 //! ## What this cannot tell
 //!
 //! A corpus with no `.yidam.toml` says nothing about its release, and a repository authored with
-//! a newer binary than it pins has a pin that understates. An installed dependency carries no pin.
-//! All three get the plain error. So does a value of the wrong type.
+//! a newer binary than it pins has a pin that understates. Both get the plain error. So does a value
+//! of the wrong type.
+//!
+//! An installed dependency carries no pin, and the pin of the corpus that installed it says nothing
+//! of it. A refusal there opens with [`NoRelease`], which says the question has no answer.
 
 use crate::provenance::{base_release, release_version, MANIFEST};
 use std::path::{Path, PathBuf};
@@ -85,7 +89,9 @@ pub(crate) enum PinAt {
     Disk(PathBuf),
     /// A corpus's root in its checkout, and the commit the file was read at.
     Commit(PathBuf, String),
-    /// An installed copy, which carries no pin.
+    /// The copy of the dependency of this name under `.yidam/tonpa/`, which carries no pin.
+    Installed(String),
+    /// No corpus holds the file.
     Nowhere,
 }
 
@@ -98,8 +104,30 @@ impl PinAt {
                 .args(["cat-file", "blob"])
                 .rev(format!("{sha}:./{MANIFEST}"))
                 .try_run(),
-            Self::Nowhere => None,
+            Self::Installed(_) | Self::Nowhere => None,
         }
+    }
+}
+
+/// A file refused in an installed copy, whose release nothing records (#2749). Displays as the
+/// line the refusal opens with, in place of a [`NewerCorpus`].
+///
+/// The host's pin is left out. It names what the host installs, and the dependency's author chose
+/// their own release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoRelease {
+    dependency: String,
+}
+
+impl std::fmt::Display for NoRelease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the installed copy of `{}` does not record the yidam release it was written for, so \
+             this binary (yidam {}) cannot tell whether a later one added what it refuses",
+            self.dependency,
+            env!("CARGO_PKG_VERSION")
+        )
     }
 }
 
@@ -150,23 +178,50 @@ pub(crate) fn manifest(root: &Path) -> Option<String> {
     std::fs::read_to_string(root.join(MANIFEST)).ok()
 }
 
+/// A parser's refusal, as the message it gives. Neither parser gives a kind.
+pub(crate) trait Refusal {
+    fn said(&self) -> std::borrow::Cow<'_, str>;
+}
+
+/// The message alone. Its `Display` opens with a source excerpt.
+impl Refusal for toml::de::Error {
+    fn said(&self) -> std::borrow::Cow<'_, str> {
+        self.message().into()
+    }
+}
+
+impl Refusal for yidam_core::yaml::Error {
+    fn said(&self) -> std::borrow::Cow<'_, str> {
+        self.to_string().into()
+    }
+}
+
+/// A YAML refusal a reader kept as text, as [`crate::corpus::Class::malformed`] is.
+impl Refusal for str {
+    fn said(&self) -> std::borrow::Cow<'_, str> {
+        self.into()
+    }
+}
+
 /// Whether a file was refused for a key, a table or a word this binary does not know. A word is
 /// one of a closed set, such as a binding's `direction`, which a later release may add to.
 ///
-/// `toml` gives the message and no kind, so this reads the message. The third form is what serde
+/// The parsers give no kind, so this reads the message. The third form is what serde
 /// says of the same fault in `except` under `[[due.coverage]]`, an `untagged` table: it tries each
 /// shape, drops why each failed, and names none of the keys. So a wrong value there reads as an
 /// unknown key too. `[serve] act` is untagged as well and holds no keys, so it is not matched.
-fn is_unknown_name(error: &toml::de::Error) -> bool {
-    let message = error.message();
+///
+/// A capability's `run` table is read by hand and words the same two faults itself.
+fn is_unknown_name(message: &str) -> bool {
     message.starts_with("unknown field ")
         || message.starts_with("unknown variant ")
         || message.starts_with("data did not match any variant of untagged enum CoverageExcept")
+        || crate::capabilities::is_unknown_run_key(message)
 }
 
 /// Why `error` may have happened, where the pin names a later release than this binary.
-pub(crate) fn cause(error: &toml::de::Error, pin: &PinAt) -> Option<NewerCorpus> {
-    if !is_unknown_name(error) {
+pub(crate) fn cause(error: &(impl Refusal + ?Sized), pin: &PinAt) -> Option<NewerCorpus> {
+    if !is_unknown_name(&error.said()) {
         return None;
     }
     match pinned(pin.read().as_deref()) {
@@ -180,6 +235,38 @@ pub(crate) fn explained(error: anyhow::Error, newer: Option<NewerCorpus>) -> any
     match newer {
         Some(newer) => error.context(newer),
         None => error,
+    }
+}
+
+/// `error` under the line that explains it, for a reader whose error still holds the parser's.
+/// Any other error comes back as it was.
+pub(crate) fn explain(error: anyhow::Error, pin: &PinAt) -> anyhow::Error {
+    let refused: Option<&dyn Refusal> = error
+        .downcast_ref::<toml::de::Error>()
+        .map(|e| e as &dyn Refusal)
+        .or_else(|| {
+            let yaml = error.downcast_ref::<yidam_core::yaml::Error>();
+            yaml.map(|e| e as &dyn Refusal)
+        });
+    let Some(refused) = refused else {
+        return error;
+    };
+    if let PinAt::Installed(dependency) = pin {
+        let dependency = dependency.clone();
+        return match is_unknown_name(&refused.said()) {
+            true => error.context(NoRelease { dependency }),
+            false => error,
+        };
+    }
+    let newer = cause(refused, pin);
+    explained(error, newer)
+}
+
+/// `said`, a refusal a reader keeps as text, with the line that explains it in front.
+pub(crate) fn explain_text(said: String, newer: Option<NewerCorpus>) -> String {
+    match newer {
+        Some(newer) => format!("{newer}: {said}"),
+        None => said,
     }
 }
 
@@ -250,6 +337,42 @@ mod tests {
                 against(field, "0.36.0"),
                 Pinned::Unnamed(Some(field.to_string()))
             );
+        }
+    }
+
+    /// Each parser's words for an unknown name, and for the faults no release explains.
+    #[test]
+    fn an_unknown_name_is_read_from_either_parser_and_from_kept_text() {
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Closed {
+            #[allow(dead_code)]
+            known: Option<Word>,
+        }
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Word {
+            One,
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(MANIFEST), pin("cli/v99.0.0")).unwrap();
+        let at = PinAt::Disk(tmp.path().to_path_buf());
+        for (toml, yaml, named) in [
+            ("later = 1", "later: 1", true),
+            ("known = 'two'", "known: two", true),
+            ("known = [", "known: [", false),
+            ("known = [1, 2]", "known: [1, 2]", false),
+        ] {
+            let toml_error = toml::from_str::<Closed>(toml).unwrap_err();
+            assert_eq!(cause(&toml_error, &at).is_some(), named, "{toml}");
+            let yaml_error = yidam_core::yaml::from_str::<Closed>(yaml).unwrap_err();
+            let kept = yaml_error.to_string();
+            assert_eq!(cause(&yaml_error, &at).is_some(), named, "{yaml}: {kept}");
+            assert_eq!(cause(kept.as_str(), &at).is_some(), named, "{yaml}: {kept}");
+            // Under a context, as a reader hands it over.
+            let error = anyhow::Error::new(yaml_error).context("parsing a file");
+            let error = explain(error, &at);
+            assert_eq!(error.downcast_ref::<NewerCorpus>().is_some(), named);
         }
     }
 

@@ -109,6 +109,7 @@ pub struct Pack {
 ///
 /// A file beside the pack directories (a README) is not a pack and is skipped.
 pub fn load(root: &Path) -> Result<Vec<Pack>> {
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
     let mut packs = Vec::new();
     for (base, origin) in [(AUTHORED, Origin::Authored), (VENDORED, Origin::Vendored)] {
         let abs = root.join(base);
@@ -126,7 +127,13 @@ pub fn load(root: &Path) -> Result<Vec<Pack>> {
             let dir = Path::new(base).join(&name);
             let manifest = std::fs::read_to_string(root.join(&dir).join("pack.toml"))
                 .map_err(|e| format!("pack.toml: {e}"))
-                .and_then(|text| Manifest::parse(&text).map_err(|e| format!("pack.toml: {e}")));
+                .and_then(|text| {
+                    Manifest::parse(&text).map_err(|e| {
+                        // A vendored pack too: the pin names the release it was copied from.
+                        let newer = crate::newer::cause(&e, &pin);
+                        crate::newer::explain_text(format!("pack.toml: {e}"), newer)
+                    })
+                });
             packs.push(Pack {
                 name,
                 dir,

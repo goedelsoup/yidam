@@ -1928,7 +1928,11 @@ pub(super) fn read_declaration(
 ) -> Option<yidam_core::ontology::OntologyClass> {
     let path = ont_path(corpus, class);
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    match crate::corpus::Class::parse(path.to_string_lossy().into_owned(), text).contract() {
+    // `<root>/.yidam/corpus`, so the pin is two directories up.
+    let pin = corpus.ancestors().nth(2).map(Path::to_path_buf);
+    let pin = pin.map_or(crate::newer::PinAt::Nowhere, crate::newer::PinAt::Disk);
+    let read = crate::corpus::Class::parse(path.to_string_lossy().into_owned(), text);
+    match read.explained(&pin).contract() {
         Ok(declared) => Some(declared),
         Err(reason) => {
             report.blocked.push(format!(
