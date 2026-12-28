@@ -2828,8 +2828,8 @@ archive = "wayback"
   addresses write out, where they [write out every `host` too](source-packs.md#transport).
   No credential reaches the report, the entry or the commit. A credentialed request follows
   redirects only on its own scheme, host and port. Any other is recorded under `refused`. A
-  request to an address with a user name in it follows the same rule. Write a key in an `auth`
-  entry, not in an address.
+  request to an address with a user name or password in it follows the same rule. Write a key in an
+  `auth` entry, not in an address.
 - **Spacing.** `min_interval` holds between two requests to one host, across one run.
 - **Atomic write.** The body streams into a `.partial` file and is renamed once complete.
 - **Refusals.** A non-success status is recorded under `refused` on the entry, and the run exits
@@ -3585,7 +3585,7 @@ edges `lint` names, and merge it. Run again at the same `HEAD`, the import chang
 | `verify` | Check installed bundle hashes against the lock file |
 | `update` | Re-fetch one or all dependencies to the latest bundle. A pinned path moves to the sibling's `HEAD`, or with an export to the commit that last wrote it |
 
-A bundle address with a user name in it follows redirects only on its own scheme, host and port.
+A bundle address with a user name or password follows redirects only on its own scheme, host and port.
 
 [Sharing a derivation](sharing-derivations.md) covers publishing a `.yiz` and consuming one,
 and what a cross-corpus citation is and is not.

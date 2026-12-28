@@ -36,7 +36,8 @@
 //! - **auth**: each credential is read from the variable the pack names and sent where the pack
 //!   says. A query credential is added to the URL as it is sent and to no URL this reports, so
 //!   neither the report nor the `refresh:` commit can carry it. Redirects with a credential
-//!   stay on the scheme, host and port it was sent to. A user name in the address is one here.
+//!   stay on the scheme, host and port it was sent to. So do redirects from
+//!   an address with a user name or password in it. Only the redirect rule treats that as one.
 //! - **spacing**: `min_interval` per host, across one run.
 //! - **atomic write**: the body streams into `<dest>.partial`, and is renamed into place only
 //!   once it has all arrived.

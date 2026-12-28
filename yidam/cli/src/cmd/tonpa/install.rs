@@ -37,7 +37,7 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
             FETCH_IDLE_SECS.name
         )
     };
-    // A user name in the address is a credential, so it holds redirects to one origin.
+    // A user name or password in the address is a credential, so it holds redirects to one origin.
     let held = crate::outbound::has_userinfo(url);
     let redirect = match held {
         true => crate::outbound::same_origin(),

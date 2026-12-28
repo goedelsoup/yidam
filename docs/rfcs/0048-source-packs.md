@@ -359,7 +359,7 @@ guess between a header and a query parameter, and a guess about a secret is a le
 takes `{ env, header, prefix? }` or `{ env, query }`, and `source check` refuses a bare name. A
 query credential is added to the URL as it is sent and to no URL the report or the commit holds.
 A credentialed request follows redirects only on its own scheme, host and port, and so does one
-to an address with a user name in it. A key belongs in `auth`, not in an address.
+to an address with a user name or password in it. A key belongs in `auth`, not in an address.
 
 A credential also says which host it goes to. `courts` pairs a CourtListener token with
 static.case.law, which takes none, and a pack-wide credential would send the token there. So an
