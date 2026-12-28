@@ -62,7 +62,7 @@ pub(crate) fn rerun(
         .revs([tree.as_str()])
         .run()
         .context("checking the staged tree out into the scratch worktree")?;
-    let unread = scratch.fill_submodules(&tree, Fetch::Never)?;
+    let mut unread = scratch.fill_submodules(&tree, Fetch::Never)?;
 
     let below = canonical(&resolved)
         .strip_prefix(&top)
@@ -79,6 +79,8 @@ pub(crate) fn rerun(
     // would pass the scratch tree and read the working tree's, or another repository's (#2957).
     // A link can lead there too.
     let corpus = child_root.join(".yidam");
+    refuse_unread_corpus(&unread, &corpus, &scratch, &resolved)?;
+    unread.retain(|u| u.matters);
     let leads_away = outside(&scratch.path, &corpus);
     if leads_away || !corpus.is_dir() {
         // Where the working tree has none either, the refusal is the one it gets without
@@ -138,6 +140,80 @@ pub(crate) fn rerun(
     }
 }
 
+/// Refuse the run where the corpus itself is in a submodule of `unread`. git leaves an empty
+/// directory there, and every gate passes on that (#2995).
+///
+/// `corpus` is the `.yidam` of the scratch checkout. A submodule at its `corpus/` holds every
+/// instance, so it counts too. One anywhere else under it is left to [`refuse_unread`].
+fn refuse_unread_corpus(
+    unread: &[Unread],
+    corpus: &Path,
+    scratch: &Scratch,
+    resolved: &Path,
+) -> Result<()> {
+    let at = canonical(&scratch.path);
+    let dirs = [corpus.to_path_buf(), corpus.join("corpus")].map(|dir| leads_to(&dir));
+    let held = |u: &&Unread| {
+        let within = dirs
+            .iter()
+            .filter_map(|dir| dir.strip_prefix(&at).ok())
+            .filter(|dir| dir.starts_with(&u.path));
+        let lacks = |dir: &Path| {
+            let missing = |file| Path::new(&u.path).join(file).starts_with(dir);
+            u.files.is_empty() || u.files.iter().any(missing)
+        };
+        within.into_iter().any(lacks)
+    };
+    let Some(u) = unread.iter().find(held) else {
+        return Ok(());
+    };
+    let around = scratch.top.join(&u.path);
+    let step = if around
+        .parent()
+        .is_some_and(|dir| in_submodule(&scratch.top, dir))
+    {
+        "A staged run does not read a submodule inside another. Run the gate without --staged."
+            .to_string()
+    } else {
+        format!(
+            "Run `git submodule update --init {}` at the top of the repository, or run the gate \
+             without --staged.",
+            u.path
+        )
+    };
+    bail!(
+        "the corpus at {} is in a submodule that could not be read whole: {} at {}, the commit in \
+         the index\n  \
+         --staged checks what the next commit would hold. {step}",
+        resolved.display(),
+        u.path,
+        u.short(),
+    )
+}
+
+/// Whether `dir`, in the working tree of `top`, belongs to a submodule of it.
+fn in_submodule(top: &Path, dir: &Path) -> bool {
+    Git::new(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .try_run()
+        .is_some_and(|own| canonical(Path::new(own.trim())) != canonical(top))
+}
+
+/// Where `path` is, or would be, once links are followed. A link that leads nowhere is followed
+/// once, to say what it was meant to reach.
+fn leads_to(path: &Path) -> PathBuf {
+    let meant = match (path.read_link(), path.parent()) {
+        (Ok(link), Some(dir)) if !path.exists() => dir.join(link),
+        _ => path.to_path_buf(),
+    };
+    let there = meant.ancestors().find(|p| p.exists());
+    let rest = there.and_then(|p| meant.strip_prefix(p).ok());
+    match (there, rest) {
+        (Some(there), Some(rest)) => canonical(there).join(rest),
+        _ => meant,
+    }
+}
+
 /// Refuse the run where something the gate checks reads a submodule in `unread`, and warn of the
 /// others. `below` is the corpus root under the top level.
 fn refuse_unread(
@@ -150,7 +226,7 @@ fn refuse_unread(
     let roots = [scratch.join(below), top.join(below)];
     let mut refused = String::new();
     for u in unread {
-        let commit = &u.commit[..u.commit.len().min(8)];
+        let commit = u.short();
         let readers = match u.under(below) {
             Some(here) => reads(&roots, &here),
             None => vec![],
@@ -376,14 +452,23 @@ pub(crate) struct Unread {
     pub commit: String,
     /// The files that are missing, from the submodule's own top level. Empty where all of it is.
     pub files: Vec<String>,
+    /// Whether the commit about to be made can be judged differently without it, as [`matters`]
+    /// answers. The corpus itself is refused either way (#2995).
+    pub matters: bool,
 }
 
 impl Unread {
+    /// The commit, as it is named to a person.
+    fn short(&self) -> &str {
+        &self.commit[..self.commit.len().min(8)]
+    }
+
     fn whole(path: &str, commit: &str) -> Self {
         Self {
             path: path.to_string(),
             commit: commit.to_string(),
             files: vec![],
+            matters: true,
         }
     }
 
@@ -465,9 +550,9 @@ impl Scratch {
     /// One that is not checked out here stays empty, as it is for a generator run here. So does
     /// one whose recorded commit this clone has not fetched, and a submodule inside a submodule.
     ///
-    /// Answers each one that this checkout lacks and the commit about to be made cannot be judged
-    /// without. One that is empty here and is the one `HEAD` has is not among them: the commit does
-    /// not change it, and a run over the working tree reads nothing there either.
+    /// Answers each one that this checkout lacks. One that is empty here and is the one `HEAD` has
+    /// does not matter, and says so: the commit does not change it, and a run over the working tree
+    /// reads nothing there either.
     fn fill_submodules(&self, rev: &str, fetch: Fetch) -> Result<Vec<Unread>> {
         let listing = Git::new(&self.top)
             .args(["ls-tree", "-r", "-z", "--full-tree"])
@@ -483,9 +568,10 @@ impl Scratch {
         for (commit, rel) in links {
             let from = self.top.join(rel);
             if !from.join(".git").exists() {
-                if matters(&self.top, rel, commit) {
-                    unread.push(Unread::whole(rel, commit));
-                }
+                unread.push(Unread {
+                    matters: matters(&self.top, rel, commit),
+                    ..Unread::whole(rel, commit)
+                });
                 continue;
             }
             let into = self.path.join(rel);
@@ -535,9 +621,10 @@ impl Scratch {
                     continue;
                 };
                 let commit = meta.split(' ').next().unwrap_or_default();
-                if matters(&from, path, commit) {
-                    unread.push(Unread::whole(&format!("{rel}/{path}"), commit));
-                }
+                unread.push(Unread {
+                    matters: matters(&from, path, commit),
+                    ..Unread::whole(&format!("{rel}/{path}"), commit)
+                });
             }
         }
         Ok(unread)
