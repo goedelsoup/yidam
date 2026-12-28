@@ -30,10 +30,10 @@ use crate::cmd::query::{check, exec, lang};
 use crate::parse::CorpusLink;
 use crate::policy::Policies;
 
+use super::binding::Layer;
 use super::decl::RoleFile;
 use super::opened::{strip_yml, RoleFiles};
 use super::reduct::{self, Order, View, SEEDS};
-use super::Layer;
 use crate::cmd::lint::checks::class_of;
 use crate::corpus::{Edges, Node};
 

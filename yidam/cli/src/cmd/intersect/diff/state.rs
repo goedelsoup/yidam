@@ -27,9 +27,10 @@ use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
 use crate::newer::PinAt;
 
+use super::super::binding::{Binding, Corpora};
 use super::super::decl::binding_file;
 use super::super::opened::{Opened, RoleFiles};
-use super::super::{Binding, Circle, Corpora};
+use super::super::Circle;
 
 /// The host's corpus, from the root: what the local subject seat rests on.
 pub(crate) const CORPUS: &str = ".yidam/corpus";

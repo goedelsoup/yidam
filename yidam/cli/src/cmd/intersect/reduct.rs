@@ -25,10 +25,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value as Json};
 
+use super::binding::Layer;
 use super::decl::RoleFile;
 use super::maps::Direction;
 use super::opened::node_id;
-use super::Layer;
 #[cfg(feature = "calculators-gluon")]
 use super::ParameterRow;
 use crate::cmd::lint::checks::class_of;

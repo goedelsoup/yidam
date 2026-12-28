@@ -27,13 +27,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::newer::PinAt;
 
+use super::binding::{check_layer, Seats};
 use super::decl::{binding_file, binding_path, read_toml, shape, LayerDecl, Shape};
 use super::opened::Opened;
 use super::pins::{locked_seat, require_installed, require_pinned_layer};
 use super::role::{role_in, Role};
 use super::{
-    check_layer, evaluate_checked, maps, report_word, Failure, FileRow, Gap, NormRow, ParameterRow,
-    QuantityRow, Seats, SummaryRow, VerdictRow, Word, GAP_KINDS,
+    evaluate_checked, maps, report_word, Failure, FileRow, Gap, NormRow, ParameterRow, QuantityRow,
+    SummaryRow, VerdictRow, Word, GAP_KINDS,
 };
 
 // ── the file ──────────────────────────────────────────────────────────────────

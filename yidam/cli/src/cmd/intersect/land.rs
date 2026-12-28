@@ -24,8 +24,9 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
+use super::binding::Seats;
 use super::collate::{self, Cell, CollateReport, SeatColumn, SeatGap, Template};
-use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport, Seats};
+use super::{evaluate_binding, print_run, Basis, FileRow, Gap, NormRow, RunReport};
 use crate::cmd::operational::{Commit, Writer};
 use crate::derive::{Package, PackageFile};
 use crate::report::Format;

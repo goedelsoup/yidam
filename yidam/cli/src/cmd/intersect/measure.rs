@@ -27,9 +27,10 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
 
+use super::binding::Layer;
 use super::decl::RoleFile;
 use super::judge::{Refusal, RuleFile, Selected};
-use super::{Layer, ParameterRow};
+use super::ParameterRow;
 
 /// A norm's `measures` script.
 #[derive(Debug, Clone)]
