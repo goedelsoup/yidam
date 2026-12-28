@@ -64,8 +64,8 @@ pub struct Options {
     /// A bound on the request after that.
     pub limit: Limit,
     /// `None` is reqwest's default, which follows up to ten redirects to any address. A client
-    /// that signs or authenticates its requests states one: `Policy::none()`, or [`same_origin`]
-    /// where the service documents redirects. [`unfollowed`] is what such a site reports.
+    /// that signs or authenticates its requests states one, and so does `serve`'s key set:
+    /// `Policy::none()`, or [`same_origin`]. [`unfollowed`] is what such a site reports.
     pub redirect: Option<Policy>,
 }
 

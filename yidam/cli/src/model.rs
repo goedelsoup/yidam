@@ -373,7 +373,7 @@ pub struct DomainModel {
     pub instances: Vec<InstanceFile>,
     pub skills: Vec<SkillFile>,
     pub decisions: Vec<DecisionFile>,
-    /// Every file of every role, sorted by `rel`; empty when the repository has no role.
+    /// Every file of every role but the dot-named, sorted by `rel`; empty when there is no role.
     pub roles: Vec<RoleFile>,
     pub index: Option<IndexData>,
     pub provenance: Provenance,
@@ -507,13 +507,16 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
         });
     }
 
-    // Every file, as the lock hashes a pinned role, so a bundle carries what a pin carries. A
-    // file directly under `roles/` belongs to no role and is left behind there too.
+    // Every file of a role but the dot-named: a `.DS_Store`, an editor's swap file or what is in a
+    // `.cache/` is not the role's. A file directly under `roles/` belongs to no role.
+    //
+    // A pinned path dependency differs. It carries the dot-named files its commit holds, since the
+    // lock hashes each role by them, and leaving one out would refuse every lock written with it.
     let roles_dir = root.join(".yidam").join("roles");
     let mut roles: Vec<RoleFile> = if roles_dir.is_dir() {
-        crate::deps::tree_entries(&roles_dir)?
+        let packed = |rel: &str| rel.contains('/') && !crate::walk::has_dot_part(rel);
+        crate::deps::tree_entries_if(&roles_dir, packed)?
             .into_iter()
-            .filter(|(rel, _)| rel.contains('/'))
             .map(|(rel, content)| RoleFile { rel, content })
             .collect()
     } else {

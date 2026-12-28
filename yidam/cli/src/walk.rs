@@ -14,6 +14,12 @@ pub(crate) fn is_git_name(name: &std::ffi::OsStr) -> bool {
     name.eq_ignore_ascii_case(".git")
 }
 
+/// Whether any part of `rel`, a `/`-separated path, starts with a dot: a dot-named file, or one at
+/// any depth below a dot-named directory.
+pub(crate) fn has_dot_part(rel: &str) -> bool {
+    rel.split('/').any(|part| part.starts_with('.'))
+}
+
 /// Whether what a directory holds makes it a git directory, whatever its name: a bare clone at
 /// `x.git`, or the `.bare` that linked worktrees share. `holds` answers for one name in it.
 ///

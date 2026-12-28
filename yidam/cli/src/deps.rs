@@ -763,7 +763,17 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
 /// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated, as [`tree_files`]
 /// lists them.
 pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
-    read_files(tree_files(dir)?)
+    tree_entries_if(dir, |_| true)
+}
+
+/// [`tree_entries`] of the files whose path `keep` accepts. No other is read.
+pub(crate) fn tree_entries_if(
+    dir: &Path,
+    keep: impl Fn(&str) -> bool,
+) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    let mut files = tree_files(dir)?;
+    files.retain(|(rel, _)| keep(rel));
+    read_files(files)
 }
 
 /// [`tree_entries`] for a digest that is held to one taken from git's tree. A bare repository's

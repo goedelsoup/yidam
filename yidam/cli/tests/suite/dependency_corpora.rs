@@ -4376,3 +4376,140 @@ fn a_lock_at_releases_latest_is_named_by_status_and_pinned_by_update() {
     let r = gh.run(&consumer, &["tonpa", "status"]);
     assert!(r.stdout.contains("[ok]             prop"), "{}", r.stdout);
 }
+
+// ── dot-named files in a role ─────────────────────────────────────────────────
+
+/// A role's files that a bundle packs, and those beside them whose names start with a dot.
+const PACKED: [&str; 2] = ["critic/fixtures/one.toml", "critic/role.toml"];
+const DOT_NAMED: [&str; 4] = [
+    "critic/.DS_Store",
+    "critic/.hidden/x",
+    "critic/.role.toml.swp",
+    "critic/fixtures/.cache/y",
+];
+
+fn write_roles(roles: &Path, files: &[&str]) {
+    for rel in files {
+        let at = roles.join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "# x\n").unwrap();
+    }
+}
+
+/// Every file of every role below `roles`, sorted.
+fn role_files(roles: &Path) -> Vec<String> {
+    let mut found: Vec<String> = yidam::deps::tree_entries(roles)
+        .unwrap()
+        .into_iter()
+        .map(|(rel, _)| rel)
+        .collect();
+    found.sort();
+    found
+}
+
+/// A bundle holds a role's files but the dot-named ones, by each command that writes one. Those
+/// it leaves out are no reason to call it uncommitted, and it installs and verifies.
+#[test]
+fn a_bundle_of_a_role_with_dot_named_files_holds_the_others() {
+    let (_tmp, consumer, producer, _) = pinned_fixture();
+    let roles = producer.join(".yidam/roles");
+    write_roles(&roles, &PACKED);
+    std::fs::write(producer.join(".gitignore"), "bundle.yiz\nsite/\n").unwrap();
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git_at(
+        &producer,
+        &["commit", "-q", "--no-gpg-sign", "-m", "add a role"],
+        common::git::FIXTURE_DATE,
+    );
+    write_roles(&roles, &DOT_NAMED);
+
+    let site = producer.join("site");
+    let web = ["export", "--format", "web", "--out", site.to_str().unwrap()];
+    for (args, at) in [
+        (&["bundle"][..], producer.join(".yidam/bundle.yiz")),
+        (
+            &["export", "--format", "bundle"],
+            producer.join(".yidam/bundle.yiz"),
+        ),
+        (&web, site.join("bundle.yiz")),
+    ] {
+        let _ = std::fs::remove_file(&at);
+        let r = run(&producer, args);
+        r.ok();
+        assert!(!r.stderr.contains("uncommitted"), "{args:?}: {}", r.stderr);
+        let into = tempfile::tempdir().unwrap();
+        let copy = into.path().join("b");
+        yidam::deps::extract_bundle(&std::fs::read(&at).unwrap(), &copy).unwrap();
+        assert_eq!(role_files(&copy.join("roles")), PACKED, "{args:?}");
+        assert!(!yidam::deps::read_manifest(&copy).unwrap().uncommitted);
+    }
+
+    let url = serve_bundle(std::fs::read(producer.join(".yidam/bundle.yiz")).unwrap());
+    run(&consumer, &["tonpa", "add", &url, "--name", "up"]).ok();
+    let copy = consumer.join(".yidam/tonpa/up/roles");
+    assert_eq!(role_files(&copy), PACKED);
+    run(&consumer, &["tonpa", "verify"]).ok();
+}
+
+/// A bundle built before dot-named files were left out holds them still. Its installed copy is
+/// held to that archive, so it verifies with them, and installs, updates and is removed whole.
+#[test]
+fn a_bundle_that_holds_dot_named_role_files_still_installs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let built = tmp.path().join("built/.yidam/tonpa/up");
+    let mut held = [&PACKED[..], &DOT_NAMED[..]].concat();
+    held.sort_unstable();
+    write_roles(&built.join("roles"), &held);
+    std::fs::create_dir_all(built.join("corpus/site")).unwrap();
+    std::fs::write(built.join("corpus/site/dam.yml"), "class: site\n").unwrap();
+    common::lock_bundle(&tmp.path().join("built"), "up", "abc1234");
+    let url = serve_bundle(std::fs::read(built.join("bundle.yiz")).unwrap());
+
+    let consumer = tmp.path().join("consumer");
+    std::fs::create_dir_all(consumer.join(".yidam/corpus")).unwrap();
+    common::git::git(&consumer, &["init", "-q"]);
+    let copy = consumer.join(".yidam/tonpa/up");
+    run(&consumer, &["tonpa", "add", &url, "--name", "up"]).ok();
+    let whole = |after: &str| {
+        assert_eq!(role_files(&copy.join("roles")), held, "{after}");
+        run(&consumer, &["tonpa", "verify"]).ok();
+    };
+    whole("add");
+    run(&consumer, &["tonpa", "install"]).ok();
+    whole("install over the copy");
+    // One of them is part of the copy: without it the copy is not the one that is locked.
+    std::fs::remove_file(copy.join("roles/critic/.DS_Store")).unwrap();
+    run(&consumer, &["tonpa", "verify"]).failed();
+    run(&consumer, &["tonpa", "install"]).ok();
+    whole("install over a changed copy");
+    run(&consumer, &["tonpa", "update", "up"]).ok();
+    whole("update");
+    run(&consumer, &["tonpa", "remove", "up"]).ok();
+    assert!(!copy.exists());
+}
+
+/// A pin carries a role as its commit has it, dot-named files included: `tonpa.lock` hashes those
+/// files, so leaving one out would refuse a lock that is already written.
+#[test]
+fn a_pinned_role_keeps_the_dot_named_files_of_its_commit() {
+    let (_tmp, consumer, producer, _) = pinned_fixture();
+    let roles = producer.join(".yidam/roles");
+    write_roles(&roles, &PACKED);
+    write_roles(&roles, &["critic/fixtures/.gitkeep"]);
+    common::git::git(&producer, &["add", "-A"]);
+    common::git::git_at(
+        &producer,
+        &["commit", "-q", "--no-gpg-sign", "-m", "add a role"],
+        common::git::FIXTURE_DATE,
+    );
+    run(&consumer, &["tonpa", "add", "../producer@HEAD"]).ok();
+    assert_eq!(
+        role_files(&consumer.join(".yidam/tonpa/producer/roles")),
+        [
+            "critic/fixtures/.gitkeep",
+            "critic/fixtures/one.toml",
+            "critic/role.toml"
+        ]
+    );
+    run(&consumer, &["tonpa", "verify"]).ok();
+}

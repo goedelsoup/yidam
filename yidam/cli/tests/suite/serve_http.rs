@@ -1327,6 +1327,41 @@ fn an_unreachable_key_set_refuses_to_start() {
     );
 }
 
+/// A key set address that redirects to another port refuses to start, and the refusal names the
+/// address asked and where the redirect points, without its path.
+#[test]
+fn a_key_set_redirected_to_another_origin_refuses_to_start() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let to = jwks_server();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let uri = format!("http://{}/jwks", listener.local_addr().unwrap());
+    let location = to.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) != 0 && line != "\r\n" {
+                line.clear();
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\n\
+                 connection: close\r\n\r\n"
+            );
+        }
+    });
+    let file = oauth_file(conf.path(), &uri);
+    let err = refuses_to_start(repo.path(), &["--oauth", file.to_str().unwrap()], None);
+    let origin = to.strip_suffix("/keys").unwrap();
+    assert!(err.contains(&uri), "{err}");
+    assert!(
+        err.contains(&format!("a redirect to {origin}, which is not followed")),
+        "{err}"
+    );
+}
+
 /// A key set behind a private CA is fetched when `SSL_CERT_FILE` names the CA, and refused when
 /// nothing does (#2212).
 ///
