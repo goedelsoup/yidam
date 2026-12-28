@@ -29,7 +29,7 @@ enum Command {
         #[arg(long, conflicts_with = "judge_model")]
         judge: bool,
 
-        /// Where to write the result snapshot
+        /// Where to write the result snapshot. Created if missing, and refused if not empty.
         #[arg(long)]
         output: std::path::PathBuf,
     },

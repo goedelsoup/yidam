@@ -47,6 +47,7 @@ pub fn run(
     output: PathBuf,
 ) -> Result<()> {
     let scenario_data = scenario::load(&scenario)?;
+    refuse_a_used_output(&output)?;
 
     // Before the run, not after: the transcript streams into it while the agent works.
     std::fs::create_dir_all(&output).context("creating output directory")?;
@@ -89,6 +90,29 @@ pub fn run(
              harness, not the model.",
             run.permission_denials.len(),
             run.permission_denials.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// Refuse an output directory that already holds something.
+///
+/// A run writes over what it finds and removes nothing, so files an earlier run captured would
+/// be scored with this one's (#2842). Refused rather than cleared, because a committed baseline
+/// is a result directory too.
+fn refuse_a_used_output(output: &Path) -> Result<()> {
+    let mut entries = match std::fs::read_dir(output) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(e).with_context(|| format!("reading --output {}", output.display()));
+        }
+    };
+    if entries.next().is_some() {
+        anyhow::bail!(
+            "--output {} is not empty: a run would be scored with the files already there. \
+             Name a new directory, or remove this one if its result is not wanted.",
+            output.display()
         );
     }
     Ok(())
