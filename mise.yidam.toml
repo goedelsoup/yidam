@@ -560,6 +560,7 @@ remote_commit() {
     { sha[$2] = $1 }
     END {
       if (want == "HEAD" || substr(want, 1, 5) == "refs/") name = want
+      else if (substr(want, 1, 6) == "heads/" && ("refs/" want) in sha) name = "refs/" want
       else if (trunk == "refs/heads/" want) name = trunk
       else if (("refs/tags/" want) in sha) name = "refs/tags/" want
       else name = "refs/heads/" want
@@ -793,11 +794,21 @@ if shallow_local "$origin"; then exit 1; fi
 echo "fetching $origin at $ref …"
 git clone --quiet --filter=blob:none "$origin" "$tmp/yidam"
 if [ "$ref" != "HEAD" ]; then
+  # A clone holds only the default branch under refs/heads/, and git does not look further for a
+  # name given in full (#2832). `origin/HEAD` is git's own pointer, not a branch of the origin.
+  target=$ref
+  case "$ref" in
+    refs/heads/HEAD | heads/HEAD) ;;
+    refs/heads/* | heads/*)
+      branch="refs/remotes/origin/${ref#*heads/}"
+      if git -C "$tmp/yidam" show-ref --verify --quiet "$branch"; then target=$branch; fi
+      ;;
+  esac
   # Without the closing `--`, git reads a name that is no ref as a path: `yidam` checked out the
   # directory, moved nothing and vendored HEAD (#2856). A leading `-` would be an option.
   case "$ref" in
     -*) false ;;
-    *) git -C "$tmp/yidam" checkout --quiet "$ref" -- ;;
+    *) git -C "$tmp/yidam" checkout --quiet "$target" -- ;;
   esac || {
     echo "ERROR: cannot check out '$ref' from $origin. YIDAM_REF names a branch, tag or commit." >&2
     exit 1
