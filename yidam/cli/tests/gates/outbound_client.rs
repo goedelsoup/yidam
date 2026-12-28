@@ -10,6 +10,9 @@
 //! What it refuses is any way to get a configured reqwest client without passing through
 //! `outbound.rs`: `Client::builder`, `ClientBuilder`, `reqwest::Client::new` and the one-shot
 //! `reqwest::get`, in code anywhere under `src/`, tests included. A comment may name them.
+//!
+//! The one builder also turns off reqwest's automatic `Referer`, which is on by default, and no
+//! other line may set it.
 
 use std::path::{Path, PathBuf};
 
@@ -30,9 +33,9 @@ fn src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-/// `(file, line, text)` for each line of code under `src/` naming a route. Lines that are only
-/// a comment are skipped, and so is the tail of a line after `//`.
-fn sightings() -> Vec<(String, usize, String)> {
+/// `(file, line, text)` for each line of code under `src/` naming one of `names`. Lines that are
+/// only a comment are skipped, and so is the tail of a line after `//`.
+fn sightings(names: &[&str]) -> Vec<(String, usize, String)> {
     let root = src();
     let mut out = Vec::new();
     for entry in WalkDir::new(&root).sort_by_file_name() {
@@ -45,7 +48,7 @@ fn sightings() -> Vec<(String, usize, String)> {
             .unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()));
         for (i, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            if ROUTES.iter().any(|r| code.contains(r)) {
+            if names.iter().any(|r| code.contains(r)) {
                 out.push((rel(&root, path), i + 1, line.trim().to_string()));
             }
         }
@@ -62,7 +65,7 @@ fn rel(root: &Path, path: &Path) -> String {
 
 #[test]
 fn one_file_builds_an_outbound_client() {
-    let seen = sightings();
+    let seen = sightings(ROUTES);
     let elsewhere: Vec<_> = seen.iter().filter(|(f, _, _)| f != HOME).collect();
     assert!(
         elsewhere.is_empty(),
@@ -101,5 +104,20 @@ fn the_one_builder_takes_a_preconfigured_tls() {
         line.contains(".use_preconfigured_tls("),
         "the builder in src/{HOME} must be handed the config built there, on the same line, or \
          reqwest infers a provider again: {line}"
+    );
+}
+
+#[test]
+fn the_one_builder_sends_no_referer() {
+    let seen = sightings(&[".referer("]);
+    let read: Vec<_> = seen
+        .iter()
+        .map(|(f, _, l)| (f.as_str(), l.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [(HOME, "b = b.referer(false);")],
+        "src/{HOME} turns reqwest's automatic `Referer` off once, for every client, and nothing \
+         else sets it; it reads:\n{seen:?}"
     );
 }

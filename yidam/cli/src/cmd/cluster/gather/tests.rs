@@ -254,6 +254,51 @@ fn a_peer_that_cannot_be_fetched_is_refused_with_the_reason() {
     assert!(why.contains("connection refused"), "{why}");
 }
 
+/// The record's reason names the address asked without its user name and password.
+#[cfg(feature = "tonpa")]
+#[test]
+fn a_reason_names_the_address_without_its_user_name() {
+    use crate::outbound::listening::{listen, ok, redirect};
+    let w = World::new();
+    let other = listen(|_| ok(""));
+    let to = format!("{}/stored", other.origin);
+    let server = listen(move |_| redirect(302, &to));
+    let mut ask = w.plan().asks[0].clone();
+    let at = server.origin.replace("http://", "http://someone:sesame@");
+    ask.lock.as_mut().unwrap().url = format!("{at}/b.yiz?v=1");
+    let out = w.ask(&ask, &fetch_url);
+    assert_eq!(out.outcome, Outcome::Refused);
+    let scratch = tempfile::tempdir().unwrap();
+    let rec = fetch_record(w.store().as_ref(), &out.record, scratch.path()).unwrap();
+    let why = rec.report.reason.unwrap();
+    assert!(!why.contains("sesame") && !why.contains("someone"), "{why}");
+    assert!(
+        why.starts_with(&format!("fetching {}/b.yiz?v=1: HTTP 302", server.origin)),
+        "{why}"
+    );
+    assert!(why.contains(&other.origin), "{why}");
+    assert_eq!(other.seen(), Vec::<String>::new());
+}
+
+#[test]
+fn an_address_is_written_without_its_user_name_and_otherwise_as_it_was() {
+    for (url, want) in [
+        (
+            "https://u:p@h.example:8443/a?b#c",
+            "https://h.example:8443/a?b#c",
+        ),
+        ("https://u@h.example", "https://h.example"),
+        ("https://u:p@q@h.example/a", "https://h.example/a"),
+        ("https:///u:p@h.example/a", "https:///h.example/a"),
+        ("https:u:p@h.example/a", "https:h.example/a"),
+        ("https://h.example/a@b?c=d@e", "https://h.example/a@b?c=d@e"),
+        ("https://h.example/a", "https://h.example/a"),
+        ("not an address", "not an address"),
+    ] {
+        assert_eq!(without_userinfo(url), want, "{url}");
+    }
+}
+
 #[test]
 fn bytes_that_are_not_the_locked_ones_are_refused_and_kept_out_of_the_vault() {
     let w = World::new();

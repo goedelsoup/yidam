@@ -92,6 +92,8 @@ pub fn client(options: Options) -> Result<reqwest::Client> {
 
 fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
     let mut b = reqwest::Client::builder().use_preconfigured_tls(tls(roots)?);
+    // reqwest's default adds the address before a redirect to the request after it.
+    b = b.referer(false);
     b = b.connect_timeout(options.connect_timeout);
     b = match options.limit {
         Limit::Total(total) => b.timeout(total),
@@ -112,10 +114,8 @@ fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
 /// A default port equals the same port written out, and a host's case is not compared.
 pub fn same_origin() -> Policy {
     Policy::custom(|attempt| {
-        let stays = attempt
-            .previous()
-            .first()
-            .is_some_and(|asked| asked.origin() == attempt.url().origin());
+        let asked = attempt.previous().first();
+        let stays = asked.is_some_and(|asked| one_origin(asked, attempt.url()));
         if attempt.previous().len() > 10 {
             attempt.error("too many redirects")
         } else if stays {
@@ -124,6 +124,16 @@ pub fn same_origin() -> Policy {
             attempt.stop()
         }
     })
+}
+
+fn one_origin(asked: &reqwest::Url, to: &reqwest::Url) -> bool {
+    asked.origin() == to.origin()
+}
+
+/// Whether `url` holds a user name or a password, which reqwest sends as `Authorization`. The
+/// request then follows redirects as one with any other credential does: [`same_origin`].
+pub fn has_userinfo(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| !u.username().is_empty() || u.password().is_some())
 }
 
 /// What to say of an answer that is a redirect the client did not follow, or `None` for any
@@ -450,6 +460,68 @@ mod tests {
         let said = unfollowed(&resp).unwrap();
         assert!(said.contains("an address that cannot be read"), "{said}");
         assert!(!said.contains("value"), "{said}");
+    }
+
+    #[test]
+    fn an_origin_is_one_only_where_scheme_host_and_port_agree() {
+        for (asked, to, stays) in [
+            ("https://a.example/x", "https://a.example/y?z=1", true),
+            ("https://a.example/x", "https://a.example:443/x", true),
+            ("https://a.example:443/x", "https://a.example/x", true),
+            ("http://a.example/x", "http://a.example:80/x", true),
+            ("https://a.example/x", "https://A.Example/x", true),
+            ("https://a.example:8443/x", "https://a.example:8443/y", true),
+            ("https://a.example/x", "http://a.example/x", false),
+            ("https://a.example/x", "http://a.example:443/x", false),
+            ("https://a.example:8443/x", "http://a.example:8443/x", false),
+            ("http://a.example/x", "https://a.example/x", false),
+            ("https://a.example/x", "https://a.example:8443/x", false),
+            ("https://a.example/x", "https://b.example/x", false),
+            ("https://a.example/x", "https://sub.a.example/x", false),
+        ] {
+            let url = |u: &str| reqwest::Url::parse(u).unwrap();
+            assert_eq!(one_origin(&url(asked), &url(to)), stays, "{asked} -> {to}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_or_a_password_is_userinfo_and_an_at_sign_elsewhere_is_not() {
+        for (url, has) in [
+            ("https://user:pass@a.example/x", true),
+            ("https://user@a.example/x", true),
+            ("https://:pass@a.example/x", true),
+            ("https://a.example/x", false),
+            ("https://a.example/x@y?to=u:p@b.example", false),
+            ("https://a.example/web/https://u:p@b.example/", false),
+            ("not an address", false),
+        ] {
+            assert_eq!(has_userinfo(url), has, "{url}");
+        }
+    }
+
+    /// Under each redirect rule a site may state, and with a query in the address asked.
+    #[test]
+    fn a_followed_redirect_sends_no_referer() {
+        for rule in [None, Some(same_origin()), Some(Policy::default())] {
+            let server = listen(|request| match request.starts_with("GET /moved ") {
+                true => ok("here"),
+                false => redirect(302, "/moved"),
+            });
+            let options = Options {
+                redirect: rule,
+                ..within(Limit::Total(Duration::from_secs(10)))
+            };
+            let client = build(options, RootCertStore::empty()).unwrap();
+            let url = format!("{}/x?key=value", server.origin);
+            let resp = crate::runtime::block_on(async { client.get(&url).send().await }).unwrap();
+            assert_eq!(resp.status(), 200);
+            let seen = server.seen();
+            assert_eq!(seen.len(), 2);
+            assert!(
+                !seen[1].to_ascii_lowercase().contains("referer"),
+                "{seen:?}"
+            );
+        }
     }
 
     /// One port that answers both schemes: over TLS with a redirect to itself under `http`, and
