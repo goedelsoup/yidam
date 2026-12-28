@@ -269,9 +269,11 @@ names, through the map each evaluation already keeps. Tokens are never compared 
 states.
 
 **Failures.** A norm that fails at either state, by breaking the law or by error, has its
-transitions withheld. The failure is reported as RFC-0079 reports it, with the state it
-happened at. A norm that exists at one state only is not a failure. Its rows have no value on
-the other side, with the reason `not-evaluated` (§6).
+transitions withheld, and its own gap with them
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)).
+The failure is reported as RFC-0079 reports it, with the state it happened at. A norm that exists
+at one state only is not a failure. Its rows have no value on the other side, with the reason
+`not-evaluated` (§6).
 
 **One binary.** Both evaluations run in the invoking binary, with its engines and its
 denied builtins. A difference between the two sides is therefore a difference in the inputs.
@@ -353,7 +355,9 @@ names one. An `empty-norm` or `unaligned-norm` gap is about one norm, so its nor
 same too: each such norm is its own gap, and its row's `norms` holds that norm alone. A norm is
 known by its name, as in `norms`, so one renamed between the states closes a gap and opens
 another. For the other kinds `norms` is what the gap costs, and a gap whose `norms` differ is
-carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`.
+carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`. The
+`empty-norm` or `unaligned-norm` gap of a norm that failed at either state is in none of the three
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)).
 
 A class and a relationship of one name are two terms (#2829). Where `base` leaves the class unbound
 and `head` the relationship, one gap closes and one opens. Both rows have the same `term`, and the
@@ -694,3 +698,28 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
    in-repository reference pair serve as this RFC's reference case. It would also make
    `intersect diff` read a seat that `intersect run` reports as `unpinned`, and the two
    commands would then disagree about what the same dependency is. Not in the first version.
+
+## Amendment — the gap of a failed norm is withheld (2026-12-28)
+
+§4 withholds the transitions of a norm that failed at either state, and did not say what becomes
+of its gap. The command joined the gap as if the norm had been evaluated (#2830). A norm that
+selects nothing at `base` and is refused at `head` was listed as a gap that closed. In the other
+direction it was listed as one that opened. Neither is known: at one state nobody asked.
+
+**The decision.** An `empty-norm` or `unaligned-norm` gap is about one norm. Where that norm failed
+at either state, the gap is not in `opened` or `closed`, and it is not counted in `carried`. The
+test is the one that leaves the norm out of `norms`, so a norm absent there has no gap here.
+
+- **Any failure withholds it.** A norm whose `judges` or `measures` rule failed was still selected
+  for, so whether it is empty is known. The norm's `applies` rows are known in the same way, and §4
+  withholds them. One rule covers both lists.
+- **The withheld gaps are not counted.** `failures` already names each norm and the state it failed
+  at, and the command exits non-zero. A count would add a field to say that twice.
+- **The norm is known by its name** (§6). A norm renamed between the states is two norms, and only
+  the one that failed has its gap withheld.
+- **The other three kinds are unchanged.** `unbound-term` and `unbound-subject-class` are read from
+  the binding and the classes, and no norm has to be evaluated for them. `missing-property` is
+  found on the nodes the norms select, so a failed norm can hide one. It names a node, and other
+  norms may select that node, so this rule does not settle it. #3022 asks what should.
+
+The shape of the report does not change.

@@ -239,17 +239,15 @@ fn evaluate_both(
         bound_by_layer(base, subject_base),
         bound_by_layer(head, subject_head),
     );
-    let norms = transitions::norms(
-        identity,
-        &transitions::Side {
-            report: &at_base,
-            bound: &bound_base,
-        },
-        &transitions::Side {
-            report: &at_head,
-            bound: &bound_head,
-        },
-    );
+    let side_base = transitions::Side {
+        report: &at_base,
+        bound: &bound_base,
+    };
+    let side_head = transitions::Side {
+        report: &at_head,
+        bound: &bound_head,
+    };
+    let norms = transitions::norms(identity, &side_base, &side_head);
     let classes =
         |o: &Opened| -> BTreeSet<String> { o.classes.iter().map(|c| c.name.clone()).collect() };
     let head_nodes: Vec<String> = Declared::of(subject_head)
@@ -262,7 +260,7 @@ fn evaluate_both(
         &classes(subject_head),
         &head_nodes,
     );
-    let gaps = transitions::gaps(identity, &renames, &at_base.gaps, &at_head.gaps);
+    let gaps = transitions::gaps(identity, &renames, &side_base, &side_head);
     let failures = transitions::failures(at_base.failures, at_head.failures);
     Ok((norms, gaps, failures))
 }
