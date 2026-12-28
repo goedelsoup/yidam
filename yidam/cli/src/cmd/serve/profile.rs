@@ -2,8 +2,8 @@
 //!
 //! One profile exists, `openai`, which serves `search` and `fetch` in the shapes ChatGPT deep
 //! research and company knowledge read. Neither tool is implemented here. `search` calls
-//! [`super::retrieve::retrieve`] and `fetch` calls [`tools::get_node`], and this module only renders what
-//! they answered: a profile is a projection of the frozen list, never a second one, and the
+//! [`super::retrieve::retrieve`] and `fetch` calls [`super::graph::get_node`], and this module
+//! only renders what they answered: a profile is a projection of the frozen list, never a second one, and the
 //! conformance cases under `yidam/sdks/parity/mcp/profiles/openai/` check that by comparing a
 //! `search` answer with the `retrieve` answer it carries.
 //!
@@ -502,7 +502,7 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
             "the id `search` returns",
         ));
     }
-    let node = tools::get_node(state, &json!({"id": id}))?;
+    let node = super::graph::get_node(state, &json!({"id": id}))?;
     let text = [&node["description"], &node["content"]]
         .iter()
         .filter_map(|v| v.as_str())

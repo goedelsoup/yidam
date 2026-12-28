@@ -26,6 +26,7 @@ mod bundle;
 pub(crate) mod covers;
 mod doubt;
 mod drafts;
+pub(crate) mod graph;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
