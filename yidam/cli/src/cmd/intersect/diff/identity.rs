@@ -23,7 +23,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::super::{node_id, Opened};
+use super::super::opened::{node_id, Opened};
 
 /// A node as identity reads it: its `class/name`, and the `class/name` its `moved-from:`
 /// line resolves to, when it carries one.
@@ -60,7 +60,7 @@ fn moved_from_id(rel: &str, from: &str, corpus_dir: &str) -> String {
     let under = resolved
         .strip_prefix(&format!("{corpus_dir}/"))
         .unwrap_or(&resolved);
-    super::super::strip_yml(under.to_string())
+    super::super::opened::strip_yml(under.to_string())
 }
 
 /// Why a declared move was not read as one.

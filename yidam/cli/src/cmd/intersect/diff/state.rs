@@ -12,7 +12,7 @@
 //! Nothing is checked out. Every tree is listed from the root, which need not be the top of
 //! the repository (#2338), so a host below the git top level reads its own files.
 //!
-//! A [`State`] holds its corpora as [`Corpora`], which is what [`super::super::evaluate`]
+//! A [`State`] holds its corpora as [`Corpora`], which is what [`super::super::evaluate::evaluate`]
 //! reads: a later phase evaluates a state as `intersect run` evaluates the working tree.
 
 use std::collections::BTreeMap;
@@ -27,7 +27,10 @@ use crate::cmd::tonpa::pinned;
 use crate::deps::{LockFile, LockedPackage, TonpaConfig};
 use crate::newer::PinAt;
 
-use super::super::{binding_file, Binding, Circle, Corpora, Opened, RoleFiles};
+use super::super::binding::{Binding, Corpora};
+use super::super::decl::binding_file;
+use super::super::opened::{Opened, RoleFiles};
+use super::super::precedence::Circle;
 
 /// The host's corpus, from the root: what the local subject seat rests on.
 pub(crate) const CORPUS: &str = ".yidam/corpus";

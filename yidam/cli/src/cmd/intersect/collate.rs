@@ -27,12 +27,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::newer::PinAt;
 
-use super::{
-    binding_file, binding_path, check_layer, evaluate_checked, locked_seat, maps, read_toml,
-    report_word, require_installed, require_pinned_layer, role_in, shape, Failure, FileRow, Gap,
-    LayerDecl, NormRow, Opened, ParameterRow, QuantityRow, Role, Seats, Shape, SummaryRow,
-    VerdictRow, Word, GAP_KINDS,
+use super::binding::{check_layer, Seats};
+use super::decl::{binding_file, binding_path, read_toml, shape, LayerDecl, Shape};
+use super::evaluate::evaluate_checked;
+use super::maps;
+use super::opened::Opened;
+use super::pins::{locked_seat, require_installed, require_pinned_layer};
+use super::report::{
+    report_word, Failure, FileRow, Gap, NormRow, ParameterRow, QuantityRow, SummaryRow, VerdictRow,
+    Word, GAP_KINDS,
 };
+use super::role::{role_in, Role};
 
 // ── the file ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +119,7 @@ impl Collation {
         let text = match std::fs::read_to_string(binding_path(root, name)) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let known = super::collation_names(root)?;
+                let known = super::decl::collation_names(root)?;
                 bail!(
                     "no collation `{name}`: {file} does not exist{}",
                     match known.is_empty() {
@@ -579,7 +584,7 @@ impl Template {
             .norms
             .iter()
             .find(|n| n.id == id)
-            .map(super::Norm::files)
+            .map(super::role::Norm::files)
     }
 
     /// Every seat's name and corpus, in the file's order.
