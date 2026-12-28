@@ -276,7 +276,7 @@ the original design put all three in the CLI.
   right about `serve` and wrong about the five report commands this design spawns — `lint`,
   `graph`, `graph-check`, `status`, `open-questions` — which resolved by
   `git rev-parse --show-toplevel` from the working directory
-  ([`paths.rs:38-42`](../../yidam/cli/src/paths.rs#L38-L42): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
+  ([`git/mod.rs:885-890`](../../yidam/cli/src/git/mod.rs#L885-L890): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
   (cli/v0.16.0), and the surface passes it since #1012; a pinned binary older than that is
   asked again without the flag. See [§ A corpus inside a corpus](#a-corpus-inside-a-corpus).
 - **Loopback only, and not configurable.** The original offered `--bind` for a container; this
@@ -342,7 +342,7 @@ The server spawns the pinned binary per request and parses the envelope. Nothing
 |---|---|
 | `GET /` and the app's pages | Astro, server-rendered on `@astrojs/node` |
 | `GET /api/handshake` | `format_version` plus the CLI's version, commit and feature list — the fields [`report::YidamBlock::current()`](../../yidam/cli/src/report.rs#L48) assembles |
-| `GET /api/corpus` | `yidam graph --format json`, whose nodes and resolved edges come from [`model::corpus_nodes()`](../../yidam/cli/src/model.rs#L854) — the function `serve`, `graphml` and `rdf` already share |
+| `GET /api/corpus` | `yidam graph --format json`, whose nodes and resolved edges come from [`model::corpus_nodes()`](../../yidam/cli/src/model.rs#L853) — the function `serve`, `graphml` and `rdf` already share |
 | `GET /api/reports` | `lint` and `graph-check` as the RFC-0001 envelope, byte-identical to `--format json` |
 | `GET /api/overlay` (SSE) | Diagnostics from a supervised `yidam serve --lsp` — see below |
 | `POST /api/act/propose`, `POST /api/act/cycle` | The two tools of RFC-0029's `act` tier, through `yidam serve --mcp` — one stdio connection per request, three lines down and two back ([`act.ts:136`](../../yidam/editors/web/src/lib/act.ts#L136)). `?dry_run=true` is the tool's own argument; `force` has no field to arrive in. Landed 2026-09-22 (#608) |
@@ -477,7 +477,7 @@ being built:
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1871)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1873)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
   ([`overlay.ts:500`](../../yidam/editors/web/src/lib/overlay.ts#L500): *"client.request('$/yidam/barrier', {})"*). No protocol extension,

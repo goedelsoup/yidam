@@ -1,7 +1,7 @@
 ### A file name is not read as a pattern, and keeps its backslash
 
-**Nothing to do (#2952).** It matters only if a file name holds `*`, `?`, `[` or `\`. git reads
-those as a pattern, and yidam passed names that way.
+**Nothing to do (#2952).** It matters only if a file name holds `*`, `?`, `[` or `\`. Those are
+a pattern to git, and yidam passed names that way.
 
 - `catalog fetch`, `source add` and `regen --commit` could refuse over an edit to another file. That
   was a file the name matches as a pattern. They now check and commit the named file alone.
