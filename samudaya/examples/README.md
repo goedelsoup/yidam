@@ -21,7 +21,7 @@ one:
 
 ```sh
 yidam clone ../my-genealogy
-cp -R samudaya/examples/genealogy/*.md ../my-genealogy/samudaya/
+cp -R samudaya/examples/genealogy/* ../my-genealogy/samudaya/
 cd ../my-genealogy && yidam samudaya-audit    # what the bootstrap will read
 ```
 

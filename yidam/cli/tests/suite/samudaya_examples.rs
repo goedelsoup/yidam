@@ -207,14 +207,24 @@ fn this_repository_still_has_no_seeds_of_its_own() {
 /// exactly like success.
 #[test]
 fn the_audit_would_accept_a_copied_seed_set() {
-    let domain = domains().first().expect("a domain set exists").clone();
+    for domain in domains() {
+        accepts(&domain);
+    }
+}
+
+/// The one shipped article with no rule beside it.
+const PROSE_ARTICLE: &str = "augmentation-a-source-states-what-it-forbids.md";
+
+/// `domain`'s set, copied into a repository, exits 0 with no issue.
+#[track_caller]
+fn accepts(domain: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let samudaya = tmp.path().join("samudaya");
     std::fs::create_dir_all(&samudaya).unwrap();
     std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
 
     // The whole set, not only its seeds: a constitutional augmentation's rule and cases sit
-    // beside it as `.rego`, and the audit warns when they are missing (#593).
+    // beside it as `.rego`, and the audit says so when they are missing (#593).
     let mut copied = 0;
     for rel in tracked_under(&repo_root(), &format!("samudaya/examples/{domain}/")) {
         let name = PathBuf::from(&rel);
@@ -246,6 +256,14 @@ fn the_audit_would_accept_a_copied_seed_set() {
     assert!(
         !stderr.contains("[warn]"),
         "the audit reports issues against the {domain} seed set:\n{stderr}"
+    );
+    assert_eq!(out.status.code(), Some(0), "{domain}:\n{stderr}");
+    // `language-documentation` ships an article with no rule, on purpose: a norm with no machine
+    // form is still a norm. The audit says so, and that is not a finding (#2727).
+    assert_eq!(
+        stderr.contains("note: ") && stderr.contains("sealed as prose"),
+        domain_seeds().contains(&format!("samudaya/examples/{domain}/{PROSE_ARTICLE}")),
+        "{domain}:\n{stderr}"
     );
 }
 

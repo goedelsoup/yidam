@@ -31,7 +31,8 @@ fn has_title(text: &str) -> bool {
 /// `yidam lint` evaluates `<stem>.rego` from the genesis commit and runs `<stem>_test.rego`
 /// beside it (RFC-0047). Without the rule the article is sealed as prose: it still binds, and
 /// nothing checks it. Without the cases the rule is evaluated and reported unproven on every
-/// lint. Both are warnings, because a norm with no machine form is still a norm.
+/// lint. Both are notes and not issues, so neither fails the audit (#2727): a norm with no
+/// machine form is still a norm.
 fn unruled(path: &std::path::Path, rel: &str) -> Vec<String> {
     let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
         return Vec::new();
@@ -65,7 +66,9 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
         return Ok(());
     }
 
-    // Walk samudaya/ for .md files, skipping examples/ and README.md
+    // Walk samudaya/ for .md files, skipping README.md and the one directory samudaya/examples/.
+    // A repository may itself be under a directory named `examples`.
+    let examples = samudaya.join("examples");
     let mut seed_files: Vec<_> = walkdir::WalkDir::new(&samudaya)
         .into_iter()
         .filter_entry(crate::walk::not_git)
@@ -74,7 +77,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
             e.file_type().is_file()
                 && e.path().extension().is_some_and(|x| x == "md")
                 && e.file_name().to_str() != Some("README.md")
-                && !e.path().components().any(|c| c.as_os_str() == "examples")
+                && !e.path().starts_with(&examples)
         })
         .map(|e| e.path().to_owned())
         .collect();
@@ -87,6 +90,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     }
 
     let mut issues: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     let mut kind_counts: HashMap<String, usize> = HashMap::new();
     let mut constitutional_count = 0usize;
 
@@ -135,7 +139,7 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
                 )),
                 Some(true) => {
                     constitutional_count += 1;
-                    issues.extend(unruled(path, &rel));
+                    notes.extend(unruled(path, &rel));
                     println!(
                         "[review] {rel}: constitutional augmentation — \
                          will be sealed into the derived repo's .yidam/constitution/ at genesis"
@@ -153,6 +157,9 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     // Print issues
     for issue in &issues {
         crate::stderr::log_line!("[warn]  {issue}");
+    }
+    for note in &notes {
+        crate::stderr::log_line!("note: {note} (this does not fail the audit)");
     }
 
     // Summary
@@ -174,13 +181,15 @@ pub fn samudaya_audit(root: Option<&std::path::Path>) -> Result<()> {
     println!();
     println!("A derived repo will inherit {n} seeds covering {m} kind(s).");
 
-    if !issues.is_empty() {
-        let ni = issues.len();
-        crate::stderr::log_line!("");
-        crate::stderr::log_line!("{ni} issue(s) found in samudaya/ seeds.");
+    if issues.is_empty() {
+        return Ok(());
     }
-
-    Ok(())
+    crate::stderr::log_line!("");
+    Err(crate::report::GateFailed::saying(format!(
+        "{} issue(s) found in samudaya/ seeds.",
+        issues.len()
+    ))
+    .into())
 }
 
 /// `yidam samudaya-audit`'s arguments (#1629).

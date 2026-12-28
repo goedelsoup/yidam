@@ -6,7 +6,7 @@
   - RFC-0024 (the policy layer, whose authoritative override is what a domain article must not be subject to, and whose "Composition" section named tighten-only and deferred where it is declared)
   - RFC-0026 (§3 item 2: a constitutional family's composition rule is declared in the Rust that owns the family, not in the policy)
   - #561 (`2fcbd19`, Article V's text: no exception to it is licensed "by a domain extension")
-- **Versioning layers touched:** template (bootstrap skill, CONSTITUTION.md's Domain extensions section, directories.md). Tooling: four `yidam lint` checks and a `samudaya-audit` warning. No SDK, parity or MCP contract change. No migration: a repository with no `.yidam/constitution/` sees nothing new.
+- **Versioning layers touched:** template (bootstrap skill, CONSTITUTION.md's Domain extensions section, directories.md). Tooling: four `yidam lint` checks and a `samudaya-audit` note. No SDK, parity or MCP contract change. No migration: a repository with no `.yidam/constitution/` sees nothing new.
 - **Downstream reference case:** none yet. No derived repository has taken a constitutional augmentation. The two seed sets that carry one are `samudaya/examples/genealogy/` and `samudaya/examples/language-documentation/`.
 
 ## Summary
@@ -117,8 +117,8 @@ reported as a violation at Error.
 A shallow clone evaluates nothing. Its root commit is a graft, not the genesis commit, so reading
 rules from it would obey whatever the clone happened to start at.
 
-`yidam samudaya-audit` warns before genesis when a constitutional augmentation has no rule beside
-it, or a rule with no cases.
+`yidam samudaya-audit` prints a note before genesis when a constitutional augmentation has no rule
+beside it, or a rule with no cases. Neither fails the audit.
 
 ## What this does not do
 
