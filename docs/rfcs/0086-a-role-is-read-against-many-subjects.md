@@ -85,7 +85,7 @@ comment said where it stopped:
 ([`mod.rs:147` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
 links, and gather's translator refused one:
 *"counts links, and a correspondence maps properties only"*
-([`mod.rs:495` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L495)). Its
+([`mod.rs:494` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L494)). Its
 [`Correspondence`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L174) mapped a class to one class, so
 `ridgeline-2026`'s two kinds of paper could not both be asked. Phase 3 lifts all three. A
 gather still lands citations of values. It runs no rule, so it gives no verdict and no
