@@ -103,11 +103,17 @@ const COUNTERPARTS: &[(&str, &str, &str)] = &[(
 ///
 /// Any other variable a workflow, job or step sets around a `mise run <task>` is part of what
 /// that task checks in CI, so the aggregate must set it on the way to the task.
-const RUNNER_ENV: &[(&str, &str)] = &[(
-    "CARGO_BUILD_JOBS",
-    "a runner memory cap that also keys rust-cache; it changes how many rustc processes run \
+const RUNNER_ENV: &[(&str, &str)] = &[
+    (
+        "LLVM_PROFILE_FILE_NAME",
+        "pools coverage counters across nextest processes without changing the tests",
+    ),
+    (
+        "CARGO_BUILD_JOBS",
+        "a runner memory cap that also keys rust-cache; it changes how many rustc processes run \
      at once, not what is built or tested",
-)];
+    ),
+];
 
 // ── the workflow side ────────────────────────────────────────────────────────
 

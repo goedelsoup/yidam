@@ -150,7 +150,13 @@ jobs:
       # `target/llvm-cov-target/debug` still writes `target/nextest/ci/junit.xml`, and this
       # path did not move when the plain run went away. Measured, not read off the docs; the
       # note on `[tasks.ci-cli-cov]` in mise.toml has the experiment.
+      # nextest launches one process per test. With cargo-llvm-cov's default %p,
+      # run 52331161153 spent 189s rendering coverage after 8,266 tests. Let LLVM
+      # merge counters into eight files per binary as processes exit. Keep the
+      # module signature (%8m) so the CLI and different test binaries stay separate.
       - run: mise run ${{ matrix.task }}
+        env:
+          LLVM_PROFILE_FILE_NAME: yidam-%8m.profraw
       - uses: ./.github/actions/test-summary
         if: always()
         with:
@@ -836,6 +842,9 @@ jobs:
       # with `if: always()` does not run when the runner agent is the thing that was killed —
       # so the last `[res]` line to reach the log survives precisely the failure it explains.
       - name: Coverage (full features), with a resource sampler
+        # Same per-binary profile pool as ci (cli).
+        env:
+          LLVM_PROFILE_FILE_NAME: yidam-%8m.profraw
         run: .github/scripts/with-sampler.sh mise run coverage-full
       # This gate's JUnit is `coverage-full`'s: it is the only nextest this job runs, and
       # nextest's store is anchored to the workspace root's `target/` whatever llvm-cov does
@@ -869,6 +878,29 @@ jobs:
           name: coverage-full-lcov
           path: yidam/cli/target/coverage-full.lcov
           if-no-files-found: warn
+
+  cli-features-alone:
+    # The 14 single-feature Clippy runs took six minutes on PR run 52331161153.
+    # They need neither the test binaries nor the JUnit files from cli-features.
+    name: ci (cli · individual features)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Ensure clippy for the pinned toolchain
+        run: mise exec -- rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          shared-key: cli-full
+          save-if: ${{ false }}
+      - run: mise run check-features-alone
 
   cli-features:
     # The compile half of `cli-full`, on the pull request (#922).
@@ -930,7 +962,7 @@ jobs:
       # than left on the 6-hour default. It is the cheap gate or it is nothing.
       - name: Compile-check the feature-gated builds, with a resource sampler
         timeout-minutes: 30
-        run: .github/scripts/with-sampler.sh mise run check-features
+        run: .github/scripts/with-sampler.sh mise run check-features-combined
       # Each leg's summary is read before the next leg runs, because both write the one
       # `junit.xml` the `ci` profile names. `!cancelled()` so the second leg still reports when
       # the first is red. No `manifest:` — its census would list every test in the build beside
@@ -1152,7 +1184,7 @@ jobs:
     # failed.
     name: ci (quality report)
     if: always()
-    needs: [ci, vscode, editor-web, parity, cli-full, cli-full-coverage, cli-features]
+    needs: [ci, vscode, editor-web, parity, cli-full, cli-full-coverage, cli-features, cli-features-alone]
     # Declared rather than inherited. The repository's default is read-all today, which grants
     # the jobs API by accident; a settings change to "restricted" would take it away and the
     # step that reads conclusions would fail with a report that still merges — quietly losing
