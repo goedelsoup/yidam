@@ -344,36 +344,34 @@ mod tests {
     #[test]
     fn an_unknown_name_is_read_from_either_parser_and_from_kept_text() {
         #[derive(Debug, serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Closed {
-            #[allow(dead_code)]
-            known: Option<Word>,
-        }
-        #[derive(Debug, serde::Deserialize)]
         #[serde(rename_all = "lowercase")]
         enum Word {
             One,
         }
+        #[derive(Debug, serde::Deserialize)]
+        struct Holder {
+            #[allow(dead_code)]
+            known: Word,
+        }
+        #[track_caller]
+        fn check<T: serde::de::DeserializeOwned>(at: &PinAt, toml: &str, yaml: &str, named: bool) {
+            let error = toml::from_str::<T>(toml).err().unwrap();
+            assert_eq!(cause(&error, at).is_some(), named, "{toml}");
+            let error = yidam_core::yaml::from_str::<T>(yaml).err().unwrap();
+            let kept = error.to_string();
+            assert_eq!(cause(&error, at).is_some(), named, "{yaml}: {kept}");
+            assert_eq!(cause(kept.as_str(), at).is_some(), named, "{yaml}: {kept}");
+            // Under a context, as a reader hands it over.
+            let error = explain(anyhow::Error::new(error).context("parsing a file"), at);
+            assert_eq!(error.downcast_ref::<NewerCorpus>().is_some(), named);
+        }
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join(MANIFEST), pin("cli/v99.0.0")).unwrap();
         let at = PinAt::Disk(tmp.path().to_path_buf());
-        for (toml, yaml, named) in [
-            ("later = 1", "later: 1", true),
-            ("known = 'two'", "known: two", true),
-            ("known = [", "known: [", false),
-            ("known = [1, 2]", "known: [1, 2]", false),
-        ] {
-            let toml_error = toml::from_str::<Closed>(toml).unwrap_err();
-            assert_eq!(cause(&toml_error, &at).is_some(), named, "{toml}");
-            let yaml_error = yidam_core::yaml::from_str::<Closed>(yaml).unwrap_err();
-            let kept = yaml_error.to_string();
-            assert_eq!(cause(&yaml_error, &at).is_some(), named, "{yaml}: {kept}");
-            assert_eq!(cause(kept.as_str(), &at).is_some(), named, "{yaml}: {kept}");
-            // Under a context, as a reader hands it over.
-            let error = anyhow::Error::new(yaml_error).context("parsing a file");
-            let error = explain(error, &at);
-            assert_eq!(error.downcast_ref::<NewerCorpus>().is_some(), named);
-        }
+        check::<crate::corpus::Interval>(&at, "later = 1", "later: 1", true);
+        check::<Holder>(&at, "known = 'two'", "known: two", true);
+        check::<Holder>(&at, "known = [", "known: [", false);
+        check::<Holder>(&at, "known = [1, 2]", "known: [1, 2]", false);
     }
 
     /// This binary's own version must read, or every comparison would say nothing.

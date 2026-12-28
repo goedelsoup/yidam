@@ -114,13 +114,13 @@ bootstrapped, or a later one did. The floor may rise at a major release, and not
 **An older binary says when a corpus is too new for it.** It compares its version with the pin's
 `release` when it meets a key, a table or a word it does not know in one of these files:
 
-- `.yidam/config.toml`, or the dependency manifest `.yidam/tonpa.toml`.
-- A role's `role.toml`, or one of its fixtures.
+- The corpus's config, or its dependency manifest.
+- A role file, or one of the role's fixtures.
 - A binding or a collation under `.yidam/intersections/`.
-- `.yidam/capabilities.toml`, or a gather under `.yidam/gathers/`.
+- The capability manifest, or a gather under `.yidam/gathers/`.
 - A seat's declaration under `.yidam/sangha/dispatch/`, against the pin on the seat's own branch.
-- `.yidam/authorship.yml`, or a feed under `.yidam/warehouse/feeds/`.
-- `.yidam/corpus/corpus.toml`, the `interval:` of a class file, or the `refusals:` of
+- The authorship manifest, or a feed under `.yidam/warehouse/feeds/`.
+- A projection's `corpus.toml`, the `interval:` of a class file, or the `refusals:` of
   `universal.yml`. The rest of those two YAML files ignores a key it does not know.
 - A source pack's `pack.toml`, whether you wrote it or a re-vendor did.
 - `routes.yml`, or the `policy:` of a kuten profile, in the vendored prelude.
