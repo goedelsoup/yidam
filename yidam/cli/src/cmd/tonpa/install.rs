@@ -37,12 +37,25 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
             FETCH_IDLE_SECS.name
         )
     };
-    let client = client(idle, reqwest::redirect::Policy::default())?;
+    // A user name in the address is a credential, so it holds redirects to one origin.
+    let held = crate::outbound::has_userinfo(url);
+    let redirect = match held {
+        true => crate::outbound::same_origin(),
+        false => reqwest::redirect::Policy::default(),
+    };
+    let client = client(idle, redirect)?;
     let mut resp = match client.get(url).send().await {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(idle_error()),
         Err(e) => return Err(anyhow::Error::new(e).context(format!("GET {url}"))),
     };
+    if let Some(said) = crate::outbound::unfollowed(&resp).filter(|_| held) {
+        bail!(
+            "{said}\n  {} was asked with a user name in the address, so a redirect is followed \
+             only on the same scheme, host and port",
+            resp.url().origin().ascii_serialization()
+        );
+    }
     if !resp.status().is_success() {
         bail!("HTTP {} fetching {url}", resp.status());
     }
@@ -759,5 +772,59 @@ mod tests {
         assert!(swap_in_bundle(b"not a bundle", &tonpa, "upstream").is_err());
         assert_eq!(swap_files(&tonpa.join("upstream")), before);
         assert!(!tonpa.join(SWAP_DIR).exists());
+    }
+
+    use crate::outbound::listening::{listen, ok, redirect};
+
+    fn fetch(url: &str) -> Result<Vec<u8>> {
+        crate::runtime::block_on(fetch_bytes(url))
+    }
+
+    /// The other listener would redirect once more to itself, and is not asked at all.
+    #[test]
+    fn fetch_with_a_user_name_does_not_follow_a_redirect_to_another_port() {
+        let other = listen(|request| match request.starts_with("GET /one ") {
+            true => redirect(302, "/two"),
+            false => ok("bytes"),
+        });
+        let to = format!("{}/one", other.origin);
+        let server = listen(move |_| redirect(302, &to));
+        let at = server.origin.replace("http://", "http://user:pass@");
+        let err = format!("{:#}", fetch(&format!("{at}/b.yiz?key=value")).unwrap_err());
+        assert_eq!(other.seen(), Vec::<String>::new());
+        assert!(err.starts_with("HTTP 302"), "{err}");
+        assert!(err.contains(&format!("a redirect to {},", other.origin)));
+        assert!(err.contains(&format!("{} was asked", server.origin)));
+        for part in ["user:", "pass", "value", "/one", "b.yiz"] {
+            assert!(!err.contains(part), "{part}: {err}");
+        }
+    }
+
+    #[test]
+    fn fetch_with_a_user_name_follows_a_redirect_on_the_origin_asked() {
+        let server = listen(|request| match request.starts_with("GET /moved ") {
+            true => ok("bytes"),
+            false => redirect(302, "/moved"),
+        });
+        let at = server.origin.replace("http://", "http://user:pass@");
+        assert_eq!(fetch(&format!("{at}/b.yiz")).unwrap(), b"bytes");
+        for request in server.seen() {
+            assert!(request.contains("authorization: Basic "), "{request}");
+        }
+    }
+
+    #[test]
+    fn fetch_with_no_user_name_follows_a_redirect_to_another_port_and_sends_no_referer() {
+        let other = listen(|_| ok("bytes"));
+        let to = format!("{}/one", other.origin);
+        let server = listen(move |_| redirect(302, &to));
+        let url = format!("{}/b.yiz?key=value", server.origin);
+        assert_eq!(fetch(&url).unwrap(), b"bytes");
+        let seen = other.seen();
+        assert_eq!(seen.len(), 1);
+        assert!(
+            !seen[0].to_ascii_lowercase().contains("referer"),
+            "{seen:?}"
+        );
     }
 }

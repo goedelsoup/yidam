@@ -272,6 +272,9 @@ Each `auth` entry takes one of two forms:
 `env` is an uppercase variable name, never the value.
 A bare name such as `auth = ["VAR"]` is refused, because it does not say where the credential goes.
 No credential reaches the report, the entry or the commit.
+A request with a credential follows redirects only on its own scheme, host and port.
+So does a request to an address with a user name in it.
+Write a key in an `auth` entry, not in an address.
 
 A pack whose addresses reach more than one host must give every entry a `host`.
 Otherwise one publisher's key would be sent to all of them.

@@ -36,7 +36,7 @@
 //! - **auth**: each credential is read from the variable the pack names and sent where the pack
 //!   says. A query credential is added to the URL as it is sent and to no URL this reports, so
 //!   neither the report nor the `refresh:` commit can carry it. Redirects with a credential
-//!   stay on the scheme, host and port it was sent to.
+//!   stay on the scheme, host and port it was sent to. A user name in the address is one here.
 //! - **spacing**: `min_interval` per host, across one run.
 //! - **atomic write**: the body streams into `<dest>.partial`, and is renamed into place only
 //!   once it has all arrived.
@@ -576,7 +576,7 @@ impl Session {
 
         self.space(url, policy);
         let sent = with_query_credentials(url, &policy.credentials);
-        let credentialed = !policy.credentials.is_empty();
+        let credentialed = !policy.credentials.is_empty() || crate::outbound::has_userinfo(url);
         let client = client(credentialed)?;
         let max = self.max;
         crate::runtime::block_on(async {
@@ -765,18 +765,11 @@ impl Session {
     }
 }
 
-/// Whether a redirect to `to` stays on the scheme, host and port first `asked`.
-///
-/// A default port equals the same port written out, and a host's case is not compared.
-#[cfg(feature = "catalog-fetch")]
-fn same_origin(asked: &reqwest::Url, to: &reqwest::Url) -> bool {
-    asked.origin() == to.origin()
-}
-
 /// A client whose redirects stay on one origin when the request carries a credential.
 ///
 /// A followed redirect sends the headers a pack names again, so it is followed only where
-/// [`same_origin`] holds. Stopping returns the 3xx, which the caller records as a refusal.
+/// [`crate::outbound::same_origin`] allows. Stopping returns the 3xx, which the caller records as
+/// a refusal.
 #[cfg(feature = "catalog-fetch")]
 fn client(credentialed: bool) -> Result<reqwest::Client> {
     use anyhow::Context;
@@ -788,17 +781,7 @@ fn client(credentialed: bool) -> Result<reqwest::Client> {
         redirect: None,
     };
     if credentialed {
-        options.redirect = Some(reqwest::redirect::Policy::custom(|attempt| {
-            let asked = attempt.previous().first();
-            let stays = asked.is_some_and(|asked| same_origin(asked, attempt.url()));
-            if attempt.previous().len() > 10 {
-                attempt.error("too many redirects")
-            } else if stays {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }));
+        options.redirect = Some(crate::outbound::same_origin());
     }
     crate::outbound::client(options).context("building HTTP client")
 }
@@ -925,29 +908,6 @@ mod tests {
         assert_eq!(twice, Next::Page("https://a.example/r?p=2".into()));
         let got = after(&["?p=2", "?p=3"], asked, asked, &[]);
         assert!(matches!(got, Next::Unfollowed(_)), "{got:?}");
-    }
-
-    #[cfg(feature = "catalog-fetch")]
-    #[test]
-    fn a_redirect_stays_on_an_origin_only_where_scheme_host_and_port_agree() {
-        for (asked, to, stays) in [
-            ("https://a.example/x", "https://a.example/y?z=1", true),
-            ("https://a.example/x", "https://a.example:443/x", true),
-            ("https://a.example:443/x", "https://a.example/x", true),
-            ("http://a.example/x", "http://a.example:80/x", true),
-            ("https://a.example/x", "https://A.Example/x", true),
-            ("https://a.example:8443/x", "https://a.example:8443/y", true),
-            ("https://a.example/x", "http://a.example/x", false),
-            ("https://a.example/x", "http://a.example:443/x", false),
-            ("https://a.example:8443/x", "http://a.example:8443/x", false),
-            ("http://a.example/x", "https://a.example/x", false),
-            ("https://a.example/x", "https://a.example:8443/x", false),
-            ("https://a.example/x", "https://b.example/x", false),
-            ("https://a.example/x", "https://sub.a.example/x", false),
-        ] {
-            let url = |u: &str| reqwest::Url::parse(u).unwrap();
-            assert_eq!(same_origin(&url(asked), &url(to)), stays, "{asked} -> {to}");
-        }
     }
 
     /// The host that answered may be one a redirect led to. It is followed there, unless it is
@@ -1342,7 +1302,8 @@ mod tests {
             );
         }
 
-        /// A request with no credential follows a redirect to another port, as before.
+        /// A request with no credential follows a redirect to another port, and names no
+        /// earlier address there.
         #[test]
         fn a_request_with_no_credential_follows_a_redirect_to_another_port() {
             let (to, second) = serve(vec![ok("a\n")]);
@@ -1351,14 +1312,63 @@ mod tests {
             let dest = dir.path().join("staged");
             let got = Session::within(MAX_BODY)
                 .get(
-                    &format!("http://127.0.0.1:{port}/x"),
+                    &format!("http://127.0.0.1:{port}/x?key=value"),
                     &Policy::default(),
                     &dest,
                 )
                 .unwrap();
             assert!(got.is_ok(), "{got:?}");
-            first.join().unwrap();
-            second.join().unwrap();
+            assert!(first.join().unwrap()[0].contains("key=value"));
+            let seen = second.join().unwrap().remove(0).to_ascii_lowercase();
+            assert!(!seen.contains("referer"), "{seen}");
+            assert!(!seen.contains("key=value"), "{seen}");
+        }
+
+        /// A user name in the address holds its redirects as a pack's credential does. The other
+        /// listener would redirect once more to itself, and is not asked at all.
+        #[test]
+        fn an_address_with_a_user_name_follows_redirects_only_on_its_origin() {
+            use crate::outbound::listening::{listen, ok, redirect};
+            let get = |origin: &str, dest: &Path| {
+                let at = origin.replace("http://", "http://user:pass@");
+                Session::within(MAX_BODY)
+                    .get(&format!("{at}/x?key=value"), &Policy::default(), dest)
+                    .unwrap()
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let dest = dir.path().join("staged");
+            let other = listen(|request| match request.starts_with("GET /one ") {
+                true => redirect(302, "/two"),
+                false => ok("a\n"),
+            });
+            let to = format!("{}/one", other.origin);
+            let server = listen(move |_| redirect(302, &to));
+            let scheme = listen(move |request| {
+                let host = request.lines().find_map(|l| l.strip_prefix("host: "));
+                redirect(302, &format!("https://{}/x", host.unwrap()))
+            });
+            for from in [&server, &scheme] {
+                let refused = get(&from.origin, &dest).unwrap_err();
+                assert_eq!(refused.status, 302);
+                assert!(refused.reason.contains("another scheme, host or port"));
+                for part in ["user", "pass", "value", "/one"] {
+                    assert!(!refused.reason.contains(part), "{}", refused.reason);
+                }
+                assert_eq!(from.seen().len(), 1);
+            }
+            assert_eq!(other.seen(), Vec::<String>::new());
+            assert!(!dest.exists());
+
+            let same = listen(|request| match request.starts_with("GET /moved ") {
+                true => ok("a\n"),
+                false => redirect(302, "/moved"),
+            });
+            let got = get(&same.origin, &dest);
+            assert!(got.is_ok(), "{got:?}");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"a\n");
+            for request in same.seen() {
+                assert!(request.contains("authorization: Basic "), "{request}");
+            }
         }
 
         /// A redirect to another host is returned and not followed, so neither form of
