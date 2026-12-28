@@ -7,7 +7,7 @@ in lines of its own. With the other end of the pipe closed, `lint` exited 101 an
 The same holds for the other commands that write lines of their own on stderr. `run`, `regen`, `embed`,
 `tonpa` and the `vault` commands are some.
 
-**One command is still affected (#2984).** `yidam export --format llms` with no `--out` writes its summary
-on stderr. With stderr closed it writes the whole pack to stdout, and then exits 2.
+`yidam export --format llms` with no `--out` exited 2 there, after it wrote the whole pack to stdout.
+It now exits 0 (#2984).
 
 A closed stdout is a different matter, and has not changed.
