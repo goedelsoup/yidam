@@ -393,9 +393,8 @@ Four more things bind with them:
   withdraw the notice. It may not give an earlier one.
 - **A withdrawn notice still counts** (#2787). A new deprecation notice for a name may never name a
   release earlier than any earlier notice for that name did, withdrawn ones included. The same holds
-  for the marker that says a name becomes experimental. No gate holds this yet, since
-  `surface_roster.rs` compares only with the last final release
-  ([#2976](https://github.com/goedelsoup/yidam/issues/2976)).
+  for the marker that says a name becomes experimental. `yidam/cli/tests/gates/surface_roster.rs`
+  holds this against the roster of every final release since `cli/v1.0.0` (#2976).
 - **A demotion has a notice of its own** (#2753). An experimental name may leave in any minor, so
   making a stable one experimental is a removal in two steps. It needs a major, and a final release
   before it that shipped the name with the marker for that major or an earlier one. The marker is
