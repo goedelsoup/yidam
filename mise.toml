@@ -1156,7 +1156,7 @@ env NEXTEST_PROFILE=default cargo mutants \
 # Every target runs even after one fails, and the task fails at the end if any did. The first
 # directory is where a run keeps the inputs it finds interesting; `seeds/` is read and never
 # written. The built binaries are run directly: `cargo fuzz run` asks cargo again per target, and
-# in a git worktree, which has no `.git/HEAD` for `build.rs` to watch, each ask recompiles the CLI.
+# a commit made while the fuzzers run would have each later ask recompile the CLI.
 # cargo-fuzz is 0.13.1 because 0.13.2's lockfile needs a newer rustc than the pin.
 #
 # On macOS, a "'cassert' file not found" from `libfuzzer-sys` is a Command Line Tools install
