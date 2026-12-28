@@ -175,7 +175,7 @@ pub(super) fn refuse_uncommitted(root: &std::path::Path) -> Option<String> {
 /// corpus/<class>/<name>.yml instance files, each at its path under the corpus directory
 /// skills/<name>.md      skill markdown files
 /// decisions/<name>.yml  decision record files
-/// roles/<role>/<path>   every file of every role but the dot-named: role.toml, fixtures, judges
+/// roles/<role>/<path>   every role's files but the dot-named: role.toml, fixtures, judges, measures
 /// index/corpus.md       rendered instance table
 /// index/graph.md        graph integrity check report
 /// index/decisions.md    rendered decisions table
@@ -342,7 +342,7 @@ pub(crate) fn render_bundle(model: &DomainModel, uncommitted: bool) -> Result<Ve
     Ok(gz.finish()?)
 }
 
-/// Bundle ontology, corpus, skills, decisions, and vector index into `.yidam/bundle.yiz`.
+/// Bundle ontology, corpus, skills, decisions, roles, and vector index into `.yidam/bundle.yiz`.
 ///
 /// Backwards-compatible entry point; `yidam export --format bundle` is the canonical form.
 pub fn bundle(root: Option<&std::path::Path>) -> Result<()> {

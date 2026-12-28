@@ -2492,9 +2492,9 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
     );
 }
 
-/// **A bundle carries every file of every role, and the vector index (#2666).** Declared after
-/// the bundle was built, each used to go to the store with exit 0, and the release gate asks
-/// the same list. `.yidam/catalog` reaches a bundle as index rows.
+/// **A bundle carries every role's files but the dot-named, and the vector index (#2666).**
+/// Declared after the bundle was built, each used to go to the store with exit 0, and the release
+/// gate asks the same list. `.yidam/catalog` reaches a bundle as index rows.
 #[test]
 fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
     for dir in ["corpus", "catalog", "skills", "decisions", "roles", "index"] {
