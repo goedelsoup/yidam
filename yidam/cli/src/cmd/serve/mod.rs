@@ -23,6 +23,7 @@ mod accept;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
+mod claims;
 pub(crate) mod covers;
 mod doubt;
 mod drafts;

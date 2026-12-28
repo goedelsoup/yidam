@@ -3,9 +3,9 @@
 //! One profile exists, `openai`, which serves `search` and `fetch` in the shapes ChatGPT deep
 //! research and company knowledge read. Neither tool is implemented here. `search` calls
 //! [`super::retrieve::retrieve`] and `fetch` calls [`super::graph::get_node`], and this module
-//! only renders what they answered: a profile is a projection of the frozen list, never a second one, and the
-//! conformance cases under `yidam/sdks/parity/mcp/profiles/openai/` check that by comparing a
-//! `search` answer with the `retrieve` answer it carries.
+//! only renders what they answered: a profile is a projection of the frozen list, never a
+//! second one, and the conformance cases under `yidam/sdks/parity/mcp/profiles/openai/` check
+//! that by comparing a `search` answer with the `retrieve` answer it carries.
 //!
 //! Everything a profile says about itself (its tools, their descriptions and input schemas, the
 //! `k` its `search` passes, the notice sentences) is read from the `profiles` section of the
