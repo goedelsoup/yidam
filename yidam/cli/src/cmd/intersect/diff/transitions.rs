@@ -681,7 +681,7 @@ pub(crate) fn render(
         }
         for q in n.quantities.iter().flatten() {
             let plain = |v: &Option<serde_json::Value>| match v {
-                Some(v) => super::super::plain(v),
+                Some(v) => super::super::print::plain(v),
                 None => "-".to_string(),
             };
             let _ = writeln!(
