@@ -28,8 +28,8 @@
     the editor types generated from it gain it.
   - **Directories.** Two new directories under `.yidam/`: `roles/` in a rule corpus (§1) and
     `intersections/` in a host (§3). A repository with neither is read exactly as today.
-  - **Bundle format and lock.** Phase 7 only (§11). The archive gains `roles/**` and the lock
-    gains one hash field. Both are additions.
+  - **Bundle format and lock.** Phase 7 only (§11). The archive gains `roles/**`, less its
+    dot-named files, and the lock gains one hash field. Both are additions.
   - **Prelude.** `guidelines/directories.md` gains a section for each new directory in
     Phase 2. Phase 7 edits the sentence in `guidelines/agent-conduct.evidence.md` that lists
     what a bundle carries.
@@ -831,7 +831,7 @@ role directory to arrive with the corpus.
 |---|---|---|
 | Live path dependency | Roles are read in place, from the dependency's own `.yidam/roles/`. Reported `unpinned`. | Unchanged. |
 | Pinned path dependency | A load error as a layer. Materialisation carries `.yidam/corpus` only. | Materialisation carries `.yidam/roles/**`, and the lock records its hash. |
-| Fetched bundle | A load error as a layer. The archive has no entry for a role. | The archive gains `roles/**`, and `DomainModel` gains a field for it. |
+| Fetched bundle | A load error as a layer. The archive has no entry for a role. | The archive gains `roles/**` but for dot-named files and directories, and `DomainModel` gains a field for it. |
 
 The load error names the form and says why. It does not fall back to reading the role from
 somewhere unpinned, because the report would then claim a pin it does not have.

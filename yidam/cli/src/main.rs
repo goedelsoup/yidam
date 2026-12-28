@@ -371,8 +371,10 @@ enum Command {
     /// prints when your branch is genuinely clean.
     #[command(name = "check-diff")]
     CheckDiff(yidam::CheckDiffArgs),
-    /// Bundle ontology, corpus, skills, decisions, and vector index into .yidam/bundle.yiz
+    /// Bundle ontology, corpus, skills, decisions, roles, and vector index into .yidam/bundle.yiz
     /// (backwards-compatible alias for `export --format bundle`)
+    ///
+    /// A role is packed without its dot-named files and directories.
     Bundle(yidam::BundleArgs),
     /// Export the domain model in the specified format
     Export(yidam::ExportArgs),
