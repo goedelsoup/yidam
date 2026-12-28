@@ -357,7 +357,8 @@ async fn check(resp: reqwest::Response, what: &str) -> Attempt<reqwest::Response
     ))
 }
 
-/// The region S3 says a bucket is in, as a line for the error, or nothing where it did not say.
+/// The region S3 says a bucket is in, for the end of an error's first line, or nothing where it
+/// did not say. On that line because `vault get` shows no other.
 fn bucket_region(headers: &reqwest::header::HeaderMap) -> String {
     headers
         .get("x-amz-bucket-region")
@@ -365,8 +366,8 @@ fn bucket_region(headers: &reqwest::header::HeaderMap) -> String {
         .filter(|r| r.len() <= 32 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
         .map(|r| {
             format!(
-                "\n  The store says the bucket is in region `{r}`. Set the vault's `region` to it, \
-                 and `endpoint` to match where one is set."
+                "; the store says the bucket is in region `{r}`, so set the vault's `region` to it, \
+                 and `endpoint` to match where one is set"
             )
         })
         .unwrap_or_default()
