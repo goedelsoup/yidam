@@ -2989,6 +2989,9 @@ exported is the failure the boundary was drawn to prevent.
 A single `PUT` caps at 5 GiB, and multipart upload is not built. Over the cap the upload is
 refused with a message that says so. It does not fail at the server as `EntityTooLarge`.
 
+No redirect is followed, from the store, the remote index or STS. The error names where it points.
+S3 sends one for a bucket in another region than the vault's `region`.
+
 ### The artifacts this repository computes
 
 `.yidam/index/` is built by `yidam index build`, and nothing keeps it in git. Building one is
