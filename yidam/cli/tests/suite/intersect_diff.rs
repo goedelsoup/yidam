@@ -1338,6 +1338,85 @@ fn an_unaligned_norm_opens_a_gap_while_another_lacks_the_same_term() {
     );
 }
 
+/// `norm/<name>` in the rule corpus with `selects`, pinned and committed to the host.
+fn selecting(tmp: &Path, root: &Path, name: &str, selects: &str) {
+    write(
+        &tmp.join("rules"),
+        &format!(".yidam/corpus/norm/{name}.yml"),
+        &format!(
+            "class: norm\nlabel: {name}\ndescription: {name}\nproperties:\n  selects: '{selects}'\n"
+        ),
+    );
+    let what = format!("revise: what {name} selects");
+    repin(root, &commit_rules_again(&tmp.join("rules"), &what));
+    commit(root, &what);
+}
+
+/// Over `HEAD~1..HEAD` and the same range backwards, `norm` fails at the end `HEAD` is, with
+/// `code`; no gap opened or closed, and `carried` are carried, in JSON and in text.
+#[track_caller]
+fn withholds_the_gap_of(root: &Path, norm: &str, code: &str, carried: u64) {
+    for (range, state) in [("HEAD~1..HEAD", "head"), ("HEAD..HEAD~1", "base")] {
+        let out = diff(root, range, &["--format", "json"]);
+        out.failed();
+        let report = out.json();
+        let failures = report["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 1, "{range}: {report:#}");
+        assert_eq!(failures[0]["norm"], norm, "{range}: {report:#}");
+        assert_eq!(failures[0]["state"], state, "{range}: {report:#}");
+        assert_eq!(failures[0]["code"], code, "{range}: {report:#}");
+        for key in ["opened", "closed"] {
+            assert!(gaps(&report, key).is_empty(), "{range}: {report:#}");
+        }
+        assert_eq!(report["gaps"]["carried"], carried, "{range}: {report:#}");
+
+        let text = diff(root, range, &[]).failed().stdout.clone();
+        let rows =
+            format!("gaps:\n  carried  {carried}\nfailures:\n  at {state}  rules {norm}  {code}: ");
+        assert!(text.contains(&rows), "{range}: lacks {rows:?}:\n{text}");
+    }
+}
+
+/// A norm that selects nothing at one state and is refused at the other has no gap to compare:
+/// whether it still selects nothing is not known (#2830). The four gaps carried are the other
+/// four of genesis.
+#[test]
+fn an_empty_norm_refused_at_the_other_state_neither_opens_nor_closes_a_gap() {
+    let (tmp, root) = diff_world();
+    let refused = r#"claim[nonesuch = "x"]"#;
+    selecting(tmp.path(), &root, "disputed", refused);
+    withholds_the_gap_of(&root, "norm/disputed", "undeclared-property", 4);
+}
+
+/// As above, of a norm the binding leaves unaligned at the state that evaluates it.
+#[test]
+fn an_unaligned_norm_refused_at_the_other_state_neither_opens_nor_closes_a_gap() {
+    let (tmp, root) = diff_world();
+    let refused = r#"witness[nonesuch = "x"]"#;
+    selecting(tmp.path(), &root, "witnessed", refused);
+    withholds_the_gap_of(&root, "norm/witnessed", "undeclared-property", 4);
+}
+
+/// The gap is withheld whatever failed, as the norm's `applies` is: here the norm selects nothing
+/// at `base`, and at `head` it selects two nodes and its rule breaks the law. `norm/settled` fills
+/// beside it, and its gap is listed.
+#[test]
+fn a_norm_whose_rule_failed_has_its_gap_withheld_and_another_norms_is_listed() {
+    let (_tmp, root) = lawless_at_head();
+    let report = diff(&root, "HEAD~1..HEAD", &["--format", "json"])
+        .failed()
+        .json();
+    let closed = gaps(&report, "closed");
+    assert!(
+        closed.contains(&"empty-norm - (norm/settled)".to_string()),
+        "{report:#}"
+    );
+    assert!(
+        !closed.iter().any(|g| g.contains("norm/claims")),
+        "{report:#}"
+    );
+}
+
 /// A role may give a class and a relationship one name. A range over which the unbound one of the
 /// two changes closes a gap and opens another, though both rows' `term` is that name (#2829).
 #[test]
