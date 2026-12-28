@@ -1489,6 +1489,9 @@ rewrites the item on the declaration and the value on every instance holding it,
 The quoting follows what was written. A value outside the set is refused. So is a rename onto a
 value the set already holds, which would merge two.
 
+`edge` is for the class that authors the relationship. One that the class declares `direction: in`
+is refused, and the report names the class that authors it.
+
 `promote` is for a list that has outgrown its node. Each entry becomes a node, and the list goes
 from every instance and from the class:
 

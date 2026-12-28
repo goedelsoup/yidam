@@ -1151,6 +1151,59 @@ fn an_edge_retarget_at_a_class_that_does_not_exist_is_refused() {
     assert!(!c.dirty());
 }
 
+const GAGE_CLASS: &str = ".yidam/corpus/gage.ont.yml";
+
+/// `gage` with `entries` first among its edges, committed.
+fn with_gage_edges(c: &Corpus, entries: &str) {
+    let text = c.read(GAGE_CLASS);
+    let text = text.replacen("edges:\n", &format!("edges:\n{entries}"), 1);
+    std::fs::write(c.path().join(GAGE_CLASS), text).unwrap();
+    c.git(&["commit", "-qam", "sketch: more edges on a gage"]);
+}
+
+const MEASURED_BY_A_REACH: &str =
+    "  - relationship: measured-by\n    target: reach\n    direction: in\n";
+
+/// #3024: it was planned as if `gage` authored it, and left each class naming `concept` as the
+/// other end of an edge that the other class did not declare.
+#[test]
+fn an_edge_retarget_at_the_class_that_does_not_author_it_is_refused() {
+    let c = Corpus::new();
+    with_gage_edges(&c, MEASURED_BY_A_REACH);
+    for args in [
+        &[
+            "migrate",
+            "--dry-run",
+            "edge",
+            "gage",
+            "measured-by",
+            "concept",
+        ][..],
+        &["migrate", "edge", "gage", "measured-by", "concept"],
+    ] {
+        let (ok, out) = c.run(args);
+        assert!(!ok, "{out}");
+        let why = "`gage` declares `measured-by` `direction: in`: `reach` authors it";
+        assert!(out.contains(why), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
+}
+
+/// A class can author a relationship and be the other end of one of the same name. Only the edge
+/// it authors moves, whichever is declared first, and so does nothing `reach` authors.
+#[test]
+fn an_edge_retarget_moves_only_the_edge_the_class_authors() {
+    let c = Corpus::new();
+    let authored = "  - relationship: measured-by\n    target: reach\n    direction: out\n";
+    with_gage_edges(&c, &format!("{MEASURED_BY_A_REACH}{authored}"));
+    let (gage, reach) = (c.read(GAGE_CLASS), c.read(".yidam/corpus/reach.ont.yml"));
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "measured-by", "concept"]);
+    assert!(ok, "{out}");
+    let moved = authored.replace("reach", "concept");
+    assert_eq!(c.read(GAGE_CLASS), gage.replacen(authored, &moved, 1));
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
+}
+
 // ── refusals and the record ───────────────────────────────────────────────────
 
 #[test]
