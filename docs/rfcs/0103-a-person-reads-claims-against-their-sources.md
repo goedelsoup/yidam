@@ -18,8 +18,8 @@
   - **The bump.** None while this is a Draft. Minor for the CLI and for `yidam-edit`, when built.
   - **CLI.** `claims` gains `--between`. No new command.
   - **Reports and MCP contract.** Each claim gains `reading_order` (§2) and `occurrence` (§3), with a
-    hash for its node and for each entry listed. The `claims` answer names the commit it read. `doubt` gains one optional argument, `read_at` (§4). All are
-    additions, so a minor bump of the contract.
+    hash for its node and for each entry listed. The `claims` answer names the commit it read. `doubt` gains
+    one optional argument, `read_at` (§4). All are additions, so a minor bump of the contract.
   - **Tooling (Layer 4).** `yidam-edit` gains a page and a route.
   - **Prelude, template, class schema, node files, lint, bundle, SDK parity functions.** None.
 - **Downstream reference case:**
@@ -54,7 +54,7 @@ one would be.
 | Step | What yidam has | What is missing |
 |---|---|---|
 | Which claims? | `yidam claims` lists them by node, class and standing | Which ones a range added. `diff` counts those and does not name them |
-| Which source? | `claims` gives every catalog entry the node cites, the same list for each claim | Which to open first |
+| Which source? | `claims` gives every catalog entry the node cites, the same list for each claim | Which to open first, and the computed files a claim rests on |
 | Read it in place | `yidam-edit` has a page for each node | The page shows no claim beside its source |
 | It does not hold | `doubt` records a reader's words on the node | Only an agent can reach it, over MCP |
 
@@ -99,6 +99,7 @@ Each claim gains `reading_order`, a list of what to open, likeliest first:
 ```json
 "reading_order": [
   { "path": ".yidam/catalog/a-2020-field-study.md", "via": "concept/a-linked-node" },
+  { "path": ".yidam/computed/a-count.yml", "via": null },
   { "path": ".yidam/catalog/a-2017-manual.md", "via": null }
 ]
 ```
@@ -106,28 +107,43 @@ Each claim gains `reading_order`, a list of what to open, likeliest first:
 `via` names the linked node that cites the source, when the claim's own node does not. A decision record the
 claim rests on is listed by its own path. `sources` and `decisions` do not change.
 
-The order comes from three things already in the text:
+It lists three kinds of thing: catalog entries, decision records, and files in `.yidam/computed/` that the node
+links to. `claims` serves no computed file today. In corpus A's audit, 16 of 80 claims were checked against one.
 
-- **Distance.** The next citation after the claim, then the last one before it, and so on outwards. For a
-  claim that is an edge, the target comes first.
-- **Links.** Where the nearest citation is another node, that node's sources take its place.
-- **Shared names and numbers.** An entry that holds the claim's figures and proper names moves up.
+**The order is distance, and nothing else.**
+
+- **For a statement:** citations inside the claim, then the next one after it, then the last one before it, and so on
+  outwards.
+- **Where the nearest citation is another node,** the catalog entries that node cites take its place.
+- **For a claim that is an edge:** what the claim's own node cites, as written, then what the target cites.
 
 **It is a reading order and not a finding.** It does not say that a source supports a claim. No check reads
 it, and nothing fails on it.
 
-The prototype was tried on corpus B's 23 claims, against the order `claims` serves today. For that baseline, sources
-found only through a linked node come last, by name.
+**Measured on two corpora.** Each row counts how often the source the audit used comes first. It covers claims with a
+catalog source and more than one candidate. Sources a rule does not list itself come last, by name.
 
-| The source its readers had used was among the first | Today's order | The prototype |
+| Order | Corpus A, 41 claims | Corpus B, 17 claims |
 |---|---:|---:|
-| 1 | 8 | 18 |
-| 3 | 16 | 19 |
-| 4 | 17 | 21 |
+| Today's, which is by name | 17 | 2 |
+| This one, without computed files | 36 | 6 |
+| This one | 32 | 6 |
 
-Seven of the 23 have four candidates or fewer, so every order passes them at four. The other 16 have from 5 to 32.
-The gain is in what is opened first. **The order was tuned on these claims, so expect a smaller gain on others.**
-Phase 1 measures it on corpus A, which it has not seen.
+Computed files push four of A's catalog sources out of first place. In return, 15 of the 16 claims that rest on a
+computed file have it first. Today none of the 16 can. Over all 74 of A's claims with a source to find, the right one
+comes first for 64, against 34 today.
+
+**What this does not show:**
+
+- **The rule was chosen after seeing these numbers.** The version first proposed here also moved up entries that share
+  the claim's names and numbers, and put an edge's target first. That version was fixed before corpus A was read. It
+  got 29 of A's 41, and passed the bar this RFC had set. The names and numbers were tuned on B, where they gave 12 of
+  17, and did not help on A. The edge rule rests on ten edge claims in A and one in B, and it gets B's wrong.
+- **On corpus A the gain comes from one author.** 29 of the 41 claims rest on an author whose name sorts late, which
+  today's order puts last. On the other 12, today's order gets 8 and this one gets 7, or 9 without computed files.
+- **The sources come from an agent's audit.** No person has confirmed them.
+
+So the rule is fixed as of 2026-12-28, and corpus C tests it unchanged (Roadmap).
 
 This belongs in the CLI because it reads the corpus. RFC-0016 keeps that out of the browser, and
 `yidam-edit` has a test that says so.
@@ -140,8 +156,8 @@ This belongs in the CLI because it reads the corpus. RFC-0016 keeps that out of 
 node page links to its own claims.
 
 **One at a time.** The claim stays at the top. Below is its node's text, with the claim marked. Beside it are
-the sources in reading order, each with the addresses its catalog entry records. At the foot are six answers,
-on keys 1 to 6:
+the sources in reading order, each with the addresses its catalog entry records. A computed file is shown by its
+path. At the foot are six answers, on keys 1 to 6:
 
 | Answer | Meaning |
 |---|---|
@@ -278,10 +294,12 @@ it offers no doubt.
 
 Each phase is useful if the next is never built.
 
-1. **`claims --between` and `reading_order`.** Before release, measure the order on corpus A against the order served
-   today, on the same claims. Use only claims with more than one candidate, and report how many candidates each had.
-   Count how often the source used comes first. If the new order does not put it first for at least one claim in five
-   more than today's does, ship today's order and drop this one.
+1. **`claims --between`, and `reading_order` behind a test.** `--between` can ship at once. `reading_order` waits for
+   corpus C, because a field is hard to take back once it is in the contract. Run the rule in §2 unchanged on C's
+   claims that have more than one candidate, and list the expected sources before computing either order. It ships if it
+   puts the source used first for at least one claim in five more than today's order does, and does no worse than today's
+   once the claims on C's most used source are left out. Report the claims that rest on computed files apart. If it
+   fails, the same list ships sorted by name, and says so.
 2. **The audit of corpus C.** A gate, not a build. A person is given the audit kit's page. If they rule on the claims
    themselves, go on. If they hand them to an agent, stop here.
 3. **The Claims page.** The list and the one-at-a-time view, with answers kept in the browser, keyed as §3 says. Tests
