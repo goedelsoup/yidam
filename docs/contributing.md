@@ -114,8 +114,12 @@ the feature-gated code: `ci (cli · feature check)` runs the three clippy lines 
 runs: over the default set without `vector-read`, over `--all-features` and over
 `--no-default-features --features reports`.
 
-The same job then builds the test targets of the first two and runs the tests that only those
-builds run. Those are the tests behind a `#[cfg(feature ...)]`, or ignored by a
+In parallel, `ci (cli · individual features)` runs Clippy on each remaining feature
+in isolation. It reads the feature list from Cargo metadata. Run `mise run check-features`
+to reproduce both sets of Clippy checks locally.
+
+The feature check job also builds the test targets of the first two combinations and runs
+the tests that only those builds run. Those are the tests behind a `#[cfg(feature ...)]`, or ignored by a
 `cfg_attr(feature ...)`, on themselves or on a module they are in. The tasks are
 `test-features-without-vector-read` and `test-features-all-features`. Each runs a filter
 committed under `yidam/cli/tests/goldens/feature-tests/`, and a gate derives that filter from
