@@ -1986,6 +1986,162 @@ fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
     );
 }
 
+/// `yidam-vendor-status` says a ref is newer only when it contains the pin (#2857).
+///
+/// A ref on another line of history, and a pin the origin does not hold, both read as newer, and
+/// the update task then contradicted the advice. So each case runs the command that status
+/// printed, against the same pin, and compares what the update task says of the move.
+#[test]
+fn vendor_status_tells_newer_from_diverged_from_a_pin_the_origin_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |text: &str| -> String {
+        std::fs::write(origin.join("yidam/prelude/GRAPH.md"), text).unwrap();
+        std::fs::write(origin.join("mise.yidam.toml"), format!("# {text}\n")).unwrap();
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "--quiet", "-m", text]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let base = commit("base");
+    let released = commit("released");
+    git(&origin, &["tag", "-a", "-m", "r", "cli/v0.10.0"]);
+    git(&origin, &["checkout", "--quiet", "-b", "side", &base]);
+    let side = commit("side");
+    git(&origin, &["checkout", "--quiet", "main"]);
+
+    let origin_url = origin.display().to_string().replace('\\', "/");
+    let repo = dir.path().join("repo");
+    // Stdout and stderr of `<task>` with the pin at `pin`, and whether it exited 0.
+    let run = |task: &str, pin: &str, yidam_ref: Option<&str>| -> (bool, String) {
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir(&repo).unwrap();
+        std::fs::write(
+            repo.join(".yidam.toml"),
+            format!("[yidam]\norigin = \"{origin_url}\"\ncommit = \"{pin}\"\n"),
+        )
+        .unwrap();
+        let tasks = parse("mise.yidam.toml");
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c")
+            .arg(tasks[task]["run"].as_str().expect("run"))
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("YIDAM_REF");
+        if let Some(r) = yidam_ref {
+            cmd.env("YIDAM_REF", r);
+        }
+        let out = cmd.output().expect("sh");
+        (
+            out.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        )
+    };
+    // What status says, then what the update task says when its advice is followed.
+    let follow = |pin: &str, yidam_ref: Option<&str>| -> (String, String) {
+        let (ok, status) = run("yidam-vendor-status", pin, yidam_ref);
+        assert!(ok, "{status}");
+        let advice = status
+            .split('\'')
+            .find(|s| s.ends_with("mise run yidam-vendor-update"))
+            .unwrap_or_else(|| panic!("status names no command:\n{status}"));
+        let named = advice
+            .strip_suffix("mise run yidam-vendor-update")
+            .unwrap()
+            .trim();
+        let named = named.strip_prefix("YIDAM_REF=");
+        let (ok, update) = run("yidam-vendor-update", pin, named);
+        assert!(ok, "'{advice}' failed:\n{update}");
+        let expected = if yidam_ref == Some("side") {
+            &side
+        } else {
+            &released
+        };
+        let pinned = std::fs::read_to_string(repo.join(".yidam.toml")).unwrap();
+        assert!(
+            pinned.contains(&format!("\"{expected}\"")),
+            "'{advice}' did not adopt the ref status reported:\n{pinned}"
+        );
+        (status, update)
+    };
+
+    for (pin, yidam_ref, name) in [
+        (&base, None, "cli/v0.10.0"),
+        (&base, Some("side"), "side"),
+        (&base, Some("cli/v0.10.0"), "cli/v0.10.0"),
+    ] {
+        let (status, update) = follow(pin, yidam_ref);
+        assert!(
+            status.contains(&format!("{name} is newer than the pin")),
+            "{status}"
+        );
+        assert!(
+            status.contains("prelude   1 file(s) changed since the pin"),
+            "{status}"
+        );
+        assert!(!update.contains("note: "), "{update}");
+    }
+
+    for (pin, yidam_ref, name) in [
+        (&released, Some("side"), "side"),
+        (&side, Some("cli/v0.10.0"), "cli/v0.10.0"),
+        (&side, None, "cli/v0.10.0"),
+    ] {
+        let (status, update) = follow(pin, yidam_ref);
+        assert!(
+            status.contains(&format!(
+                "{name} has diverged from the pin — the pin has 1 commit(s) that {name} does not \
+                 contain"
+            )),
+            "{status}"
+        );
+        assert!(!status.contains("newer than the pin"), "{status}");
+        assert!(
+            status.contains("prelude   1 file(s) differ from the pin"),
+            "{status}"
+        );
+        assert!(update.contains("does not contain the old pin."), "{update}");
+        assert_eq!(
+            status.contains("(without YIDAM_REF the update task refuses this move)"),
+            yidam_ref.is_none(),
+            "{status}"
+        );
+    }
+    let (ok, refusal) = run("yidam-vendor-update", &side, None);
+    assert!(
+        !ok && refusal.contains("ERROR: this repository is pinned at"),
+        "status says a bare update refuses a diverged release:\n{refusal}"
+    );
+
+    let zeros = "0".repeat(40);
+    for (pin, yidam_ref) in [
+        (zeros.as_str(), Some("side")),
+        (zeros.as_str(), None),
+        ("unknown", None),
+    ] {
+        let (status, update) = follow(pin, yidam_ref);
+        let name = yidam_ref.unwrap_or("cli/v0.10.0");
+        assert!(
+            status.contains(&format!(
+                "cannot compare {name} with the pin — {origin_url} does not hold the pinned commit"
+            )),
+            "{status}"
+        );
+        for absent in ["newer than the pin", "diverged", "file(s)"] {
+            assert!(!status.contains(absent), "{absent}: {status}");
+        }
+        assert!(
+            update.contains("Could not tell whether the new pin contains the old one"),
+            "{update}"
+        );
+    }
+}
+
 /// The scaffolded CI staleness report measures against the same release the re-vendor adopts.
 ///
 /// It measured against origin/HEAD, so once the re-vendor defaulted to the newest release
