@@ -25,6 +25,7 @@ mod answer_questions;
 mod bootstrap_kuten;
 mod bootstrap_skill;
 mod build_profile;
+mod build_script;
 mod capability_discovery;
 mod ci_reporting;
 mod class_schemas;
