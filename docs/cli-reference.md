@@ -2827,7 +2827,7 @@ archive = "wayback"
   no credential names is refused, naming both, and the run exits 1. The exception is a host the pack's
   addresses write out, where they [write out every `host` too](source-packs.md#transport).
   No credential reaches the report, the entry or the commit. A credentialed request follows
-  redirects only on its own host.
+  redirects only on its own scheme, host and port. Any other is recorded under `refused`.
 - **Spacing.** `min_interval` holds between two requests to one host, across one run.
 - **Atomic write.** The body streams into a `.partial` file and is renamed once complete.
 - **Refusals.** A non-success status is recorded under `refused` on the entry, and the run exits
