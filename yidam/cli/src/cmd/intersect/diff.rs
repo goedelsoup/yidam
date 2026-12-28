@@ -207,7 +207,7 @@ fn evaluate_both(
     identity: &Identity,
 ) -> Result<(Vec<NormChange>, GapChange, Vec<StateFailure>)> {
     let evaluated = |state: &State, which: &str| {
-        super::evaluate(&state.binding, &state.corpora)
+        super::evaluate::evaluate(&state.binding, &state.corpora)
             .map(|(report, _)| report)
             .map_err(|e| {
                 let why = format!("at {which} ({}): {e:#}", state.short());

@@ -29,6 +29,8 @@ use crate::newer::PinAt;
 
 use super::binding::{check_layer, Seats};
 use super::decl::{binding_file, binding_path, read_toml, shape, LayerDecl, Shape};
+use super::evaluate::evaluate_checked;
+use super::maps;
 use super::opened::Opened;
 use super::pins::{locked_seat, require_installed, require_pinned_layer};
 use super::report::{
@@ -36,7 +38,6 @@ use super::report::{
     Word, GAP_KINDS,
 };
 use super::role::{role_in, Role};
-use super::{evaluate_checked, maps};
 
 // ── the file ──────────────────────────────────────────────────────────────────
 

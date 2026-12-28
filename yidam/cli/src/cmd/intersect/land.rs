@@ -26,8 +26,9 @@ use serde::Serialize;
 
 use super::binding::Seats;
 use super::collate::{self, Cell, CollateReport, SeatColumn, SeatGap, Template};
+use super::evaluate::evaluate_binding;
+use super::print_run;
 use super::report::{Basis, FileRow, Gap, NormRow, RunReport};
-use super::{evaluate_binding, print_run};
 use crate::cmd::operational::{Commit, Writer};
 use crate::derive::{Package, PackageFile};
 use crate::report::Format;

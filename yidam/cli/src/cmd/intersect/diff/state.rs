@@ -12,7 +12,7 @@
 //! Nothing is checked out. Every tree is listed from the root, which need not be the top of
 //! the repository (#2338), so a host below the git top level reads its own files.
 //!
-//! A [`State`] holds its corpora as [`Corpora`], which is what [`super::super::evaluate`]
+//! A [`State`] holds its corpora as [`Corpora`], which is what [`super::super::evaluate::evaluate`]
 //! reads: a later phase evaluates a state as `intersect run` evaluates the working tree.
 
 use std::collections::BTreeMap;
