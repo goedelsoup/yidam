@@ -548,14 +548,15 @@ yidam serve --mcp --http --bind 0.0.0.0 --oauth oauth.toml
 
 The file lives outside the corpus. A bundle carries its corpus, not its deployer's provider.
 
-**At startup** the server fetches the key set at `jwks_uri`. If the fetch fails, it refuses to
-start. The banner says `auth: OAuth access token for <resource> from <issuer>`. `--oauth` beside
+**At startup** the server fetches the key set at `jwks_uri`. It follows a redirect only on the same
+scheme, host and port. If the fetch fails, it refuses to start. The banner says `auth: OAuth access token for <resource> from <issuer>`. `--oauth` beside
 `YIDAM_SERVE_TOKEN` or `--token-file` is refused too. One way in, never two.
 
 **On every request** the token must be a JWT signed by a key in that set. Its `iss` must match
 `issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
 A token minted for another server is refused, even from the same provider. An unknown `kid`
-re-fetches the key set, at most once a minute.
+re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
+the keys it holds.
 
 **Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
 RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points

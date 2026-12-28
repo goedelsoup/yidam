@@ -119,6 +119,10 @@ fn loopback_http(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // The host is what follows an `@`, and no address here needs a username.
+    if authority.contains('@') {
+        return false;
+    }
     let host = match authority.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or(""),
         None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
@@ -335,12 +339,31 @@ impl std::fmt::Debug for Verifier {
     }
 }
 
+/// The client that fetches the key set.
+///
+/// It follows a redirect only on the scheme, host and port of `jwks_uri`, which is the address
+/// [`Settings::check`] read. [`fetch`] reports any other.
+fn client() -> Result<reqwest::Client> {
+    crate::outbound::client(crate::outbound::Options {
+        user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
+        connect_timeout: FETCH_TIMEOUT,
+        limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
+        redirect: Some(crate::outbound::same_origin()),
+    })
+    .context("building HTTP client")
+}
+
 async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Key>> {
-    let doc: Value = client
+    let resp = client
         .get(uri)
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
+        .with_context(|| format!("fetching the key set at {uri}"))?;
+    if let Some(said) = crate::outbound::unfollowed(&resp) {
+        bail!("fetching the key set at {uri}: {said}");
+    }
+    let doc: Value = resp
+        .error_for_status()
         .with_context(|| format!("fetching the key set at {uri}"))?
         .json()
         .await
@@ -352,13 +375,7 @@ impl Verifier {
     /// Fetch the key set and refuse to start without one: a server that started with no keys
     /// would answer every caller 401, and look exactly like a server whose callers are wrong.
     pub(crate) fn start(settings: Settings) -> Result<Self> {
-        let client = crate::outbound::client(crate::outbound::Options {
-            user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
-            connect_timeout: FETCH_TIMEOUT,
-            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
-            redirect: None,
-        })
-        .context("building HTTP client")?;
+        let client = client()?;
         let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
         Self::with_keys(settings, keys, client)
     }
@@ -535,6 +552,7 @@ pub(crate) fn fuzz_verify(token: &str) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::outbound::listening::{listen, ok, redirect};
     use ring::rand::SystemRandom;
     use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 
@@ -612,7 +630,7 @@ pub(crate) mod tests {
 
     pub(crate) fn verifier(signer: &Signer) -> Verifier {
         let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
-        Verifier::with_keys(settings(), keys, unused_client()).unwrap()
+        Verifier::with_keys(settings(), keys, client().unwrap()).unwrap()
     }
 
     /// A verifier that panics when it is asked about a token, because its keys are borrowed for
@@ -621,17 +639,6 @@ pub(crate) mod tests {
         let v = verifier(&Signer::new("k1"));
         std::mem::forget(v.keys.borrow_mut());
         v
-    }
-
-    /// The client of a verifier whose test never fetches.
-    fn unused_client() -> reqwest::Client {
-        crate::outbound::client(crate::outbound::Options {
-            user_agent: None,
-            connect_timeout: FETCH_TIMEOUT,
-            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
-            redirect: None,
-        })
-        .unwrap()
     }
 
     fn with(claims: &[(&str, Value)]) -> Value {
@@ -845,9 +852,86 @@ pub(crate) mod tests {
         assert!(!v.wants_refresh(&s.sign(&good_claims())));
     }
 
+    /// `signer`'s key set, as an answer to any request.
+    fn key_set(signer: &Signer) -> String {
+        ok(&json!({"keys": [signer.jwk()]}).to_string())
+    }
+
+    /// [`settings`], with the key set at `/keys` on `origin`.
+    fn keys_at(origin: &str) -> Settings {
+        Settings {
+            jwks_uri: format!("{origin}/keys"),
+            ..settings()
+        }
+    }
+
+    #[test]
+    fn a_key_set_is_fetched_from_the_address_configured() {
+        let s = Signer::new("k1");
+        let answer = key_set(&s);
+        let issuer = listen(move |_| answer.clone());
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.verify(&s.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert_eq!(issuer.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_redirect_on_the_origin_of_the_key_set_is_followed() {
+        let s = Signer::new("k1");
+        let answer = key_set(&s);
+        let issuer = listen(move |request| {
+            if request.starts_with("GET /keys ") {
+                redirect(302, "/v2/keys")
+            } else {
+                answer.clone()
+            }
+        });
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.verify(&s.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert_eq!(issuer.seen().len(), 2);
+    }
+
+    #[test]
+    fn a_key_set_redirected_to_another_origin_refuses_to_start() {
+        for status in [301, 302, 303, 307, 308] {
+            let answer = key_set(&Signer::new("k1"));
+            let other = listen(move |_| answer.clone());
+            let to = format!("{}/elsewhere?a=b", other.origin);
+            let issuer = listen(move |_| redirect(status, &to));
+            let started = Verifier::start(keys_at(&issuer.origin));
+            assert!(other.seen().is_empty(), "{status}: {:?}", other.seen());
+            let err = format!("{:#}", started.unwrap_err());
+            assert!(err.contains(&format!("{}/keys", issuer.origin)), "{err}");
+            assert!(
+                err.contains(&format!("a redirect to {}, which", other.origin)),
+                "{err}"
+            );
+            assert!(!err.contains("elsewhere") && !err.contains("a=b"), "{err}");
+        }
+    }
+
+    /// A refresh that is redirected elsewhere changes nothing: the keys held still verify, and
+    /// the other origin's do not.
+    #[test]
+    fn a_refresh_redirected_to_another_origin_keeps_the_keys_held() {
+        let (held, others) = (Signer::new("k1"), Signer::new("k2"));
+        let answer = key_set(&others);
+        let other = listen(move |_| answer.clone());
+        let to = format!("{}/keys", other.origin);
+        let first = Cell::new(Some(key_set(&held)));
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| redirect(302, &to)));
+
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        crate::runtime::block_on_local(v.refresh());
+        assert_eq!(issuer.seen().len(), 2);
+        assert!(v.verify(&others.sign(&good_claims()), NOW).is_err());
+        assert_eq!(v.verify(&held.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert!(other.seen().is_empty(), "{:?}", other.seen());
+    }
+
     #[test]
     fn a_key_set_with_no_usable_key_refuses_to_start() {
-        let err = Verifier::with_keys(settings(), HashMap::new(), unused_client())
+        let err = Verifier::with_keys(settings(), HashMap::new(), client().unwrap())
             .unwrap_err()
             .to_string();
         assert!(err.contains("no signing key"), "{err}");
@@ -877,7 +961,7 @@ pub(crate) mod tests {
         assert!(loopback.check().is_ok());
 
         type Edit = fn(&mut Settings);
-        let bad: [(&str, Edit); 6] = [
+        let bad: [(&str, Edit); 8] = [
             ("resource", |s| s.resource = "corpus.example/mcp".into()),
             ("resource", |s| {
                 s.resource = "http://corpus.example/mcp".into()
@@ -886,6 +970,12 @@ pub(crate) mod tests {
             ("issuer", |s| s.issuer = "https://elsewhere.example".into()),
             ("jwks_uri", |s| {
                 s.jwks_uri = "http://idp.example/keys".into()
+            }),
+            ("jwks_uri", |s| {
+                s.jwks_uri = "http://127.0.0.1:80@idp.example/keys".into()
+            }),
+            ("jwks_uri", |s| {
+                s.jwks_uri = "http://[::1]@idp.example/keys".into()
             }),
             ("algorithms", |s| s.algorithms.clear()),
         ];
