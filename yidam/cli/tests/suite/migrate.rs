@@ -459,16 +459,22 @@ fn a_value_rename_keeps_the_quoting_of_a_block_list_item() {
 /// records, whatever it holds, and it can be renamed again.
 #[test]
 fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
+    for declared in [
+        "    values: [cubic feet per second, cubic metres per second]\n",
+        "    values:\n      - cubic feet per second\n      - cubic metres per second\n",
+    ] {
+        renames_through_awkward_values(declared);
+    }
+}
+
+fn renames_through_awkward_values(declared: &str) {
     use yidam_core::yaml::Value;
     let parsed = |c: &Corpus, file: &str| -> Value {
         let text = c.read(file);
         yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}\n{text}"))
     };
     let c = Corpus::new();
-    with_units_set(
-        &c,
-        "    values: [cubic feet per second, cubic metres per second]\n",
-    );
+    with_units_set(&c, declared);
     let mut from = "cubic feet per second";
     for to in [
         "a\\q: b",
@@ -484,6 +490,18 @@ fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
         let before = c.untracked();
         let (ok, out) = c.run(&["migrate", "value", "gage", "units", from, to]);
         assert!(ok, "{to:?}: {out}");
+        // #2936: the value typed may hold a line break, and the line that names it does not.
+        let shown = |v: &str| v.replace('\n', "\\n");
+        let says = format!(
+            "Migrated `gage.units`: `{}` → `{}`\n3 edit(s)",
+            shown(from),
+            shown(to)
+        );
+        assert!(out.contains(&says), "{to:?}: {out}");
+        let edits = out
+            .lines()
+            .filter(|l| l.starts_with("  .yidam/") && l.contains(" → "));
+        assert_eq!(edits.count(), 3, "{to:?}: {out}");
         let class = parsed(&c, ".yidam/corpus/gage.ont.yml");
         let units = class["properties"].as_sequence().unwrap().iter();
         let units = units.filter(|p| p["name"].as_str() == Some("units"));
@@ -698,6 +716,26 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
     }
 }
 
+/// #2936: a dry run lists the edit to a goal and the goals it leaves, and writes neither.
+#[test]
+fn a_dry_run_lists_what_it_would_do_to_the_goal_set() {
+    let c = Corpus::new();
+    with_goals(&c, ANY_CLASS);
+    let args: Vec<&str> = ["migrate", "--dry-run"]
+        .into_iter()
+        .chain(RENAME_UNITS.split(' '))
+        .collect();
+    let (ok, out) = c.run(&args);
+    assert!(ok, "{out}");
+    let query = "cubic metres per second";
+    let edit = format!("  gage[units=\"{query}\"] → gage[unit=\"{query}\"]");
+    let listed = |l: &&str| l.starts_with(&format!("  {GOALS}:")) && l.ends_with(&edit);
+    assert_eq!(out.lines().filter(listed).count(), 1, "{out}");
+    assert!(out.contains("\n1 goal(s) this affects"), "{out}");
+    assert!(out.contains("goal `any-class`: "), "{out}");
+    assert!(!c.dirty(), "a dry run wrote");
+}
+
 /// #2887: what no rewrite can say again is named, in the text too, and the goals are not touched.
 #[test]
 fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
@@ -719,6 +757,24 @@ fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
         assert!(out.contains(&format!("{GOALS}:")), "{args:?}: {out}");
         let stage = out.lines().find(|l| l.starts_with("stage: ")).unwrap();
         assert!(!stage.contains(GOALS), "{args:?}: {stage}");
+
+        // The same goals, each a row of the JSON.
+        let c = Corpus::new();
+        with_goals(&c, ANY_CLASS);
+        let (ok, json) = c.run(&[&["migrate", "--format", "json"], &args[1..]].concat());
+        assert!(ok, "{args:?}: {json}");
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let rows = json["unhandled"].as_array().unwrap().iter();
+        let rows: Vec<_> = rows.filter(|r| r["file"] == GOALS).collect();
+        assert_eq!(rows.len(), goals, "{args:?}: {rows:?}");
+        for row in rows {
+            let (line, text) = (&row["line"], row["text"].as_str().unwrap());
+            assert!(text.starts_with("goal `"), "{args:?}: {text}");
+            assert!(
+                out.contains(&format!("  {GOALS}:{line}  {text}\n")),
+                "{args:?}: {out}"
+            );
+        }
     }
 }
 

@@ -23,6 +23,7 @@
 
 use anyhow::{bail, Result};
 
+use crate::cmd::yaml_text::{quoted, reads_bare};
 use crate::parse::{
     ArtifactOrigin, ArtifactReading, CatalogArtifact, CatalogLocation, TextReading,
 };
@@ -215,16 +216,14 @@ fn render_reading(r: &ArtifactReading, indent: &str) -> Vec<String> {
 /// because `from: https://x` is a YAML mapping key error rather than a string. Conservative
 /// on purpose: quoting a value that did not need it is invisible, and failing to quote one
 /// that did makes the entry unparseable, which takes its citations and its TTL down with it.
+/// Past the characters named here, [`reads_bare`] asks the parser.
 fn quote_if_needed(v: &str) -> String {
-    let plain = !v.is_empty()
-        && !v.contains([':', '#', '{', '}', '[', ']', ',', '&', '*', '\'', '"', '\n'])
-        && v.trim() == v
+    let plain = !v.contains([':', '#', '{', '}', '[', ']', ',', '&', '*', '\'', '"'])
         && v.parse::<f64>().is_err()
-        && !matches!(v, "true" | "false" | "null" | "yes" | "no" | "on" | "off");
-    if plain {
-        v.to_string()
-    } else {
-        format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
+        && reads_bare(v);
+    match plain {
+        true => v.to_string(),
+        false => quoted(v),
     }
 }
 
@@ -510,6 +509,7 @@ pub fn used_by_lines(text: &str) -> Result<Option<std::ops::Range<usize>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::yaml_text::AWKWARD;
 
     const ENTRY: &str = "\
 ---
@@ -561,6 +561,31 @@ The system of record. **Parameter 00060** is discharge.
     }
 
     /// At the end, so every index an artifact's `from:` names still names the same location.
+    /// Every character an escape alone can write, and each first character YAML gives a meaning,
+    /// in a block value and in a flow one, which is where the two shapes of record put it.
+    #[test]
+    fn a_value_reads_back_as_itself_in_either_shape_of_record() {
+        use yidam_core::yaml::{from_str, Value};
+        let mut wrong = vec![];
+        for v in AWKWARD {
+            let written = quote_if_needed(v);
+            for yaml in [format!("k: {written}\n"), format!("{{ k: {written} }}\n")] {
+                let read = from_str::<Value>(&yaml).ok();
+                let held = read
+                    .as_ref()
+                    .and_then(|r| r.get("k"))
+                    .and_then(Value::as_str);
+                if held != Some(v) || yaml.lines().count() != 1 {
+                    wrong.push(yaml);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        for plain in ["text/csv", "a b.txt", "yidam/0.37.0", "raw-1"] {
+            assert_eq!(quote_if_needed(plain), plain);
+        }
+    }
+
     #[test]
     fn a_location_is_appended_after_the_ones_the_entry_lists() {
         let out = append_locations(ENTRY, &[wayback("20240102030405")]).unwrap();
