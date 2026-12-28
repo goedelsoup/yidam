@@ -276,6 +276,7 @@ const sidebar = [
       { slug: 'rfcs/0098-a-question-is-answered-from-evidence', label: '0098 · a question is answered from evidence' },
       { slug: 'rfcs/0099-what-1-0-promises', label: '0099 · what 1.0 promises' },
       { slug: 'rfcs/0100-a-corpus-is-split-along-a-measured-cut', label: '0100 · a corpus is split along a measured cut' },
+      { slug: 'rfcs/0103-a-person-reads-claims-against-their-sources', label: '0103 · a person reads claims against their sources' },
     ],
   },
   {
