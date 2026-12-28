@@ -1863,6 +1863,101 @@ fn a_re_vendor_refuses_a_ref_that_names_a_path_or_an_option() {
     }
 }
 
+/// `yidam-vendor-update` takes a branch given in full, default or not (#2832).
+///
+/// A clone holds only the default branch under `refs/heads/`, so `git checkout refs/heads/work`
+/// failed where `work` succeeded. Every other form a ref can take still means what it did.
+#[test]
+fn a_re_vendor_takes_a_branch_given_in_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin");
+    std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
+    init_fixture_repo(&origin);
+    let commit = |text: &str| -> String {
+        std::fs::write(origin.join("yidam/prelude/GRAPH.md"), text).unwrap();
+        std::fs::write(origin.join("mise.yidam.toml"), format!("# {text}\n")).unwrap();
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "--quiet", "-m", text]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    let one = commit("one");
+    git(&origin, &["tag", "light"]);
+    git(&origin, &["tag", "both"]);
+    let two = commit("two");
+    git(&origin, &["tag", "-a", "-m", "r", "cli/v0.10.0"]);
+    for branch in ["work", "both", "team/work"] {
+        git(&origin, &["branch", branch]);
+    }
+    let head = commit("three");
+
+    let run = parse("mise.yidam.toml")["yidam-vendor-update"]["run"]
+        .as_str()
+        .expect("yidam-vendor-update.run")
+        .to_string();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let pin = format!(
+        "[yidam]\norigin = \"{}\"\ncommit = \"{one}\"\n",
+        origin.display().to_string().replace('\\', "/")
+    );
+    let vendor = |yidam_ref: &str| -> (bool, String, String) {
+        std::fs::write(repo.join(".yidam.toml"), &pin).unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&run)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("YIDAM_REF", yidam_ref)
+            .output()
+            .expect("sh");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+            std::fs::read_to_string(repo.join(".yidam.toml")).unwrap(),
+        )
+    };
+
+    for name in [
+        "refs/heads/nope",
+        "heads/nope",
+        "refs/heads/HEAD",
+        "refs/heads/",
+    ] {
+        let (ok, stderr, pinned) = vendor(name);
+        assert!(!ok, "{name} names no branch and must fail");
+        assert!(
+            stderr.contains(&format!("ERROR: cannot check out '{name}' from ")),
+            "{name}: {stderr}"
+        );
+        assert_eq!(pinned, pin, "{name}: the pin must not move");
+    }
+    for (name, expected) in [
+        ("refs/heads/work", &two),
+        ("heads/work", &two),
+        ("refs/heads/team/work", &two),
+        ("refs/heads/main", &head),
+        ("work", &two),
+        ("main", &head),
+        ("HEAD", &head),
+        // A tag and a branch share this name: the bare form is the tag, the full one the branch.
+        ("both", &one),
+        ("refs/heads/both", &two),
+        ("refs/tags/both", &one),
+        ("light", &one),
+        ("cli/v0.10.0", &two),
+        ("refs/tags/cli/v0.10.0", &two),
+        (two.as_str(), &two),
+        (&two[..12], &two),
+    ] {
+        let (ok, stderr, pinned) = vendor(name);
+        assert!(ok, "{name}: {stderr}");
+        assert!(
+            pinned.contains(&format!("commit    = \"{expected}\"")),
+            "{name}: {pinned}"
+        );
+    }
+}
+
 /// `yidam-vendor-status` compares the pin with the commit `yidam-vendor-update` would take (#2742).
 ///
 /// `git ls-remote <origin> <name>` matches any path suffix, and an annotated tag's line names the
@@ -1958,9 +2053,11 @@ fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
             "{name} at its own commit must read up to date:\n{stdout}"
         );
     }
-    // A full branch ref resolves, though a fresh clone has no local branch to check out.
-    let (_, stdout, _) = status(&origin, &c2, "refs/heads/work");
-    assert!(stdout.ends_with("up to date\n"), "{stdout}");
+    // A branch given in full is not local to a fresh clone, so the update task maps it (#2832).
+    for name in ["refs/heads/work", "heads/work", "refs/heads/both"] {
+        let (_, stdout, _) = status(&origin, &c2, name);
+        assert!(stdout.ends_with("up to date\n"), "{name}: {stdout}");
+    }
 
     let (_, stdout, _) = status(&origin, &c1, "cli/v0.9.0");
     assert!(
