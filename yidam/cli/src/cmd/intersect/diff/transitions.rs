@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::super::{Failure, Gap, NormRow, RunReport, GAP_KINDS};
+use super::super::report::{Failure, Gap, NormRow, RunReport, GAP_KINDS};
 use super::Identity;
 
 // ── the rows ──────────────────────────────────────────────────────────────────
@@ -735,7 +735,7 @@ pub(crate) fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::{QuantityRow, Spelled, SubjectRow, VerdictRow};
+    use super::super::super::report::{QuantityRow, Spelled, SubjectRow, VerdictRow};
     use super::super::Declared;
     use super::*;
     use serde_json::json;

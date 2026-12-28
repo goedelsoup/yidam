@@ -30,7 +30,7 @@ use super::decl::RoleFile;
 use super::maps::Direction;
 use super::opened::node_id;
 #[cfg(feature = "calculators-gluon")]
-use super::ParameterRow;
+use super::report::ParameterRow;
 use crate::cmd::lint::checks::class_of;
 use crate::corpus::{Edges, Node};
 
@@ -609,7 +609,7 @@ mod tests {
     #[cfg(feature = "calculators-gluon")]
     #[test]
     fn the_signals_a_measure_reads_are_exactly_the_selection_and_the_parameters() {
-        use crate::cmd::intersect::ParameterRow;
+        use crate::cmd::intersect::report::ParameterRow;
         use crate::gluon_arm::marshal::Value;
 
         let parameters = [

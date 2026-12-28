@@ -13,7 +13,8 @@ use crate::universal::Universal;
 
 use super::decl::{read_toml, FixtureFile, RoleFile, PARAMETER_TYPE, SELECTED};
 use super::opened::{node_id, Opened};
-use super::{judge, measure, names_missing, reduct, FileRow, ParameterRow};
+use super::report::{FileRow, ParameterRow};
+use super::{judge, measure, names_missing, reduct};
 
 /// One norm: a node of the role's norm class, and its `selects` parsed.
 pub(super) struct Norm {

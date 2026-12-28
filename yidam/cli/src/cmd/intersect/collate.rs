@@ -31,11 +31,12 @@ use super::binding::{check_layer, Seats};
 use super::decl::{binding_file, binding_path, read_toml, shape, LayerDecl, Shape};
 use super::opened::Opened;
 use super::pins::{locked_seat, require_installed, require_pinned_layer};
-use super::role::{role_in, Role};
-use super::{
-    evaluate_checked, maps, report_word, Failure, FileRow, Gap, NormRow, ParameterRow, QuantityRow,
-    SummaryRow, VerdictRow, Word, GAP_KINDS,
+use super::report::{
+    report_word, Failure, FileRow, Gap, NormRow, ParameterRow, QuantityRow, SummaryRow, VerdictRow,
+    Word, GAP_KINDS,
 };
+use super::role::{role_in, Role};
+use super::{evaluate_checked, maps};
 
 // ── the file ──────────────────────────────────────────────────────────────────
 

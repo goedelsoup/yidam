@@ -30,7 +30,7 @@ use serde_json::Value as Json;
 use super::binding::Layer;
 use super::decl::RoleFile;
 use super::judge::{Refusal, RuleFile, Selected};
-use super::ParameterRow;
+use super::report::ParameterRow;
 
 /// A norm's `measures` script.
 #[derive(Debug, Clone)]
