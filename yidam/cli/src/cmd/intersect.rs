@@ -567,7 +567,7 @@ impl Opened {
             // A live path's `corpus/` is under the sibling's `.yidam/`, with its pin above that.
             manifest: match owner.parent() {
                 Some(root) if owner.ends_with(".yidam") => PinAt::Disk(root.to_path_buf()),
-                _ => PinAt::Nowhere,
+                _ => PinAt::Installed(name.to_string()),
             },
         }
     }
@@ -836,9 +836,8 @@ fn load_roles(corpus: &Opened) -> Result<Vec<Role>> {
 /// explains the refusal (#2592, #2763). `file` is what the error calls it.
 fn read_toml<T: serde::de::DeserializeOwned>(file: &str, text: &str, pin: &PinAt) -> Result<T> {
     toml::from_str(text).map_err(|e| {
-        let newer = crate::newer::cause(&e, pin);
         let refused = anyhow::Error::new(e).context(format!("{file} does not load"));
-        crate::newer::explained(refused, newer)
+        crate::newer::explain(refused, pin)
     })
 }
 

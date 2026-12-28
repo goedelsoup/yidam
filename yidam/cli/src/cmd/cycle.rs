@@ -262,7 +262,7 @@ impl Practice {
                     kuten: Some(declaration.name.clone()),
                     revision: Some(declaration.revision),
                     undeclared: Some(format!(
-                        "the vendored `{}` profile is unreadable: {e}",
+                        "the vendored `{}` profile is unreadable: {e:#}",
                         declaration.name
                     )),
                     ..Default::default()

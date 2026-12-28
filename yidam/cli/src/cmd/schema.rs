@@ -1200,7 +1200,8 @@ fn compiled_classes(root: &Path) -> (Vec<(String, String, Value)>, Vec<Unreadabl
         // against, and hands that stem to the SDK's reader. A compiler that followed the
         // field once emitted `class/station.json` for a class whose instances live in
         // `gage/`: a schema the editor applied to nothing.
-        let read = crate::corpus::Class::parse(rel.clone(), text);
+        let read = crate::corpus::Class::parse(rel.clone(), text)
+            .explained(&crate::newer::PinAt::Disk(root.to_path_buf()));
         let mut class = match read.contract() {
             Ok(class) => class,
             Err(reason) => {

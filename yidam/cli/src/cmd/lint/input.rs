@@ -224,6 +224,7 @@ impl<'a> Input<'a> {
                     .overlay
                     .read(&crate::universal::Universal::path(self.root)),
             )
+            .explained(&crate::newer::PinAt::Disk(self.root.to_path_buf()))
         })
     }
 

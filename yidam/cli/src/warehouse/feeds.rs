@@ -25,6 +25,8 @@ pub(crate) struct FeedSource {
     /// The file's stem, which must be its `feed:`.
     pub stem: String,
     pub text: String,
+    /// Where the pin of the corpus that holds the feed is.
+    pub pin: crate::newer::PinAt,
 }
 
 #[derive(serde::Deserialize)]
@@ -190,8 +192,13 @@ fn resolve_one(
     catalog: &BTreeSet<String>,
 ) -> Result<Feed, Vec<String>> {
     let rel = &source.rel;
-    let file: FeedFile = yidam_core::yaml::from_str(&source.text)
-        .map_err(|e| vec![format!("{rel}: the feed does not parse ({e})")])?;
+    let file: FeedFile = yidam_core::yaml::from_str(&source.text).map_err(|e| {
+        let said = format!("{rel}: the feed does not parse ({e})");
+        vec![crate::newer::explain_text(
+            said,
+            crate::newer::cause(&e, &source.pin),
+        )]
+    })?;
     crate::tiers::warn_keys(crate::tiers::Kind::Feed, &source.text);
     let mut refusals = Vec::new();
 
@@ -512,6 +519,7 @@ classes:
             rel: format!(".yidam/warehouse/feeds/{stem}.yml"),
             stem: stem.into(),
             text: text.into(),
+            pin: crate::newer::PinAt::Nowhere,
         }
     }
 
@@ -744,6 +752,7 @@ classes:
                     rel: "cai.yml".into(),
                     stem: "cai".into(),
                     text: text.into(),
+                    pin: crate::newer::PinAt::Nowhere,
                 };
                 let contract = Contract { tables: Vec::new() };
                 // The contract is empty, so the feed is refused after it parses.

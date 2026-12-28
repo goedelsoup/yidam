@@ -117,6 +117,14 @@ bootstrapped, or a later one did. The floor may rise at a major release, and not
 - The corpus's config, or its dependency manifest.
 - A role file, or one of the role's fixtures.
 - A binding or a collation under `.yidam/intersections/`.
+- The capability manifest, or a gather under `.yidam/gathers/`.
+- A seat's declaration under `.yidam/sangha/dispatch/`, against the pin on the seat's own branch.
+- The authorship manifest, or a feed under `.yidam/warehouse/feeds/`.
+- A projection's `corpus.toml`, the `interval:` of a class file, or the `refusals:` of
+  `universal.yml`. The rest of those two YAML files ignores a key it does not know.
+- A source pack's `pack.toml`, whether you wrote it or a re-vendor did.
+- `routes.yml`, or the `policy:` of a kuten profile, in the vendored prelude.
+- The file `yidam serve --oauth` names, against the pin of the corpus it serves.
 
 ```text
 Error: this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>), which may be why it is refused: install cli/v<later>
@@ -131,9 +139,15 @@ These cases get the plain error, with no such line:
 - A repository authored with a newer binary than the one it pins.
 - A pin that is commits past the binary's own release, such as `cli/v<version>+5`. No later release
   holds those commits yet.
-- A role read from an installed dependency, because the installed copy carries no pin.
 - A value of the wrong type, or a word refused by a rule of its own, such as `act` under `[serve]`.
-- Any other file under `.yidam/`, such as `capabilities.toml`.
+- A record the CLI writes, such as a landed derivation or a draft.
+
+A role read from an installed dependency gets a line of its own. The installed copy carries no pin,
+and yours says nothing about it, so the line names no release to install:
+
+```text
+Error: the installed copy of `<name>` does not record the yidam release it was written for, so this binary (yidam <version>) cannot tell whether a later one added what it refuses
+```
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
 Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):

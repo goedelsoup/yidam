@@ -136,6 +136,7 @@ mod migrate_restructure;
 mod move_staging;
 mod native_skills;
 mod near_copies;
+mod newer_corpus;
 mod node_id_spellings;
 mod notes_import;
 mod object_coupling;
