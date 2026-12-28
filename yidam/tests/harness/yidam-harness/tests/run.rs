@@ -71,3 +71,46 @@ fn a_run_on_this_checkout_reaches_the_agent_and_captures_what_it_wrote() {
     assert!(output.join(".yidam/corpus/first.yml").is_file());
     assert!(output.join("structural.json").is_file());
 }
+
+/// An earlier result, a `quality.json` included, is neither scored again nor written over.
+#[test]
+fn a_run_into_a_directory_that_is_not_empty_is_refused_and_changes_nothing() {
+    let stub = Stub::new();
+    let results = tempfile::TempDir::new().unwrap();
+    let output = results.path().join("out");
+    std::fs::create_dir(&output).unwrap();
+    std::fs::write(output.join("quality.json"), "an earlier score").unwrap();
+
+    let run = stub.run(&output);
+
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success());
+    assert!(stderr.contains(output.to_str().unwrap()), "{stderr}");
+    assert!(stderr.contains("not empty"), "{stderr}");
+    assert_eq!(stub.calls(), 0);
+    let left: Vec<_> = std::fs::read_dir(&output)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["quality.json"]);
+    assert_eq!(
+        std::fs::read_to_string(output.join("quality.json")).unwrap(),
+        "an earlier score"
+    );
+}
+
+/// The control: an empty directory that already exists is not a used one.
+#[test]
+fn a_run_into_an_empty_directory_is_accepted() {
+    let stub = Stub::new();
+    let output = tempfile::TempDir::new().unwrap();
+
+    let run = stub.run(output.path());
+
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(stub.calls(), 1);
+}

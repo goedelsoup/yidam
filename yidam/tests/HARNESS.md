@@ -62,6 +62,11 @@ assert the same, so a malformed scenario is found before anyone pays for a run.
 6. The judge agent scores quality against the [rubric](rubric.md)
 7. A result snapshot is written to `tests/results/<scenario>/<model>/<date>/`
 
+`harness run` writes the snapshot to the directory `--output` names. It creates a missing
+directory and refuses one that is not empty, before it calls a model. Files left by an earlier
+run would otherwise be scored with the new one, and a committed baseline is a result directory
+too, so the harness does not clear it.
+
 Step 3 is design, not implementation. There is no domain owner agent — the scenario is
 inlined into the bootstrap's prompt — so the bootstrap has nobody to interrogate.
 
