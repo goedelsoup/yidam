@@ -334,8 +334,9 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
     let path = gathers_dir(root).join(format!("{name}.toml"));
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("no gather named `{name}` — expected {}", path.display()))?;
-    let mut spec =
-        Spec::parse(&text).with_context(|| format!("{} does not parse", path.display()))?;
+    let mut spec = Spec::parse(&text)
+        .with_context(|| format!("{} does not parse", path.display()))
+        .map_err(|e| crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf())))?;
     spec.digest = receipt::sha256(text.as_bytes());
     for (peer, corr) in &spec.peers {
         if let Some(why) = corr.problem() {

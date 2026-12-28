@@ -364,6 +364,26 @@ comparison. The upgrade floor for 1.x stays `cli/v0.15.0`.
 > message carries the line. The refusal codes do not change. No MCP tool reads a binding or a
 > collation.
 
+> **Amended 2026-12-28 (#2749): every strict reader of an authored file gives the line.** This
+> replaces the list of files in the note above. The line also answers for a refused key in:
+>
+> - `.yidam/capabilities.toml`, with the two refusals of a `run` table that the binary words
+>   itself, and a gather.
+> - A seat's dispatch declaration, against the pin at the seat's own tip.
+> - `authorship.yml`, a warehouse feed, `corpus.toml`, `interval:` in a class file, and
+>   `refusals:` in `universal.yml`.
+> - A source pack. A vendored pack, a kuten profile's `policy:` and `routes.yml` too: a re-vendor
+>   writes them from the release the pin names.
+> - The `serve --oauth` file, against the served corpus's pin. The file is the deployment's, and
+>   that pin names the release the deployment should run.
+>
+> **An installed dependency gets a different line.** Its copy carries no pin. The host's pin names
+> what the host installs, so comparing with it would send a reader to a release that may not help.
+> The refusal says that the copy records no release and that the binary cannot tell. It names
+> nothing to install. #3039 is for a copy that records one.
+>
+> The records the CLI writes keep the plain error, as an example's `history.toml` does.
+
 **Why.** A format number needs a rule for when it moves. Every config key an older binary
 would refuse is such a move, so the number would track the CLI's minor. The pin already
 records that. A second number beside it is the kind of version #2598 found three of. The

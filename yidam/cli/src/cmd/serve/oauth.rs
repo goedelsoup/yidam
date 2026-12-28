@@ -144,11 +144,15 @@ fn origin(url: &str) -> Option<&str> {
 
 impl Settings {
     /// Read and check the file. Every refusal names the field, before the server binds.
-    pub(crate) fn load(path: &Path) -> Result<Self> {
+    ///
+    /// The file is the deployment's and has no pin of its own. `pin` is the served corpus's, whose
+    /// release is the one the deployment should run (#2749).
+    pub(crate) fn load(path: &Path, pin: &crate::newer::PinAt) -> Result<Self> {
         let raw = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read `--oauth {}`", path.display()))?;
         let settings: Self = toml::from_str(&raw)
-            .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))?;
+            .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))
+            .map_err(|e| crate::newer::explain(e, pin))?;
         crate::tiers::warn_keys(crate::tiers::Kind::Oauth, &raw);
         settings
             .check()
@@ -996,7 +1000,7 @@ pub(crate) mod tests {
              issuer = \"{ISSUER}\"\njwks_uri = \"https://idp.example/keys\"\n"
         );
         std::fs::write(&path, &base).unwrap();
-        let s = Settings::load(&path).unwrap();
+        let s = Settings::load(&path, &crate::newer::PinAt::Nowhere).unwrap();
         assert_eq!(s.algorithms, default_algorithms());
         for extra in [
             "client_secret = \"x\"",
@@ -1004,9 +1008,16 @@ pub(crate) mod tests {
             "algorithms = [\"none\"]",
         ] {
             std::fs::write(&path, format!("{base}{extra}\n")).unwrap();
-            assert!(Settings::load(&path).is_err(), "{extra}");
+            assert!(
+                Settings::load(&path, &crate::newer::PinAt::Nowhere).is_err(),
+                "{extra}"
+            );
         }
-        assert!(Settings::load(&dir.path().join("missing.toml")).is_err());
+        assert!(Settings::load(
+            &dir.path().join("missing.toml"),
+            &crate::newer::PinAt::Nowhere
+        )
+        .is_err());
     }
 }
 
@@ -1034,7 +1045,7 @@ leeway_secs = 60
                 let tmp = tempfile::tempdir().unwrap();
                 let path = tmp.path().join("oauth.toml");
                 std::fs::write(&path, text).unwrap();
-                drop(Settings::load(&path).expect("it parses"));
+                drop(Settings::load(&path, &crate::newer::PinAt::Nowhere).expect("it parses"));
             },
         )
     }

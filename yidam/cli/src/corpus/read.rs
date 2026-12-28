@@ -130,8 +130,13 @@ impl Corpus {
     }
 
     pub fn classes(&self) -> &[Class] {
-        self.classes
-            .get_or_init(|| load_classes(&self.root, self.ont_paths(), &self.overlay))
+        self.classes.get_or_init(|| {
+            let pin = crate::newer::PinAt::Disk(self.root.clone());
+            load_classes(&self.root, self.ont_paths(), &self.overlay)
+                .into_iter()
+                .map(|class| class.explained(&pin))
+                .collect()
+        })
     }
 
     pub fn sources(&self) -> &[Source] {

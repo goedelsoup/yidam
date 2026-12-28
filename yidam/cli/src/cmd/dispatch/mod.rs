@@ -572,9 +572,11 @@ fn prepare(
     let decl = match Declaration::parse(&decl_text) {
         Ok(d) => d,
         Err(e) => {
-            return Err(Box::new(
-                report.refused(format!("`{path}` does not parse: {e}")),
-            ))
+            // The pin at the same tip, which is the state the declaration was written in.
+            let pin = crate::newer::PinAt::Commit(root.to_path_buf(), tip.to_string());
+            let said = format!("`{path}` does not parse: {e}");
+            let said = crate::newer::explain_text(said, crate::newer::cause(&e, &pin));
+            return Err(Box::new(report.refused(said)));
         }
     };
     if decl.run.is_empty() || decl.reads.is_empty() {

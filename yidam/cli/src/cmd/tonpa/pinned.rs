@@ -545,15 +545,11 @@ fn identity_at(
             .rev(own_path(sha, path))
             .try_run()
     };
+    // The sibling's own pin at that commit, not this repository's (#2592).
+    let pin = crate::newer::PinAt::Commit(sibling.to_path_buf(), sha.to_string());
     let mode = match blob(".yidam/config.toml") {
-        Some(text) => crate::projection::parse_mode(&text).map_err(|e| {
-            // The sibling's own pin at that commit, not this repository's (#2592).
-            let pin = crate::newer::PinAt::Commit(sibling.to_path_buf(), sha.to_string());
-            let newer = e
-                .downcast_ref::<toml::de::Error>()
-                .and_then(|refused| crate::newer::cause(refused, &pin));
-            crate::newer::explained(e.context(format!("at {sha}")), newer)
-        })?,
+        Some(text) => crate::projection::parse_mode(&text)
+            .map_err(|e| crate::newer::explain(e.context(format!("at {sha}")), &pin))?,
         None => crate::projection::CorpusMode::Authored,
     };
     if let Some(by) = mode.generated_by() {
@@ -564,7 +560,8 @@ fn identity_at(
                 crate::projection::CORPUS_TOML
             )
         })?;
-        let id = crate::projection::parse_declared_id(&text, by)?;
+        let id = crate::projection::parse_declared_id(&text, by)
+            .map_err(|e| crate::newer::explain(e, &pin))?;
         return Ok((None, None, Some(id)));
     }
     let (hash, date) = genesis_of(sibling, sha);

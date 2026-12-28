@@ -246,9 +246,9 @@ That is a third case on an existing mechanism rather than a new one, with one di
 stating: a connector's refusal is a decision and a featurizer's is an absence, and this one is
 neither — it is a property of the build in hand. Which is why the predicate gained a **sibling**
 rather than a third arm. `Kind::unrunnable_because` is a property of the taxonomy and the same in
-every build; [`Run::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L415-L435) is a
+every build; [`Run::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L424-L444) is a
 property of this binary; and only the whole declaration knows it has to ask both, so
-[`Capability::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L537-L548) asks the kind
+[`Capability::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L546-L557) asks the kind
 first. A featurizer declaring a `.glu` is refused for being a featurizer, because no build has that
 executor and the feature is not the thing its author can act on. So the sentence names the feature, and the
 manifest still **parses** in a light build, because a corpus that declares a gluon calculator is

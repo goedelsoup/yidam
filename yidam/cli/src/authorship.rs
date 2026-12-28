@@ -250,7 +250,10 @@ impl Authorship {
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         let manifest: Manifest = yidam_core::yaml::from_str(&text)
-            .with_context(|| format!("parsing {}", path.display()))?;
+            .with_context(|| format!("parsing {}", path.display()))
+            .map_err(|e| {
+                crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf()))
+            })?;
         crate::tiers::warn_keys(crate::tiers::Kind::Authorship, &text);
 
         let mut out = Self::default();

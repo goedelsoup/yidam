@@ -30,6 +30,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
+
+use crate::cmd::catalog::superseded::CatalogLog;
 
 /// Where an entry's age came from.
 ///
@@ -98,24 +101,53 @@ fn days_between(from: &str, to: &str) -> Option<i64> {
 
 /// The catalog's commit history, read at most once however many surfaces ask.
 ///
-/// One command can date the catalog from several places — `cycle` does it in the `due` clock
-/// and again in `lint`'s expiry check — and each used to run its own `git log` over the same
-/// directory (#2256), which costs more the longer the history. The owner of a run makes one of
-/// these and hands it to each reader; a reader with no owner above it makes its own.
+/// One command can read it from several places. `cycle` dates the catalog in the `due` clock
+/// and again in `lint`'s expiry check (#2256), and `due`'s superseded clock reads what each
+/// entry held at each commit (#2724). Each used to run its own `git log` over the same
+/// directory, which costs more the longer the history: a second of CPU or more at 11,000
+/// commits. The owner of a run makes one of these and hands it to each reader; a reader with no
+/// owner above it makes its own.
 ///
 /// Not process-wide on purpose: a run that commits between two reads must see the commit, and
 /// only the caller knows where that boundary is.
+///
+/// One handle answers for one directory: a caller asking about two would be handed the first's
+/// answer, so every reader of a run passes the same `root` and `dir`.
 #[derive(Debug, Default)]
-pub struct History(std::sync::OnceLock<HashMap<String, String>>);
+pub struct History {
+    log: OnceLock<Option<CatalogLog>>,
+    dates: OnceLock<HashMap<String, String>>,
+}
 
 impl History {
+    /// The log of `dir` from `HEAD`, read on the first call and kept. `None` when git cannot
+    /// answer.
+    pub(crate) fn log(&self, root: &Path, dir: &Path) -> Option<&CatalogLog> {
+        self.log
+            .get_or_init(|| CatalogLog::read(root, &rel(root, dir), &["HEAD"]))
+            .as_ref()
+    }
+
     /// [`committed_dates`] for `dir`, read on the first call and kept.
     ///
-    /// One handle answers for one directory: a caller asking about two would be handed the
-    /// first's answer, so every reader of a run passes the same `root` and `dir`.
+    /// Taken from [`Self::log`], except while a merge is open. Then the dates are those of the
+    /// commit about to be made, whose second parent `HEAD` does not reach, and they are a read
+    /// of their own.
     pub fn dates(&self, root: &Path, dir: &Path) -> &HashMap<String, String> {
-        self.0.get_or_init(|| committed_dates(root, dir))
+        self.dates
+            .get_or_init(|| match crate::git::next_parents(root)[..] {
+                ["HEAD"] => self
+                    .log(root, dir)
+                    .map(CatalogLog::dates)
+                    .unwrap_or_default(),
+                ref heads => dates_from(root, dir, heads),
+            })
     }
+}
+
+/// `dir` as git is asked for it, from `root`.
+fn rel(root: &Path, dir: &Path) -> String {
+    crate::paths::slash(dir.strip_prefix(root).unwrap_or(dir))
 }
 
 /// The last commit date of every path under `dir`, as `YYYY-MM-DD`.
@@ -123,37 +155,13 @@ impl History {
 /// One `git log` over the whole directory rather than one per entry: a catalog of thirty
 /// sources would otherwise be thirty subprocesses on a path `doctor` runs every time.
 pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
-    let rel = dir.strip_prefix(root).unwrap_or(dir);
-    // The names below are matched against the directory listing. `--relative`, because that
-    // listing is named from `root` and git names a path from the top of the repository (#2826).
-    let Ok(listing) = crate::git::Git::new(root)
-        .args([
-            "log",
-            "--date=short",
-            // `%H` first: `%ad` is empty for a commit whose author date git cannot read, and
-            // [`named_changes`](crate::git::named_changes) needs a first field that never is.
-            "--format=%x00%H%x00%ad",
-            "--name-only",
-            "--relative",
-        ])
-        .revs(crate::git::next_parents(root))
-        .paths([rel])
-        .nul_fields()
-    else {
-        return HashMap::new();
-    };
-    let mut dates: HashMap<String, String> = HashMap::new();
-    for ([_, date], paths) in crate::git::named_changes(listing) {
-        // Such a commit dates nothing, and a path in it keeps the date of the commit before.
-        if date.is_empty() {
-            continue;
-        }
-        for path in paths {
-            // Newest first, so the first sighting of a path is its last commit.
-            dates.entry(path).or_insert_with(|| date.clone());
-        }
-    }
-    dates
+    dates_from(root, dir, &crate::git::next_parents(root))
+}
+
+fn dates_from(root: &Path, dir: &Path, heads: &[&str]) -> HashMap<String, String> {
+    CatalogLog::read(root, &rel(root, dir), heads)
+        .map(|log| log.dates())
+        .unwrap_or_default()
 }
 
 /// Resolve every entry's age against `today`.

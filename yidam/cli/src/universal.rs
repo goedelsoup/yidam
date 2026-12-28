@@ -265,6 +265,16 @@ impl Universal {
         }
     }
 
+    /// The declarations as they are, with [`Self::malformed`] under the line that explains it
+    /// where the pin at `pin` names a later release (#2749).
+    pub(crate) fn explained(mut self, pin: &crate::newer::PinAt) -> Self {
+        self.malformed = self.malformed.map(|said| {
+            let newer = crate::newer::cause(said.as_str(), pin);
+            crate::newer::explain_text(said, newer)
+        });
+        self
+    }
+
     /// Why the declarations did not parse, when they did not.
     pub fn malformed(&self) -> Option<&str> {
         self.malformed.as_deref()

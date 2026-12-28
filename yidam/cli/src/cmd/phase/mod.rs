@@ -669,8 +669,9 @@ impl<'a> AtCommit<'a> {
         };
         let decl = crate::kuten::parse_declaration(&decl, &crate::kuten::DECISION_PATH)?;
         let rel = format!("{}/{}/kuten.yml", crate::kuten::VENDORED_DIR, decl.name);
+        let pin = crate::newer::PinAt::Commit(self.root.to_path_buf(), self.commit.to_string());
         let profile = match self.text(&rel)? {
-            Some(text) => Some(crate::kuten::parse_profile(&text, &rel)?),
+            Some(text) => Some(crate::kuten::parse_profile(&text, &rel, &pin)?),
             None => None,
         };
         Ok(Held::of(decl, profile.as_ref()))
