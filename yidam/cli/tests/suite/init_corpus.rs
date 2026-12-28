@@ -85,6 +85,34 @@ fn the_shapes_cover_more_than_the_default() {
     );
 }
 
+/// Slugs that YAML, or a label made from one, reads as something other than text (#2849).
+const YAML_WORDS: &[&str] = &["null", "true", "123", "1e3", "no", "2026-01-01"];
+
+/// Each is a class name `init` accepts, so each has to reach the file as that text. Paired with
+/// an ordinary class, so the word is written as a `class`, an edge `target` and a `label`.
+#[test]
+fn a_class_name_yaml_reads_as_something_else_passes_the_gates() {
+    for word in YAML_WORDS {
+        let d = initialised(&[word, "other"]);
+        for gate in ["graph-check", "lint"] {
+            let r = run(d.path(), &[gate]);
+            assert_eq!(
+                r.code, 0,
+                "{gate} failed over `init --class {word}`\nstdout: {}\nstderr: {}",
+                r.stdout, r.stderr
+            );
+            assert!(
+                gate != "lint" || r.stdout.contains("0 finding(s)"),
+                "lint reported findings over `init --class {word}`:\n{}",
+                r.stdout
+            );
+        }
+        // An ordinary name stays bare, so the quoting is only where it is needed.
+        let other = std::fs::read_to_string(d.path().join(".yidam/corpus/other.ont.yml")).unwrap();
+        assert!(other.contains("\nclass: other\nlabel: Other\n"), "{other}");
+    }
+}
+
 /// The first command the generated `Next steps:` block names.
 #[test]
 fn graph_check_passes_over_what_init_wrote() {
