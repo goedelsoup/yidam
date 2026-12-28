@@ -3514,7 +3514,9 @@ commits, and it commits the corpus, because an example's domain is known. An exa
 `history.toml` gets that history, dates included. The rest get one `genesis:` commit. Only the
 example's own files are staged. It refuses, before writing anything, an index that already
 holds a file, and names the first ten (#2850). `git rm --cached <file>` takes one out and keeps
-it on disk. Each commit names its own paths, so a file staged while it runs stays staged. An
+it on disk. Each commit names its own paths, so a file staged while it runs stays staged. It
+also refuses, before writing anything, where git ignores one of the example's files. The message
+names each file and the rule (#2869). An
 unknown name is refused with the names the binary carries.
 
 `clone` copies everything except the top-level paths `NOT_INHERITED` names in `cmd/clone.rs`.
