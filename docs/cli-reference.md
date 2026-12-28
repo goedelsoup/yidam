@@ -211,7 +211,7 @@ History checks still read the repository's history. The report names the reposit
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
 HEAD, the corpus in the index, and no unmerged paths there. A submodule that is checked out here is read at the
 commit in the index. Where it cannot be read whole and a REGEN block reads what is missing,
-`regen --check --staged` exits 2 and names both. Otherwise the gate prints a warning.
+`regen --check --staged` exits 2 and names both. Where `.yidam` or `.yidam/corpus` is in it, all three gates exit 2, even if it was never checked out. Otherwise the gate prints a warning.
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
 
 **`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/goedelsoup/yidam/issues/2539)).
