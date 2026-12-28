@@ -503,3 +503,31 @@ fn doctor_before_the_genesis_commit_gives_the_line_init_printed() {
         "doctor's remedy is not the commit line `init` printed"
     );
 }
+
+/// #2869: under an exclude rule that covers one of an example's files, `git add` failed after
+/// every file was written, and left some staged in a directory a second run refused.
+#[test]
+fn an_example_a_rule_ignores_is_refused_before_anything_is_written() {
+    let d = empty_repo();
+    let rules = tempfile::tempdir().unwrap();
+    let excludes = rules.path().join("excl");
+    std::fs::write(&excludes, "README.md\n").unwrap();
+    let excludes = excludes.to_str().unwrap();
+    common::git::git(d.path(), &["config", "core.excludesFile", excludes]);
+
+    let r = run(d.path(), &["init", "--example", "rulebook"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("git ignores") && r.stderr.contains("by `README.md` at"),
+        "the refusal does not name the rule:\n{}",
+        r.stderr
+    );
+    let status = common::git::out(d.path(), &["status", "--porcelain", "--ignored"]);
+    assert_eq!(status, "", "the refused run left something behind");
+
+    // The remedy the refusal prints for a global rule, after which the same directory works.
+    assert!(r.stderr.contains("git config core.excludesFile /dev/null"));
+    common::git::git(d.path(), &["config", "core.excludesFile", "/dev/null"]);
+    let r = run(d.path(), &["init", "--example", "rulebook"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
