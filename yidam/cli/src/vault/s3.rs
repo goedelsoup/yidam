@@ -220,7 +220,9 @@ impl S3Store {
             user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
             connect_timeout: CONNECT_TIMEOUT,
             limit,
-            redirect: None,
+            // A signature covers the host and the path, so a request sent on to another address
+            // is one the store cannot accept.
+            redirect: Some(reqwest::redirect::Policy::none()),
         })
         .context("building the HTTP client")
     }
@@ -315,12 +317,30 @@ fn unix_now() -> u64 {
 /// S3 reports failures as an XML body, and a bare status code sends a reader hunting. The
 /// body is included verbatim and truncated, because it is the only place a `SignatureDoesNotMatch`
 /// says which header it disagreed about.
+///
+/// A redirect is a failure too, as none is followed. S3 answers one for a bucket in a region
+/// other than the endpoint's, with a `Location` or without, and names the region in a header.
 async fn check(resp: reqwest::Response, what: &str) -> Attempt<reqwest::Response> {
     if resp.status().is_success() {
         return Ok(resp);
     }
     let status = resp.status();
     let fault = status_fault(status.as_u16());
+    if status.is_redirection() {
+        let region = bucket_region(resp.headers());
+        if let Some(said) = crate::outbound::unfollowed(&resp) {
+            return Err(Failed::of(
+                fault,
+                anyhow::anyhow!("{what} failed: {said}{region}"),
+            ));
+        }
+        if !region.is_empty() {
+            return Err(Failed::of(
+                fault,
+                anyhow::anyhow!("{what} failed: HTTP {status}{region}"),
+            ));
+        }
+    }
     let body = resp.text().await.unwrap_or_default();
     let body = body.trim();
     let shown: String = body.chars().take(600).collect();
@@ -335,6 +355,22 @@ async fn check(resp: reqwest::Response, what: &str) -> Attempt<reqwest::Response
             }
         ),
     ))
+}
+
+/// The region S3 says a bucket is in, for the end of an error's first line, or nothing where it
+/// did not say. On that line because `vault get` shows no other.
+fn bucket_region(headers: &reqwest::header::HeaderMap) -> String {
+    headers
+        .get("x-amz-bucket-region")
+        .and_then(|r| r.to_str().ok())
+        .filter(|r| r.len() <= 32 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .map(|r| {
+            format!(
+                "; the store says the bucket is in region `{r}`, so set the vault's `region` to it, \
+                 and `endpoint` to match where one is set"
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// Which HTTP statuses are the store being busy rather than the request being wrong.
@@ -673,6 +709,77 @@ mod tests {
             let e = format!("{:#}", thread.join().unwrap());
             assert!(e.contains("timed out"), "{name}: {e}");
         }
+    }
+
+    /// Each verb takes a redirect as its answer, asks once, and names the origin it points at.
+    /// `has` in particular does not read one as an artifact that is not there.
+    #[test]
+    fn no_verb_follows_a_redirect() {
+        use crate::outbound::listening::{listen, ok, redirect};
+        type Verb = fn(&S3Store, &Path) -> Result<()>;
+        // An upload's body is a stream, which no client can send twice, so a redirect that asks
+        // for a `GET` is the one it could be sent on by.
+        let verbs: [(&str, u16, Verb); 6] = [
+            ("has", 307, |s, _| s.has(&hash()).map(|_| ())),
+            ("get", 307, |s, d| s.get(&hash(), &d.join("got"))),
+            ("get", 301, |s, d| s.get(&hash(), &d.join("got"))),
+            ("put", 303, |s, d| {
+                std::fs::write(d.join("x"), b"x")?;
+                s.put(&hash(), &d.join("x"))
+            }),
+            ("list", 307, |s, _| s.list(Area::Incoming).map(|_| ())),
+            ("write", 303, |s, _| {
+                Drafts::write(s, Area::Incoming, "x", b"x")
+            }),
+        ];
+        let mut wrong = Vec::new();
+        for (name, status, verb) in verbs {
+            let other = listen(|_| ok(""));
+            let to = other.origin.clone();
+            let asked = listen(move |_| {
+                redirect(status, &format!("{to}/x?a=b")).replacen(
+                    "\r\n",
+                    "\r\nx-amz-bucket-region: eu-west-1\r\n",
+                    1,
+                )
+            });
+            let mut s = store("s3://bucket", Some(&asked.origin), None);
+            s.creds = sigv4::Credentials {
+                access_key_id: "AKIDEXAMPLE".into(),
+                secret_access_key: "secret".into(),
+                session_token: Some("SESSION".into()),
+            }
+            .into();
+            let dir = tempfile::tempdir().unwrap();
+            let got = verb(&s, dir.path());
+            let said = got.map_or_else(|e| format!("{e:#}"), |()| "no error".into());
+            let named = said.contains(&format!("a redirect to {}, which", other.origin))
+                && said.contains(&asked.origin)
+                && said.contains("in region `eu-west-1`")
+                && !said.contains("SESSION");
+            if !named || !other.seen().is_empty() || asked.seen().len() != 1 {
+                wrong.push(format!(
+                    "{name} {status}: {said}\nasked: {:?}\nother: {:?}",
+                    asked.seen(),
+                    other.seen()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    }
+
+    /// S3's 301 for a bucket in another region carries no `Location`, and a `HEAD` has no body.
+    #[test]
+    fn a_redirect_with_no_location_names_the_region() {
+        let asked = crate::outbound::listening::listen(|_| {
+            "HTTP/1.1 301 Moved Permanently\r\nx-amz-bucket-region: eu-west-1\r\n\
+             content-length: 0\r\nconnection: close\r\n\r\n"
+                .to_string()
+        });
+        let s = store("s3://bucket", Some(&asked.origin), None);
+        let e = s.has(&hash()).unwrap_err().to_string();
+        assert!(e.contains("HTTP 301"), "{e}");
+        assert!(e.contains("in region `eu-west-1`"), "{e}");
     }
 
     /// An upload that keeps moving outlasts the silence allowed, on its first attempt. reqwest's
