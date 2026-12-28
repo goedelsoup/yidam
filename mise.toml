@@ -951,6 +951,17 @@ done
 exit $fail
 '''
 
+# The library's unit tests with no feature on (#3019).
+#
+# Clippy above reads no test target, so an item gated `any(feature = "…", test)` that named a
+# feature-gated module broke this build's tests and nothing reported it. The whole library suite
+# runs, not only the compile, and it passes: the tests that fail in this build are outside the
+# library, in the binary's own tests and the suite (#482, the note on `reports` in
+# yidam/cli/Cargo.toml).
+[tasks.test-lib-no-features]
+description = "Run the CLI library's unit tests with no Cargo feature on."
+run = "cargo test --lib --manifest-path yidam/cli/Cargo.toml --no-default-features --locked --no-fail-fast"
+
 # The tests a non-default build adds, run on the pull request (#1639).
 #
 # `check-features` compiles these two builds and ran none of their tests, and `ci-cli-full` runs
@@ -1523,6 +1534,7 @@ depends = [
   "doc",
   "bench-scaling",
   "check-features",
+  "test-lib-no-features",
   "test-features-without-vector-read",
   "test-features-all-features",
 ]

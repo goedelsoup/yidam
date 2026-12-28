@@ -1538,6 +1538,10 @@ fn the_pull_request_check_compiles_what_the_merge_compiles() {
     assert!(alone.contains("mise run check-features-alone"));
     assert!(!job.contains("mise run check-features-alone"));
     assert!(
+        alone.contains("mise run test-lib-no-features"),
+        "no pull-request job runs the library's tests with no feature on (#3019):\n{alone}"
+    );
+    assert!(
         job.contains("mise run check-features-combined"),
         "the `cli-features` job does not run `check-features-combined`, so the task above is compared \
          against a gate that runs something else:\n{job}"
