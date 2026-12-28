@@ -44,7 +44,7 @@ pub struct Promote {
 
 impl Promote {
     /// Every class whose list is promoted, each once, in the order given.
-    fn sources(&self) -> Vec<&str> {
+    pub(crate) fn sources(&self) -> Vec<&str> {
         let mut seen = BTreeSet::new();
         std::iter::once(&self.class)
             .chain(&self.also)
