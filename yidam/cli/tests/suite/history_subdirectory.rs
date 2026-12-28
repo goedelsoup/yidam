@@ -332,6 +332,58 @@ fn due_counts_the_commits_a_pinned_file_changed_in() {
     assert!(catalog.contains("changed in 1 commit since"), "{catalog}");
 }
 
+/// The four variables that change how git reads a path it is given.
+const PATHSPECS: [&str; 4] = [
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
+/// [`pinned`], of a file whose name git reads as a pattern. Two more commits change the files
+/// that pattern matches, one of them whatever its case.
+fn pinned_pattern(r: &Repo) {
+    let write = |name: &str, text: &str| {
+        let file = r.dir.path().join("src").join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+    };
+    write("l[i]b.rs", "one\n");
+    r.write(".yidam/corpus/concept.ont.yml", "class: concept\n");
+    r.commit(1, "genesis: a file");
+    let entry = format!(
+        "---\ntype: dataset\nlocation:\n  - kind: file\n    value: src/l[i]b.rs\n    \
+         commit: {}\n---\n\n# The file\n",
+        r.head()
+    );
+    r.write(".yidam/catalog/file.md", &entry);
+    write("l[i]b.rs", "two\n");
+    r.commit(2, "refresh: the file");
+    write("lib.rs", "a neighbour\n");
+    r.commit(3, "refresh: another file");
+    write("L[I]B2.rs", "a neighbour\n");
+    r.commit(4, "refresh: a third file");
+}
+
+/// A pinned file is that file, whatever its name would match and whatever the reader's
+/// environment says of patterns (#2952).
+#[test]
+fn a_pinned_file_named_with_a_wildcard_counts_its_own_commits() {
+    for r in &both(pinned_pattern) {
+        let root = r.dir.path().join(r.at);
+        for var in std::iter::once(None).chain(PATHSPECS.map(Some)) {
+            let mut cmd = common::yidam();
+            cmd.args(["due", "--format", "json", "--root"]).arg(&root);
+            cmd.envs(var.map(|v| (v, "1")));
+            let done = common::Run::of(&mut cmd);
+            let report: Value = serde_json::from_str(&done.stdout).unwrap();
+            let catalog = clock(&report, "catalog").to_string();
+            let counted = catalog.contains("changed in 1 commit since");
+            assert!(counted, "{var:?}, {:?}: {catalog}", r.at);
+        }
+    }
+}
+
 /// Three phases: one that changes the corpus, one that changes only a file outside it, and one
 /// that a squash merge landed.
 fn phases(r: &Repo) {

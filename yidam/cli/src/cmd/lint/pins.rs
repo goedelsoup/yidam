@@ -572,7 +572,7 @@ pub(crate) fn staleness(
             let commits = crate::git::Git::new(&dir)
                 .args(["rev-list", "--count"])
                 .rev(format!("{commit}..{now}"))
-                .paths([format!(":(top){path}")])
+                .paths_from_top([path])
                 .try_run()
                 .and_then(|n| n.trim().parse().ok());
             out.changed.push(Changed {

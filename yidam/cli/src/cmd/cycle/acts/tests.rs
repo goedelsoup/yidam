@@ -101,3 +101,26 @@ fn a_fetched_entry_is_counted_or_shown_plain() {
     );
     assert!(text.contains("1 entry(ies) could not be read"), "{text}");
 }
+
+/// An entry is filed under the corpus's own directory, whose name may start with a space (#2952).
+#[cfg(unix)]
+#[test]
+fn an_entry_is_filed_under_a_directory_that_starts_with_a_space() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = &tmp.path().join(" sub");
+    fixture::init(tmp.path());
+    fixture::write(root, ".yidam/corpus/concept/a.yml", "class: concept\n");
+    fixture::commit(tmp.path(), "genesis: seed");
+    let ask = Settle {
+        outcome: Outcome::Refused,
+        reason: Some("no".into()),
+        argv: words(&["yidam", "run"]),
+    };
+    settle(root, &ask, 1_800_000_000).unwrap();
+    let filed = Git::new(tmp.path())
+        .args(["ls-tree", "-r", "--name-only", BRANCH])
+        .nul_fields()
+        .unwrap();
+    assert_eq!(filed.len(), 1);
+    assert!(filed[0].starts_with(&format!(" sub/{DIR}")), "{filed:?}");
+}

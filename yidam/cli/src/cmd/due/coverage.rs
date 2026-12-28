@@ -696,8 +696,7 @@ pub(crate) fn read_universe(
                     kept += 1;
                     continue;
                 }
-                let at = crate::paths::slash_str(&n.rel);
-                let at = at.strip_prefix(".yidam/corpus/").unwrap_or(&at).to_string();
+                let at = n.rel.strip_prefix(".yidam/corpus/").unwrap_or(&n.rel);
                 nodes.push(format!(
                     "{at} — its `{property}` `{}` is no member of {entry}",
                     first.trim()

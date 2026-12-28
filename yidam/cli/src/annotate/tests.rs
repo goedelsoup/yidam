@@ -210,3 +210,16 @@ fn sarif_text_quotes_a_link_and_does_not_make_one() {
     assert_eq!(sarif_text("[x](1)"), "[x\\](1)");
     assert_eq!(sarif_text("a[0]"), "a[0]");
 }
+
+/// A forge reads a path from the top of the repository, and a directory's name may start with a
+/// space (#2952).
+#[cfg(unix)]
+#[test]
+fn a_directory_that_starts_with_a_space_is_kept_in_a_placed_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    crate::git::fixture::init(tmp.path());
+    let root = &tmp.path().join(" sub");
+    crate::git::fixture::write(root, "a.yml", "class: concept\n");
+    let placed = Placer::new(root).place("a.yml");
+    assert_eq!(placed.as_deref(), Some(" sub/a.yml"));
+}
