@@ -934,15 +934,16 @@ run = [
 # the build where it is the only one, and no leg compiled that build. The list is read from
 # `[features]` rather than written here, so a feature added tomorrow is compiled alone without
 # anyone remembering to. `default` and `full` are sets the legs above build; `reports` is the
-# third leg. Every failure is printed before the task exits, not only the first. It is a task of
-# its own because `tests/gates/feature_tests.rs` reads `check-features-combined`' `cargo clippy` lines as
+# third leg. A leading underscore marks an internal feature, which no build asks for alone.
+# Every failure is printed before the task exits, not only the first. It is a task of its own
+# because `tests/gates/feature_tests.rs` reads `check-features-combined`' `cargo clippy` lines as
 # the legs a pull request tests, and a loop over `$f` is not a leg.
 [tasks.check-features-alone]
 description = "Clippy each CLI feature alone with -D warnings."
 run = '''
 fail=0
 metadata=$(cargo metadata --manifest-path yidam/cli/Cargo.toml --no-deps --format-version 1 --locked) || exit 1
-features=$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports")))') || exit 1
+features=$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports") and not k.startswith("_")))') || exit 1
 [ -n "$features" ] || { echo "no individual CLI features found" >&2; exit 1; }
 for f in $features; do
   echo "== feature $f alone"
