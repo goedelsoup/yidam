@@ -17,8 +17,9 @@
 - **Versioning layers touched:**
   - **The bump.** None while this is a Draft. Minor for the CLI and for `yidam-edit`, when built.
   - **CLI.** `claims` gains `--between`. No new command.
-  - **Reports and MCP contract.** Each claim gains `reading_order` (§2). An added output field, so a
-    minor bump of the contract. No tool gains an argument.
+  - **Reports and MCP contract.** Each claim gains `reading_order` (§2) and `occurrence` (§3), with a
+    hash for its node and for each entry listed. The `claims` answer names the commit it read. `doubt` gains one optional argument, `read_at` (§4). All are
+    additions, so a minor bump of the contract.
   - **Tooling (Layer 4).** `yidam-edit` gains a page and a route.
   - **Prelude, template, class schema, node files, lint, bundle, SDK parity functions.** None.
 - **Downstream reference case:**
@@ -79,7 +80,13 @@ It lists each claim that `HEAD` makes and `main` did not. Claims are paired by t
 `yidam diff` pairs them when it counts. So a reworded claim is a new claim, which is right here: nobody has
 read the new words. A claim whose tag moved to `[verified]` is listed too.
 
-It takes the other filters `claims` has. It reads both commits by their trees and touches no checkout. The
+**The range must end at `HEAD`, with nothing uncommitted under `.yidam/`.** Otherwise the command refuses and says
+which of the two failed. The claims could be read from any commit's tree, but the node text, the linked nodes, the
+catalog and the decision records are read from the checkout. A range that ended earlier would set an old claim beside
+today's sources. This covers the use it is for, which is reading a branch before it is merged. Open question 6 is
+about ranges that end elsewhere.
+
+It takes the other filters `claims` has. It reads the start of the range by its tree and touches no checkout. The
 report names the two commits it read.
 
 It is a flag of the command and not an argument of the MCP tool. A server holds one snapshot, and the reader
@@ -109,9 +116,18 @@ The order comes from three things already in the text:
 **It is a reading order and not a finding.** It does not say that a source supports a claim. No check reads
 it, and nothing fails on it.
 
-The prototype was tried on corpus B's 23 claims. The source its readers had used was among the first three for
-19 and the first four for 21. The order was tuned on those same claims, so expect less from others. Phase 1
-measures it on corpus A, which it has not seen.
+The prototype was tried on corpus B's 23 claims, against the order `claims` serves today. For that baseline, sources
+found only through a linked node come last, by name.
+
+| The source its readers had used was among the first | Today's order | The prototype |
+|---|---:|---:|
+| 1 | 8 | 18 |
+| 3 | 16 | 19 |
+| 4 | 17 | 21 |
+
+Seven of the 23 have four candidates or fewer, so every order passes them at four. The other 16 have from 5 to 32.
+The gain is in what is opened first. **The order was tuned on these claims, so expect a smaller gain on others.**
+Phase 1 measures it on corpus A, which it has not seen.
 
 This belongs in the CLI because it reads the corpus. RFC-0016 keeps that out of the browser, and
 `yidam-edit` has a test that says so.
@@ -140,15 +156,41 @@ on keys 1 to 6:
 
 If the page cannot find the claim in the node's text, it says so and marks nothing.
 
-**Where the answers are kept.** In the browser, for that corpus and range. A reload keeps them. The page can
+The page keeps the commit its claims were read at. If a later read names another commit, it asks for a reload and
+does not mix the two. Where `.yidam/` held uncommitted changes, the answer names no commit, because no commit holds
+what was read.
+
+**Where the answers are kept.** In the browser, for that corpus. A reload keeps them. The page can
 export them as a file and read one back, both by the browser's own controls. The server never sees them, so
 RFC-0030's rule that this surface saves nothing holds without an exception.
+
+**What an answer belongs to.** Not the range, because `main..HEAD` moves. It belongs to one claim in one text:
+
+- the corpus, by its root;
+- the node, and a hash of its text;
+- the claim's scope, its property or edge, and its words, which are what `yidam diff` pairs by;
+- `occurrence`, which counts the claims in a node that are the same in all of those.
+The CLI supplies `occurrence` and the hashes, so the page works out none of them.
+
+The answer also records the commit it was given at, and a hash of each source entry that was listed. The commit is
+for a reader and is not part of the key. An unrelated commit would otherwise discard every answer.
+
+An answer whose node or listed entries have changed is **stale**. The page shows it as stale, leaves it out of the
+counts and asks again. An imported answer is held to the same rule. One that matches no claim is listed as unmatched.
+The page never picks the nearest.
+
+Where a range adds a second copy of a sentence, nothing says which copy is new. Both are listed.
 
 ### 4. A claim that does not hold
 
 For `overstated`, `wrong` and `unsupported` the page offers one more step: **File a doubt**. It opens a line of
-text that starts with the claim, cut to fit, and the answer. The person finishes it and presses the button.
-Nothing is filed without that press.
+text that starts with the claim and the answer. The person finishes it and presses the button. Nothing is
+filed without that press.
+
+**The first words must be ones `doubt` accepts.** It refuses an evidence tag, a markdown link and a bare URL, since
+each would count as the node's own. A cited claim often holds one. So the page leaves out the tag, keeps a link's
+words without its target, and puts a URL in a code span. It then cuts the claim to leave room for the reader. If the
+tool still refuses, the page shows its reason and keeps the draft as typed.
 
 The page calls the `doubt` tool as it calls `propose` today, through `yidam serve --mcp`. So everything
 RFC-0088 decided still applies:
@@ -159,12 +201,20 @@ RFC-0088 decided still applies:
 - A corpus that has not declared `[serve] act` does not get it. The page then shows the server's reason, and
   the line to copy.
 
-A doubt is about the node as it stands at `HEAD`. When the range ends earlier, and the claim is no longer in
-the node, the page says that and offers no doubt.
+**A doubt is tied to what the reader saw.** Today the tool compares the node at `HEAD` with the text its server read at
+startup. `yidam-edit` starts a server for each write, so that check cannot see a change made since the page loaded.
+
+`doubt` gains `read_at`, the commit the page's claims were read at. The tool refuses when the node, or any entry in the
+reading order of its claims, differs between that commit and `HEAD`. It also refuses a commit it cannot find. The page
+then keeps the draft and offers to reload.
+
+It does not ask for the same commit. An agent may be landing work in the same checkout, and an unrelated commit does
+not change what was read. The argument is optional, so a caller without it gets today's check. The page always sends it,
+and offers no doubt when its claims name no commit.
 
 **This amends two rules of `yidam-edit`.** Its act layer sends `propose` and `cycle` only, and `dry_run` is the
-only argument it can send. It would now also send `doubt`, with a node and the reader's line. The line travels
-as plain text and the node in the query, so the rule that no request body is parsed as JSON stays. `force`
+only argument it can send. It would now also send `doubt`, with a node, `read_at` and the reader's line. The line travels
+as plain text and the other two in the query, so the rule that no request body is parsed as JSON stays. `force`
 still has no way in.
 
 RFC-0088 declined a `yidam doubt` command, because a person with a checkout can write the commit. That
@@ -195,7 +245,7 @@ The draw, the arms and the key stay in the audit's kit. They belong to an experi
 
 - **Lint.** No check reads `reading_order`, an answer or a doubt.
 - **The evidence tags.** Three, meaning what they did.
-- **Agents.** The page is for a person. An agent has `claims` and `doubt`, and gains only `reading_order`.
+- **Agents.** The page is for a person. An agent has `claims` and `doubt`, and gains the two output fields and `read_at`.
 - **The sources.** The page links to an address. It fetches nothing and stores nothing. A corpus that keeps a
   source in a vault is open question 3.
 - **Merging.** Reading a branch's claims is not a gate on landing it.
@@ -206,7 +256,8 @@ Additive. A corpus changes nothing.
 
 `yidam-edit` runs the binary the corpus pins, which may be older than the page. Without `reading_order` the
 page shows `sources` as they come, and says that they are in no order. Without `--between` it hides the range
-filter and says which version has it.
+filter and says which version has it. Without `occurrence` it keeps no answer for a repeated claim. Without `read_at`
+it offers no doubt.
 
 ## Alternatives considered
 
@@ -227,18 +278,24 @@ filter and says which version has it.
 
 Each phase is useful if the next is never built.
 
-1. **`claims --between` and `reading_order`.** Measure the order on corpus A before release. If the source
-   used is among the first four for fewer than two claims in three, ship the plain list and drop the order.
-2. **The Claims page.** The list and the one-at-a-time view, with answers kept in the browser.
-3. **File a doubt.**
-4. **Another reader's answers.** Then the kit's own page can be deleted.
+1. **`claims --between` and `reading_order`.** Before release, measure the order on corpus A against the order served
+   today, on the same claims. Use only claims with more than one candidate, and report how many candidates each had.
+   Count how often the source used comes first. If the new order does not put it first for at least one claim in five
+   more than today's does, ship today's order and drop this one.
+2. **The audit of corpus C.** A gate, not a build. A person is given the audit kit's page. If they rule on the claims
+   themselves, go on. If they hand them to an agent, stop here.
+3. **The Claims page.** The list and the one-at-a-time view, with answers kept in the browser, keyed as §3 says. Tests
+   include a repeated sentence, a changed node and a changed source entry.
+4. **File a doubt.** `read_at` ships with it. Tests include a claim that holds a link, a refusal that keeps the draft, a
+   branch switched after the page loaded, and an unrelated commit that must not refuse.
+5. **Another reader's answers.** Then the kit's own page can be deleted.
 
-An audit of a third corpus, C, does not wait for this. The kit's page covers it.
+The audit of corpus C needs nothing built here. The kit's page covers it.
 
 ## Falsifier
 
 - A person given the kit's page for corpus C still hands the claims to an agent. Then the page was not what was
-  missing, and phases 2 to 4 should not be built.
+  missing, and phases 3 to 5 are not built.
 - Doubts are filed and never answered. Then the queue is where the work stops, and this feeds it.
 - People walk a branch's claims and mark every one `held` in seconds. Then the page makes a glance look like a
   reading.
@@ -250,9 +307,12 @@ The first can be tested before anything here is built.
 1. **Should `--between` also list the claims a range removed?** A dropped claim has no source to read.
    Recommended: no. `diff` counts them.
 2. **Does the export need a report schema?** The kit would read it, and so would an audit record. Recommended:
-   yes, from phase 4, and nothing before.
+   yes, from phase 5, and nothing before.
 3. **Should the page open a vaulted copy of a source?** It is the copy the author read, where a web address may
    have moved. It would mean serving files, which `yidam-edit` does not do.
 4. **Should a claim in a dependency be walkable?** `doubt` takes no dependency's node. Recommended: not at first.
 5. **Is a doubt too weak for `wrong`?** The person has read the source and knows. But the correction needs the
    right words and often a new source, and that is a phase. Recommended: a doubt, for now.
+6. **Should a range be able to end before `HEAD`?** Then the node text, linked nodes, catalog and decision records must
+   all come from that commit's tree. `query --at` reads nodes that way, and the catalog would need the same.
+   Recommended: no, until someone needs to review work already merged.
