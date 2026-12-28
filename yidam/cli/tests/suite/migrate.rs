@@ -459,16 +459,22 @@ fn a_value_rename_keeps_the_quoting_of_a_block_list_item() {
 /// records, whatever it holds, and it can be renamed again.
 #[test]
 fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
+    for declared in [
+        "    values: [cubic feet per second, cubic metres per second]\n",
+        "    values:\n      - cubic feet per second\n      - cubic metres per second\n",
+    ] {
+        renames_through_awkward_values(declared);
+    }
+}
+
+fn renames_through_awkward_values(declared: &str) {
     use yidam_core::yaml::Value;
     let parsed = |c: &Corpus, file: &str| -> Value {
         let text = c.read(file);
         yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}\n{text}"))
     };
     let c = Corpus::new();
-    with_units_set(
-        &c,
-        "    values: [cubic feet per second, cubic metres per second]\n",
-    );
+    with_units_set(&c, declared);
     let mut from = "cubic feet per second";
     for to in [
         "a\\q: b",
@@ -484,6 +490,18 @@ fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
         let before = c.untracked();
         let (ok, out) = c.run(&["migrate", "value", "gage", "units", from, to]);
         assert!(ok, "{to:?}: {out}");
+        // #2936: the value typed may hold a line break, and the line that names it does not.
+        let shown = |v: &str| v.replace('\n', "\\n");
+        let says = format!(
+            "Migrated `gage.units`: `{}` → `{}`\n3 edit(s)",
+            shown(from),
+            shown(to)
+        );
+        assert!(out.contains(&says), "{to:?}: {out}");
+        let edits = out
+            .lines()
+            .filter(|l| l.starts_with("  .yidam/") && l.contains(" → "));
+        assert_eq!(edits.count(), 3, "{to:?}: {out}");
         let class = parsed(&c, ".yidam/corpus/gage.ont.yml");
         let units = class["properties"].as_sequence().unwrap().iter();
         let units = units.filter(|p| p["name"].as_str() == Some("units"));
@@ -698,6 +716,26 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
     }
 }
 
+/// #2936: a dry run lists the edit to a goal and the goals it leaves, and writes neither.
+#[test]
+fn a_dry_run_lists_what_it_would_do_to_the_goal_set() {
+    let c = Corpus::new();
+    with_goals(&c, ANY_CLASS);
+    let args: Vec<&str> = ["migrate", "--dry-run"]
+        .into_iter()
+        .chain(RENAME_UNITS.split(' '))
+        .collect();
+    let (ok, out) = c.run(&args);
+    assert!(ok, "{out}");
+    let query = "cubic metres per second";
+    let edit = format!("  gage[units=\"{query}\"] → gage[unit=\"{query}\"]");
+    let listed = |l: &&str| l.starts_with(&format!("  {GOALS}:")) && l.ends_with(&edit);
+    assert_eq!(out.lines().filter(listed).count(), 1, "{out}");
+    assert!(out.contains("\n1 goal(s) this affects"), "{out}");
+    assert!(out.contains("goal `any-class`: "), "{out}");
+    assert!(!c.dirty(), "a dry run wrote");
+}
+
 /// #2887: what no rewrite can say again is named, in the text too, and the goals are not touched.
 #[test]
 fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
@@ -719,7 +757,195 @@ fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
         assert!(out.contains(&format!("{GOALS}:")), "{args:?}: {out}");
         let stage = out.lines().find(|l| l.starts_with("stage: ")).unwrap();
         assert!(!stage.contains(GOALS), "{args:?}: {stage}");
+
+        // The same goals, each a row of the JSON.
+        let c = Corpus::new();
+        with_goals(&c, ANY_CLASS);
+        let (ok, json) = c.run(&[&["migrate", "--format", "json"], &args[1..]].concat());
+        assert!(ok, "{args:?}: {json}");
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let rows = json["unhandled"].as_array().unwrap().iter();
+        let rows: Vec<_> = rows.filter(|r| r["file"] == GOALS).collect();
+        assert_eq!(rows.len(), goals, "{args:?}: {rows:?}");
+        for row in rows {
+            let (line, text) = (&row["line"], row["text"].as_str().unwrap());
+            assert!(text.starts_with("goal `"), "{args:?}: {text}");
+            assert!(
+                out.contains(&format!("  {GOALS}:{line}  {text}\n")),
+                "{args:?}: {out}"
+            );
+        }
     }
+}
+
+/// Goals for the two migrations that no goal of `streamflow` is wrong after.
+const MORE_GOALS: &str = "
+  - {id: a-list, question: q, kind: one-hop, anchored: 'reach[parameters=x]', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: any-landing, question: q, kind: one-hop, anchored: 'reach -measured-by-> *', flat: q,
+     expect: [gage/canyon-outlet], why: w}
+";
+
+/// #2931: a hop with no edge, a filter with no property, and a step whose instances are not the
+/// ones they were. Each goal is named with its reason, in the text and as a row of the JSON.
+#[test]
+fn a_migration_that_restructures_names_each_goal_it_strands() {
+    let hops = [
+        "gage-for-the-regulated-reach",
+        "concepts-computed-from-the-regulated-record",
+        "reaches-behind-the-low-flow-statistic",
+    ];
+    let cases: [(&str, &[&str], &str); 7] = [
+        (
+            "remove-edge reach measured-by",
+            &[&hops[..], &["any-landing"]].concat(),
+            "` follows `measured-by`, which was removed from `reach`",
+        ),
+        (
+            "remove-edge reach measured-by --target gage",
+            &[&hops[..], &["any-landing"]].concat(),
+            "which was removed from `reach` where it targets `gage`",
+        ),
+        // A `*` still reads the links, which stay.
+        (
+            "edge reach measured-by concept",
+            &hops,
+            "which now targets `concept` from `reach`, and not `gage`",
+        ),
+        (
+            "promote reach parameters reading --name-from code",
+            &["a-list"],
+            "`reach[parameters=x]` filters on `reach.parameters`, which became `reading` nodes",
+        ),
+        (
+            "split reach canyon lower-canyon",
+            &[&hops[..], &["a-list", "any-landing"]].concat(),
+            "a step at `reach`, which no longer has the 1 instance(s) that are now `canyon`",
+        ),
+        (
+            "merge station gage",
+            &["at-the-merged-class"],
+            "a step at `station`, which was merged into `gage`",
+        ),
+        (
+            "merge station gage",
+            &[
+                &hops[..],
+                &[
+                    "the-units-discharge-is-published-in",
+                    "no-station-publishes-in-metric",
+                ],
+            ]
+            .concat(),
+            "a step at `gage`, which now has the 1 instance(s) of `station` too",
+        ),
+    ];
+    for (args, goals, why) in cases {
+        for json in [false, true] {
+            let c = Corpus::new();
+            to_strand(&c);
+            let query = |text: &str| -> Vec<String> {
+                let lines = text.lines().filter(|l| l.contains("anchored: "));
+                lines.map(String::from).collect()
+            };
+            let was = query(&c.read(GOALS));
+            let mut run = vec!["migrate"];
+            if json {
+                run.extend(["--format", "json"]);
+            }
+            run.extend(args.split(' '));
+            let (ok, out) = c.run(&run);
+            assert!(ok, "{args}: {out}");
+            assert_eq!(query(&c.read(GOALS)), was, "{args}: no query changes");
+            let rows: Vec<String> = match json {
+                false => {
+                    let says = "goal(s) this affects, whose query was NOT rewritten";
+                    assert!(out.contains(says), "{args}: {out}");
+                    let at =
+                        |l: &&str| l.starts_with(&format!("  {GOALS}:")) && l.contains("goal `");
+                    out.lines().filter(at).map(String::from).collect()
+                }
+                true => {
+                    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+                    let rows = json["unhandled"].as_array().unwrap().iter();
+                    rows.filter(|r| r["file"] == GOALS)
+                        .map(|r| r["text"].as_str().unwrap().to_string())
+                        .collect()
+                }
+            };
+            let named = rows.iter().filter(|r| r.contains(why)).count();
+            assert_eq!(named, goals.len(), "{args}: {rows:#?}");
+            for goal in goals {
+                let one = |r: &&String| r.contains(&format!("goal `{goal}`: ")) && r.contains(why);
+                assert_eq!(
+                    rows.iter().filter(one).count(),
+                    1,
+                    "{args}: {goal}: {rows:#?}"
+                );
+            }
+            if !args.starts_with("merge") {
+                assert_eq!(rows.len(), goals.len(), "{args}: {rows:#?}");
+            }
+        }
+    }
+}
+
+/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, and the
+/// goals that name them.
+fn to_strand(c: &Corpus) {
+    let corpus = c.path().join(".yidam/corpus");
+    let edit = |file: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(corpus.join(file)).unwrap();
+        assert!(text.contains(from), "{file}: {from}");
+        std::fs::write(corpus.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    edit(
+        "reach.ont.yml",
+        "properties:\n",
+        "properties:\n  - name: parameters\n    type: list\n    description: What it carries.\n",
+    );
+    edit(
+        "reach/tailwater.yml",
+        "properties:\n",
+        "properties:\n  parameters:\n    - code: x\n",
+    );
+    let gage = std::fs::read_to_string(corpus.join("gage.ont.yml")).unwrap();
+    let station = gage.replacen("class: gage", "class: station", 1);
+    std::fs::write(corpus.join("station.ont.yml"), station).unwrap();
+    std::fs::create_dir(corpus.join("station")).unwrap();
+    std::fs::write(
+        corpus.join("station/old-weir.yml"),
+        "class: station\nlabel: Old weir\nproperties:\n  units: cubic feet per second\n",
+    )
+    .unwrap();
+    c.git(&["add", "-A"]);
+    let merged = "  - {id: at-the-merged-class, question: q, kind: one-hop, anchored: station, \
+                  flat: q,\n     expect: [station/old-weir], why: w}\n";
+    with_goals(c, &format!("{MORE_GOALS}{merged}"));
+}
+
+/// A split reads both sets under `bench/`. One that does not read is named once, and beside the
+/// goals of the one that does.
+#[test]
+fn a_split_names_a_set_that_does_not_read_apart_from_the_goals() {
+    let broken = |file: &str| {
+        let c = Corpus::with_questions();
+        let text = c.read(file).replace("version: 1\n", "version: 9\n");
+        std::fs::write(c.path().join(file), text).unwrap();
+        let (ok, out) = c.run(&["migrate", "split", "reach", "canyon", "lower-canyon"]);
+        assert!(ok, "{out}");
+        out
+    };
+    let out = broken(QUESTIONS);
+    assert_eq!(
+        out.matches("question set cannot be read").count(),
+        1,
+        "{out}"
+    );
+    assert!(out.contains("\n3 goal(s) this affects"), "{out}");
+    let out = broken(GOALS);
+    assert_eq!(out.matches("goal set cannot be read").count(), 1, "{out}");
+    assert!(!out.contains("goal(s) this affects"), "{out}");
 }
 
 // ── class rename ──────────────────────────────────────────────────────────────

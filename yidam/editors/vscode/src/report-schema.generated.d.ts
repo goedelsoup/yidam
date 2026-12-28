@@ -63,7 +63,7 @@ export type IntersectFailure = IntersectNormFailure & {
   layer?: string;
 };
 /**
- * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.
+ * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld, and so is its `empty-norm` or `unaligned-norm` gap.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_failure".
@@ -5968,7 +5968,7 @@ export interface IntersectCollateGap {
   nodes?: string[];
 }
 /**
- * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6).
+ * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_gaps".

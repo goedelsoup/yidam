@@ -139,8 +139,21 @@ pub(super) struct WrittenExample {
     pub missing_dependencies: Vec<String>,
 }
 
-/// How many staged paths the refusal names before it counts the rest.
-const STAGED_SHOWN: usize = 10;
+/// How many paths a refusal names before it counts the rest.
+const PATHS_SHOWN: usize = 10;
+
+/// The first [`PATHS_SHOWN`] of `lines`, indented, and a count of the rest.
+fn listed_up_to_cap<S: std::fmt::Display>(lines: &[S]) -> String {
+    let mut shown: Vec<String> = lines
+        .iter()
+        .take(PATHS_SHOWN)
+        .map(|l| format!("      {l}\n"))
+        .collect();
+    if let Some(more) = lines.len().checked_sub(PATHS_SHOWN).filter(|n| *n > 0) {
+        shown.push(format!("      and {more} more\n"));
+    }
+    shown.concat()
+}
 
 /// Refuse a repository that already has a commit.
 ///
@@ -180,15 +193,7 @@ fn require_empty_index(root: &Path, name: &str) -> Result<()> {
     if staged.is_empty() {
         return Ok(());
     }
-    let mut shown: Vec<String> = staged
-        .iter()
-        .take(STAGED_SHOWN)
-        .map(|p| format!("      {p}\n"))
-        .collect();
-    if let Some(more) = staged.len().checked_sub(STAGED_SHOWN).filter(|n| *n > 0) {
-        shown.push(format!("      and {more} more\n"));
-    }
-    let shown = shown.concat();
+    let shown = listed_up_to_cap(&staged);
     bail!(
         "{} has {} file(s) already staged, which the {name} example would commit \
          as its own\n{shown}  \
@@ -198,6 +203,49 @@ fn require_empty_index(root: &Path, name: &str) -> Result<()> {
          git init -q {name} && cd {name} && yidam init --example {name}",
         root.display(),
         staged.len()
+    );
+}
+
+/// Refuse a repository whose exclude rules cover a file of the example (#2869).
+///
+/// `git add` refuses an ignored path, and by then the files are written and some are staged, which
+/// a second run refuses. `add -f` was the other fix. It would commit a file under a name the
+/// person told git never to track, and once tracked the rule no longer applies to it.
+///
+/// git is asked rather than the rules read, because they come from `core.excludesFile`,
+/// `info/exclude` and any `.gitignore` above a path, none of which the paths need to exist for.
+fn require_nothing_ignored(root: &Path, name: &str, corpus: &[(&str, &[u8])]) -> Result<()> {
+    let asked: String = corpus.iter().map(|(rel, _)| format!("{rel}\0")).collect();
+    let out = crate::git::Git::new(root)
+        .args(["check-ignore", "--verbose", "-z", "--stdin"])
+        .stdin(asked)
+        .output()?;
+    // 1 is git saying it ignores none of them.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        bail!(
+            "git check-ignore failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let fields: Vec<&str> = text.split('\0').collect();
+    // Source, line, pattern, path. `--verbose` also reports a `!` rule, which ignores nothing.
+    let ignored: Vec<String> = fields
+        .chunks_exact(4)
+        .filter(|f| !f[2].starts_with('!'))
+        .map(|f| format!("{}  by `{}` at {}:{}", f[3], f[2], f[0], f[1]))
+        .collect();
+    if ignored.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "git ignores {} file(s) of the {name} example in {}, so they cannot be committed\n{}  \
+         Take the rule out or narrow it, and run this again. Nothing has been written.\n  \
+         For a rule in your global excludes file, this sets it aside in this repository alone:\n      \
+         git config core.excludesFile /dev/null",
+        ignored.len(),
+        root.display(),
+        listed_up_to_cap(&ignored)
     );
 }
 
@@ -431,6 +479,7 @@ pub(super) fn write_example(root: &Path, name: &str) -> Result<WrittenExample> {
         );
     }
     require_empty_index(root, name)?;
+    require_nothing_ignored(root, name, &corpus)?;
     let commits = history(name, files)?;
 
     let subjects = match commits {
@@ -634,14 +683,42 @@ mod tests {
     fn a_long_list_of_staged_files_is_capped() {
         let tmp = tempfile::TempDir::new().unwrap();
         crate::git::fixture::init(tmp.path());
-        for i in 0..STAGED_SHOWN + 3 {
+        for i in 0..PATHS_SHOWN + 3 {
             crate::git::fixture::write(tmp.path(), &format!("f{i:02}"), "x\n");
         }
         crate::git::fixture::git(tmp.path(), &["add", "-A"]);
         let err = refused_for_the_index(tmp.path(), "rulebook");
         assert!(err.contains("and 3 more"), "{err}");
-        assert!(err.contains(&format!("f{:02}", STAGED_SHOWN - 1)), "{err}");
-        assert!(!err.contains(&format!("f{STAGED_SHOWN:02}")), "{err}");
+        assert!(err.contains(&format!("f{:02}", PATHS_SHOWN - 1)), "{err}");
+        assert!(!err.contains(&format!("f{PATHS_SHOWN:02}")), "{err}");
+    }
+
+    /// #2869: `git add` refused an ignored path after every file was written. A `!` rule is
+    /// reported by `check-ignore` too and ignores nothing.
+    #[test]
+    fn an_ignored_file_is_refused_and_nothing_is_written() {
+        for name in ["rulebook", "streamflow"] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            crate::git::fixture::init(tmp.path());
+            crate::git::fixture::write(tmp.path(), ".git/info/exclude", "README.md\n");
+            let err = write_example(tmp.path(), name).unwrap_err().to_string();
+            assert!(err.contains("git ignores"), "{err}");
+            assert!(
+                err.contains("by `README.md` at .git/info/exclude:1"),
+                "{err}"
+            );
+            assert!(!tmp.path().join(".yidam").exists(), "something was written");
+            assert!(!tmp.path().join("README.md").exists());
+            assert_eq!(staged(tmp.path()), "");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_takes_a_file_back_is_not_refused() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        crate::git::fixture::init(tmp.path());
+        crate::git::fixture::write(tmp.path(), ".git/info/exclude", "*.md\n!*.md\n");
+        write_example(tmp.path(), "rulebook").unwrap();
     }
 
     /// A file staged after the refusal was asked stays out of the commits, with a history

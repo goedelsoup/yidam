@@ -85,6 +85,34 @@ fn the_shapes_cover_more_than_the_default() {
     );
 }
 
+/// Slugs that YAML, or a label made from one, reads as something other than text (#2849).
+const YAML_WORDS: &[&str] = &["null", "true", "123", "1e3", "no", "2026-01-01"];
+
+/// Each is a class name `init` accepts, so each has to reach the file as that text. Paired with
+/// an ordinary class, so the word is written as a `class`, an edge `target` and a `label`.
+#[test]
+fn a_class_name_yaml_reads_as_something_else_passes_the_gates() {
+    for word in YAML_WORDS {
+        let d = initialised(&[word, "other"]);
+        for gate in ["graph-check", "lint"] {
+            let r = run(d.path(), &[gate]);
+            assert_eq!(
+                r.code, 0,
+                "{gate} failed over `init --class {word}`\nstdout: {}\nstderr: {}",
+                r.stdout, r.stderr
+            );
+            assert!(
+                gate != "lint" || r.stdout.contains("0 finding(s)"),
+                "lint reported findings over `init --class {word}`:\n{}",
+                r.stdout
+            );
+        }
+        // An ordinary name stays bare, so the quoting is only where it is needed.
+        let other = std::fs::read_to_string(d.path().join(".yidam/corpus/other.ont.yml")).unwrap();
+        assert!(other.contains("\nclass: other\nlabel: Other\n"), "{other}");
+    }
+}
+
 /// The first command the generated `Next steps:` block names.
 #[test]
 fn graph_check_passes_over_what_init_wrote() {
@@ -502,4 +530,32 @@ fn doctor_before_the_genesis_commit_gives_the_line_init_printed() {
         Some(printed),
         "doctor's remedy is not the commit line `init` printed"
     );
+}
+
+/// #2869: under an exclude rule that covers one of an example's files, `git add` failed after
+/// every file was written, and left some staged in a directory a second run refused.
+#[test]
+fn an_example_a_rule_ignores_is_refused_before_anything_is_written() {
+    let d = empty_repo();
+    let rules = tempfile::tempdir().unwrap();
+    let excludes = rules.path().join("excl");
+    std::fs::write(&excludes, "README.md\n").unwrap();
+    let excludes = excludes.to_str().unwrap();
+    common::git::git(d.path(), &["config", "core.excludesFile", excludes]);
+
+    let r = run(d.path(), &["init", "--example", "rulebook"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("git ignores") && r.stderr.contains("by `README.md` at"),
+        "the refusal does not name the rule:\n{}",
+        r.stderr
+    );
+    let status = common::git::out(d.path(), &["status", "--porcelain", "--ignored"]);
+    assert_eq!(status, "", "the refused run left something behind");
+
+    // The remedy the refusal prints for a global rule, after which the same directory works.
+    assert!(r.stderr.contains("git config core.excludesFile /dev/null"));
+    common::git::git(d.path(), &["config", "core.excludesFile", "/dev/null"]);
+    let r = run(d.path(), &["init", "--example", "rulebook"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
 }

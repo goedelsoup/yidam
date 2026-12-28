@@ -53,13 +53,19 @@ assert the same, so a malformed scenario is found before anyone pays for a run.
 
 ## Execution
 
-1. The Rust harness CLI creates an isolated git worktree from the yidam tree
+1. The Rust harness CLI copies the files git tracks into a temporary directory, less
+   `yidam/tests/` and symlinks, and makes a new git repository there
 2. The bootstrap agent is invoked in that worktree with `BOOTSTRAP.md` as its entry prompt
 3. The bootstrap's interrogation turns are routed to the domain owner agent
 4. When the bootstrap commits, the harness captures the resulting repo state
 5. Structural checks run against the state (automated, in Rust)
 6. The judge agent scores quality against the [rubric](rubric.md)
 7. A result snapshot is written to `tests/results/<scenario>/<model>/<date>/`
+
+`harness run` writes the snapshot to the directory `--output` names. It creates a missing
+directory and refuses one that is not empty, before it calls a model. Files left by an earlier
+run would otherwise be scored with the new one, and a committed baseline is a result directory
+too, so the harness does not clear it.
 
 Step 3 is design, not implementation. There is no domain owner agent — the scenario is
 inlined into the bootstrap's prompt — so the bootstrap has nobody to interrogate.

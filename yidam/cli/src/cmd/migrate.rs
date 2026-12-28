@@ -77,7 +77,7 @@ use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
-use super::yaml_text::{needs_escape, quoted};
+use super::yaml_text::{needs_escape, one_line, quoted};
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -370,7 +370,8 @@ pub struct MigrateReport {
     /// rewrite. Reported, never rewritten.
     pub unhandled: Vec<Unhandled>,
     /// How many of `unhandled` are goals. The goal set was read where there is one, so then every
-    /// row in that file is a goal, and otherwise the row is the set that could not be.
+    /// row in that file is a goal, and otherwise the row is the set that could not be. A row in
+    /// the question set is always that set, which a split or a merge reads too.
     #[serde(skip)]
     pub goals_left: usize,
     /// References lifted out of evidence-tag details. Empty for every ontology operation.
@@ -1024,22 +1025,55 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
 }
 
 /// Follow a renamed property or value into the filters of the goal set's queries, and name each
-/// goal this affects and cannot rewrite (#2887).
+/// goal this affects and cannot rewrite (#2887, #2931).
 fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) {
     if !report.blocked.is_empty() {
         return;
     }
+    let changes = filter_changes(root, corpus, op, report);
+    if changes.is_empty() {
+        return;
+    }
+    let done = rename_questions::refilter(root, &changes);
+    report.edits.extend(done.edits);
+    // A split and a merge read the set for its ids already, and named it there if it does not read.
+    let named = |u: &Unhandled| report.unhandled.iter().any(|v| v.file == u.file);
+    if let Some(unread) = done.unread.filter(|u| !named(u)) {
+        report.unhandled.push(unread);
+    }
+    report.goals_left = done.left.len();
+    report.unhandled.extend(done.left);
+}
+
+/// What `op` changes that a goal's query may name, or nothing.
+fn filter_changes<'a>(
+    root: &Path,
+    corpus: &Path,
+    op: &'a Operation,
+    report: &MigrateReport,
+) -> Vec<rename_filters::Change<'a>> {
+    use rename_filters::{Change, Links};
     // Planned, so the class file parsed: this reads it again as it still is.
     let declared =
         |class: &str| read_declaration(corpus, class, &mut MigrateReport::new(root, corpus, op));
-    let lost = |class, property, what| rename_filters::Change::Lost {
+    let edges = |class: &str| declared(class).map(|c| c.edges).unwrap_or_default();
+    // Where the links that `class` authors by `relationship` land.
+    let lands = |class: &str, relationship: &str| -> Vec<String> {
+        edges(class)
+            .into_iter()
+            .filter(|e| e.relationship == relationship && e.direction != "in")
+            .map(|e| e.target)
+            .collect()
+    };
+    let lost = |class, property, what| Change::Lost {
         class,
         property,
         what,
     };
-    let change = match op {
+    let moved = report.units.map_or(0, |(n, _)| n);
+    match op {
         Operation::PropertyRename { class, old, new } => {
-            rename_filters::Change::Property { class, old, new }
+            vec![Change::Property { class, old, new }]
         }
         Operation::ValueRename {
             class,
@@ -1048,10 +1082,10 @@ fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut Mi
             to,
         } => {
             let Some(contract) = declared(class) else {
-                return;
+                return vec![];
             };
             let of = |(name, kind): (String, String)| (name == *property).then_some(kind);
-            rename_filters::Change::Value {
+            vec![Change::Value {
                 class,
                 property,
                 from,
@@ -1061,35 +1095,88 @@ fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut Mi
                     .into_iter()
                     .find_map(of)
                     .unwrap_or_default(),
-            }
+            }]
         }
         Operation::PropertyRetype {
             class,
             property,
             new_type,
-        } => lost(class, property, format!("is now `{new_type}`")),
-        Operation::MoveProperty(m) => lost(&m.from, &m.property, format!("moved to `{}`", m.to)),
-        Operation::RemoveProperty(m) => lost(&m.class, &m.property, "was removed".to_string()),
-        Operation::MoveEdge(m) => {
-            let edges = declared(&m.from).map(|c| c.edges).unwrap_or_default();
-            rename_filters::Change::Edge {
-                class: &m.from,
-                relationship: &m.relationship,
-                targets: edges
-                    .into_iter()
-                    .filter(|e| e.relationship == m.relationship && e.direction != "in")
-                    .map(|e| e.target)
-                    .collect(),
-                to: &m.to,
-            }
+        } => vec![lost(class, property, format!("is now `{new_type}`"))],
+        Operation::MoveProperty(m) => {
+            vec![lost(&m.from, &m.property, format!("moved to `{}`", m.to))]
         }
-        _ => return,
-    };
-    let done = rename_questions::refilter(root, &change);
-    report.edits.extend(done.edits);
-    report.unhandled.extend(done.unread);
-    report.goals_left = done.left.len();
-    report.unhandled.extend(done.left);
+        Operation::RemoveProperty(m) => {
+            vec![lost(&m.class, &m.property, "was removed".to_string())]
+        }
+        Operation::Promote(p) => p
+            .sources()
+            .into_iter()
+            .map(|class| lost(class, &p.property, format!("became `{}` nodes", p.to)))
+            .collect(),
+        Operation::MoveEdge(m) => vec![Change::Edge {
+            class: &m.from,
+            relationship: &m.relationship,
+            targets: lands(&m.from, &m.relationship),
+            links: Links::All,
+            what: format!("moved from `{}` to `{}`", m.from, m.to),
+        }],
+        Operation::RemoveEdge(m) => {
+            let from = format!("was removed from `{}`", m.class);
+            let (targets, links, what) = match &m.target {
+                Some(t) => {
+                    let what = format!("{from} where it targets `{t}`");
+                    (vec![t.clone()], Links::Landing, what)
+                }
+                None => (lands(&m.class, &m.relationship), Links::All, from),
+            };
+            vec![Change::Edge {
+                class: &m.class,
+                relationship: &m.relationship,
+                targets,
+                links,
+                what,
+            }]
+        }
+        Operation::EdgeRetarget {
+            class,
+            relationship,
+            new_target,
+        } => {
+            let was = declared(class).and_then(|c| declared_edge_target(&c, relationship));
+            // An edge that names no target has no line to rewrite, so nothing changed.
+            let Some(was) = was.filter(|t| !t.is_empty()) else {
+                return vec![];
+            };
+            vec![Change::Edge {
+                class,
+                relationship,
+                what: format!("now targets `{new_target}` from `{class}`, and not `{was}`"),
+                targets: vec![was],
+                links: Links::Named,
+            }]
+        }
+        Operation::Split(m) => vec![Change::Class {
+            class: &m.class,
+            what: format!(
+                "which no longer has the {moved} instance(s) that are now `{}`",
+                m.new
+            ),
+        }],
+        Operation::Merge(m) => {
+            let mut out = vec![Change::Class {
+                class: &m.class,
+                what: format!("which was merged into `{}`", m.into),
+            }];
+            if moved > 0 {
+                out.push(Change::Class {
+                    class: &m.into,
+                    what: format!("which now has the {moved} instance(s) of `{}` too", m.class),
+                });
+            }
+            out
+        }
+        _ => vec![],
+    }
 }
 
 /// A class must exist to be migrated, and the name it is going to must be free.
@@ -2415,9 +2502,9 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         return render_scaffold(r);
     }
     if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
+        let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
         for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
+            let _ = writeln!(out, "  {}", one_line(b));
         }
         return out.trim_end().to_string();
     }
@@ -2451,7 +2538,8 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         } else {
             "Would migrate"
         },
-        act(r.operation, &r.summary),
+        // A value is in it as it was typed, and may hold a line break.
+        one_line(&act(r.operation, &r.summary)),
         r.edits.len(),
         files.len()
     );
@@ -2460,12 +2548,13 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     }
     out.push('\n');
     for e in &r.edits {
-        if e.to.is_empty() {
-            let _ = writeln!(out, "  {}:{}  {} removed", e.file, e.line, e.from);
-        } else if e.from.is_empty() {
-            let _ = writeln!(out, "  {}:{}  {} added", e.file, e.line, e.to);
+        let (from, to) = (one_line(&e.from), one_line(&e.to));
+        if to.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {from} removed", e.file, e.line);
+        } else if from.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {to} added", e.file, e.line);
         } else {
-            let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+            let _ = writeln!(out, "  {}:{}  {from} → {to}", e.file, e.line);
         }
     }
     for c in &r.created {
@@ -2511,16 +2600,15 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         }
     }
     let (left, prose) = rename_questions::apart(&r.unhandled);
-    match r.goals_left {
-        0 => {
-            let what = match r.operation {
-                "class-rename" | "split" | "merge" => "ids",
-                _ => "queries",
-            };
-            out.push_str(&rename_questions::render_unread(&left, what));
-        }
-        _ => out.push_str(&rename_questions::render_left(&left)),
-    }
+    let (goals, unread): (Vec<&Unhandled>, _) = left
+        .into_iter()
+        .partition(|u| r.goals_left > 0 && u.file == rename_questions::GOALS.file);
+    let what = match r.operation {
+        "class-rename" | "split" | "merge" => "ids",
+        _ => "queries",
+    };
+    out.push_str(&rename_questions::render_unread(&unread, what));
+    out.push_str(&rename_questions::render_left(&goals));
     if !prose.is_empty() {
         let _ = write!(
             out,

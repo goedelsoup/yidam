@@ -1343,7 +1343,7 @@
         "closed",
         "carried"
       ],
-      "description": "`intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 \u00a76).",
+      "description": "`intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 \u00a76). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`.",
       "properties": {
         "opened": {
           "type": "array",
@@ -1370,7 +1370,7 @@
       "required": [
         "state"
       ],
-      "description": "`intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.",
+      "description": "`intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld, and so is its `empty-norm` or `unaligned-norm` gap.",
       "allOf": [
         {
           "$ref": "#/$defs/intersect_failure"

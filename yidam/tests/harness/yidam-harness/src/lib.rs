@@ -47,6 +47,7 @@ pub fn run(
     output: PathBuf,
 ) -> Result<()> {
     let scenario_data = scenario::load(&scenario)?;
+    refuse_a_used_output(&output)?;
 
     // Before the run, not after: the transcript streams into it while the agent works.
     std::fs::create_dir_all(&output).context("creating output directory")?;
@@ -54,7 +55,7 @@ pub fn run(
     let worktree = tempfile::TempDir::new().context("creating temp worktree")?;
     let worktree_path = worktree.path().to_owned();
 
-    prepare_worktree(&worktree_path)?;
+    prepare_worktree(&find_template_root()?, &worktree_path)?;
     invoke_bootstrap(&worktree_path, &scenario_data, &model, &output)?;
     capture_state(&worktree_path, &output)?;
 
@@ -89,6 +90,29 @@ pub fn run(
              harness, not the model.",
             run.permission_denials.len(),
             run.permission_denials.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// Refuse an output directory that already holds something.
+///
+/// A run writes over what it finds and removes nothing, so files an earlier run captured would
+/// be scored with this one's (#2842). Refused rather than cleared, because a committed baseline
+/// is a result directory too.
+fn refuse_a_used_output(output: &Path) -> Result<()> {
+    let mut entries = match std::fs::read_dir(output) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(e).with_context(|| format!("reading --output {}", output.display()));
+        }
+    };
+    if entries.next().is_some() {
+        anyhow::bail!(
+            "--output {} is not empty: a run would be scored with the files already there. \
+             Name a new directory, or remove this one if its result is not wanted.",
+            output.display()
         );
     }
     Ok(())
@@ -301,21 +325,6 @@ fn find_template_root() -> Result<PathBuf> {
     Ok(PathBuf::from(path.trim()))
 }
 
-/// Directory names that are build output or local state, wherever they appear.
-///
-/// `prepare_worktree` used to copy the tree minus `.git`, which is 193,000 files — against
-/// 29,000 once these are pruned. None of them would exist in a repository made by
-/// `yidam clone`, so excluding them makes the worktree more faithful, not less.
-const NOT_CONTENT: [&str; 7] = [
-    ".git",
-    ".local",
-    "target",
-    "node_modules",
-    "dist",
-    ".venv",
-    "__pycache__",
-];
-
 /// Must this path be kept out of the tree the bootstrap agent runs in?
 ///
 /// `yidam/tests/` is the instrument: the rubric, the judge's criteria, the harness, and each
@@ -331,45 +340,57 @@ fn is_held_out(rel: &Path) -> bool {
     rel.starts_with("yidam/tests")
 }
 
-/// The template files a prepared worktree receives, pruned at the directory so an excluded
-/// tree is never walked into.
-fn template_files(template: &Path) -> impl Iterator<Item = walkdir::DirEntry> + '_ {
-    let template = template.to_owned();
-    walkdir::WalkDir::new(&template)
-        .into_iter()
-        .filter_entry(move |e| {
-            let name = e.file_name().to_string_lossy();
-            if NOT_CONTENT.contains(&name.as_ref()) {
-                return false;
-            }
-            match e.path().strip_prefix(&template) {
-                Ok(rel) => rel.as_os_str().is_empty() || !is_held_out(rel),
-                Err(_) => true,
-            }
-        })
-        .filter_map(|e| e.ok())
+/// The template files a prepared worktree receives, relative to `template`: what git tracks,
+/// less what [`is_held_out`] names.
+///
+/// The tracked set rather than a walk, because it is what `yidam clone` copies (`copy_into` in
+/// `yidam/cli/src/cmd/tracked.rs`). A walk hands the agent whatever else the checkout holds,
+/// and needs a list of names to prune that grows one entry per accident.
+fn template_files(template: &Path) -> Result<Vec<PathBuf>> {
+    let out = std::process::Command::new("git")
+        .current_dir(template)
+        .args(["ls-files", "-z", "--full-name"])
+        .output()
+        .context("git ls-files")?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "git ls-files failed in {}: {}",
+            template.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let listed = String::from_utf8(out.stdout).context("git ls-files output utf8")?;
+    let files: Vec<PathBuf> = listed
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| !is_held_out(p))
+        .collect();
+    if files.is_empty() {
+        anyhow::bail!("git tracks no template file at {}", template.display());
+    }
+    Ok(files)
 }
 
-fn prepare_worktree(dest: &Path) -> Result<()> {
-    let template = find_template_root()?;
-
-    for entry in template_files(&template) {
-        let rel = entry
-            .path()
-            .strip_prefix(&template)
-            .context("strip prefix")?;
-        if rel.as_os_str().is_empty() {
+fn prepare_worktree(template: &Path, dest: &Path) -> Result<()> {
+    for rel in template_files(template)? {
+        let source = template.join(&rel);
+        // `symlink_metadata`, which does not follow the link. The template tracks symlinks to
+        // directories, and `std::fs::copy` follows one and fails (#2841). They are skipped, as
+        // `yidam clone` skips them. A tracked file can also be deleted and not yet staged, and
+        // then there is nothing to copy.
+        let Ok(meta) = source.symlink_metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
             continue;
         }
-        let target = dest.join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&target)?;
-        } else {
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::copy(entry.path(), &target)?;
+        let target = dest.join(&rel);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
         }
+        std::fs::copy(&source, &target).with_context(|| format!("copying {}", rel.display()))?;
     }
 
     // Initialize git repo
@@ -646,13 +667,10 @@ mod tests {
             "the rubric moved; this test is now asserting nothing"
         );
 
-        let leaked: Vec<String> = template_files(&template)
-            .filter_map(|e| {
-                e.path()
-                    .strip_prefix(&template)
-                    .ok()
-                    .map(|r| r.to_string_lossy().into_owned())
-            })
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(&template, worktree.path()).unwrap();
+        let leaked: Vec<String> = files_under(worktree.path())
+            .into_iter()
             .filter(|p| p.starts_with("yidam/tests"))
             .collect();
         assert!(
@@ -671,14 +689,9 @@ mod tests {
     #[test]
     fn the_prelude_and_the_entry_prompt_do_reach_the_worktree() {
         let template = find_template_root().unwrap();
-        let kept: std::collections::HashSet<String> = template_files(&template)
-            .filter_map(|e| {
-                e.path()
-                    .strip_prefix(&template)
-                    .ok()
-                    .map(|r| r.to_string_lossy().into_owned())
-            })
-            .collect();
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(&template, worktree.path()).unwrap();
+        let kept = files_under(worktree.path());
         for required in [
             "BOOTSTRAP.md",
             "yidam/prelude/GRAPH.md",
@@ -686,19 +699,60 @@ mod tests {
             "sadhana/corpus/README.md",
         ] {
             assert!(
-                kept.contains(required),
+                kept.iter().any(|k| k == required),
                 "{required} did not reach the worktree"
             );
         }
     }
 
+    /// The template tracks symlinks to directories, and the copy has to get past them (#2841).
+    ///
+    /// Over a tree built here rather than the real one, so it still holds the case if the
+    /// template ever stops tracking such a link.
+    #[cfg(unix)]
     #[test]
-    fn build_output_is_pruned_at_the_directory() {
-        let template = find_template_root().unwrap();
-        let count = template_files(&template).count();
-        assert!(
-            count < 60_000,
-            "{count} files — target/ or node_modules/ is being walked into"
+    fn a_worktree_is_the_tracked_files_without_the_symlinks() {
+        let template = tempfile::TempDir::new().unwrap();
+        let root = template.path();
+        for (path, text) in [
+            ("BOOTSTRAP.md", "the entry prompt"),
+            ("shared/policy/a.md", "a"),
+            ("yidam/tests/rubric.md", "the answer key"),
+            ("deleted.md", "tracked, then removed"),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        std::os::unix::fs::symlink("shared/policy", root.join("to-a-directory")).unwrap();
+        std::os::unix::fs::symlink("BOOTSTRAP.md", root.join("to-a-file")).unwrap();
+        run_git(root, &["init", "-q"]).unwrap();
+        run_git(root, &["add", "-A"]).unwrap();
+        std::fs::remove_file(root.join("deleted.md")).unwrap();
+        std::fs::write(root.join("untracked.md"), "local state").unwrap();
+
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(root, worktree.path()).unwrap();
+
+        assert_eq!(
+            files_under(worktree.path()),
+            ["BOOTSTRAP.md", "shared/policy/a.md"]
         );
+    }
+
+    /// Every entry of a prepared worktree that is not a directory, sorted, without its `.git`.
+    fn files_under(root: &Path) -> Vec<String> {
+        let mut files: Vec<String> = walkdir::WalkDir::new(root)
+            .into_iter()
+            .filter_entry(|e| e.file_name() != ".git")
+            .map(|e| e.unwrap())
+            .filter(|e| !e.file_type().is_dir())
+            .map(|e| {
+                let rel = e.path().strip_prefix(root).unwrap();
+                rel.to_string_lossy().into_owned()
+            })
+            .collect();
+        files.sort();
+        files
     }
 }

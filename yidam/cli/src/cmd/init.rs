@@ -33,6 +33,8 @@ use anyhow::{bail, Result};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use super::migrate_restructure::token;
+
 /// The classes written when `--class` names none.
 ///
 /// A pair rather than one, because one class and one node is a corpus a reader cannot see
@@ -157,7 +159,8 @@ properties:
     description: How well established this node's claim is.
 edges:
 ",
-        label = titlecase(name),
+        name = token(name),
+        label = token(&titlecase(name)),
     );
     for (target, direction) in edges {
         let note = match direction.as_str() {
@@ -170,10 +173,11 @@ edges:
   # `direction` decides which file authors the link: `{direction}` means it is written
   # {where_written}. Declaring one edge `out` at both ends gets two edges, not one.
   - relationship: {RELATIONSHIP}
-    target: {target}
+    target: {quoted}
     direction: {direction}
     description: {note}
 ",
+            quoted = token(target),
             where_written = match direction.as_str() {
                 "out" => "in an instance of this class".to_string(),
                 _ => format!("in the `{target}` at the other end"),
@@ -221,7 +225,8 @@ links:
   - target: ../{target_class}/{target_slug}.yml
     relationship: {RELATIONSHIP}
 ",
-        label = titlecase(slug).replace("Example", &format!("Example {class}")),
+        label = token(&titlecase(slug).replace("Example", &format!("Example {class}"))),
+        class = token(class),
     );
     Written {
         rel: format!(".yidam/corpus/{class}/{slug}.yml"),

@@ -624,9 +624,13 @@ fi
 #
 # The clone happens only here and for a ref that is not a name: the ls-remote above answers
 # the common case for free, and nobody pays for a fetch to be told they are current.
+# The command that would adopt $ref. It names YIDAM_REF when this run did, because without it the
+# update task takes the newest release instead.
+adopt="mise run yidam-vendor-update"
+[ -z "${YIDAM_REF:-}" ] || adopt="YIDAM_REF=$ref $adopt"
 if ! clone_origin; then
   echo
-  echo "$ref is not the pin — run 'mise run yidam-vendor-update' to adopt it"
+  echo "$ref is not the pin — run '$adopt' to adopt it"
   echo "(could not fetch $origin for detail)"
   exit 0
 fi
@@ -638,8 +642,24 @@ if git -C "$tmp/y" merge-base --is-ancestor "$remote" "$commit" 2>/dev/null; the
   echo "pinned ahead of $ref — nothing to adopt until a newer release"
   exit 0
 fi
+# Not an ancestor of the pin is not the same as newer (#2857). These are the questions the update
+# task's NO-ROLLBACK and PIN-DIRECTION blocks ask, in the same order, so the advice is what it does.
 echo
-echo "$ref is newer than the pin — run 'mise run yidam-vendor-update' to adopt it"
+if ! git -C "$tmp/y" cat-file -e "$commit^{commit}" 2>/dev/null; then
+  echo "cannot compare $ref with the pin — $origin does not hold the pinned commit"
+  echo "run '$adopt' to adopt $ref; it cannot tell whether that moves this repository back"
+  exit 0
+fi
+since="changed since the pin"
+if git -C "$tmp/y" merge-base --is-ancestor "$commit" "$remote" 2>/dev/null; then
+  echo "$ref is newer than the pin — run '$adopt' to adopt it"
+else
+  ahead=$(git -C "$tmp/y" rev-list --count "$remote..$commit")
+  since="differ from the pin"
+  echo "$ref has diverged from the pin — the pin has $ahead commit(s) that $ref does not contain"
+  echo "run 'YIDAM_REF=$ref mise run yidam-vendor-update' to adopt it and leave them behind"
+  [ -n "${YIDAM_REF:-}" ] || echo "(without YIDAM_REF the update task refuses this move)"
+fi
 behind=$(git -C "$tmp/y" rev-list --count "$commit..$remote" 2>/dev/null || echo 0)
 pinned_at=$(git -C "$tmp/y" log -1 --format=%at "$commit" 2>/dev/null || echo "")
 if [ -n "$pinned_at" ]; then
@@ -648,7 +668,7 @@ if [ -n "$pinned_at" ]; then
   echo "behind    $behind commit(s), pinned $days day(s) ago"
 fi
 moved=$(git -C "$tmp/y" diff --name-only "$commit" "$remote" -- yidam/prelude/ 2>/dev/null | wc -l | tr -d ' ')
-echo "prelude   $moved file(s) changed since the pin"
+echo "prelude   $moved file(s) $since"
 # The verbs, and only the verbs. A row is a verb because its table's header is
 # `| Verb | When |`, not because its first cell is a backticked lowercase word.
 # GRAPH.md carries tables of ref namespaces, directories and `edge_policy` values
