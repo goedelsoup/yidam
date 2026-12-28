@@ -29,7 +29,7 @@
 - **Amended 2026-12-26:** a pack that binds a host from the identifier names the host each
   credential is for, and the fetch refuses one that does not. Decision 17.
 - **Amended 2026-12-26 (#2901):** the fetch refuses a request to a host no scoped credential
-  names, unless the pack writes out that host and every host a credential names. Decision 18.
+  names, unless the pack's addresses write out that host and every host a credential names. Decision 18.
 - **Amended 2026-12-26 (#2837):** §5's `paginate` reads a service that pages by cursor, and an
   answer whose `Link` header names a next page is refused without it. Decision 19.
 

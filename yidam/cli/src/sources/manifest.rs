@@ -593,7 +593,7 @@ impl Manifest {
 ///
 /// A credential with `host` is read and sent only on a request to that host, so a pack whose
 /// schemes reach several publishers sends each its own credential and no other (#1596). A host
-/// no credential names is refused, unless the pack writes out both it and every `host`
+/// no credential names is refused, unless the pack's addresses write out both it and every `host`
 /// ([`Transport::mismatch`]).
 ///
 /// A bare name (`auth = ["COURTLISTENER_TOKEN"]`) parses, and is refused by [`Auth::spec`]: it

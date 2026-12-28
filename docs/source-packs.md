@@ -297,7 +297,8 @@ and not one that writes the Unicode form.
 `source check` also refuses a `host` that none of the pack's addresses reach.
 A slot in a host reaches any name it can be filled to read.
 So with `https://{host}/…`, `source check` passes a misspelt `host`.
-`catalog fetch` then refuses the request.
+`catalog fetch` then refuses the request, unless another entry goes to that host.
+It then sends that entry's credential and says nothing of the misspelt one.
 An unset scoped variable leaves the pack ready, and only a request to its host is refused.
 
 Use `blocked` for a publisher that refuses automated clients.
