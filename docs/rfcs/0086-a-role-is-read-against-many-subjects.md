@@ -559,7 +559,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L962)), because a gather lands
+([`PATH_DEPENDENCY`](../../yidam/cli/src/cmd/gather/mod.rs#L963)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

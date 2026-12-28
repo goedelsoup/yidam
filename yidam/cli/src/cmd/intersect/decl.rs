@@ -223,9 +223,8 @@ pub(super) fn read_toml<T: serde::de::DeserializeOwned>(
     pin: &PinAt,
 ) -> Result<T> {
     toml::from_str(text).map_err(|e| {
-        let newer = crate::newer::cause(&e, pin);
         let refused = anyhow::Error::new(e).context(format!("{file} does not load"));
-        crate::newer::explained(refused, newer)
+        crate::newer::explain(refused, pin)
     })
 }
 

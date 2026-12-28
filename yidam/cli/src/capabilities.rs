@@ -250,6 +250,15 @@ fn unbuilt() -> Run {
 /// the arm comes to read has to be here first, and the public roster is held to this list.
 const TYPED_ARM: [&str; 2] = ["gluon", "calls"];
 
+/// How [`Run`]'s two refusals of a name it does not know open.
+const NO_SUCH_ARM: &str = "a table-shaped `run` declares a typed arm";
+const UNREAD_KEY: &str = "`run = { gluon = … }` also declares";
+
+/// Whether a parser's message is one of those two. A later release may add an arm or a key.
+pub(crate) fn is_unknown_run_key(message: &str) -> bool {
+    message.starts_with(NO_SUCH_ARM) || message.starts_with(UNREAD_KEY)
+}
+
 impl<'de> Deserialize<'de> for Run {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         use serde::de::Error as _;
@@ -290,7 +299,7 @@ impl<'de> Deserialize<'de> for Run {
                     }
                     None => {
                         return Err(D::Error::custom(format!(
-                            "a table-shaped `run` declares a typed arm, and `gluon` is the only \
+                            "{NO_SUCH_ARM}, and `gluon` is the only \
                              arm there is — this one declares {every}.\n  \
                              argv:  run = [\"sh\", \".yidam/capabilities/x.sh\"]\n  \
                              typed: run = {{ gluon = \".yidam/capabilities/x.glu\" }}"
@@ -316,7 +325,7 @@ impl<'de> Deserialize<'de> for Run {
                 // under a budget the corpus did not declare and report success.
                 if !unread.is_empty() {
                     return Err(D::Error::custom(format!(
-                        "`run = {{ gluon = … }}` also declares {}, which the typed arm does not \
+                        "{UNREAD_KEY} {}, which the typed arm does not \
                          read. It takes `gluon` and an optional `calls`",
                         named(unread.keys())
                     )));
@@ -582,6 +591,7 @@ impl Manifest {
             )
         })?;
         Self::parse(&text, &Registers::of_repo(root))
+            .map_err(|e| crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf())))
     }
 
     /// The same, against a given object register, so the rules can be tested without a repo.

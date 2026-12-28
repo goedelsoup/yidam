@@ -4,6 +4,9 @@
 //! run it twice: once for the `due` clock that asks which sources have aged out, once for the
 //! lint check that asks the same thing. The cost grows with history, so it is counted in git
 //! processes rather than timed, as `phase_record` counts the phases read.
+//!
+//! The superseded clock's walk of the same directory is that read too (#2724), and so is the
+//! catalog a dry run checks out for its table declarations, once however many steps it plans.
 
 use std::path::Path;
 
@@ -29,8 +32,8 @@ fn repo() -> tempfile::TempDir {
     tmp
 }
 
-/// How many `git log` processes over the catalog `yidam <args>` starts.
-fn catalog_log_spawns(root: &Path, args: &[&str]) -> usize {
+/// The git commands `yidam <args>` starts, one trace line each.
+fn spawned(root: &Path, args: &[&str]) -> Vec<String> {
     // Its own directory: git appends to the file it is given, and the repository is not the
     // place to leave one.
     let scratch = tempfile::TempDir::new().unwrap();
@@ -49,9 +52,139 @@ fn catalog_log_spawns(root: &Path, args: &[&str]) -> usize {
     std::fs::read_to_string(&trace)
         .unwrap()
         .lines()
-        .filter(|l| l.contains("trace: built-in: git log") && l.contains("--name-only"))
-        .filter(|l| l.contains(".yidam/catalog"))
+        .filter(|l| l.contains("trace: built-in: git "))
+        .map(str::to_string)
+        .collect()
+}
+
+/// How many `git log` processes over the catalog `yidam <args>` starts, whatever they print.
+fn catalog_log_spawns(root: &Path, args: &[&str]) -> usize {
+    spawned(root, args)
+        .iter()
+        .filter(|l| l.contains("built-in: git log") && l.contains(".yidam/catalog"))
         .count()
+}
+
+/// An entry holding `digests`, each fetched from its one location, and a node citing it.
+fn cite_versions(root: &Path, digests: &[char]) {
+    let records: String = digests
+        .iter()
+        .map(|d| format!("  - sha256: {}\n    from: 0\n", d.to_string().repeat(64)))
+        .collect();
+    std::fs::write(
+        root.join(".yidam/catalog/feed.md"),
+        format!(
+            "---\nname: feed\ndescription: A feed.\nobtained: true\nttl_days: 30\nlocation:\n  \
+             - kind: url\n    value: https://example.org/feed\nartifacts:\n{records}---\n\n# Feed\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".yidam/corpus/concept/cites.yml"),
+        "class: concept\nlabel: Cites\ndescription: See [feed](../../catalog/feed.md).\n",
+    )
+    .unwrap();
+}
+
+/// [`repo`], with a source on its second version since a node cited it.
+fn versioned() -> tempfile::TempDir {
+    let tmp = repo();
+    let root = tmp.path();
+    for (digests, at) in [
+        (&['a'][..], "2026-01-02T00:00:00Z"),
+        (&['a', 'b'][..], "2026-01-03T00:00:00Z"),
+    ] {
+        cite_versions(root, digests);
+        git(root, &["add", "."]);
+        git_at(root, &["commit", "-q", "-m", "refresh: the feed"], at);
+    }
+    tmp
+}
+
+/// The clock `id` of `yidam due --format json`.
+fn clock(root: &Path, id: &str) -> serde_json::Value {
+    let done = common::yidam()
+        .args(["due", "--format", "json"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
+    let clocks = report["clocks"].as_array().unwrap();
+    clocks.iter().find(|c| c["id"] == id).unwrap().clone()
+}
+
+/// The superseded clock reads what each entry held at each commit, from the log that dates it.
+#[test]
+fn a_source_with_two_versions_costs_no_second_read() {
+    let tmp = versioned();
+    let root = tmp.path();
+    let detail = clock(root, "superseded")["detail"].to_string();
+    assert!(
+        detail.contains("1 node(s) cite 1 of 1 source(s)"),
+        "{detail}"
+    );
+    assert_eq!(catalog_log_spawns(root, &["due"]), 1);
+    assert_eq!(catalog_log_spawns(root, &["cycle"]), 1);
+}
+
+/// While a merge is open the ages are those of the commit about to be made, and the versions
+/// are still `HEAD`'s. The two logs differ, so each is read.
+#[test]
+fn an_open_merge_dates_the_catalog_from_both_parents() {
+    let tmp = versioned();
+    let root = tmp.path();
+    let trunk = out(root, &["branch", "--show-current"]);
+    git(root, &["switch", "-q", "-c", "side"]);
+    let entry = "---\nttl_days: 30\n---\n\n# From the side\n";
+    std::fs::write(root.join(".yidam/catalog/side.md"), entry).unwrap();
+    git(root, &["add", "."]);
+    let args = ["commit", "-q", "-m", "establish: a side source"];
+    git_at(root, &args, "2026-01-04T00:00:00Z");
+    git(root, &["switch", "-q", &trunk]);
+    git(root, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+
+    let detail = clock(root, "catalog")["detail"].to_string();
+    assert!(detail.contains("2 expired"), "{detail}");
+    assert!(!detail.contains("no date to measure"), "{detail}");
+    let detail = clock(root, "superseded")["detail"].to_string();
+    assert!(
+        detail.contains("1 node(s) cite 1 of 1 source(s)"),
+        "{detail}"
+    );
+    assert_eq!(catalog_log_spawns(root, &["due"]), 2);
+}
+
+/// Every step of a plan is held to the same commit's table declarations, and reading them
+/// checks out the whole catalog.
+#[test]
+fn a_dry_run_reads_the_catalog_once_however_many_steps_it_plans() {
+    let tmp = repo();
+    let root = tmp.path();
+    let manifest = ["one", "two", "three"].map(|step| {
+        format!(
+            "[capability.{step}]\nkind = \"calculator\"\nrun = [\"true\"]\n\
+             reads = [\"data/**\"]\nwrites = [\".yidam/catalog/{step}.md\"]\n\
+             verb = \"compute\"\n"
+        )
+    });
+    std::fs::write(root.join(".yidam/capabilities.toml"), manifest.join("\n")).unwrap();
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::write(root.join("data/in.tsv"), "a\n1\n").unwrap();
+    git(root, &["add", "."]);
+    let args = ["commit", "-q", "-m", "establish: three steps"];
+    git_at(root, &args, FIXTURE_DATE);
+
+    for args in [&["run", "--dry-run"][..], &["cycle"][..]] {
+        let spawned = spawned(root, args);
+        let checkouts = |of: &str| {
+            spawned
+                .iter()
+                .filter(|l| l.contains("git checkout-index") && l.contains(of))
+                .count()
+        };
+        assert_eq!(checkouts("yidam-run-in-"), 3, "{args:?}: {spawned:#?}");
+        assert_eq!(checkouts("yidam-run-catalog-"), 1, "{args:?}: {spawned:#?}");
+    }
 }
 
 #[test]

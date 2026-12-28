@@ -208,7 +208,7 @@ impl Opened {
             // A live path's `corpus/` is under the sibling's `.yidam/`, with its pin above that.
             manifest: match owner.parent() {
                 Some(root) if owner.ends_with(".yidam") => PinAt::Disk(root.to_path_buf()),
-                _ => PinAt::Nowhere,
+                _ => PinAt::Installed(name.to_string()),
             },
         }
     }

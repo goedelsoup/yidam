@@ -520,6 +520,7 @@ impl ServerState {
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
         let claim_fields = crate::claims::ClaimFields::load(&crate::paths::yidam_corpus_dir(root));
+        let pin = crate::newer::PinAt::Disk(root.to_path_buf());
         let ontology: Vec<crate::corpus::Class> = model
             .classes
             .iter()
@@ -528,6 +529,7 @@ impl ServerState {
                     c.filename.clone(),
                     String::from_utf8_lossy(&c.content).into_owned(),
                 )
+                .explained(&pin)
             })
             .collect();
         let classes = ontology
@@ -1196,7 +1198,13 @@ pub fn serve_mcp_http(
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
     let token = http::token_source(&crate::env::Env::process(), token_file)?;
-    let auth = authentication(token, oauth)?;
+    // A bundle carries no pin (#2749).
+    let pin = match bundle {
+        Some(_) => crate::newer::PinAt::Nowhere,
+        None => crate::paths::resolve_root_in(root, &crate::env::Env::process())
+            .map_or(crate::newer::PinAt::Nowhere, crate::newer::PinAt::Disk),
+    };
+    let auth = authentication(token, oauth, &pin)?;
     let unpacked = match (bundle, root) {
         (Some(_), Some(root)) => anyhow::bail!(
             "`--bundle` and `--root {}` both name the corpus to serve. Pass one.",
@@ -1349,7 +1357,11 @@ fn adopt_profile(state: &mut ServerState, profile: Option<profile::Profile>) {
 /// issuer is unreachable or misconfigured never holds the port: a server that started with no
 /// keys would answer every caller 401 and look exactly like a server whose callers are wrong.
 #[cfg(feature = "serve-http")]
-fn authentication(token: Option<http::TokenDigest>, oauth: Option<&Path>) -> Result<http::Auth> {
+fn authentication(
+    token: Option<http::TokenDigest>,
+    oauth: Option<&Path>,
+    pin: &crate::newer::PinAt,
+) -> Result<http::Auth> {
     Ok(match (token, oauth) {
         (Some(_), Some(path)) => anyhow::bail!(
             "`--oauth {}` and a static bearer token ({} or `--token-file`) were both given. \
@@ -1360,7 +1372,7 @@ fn authentication(token: Option<http::TokenDigest>, oauth: Option<&Path>) -> Res
         ),
         (Some(digest), None) => http::Auth::Static(digest),
         (None, Some(path)) => {
-            let verifier = oauth::Verifier::start(oauth::Settings::load(path)?)
+            let verifier = oauth::Verifier::start(oauth::Settings::load(path, pin)?)
                 .map_err(|e| e.context(format!("`--oauth {}`", path.display())))?;
             http::Auth::Provider(Box::new(http::OAuthGate::new(verifier)?))
         }

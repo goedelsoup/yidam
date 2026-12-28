@@ -772,6 +772,17 @@ impl Class {
         }
     }
 
+    /// The class as it is, with [`Self::malformed`] under the line that explains it where the pin
+    /// at `pin` names a later release (#2749). `interval:` is the one table of a class file that
+    /// refuses a key it does not know.
+    pub(crate) fn explained(mut self, pin: &crate::newer::PinAt) -> Self {
+        self.malformed = self.malformed.map(|said| {
+            let newer = crate::newer::cause(said.as_str(), pin);
+            crate::newer::explain_text(said, newer)
+        });
+        self
+    }
+
     /// The class as the SDK publishes it: [`yidam_core::ontology::parse_class`] over this
     /// file's text, named by [`Self::name`], the stem.
     ///
