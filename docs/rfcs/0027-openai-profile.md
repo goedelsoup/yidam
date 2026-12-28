@@ -543,7 +543,7 @@ and not enough to publish citations from.
 #426 lists this as open. It is not — the code answered it, and the answer is forced.
 
 `fetch` takes the id `search` returned. `search` projects `retrieve`, and since #425 both arms of
-`retrieve` return the **qualified** id: the result builder in `retrieve` (`cmd/serve/tools.rs`)
+`retrieve` return the **qualified** id: the result builder in `retrieve` (`cmd/serve/retrieve.rs`)
 resolves a local row's path through `find_node` and takes `qualified_id()`. `get_node` already
 accepts that form — `find_any_node` asks `yidam_core::uri::parse_reference` which corpus an id
 names and reads the dependency when it names one, while `find_node` returns nothing for any id

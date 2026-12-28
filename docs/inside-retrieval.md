@@ -93,7 +93,7 @@ yidam retrieve 'Canyon Outlet' --class gage --k 2 --format json
 ```
 
 The [CLI](../yidam/cli/src/cmd/retrieve.rs) loads server state for this invocation
-and calls the same [tool handler](../yidam/cli/src/cmd/serve/tools.rs) as MCP.
+and calls the same [tool handler](../yidam/cli/src/cmd/serve/retrieve.rs) as MCP.
 A running server reuses its loaded state. Compare the CLI's `results` with
 `result.structuredContent.results` in the MCP reply.
 

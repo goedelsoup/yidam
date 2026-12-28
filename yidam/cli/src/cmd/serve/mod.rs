@@ -23,9 +23,11 @@ mod accept;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
+mod claims;
 pub(crate) mod covers;
 mod doubt;
 mod drafts;
+pub(crate) mod graph;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
@@ -37,6 +39,7 @@ mod reason;
 pub(crate) mod record;
 mod refusal;
 mod resources;
+mod retrieve;
 mod sources;
 pub(crate) mod tools;
 #[cfg(feature = "serve-http")]

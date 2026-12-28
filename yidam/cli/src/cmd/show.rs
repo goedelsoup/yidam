@@ -79,7 +79,7 @@ fn read_alone(root: &std::path::Path, node: &str) -> Result<Option<Value>> {
     if serve.record || serve.record_words {
         return Ok(None);
     }
-    Ok(crate::cmd::serve::tools::get_one(root, node))
+    Ok(crate::cmd::serve::graph::get_one(root, node))
 }
 
 /// Print one node, as `get_node` answers it, projected onto `select` when it is given.
@@ -454,11 +454,11 @@ mod tests {
         let ids: Vec<String> = state.nodes.iter().map(|n| n.id.clone()).collect();
         assert_eq!(ids.len(), 4, "{ids:?}");
         for id in &ids {
-            let alone = crate::cmd::serve::tools::get_one(root, id);
+            let alone = crate::cmd::serve::graph::get_one(root, id);
             let served = call(&mut state, "get_node", &json!({ "id": id })).unwrap();
             assert_eq!(alone, Some(served), "{id}");
         }
-        let acme = crate::cmd::serve::tools::get_one(root, "org/acme").unwrap();
+        let acme = crate::cmd::serve::graph::get_one(root, "org/acme").unwrap();
         assert_eq!(
             acme["aliases"],
             json!([{"name": "Acme Co"}, {"name": "ACM"}])
@@ -474,7 +474,7 @@ mod tests {
             "org/../org/acme",
             "upstream::org/acme",
         ] {
-            assert_eq!(crate::cmd::serve::tools::get_one(root, id), None, "{id}");
+            assert_eq!(crate::cmd::serve::graph::get_one(root, id), None, "{id}");
         }
     }
 

@@ -45,7 +45,7 @@ over standard input.
 }
 ```
 
-The [tool handler](../yidam/cli/src/cmd/serve/tools.rs) calls `query::run_on`
+The [tool handler](../yidam/cli/src/cmd/serve/graph.rs) calls `query::run_on`
 directly in the server process. The handler passes the stored graph and query options.
 Each call reuses that graph without launching another CLI process.
 
