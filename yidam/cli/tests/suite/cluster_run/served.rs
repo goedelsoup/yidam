@@ -10,6 +10,9 @@ use crate::serve_http as http;
 
 const ADA: &str = "Ada Lovelace <ada@example.org>";
 
+/// A node of the corpus every server here serves.
+const NODE: &str = "concept/low-flow";
+
 /// What the token's subject, `00u1`, is mapped to here. `drafts.rs`'s corpus maps two others.
 const MAPPED: &str = r#"
 [serve]
@@ -534,6 +537,16 @@ fn a_stalled_upstream_stops_neither_probe_and_the_call_ends() {
         .recv_timeout(Duration::from_secs(60))
         .expect("`propose` reaches the upstream");
 
+    // Nor any call that reads (#2715).
+    let read = ask("POST", "/mcp", a_read().to_string())
+        .recv_timeout(Duration::from_secs(4))
+        .expect("a read waited for a stalled tool call");
+    assert_read(&read);
+    assert!(
+        matches!(call.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the call ended before the read was asked, so nothing was stalled"
+    );
+
     for (path, says) in [("/healthz", "live\n"), ("/readyz", "ready\n")] {
         let probe = ask("GET", path, String::new())
             .recv_timeout(Duration::from_secs(4))
@@ -560,4 +573,114 @@ fn a_stalled_upstream_stops_neither_probe_and_the_call_ends() {
         .recv_timeout(Duration::from_secs(30))
         .expect("the server answers the next call");
     assert_eq!(http::status_of(&listed), 200, "{listed}");
+}
+
+/// A `get_node` of a node the served corpus holds.
+fn a_read() -> Value {
+    json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "get_node", "arguments": {"id": NODE}}})
+}
+
+/// `response` is [`a_read`]'s answer, and holds the node.
+fn assert_read(response: &str) {
+    assert_eq!(http::status_of(response), 200, "{response}");
+    let answer: Value = serde_json::from_str(http::body_of(response)).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(
+        answer["result"]["structuredContent"]["id"], NODE,
+        "{answer}"
+    );
+}
+
+/// A vault that accepts a connection and never answers holds one call, and no read (#2715).
+///
+/// `propose` here holds its credentials already, so the request that stalls is to S3: up to
+/// 122 s, where STS above is 22. While it waits, `get_node` is answered, three times over. A
+/// second `propose` is not: a write takes its turn behind the one in progress.
+///
+/// Nothing here waits for the stalled call to end. `server` is dropped and killed with it open.
+#[test]
+fn a_stalled_vault_holds_the_write_behind_it_and_no_read() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+
+    let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = format!("http://{}", upstream.local_addr().unwrap());
+    let (reached, was_reached) = mpsc::channel();
+    std::thread::spawn(move || {
+        // Held open: a closed connection is an answer.
+        let mut held = Vec::new();
+        for sock in upstream.incoming() {
+            held.push(sock);
+            let _ = reached.send(());
+        }
+    });
+
+    let server = http::start_with_env(
+        &dir,
+        &[
+            "--oauth",
+            &v.oauth,
+            "--drafts",
+            "--vault-url",
+            "s3://bucket",
+            "--vault-endpoint",
+            &silent,
+        ],
+        None,
+        &[
+            ("AWS_ACCESS_KEY_ID", Path::new("AKIAEXAMPLE")),
+            ("AWS_SECRET_ACCESS_KEY", Path::new("example")),
+            ("AWS_REGION", Path::new("us-east-1")),
+        ],
+    );
+    let ask = |body: Value| {
+        let (tx, rx) = mpsc::channel();
+        let addr = server.addr.clone();
+        let auth = format!("Bearer {}", http::oauth_fixture("subject.jwt"));
+        std::thread::spawn(move || {
+            let headers = [
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("authorization", auth.as_str()),
+            ];
+            let body = body.to_string();
+            let _ = tx.send(http::request(&addr, "POST", "/mcp", &headers, &body));
+        });
+        rx
+    };
+    let propose = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "propose", "arguments": {}}})
+    };
+    let open = |call: &mpsc::Receiver<String>, when: &str| {
+        let answered = call.try_recv();
+        assert!(
+            matches!(answered, Err(mpsc::TryRecvError::Empty)),
+            "the stalled call ended {when}, so nothing was stalled: {answered:?}"
+        );
+    };
+
+    let stalled = ask(propose(1));
+    was_reached
+        .recv_timeout(Duration::from_secs(60))
+        .expect("`propose` reaches the vault");
+
+    let second = ask(propose(2));
+    for _ in 0..3 {
+        let read = ask(a_read())
+            .recv_timeout(Duration::from_secs(4))
+            .expect("a read waited for a stalled write");
+        assert_read(&read);
+        open(&stalled, "before a read was answered");
+    }
+    let early = second.recv_timeout(Duration::from_secs(3));
+    assert!(
+        early.is_err(),
+        "a second write ran beside the first: {early:?}"
+    );
+    open(&stalled, "before the second write was asked about");
 }

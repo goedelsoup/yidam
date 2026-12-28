@@ -23,10 +23,11 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 
+use crate::cmd::lint::checks::class_of;
 use crate::cmd::query::at::{self, Blobs};
 use crate::report::Format;
 
-use super::{class_of, node_id, Opened};
+use super::opened::{node_id, Opened};
 
 pub(crate) mod identity;
 pub(crate) mod links;
@@ -206,7 +207,7 @@ fn evaluate_both(
     identity: &Identity,
 ) -> Result<(Vec<NormChange>, GapChange, Vec<StateFailure>)> {
     let evaluated = |state: &State, which: &str| {
-        super::evaluate(&state.binding, &state.corpora)
+        super::evaluate::evaluate(&state.binding, &state.corpora)
             .map(|(report, _)| report)
             .map_err(|e| {
                 let why = format!("at {which} ({}): {e:#}", state.short());

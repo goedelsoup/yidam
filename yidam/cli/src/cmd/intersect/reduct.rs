@@ -25,9 +25,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value as Json};
 
+use super::binding::Layer;
+use super::decl::RoleFile;
+use super::maps::Direction;
+use super::opened::node_id;
 #[cfg(feature = "calculators-gluon")]
-use super::ParameterRow;
-use super::{class_of, node_id, Direction, Edges, Layer, Node, RoleFile};
+use super::report::ParameterRow;
+use crate::cmd::lint::checks::class_of;
+use crate::corpus::{Edges, Node};
 
 /// The two seeds a reduct's tokens are drawn from. The first is the baseline, the second is
 /// the `tokens` variation of the law.
@@ -165,7 +170,7 @@ impl Reduct {
                 .map(|t| marshal::Row {
                     node: t.clone(),
                     values: std::iter::once(marshal::Signal {
-                        name: super::SELECTED.to_string(),
+                        name: super::decl::SELECTED.to_string(),
                         value: marshal::Value::Flag(true),
                     })
                     .chain(parameters.iter().map(|p| marshal::Signal {
@@ -359,7 +364,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::cmd::intersect::{Maps, RelBinding};
+    use crate::cmd::intersect::maps::{Maps, RelBinding};
 
     fn node(rel: &str, text: &str) -> Node {
         Node::parse(PathBuf::from("/s").join(rel), rel, text.to_string())
@@ -604,7 +609,7 @@ mod tests {
     #[cfg(feature = "calculators-gluon")]
     #[test]
     fn the_signals_a_measure_reads_are_exactly_the_selection_and_the_parameters() {
-        use crate::cmd::intersect::ParameterRow;
+        use crate::cmd::intersect::report::ParameterRow;
         use crate::gluon_arm::marshal::Value;
 
         let parameters = [

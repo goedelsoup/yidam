@@ -657,7 +657,41 @@ The server binds first and loads second. A large corpus takes a while to load, a
 Both paths and their statuses are in the contract's `transport` section, so a manifest may rely on
 them.
 
-Tool calls run one at a time, and both probes answer while one runs.
+Both probes answer while tool calls run.
+
+### Calls at once
+
+`serve --http` answers each connection's call beside the others. It holds at most 128
+connections, so that is the most calls it answers at once. A call that waits on a remote service
+holds up no other call. A `get_node` is answered while a `propose` waits on a vault, or a
+`retrieve` on an index, that never answers.
+
+Every call answers from one snapshot of the corpus, from its start to its end. `propose` and
+`doubt` are the calls that write. They take turns: one runs at a time, in the order they arrived.
+A write that made a branch reads the corpus again, and puts the new snapshot in place before it
+answers.
+
+| A read that | answers from |
+|---|---|
+| is in progress when a write finishes | the corpus as it was before the write |
+| arrives while a write runs | the corpus as it was before the write, without waiting |
+| arrives after the write was answered | the corpus as it is after the write |
+
+No read answers from part of each. So a caller that waits for its `propose` to answer reads what
+it wrote. A caller that sends a read beside its own `propose` may get the corpus from before it.
+
+Three things still wait:
+
+- **A write behind a write.** A `propose` on a server started with `--drafts` reaches the vault.
+  If the vault never answers, the call fails after up to 122 seconds. The writes behind it wait
+  that long.
+- **A search behind the first search.** Searches share one embedding model, which the first
+  `retrieve` loads. Over `[index.remote]` that call also fetches the index's witness, for up to
+  about 30 seconds. Other searches wait for it, and then embed one at a time.
+- **The server's memory.** Two snapshots are held from a write until the last read of the old one
+  ends.
+
+The stdio server reads one line and answers it before it reads the next, as before.
 
 ### Its stderr, and who reads it
 
