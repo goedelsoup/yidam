@@ -302,7 +302,7 @@ check still reads the old commit. Run `git add` on both.
 **A submodule that cannot be read stops the check where a block reads it.** Your clone may lack the
 commit in the index, or some of its files. `regen --check --staged` then exits 2, and names the
 submodule and the block. Where no block reads there, the gate prints a warning on stderr and goes on. A submodule that
-holds the corpus itself is refused (#2995).
+holds the corpus and cannot be read is refused (#2995).
 
 **Nothing is fetched for a submodule.** Check it out whole at the commit in the index, then run the
 gate again. `git submodule update --init` often does that. In a partial or sparse submodule it may
@@ -931,10 +931,11 @@ Where several tenants take one credential, write one entry for each `host`.
 Replace the credential if an identifier you did not write was fetched, added or resolved through
 such a pack. That includes one an MCP client passed to `resolve_source`.
 
-**A credential that names its `host` could leak too.** That took a pack whose host comes from the
-identifier, and a `pattern` that admits a backslash, as `\S+` does. An identifier such as
-`evil.example\@acme.example.net/…` sent the credential to `evil.example`. That is fixed.
-Replace such a pack's credential on the same terms.
+**An identifier with `\@` in it is now refused, where the credential names its `host`.** This is for a
+pack whose host comes from the identifier, and whose `pattern` admits a backslash, as `\S+` does. With
+`other.example\@acme.example.net/…`, the request went to `other.example`, with the credential for
+`acme.example.net`. Now nothing is sent, and the message names both hosts. Replace the credential if
+such a pack was used with such an identifier.
 
 ### A binding must bind one of a class and a relationship that share a name
 
