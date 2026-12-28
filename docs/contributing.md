@@ -116,7 +116,8 @@ runs: over the default set without `vector-read`, over `--all-features` and over
 
 In parallel, `ci (cli · individual features)` runs Clippy on each remaining feature
 in isolation. It reads the feature list from Cargo metadata. Run `mise run check-features`
-to reproduce both sets of Clippy checks locally.
+to reproduce both sets of Clippy checks locally. The same job then runs `test-lib-no-features`,
+the library's unit tests with no feature on.
 
 The feature check job also builds the test targets of the first two combinations and runs
 the tests that only those builds run. Those are the tests behind a `#[cfg(feature ...)]`, or ignored by a
@@ -131,7 +132,7 @@ UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates fe
 ```
 
 A test whose behaviour changes through a `cfg!` in its body is not selected. Neither is the
-`reports` build, whose tests fail on purpose. **The rest of the full-feature test run is on
+`reports` build, where some tests outside the library fail on purpose. **The rest of the full-feature test run is on
 `main` and weekly, not on PRs.** When a merge queue is on, each queue entry runs it too. A
 failure there does not hold the entry back, because those jobs are not required checks.
 

@@ -881,7 +881,8 @@ jobs:
 
   cli-features-alone:
     # The 14 single-feature Clippy runs took six minutes on PR run 52331161153.
-    # They need neither the test binaries nor the JUnit files from cli-features.
+    # They need neither the test binaries nor the JUnit files from cli-features. The step
+    # after them links one test binary, the library's with no feature on (#3019).
     name: ci (cli · individual features)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -900,7 +901,13 @@ jobs:
           workspaces: yidam/cli
           shared-key: cli-full
           save-if: ${{ false }}
-      - run: mise run check-features-alone
+      - run: .github/scripts/with-sampler.sh mise run check-features-alone
+      # The one test run here. Every other pull-request job that runs tests has the network
+      # features on, so it cannot see a library test that needs one by accident (#3019).
+      - name: The library's unit tests with no feature on
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: .github/scripts/with-sampler.sh mise run test-lib-no-features
 
   cli-features:
     # The compile half of `cli-full`, on the pull request (#922).
