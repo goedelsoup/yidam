@@ -18,7 +18,8 @@
 //! could not be read is not a contract that disagrees, and the alternative is a corpus whose
 //! retrieval stops working because one `GetVectors` was throttled.
 
-use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use super::{Corpora, Filter, Hit, Searched};
 use crate::embed_config::{EmbedConfig, Verdict};
@@ -37,16 +38,21 @@ pub(crate) struct RemoteState {
     pub client: Client,
     /// Lazily initialised on the first search — loading model weights takes seconds and many
     /// sessions never search at all.
-    pub embedder: RefCell<Option<fastembed::TextEmbedding>>,
-    /// The witness verdict, computed once beside the embedder and reused after.
-    pub space: RefCell<Option<Verdict>>,
+    ///
+    /// Behind a lock, so two searches may be asked at once (#2715). The first holds it while
+    /// the model loads and the witness is fetched: no search can be answered before both, so
+    /// the rest wait for exactly what they need. It is released before the query is sent.
+    pub embedder: Mutex<Option<fastembed::TextEmbedding>>,
+    /// The witness verdict, computed once beside the embedder and reused after. Written only
+    /// while [`Self::embedder`] is held.
+    pub space: Mutex<Option<Verdict>>,
     /// Whether the witness says this index's rows carry the class their path derives.
     ///
     /// Beside [`Self::space`] and for the same reason: it is read off the same document, on
     /// the same first-search fetch. `false` until that fetch has happened, which is the
     /// honest state — an index that has told this process nothing has not told it yes — and
     /// the filter is applied after it, never before.
-    pub classes_are_path_derived: std::cell::Cell<bool>,
+    pub classes_are_path_derived: AtomicBool,
     /// Where the query embedder finds its model — the corpus's cache (#1516).
     pub runtime: crate::embedding::Runtime,
 }
@@ -80,7 +86,7 @@ pub(crate) fn search(
 ) -> Result<Searched, String> {
     let session = ops::Session::new(&state.client);
 
-    let mut embedder = state.embedder.borrow_mut();
+    let mut embedder = super::held(&state.embedder);
     if embedder.is_none() {
         // The variant the index recorded, not whichever one the name resolves to (#1925).
         let (model, _, _) =
@@ -116,14 +122,15 @@ pub(crate) fn search(
             // that *disagrees*, which is the only thing that should stop a search.
             None => Verdict::Unverifiable,
         };
-        state
-            .classes_are_path_derived
-            .set(contract.is_some_and(|c| c.classes_are_path_derived()));
-        *state.space.borrow_mut() = Some(verdict);
+        state.classes_are_path_derived.store(
+            contract.is_some_and(|c| c.classes_are_path_derived()),
+            Ordering::Relaxed,
+        );
+        *super::held(&state.space) = Some(verdict);
         *embedder = Some(loaded);
     }
 
-    if matches!(state.space.borrow().as_ref(), Some(Verdict::Mismatch)) {
+    if matches!(super::held(&state.space).as_ref(), Some(Verdict::Mismatch)) {
         return Ok(Searched::SpaceMismatch);
     }
 
@@ -133,11 +140,13 @@ pub(crate) fn search(
         .embed(vec![query.to_string()], None)
         .map_err(|e| format!("embedding query: {e}"))?
         .remove(0);
+    // Before the query is sent: a bucket that never answers holds no other search's embedder.
+    drop(embedder);
 
     // Asked of the witness that was just fetched, and not by the caller: a remote index does
     // not know its own contract until then, and the caller built this filter before the first
     // round trip had happened.
-    let filter = filter.as_applied(state.classes_are_path_derived.get());
+    let filter = filter.as_applied(state.classes_are_path_derived.load(Ordering::Relaxed));
 
     match ops::query(
         &session,

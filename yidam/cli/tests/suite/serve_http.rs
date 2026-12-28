@@ -1489,6 +1489,50 @@ fn a_loopback_server_that_declares_act_proposes_and_the_branch_it_names_exists()
     );
 }
 
+/// Two `propose` calls sent at once are answered one after the other, and reads sent beside
+/// them are all answered (#2715).
+///
+/// The first writes the branch and the second is told it stands, which is what the second of
+/// two calls sent in turn is told. Run beside each other, both would plan against a commit
+/// with no branch on it.
+#[test]
+fn two_writes_at_once_take_turns_and_the_reads_beside_them_are_answered() {
+    let repo = crate::mcp_act_tier::stage_streamflow();
+    let server = start(repo.path(), &[]);
+    let call = |id: u64, name: &str, arguments: Value| {
+        let addr = server.addr.clone();
+        let body = json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":name,"arguments":arguments}});
+        std::thread::spawn(move || {
+            let (status, body) = rpc(&addr, body);
+            assert_eq!(status, 200, "{body}");
+            let v: Value = serde_json::from_str(&body).unwrap();
+            assert!(v.get("error").is_none(), "{v}");
+            v["result"].clone()
+        })
+    };
+
+    let writes: Vec<_> = (0..2).map(|i| call(i, "propose", json!({}))).collect();
+    let reads: Vec<_> = (2..10)
+        .map(|i| call(i, "list_nodes", json!({"limit": 1})))
+        .collect();
+    for read in reads {
+        let answer = read.join().unwrap();
+        assert_ne!(answer["isError"], true, "{answer}");
+        assert!(answer["structuredContent"]["total"].as_u64() > Some(0));
+    }
+    let answers: Vec<Value> = writes.into_iter().map(|w| w.join().unwrap()).collect();
+    let (wrote, refused): (Vec<&Value>, Vec<&Value>) =
+        answers.iter().partition(|a| a["isError"] != true);
+    assert_eq!((wrote.len(), refused.len()), (1, 1), "{answers:?}");
+    let branch = wrote[0]["structuredContent"]["branch"].as_str().unwrap();
+    let why = refused[0]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        why.starts_with("propose-refused: ") && why.contains(branch),
+        "{why}"
+    );
+}
+
 /// A megabyte is the most a body may hold, declared or chunked, and the server answers the next
 /// caller after refusing one.
 #[test]

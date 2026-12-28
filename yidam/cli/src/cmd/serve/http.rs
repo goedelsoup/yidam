@@ -42,7 +42,7 @@
 use std::cell::OnceCell;
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -54,7 +54,6 @@ use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
 
 use super::accept::Accepting;
 use super::oauth::{self, Verifier};
@@ -519,17 +518,6 @@ fn readiness(answered: bool) -> Result<&'static str, Refusal> {
     }
 }
 
-/// [`probe_answer`] while a call holds the corpus, which is then loaded and in use.
-///
-/// Not a wait for the call, which a kubelet reads as a failure, and not a 503: taking a lone
-/// replica out of service would turn a slow answer into none.
-fn busy_answer(probe: Probe) -> Result<&'static str, Refusal> {
-    match probe {
-        Probe::Live => probe_answer(probe, None),
-        Probe::Ready => readiness(true),
-    }
-}
-
 /// The transport's decision about one request, before the body is parsed: who sent it, or why
 /// it is refused.
 pub(crate) fn vet(
@@ -581,18 +569,88 @@ pub(crate) fn classify(msg: &Value) -> Outcome {
 
 /// Dispatch one JSON-RPC request body and render the JSON-RPC response.
 ///
-/// Identical in every respect to the stdio loop's arm, because it calls the same [`super::handle`].
-fn answer(state: &mut ServerState, caller: &Caller, msg: &Value) -> Value {
+/// Identical in every respect to the stdio loop's arm, because it calls what [`super::handle`]
+/// calls. Beside the response, the snapshot a write left: see [`Served`].
+fn answer(state: &ServerState, caller: &Caller, msg: &Value) -> (Value, Option<ServerState>) {
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     let method = msg["method"].as_str().unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
-    match super::handle_as(state, caller, method, &params) {
+    let (answer, reloaded) = super::answered_as(state, caller, method, &params);
+    let response = match answer {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
         Err(e) => json!({
             "jsonrpc": "2.0",
             "id": id,
             "error": {"code": e.code, "message": e.message}
         }),
+    };
+    (response, reloaded)
+}
+
+/// The corpus every call answers from, and the turn a write takes (#2715).
+///
+/// # A call holds a snapshot, and no lock
+///
+/// A call takes the snapshot in place when it starts and answers from it to its end. Nothing
+/// is held meanwhile, so a call waiting on a remote that never answers delays no other: not a
+/// `get_node`, and not a second `retrieve`, beyond the embedder the two share
+/// ([`crate::retrieval`]).
+///
+/// # A write replaces the snapshot, whole
+///
+/// `propose` and `doubt` write a branch and then read the corpus again. That read builds a
+/// second state beside the first ([`ServerState::reloaded`]), and [`Self::replace`] puts it in
+/// place before the write is answered. So:
+///
+/// - a read in progress finishes on the corpus it started from, which is the one before the
+///   write;
+/// - a read that arrives while a write runs answers from that same corpus, and does not wait;
+/// - a read that arrives after the write was answered answers from the corpus after it.
+///
+/// No read answers from part of each. The cost is two snapshots in memory from the reload
+/// until the last read of the old one ends, where one lock held a single state.
+///
+/// # Writes take turns
+///
+/// One at a time, in the order they asked, and a queued one holds no thread. Two at once
+/// would each plan against the same commit and the later reload could put the earlier
+/// corpus back. A `propose` that leaves a draft takes the same turn, which is what keeps a
+/// person to one draft per commit. So a write waiting on a vault that never answers holds
+/// every other write for as long, and no read.
+///
+/// # Why not a read-write lock
+///
+/// It needs the same `Sync` state and gives less. A write waiting for it holds back every
+/// read that arrives after, so one stalled `retrieve` and one `propose` behind it would stop
+/// the server again; and a write would hold it for the whole of its own work.
+pub(crate) struct Served {
+    /// Held only to copy the pointer out or to put another in: never across a call.
+    current: RwLock<Arc<ServerState>>,
+    writing: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Served {
+    fn new(state: ServerState) -> Self {
+        // Many calls read one state at once, which the compiler is asked about here and not
+        // at the first use: under `vector-read` the embedder was a `RefCell`.
+        const fn shared<T: Send + Sync>() {}
+        const _: () = shared::<ServerState>();
+        Self {
+            current: RwLock::new(Arc::new(state)),
+            writing: Arc::default(),
+        }
+    }
+
+    /// The corpus as it is now, kept whole for as long as the caller holds it.
+    fn snapshot(&self) -> Arc<ServerState> {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&current)
+    }
+
+    /// Put `next` in place for every call that starts after this returns.
+    fn replace(&self, next: ServerState) {
+        let next = Arc::new(next);
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = next;
     }
 }
 
@@ -667,28 +725,42 @@ where
     }
 }
 
-/// [`answer`], on a blocking thread, once every call before it has been answered.
+/// [`answer`], on a blocking thread, beside every other call in progress.
 ///
 /// A tool can reach the network, embed a query or run git, and any of them takes seconds. On
-/// the accept thread that stopped every connection and [`HEALTHZ`] for as long (#2696). Calls
-/// still run one at a time, in the order they arrived: the state is one corpus, and a reload
-/// replaces it. What bounds a call is what it does; each outbound client states its limits.
+/// the accept thread that stopped every connection and [`HEALTHZ`] for as long (#2696), and
+/// behind one lock it stopped every other call (#2715). What bounds a call is what it does;
+/// each outbound client states its limits.
 ///
-/// The wait for the lock is async, so a queued call holds no thread, and one whose caller has
-/// gone is dropped. A call that has started runs to its end whoever is listening.
-async fn dispatch(state: &Arc<Mutex<ServerState>>, caller: Caller, msg: Value) -> Value {
+/// A call that may write waits its turn first: see [`Served`]. That wait is async, so a
+/// queued write holds no thread, and one whose caller has gone is dropped. A call that has
+/// started runs to its end whoever is listening.
+async fn dispatch(served: &Arc<Served>, caller: Caller, msg: Value) -> Value {
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
-    let mut state = Arc::clone(state).lock_owned().await;
-    tokio::task::spawn_blocking(move || answer(&mut state, &caller, &msg))
-        .await
-        .unwrap_or_else(|_| {
-            // The panic itself is on stderr, which is the operator's and not the caller's.
-            json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": {"code": -32603, "message": "internal error: the call panicked"}
-            })
+    let turn = match super::writes(&msg) {
+        true => Some(Arc::clone(&served.writing).lock_owned().await),
+        false => None,
+    };
+    let served = Arc::clone(served);
+    let call = move || {
+        // Held to the end of the call, past the reload: the next write plans against it.
+        let _turn = turn;
+        let state = served.snapshot();
+        let (response, reloaded) = answer(&state, &caller, &msg);
+        // Before the answer is sent, so the caller's next read is of what it wrote.
+        if let Some(reloaded) = reloaded {
+            served.replace(reloaded);
+        }
+        response
+    };
+    tokio::task::spawn_blocking(call).await.unwrap_or_else(|_| {
+        // The panic itself is on stderr, which is the operator's and not the caller's.
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {"code": -32603, "message": "internal error: the call panicked"}
         })
+    })
 }
 
 /// Serve one HTTP request. The only function here that touches hyper types.
@@ -696,7 +768,7 @@ async fn dispatch(state: &Arc<Mutex<ServerState>>, caller: Caller, msg: Value) -
 /// `state` is empty until the load finishes, and is set once. `body_timeout` is
 /// [`BODY_TIMEOUT`], and shorter in a test.
 async fn serve_one<B>(
-    state: &OnceCell<Arc<Mutex<ServerState>>>,
+    state: &OnceCell<Arc<Served>>,
     policy: &Policy,
     body_timeout: Duration,
     req: Request<B>,
@@ -736,11 +808,8 @@ where
         policy,
     ) {
         Admission::Probe(probe) => {
-            let answer = match state.get().map(|s| s.try_lock()) {
-                None => probe_answer(probe, None),
-                Some(Ok(state)) => probe_answer(probe, Some(&state)),
-                Some(Err(_)) => busy_answer(probe),
-            };
+            let state = state.get().map(|served| served.snapshot());
+            let answer = probe_answer(probe, state.as_deref());
             return match answer {
                 Ok(body) => respond(Success::Ok, TEXT, Bytes::from(body)),
                 Err(refusal) => refuse(refusal, &words(refusal)),
@@ -793,8 +862,6 @@ where
     };
 
     match classify(&msg) {
-        // The reload RFC-0029 requires is what makes the state mutable at all; see
-        // `ServerState::reload`.
         Outcome::Answer => json_response(&dispatch(state, caller, msg).await),
         // 202 with no body, which the spec requires in those words for a notification or a
         // response. The stdio loop's equivalent is writing nothing at all.
@@ -815,17 +882,16 @@ where
 /// load's own error. So does a listener that is gone, and no other failure to accept: see
 /// [`super::accept`].
 ///
-/// # One thread for connections, and one call at a time
+/// # One thread for connections, and a blocking thread for each call
 ///
 /// Connections interleave on this thread, on a [`tokio::task::LocalSet`]: reading a request,
 /// deciding whether it is admitted and answering a probe take no time worth sharing out. The
 /// OAuth verifier in `policy` holds its keys in a [`std::cell::RefCell`], and a `LocalSet`
 /// needs neither `Send` nor `Sync` of it.
 ///
-/// Answering a call can take seconds, so [`dispatch`] does it on a blocking thread. [`ServerState`]
-/// can cross to one, and cannot be shared by two: it is `Send`, and under `vector-read` not
-/// `Sync`, because the retrieval state holds the embedder and its space verdict in a `RefCell`.
-/// A [`Mutex`] asks only for `Send`, so it is what the state is behind in every build.
+/// Answering a call can take seconds, so [`dispatch`] does it on a blocking thread, and as
+/// many calls are answered at once as there are connections asking: at most
+/// [`MAX_CONNECTIONS`]. They share one [`ServerState`] and none of them holds it: [`Served`].
 pub(crate) fn serve(
     ip: IpAddr,
     port: u16,
@@ -843,7 +909,7 @@ pub(crate) fn serve(
     // runtime, whose `block_on` knows where it is and does not panic on it.
     let local = tokio::task::LocalSet::new();
     crate::runtime::block_on_local(local.run_until(async move {
-        let state: Rc<OnceCell<Arc<Mutex<ServerState>>>> = Rc::new(OnceCell::new());
+        let state: Rc<OnceCell<Arc<Served>>> = Rc::new(OnceCell::new());
         let policy = Rc::new(policy);
 
         let listener = tokio::net::TcpListener::bind(addr)
@@ -874,7 +940,7 @@ pub(crate) fn serve(
                         announce(&loaded);
                     }
                     // Set once, here, and never again: the cell is empty only until this line.
-                    let _ = state.set(Arc::new(Mutex::new(loaded)));
+                    let _ = state.set(Arc::new(Served::new(loaded)));
                     // stderr, not stdout: an HTTP client has no stderr to read, but a person
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote
@@ -1444,11 +1510,117 @@ mod tests {
     /// the one any other caller gets: only a server started with `--drafts` reads who it is.
     #[test]
     fn the_caller_reaches_the_dispatcher() {
-        let mut state = super::super::tests::test_state();
+        let state = super::super::tests::test_state();
         let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
-        let anonymous = answer(&mut state, &Caller::Anonymous, &msg);
-        let subject = answer(&mut state, &Caller::Subject("00u1".into()), &msg);
+        let (anonymous, _) = answer(&state, &Caller::Anonymous, &msg);
+        let (subject, _) = answer(&state, &Caller::Subject("00u1".into()), &msg);
         assert_eq!(anonymous, subject);
+    }
+
+    // ── calls at once (#2715) ─────────────────────────────────────────────────
+
+    fn served() -> Arc<Served> {
+        Arc::new(Served::new(super::super::tests::test_state()))
+    }
+
+    fn call(id: u64, name: &str, arguments: Value) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}})
+    }
+
+    /// While one write has the turn, a read is answered and a second write is not. The turn
+    /// is held here by the test, which is a write that never ends.
+    #[test]
+    fn a_read_is_answered_while_a_write_has_the_turn_and_a_second_write_waits() {
+        let served = served();
+        let id = served.snapshot().nodes[0].id.clone();
+        crate::runtime::block_on_local(async {
+            let turn = Arc::clone(&served.writing).lock_owned().await;
+
+            let read = dispatch(
+                &served,
+                Caller::Anonymous,
+                call(1, "get_node", json!({"id": id})),
+            );
+            let read = tokio::time::timeout(Duration::from_secs(20), read)
+                .await
+                .expect("a read waited for a write");
+            assert_ne!(read["result"]["isError"], true, "{read}");
+
+            for name in ["propose", "doubt"] {
+                let write = dispatch(&served, Caller::Anonymous, call(2, name, json!({})));
+                tokio::pin!(write);
+                let early = tokio::time::timeout(Duration::from_millis(200), &mut write).await;
+                assert!(early.is_err(), "`{name}` ran beside another write");
+            }
+
+            drop(turn);
+            let write = dispatch(&served, Caller::Anonymous, call(3, "propose", json!({})));
+            let write = tokio::time::timeout(Duration::from_secs(20), write)
+                .await
+                .expect("a write is answered once the turn is free");
+            assert_eq!(write["id"], 3);
+        });
+    }
+
+    /// Of the tools the contract lists, two take a turn: the two that can write a branch. A
+    /// call that is not a `tools/call` takes none, whatever it names.
+    #[test]
+    fn the_calls_that_take_a_turn_are_the_two_that_can_write() {
+        let turn: Vec<String> = super::super::tools::contract_tools()
+            .into_iter()
+            .map(|(name, _)| name)
+            .filter(|name| super::super::writes(&call(1, name, json!({}))))
+            .collect();
+        assert_eq!(turn, ["propose", "doubt"]);
+        let listed = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+            "params": {"name": "propose"}});
+        assert!(!super::super::writes(&listed));
+    }
+
+    /// A call answers from the corpus it started with, whole, whatever is put in place
+    /// meanwhile, and a call that starts after answers from the new one, whole.
+    #[test]
+    fn a_call_answers_from_one_corpus_through_a_write() {
+        let corpus = |word: &str| {
+            let mut state = super::super::tests::test_state();
+            state.domain = word.to_string();
+            state.commit = word.to_string();
+            state
+        };
+        let served = Arc::new(Served::new(corpus("before")));
+        let handshake = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"});
+        let named = |state: &ServerState| {
+            let (answer, _) = answer(state, &Caller::Anonymous, &handshake);
+            let corpus = &answer["result"]["capabilities"]["yidam"]["corpus"];
+            (corpus["domain"].clone(), corpus["commit"].clone())
+        };
+
+        let in_progress = served.snapshot();
+        served.replace(corpus("after"));
+        assert_eq!(named(&in_progress), (json!("before"), json!("before")));
+        assert_eq!(named(&served.snapshot()), (json!("after"), json!("after")));
+
+        // And under load: each of these answers names one corpus, never one's domain at the
+        // other's commit.
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let done = &done;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for turn in 0..200 {
+                    served.replace(corpus(["before", "after"][turn % 2]));
+                }
+                done.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                        let (domain, commit) = named(&served.snapshot());
+                        assert_eq!(domain, commit);
+                    }
+                });
+            }
+        });
     }
 
     // ── where the token comes from ────────────────────────────────────────────
@@ -1729,10 +1901,11 @@ mod tests {
         let contract = &super::super::tools::contract()["transport"];
         let signer = Signer::new("k1");
         let verified = current(&signer, &[]);
-        let state = || Arc::new(Mutex::new(super::super::tests::test_state()));
-        let (idle, busy) = (state(), state());
-        let _held = busy.try_lock().unwrap();
-        let states = [None, Some(idle), Some(Arc::clone(&busy))];
+        // The second is busy with a write that does not end. No request here is one, so
+        // each is answered as it is by an idle server.
+        let (idle, busy) = (served(), served());
+        let _held = Arc::clone(&busy.writing).try_lock_owned().unwrap();
+        let states = [None, Some(idle), Some(busy)];
         let policies = [
             (Policy::default(), None, None),
             (
@@ -1796,11 +1969,6 @@ mod tests {
                                     .iter()
                                     .flat_map(|s| bodies.iter().map(move |body| (s, *body)))
                                 {
-                                    let is_busy =
-                                        loaded.as_ref().is_some_and(|s| Arc::ptr_eq(s, &busy));
-                                    if is_busy && reads_a_body {
-                                        continue; // it waits its turn, and this lock is kept
-                                    }
                                     let asked = Asked {
                                         method,
                                         path,
@@ -2025,7 +2193,7 @@ mod tests {
     fn the_http_answer_is_the_stdio_answer() {
         let mut state = super::super::tests::test_state();
         let msg = json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}});
-        let over_http = answer(&mut state, &Caller::Anonymous, &msg);
+        let (over_http, _) = answer(&state, &Caller::Anonymous, &msg);
 
         let direct = super::super::handle(&mut state, "tools/list", &json!({})).unwrap();
         assert_eq!(over_http["result"], direct);

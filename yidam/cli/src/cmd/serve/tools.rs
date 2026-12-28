@@ -435,19 +435,44 @@ pub(crate) fn call_as(
     name: &str,
     args: &Value,
 ) -> Value {
-    let started = std::time::Instant::now();
-    let outcome = dispatch(state, caller, name, args);
-    // `state.record` and `state.commit` are disjoint fields, and the commit is read here rather
-    // than cached at open because an `act` call reloads the snapshot underneath this line.
-    let elapsed = started.elapsed();
-    let reason = match state.record {
-        Some(_) => super::reason::of(state, name, args, &outcome),
-        None => super::reason::Reason::default(),
-    };
-    if let Some(record) = state.record.as_mut() {
-        record.append(&state.commit, name, args, &outcome, &reason, elapsed);
+    let (answer, reloaded) = answered(state, caller, name, args);
+    if let Some(reloaded) = reloaded {
+        *state = reloaded;
     }
-    wrap(outcome)
+    answer
+}
+
+/// [`call_as`], from a snapshot other calls may be answering from at the same moment (#2715).
+///
+/// The second value is the snapshot a write left: the corpus read again, for every call after
+/// this one. `None` from every call that wrote nothing, which is every call but a `propose` or
+/// a `doubt` that made a branch. Whoever holds the state puts it in place, whole, so a reader
+/// answers from the corpus before the write or the one after it.
+pub(crate) fn answered(
+    state: &ServerState,
+    caller: &super::Caller,
+    name: &str,
+    args: &Value,
+) -> (Value, Option<ServerState>) {
+    let started = std::time::Instant::now();
+    let (outcome, reloaded) = dispatch(state, caller, name, args);
+    let elapsed = started.elapsed();
+    // The commit is read from the snapshot a write left rather than cached at open: a record
+    // naming the commit the server started at would attribute a post-write read to the
+    // pre-write corpus.
+    let now = reloaded.as_ref().unwrap_or(state);
+    if let Some(record) = &now.record {
+        let reason = super::reason::of(now, name, args, &outcome);
+        record.append(&now.commit, name, args, &outcome, &reason, elapsed);
+    }
+    (wrap(outcome), reloaded)
+}
+
+/// Whether a call to `name` may write, and so takes its turn behind every other that may.
+///
+/// [`act`] reaches a function that can leave a snapshot only for a name this admits.
+pub(crate) fn writes(name: &str) -> bool {
+    matches!(name, "propose" | "doubt")
 }
 
 /// Every path a `tools/call` can take, before it is wrapped for the wire.
@@ -457,17 +482,33 @@ pub(crate) fn call_as(
 /// have been a second parse of bytes this process had just serialised, on the read path, to
 /// recover fields it was holding a moment earlier.
 fn dispatch(
-    state: &mut ServerState,
+    state: &ServerState,
     caller: &super::Caller,
     name: &str,
     args: &Value,
-) -> Result<Value, Refusal> {
-    // Before `refuse_unbacked`: under a profile a canonical name refuses with `not-in-profile`
-    // whether or not its tier is backed (RFC-0027 §2), and the profile's own tools render the
-    // read arms below rather than adding to them.
-    if let Some(profile) = state.profile.clone() {
-        return super::profile::dispatch(state, &profile, name, args);
+) -> (Result<Value, Refusal>, Option<ServerState>) {
+    if writes(name) && state.profile.is_none() {
+        return match write(state, caller, name, args) {
+            Ok((value, reloaded)) => (Ok(value), reloaded),
+            Err(refusal) => (Err(refusal), None),
+        };
     }
+    (read(state, name, args), None)
+}
+
+/// A call to a tool that may write: the checks every call meets, and then [`act`].
+fn write(
+    state: &ServerState,
+    caller: &super::Caller,
+    name: &str,
+    args: &Value,
+) -> Result<(Value, Option<ServerState>), Refusal> {
+    admitted(state, name, args)?;
+    act(state, caller, name, args)
+}
+
+/// What every canonical call meets before its tool runs.
+fn admitted(state: &ServerState, name: &str, args: &Value) -> Result<(), Refusal> {
     if let Some(refusal) = refuse_unserved(state, name) {
         return Err(refusal);
     }
@@ -477,14 +518,20 @@ fn dispatch(
     if let Some(refusal) = super::drafts::not_served(state, name) {
         return Err(refusal);
     }
-    check_arguments(name, args)?;
-    // The write tier, dispatched before the read arms and returning early, because it is the
-    // only path that may leave the snapshot below it stale. Everything after this line reads
-    // `&*state` and could not tell a reload had happened.
-    if let Some(outcome) = act(state, caller, name, args) {
-        return outcome;
+    check_arguments(name, args)
+}
+
+/// Every call that only reads, which cannot leave a snapshot behind it.
+fn read(state: &ServerState, name: &str, args: &Value) -> Result<Value, Refusal> {
+    // Before `refuse_unbacked`: under a profile a canonical name refuses with `not-in-profile`
+    // whether or not its tier is backed (RFC-0027 §2), and the profile's own tools render the
+    // read arms below rather than adding to them.
+    if let Some(profile) = &state.profile {
+        return super::profile::dispatch(state, profile, name, args);
     }
+    admitted(state, name, args)?;
     match name {
+        "cycle" => act_cycle(state),
         "retrieve" => super::retrieve::retrieve(state, args),
         "get_node" => super::graph::get_node(state, args),
         "neighbors" => super::graph::neighbors(state, args),
@@ -536,15 +583,15 @@ pub(super) fn internal(e: impl std::fmt::Display) -> Refusal {
 
 // ── the act tier ──────────────────────────────────────────────────────────────
 
-/// The `act` tier's three tools, or `None` for a name that is not one of them.
+/// The `act` tier's two tools that write. `cycle`, the third, is an arm of [`read`].
 ///
-/// # Why this is a separate arm and not three more lines in the match below
+/// # Why this is a separate function and not two more lines in that match
 ///
-/// Every read tool takes `&ServerState` and could take `&*state` here. These need the
-/// mutable borrow — `propose` and `doubt` write, and a write reloads the snapshot — and
-/// returning early keeps that borrow from spanning the read arms. It also puts the whole of
-/// what this server may do to a repository in one function, which is the thing a reviewer asks
-/// about.
+/// Every read tool answers a value and nothing else. These answer a value and, where they
+/// wrote, the snapshot read after the write, which replaces the one every later call answers
+/// from. Keeping them apart puts the whole of what this server may do to a repository in one
+/// function, which is the thing a reviewer asks about, and lets a transport that answers many
+/// calls at once give a write its turn by name ([`writes`]).
 ///
 /// # What a write may be
 ///
@@ -562,20 +609,20 @@ pub(super) fn internal(e: impl std::fmt::Display) -> Refusal {
 /// Nothing else is reachable. There is no `merge`, no `run`, no `index-build`, and adding one
 /// is a contract event under RFC-0005 rather than an arm in this match.
 fn act(
-    state: &mut ServerState,
+    state: &ServerState,
     caller: &super::Caller,
     name: &str,
     args: &Value,
-) -> Option<Result<Value, Refusal>> {
-    Some(match name {
+) -> Result<(Value, Option<ServerState>), Refusal> {
+    match name {
         "propose" => match super::drafts::propose(state, caller, args) {
-            Some(drafted) => drafted,
+            // A draft is left in the vault and the served corpus is not written.
+            Some(drafted) => Ok((drafted?, None)),
             None => act_propose(state, args),
         },
-        "doubt" => super::doubt::doubt(state, args),
-        "cycle" => act_cycle(state),
-        _ => return None,
-    })
+        // The one other name [`writes`] admits, and [`dispatch`] sends no other here.
+        _ => super::doubt::doubt(state, args),
+    }
 }
 
 /// `propose` over MCP — draft the commits the gate's findings license, onto a branch.
@@ -598,7 +645,7 @@ fn act(
 /// **The snapshot is reloaded after a write**, so the `get_node` the agent runs next answers
 /// from the corpus this call produced. See [`ServerState::reload`] for what that changed about
 /// a published promise.
-fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> {
+fn act_propose(state: &ServerState, args: &Value) -> Result<(Value, Option<ServerState>), Refusal> {
     // Not read as absent: that would write a branch for a caller who asked a question.
     if !args["draft"].is_null() {
         return Err(Code::ProposeRefused.refuse(
@@ -627,12 +674,15 @@ fn act_propose(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> 
     // Only where something was written. A dry run and a run with nothing to propose both
     // leave the corpus exactly as it was, and reloading for them would pay the startup cost
     // to arrive at the same snapshot.
-    if wrote {
-        state
-            .reload()
-            .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(format!("{e:#}")))?;
-    }
-    Ok(value)
+    let reloaded = match wrote {
+        true => Some(
+            state
+                .reloaded()
+                .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(format!("{e:#}")))?,
+        ),
+        false => None,
+    };
+    Ok((value, reloaded))
 }
 
 /// A `propose` report as the contract answers it.
