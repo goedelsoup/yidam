@@ -2824,8 +2824,8 @@ archive = "wayback"
 - **Auth.** Each credential is read from the named variable and sent in the header or query
   parameter the pack names. A bare name is refused, since it says nothing of where to send it.
   A credential with a `host` is read and sent only on a request to that host. A request to a host
-  no credential names is refused, naming both, and the run exits 1. A host the pack's own address
-  writes out is [the exception](source-packs.md#transport).
+  no credential names is refused, naming both, and the run exits 1. The exception is a host the pack's
+  addresses write out, where they [write out every `host` too](source-packs.md#transport).
   No credential reaches the report, the entry or the commit. A credentialed request follows
   redirects only on its own host.
 - **Spacing.** `min_interval` holds between two requests to one host, across one run.

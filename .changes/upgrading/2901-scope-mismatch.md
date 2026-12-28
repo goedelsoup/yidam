@@ -12,8 +12,14 @@ A host the pack writes out in an address is still asked without a credential. Th
 pack does this for `static.case.law`. Every `host` in `auth` must be written out in an address too. No pack the template ships is affected, and neither is a pack
 with no `auth`.
 
-**What to do.** Run `yidam source check`, and correct any `host` it says no address reaches. Then run
-`yidam catalog fetch`, and read each refusal:
+**What to do.** Run `yidam source check`, and correct each error it reports. It reads no network.
+It refuses a `host` that no address of the pack can reach. It does not catch every misspelt `host`.
+A slot in an address's host can be filled to read a name. So with `https://{host}/…`, any `host`
+name passes.
+
+Then run `yidam catalog fetch`. It settles this for the identifiers the catalog holds. It misses one
+case. Where a request takes two `auth` entries and one `host` is misspelt, it sends one credential
+and says nothing. Read each refusal:
 
 - Where the identifier names the wrong host, correct the identifier.
 - Where the host takes the same credential, add an `auth` entry for that `host`.
