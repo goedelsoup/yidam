@@ -288,7 +288,16 @@ That needs every `host` in `auth` to be written out in an address too.
 Otherwise the `host` may be a misspelling, and the request is refused.
 To read public tenants beside a private one, put them in a pack with no `auth`.
 
+`host` is a DNS name of lowercase ASCII letters, digits, hyphens and dots.
+An IPv6 literal or a Unicode name there is refused.
+A `host` is compared as text with the host the address writes, with its ASCII letters lowercased.
+Neither side is converted. So an `xn--…` `host` matches an address that writes the punycode form,
+and not one that writes the Unicode form.
+
 `source check` also refuses a `host` that none of the pack's addresses reach.
+A slot in a host reaches any name it can be filled to read.
+So with `https://{host}/…`, `source check` passes a misspelt `host`.
+`catalog fetch` then refuses the request.
 An unset scoped variable leaves the pack ready, and only a request to its host is refused.
 
 Use `blocked` for a publisher that refuses automated clients.
