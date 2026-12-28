@@ -41,14 +41,29 @@ pub(crate) enum Change<'a> {
         property: &'a str,
         what: String,
     },
-    /// An edge has another class at its authoring end.
+    /// `what` happened to an edge that `class` authors.
     Edge {
         class: &'a str,
         relationship: &'a str,
         /// The classes its links land on. An empty one is any class.
         targets: Vec<String>,
-        to: &'a str,
+        links: Links,
+        what: String,
     },
+    /// The instances of a class are not the ones they were, which `what` says.
+    Class { class: &'a str, what: String },
+}
+
+/// Which links of a changed edge a query has to follow to be affected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Links {
+    /// Each one the class authors, wherever a query says it lands.
+    All,
+    /// Those that land on a target. Others by the same relationship stay.
+    Landing,
+    /// Those a query names a target of. The links stay and their target is another class, so a
+    /// `*` there still reads them.
+    Named,
 }
 
 /// What a change does to one query.
@@ -66,8 +81,17 @@ impl Change<'_> {
         let Ok(parsed) = lang::parse(query) else {
             return Reading::Same;
         };
-        if let Self::Edge { .. } = self {
-            return self.hops(&parsed).map_or(Reading::Same, Reading::Left);
+        match self {
+            Self::Edge { .. } => {
+                return self.hops(&parsed).map_or(Reading::Same, Reading::Left);
+            }
+            Self::Class { class, what } => {
+                return match parsed.steps.iter().any(|s| s.class == *class) {
+                    true => Reading::Left(format!("it has a step at `{class}`, {what}")),
+                    false => Reading::Same,
+                };
+            }
+            _ => {}
         }
         let mut changed = false;
         for step in &parsed.steps {
@@ -103,7 +127,7 @@ impl Change<'_> {
             | Self::Lost {
                 class, property, ..
             } => (*class, *property),
-            Self::Edge { .. } => return Ok(None),
+            Self::Edge { .. } | Self::Class { .. } => return Ok(None),
         };
         let any = step.class == "*";
         if pred.prop != property || !(any || step.class == class) {
@@ -155,24 +179,27 @@ impl Change<'_> {
                     "`{at}[{filter}]` filters on `{class}.{property}`, which {what}"
                 ))
             }
-            Self::Edge { .. } => Ok(None),
+            Self::Edge { .. } | Self::Class { .. } => Ok(None),
         }
     }
 
-    /// The first hop or count of links that a moved edge changes, and what changed.
+    /// The first hop or count of links that a change to an edge reaches, and what changed.
     fn hops(&self, query: &Query) -> Option<String> {
         let Self::Edge {
             class,
             relationship,
             targets,
-            to,
+            links,
+            what,
         } = self
         else {
             return None;
         };
         // An edge that declares no target lands on any class.
-        let lands =
-            |s: &Step| s.class == "*" || targets.iter().any(|t| t.is_empty() || *t == s.class);
+        let lands = |s: &Step| match s.class.as_str() {
+            "*" => *links != Links::Named,
+            class => targets.iter().any(|t| t.is_empty() || t == class),
+        };
         let authors = |s: &Step| s.class == *class || s.class == "*";
         let hop = query.hops.iter().enumerate().find_map(|(i, hop)| {
             let (left, right) = query.ends(i);
@@ -182,7 +209,7 @@ impl Change<'_> {
             };
             let moved = hop.relationship == *relationship
                 && authors(author)
-                && (author.class == *class || lands(landing));
+                && ((*links == Links::All && author.class == *class) || lands(landing));
             moved.then(|| hop.spelled())
         });
         let count = || {
@@ -190,7 +217,7 @@ impl Change<'_> {
                 let moved = |p: &&Pred| {
                     p.prop == *relationship
                         && match p.degree {
-                            Some(Dir::Out) => authors(step),
+                            Some(Dir::Out) => *links != Links::Named && authors(step),
                             Some(Dir::In) => lands(step),
                             None => false,
                         }
@@ -200,9 +227,7 @@ impl Change<'_> {
             })
         };
         let named = hop.or_else(count)?;
-        Some(format!(
-            "`{named}` follows `{relationship}`, which moved from `{class}` to `{to}`"
-        ))
+        Some(format!("`{named}` follows `{relationship}`, which {what}"))
     }
 }
 
@@ -331,7 +356,8 @@ mod tests {
             class: "reach",
             relationship: "gaged",
             targets: vec!["gage".into()],
-            to: "river",
+            links: Links::All,
+            what: "moved from `reach` to `river`".into(),
         };
         left(
             &change,
@@ -362,9 +388,72 @@ mod tests {
             class: "reach",
             relationship: "gaged",
             targets: vec![String::new()],
-            to: "river",
+            links: Links::All,
+            what: "moved from `reach` to `river`".into(),
         };
         left(&change, &["* -gaged-> gage", "gage[#^gaged=1]"]);
         same(&change, &["weir -gaged-> gage", "gage[#gaged=1]"]);
+    }
+
+    /// One target of several is gone, so a query is affected where it can land there.
+    #[test]
+    fn an_edge_removed_at_one_target_is_named_where_a_query_lands_on_it() {
+        let change = Change::Edge {
+            class: "reach",
+            relationship: "gaged",
+            targets: vec!["gage".into()],
+            links: Links::Landing,
+            what: "was removed from `reach`".into(),
+        };
+        left(
+            &change,
+            &[
+                "reach -gaged-> gage",
+                "reach -gaged-> *",
+                "* -gaged-> gage",
+                "reach[#gaged=1]",
+                "gage[#^gaged=1]",
+            ],
+        );
+        same(
+            &change,
+            &["reach -gaged-> weir", "weir[#^gaged=1]", "weir[#gaged=1]"],
+        );
+    }
+
+    /// The links stay, so only a query that names the old target is wrong.
+    #[test]
+    fn a_retargeted_edge_is_named_where_a_query_names_the_old_target() {
+        let change = Change::Edge {
+            class: "reach",
+            relationship: "gaged",
+            targets: vec!["gage".into()],
+            links: Links::Named,
+            what: "now targets `weir`".into(),
+        };
+        left(
+            &change,
+            &["reach -gaged-> gage", "gage <-gaged- *", "gage[#^gaged=1]"],
+        );
+        same(
+            &change,
+            &[
+                "reach -gaged-> *",
+                "reach -gaged-> weir",
+                "reach[#gaged=1]",
+                "*[#^gaged=1]",
+                "weir -gaged-> gage",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_class_with_other_instances_is_named_at_its_steps_only() {
+        let change = Change::Class {
+            class: "gage",
+            what: "which was merged into `station`".into(),
+        };
+        left(&change, &["gage", "reach -r-> gage[units=x]"]);
+        same(&change, &["*", "reach[gage=1]", "reach~\"gage\"", "gages"]);
     }
 }

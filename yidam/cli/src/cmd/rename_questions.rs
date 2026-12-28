@@ -19,7 +19,7 @@
 //!
 //! A goal also names classes, in its `anchored:` query. A class rename leaves that query naming a
 //! class the corpus does not have, and `bench` rejects it, so those names change with the ids.
-//! After a split or a merge, which class a step meant is the author's to say.
+//! After a split or a merge, which class a step meant is the author's to say, so the goal is named.
 //!
 //! A query filters on properties and values too. [`refilter`] rewrites those a migration renames,
 //! where [`super::rename_filters`] can say what the query means, and names each other goal the
@@ -220,8 +220,11 @@ pub(crate) struct Refiltered {
     pub unread: Option<Unhandled>,
 }
 
-/// The goal set under `root` with every query's filters following `change`.
-pub(crate) fn refilter(root: &Path, change: &FilterChange) -> Refiltered {
+/// The goal set under `root` with every query's filters following `changes`.
+///
+/// A query is read by each, and what the first one it is affected by says of it is what happens to
+/// it. Only a migration that rewrites no query gives more than one.
+pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
     let mut out = Refiltered::default();
     let unread = |line: Option<usize>, text: String| {
         Some(Unhandled {
@@ -243,7 +246,11 @@ pub(crate) fn refilter(root: &Path, change: &FilterChange) -> Refiltered {
         return out;
     }
     let goals = queries(&was);
-    let reads: Vec<Reading> = goals.iter().map(|(_, q)| change.reads(q)).collect();
+    let read = |query: &str| {
+        let mut each = changes.iter().map(|c| c.reads(query));
+        each.find(|r| *r != Reading::Same).unwrap_or(Reading::Same)
+    };
+    let reads: Vec<Reading> = goals.iter().map(|(_, q)| read(q)).collect();
     let rewritten = |query: &str| {
         let i = goals.iter().position(|(_, q)| q == query)?;
         match &reads[i] {
@@ -934,7 +941,7 @@ questions:
             set: vec!["old".into()],
             declared: "string".into(),
         };
-        let out = refilter(tmp.path(), &change);
+        let out = refilter(tmp.path(), &[change]);
         let (now, missed) = apply(&GOALS, text, &out.edits.iter().collect::<Vec<_>>());
         assert!(missed.is_empty(), "{missed:?}");
         (out, now)

@@ -3420,8 +3420,8 @@ in a goal's `expect`, in `goals.yml`. So does each `yidam migrate` step that mov
 Comments, order and every other byte stay as written. The plan lists each of these edits, and the
 count includes them.
 
-`migrate class` also renames the class in a goal's `anchored` query. After a `split` or a `merge`,
-read the queries that name either class. `bench` says so where one names a class that is gone.
+`migrate class` also renames the class in a goal's `anchored` query. A `split` or a
+`merge` rewrites no query, because it cannot say which class a step meant.
 
 `migrate property` and `migrate value` rewrite a query's filters, at each step that names the class.
 Some filters are left as they are:
@@ -3430,8 +3430,18 @@ Some filters are left as they are:
 - A value filter that would then select other values. An example is `~` with part of a value.
 
 The report names each goal it leaves, with the reason, and changes nothing in that goal.
-`move-property`, `remove-property`, `retype` and `move-edge` rewrite no query. They name each goal
-whose query uses what changed. In `--format json` these goals are rows of `unhandled`.
+Nine more migrations rewrite no query. They name each goal whose query uses what changed:
+
+| Migration | The goals it names |
+|---|---|
+| `move-property`, `remove-property`, `retype`, `promote` | Those that filter on the property |
+| `move-edge`, `remove-edge` | Those that follow the edge, or count its links |
+| `edge` | Those that follow the edge to the old target. A `*` step still reads the links |
+| `split` | Those with a step at the class, which now has fewer instances |
+| `merge` | Those with a step at either class. One is gone, and the other has more instances |
+
+A named goal can still be right, after a `split` for example. In `--format json` these goals are rows
+of `unhandled`.
 
 A set that cannot be read is left alone, and the report names it. An id or a query
 with an escape in it cannot be edited in place. It refuses the whole command. So does a goal that
