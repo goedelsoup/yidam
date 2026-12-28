@@ -18,14 +18,13 @@ use super::binding::{role_and_layer, Binding, Corpora, Layer};
 use super::decl::LayerDecl;
 use super::maps::{translate, Maps, Translation};
 use super::opened::{node_id, Opened};
+use super::precedence::{overlaps, pairs_nothing, preempt, resolve_precedence, violations};
 use super::report::{
     Basis, Failure, FileRow, FixtureRow, Gap, LayerBasis, LayerRow, NormRow, QuantityRow,
     RoleNormRow, RoleRow, RunReport, Spelled, SubjectRow, SummaryRow, VerdictRow, GAP_KINDS,
 };
 use super::role::{Norm, Role, FIXTURE_DIR};
-use super::{
-    judge, measure, overlaps, pairs_nothing, preempt, reduct, resolve_precedence, violations,
-};
+use super::{judge, measure, reduct};
 
 impl Failure {
     /// A rule file's refusal, as the report writes it: a judge's module or a measure's script.

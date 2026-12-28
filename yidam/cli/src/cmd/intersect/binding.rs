@@ -15,8 +15,9 @@ use super::decl::{
 use super::maps::{Direction, Maps, RelBinding};
 use super::opened::Opened;
 use super::pins::{require_pinned_layer, require_pinned_subject};
+use super::precedence::{refuse_circle, refuse_sides, Circle};
 use super::role::{role_in, Role};
-use super::{collate, names_missing, refuse_circle, refuse_sides, Circle};
+use super::{collate, names_missing};
 
 /// A binding's layer, checked against its role and its subject.
 pub(super) struct Layer {
