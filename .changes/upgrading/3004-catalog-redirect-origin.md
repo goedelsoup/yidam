@@ -10,3 +10,4 @@ redirects as before.
 
 **What to do.** Nothing, unless a fetch now reports such a redirect. Then write the address it
 redirects to in the pack. An `http` address that moved to `https` is the usual case.
+The refusal does not print the address redirected to, so look it up at the publisher.
