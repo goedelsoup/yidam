@@ -53,7 +53,8 @@ assert the same, so a malformed scenario is found before anyone pays for a run.
 
 ## Execution
 
-1. The Rust harness CLI creates an isolated git worktree from the yidam tree
+1. The Rust harness CLI copies the files git tracks into a temporary directory, less
+   `yidam/tests/` and symlinks, and makes a new git repository there
 2. The bootstrap agent is invoked in that worktree with `BOOTSTRAP.md` as its entry prompt
 3. The bootstrap's interrogation turns are routed to the domain owner agent
 4. When the bootstrap commits, the harness captures the resulting repo state
