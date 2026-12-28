@@ -140,7 +140,7 @@ pub(crate) enum Searched {
 /// two call sites that would each have to know which they were looking at — there is one, and
 /// the local scan pays a clone per returned row. That is `k` clones, where `k` defaults to 5.
 ///
-/// The fields are exactly what both call sites read: `cmd/serve/tools.rs` renders all six,
+/// The fields are exactly what both call sites read: `cmd/serve/retrieve.rs` renders all six,
 /// and `cmd/query/anchor.rs` uses `path` to resolve a node and `score` to rank it. An anchored
 /// step reads neither `text` nor `truncated` on purpose — it resolves the row to a node and
 /// reads that node's own text out of this repository, so a cut carried by the index is not a
