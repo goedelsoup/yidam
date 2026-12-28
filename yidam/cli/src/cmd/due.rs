@@ -1023,10 +1023,11 @@ fn clock_superseded<'a>(
     deps: &crate::deps::TonpaConfig,
     after: Option<u32>,
     today: i64,
+    history: &crate::cmd::lint::ttl::History,
     citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Does a node cite a source it read before its latest version?";
-    let read = crate::cmd::catalog::superseded::read(root, deps, citing);
+    let read = crate::cmd::catalog::superseded::read(root, deps, history, citing);
     let nodes: usize = read.superseded.iter().map(|s| s.nodes.len()).sum();
 
     let mut measured = match read.versioned {
@@ -1392,7 +1393,7 @@ fn read_clocks_given(
         clock_catalog(root, &deps, ttl, today, history, citing),
         clock_questions(root, cfg.questions_after),
         clock_phases(phases, cfg.phases_after, today),
-        clock_superseded(root, &deps, cfg.superseded_after, today, citing),
+        clock_superseded(root, &deps, cfg.superseded_after, today, history, citing),
         clock_asks(root, &deps, cfg.asks_after, today),
         // The cache is the machine's, resolved from the environment passed in, so a
         // test reads a scratch directory and never a developer's real one. A cache that cannot
