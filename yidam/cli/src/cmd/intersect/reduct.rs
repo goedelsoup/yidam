@@ -27,9 +27,10 @@ use serde_json::{json, Value as Json};
 
 use super::decl::RoleFile;
 use super::maps::Direction;
+use super::opened::node_id;
+use super::Layer;
 #[cfg(feature = "calculators-gluon")]
 use super::ParameterRow;
-use super::{node_id, Layer};
 use crate::cmd::lint::checks::class_of;
 use crate::corpus::{Edges, Node};
 

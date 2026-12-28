@@ -3,7 +3,8 @@
 
 use super::collate::{Collation, CollationFile};
 use super::decl::{BindingFile, FixtureFile, RoleFile};
-use super::{load_fixtures, load_role, Binding, Opened, Seats};
+use super::opened::Opened;
+use super::{load_fixtures, load_role, Binding, Seats};
 use crate::file_keys::File;
 use crate::newer::PinAt;
 use crate::tiers::Kind;

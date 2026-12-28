@@ -43,7 +43,7 @@ pub(super) struct Measure {
 /// outside its own directory for a rule. A missing file is a load error in every build, so a
 /// light build and a full one agree on which roles load.
 pub(super) fn load(
-    files: &super::RoleFiles,
+    files: &super::opened::RoleFiles,
     role: &str,
     norm: &str,
     name: &str,

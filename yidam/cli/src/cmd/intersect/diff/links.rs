@@ -17,7 +17,8 @@ use serde::Serialize;
 use serde_json::Value as Json;
 
 use super::super::decl::{LayerDecl, RoleFile};
-use super::super::{node_id, reduct, role_and_layer, Layer, Opened};
+use super::super::opened::{node_id, Opened};
+use super::super::{reduct, role_and_layer, Layer};
 use super::state::State;
 use super::Identity;
 
