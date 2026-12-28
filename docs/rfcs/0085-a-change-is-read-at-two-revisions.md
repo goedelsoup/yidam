@@ -708,7 +708,8 @@ direction it was listed as one that opened. Neither is known: at one state nobod
 
 **The decision.** An `empty-norm` or `unaligned-norm` gap is about one norm. Where that norm failed
 at either state, the gap is not in `opened` or `closed`, and it is not counted in `carried`. The
-test is the one that leaves the norm out of `norms`, so a norm absent there has no gap here.
+test is the one that leaves the norm out of `norms`, so a norm withheld there has its gap withheld
+here.
 
 - **Any failure withholds it.** A norm whose `judges` or `measures` rule failed was still selected
   for, so whether it is empty is known. The norm's `applies` rows are known in the same way, and §4
