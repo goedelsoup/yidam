@@ -87,7 +87,7 @@ pub(crate) struct ServerState {
     pub act_withheld: Option<String>,
     /// What a server started with `--drafts` drafts with, or `None` where `propose` writes its
     /// own branch: [`drafts`]. Kept over a reload, like `act`.
-    pub(crate) drafting: Option<drafts::Drafting>,
+    pub(crate) drafting: Option<std::sync::Arc<drafts::Drafting>>,
     /// The profile this server speaks instead of the canonical tools (RFC-0027), or `None`.
     ///
     /// Decided once, at startup, from `--profile` and the public base, like `act`; a reload
@@ -415,20 +415,33 @@ impl ServerState {
     /// A reload on every call would be a different server — re-walking the corpus per request
     /// is what `graph`'s doc says the startup load exists to avoid, and it would make the
     /// cheapest query the most expensive thing here.
-    pub(crate) fn reload(&mut self) -> Result<()> {
+    ///
+    /// # A new snapshot, and this one left as it is
+    ///
+    /// The corpus is read into a second state and this one is not touched (#2715). Over HTTP
+    /// other calls are answering from this one while the write that asked for the reload
+    /// finishes, and each of them answers from one corpus whole: the one before the write. The
+    /// caller puts the new state in place, and every call after that answers from it. A reload
+    /// that fails leaves the old state serving, with its tier and its profile.
+    pub(crate) fn reloaded(&self) -> Result<Self> {
         // The tier is decided once, at startup, by the transport that knows its bind: a reload
         // re-reads the corpus, not the permission. A reload that re-derived it would grant
         // `act` back to a server that `serve_mcp_http` withheld it from.
         let tier = ActDecision {
             act: self.act,
-            withheld: self.act_withheld.take(),
+            withheld: self.act_withheld.clone(),
         };
-        let (profile, tools) = (self.profile.take(), self.tools.take());
-        let drafting = self.drafting.take();
-        *self = Self::load_as(&self.root.clone(), tier)?;
-        self.profile = profile;
-        self.tools = tools;
-        self.drafting = drafting;
+        let mut next = Self::load_as(&self.root, tier)?;
+        next.profile = self.profile.clone();
+        next.tools = self.tools.clone();
+        next.drafting = self.drafting.clone();
+        Ok(next)
+    }
+
+    /// [`Self::reloaded`], in place: for a caller that holds the only state there is.
+    #[cfg(test)]
+    pub(crate) fn reload(&mut self) -> Result<()> {
+        *self = self.reloaded()?;
         Ok(())
     }
 
@@ -1261,7 +1274,10 @@ pub fn serve_mcp_http(
             // Opened here so a url that names no store fails at the command.
             vault.open()?;
             let authors = config.strict()?.serve.oauth.authors.clone();
-            Some(drafts::Drafting::new(vault.clone(), authors))
+            Some(std::sync::Arc::new(drafts::Drafting::new(
+                vault.clone(),
+                authors,
+            )))
         }
         _ => None,
     };
@@ -1439,10 +1455,11 @@ impl RpcError {
 /// Dispatch one JSON-RPC method against this server's state.
 ///
 /// **`&mut` since RFC-0029's write tier**, and the mutability reaches exactly one place:
-/// `tools/call` on an `act` tool, which reloads the snapshot after writing
-/// ([`ServerState::reload`]). Every other arm reads. The alternative — interior mutability on
-/// the nine snapshot fields — would put the write point out of the type system's sight, in a
-/// server whose whole contract is about when its snapshot was taken.
+/// `tools/call` on an `act` tool that wrote, whose reloaded snapshot
+/// ([`ServerState::reloaded`]) replaces this one before the call is answered. Every other arm
+/// reads. The alternative — interior mutability on the nine snapshot fields — would put the
+/// write point out of the type system's sight, in a server whose whole contract is about when
+/// its snapshot was taken.
 fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value, RpcError> {
     handle_as(state, &Caller::Local, method, params)
 }
@@ -1450,8 +1467,8 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
 /// Who sent a request, as the transport established it (#427).
 ///
 /// Carried with the request and stored nowhere: [`ServerState`] outlives every request and
-/// sits behind a `RefCell` shared by every connection, so a caller kept on it would be the
-/// last caller rather than this one.
+/// is shared by every connection, so a caller kept on it would be the last caller rather than
+/// this one.
 ///
 /// Only a [`Caller::Subject`] answers RFC-0029 §2.2's question — *what identity reaches
 /// `propose`* — and [`drafts`] is what reads it. A server that does not draft writes as the
@@ -1481,7 +1498,31 @@ fn handle_as(
     method: &str,
     params: &Value,
 ) -> Result<Value, RpcError> {
-    match method {
+    let (answer, reloaded) = answered_as(state, caller, method, params);
+    if let Some(reloaded) = reloaded {
+        *state = reloaded;
+    }
+    answer
+}
+
+/// Whether a JSON-RPC message is a call that may write: [`tools::writes`], of a `tools/call`.
+///
+/// A transport that answers many calls at once answers these one at a time (#2715).
+#[cfg_attr(not(feature = "serve-http"), allow(dead_code))]
+fn writes(msg: &Value) -> bool {
+    msg["method"] == "tools/call" && msg["params"]["name"].as_str().is_some_and(tools::writes)
+}
+
+/// [`handle_as`], from a snapshot other calls may be answering from at the same moment, and
+/// the snapshot a write left for the calls after this one: [`tools::answered`].
+fn answered_as(
+    state: &ServerState,
+    caller: &Caller,
+    method: &str,
+    params: &Value,
+) -> (Result<Value, RpcError>, Option<ServerState>) {
+    let mut reloaded = None;
+    let answer = (|| match method {
         "initialize" => {
             let requested = params["protocolVersion"].as_str().unwrap_or("2024-11-05");
             Ok(json!({
@@ -1524,13 +1565,16 @@ fn handle_as(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            Ok(tools::call_as(state, caller, name, &args))
+            let (answer, wrote) = tools::answered(state, caller, name, &args);
+            reloaded = wrote;
+            Ok(answer)
         }
         other => Err(RpcError {
             code: -32601,
             message: format!("method not found: {other}"),
         }),
-    }
+    })();
+    (answer, reloaded)
 }
 
 /// `yidam serve`'s arguments (#1629).

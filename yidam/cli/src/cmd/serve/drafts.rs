@@ -25,6 +25,7 @@
 //! them (RFC-0088). So this server does not serve the tool that takes them.
 
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -48,7 +49,11 @@ pub(crate) struct Drafting {
     /// `[serve.oauth.authors]`.
     authors: BTreeMap<String, Committer>,
     /// The draft each subject has at each commit.
-    left: BTreeMap<(String, String), String>,
+    ///
+    /// Behind a lock because every snapshot of the corpus shares this one value (#2715). It
+    /// is held to look a draft up or note one, and never while the vault is asked: a server
+    /// answers one `propose` at a time, which is what keeps a person to one draft per commit.
+    left: Mutex<BTreeMap<(String, String), String>>,
 }
 
 impl Drafting {
@@ -57,7 +62,7 @@ impl Drafting {
         Self {
             vault,
             authors,
-            left: BTreeMap::new(),
+            left: Mutex::default(),
         }
     }
 
@@ -71,6 +76,10 @@ impl Drafting {
             self.vault.vault_url,
             if n == 1 { "person" } else { "people" }
         )
+    }
+
+    fn left(&self) -> std::sync::MutexGuard<'_, BTreeMap<(String, String), String>> {
+        self.left.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The subject calling and the person it commits as, or why it may not draft.
@@ -112,19 +121,16 @@ pub(super) fn not_served(state: &ServerState, name: &str) -> Option<Refusal> {
 
 /// `propose` on a server that drafts. `None` where this server writes its own branch.
 pub(super) fn propose(
-    state: &mut ServerState,
+    state: &ServerState,
     caller: &Caller,
     args: &Value,
 ) -> Option<Result<Value, Refusal>> {
-    // Taken for the call, so what it holds and the rest of the state can both be borrowed.
-    let mut drafting = state.drafting.take()?;
-    let answer = drafted(&mut drafting, state, caller, args);
-    state.drafting = Some(drafting);
-    Some(answer)
+    let drafting = state.drafting.as_deref()?;
+    Some(drafted(drafting, state, caller, args))
 }
 
 fn drafted(
-    drafting: &mut Drafting,
+    drafting: &Drafting,
     state: &ServerState,
     caller: &Caller,
     args: &Value,
@@ -154,21 +160,24 @@ fn drafted(
     let id = match asked {
         Some(id) => Some(id.to_string()),
         None if dry_run || planned.proposals.is_empty() => None,
-        None => match drafting.left.get(&at) {
-            Some(id) => Some(id.clone()),
-            None => {
-                let id = leave(state, &planned, &at.0, &author, store.as_ref()).map_err(why)?;
-                drafting.left.insert(at, id.clone());
-                Some(id)
+        None => {
+            let known = drafting.left().get(&at).cloned();
+            match known {
+                Some(id) => Some(id),
+                None => {
+                    let id = leave(state, &planned, &at.0, &author, store.as_ref()).map_err(why)?;
+                    drafting.left().insert(at, id.clone());
+                    Some(id)
+                }
             }
-        },
+        }
     };
     let status = match &id {
         None => Value::Null,
         Some(id) => {
             let settled = draft::outcome(store.drafts(), id)
                 .map_err(|e| refused(format!("draft {id} was not read back: {e:#}")))?;
-            let ours = drafting.left.values().any(|known| known == id);
+            let ours = drafting.left().values().any(|known| known == id);
             standing(id, settled, ours)
         }
     };

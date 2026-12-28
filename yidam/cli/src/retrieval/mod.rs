@@ -413,6 +413,16 @@ impl Corpora {
     }
 }
 
+/// The lock, whatever a search that panicked while holding it left behind.
+///
+/// What is behind one of these is an embedder or a verdict, each whole or absent: a panic
+/// between the two leaves the embedder unset, and the next search loads it again.
+#[cfg(feature = "vector-read")]
+pub(crate) fn held<T>(lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How text will be resolved to nodes, and — when it will be resolved badly — why.
 ///
 /// Three states rather than a bare `Option`, because "this corpus has no index" and "this
@@ -591,9 +601,9 @@ fn remote_state(
         model_id,
         model_file,
         client: crate::s3vectors::transport::Client::new(index, creds)?,
-        embedder: std::cell::RefCell::new(None),
-        space: std::cell::RefCell::new(None),
-        classes_are_path_derived: std::cell::Cell::new(false),
+        embedder: Default::default(),
+        space: Default::default(),
+        classes_are_path_derived: Default::default(),
         runtime: crate::embedding::Runtime::for_query(root, &config.index, env),
     }))
 }
@@ -647,8 +657,8 @@ fn load_local(
                     rows,
                     model_id,
                     embed_config: idx.embed_config.clone(),
-                    embedder: std::cell::RefCell::new(None),
-                    space: std::cell::RefCell::new(None),
+                    embedder: Default::default(),
+                    space: Default::default(),
                     properties_indexed: idx.has_properties_column(),
                     runtime,
                 })),
@@ -1238,8 +1248,8 @@ mod tests {
             // degradation: an index built before the block existed gave the query path
             // nothing to check against, and failing those closed would break all of them.
             embed_config: None,
-            embedder: std::cell::RefCell::new(None),
-            space: std::cell::RefCell::new(None),
+            embedder: Default::default(),
+            space: Default::default(),
             properties_indexed: false,
             runtime: crate::embedding::Runtime::default(),
         }));

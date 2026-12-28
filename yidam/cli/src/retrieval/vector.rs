@@ -12,7 +12,7 @@
 //! module the degradable build does not compile. Shaping happens at each call site now, so
 //! both branches of that convention live where both are reachable.
 
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 use crate::model::VectorRow;
 use crate::retrieval::{Hit, Searched};
@@ -25,9 +25,13 @@ pub(crate) struct IndexState {
     pub embed_config: Option<crate::embed_config::EmbedConfig>,
     /// Lazily initialised on the first search — loading model weights takes seconds and many
     /// sessions never search at all.
-    pub embedder: RefCell<Option<fastembed::TextEmbedding>>,
-    /// The witness verdict, computed once beside the embedder and reused after.
-    pub space: RefCell<Option<crate::embed_config::Verdict>>,
+    ///
+    /// Behind a lock, so two searches may be asked at once and embed one after the other
+    /// (#2715). The first holds it while the model loads, and the rest wait for that load.
+    pub embedder: Mutex<Option<fastembed::TextEmbedding>>,
+    /// The witness verdict, computed once beside the embedder and reused after. Written only
+    /// while [`Self::embedder`] is held.
+    pub space: Mutex<Option<crate::embed_config::Verdict>>,
     /// Whether the index carries the `properties` column (#1029). An index built before the
     /// column existed decodes with every row's `properties` as `None`, which a `where` cannot
     /// tell from "no ordered property" — so the question is asked of the schema, once, and a
@@ -51,7 +55,7 @@ pub(crate) fn search(
     filter: &crate::retrieval::Filter,
     residual: impl Fn(&Hit) -> bool,
 ) -> Result<Searched, String> {
-    let mut embedder = index.embedder.borrow_mut();
+    let mut embedder = super::held(&index.embedder);
     if embedder.is_none() {
         // The variant the index recorded, not whichever one the name resolves to (#1925).
         let recorded = index.embed_config.as_ref().map(|c| c.model_file.as_str());
@@ -97,12 +101,12 @@ pub(crate) fn search(
             // here, and failing closed would break all of them at once.
             None => crate::embed_config::Verdict::Unverifiable,
         };
-        *index.space.borrow_mut() = Some(verdict);
+        *super::held(&index.space) = Some(verdict);
         *embedder = Some(loaded);
     }
 
     if matches!(
-        index.space.borrow().as_ref(),
+        super::held(&index.space).as_ref(),
         Some(crate::embed_config::Verdict::Mismatch)
     ) {
         return Ok(Searched::SpaceMismatch);

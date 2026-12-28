@@ -102,8 +102,8 @@ address you bind decides who can ask.
   then read by a person. [Cluster runs](cluster-runs.md#land-what-a-server-drafted) says what a
   compromised one could do.
 - **Each request is limited, and the number of requests is not.** [Limits](#limits) has the
-  sizes. The server answers one request at a time, so a busy client slows the others. Put a proxy
-  that limits rate in front of a server other people reach.
+  sizes. The server answers up to 128 calls at once, and each takes a thread. So a busy client
+  slows the others. Put a proxy that limits rate in front of a server other people reach.
 
 [Connecting an agent](mcp-server.md) covers the setup.
 
