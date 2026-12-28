@@ -27,11 +27,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::newer::PinAt;
 
+use super::decl::{binding_file, binding_path, read_toml, shape, LayerDecl, Shape};
 use super::{
-    binding_file, binding_path, check_layer, evaluate_checked, locked_seat, maps, read_toml,
-    report_word, require_installed, require_pinned_layer, role_in, shape, Failure, FileRow, Gap,
-    LayerDecl, NormRow, Opened, ParameterRow, QuantityRow, Role, Seats, Shape, SummaryRow,
-    VerdictRow, Word, GAP_KINDS,
+    check_layer, evaluate_checked, locked_seat, maps, report_word, require_installed,
+    require_pinned_layer, role_in, Failure, FileRow, Gap, NormRow, Opened, ParameterRow,
+    QuantityRow, Role, Seats, SummaryRow, VerdictRow, Word, GAP_KINDS,
 };
 
 // ── the file ──────────────────────────────────────────────────────────────────
@@ -114,7 +114,7 @@ impl Collation {
         let text = match std::fs::read_to_string(binding_path(root, name)) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let known = super::collation_names(root)?;
+                let known = super::decl::collation_names(root)?;
                 bail!(
                     "no collation `{name}`: {file} does not exist{}",
                     match known.is_empty() {

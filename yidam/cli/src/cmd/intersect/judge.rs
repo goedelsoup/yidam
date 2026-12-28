@@ -30,8 +30,11 @@ use crate::cmd::query::{check, exec, lang};
 use crate::parse::CorpusLink;
 use crate::policy::Policies;
 
+use super::decl::RoleFile;
 use super::reduct::{self, Order, View, SEEDS};
-use super::{class_of, strip_yml, Edges, Layer, Node, RoleFile, RoleFiles};
+use super::{strip_yml, Layer, RoleFiles};
+use crate::cmd::lint::checks::class_of;
+use crate::corpus::{Edges, Node};
 
 /// The package a `judges` module declares.
 const PACKAGE: &str = "data.norm";

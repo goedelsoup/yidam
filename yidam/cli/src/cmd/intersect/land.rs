@@ -511,7 +511,7 @@ fn require_whole_table(report: &CollateReport) -> Result<()> {
              why it was not read.",
             unread.len(),
             unread.join(", "),
-            super::binding_file(name)
+            super::decl::binding_file(name)
         ))
         .into());
     }

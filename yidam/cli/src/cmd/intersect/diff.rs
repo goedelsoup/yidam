@@ -23,10 +23,11 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 
+use crate::cmd::lint::checks::class_of;
 use crate::cmd::query::at::{self, Blobs};
 use crate::report::Format;
 
-use super::{class_of, node_id, Opened};
+use super::{node_id, Opened};
 
 pub(crate) mod identity;
 pub(crate) mod links;

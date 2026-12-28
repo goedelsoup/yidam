@@ -2,7 +2,8 @@
 //! #2765): see `src/file_keys.rs`.
 
 use super::collate::{Collation, CollationFile};
-use super::{load_fixtures, load_role, Binding, BindingFile, FixtureFile, Opened, RoleFile, Seats};
+use super::decl::{BindingFile, FixtureFile, RoleFile};
+use super::{load_fixtures, load_role, Binding, Opened, Seats};
 use crate::file_keys::File;
 use crate::newer::PinAt;
 use crate::tiers::Kind;
