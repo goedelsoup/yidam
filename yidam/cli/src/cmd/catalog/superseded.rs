@@ -56,8 +56,9 @@
 //! digests from one origin, or a pinned read. Every other entry is answered by one parse. For
 //! the rest, the process count does not grow with the catalog (#2218): one `git log` over the
 //! catalog gives every entry's commits, one `cat-file` reads what each held, and one `git log`
-//! from HEAD says which citing nodes have been touched since. It used to be two `git log` per
-//! entry, which cost about three seconds of every `cycle` on a corpus with ninety such entries.
+//! from HEAD says which citing nodes have been touched since. The first is also the log each
+//! entry's age is read from (#2724). It used to be two `git log` per entry, which cost about
+//! three seconds of every `cycle` on a corpus with ninety such entries.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -401,7 +402,18 @@ pub(crate) fn latest_supersession(history: &[Revision]) -> Option<(&Revision, St
     latest
 }
 
+/// One commit that touched the catalog.
+#[derive(Debug)]
+struct CatalogCommit {
+    sha: String,
+    /// The committer date, in days since the epoch.
+    day: i64,
+    /// The author date as `YYYY-MM-DD`, empty where git cannot read one.
+    authored: String,
+}
+
 /// One file changing in one commit of the catalog's history.
+#[derive(Debug)]
 struct CatalogChange {
     /// The index of the commit in [`CatalogLog::commits`], newest first.
     commit: usize,
@@ -416,16 +428,20 @@ struct CatalogChange {
 /// One `git log --raw -M` over the catalog directory, where this used to be one
 /// `git log --follow` per entry. That cost was two seconds of every `due` and `cycle` read on a
 /// corpus with ninety versioned entries, and it ran in `yidam hook stop` at the end of every turn.
-struct CatalogLog {
-    /// `(sha, day)` of each commit that touched the catalog, newest first.
-    commits: Vec<(String, i64)>,
+///
+/// It also dates every entry ([`Self::dates`]), so one walk answers both the versions and the
+/// ages (#2724). [`crate::cmd::lint::ttl::History`] is what a run keeps it in.
+#[derive(Debug)]
+pub(crate) struct CatalogLog {
+    /// Each commit that touched the catalog, newest first.
+    commits: Vec<CatalogCommit>,
     /// Each path's changes, newest first, keyed by the path the commit left the file at.
     by_path: HashMap<String, Vec<CatalogChange>>,
 }
 
 impl CatalogLog {
-    /// `None` when git cannot answer at all.
-    fn read(root: &Path, catalog: &str) -> Option<Self> {
+    /// The history reachable from `heads`. `None` when git cannot answer at all.
+    pub(crate) fn read(root: &Path, catalog: &str, heads: &[&str]) -> Option<Self> {
         // `--relative`, so a path is named from `root` as the entries are (#2826).
         let listing = crate::git::Git::new(root)
             .args([
@@ -434,8 +450,11 @@ impl CatalogLog {
                 "--no-abbrev",
                 "-M",
                 "--relative",
-                "--format=%H %ct",
+                "--date=short",
+                // `%ad` last: it is empty for a commit whose author date git cannot read.
+                "--format=%H %ct %ad",
             ])
+            .revs(heads)
             .paths([catalog])
             .nul_fields()
             .ok()?;
@@ -447,7 +466,11 @@ impl CatalogLog {
             let mut f = head.split(' ');
             let sha = f.next().unwrap_or_default().to_string();
             let ct: i64 = f.next().and_then(|t| t.parse().ok()).unwrap_or_default();
-            log.commits.push((sha, ct.div_euclid(86_400)));
+            log.commits.push(CatalogCommit {
+                sha,
+                day: ct.div_euclid(86_400),
+                authored: f.next().unwrap_or_default().to_string(),
+            });
             for c in changes {
                 log.by_path.entry(c.path).or_default().push(CatalogChange {
                     commit,
@@ -458,6 +481,24 @@ impl CatalogLog {
             }
         }
         Some(log)
+    }
+
+    /// The author date of the last commit to touch each path, as `YYYY-MM-DD`.
+    ///
+    /// A commit with no readable date dates nothing, and a path in it keeps the date of the
+    /// commit before (#2956).
+    pub(crate) fn dates(&self) -> HashMap<String, String> {
+        self.by_path
+            .iter()
+            .filter_map(|(path, changes)| {
+                let date = changes
+                    .iter()
+                    .filter_map(|c| self.commits.get(c.commit))
+                    .map(|c| c.authored.as_str())
+                    .find(|d| !d.is_empty())?;
+                Some((path.clone(), date.to_string()))
+            })
+            .collect()
     }
 
     /// The commits that touched the entry now at `rel`, oldest first, with the blob each left.
@@ -503,10 +544,7 @@ impl CatalogLog {
 /// did under `--follow`: `log` prints no diff for one.
 ///
 /// Every revision of every entry is read in one `cat-file` process.
-///
-/// `None` when git cannot answer at all.
-fn histories(root: &Path, catalog: &str, rels: &[String]) -> Option<Vec<Vec<Revision>>> {
-    let log = CatalogLog::read(root, catalog)?;
+fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Vec<Revision>> {
     let touches: Vec<Vec<(usize, String)>> = rels.iter().map(|r| log.touches(r)).collect();
     let mut shas: Vec<String> = touches
         .iter()
@@ -517,36 +555,34 @@ fn histories(root: &Path, catalog: &str, rels: &[String]) -> Option<Vec<Vec<Revi
     shas.dedup();
     let blobs = crate::cmd::lint::history::read_blobs(root, &shas);
     let mut parsed: HashMap<&str, (Vec<CatalogArtifact>, Vec<CatalogLocation>)> = HashMap::new();
-    Some(
-        touches
-            .iter()
-            .map(|t| {
-                t.iter()
-                    .filter_map(|(at, blob)| {
-                        let (commit, day) = log.commits.get(*at)?;
-                        let (artifacts, locations) = match parsed.get(blob.as_str()) {
-                            Some(p) => p.clone(),
-                            None => {
-                                let fm = parse_frontmatter(blobs.get(blob)?);
-                                let p = (
-                                    fm.artifacts.unwrap_or_default(),
-                                    fm.location.unwrap_or_default(),
-                                );
-                                parsed.insert(blob, p.clone());
-                                p
-                            }
-                        };
-                        Some(Revision {
-                            commit: commit.clone(),
-                            day: *day,
-                            artifacts,
-                            locations,
-                        })
+    touches
+        .iter()
+        .map(|t| {
+            t.iter()
+                .filter_map(|(at, blob)| {
+                    let commit = log.commits.get(*at)?;
+                    let (artifacts, locations) = match parsed.get(blob.as_str()) {
+                        Some(p) => p.clone(),
+                        None => {
+                            let fm = parse_frontmatter(blobs.get(blob)?);
+                            let p = (
+                                fm.artifacts.unwrap_or_default(),
+                                fm.location.unwrap_or_default(),
+                            );
+                            parsed.insert(blob, p.clone());
+                            p
+                        }
+                    };
+                    Some(Revision {
+                        commit: commit.sha.clone(),
+                        day: commit.day,
+                        artifacts,
+                        locations,
                     })
-                    .collect()
-            })
-            .collect(),
-    )
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// What every commit reachable from HEAD touched, read once to answer [`Touched::since`] for
@@ -641,9 +677,13 @@ pub(crate) fn citing_nodes(root: &Path) -> HashMap<std::path::PathBuf, Vec<Strin
 /// `citing` is [`citing_nodes`], handed over rather than walked for here. `yidam due` reads it
 /// for its catalog clock too, and the walk is the whole corpus: this is the caller's one read,
 /// asked for only when an entry holds a version to compare.
+///
+/// `history` is the run's one walk of the catalog's log, which its other readers date the
+/// entries from.
 pub(crate) fn read<'a>(
     root: &Path,
     config: &crate::deps::TonpaConfig,
+    history: &crate::cmd::lint::ttl::History,
     citing: impl FnOnce() -> &'a HashMap<std::path::PathBuf, Vec<String>>,
 ) -> Reading {
     let dir = yidam_catalog_dir(root);
@@ -674,10 +714,11 @@ pub(crate) fn read<'a>(
 
     let rel = |p: &Path| crate::paths::slash(p.strip_prefix(root).unwrap_or(p));
     let rels: Vec<String> = entries.iter().map(|(p, _)| rel(p)).collect();
-    let Some(histories) = histories(root, &rel(&dir), &rels) else {
+    let Some(log) = history.log(root, &dir) else {
         out.unread = entries.len();
         return out;
     };
+    let histories = histories(root, log, &rels);
     // Read on the first entry that needs it, and at most once.
     let mut touched: Option<Option<Touched>> = None;
 
