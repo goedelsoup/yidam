@@ -172,5 +172,15 @@ fn export_llms_exits_0_once_the_pack_is_out() {
     let (code, said) = unheard(&example.path(), &args, "");
     assert_eq!(code, Some(0), "{said}");
     assert!(!said.is_empty());
-    assert_eq!(said, heard.stdout);
+    assert_eq!(unstamped(&said), unstamped(&heard.stdout));
+}
+
+/// The pack less its `# Generated:` line, which is the clock to the second and so may differ
+/// between two runs.
+fn unstamped(pack: &str) -> String {
+    let (stamp, rest): (Vec<&str>, Vec<&str>) = pack
+        .split_inclusive('\n')
+        .partition(|line| line.starts_with("# Generated: "));
+    assert_eq!(stamp.len(), 1, "{pack}");
+    rest.concat()
 }
