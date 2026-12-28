@@ -37,6 +37,7 @@ mod reason;
 pub(crate) mod record;
 mod refusal;
 mod resources;
+mod retrieve;
 mod sources;
 pub(crate) mod tools;
 #[cfg(feature = "serve-http")]
