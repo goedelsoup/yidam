@@ -38,7 +38,7 @@ use super::bench::questions::{question_line, read_questions};
 use super::migrate_blocks::key_token;
 use super::rename::{ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Unhandled};
 use super::rename_filters::{Change as FilterChange, Reading};
-use super::yaml_text::{needs_escape, quoted};
+use super::yaml_text::{needs_escape, one_line, quoted};
 use crate::corpus::id::{NodeId, CORPUS_DIR};
 
 /// A file under `.yidam/bench/` that names nodes.
@@ -271,35 +271,33 @@ pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
         }
     }
     // Held to the parse, as `respell` is: every query is what it was or what it was to become, and
-    // nothing else moved. Where that fails no edit is kept, and each goal is named instead.
-    let (now, _) = apply(&GOALS, &was, &out.edits.iter().collect::<Vec<_>>());
-    let mut placed: Vec<bool> = vec![false; goals.len()];
-    if let (Ok(mut want), Ok(got)) = (
-        yidam_core::yaml::from_str::<Value>(&was),
-        yidam_core::yaml::from_str::<Value>(&now),
-    ) {
-        let got_queries = queries(&now);
-        for (i, read) in reads.iter().enumerate() {
-            let Reading::Rewritten(to) = read else {
-                continue;
-            };
-            placed[i] = got_queries.get(i).is_some_and(|(_, q)| q == to);
-            let list = want.get_mut(GOALS.list).and_then(Value::as_sequence_mut);
-            let goal = list.and_then(|l| l.iter_mut().filter(|g| anchored(g).is_some()).nth(i));
-            if let Some(q) = goal
-                .and_then(|g| g.get_mut("anchored"))
-                .filter(|_| placed[i])
-            {
-                *q = Value::String(to.clone());
+    // nothing else moved. An edit that fails that alone is dropped, and its goal is named instead:
+    // the first line of a query over two lines can read as the whole query of another goal.
+    let parsed = yidam_core::yaml::from_str::<Value>(&was).unwrap_or(Value::Null);
+    let held = |edits: &[Edit]| {
+        let (now, _) = apply(&GOALS, &was, &edits.iter().collect::<Vec<_>>());
+        placed(&parsed, &now, &reads)
+    };
+    let mut at = held(&out.edits);
+    if at.is_none() {
+        let mut kept = vec![];
+        let mut most = 0;
+        for edit in std::mem::take(&mut out.edits) {
+            kept.push(edit);
+            let now = held(&kept).filter(|p| p.iter().filter(|x| **x).count() > most);
+            match now {
+                Some(p) => {
+                    most = p.iter().filter(|x| **x).count();
+                    at = Some(p);
+                }
+                None => {
+                    kept.pop();
+                }
             }
         }
-        if want != got {
-            placed.fill(false);
-        }
+        out.edits = kept;
     }
-    if !placed.contains(&true) {
-        out.edits.clear();
-    }
+    let placed = at.unwrap_or_else(|| vec![false; goals.len()]);
     for ((id, _), (read, placed)) in goals.iter().zip(reads.iter().zip(placed)) {
         let why = match read {
             Reading::Left(why) => why.as_str(),
@@ -315,6 +313,27 @@ pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
         });
     }
     out
+}
+
+/// Which queries `now` holds rewritten as `reads` says, in the order of [`queries`]. None where
+/// anything else in it is not as `was` has it.
+fn placed(was: &Value, now: &str, reads: &[Reading]) -> Option<Vec<bool>> {
+    let got = yidam_core::yaml::from_str::<Value>(now).ok()?;
+    let got_queries = queries(now);
+    let mut want = was.clone();
+    let mut placed = vec![false; reads.len()];
+    let list = want.get_mut(GOALS.list).and_then(Value::as_sequence_mut);
+    let goals = list.into_iter().flatten().filter(|g| anchored(g).is_some());
+    for (i, (goal, read)) in goals.zip(reads).enumerate() {
+        let Reading::Rewritten(to) = read else {
+            continue;
+        };
+        placed[i] = got_queries.get(i).is_some_and(|(_, q)| q == to);
+        if let Some(q) = goal.get_mut("anchored").filter(|_| placed[i]) {
+            *q = Value::String(to.clone());
+        }
+    }
+    (want == got).then_some(placed)
 }
 
 fn anchored(goal: &Value) -> Option<&str> {
@@ -691,7 +710,7 @@ pub(crate) fn render_left(left: &[&Unhandled]) -> String {
         left.len()
     );
     for u in left {
-        let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, one_line(&u.text));
     }
     out
 }
@@ -995,6 +1014,35 @@ goals:
         let (out, now) = refiltered("version: 9\ngoals: []\n");
         assert!(out.unread.is_some_and(|u| u.text.contains("version 9")));
         assert_eq!(now, "version: 9\ngoals: []\n");
+    }
+
+    /// #2936: a query over two lines whose first line is another goal's whole query.
+    #[test]
+    fn a_query_over_two_lines_does_not_stop_the_rewrite_of_another() {
+        let goal = |id: &str, query: &str| {
+            format!("  - id: {id}\n    anchored: {query}\n    flat: q\n    expect: [a/b]\n")
+        };
+        let two = "gage[at=old]\n      <-r- *[at=old]";
+        let same = "gage[at=old]\n      <-r- gage[at=old]";
+        for second in [two, same] {
+            for first in [true, false] {
+                let mut goals = vec![goal("a", "gage[at=old]"), goal("c", "gage[at=old, x=1]")];
+                goals.insert(if first { 0 } else { 2 }, goal("b", second));
+                let text = format!("version: 1\ngoals:\n{}", goals.concat());
+                let (out, now) = refiltered(&text);
+                let read = |id: &str| {
+                    let all = queries(&now);
+                    all.into_iter().find(|(i, _)| i == id).unwrap().1
+                };
+                let new = r#"at="it's \"a: b\"""#;
+                assert_eq!(read("a"), format!("gage[{new}]"), "{now}");
+                assert_eq!(read("c"), format!("gage[{new}, x=1]"), "{now}");
+                assert_eq!(read("b"), second.replace("\n      ", " "), "{now}");
+                assert_eq!(out.edits.len(), 2, "{:?}", out.edits);
+                assert_eq!(out.left.len(), 1, "{:?}", out.left);
+                assert!(out.left[0].text.starts_with("goal `b`: "));
+            }
+        }
     }
 
     /// An anchor, a tag or a comment after a tab would be deleted with the query, and the parse

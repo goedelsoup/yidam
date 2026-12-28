@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use crate::cmd::lint::tables::{held, resolves, tracked};
+use crate::cmd::yaml_text::{one_line, quoted, reads_bare};
 use crate::corpus::{parse_source, Corpus, Source};
 use crate::table::{self, Column, Declaration, Format, Rows};
 
@@ -405,7 +406,7 @@ impl<'a> Profile<'a> {
                 thousands(cells),
                 named
                     .iter()
-                    .map(|v| format!("`{}`", comment_text(v)))
+                    .map(|v| format!("`{}`", one_line(v)))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
@@ -417,7 +418,7 @@ impl<'a> Profile<'a> {
                  such as `{}`",
                 thousands(self.other_dates),
                 thousands(n),
-                comment_text(e)
+                one_line(e)
             ));
         }
         if self.refs > 0 {
@@ -431,8 +432,8 @@ impl<'a> Profile<'a> {
             return Some(format!(
                 "every non-empty cell names one node by its bare name, and a ref cell is \
                  written `<class>/<name>`, as `{}` is `{}`",
-                comment_text(v),
-                comment_text(r)
+                one_line(v),
+                one_line(r)
             ));
         }
         if self.bare > 0 {
@@ -516,7 +517,7 @@ fn key(profiles: &[Profile], rows: &Rows) -> Key {
                 many.len(),
                 thousands(r),
                 many.iter()
-                    .map(|p| comment_text(&p.name))
+                    .map(|p| one_line(&p.name))
                     .collect::<Vec<_>>()
                     .join(", ")
             ))
@@ -543,8 +544,8 @@ fn key(profiles: &[Profile], rows: &Rows) -> Key {
     let pair = |&(a, b): &(usize, usize)| {
         format!(
             "[{}, {}]",
-            comment_text(&profiles[a].name),
-            comment_text(&profiles[b].name)
+            one_line(&profiles[a].name),
+            one_line(&profiles[b].name)
         )
     };
     match pairs.as_slice() {
@@ -588,7 +589,7 @@ fn draft<'i>(meta: &Meta, rows: &Rows, nodes: &dyn Fn() -> &'i Index) -> Result<
 
     let mut lines: Vec<(String, Option<String>)> = Vec::new();
     match key.names.as_slice() {
-        [] => lines.push((format!("# {}", comment_text(&key.comment)), None)),
+        [] => lines.push((format!("# {}", one_line(&key.comment)), None)),
         [one] => lines.push((format!("key: {}", scalar(one)), Some(key.comment.clone()))),
         many => lines.push((
             format!(
@@ -616,13 +617,7 @@ fn draft<'i>(meta: &Meta, rows: &Rows, nodes: &dyn Fn() -> &'i Index) -> Result<
         match comment {
             Some(c) => {
                 let pad = width - line.chars().count();
-                let _ = writeln!(
-                    fragment,
-                    "{line}{:pad$}   # {}",
-                    "",
-                    comment_text(c),
-                    pad = pad
-                );
+                let _ = writeln!(fragment, "{line}{:pad$}   # {}", "", one_line(c), pad = pad);
             }
             None => {
                 let _ = writeln!(fragment, "{line}");
@@ -635,8 +630,8 @@ fn draft<'i>(meta: &Meta, rows: &Rows, nodes: &dyn Fn() -> &'i Index) -> Result<
     let mut text = format!(
         "# yidam catalog profile {} — {}\n# {} rows read, whole file. A draft: check each line, \
          then paste it into the entry.\n",
-        comment_text(stem_of(meta.rel)),
-        comment_text(meta.file),
+        one_line(stem_of(meta.rel)),
+        one_line(meta.file),
         thousands(rows.rows.len())
     );
     if rows.header_line > 1 {
@@ -744,43 +739,13 @@ fn scalar(s: &str) -> String {
         .chars()
         .next()
         .is_some_and(|c| c.is_alphanumeric() || c == '_')
-        && !s.ends_with(' ')
         && s.chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ' '))
-        && matches!(
-            yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&format!("[{s}]")),
-            Ok(yidam_core::yaml::Value::Sequence(v)) if v.len() == 1 && v[0].as_str() == Some(s)
-        );
-    if plain {
-        return s.to_string();
+        && reads_bare(s);
+    match plain {
+        true => s.to_string(),
+        false => quoted(s),
     }
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// `s` safe to sit in a YAML comment: one line, its control characters escaped.
-fn comment_text(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| -> Box<dyn Iterator<Item = char>> {
-            if c.is_control() {
-                Box::new(c.escape_default())
-            } else {
-                Box::new(std::iter::once(c))
-            }
-        })
-        .collect()
 }
 
 /// `n` with a comma between each group of three digits.
@@ -1147,6 +1112,15 @@ mod tests {
             let v: yidam_core::yaml::Value = yidam_core::yaml::from_str(&yaml).unwrap();
             assert_eq!(v[0].as_str(), Some(s), "{yaml}");
         }
+        let mut wrong = vec![];
+        for s in crate::cmd::yaml_text::AWKWARD {
+            let yaml = format!("[{}]", scalar(s));
+            let v = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&yaml);
+            if !v.is_ok_and(|v| v[0].as_str() == Some(s)) || yaml.lines().count() != 1 {
+                wrong.push(yaml);
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
         assert_eq!(scalar("filing_id"), "filing_id");
         assert_eq!(thousands(74988), "74,988");
         assert_eq!(thousands(999), "999");

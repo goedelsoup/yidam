@@ -77,7 +77,7 @@ use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
-use super::yaml_text::{needs_escape, quoted};
+use super::yaml_text::{needs_escape, one_line, quoted};
 use crate::corpus::resolve_target;
 
 /// Which migration to perform.
@@ -2498,9 +2498,9 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         return render_scaffold(r);
     }
     if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
+        let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
         for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
+            let _ = writeln!(out, "  {}", one_line(b));
         }
         return out.trim_end().to_string();
     }
@@ -2534,7 +2534,8 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         } else {
             "Would migrate"
         },
-        act(r.operation, &r.summary),
+        // A value is in it as it was typed, and may hold a line break.
+        one_line(&act(r.operation, &r.summary)),
         r.edits.len(),
         files.len()
     );
@@ -2543,12 +2544,13 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     }
     out.push('\n');
     for e in &r.edits {
-        if e.to.is_empty() {
-            let _ = writeln!(out, "  {}:{}  {} removed", e.file, e.line, e.from);
-        } else if e.from.is_empty() {
-            let _ = writeln!(out, "  {}:{}  {} added", e.file, e.line, e.to);
+        let (from, to) = (one_line(&e.from), one_line(&e.to));
+        if to.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {from} removed", e.file, e.line);
+        } else if from.is_empty() {
+            let _ = writeln!(out, "  {}:{}  {to} added", e.file, e.line);
         } else {
-            let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+            let _ = writeln!(out, "  {}:{}  {from} → {to}", e.file, e.line);
         }
     }
     for c in &r.created {
