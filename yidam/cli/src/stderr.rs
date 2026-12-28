@@ -18,7 +18,7 @@
 //! So does a command, for a line of its own (#2944). The crate and its binary deny
 //! `clippy::print_stderr`, so a new `eprintln!` or `eprint!` in either fails clippy. The tests
 //! under `tests/` are crates of their own and may use both. The lint does not see a `writeln!`
-//! to stderr: `export --format llms` has one whose failure is the command's error (#2984).
+//! to stderr, so whoever writes one has to drop its failure too (#2984).
 #![cfg_attr(
     not(feature = "serve-http"),
     allow(dead_code, reason = "only `serve --http` starts the queue")

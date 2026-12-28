@@ -427,7 +427,8 @@ pub fn export(
 ///
 /// The report goes where the pack does not. Written to a file, the pack leaves stdout free
 /// and the report takes it. Written to stdout, the report moves to `stderr`, because a
-/// summary line inside the pack would be pasted into a context window with it.
+/// summary line inside the pack would be pasted into a context window with it. There a failed
+/// write of the report is dropped, because the pack is already out whole (#2984).
 fn write_llms(
     pack: &LlmsPack,
     token_budget: Option<usize>,
@@ -435,20 +436,6 @@ fn write_llms(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<()> {
-    let report: &mut dyn Write = match out {
-        Some(path) => {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(path, &pack.text)?;
-            stdout
-        }
-        None => {
-            stdout.write_all(pack.text.as_bytes())?;
-            stdout.flush()?;
-            stderr
-        }
-    };
     let dest = out.map_or_else(|| "stdout".to_string(), |p| p.display().to_string());
     let budget_note = match token_budget {
         Some(budget) => format!(" (token budget: {budget})"),
@@ -462,6 +449,7 @@ fn write_llms(
     } else {
         format!("{} of {} node(s)", pack.written, pack.total)
     };
+    let mut report = Vec::new();
     writeln!(
         report,
         "llms.txt written: {count}, ~{} tokens{budget_note} → {dest}",
@@ -486,6 +474,20 @@ fn write_llms(
             "  elided {} description(s) to fit; labels and links kept",
             pack.elided,
         )?;
+    }
+    match out {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, &pack.text)?;
+            stdout.write_all(&report)?;
+        }
+        None => {
+            stdout.write_all(pack.text.as_bytes())?;
+            stdout.flush()?;
+            let _ = stderr.write_all(&report);
+        }
     }
     Ok(())
 }
@@ -768,6 +770,26 @@ mod tests {
         assert!(out.contains(&path.display().to_string()), "{out}");
         assert!(!out.contains(&p.text), "{out}");
         assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+    }
+
+    /// #2984: only the report on stderr may be lost. The pack is what was asked for, and so is
+    /// the report where it is what stdout holds.
+    #[test]
+    fn a_failed_write_to_stdout_is_an_error_and_one_to_stderr_is_not() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("llms.md");
+        let p = pack(3);
+        // A slice is a writer that is full from the start where it is empty.
+        let full = || &mut [][..];
+
+        let mut out = Vec::new();
+        write_llms(&p, None, None, &mut out, &mut full()).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), p.text);
+
+        for to in [None, Some(path.as_path())] {
+            let failed = write_llms(&p, None, to, &mut full(), &mut Vec::new());
+            assert!(failed.is_err(), "{to:?}");
+        }
     }
 
     #[test]
