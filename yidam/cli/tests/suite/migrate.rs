@@ -1340,6 +1340,87 @@ fn a_class_rename_refuses_an_edge_it_cannot_rewrite() {
     assert!(!c.dirty(), "{out}");
 }
 
+/// #3166: a class renamed onto one of its own aliases drops it. It went on declaring its own name
+/// as another one, which `alias-declaration-invalid` is an error on. Read as that check reads it,
+/// so the case, the punctuation and the entry's form make no difference.
+#[test]
+fn a_class_rename_onto_the_class_s_own_alias_drops_the_alias() {
+    let said = "`station` was an alias of this class and is now its name, so the alias is dropped.";
+    for (aliases, left) in [
+        ("aliases: [station, meter]\n", "aliases: [meter]\n"),
+        (
+            "aliases:\n  - meter\n  - name: Station.\n    kind: former\n",
+            "aliases:\n  - meter\n",
+        ),
+        ("aliases: [STATION]\n", ""),
+    ] {
+        let c = Corpus::new();
+        let before = c.read(GAGE_CLASS);
+        with_edges(&c, "gage", aliases);
+        assert!(c.gate_is_clean());
+
+        let (ok, planned) = c.run(&["migrate", "--dry-run", "class", "gage", "station"]);
+        assert!(ok && planned.contains(said), "{planned}");
+        assert!(!c.dirty(), "{planned}");
+        let (ok, json) = c.run(&[
+            "migrate",
+            "--format",
+            "json",
+            "--dry-run",
+            "class",
+            "gage",
+            "station",
+        ]);
+        assert!(ok, "{json}");
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            json["removed"][GAGE_CLASS].as_array().map(Vec::len),
+            Some(1),
+            "{json}"
+        );
+
+        let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+        assert!(ok && out.contains(said), "{out}");
+        let ont = c.read(".yidam/corpus/station.ont.yml");
+        let was = before.replacen("class: gage\n", "class: station\n", 1);
+        // The old name is not added in its place.
+        assert_eq!(ont, format!("{was}{left}"));
+        assert!(c.gate_is_clean(), "{out}");
+        let record = c.read(".yidam/migrations/class-rename-class-gage-station.yml");
+        assert!(record.contains("removed:"), "{record}");
+    }
+}
+
+/// #3166: a name another class goes by is refused, and both are named. It was taken, and then
+/// `alias-collides` was an error on the other class.
+#[test]
+fn a_class_rename_onto_another_class_s_alias_is_refused() {
+    let c = Corpus::new();
+    with_edges(&c, "reach", "aliases: [segment, Gauging-Station]\n");
+    assert!(c.gate_is_clean());
+    for flag in [&["migrate", "--dry-run"][..], &["migrate"]] {
+        let args = [flag, &["class", "gage", "gauging_station"]].concat();
+        let (ok, out) = c.run(&args);
+        assert!(!ok, "{out}");
+        let why = "`gauging_station` is an alias of class `reach`: .yidam/corpus/reach.ont.yml \
+                   declares `Gauging-Station` at `aliases[1]`";
+        assert!(out.contains(why), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
+}
+
+/// An alias on a line the rename cannot edit is a refusal, and not a corpus that fails `lint`.
+#[test]
+fn a_class_rename_refuses_an_alias_it_cannot_drop() {
+    let c = Corpus::new();
+    with_edges(&c, "gage", "aliases: [station,\n  meter]\n");
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("gage.ont.yml: `aliases:` is written"), "{out}");
+    assert!(!c.dirty(), "{out}");
+}
+
 /// The move is not staged (#2847), and git still pairs the two halves of each once it is: `R`, and
 /// not a delete and an add, is what lets `--follow` reach a node's earlier history.
 #[test]

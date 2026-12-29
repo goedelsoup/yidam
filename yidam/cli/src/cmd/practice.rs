@@ -41,6 +41,24 @@
 //! the phase branch it closes, and settling a phase moves no reading. When main has not moved
 //! since the branch, the document a merge carries is the one the branch's tip derived, byte
 //! for byte.
+//!
+//! # What the block reads through, and what the gate holds it to
+//!
+//! The table names the commits it **reads through**, and its population is their ancestry
+//! (#3111). On the base branch that is the carrier's parents, as above. On any other branch it
+//! is where the branch left the base branch, so a pull request's own commits are not points
+//! until they have landed. GitHub's *Rebase and merge* and *Squash and merge* give those
+//! commits new ids, and a rebase drops an empty one: a table that sampled them was stale on
+//! `main` the moment a green pull request landed.
+//!
+//! The writer finds the base branch through a ref ([`base_ref`]), which is the one thing here
+//! a checkout does not share with every other. So the gate does not ask for the table the
+//! writer would write. `regen --check` ([`crate::regen::Carrier::Checked`]) regenerates the
+//! table through the commits the committed block names and compares that, which reads the
+//! tree and the history alone. A block is stale there when it is not what this binary writes
+//! for the commits it names, or when one of them is not in the history. It is not stale for
+//! being behind: `yidam regen` brings it forward, and the gate cannot tell a commit that has
+//! landed from one a merge button is about to rewrite.
 
 use anyhow::Result;
 use std::fmt::Write as _;
@@ -91,26 +109,209 @@ pub fn block(root: Option<&std::path::Path>) -> Result<()> {
     if !root.join(FILE).exists() {
         return Ok(());
     }
-    let content = generate(&root)?;
+    let content = content(&root, crate::regen::carrier())?;
     crate::regen::emit(&content);
     crate::regen::update_file_regen(&root.join(FILE), "yidam practice", &content)
 }
 
-/// The document's text for this repository.
-fn generate(root: &Path) -> Result<String> {
+/// The document's text for this repository, as `carrier` asks for it.
+///
+/// The gate's answer and the writer's differ on purpose: see the module's "What the block
+/// reads through".
+fn content(root: &Path, carrier: crate::regen::Carrier) -> Result<String> {
     let declaration = kuten::read_declaration(root)?;
     let profile = match &declaration {
         Some(d) => kuten::read_profile(root, &d.name)?,
         None => None,
     };
-    let points = series(root)?;
-    Ok(render(declaration.as_ref(), profile.as_ref(), &points))
+    let carried = resolved(root, &population_revs(root, carrier));
+    let held = held(root, &carried);
+    let (through, points) = if carrier == crate::regen::Carrier::Checked {
+        let through = match held {
+            Held::Through(ids) => ids,
+            Held::Nothing => Vec::new(),
+            Held::Lost(id) => {
+                crate::stderr::log_line!("{}", lost_note(&id));
+                landed(root, &carried).unwrap_or(carried)
+            }
+        };
+        let points = series(root, &through)?;
+        (through, points)
+    } else {
+        let target = landed(root, &carried).unwrap_or(carried);
+        let fresh = series(root, &target)?;
+        match held {
+            // The table is the same through either, so the block keeps the commit it names:
+            // a refresh that moves no row is not a change to commit.
+            Held::Through(ids) if ids != target && series(root, &ids)? == fresh => (ids, fresh),
+            _ => (target, fresh),
+        }
+    };
+    Ok(render(
+        declaration.as_ref(),
+        profile.as_ref(),
+        &points,
+        &through,
+    ))
+}
+
+// ── what the block reads through ──────────────────────────────────────────────
+
+/// The sentence that names the commits a table reads through. [`named_through`] reads it back.
+const THROUGH: &str = "Read through commit ";
+
+/// What the committed block says it reads through.
+#[derive(Debug, PartialEq)]
+enum Held {
+    /// It names none: the form a history with no authored commit gets, and every block
+    /// written before the sentence existed.
+    Nothing,
+    /// The commits it names, each of them in the carrier's ancestry.
+    Through(Vec<String>),
+    /// A commit it names that the carrier's ancestry does not hold.
+    Lost(String),
+}
+
+/// Read [`Held`] out of the committed file, against the commits the carrier's population
+/// starts from.
+fn held(root: &Path, carried: &[String]) -> Held {
+    let text = std::fs::read_to_string(root.join(FILE)).unwrap_or_default();
+    let Some(named) = named_through(&text) else {
+        return Held::Nothing;
+    };
+    let mut ids = Vec::new();
+    for name in named {
+        let id = crate::git::Git::new(root)
+            .args(["rev-parse", "--verify", "--quiet"])
+            .rev(format!("{name}^{{commit}}"))
+            .lines()
+            .and_then(|out| out.into_iter().find(|l| is_id(l)))
+            .filter(|id| carried.iter().any(|c| is_ancestor(root, id, c)));
+        match id {
+            Some(id) => ids.push(id),
+            None => return Held::Lost(name),
+        }
+    }
+    Held::Through(ids)
+}
+
+/// The ids in a block's [`THROUGH`] sentence, or `None` where it has no such sentence.
+fn named_through(text: &str) -> Option<Vec<String>> {
+    let rest = text.lines().find_map(|l| l.strip_prefix(THROUGH))?;
+    Some(
+        rest.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// What a gate says beside "stale" when the block names a commit the history does not hold:
+/// the cause is not a forgotten `regen`, and the remedy text for that one does not name it.
+fn lost_note(id: &str) -> String {
+    format!(
+        "{FILE} reads through `{id}`, and this history holds no such commit. A rebase or \
+         squash merge, or a force-push, gave that commit a new id after the block was written. \
+         Run `yidam regen practice` and commit the result. A block written on a branch where \
+         the base branch is known (`origin/HEAD`, `origin/main`, `origin/master`, `main` or \
+         `master`) names only commits already on it, and no merge method moves it."
+    )
+}
+
+/// Full ids for `revs`, in git's order. `HEAD^@` is every parent of `HEAD`.
+fn resolved(root: &Path, revs: &[&str]) -> Vec<String> {
+    if revs.is_empty() {
+        return Vec::new();
+    }
+    crate::git::Git::new(root)
+        .arg("rev-parse")
+        .revs(revs)
+        .lines()
+        .unwrap_or_default()
+        .into_iter()
+        // `rev-parse` prints the separator a revision is passed behind.
+        .filter(|l| is_id(l))
+        .collect()
+}
+
+fn is_id(line: &str) -> bool {
+    !line.is_empty() && line.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_ancestor(root: &Path, older: &str, newer: &str) -> bool {
+    crate::git::Git::new(root)
+        .args(["merge-base", "--is-ancestor"])
+        .revs([older, newer])
+        .succeeded()
+}
+
+/// The base branch as this clone knows it: the revision to read, and the branch's name.
+///
+/// The remote's before the local one, because a pull request lands on the remote's. A stale
+/// one is safe: it names an older commit, and that commit has still landed.
+fn base_ref(root: &Path) -> Option<(String, String)> {
+    let remote_head = crate::git::Git::new(root)
+        .args([
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            "refs/remotes/origin/HEAD",
+        ])
+        .try_run();
+    let named = ["origin/main", "origin/master", "main", "master"];
+    let found = remote_head
+        .iter()
+        .map(String::as_str)
+        .chain(named)
+        .find(|rev| crate::git::names_commit(root, rev).unwrap_or(false))
+        .map(|rev| {
+            let branch = rev.strip_prefix("origin/").unwrap_or(rev);
+            (rev.to_string(), branch.to_string())
+        });
+    found
+}
+
+/// Where the commits in `carried` left the base branch: what a table written off that branch
+/// reads through.
+///
+/// `None` on the base branch itself, where no merge button rewrites a commit and the table
+/// reads through `carried` as it always did. `None` too where no base branch is known, or it
+/// shares no history with `carried`.
+fn landed(root: &Path, carried: &[String]) -> Option<Vec<String>> {
+    let (base, branch) = base_ref(root)?;
+    let here = crate::git::Git::new(root)
+        .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .try_run();
+    if carried.is_empty() || here.as_deref() == Some(branch.as_str()) {
+        return None;
+    }
+    let mut left = Vec::new();
+    for c in carried {
+        let at = crate::git::Git::new(root)
+            .arg("merge-base")
+            .revs([base.as_str(), c.as_str()])
+            .lines()?
+            .into_iter()
+            .find(|l| is_id(l))?;
+        if !left.contains(&at) {
+            left.push(at);
+        }
+    }
+    // A merge in progress has two, and one usually holds the other.
+    let newest = left
+        .iter()
+        .filter(|a| !left.iter().any(|b| b != *a && is_ancestor(root, a, b)))
+        .cloned()
+        .collect();
+    Some(newest)
 }
 
 // ── the series ────────────────────────────────────────────────────────────────
 
 /// One sampled point: the corpus's conduct as of one commit, read against the declaration
 /// that commit's own tree held.
+#[derive(Debug, PartialEq)]
 struct Point {
     /// Abbreviated commit id — display only; the full id pins the reads.
     sha: String,
@@ -179,11 +380,14 @@ fn sample_indices(len: usize, max: usize) -> Vec<usize> {
 ///
 /// The positions come from the population's single-parent commits, so a merge can neither
 /// be a point nor shift the stride. [`point`] still counts the merges behind each point.
-fn series(root: &Path) -> Result<Vec<Point>> {
-    let revs = population_revs(root);
-    if revs.is_empty() {
+///
+/// The population is the ancestry of `through`, those commits included. None is no population:
+/// `git log` given nothing would read `HEAD` instead.
+fn series(root: &Path, through: &[String]) -> Result<Vec<Point>> {
+    if through.is_empty() {
         return Ok(Vec::new());
     }
+    let revs: Vec<&str> = through.iter().map(String::as_str).collect();
     let subjects = read_subjects_of(root, &revs);
     // Newest first from the reader; a conduct series reads forward.
     let mut candidates: Vec<&Subject> = subjects
@@ -198,14 +402,14 @@ fn series(root: &Path) -> Result<Vec<Point>> {
         .collect()
 }
 
-/// The revisions whose ancestry is the population: the carrier's strict ancestors.
+/// The carrier's parents: the newest commits a block may read through.
 ///
 /// [`next_parents`](crate::git::next_parents) when the block is for the commit about to be
 /// made. `HEAD^@` when `HEAD` itself carries it, and none when `HEAD` is a root commit with no
 /// parents to read — `git log` given nothing would read `HEAD` instead, and count the carrier.
-fn population_revs(root: &Path) -> Vec<&'static str> {
+fn population_revs(root: &Path, carrier: crate::regen::Carrier) -> Vec<&'static str> {
     use crate::regen::Carrier;
-    let head_carries = match crate::regen::carrier() {
+    let head_carries = match carrier {
         Carrier::Next => false,
         Carrier::Head => true,
         // `diff --quiet HEAD` covers the index and the working tree in one read, and it fails
@@ -358,6 +562,7 @@ fn render(
     declaration: Option<&kuten::Declaration>,
     profile: Option<&kuten::Profile>,
     points: &[Point],
+    through: &[String],
 ) -> String {
     let mut out = match (declaration, profile) {
         (Some(_), Some(p)) => format!(
@@ -394,6 +599,10 @@ fn render(
             );
         }
     }
+    if !through.is_empty() {
+        let ids: Vec<String> = through.iter().map(|id| format!("`{id}`")).collect();
+        let _ = writeln!(out, "\n{THROUGH}{}.", ids.join(" and "));
+    }
 
     out.push_str(
         "\nThe population is authored commits: a merge git named and `regen:` commits are \
@@ -402,7 +611,11 @@ fn render(
          Points sit at fixed checkpoints among the population's single-parent commits — \
          every first, second, fourth…, whichever keeps the series short — so the newest \
          commit is usually not a point. An authored commit moves this document only when it \
-         reaches the next checkpoint, and a merge never does. A `diverges` \
+         reaches the next checkpoint, and a merge never does. The table reads through the \
+         commit named above. Written on any branch but the base branch, that is where the \
+         branch left it, so a pull request's commits become points once they have landed and \
+         no merge method moves a row. `yidam regen --check` holds the table to the commit it \
+         names, and `yidam regen` brings it forward. A `diverges` \
          reading is a question for a person, not a defect — a kuten binds nobody. \
          `yidam kuten check` reads today's corpus in full, including the corpus-state \
          metrics no historical point can reconstruct.",
@@ -449,7 +662,8 @@ Reads: the git history (authored commits only — a merge git named and `regen:`
        are outside the population; a merge a person wrote, such as a `phase:` merge, is in
        it but is never a sampled point), and each sampled commit's
        `.yidam/decisions/kuten.yml`, vendored kuten profile and vendored `GRAPH.md`, via
-       `git show`.
+       `git show`. Written off the base branch, it also reads where the branch left it:
+       `origin/HEAD`, else the first of `origin/main`, `origin/master`, `main`, `master`.
 -->
 _Run `yidam regen practice` to populate._
 <!-- /REGEN -->
@@ -463,6 +677,33 @@ kuten binds nobody: a `diverges` reading is a question for a person, not a defec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::regen::Carrier;
+
+    /// The file as the scaffold ships it, reduced to its block.
+    const EMPTY: &str = "<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
+
+    /// Write the block as `yidam regen` would, into the working tree, and hand its text back.
+    /// The next fixture commit stages everything, so it carries the block.
+    fn generate(root: &Path) -> Result<String> {
+        let path = root.join(FILE);
+        if !path.exists() {
+            std::fs::write(&path, EMPTY)?;
+        }
+        let text = content(root, Carrier::Next)?;
+        let file = std::fs::read_to_string(&path)?;
+        std::fs::write(
+            &path,
+            crate::regen::update_regen(&file, "yidam practice", &text),
+        )?;
+        Ok(text)
+    }
+
+    /// Whether `regen --check` would pass the committed block.
+    fn current(root: &Path) -> bool {
+        let file = std::fs::read_to_string(root.join(FILE)).unwrap();
+        let text = content(root, Carrier::Checked).unwrap();
+        crate::regen::update_regen(&file, "yidam practice", &text) == file
+    }
 
     /// **The section [`run`] offers is the scaffold's, character for character** — the same
     /// guard `kuten adopt` carries, because the failure is the same: `update_file_regen`
@@ -563,7 +804,7 @@ mod tests {
 
     #[test]
     fn the_unheld_arm_is_a_state_and_not_a_fault() {
-        let text = render(None, None, &[]);
+        let text = render(None, None, &[], &[]);
         assert!(text.contains("holds no kuten"), "{text}");
         assert!(text.contains("without a baseline"), "{text}");
         assert!(text.contains("No authored history"), "{text}");
@@ -587,9 +828,16 @@ mod tests {
             object_only: 0,
             reading: "phases ok · vocabulary ok".into(),
         }];
-        let text = render(Some(&declaration), Some(&profile), &points);
+        let text = render(
+            Some(&declaration),
+            Some(&profile),
+            &points,
+            &["f00d".to_string()],
+        );
         assert!(text.contains("`inquiry`"), "{text}");
         assert!(text.contains("| `abc1234` | 2026-01-02 | 41 |"), "{text}");
+        assert!(text.contains("\nRead through commit `f00d`.\n"), "{text}");
+        assert_eq!(named_through(&text), Some(vec!["f00d".to_string()]));
         assert!(text.contains("that point's own tree held"), "{text}");
         assert!(
             text.contains("`regen:` commits are outside it") && text.contains("a merge never does"),
@@ -610,7 +858,12 @@ mod tests {
             object_only,
             reading: "no kuten".into(),
         };
-        let text = render(None, None, &[point("aaaaaaa", 12), point("bbbbbbb", 0)]);
+        let text = render(
+            None,
+            None,
+            &[point("aaaaaaa", 12), point("bbbbbbb", 0)],
+            &[],
+        );
         assert!(text.contains("12 at `aaaaaaa`"), "{text}");
         assert!(!text.contains("at `bbbbbbb`"), "{text}");
         assert!(
@@ -618,7 +871,7 @@ mod tests {
             "{text}"
         );
 
-        let none = render(None, None, &[point("aaaaaaa", 0)]);
+        let none = render(None, None, &[point("aaaaaaa", 0)], &[]);
         assert!(!none.contains("[object] paths"), "{none}");
     }
 
@@ -663,8 +916,8 @@ mod tests {
         );
     }
 
-    /// **The fixed point, run for real.** The document generated before a `regen:` commit
-    /// is byte-identical to the one generated after it — that is what makes the gate
+    /// **The fixed point, run for real.** The document generated before the `regen:` commit
+    /// that carries it is byte-identical to the one generated after it — that is what makes the gate
     /// winnable — and an *authored* commit does move it, so the invariance is the
     /// exclusion working and not the generator ignoring history.
     #[test]
@@ -731,13 +984,13 @@ mod tests {
     }
 
     /// **#1392, run for real.** `phase settle --merge` commits the `regen:` on the phase branch
-    /// and then the `--no-ff` `phase:` merge. Here the merge is the ninth authored commit,
-    /// which is a checkpoint, because nine commits widen the stride to 2. The document on main
-    /// after the merge must still equal the one the branch's `regen:` carried. The merge must
-    /// also be counted, or the phase share it is the evidence for would read 0.
+    /// and then the `--no-ff` `phase:` merge. The block the branch carried must still pass the
+    /// gate on main after the merge. It reads through where the branch left main (#3111), so
+    /// it names no commit of the phase. The merge must also be counted once main's own table
+    /// moves, or the phase share it is the evidence for would read 0.
     #[test]
     fn a_phase_merge_is_counted_and_does_not_move_the_document() {
-        use crate::git::fixture::{commit_at, git};
+        use crate::git::fixture::{commit_at, git, git_out};
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
         crate::git::fixture::init(root);
@@ -752,12 +1005,23 @@ mod tests {
         for i in 1..4 {
             commit(&format!("establish: thing {i}"));
         }
+        let left_main_at = git_out(root, &["rev-parse", "HEAD"]);
         git(root, &["switch", "-q", "-c", "phase/x"]);
         for i in 4..8 {
             commit(&format!("establish: thing {i}"));
         }
-        commit("regen: blocks refreshed");
         let on_branch = generate(root).unwrap();
+        commit("regen: blocks refreshed");
+        assert_eq!(
+            named_through(&on_branch),
+            Some(vec![left_main_at.trim().to_string()]),
+            "off the base branch the table stops where the branch left it: {on_branch}"
+        );
+        assert!(on_branch.contains("| 4 | 0.0% |"), "{on_branch}");
+        assert!(
+            current(root),
+            "the branch's own block is stale on the branch"
+        );
 
         git(root, &["switch", "-q", "main"]);
         git(
@@ -772,18 +1036,134 @@ mod tests {
                 "phase/x",
             ],
         );
-        let on_main = generate(root).unwrap();
-        assert_eq!(
-            on_branch, on_main,
-            "the phase merge moved the document, so main fails `regen --check` until a \
+        assert!(
+            current(root),
+            "the phase merge made the block stale, so main fails `regen --check` until a \
              `regen:` lands on it — #1392"
         );
 
-        // The next authored commit is a checkpoint, and its count includes the merge: eight
-        // commits before the branch's end, the merge, and itself.
+        // On main the table reads through the carrier's parent. The next authored commit is a
+        // checkpoint, and its count includes the merge: eight commits before the branch's end,
+        // the merge, and itself.
         commit("establish: thing 8");
         let after = generate(root).unwrap();
         assert!(after.contains("| 10 | 10.0% |"), "{after}");
+    }
+
+    /// The sentence is read back as the ids between its backticks, and a block without it
+    /// names nothing: the empty-history form, and every block written before #3111.
+    #[test]
+    fn the_sentence_names_what_the_table_reads_through() {
+        assert_eq!(named_through("| `abc1234` | 2026-01-02 |\n"), None);
+        assert_eq!(
+            named_through("x\nRead through commit `aa` and `bb`.\ny\n"),
+            Some(vec!["aa".to_string(), "bb".to_string()])
+        );
+        assert_eq!(named_through(&render(None, None, &[], &[])), None);
+    }
+
+    /// **#3111: the gate holds the block to the commit it names, and asks for no newer one.**
+    /// A block that is behind passes, a table edited by hand does not, and a block naming a
+    /// commit the history lost is stale whatever its rows say.
+    #[test]
+    fn the_gate_reads_through_the_commit_the_block_names() {
+        use crate::git::fixture::{commit_at, git};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        let mut hour = 0;
+        let mut commit = |msg: &str| {
+            hour += 1;
+            std::fs::write(root.join("n"), msg).unwrap();
+            commit_at(root, msg, &format!("2026-01-01T{hour:02}:00:00Z"));
+        };
+        commit("genesis: a corpus");
+        commit("establish: one thing");
+        let written = generate(root).unwrap();
+        commit("regen: blocks refreshed");
+        assert!(current(root));
+
+        // Behind by two checkpoints, and current: the gate cannot tell a landed commit from
+        // one a merge button is about to rewrite, so it does not ask for them.
+        commit("establish: two things");
+        commit("establish: three things");
+        assert!(current(root), "a block that is behind read as stale");
+        assert_ne!(content(root, Carrier::Next).unwrap(), written);
+
+        // A row nobody generated.
+        let path = root.join(FILE);
+        let honest = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, honest.replace("| 2 | 0.0% |", "| 2 | 50.0% |")).unwrap();
+        assert!(!current(root), "an edited row passed the gate");
+        std::fs::write(&path, &honest).unwrap();
+        assert!(current(root));
+
+        // The table without its sentence is a block from before #3111: stale once.
+        let old: String = honest
+            .lines()
+            .filter(|l| !l.starts_with(THROUGH))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(&path, &old).unwrap();
+        assert_eq!(held(root, &resolved(root, &["HEAD"])), Held::Nothing);
+        assert!(
+            !current(root),
+            "a table that names no commit passed the gate"
+        );
+        std::fs::write(&path, &honest).unwrap();
+
+        // The named commit rewritten under the block: a new id, the same rows.
+        git(root, &["reset", "-q", "--hard", "HEAD~4"]);
+        commit("establish: one thing");
+        std::fs::write(&path, &honest).unwrap();
+        commit("regen: blocks refreshed");
+        let named = named_through(&honest).unwrap().remove(0);
+        assert_eq!(
+            held(root, &resolved(root, &["HEAD^@"])),
+            Held::Lost(named.clone())
+        );
+        assert!(
+            !current(root),
+            "a block naming a lost commit passed the gate"
+        );
+        let note = lost_note(&named);
+        assert!(
+            note.contains("rebase or squash merge") && note.contains("yidam regen practice"),
+            "{note}"
+        );
+    }
+
+    /// The base branch is the remote's where the clone has one, and a table written on it
+    /// reads through the carrier's parents as it always did.
+    #[test]
+    fn the_base_branch_is_the_remotes_before_the_local_one() {
+        use crate::git::fixture::{commit, git, git_out};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        crate::git::fixture::init(root);
+        std::fs::write(root.join("n"), "0").unwrap();
+        commit(root, "genesis: a corpus");
+        let genesis = git_out(root, &["rev-parse", "HEAD"]).trim().to_string();
+        let head = |root: &Path| resolved(root, &["HEAD"]);
+        assert_eq!(base_ref(root), Some(("main".into(), "main".into())));
+        assert_eq!(landed(root, &head(root)), None, "on the base branch");
+
+        git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        std::fs::write(root.join("n"), "1").unwrap();
+        commit(root, "establish: unpushed");
+        assert_eq!(base_ref(root), Some(("origin/main".into(), "main".into())));
+        assert_eq!(landed(root, &head(root)), None, "still on the base branch");
+
+        git(root, &["switch", "-q", "-c", "pr"]);
+        assert_eq!(landed(root, &head(root)), Some(vec![genesis.clone()]));
+        git(root, &["switch", "-q", "--detach"]);
+        assert_eq!(landed(root, &head(root)), Some(vec![genesis]));
+
+        // A base branch that shares no history is no base branch.
+        git(root, &["switch", "-q", "--orphan", "elsewhere"]);
+        std::fs::write(root.join("n"), "2").unwrap();
+        commit(root, "genesis: another");
+        assert_eq!(landed(root, &head(root)), None);
     }
 }
 
