@@ -3614,7 +3614,7 @@ edges `lint` names, and merge it. Run again at the same `HEAD`, the import chang
 
 | Subcommand | Effect |
 |---|---|
-| `add` | Add a dependency, fetch it, and update the lock file. `../sibling@<sha>` pins a path dependency to a commit, and `--export <file>` locks a file read at that commit. A binding over a path dependency does not run on a cluster; a fetched one does |
+| `add` | Add a dependency, fetch it, and update the lock file. `../sibling@<sha>` pins a path dependency to a commit, and `--export <file>` locks a file read at that commit. `--remote <git url>` names where `install` fetches the commit from when the sibling is absent. A binding over a path dependency does not run on a cluster; a fetched one does |
 | `install` | Install everything declared in `.yidam/tonpa.toml` |
 | `remove` | Remove a dependency and delete its installed files |
 | `list` | Installed packages with node counts and model info |

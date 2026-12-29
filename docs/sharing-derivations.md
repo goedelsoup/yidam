@@ -354,8 +354,26 @@ files, not of an archive. `verify` and `doctor` check that digest against the fi
 | `tonpa update [name]` | Moves the pin to the sibling's `HEAD`, in the declaration and the lock |
 | `tonpa status` | `[ok]`, `[not installed]`, `[hash mismatch]`, or `[pin moved]` |
 
-`install` needs the sibling checkout on this machine. A missing sibling fails that dependency
-and not the others.
+`install` reads the sibling checkout when it is on this machine. A missing sibling fails that
+dependency and not the others, unless the declaration names a remote.
+
+#### In CI, where there is no sibling
+
+The copy under `.yidam/tonpa/` is ignored by git, so a CI runner has the lock and no corpus.
+Name a git remote that holds the commit:
+
+```sh
+yidam tonpa add ../sibling-corpus@6ca345d --remote https://github.com/someone/sibling-corpus
+```
+
+That writes `remote = "…"` beside `rev` in `.yidam/tonpa.toml`. `install` still reads the
+sibling whenever it is there. When it is not, `install` fetches the locked commit from the
+remote. It checks the corpus against the lock's digest, as it does for a sibling. The scaffolded
+`ci.yml` runs `yidam tonpa install` before its gates.
+
+A remote is an `https://`, `ssh://` or `file://` git URL. It must be the repository whose top
+level is the sibling. The fetch uses git's own credentials, so a private remote needs one
+configured in the job. Without a remote, a `cites:` into the dependency fails lint in CI.
 
 `yidam query --dependency <name>` answers from the sibling at its locked commit. It reads as
 `--root <path> --at <rev>` does, both taken from the declaration and the lock.

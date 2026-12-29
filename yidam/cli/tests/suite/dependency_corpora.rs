@@ -619,6 +619,162 @@ fn install_restores_a_pinned_path_at_its_commit() {
     assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
 }
 
+// ── a pinned path fetched from its remote (#3088) ─────────────────────────────
+//
+// A derived repository pinned a sibling and cited a node in it. The copy under
+// `.yidam/tonpa/` is ignored, so a CI runner had the declaration, the lock and no sibling,
+// and `tonpa install` had nothing to read the commit out of.
+
+/// `url` for a repository on this disk, as git reads a `file://` remote.
+fn file_remote(dir: &Path) -> String {
+    let dir = std::fs::canonicalize(dir).unwrap();
+    format!("file://{}", dir.to_string_lossy().replace('\\', "/"))
+}
+
+/// A consumer that pinned `../producer` with a remote, then lost the sibling and the copy:
+/// what a runner has after checking out the consumer alone. The remote is the producer,
+/// moved to where no path dependency points.
+fn runner_fixture() -> (tempfile::TempDir, std::path::PathBuf, String, String) {
+    let (tmp, consumer, producer, sha) = pinned_fixture();
+    let elsewhere = tmp.path().join("served");
+    let remote = file_remote(&producer).replace("/producer", "/served");
+    let r = run(
+        &consumer,
+        &[
+            "tonpa",
+            "add",
+            &format!("../producer@{sha}"),
+            "--remote",
+            &remote,
+        ],
+    );
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    std::fs::rename(&producer, &elsewhere).unwrap();
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/producer")).unwrap();
+    (tmp, consumer, sha, remote)
+}
+
+/// With no sibling, install fetches the locked commit from the declared remote, and the copy
+/// is the one the lock already described: the lock does not move.
+#[test]
+fn install_fetches_a_pinned_path_from_its_remote_when_the_sibling_is_absent() {
+    let (_tmp, consumer, sha, remote) = runner_fixture();
+    let toml = std::fs::read_to_string(consumer.join(".yidam/tonpa.toml")).unwrap();
+    assert!(toml.contains(&format!("remote = \"{remote}\"")), "{toml}");
+    let lock_path = consumer.join(".yidam/tonpa/tonpa.lock");
+    let before = std::fs::read_to_string(&lock_path).unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains(&format!("fetched from {remote}")),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(node_names(&consumer), vec!["alpha".to_string()]);
+    assert_eq!(run(&consumer, &["tonpa", "verify"]).code, 0);
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), before);
+    let manifest =
+        std::fs::read_to_string(consumer.join(".yidam/tonpa/producer/manifest.yml")).unwrap();
+    assert!(manifest.contains(&sha), "{manifest}");
+    // The repository the commit was fetched into is gone, and so is its parent.
+    assert!(!consumer.join(".yidam/tonpa/.fetch").exists());
+}
+
+/// Without a remote the same runner fails as it did, and says where it looked.
+#[test]
+fn install_without_a_remote_still_needs_the_sibling() {
+    let (_tmp, consumer, _sha, remote) = runner_fixture();
+    let toml_path = consumer.join(".yidam/tonpa.toml");
+    let toml = std::fs::read_to_string(&toml_path).unwrap();
+    std::fs::write(
+        &toml_path,
+        toml.replace(&format!("remote = \"{remote}\"\n"), ""),
+    )
+    .unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("FAIL producer"), "{}", r.stderr);
+    assert!(!consumer.join(".yidam/tonpa/producer").exists());
+}
+
+/// A commit fetched from the remote is held to the lock like one read from the sibling. A
+/// remote that serves another corpus at the pin installs nothing.
+#[test]
+fn a_remote_that_does_not_match_the_lock_installs_nothing() {
+    let (_tmp, consumer, _sha, _remote) = runner_fixture();
+    let lock_path = consumer.join(".yidam/tonpa/tonpa.lock");
+    let lock = std::fs::read_to_string(&lock_path).unwrap();
+    let digest = lock
+        .lines()
+        .find_map(|l| l.strip_prefix("sha256 = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap()
+        .to_string();
+    std::fs::write(&lock_path, lock.replace(&digest, &"0".repeat(digest.len()))).unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("does not match tonpa.lock"),
+        "{}",
+        r.stderr
+    );
+    assert!(!consumer.join(".yidam/tonpa/producer").exists());
+    assert!(!consumer.join(".yidam/tonpa/.fetch").exists());
+}
+
+/// The sibling is read whenever it is there, so a development loop never reaches for the
+/// network: a remote that cannot be reached changes nothing.
+#[test]
+fn install_reads_the_sibling_before_the_remote() {
+    let (tmp, consumer, _sha, _remote) = runner_fixture();
+    std::fs::rename(tmp.path().join("served"), tmp.path().join("producer")).unwrap();
+
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("fetched from"), "{}", r.stdout);
+    assert_eq!(node_names(&consumer), vec!["alpha".to_string()]);
+}
+
+/// A remote is where a pin is fetched from. An unpinned path has no commit to fetch, and git
+/// would run the command an `ext::` remote names.
+#[test]
+fn a_remote_is_refused_off_a_pinned_path_and_in_a_transport_git_would_run() {
+    let (_tmp, consumer, _producer, sha) = pinned_fixture();
+    let r = run(
+        &consumer,
+        &[
+            "tonpa",
+            "add",
+            "../producer",
+            "--remote",
+            "https://example.invalid/p",
+        ],
+    );
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("needs a pinned path dependency"),
+        "{}",
+        r.stderr
+    );
+
+    let r = run(
+        &consumer,
+        &[
+            "tonpa",
+            "add",
+            &format!("../producer@{sha}"),
+            "--remote",
+            "ext::sh -c true",
+        ],
+    );
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("is not fetched from"), "{}", r.stderr);
+    assert!(!consumer.join(".yidam/tonpa.toml").exists());
+}
+
 /// An installed copy that holds a git directory is not installed cleanly, and each command that
 /// looks at the copy says so and what to do. None of them deletes it (#2955).
 #[test]

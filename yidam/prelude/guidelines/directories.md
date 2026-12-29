@@ -453,8 +453,8 @@ and a `span:` is a claim about text no read-tool checks. `yidam lint` decides it
 `citing-a-dependency` skill and the MCP `check_citation` tool answer it before you write it.
 
 **The directories under `.yidam/tonpa/` are ignored; only `tonpa.lock` is committed.** A copy
-exists where `tonpa install` ran. A pinned path installs only beside its sibling, so on a CI
-runner without that checkout a `cites:` into it fails lint.
+exists where `tonpa install` ran. A pinned path installs beside its sibling, or from the
+`remote` its declaration names. On a CI runner one with neither fails every `cites:` into it.
 [why](directories.evidence.md#tonpa-copies-are-ignored)
 
 ---

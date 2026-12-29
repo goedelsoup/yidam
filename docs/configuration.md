@@ -1422,6 +1422,10 @@ path may also add `export = "<file>"`. That file is read at the pin, unpacked to
 `.yidam/tonpa/<name>/export/` and hashed in the lock. It is refused when the corpus moved
 after the commit that last wrote it.
 
+A pinned path may also add `remote = "<git url>"`. `tonpa install` fetches the commit from it
+on a machine with no sibling at `path`, such as a CI runner. See
+[pinned path dependencies](sharing-derivations.md#pinned-path-dependencies).
+
 `[index] merge_imported_index` says whether the vector index holds the dependencies' nodes
 beside this corpus's. It defaults to `true`.
 

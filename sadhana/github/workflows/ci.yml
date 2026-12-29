@@ -508,6 +508,19 @@ jobs:
       # keeps ten errors, ten warnings and ten notices from a step, and the step says when
       # there were more. `--format sarif` is the other route, for a repository with code
       # scanning, which not every private one has; see the CLI reference.
+      # A dependency's copy under `.yidam/tonpa/` is ignored, so this checkout has the
+      # declaration and the lock and no corpus to read. Without this step every `cites:`
+      # into a dependency fails lint here and passes on the machine that installed it
+      # (#3088). A fetched bundle is downloaded and held to the lock's hash. A pinned path
+      # has no sibling on a runner: it is fetched from the `remote` its declaration names,
+      # and one with no `remote` fails here, saying so. A private remote is reached with
+      # whatever credential git has been given in this job.
+      #
+      # Not a gate: it makes what the gates read. Skipped where nothing is declared.
+      - name: Install declared dependencies
+        if: hashFiles('.yidam/tonpa.toml') != ''
+        run: yidam tonpa install
+
       - name: graph-check
         run: yidam gates run graph-check --format github
 
