@@ -2,9 +2,23 @@
 
 ## Start with `yidam doctor`
 
-It answers, in one screen, the questions that were previously spread across a stderr warning, a
-CI step and three reports. It writes nothing and does no network unless you pass `--remote`, so it is safe against a
-checkout you only mean to inspect — which the rest of the reports are not.
+Run `yidam doctor` in the directory where the problem occurred. It leaves your files unchanged.
+Only `--remote` opens a network connection. Start with the first `fail` row and its suggested repair.
+
+| Symptom | Start here |
+|---|---|
+| Installation fails | [Linux library error](#version-glibc_239-not-found-on-linux) · [Missing command](#unrecognized-subcommand) |
+| The graph won’t open | [Bootstrap pending](#not-bootstrapped-yet) · [Repository missing](#not-a-yidam-repository) · [Unknown setting](#config-names-a-key-nothing-reads) |
+| A check fails | [Existing lint findings](#the-gate-fails-and-the-finding-is-not-mine) · [Stale README](#a-regen-block-is-stale-and-ci-is-red) · [Editor disagrees with CI](#the-editor-shows-nothing-or-disagrees-with-ci) |
+| A merge stops | [Generated content](#a-merge-conflicts-inside-a-regen-block) · [Lint baseline](#a-merge-conflicts-in-the-lint-baseline) |
+| Search returns unexpected results | [Keyword fallback](#serve---mcp-returns-degraded) · [Stale index](#the-index-is-stale) · [Wrong repository](mcp-server.md#4-check-what-you-are-connected-to) |
+| An update fails | [Missing dependency](#a-corpus-a-dependency-declares-is-not-there) · [Old template](#the-pin-is-old-or-the-prelude-is-stale) · [Newer pin](#the-update-refuses-because-the-pin-is-ahead) |
+
+Warnings affect the exit code only with `--strict`. If most rows say `skip`, check the `repository` row first.
+[Report a problem](#still-stuck) if the suggested repair fails.
+
+<details>
+<summary>Read a sample doctor report</summary>
 
 ```console
 $ yidam doctor
@@ -52,16 +66,13 @@ yidam doctor — /home/you/my-domain
 2 failing check(s), 4 warning(s).
 ```
 
-The version and commit are redacted; your own run prints them. Pinning a pair here would
-only mean every release falsifies it. Each finding names its own remedy; a check with
-nothing to do names none. **It exits nonzero on what is wrong now**; warnings — no index, an old pin — are reported and do not affect the
-exit code unless you pass `--strict`, which is the reading a CI job wants.
+</details>
 
-**An offer is not a defect.** `routes`, `scaffold`, `ci` and `contract` can each carry an offer:
-something a release added since this repository adopted yidam. An undecided offer warns and says
-which release offered it, so `--strict` fails on it. To decline one, name its id and a
-decision record under `[doctor.declined]` in `.yidam/config.toml`. The check then reads
-`declined` and names the record. See [Configuration](configuration.md#doctordeclined).
+<details>
+<summary>Look up a check or respond to an upgrade offer</summary>
+
+The `routes`, `scaffold`, `ci` and `contract` checks can offer features introduced after your project adopted yidam.
+An undecided offer produces a warning. To decline one, record its ID and decision under [`doctor.declined`](configuration.md#doctordeclined).
 
 | Check | The question |
 |---|---|
@@ -98,8 +109,7 @@ decision record under `[doctor.declined]` in `.yidam/config.toml`. The check the
 | `hook-stop` | Did the last stop hook that started also finish? |
 | `build` | Which yidam is this, and what can it do? |
 
-A `skip` is not a pass. Every check after `repository` skips when there is no repository to
-check, so a screen of skips means the first line is the problem.
+</details>
 
 ---
 
@@ -113,13 +123,10 @@ Error: not bootstrapped yet: /home/you/my-corpus was derived from yidam and has 
   command to read yet. Open this repository with an agent and start at BOOTSTRAP.md.
 ```
 
-Nothing is wrong. `clone` hands you a pinned template; `.yidam/` is written at genesis, which
-is step 8 of the [bootstrap dialogue](bootstrap-flow.md). The step you have not done yet is
-[Quickstart §4](quickstart.md).
+Open the destination repository with an agent. [Start the bootstrap dialogue](quickstart.md#design-a-graph-with-an-agent) to create your graph.
+[Follow the bootstrap steps](bootstrap-flow.md) if the session stopped early.
 
-`yidam doctor` reports this as a `warn` rather than a `fail`, and exits 0. A clone is not a red
-build before anyone has had the chance to bootstrap it. `--strict` still refuses it, which is
-the reading a CI job wants.
+`yidam doctor` reports a pending bootstrap as a warning. With `--strict`, the check fails.
 
 ## `not a yidam repository`
 
@@ -136,23 +143,13 @@ Error: not a yidam repository: /tmp/notes has no .yidam/ directory
   This is a git repository, but not one yidam bootstrapped. Write the smallest corpus here with `yidam init`, then edit what it wrote. (`yidam clone` and `yidam overlay` copy the template out of a yidam checkout, so they only run from one — which is why they are not the first suggestion.)
 ```
 
-`yidam doctor` gives the same remedy on its `repository` row: `yidam init`.
+Run `git rev-parse --show-toplevel` to see which repository yidam found.
 
-In a checkout of the template itself, the line says `is the yidam template`.
-The remedy there is `yidam clone <target>`.
-The gates here are the cargo tests under `yidam/cli`.
-`yidam init` refuses the template.
+- **Starting a graph from scratch?** Run `git init` if needed. Then run `yidam init`.
+- **Using the full template?** Run `yidam clone <target>` from the template checkout.
+- **Opening an existing graph?** Change to its directory. Check that it contains `.yidam/` before running the command again.
 
-**Every command that writes refuses this way, and every check does.** A report does not: it
-prints that it found nothing, which is a true answer. So `export`, `bundle`, `schema`,
-`graph-check`, `lint` and `doctor` stop here, and `graph` or `log` tell you the corpus is
-empty.
-
-yidam finds the corpus by walking up to the git root. Two ways to hit this:
-
-**Nothing is a git repository.** Reading an [example](../examples/README.md) in place has this
-shape. Running the binary inside the template's own directory finds *yidam*, which is not a
-corpus. The binary carries every example, so write one into a repository of its own:
+To explore a [bundled example](../examples/README.md), start outside the template checkout in a new directory.
 
 ```sh
 git init -q streamflow && cd streamflow
@@ -160,9 +157,10 @@ yidam init --example streamflow
 yidam graph-check
 ```
 
-**The git root is not the corpus.** A corpus nested inside a larger repository resolves to the
-outer root. Pass `--root <corpus>`, which walks up to the nearest `.yidam/` instead. Run inside the
-corpus, the refusal says so and names it:
+**`YIDAM_ROOT` points elsewhere.** Unset it to use the current Git repository or pass `--root` to override it.
+
+**The graph lives in a subdirectory.** By default, yidam looks at the Git root.
+From the directory containing `.yidam/`, run `yidam graph-check --root .`.
 
 ```
 Error: not a yidam repository: /repo has no .yidam/ directory
@@ -170,50 +168,42 @@ Error: not a yidam repository: /repo has no .yidam/ directory
   The working directory is inside the corpus at /repo/sub. Pass `--root .` to read it.
 ```
 
-A command that writes a commit, such as `rename`, `migrate` or `phase`, takes no `--root`. It works
-on the corpus at the git toplevel, and says that. `cluster` reads `YIDAM_ROOT` instead.
+Run `rename`, `migrate` and `phase` from the repository they should change.
+Check `yidam <command> --help` for root selection. `cluster` reads `YIDAM_ROOT`.
 
-That reaches the corpus. One thing still will not work: **`export --format rdf` refuses a
-corpus that is not its own git repository.** Its subjects are named with the corpus's first
-commit. Git answers a nested directory with the *enclosing* repository. That repository's
-genesis names a different corpus, and is shared by every corpus inside it. Copy the corpus out and give it a
-repository, as above. Every other format works without an identity.
+RDF export uses the repository’s first commit to identify the graph.
+For `export --format rdf`, give the nested graph its own Git repository.
 
 ## `unrecognized subcommand`
 
-The command is real; your build does not carry it. Check what you have:
+Check the spelling with `yidam --help-all`. Then check which features your binary includes.
 
 ```console
 $ yidam --version
 yidam <version> (<commit>) [reports tonpa]
 ```
 
-That example build has no `index`, so `yidam index build` is not there. The feature table is in
-[Installation](installation.md#check-which-build-you-have); released binaries carry the default set.
-
-This failure mode is why `tonpa` is a default feature despite costing an HTTP stack: it was the
-one whose absence broke an *instruction* rather than removing a capability, and inside a script
-with output redirected `unrecognized subcommand` is indistinguishable from success.
+This example lacks `vector-read`, so it cannot run `yidam index build`.
+The Windows and older Linux keyword builds also omit this command.
+[Compare the available builds](installation.md#check-which-build-you-have).
 
 ## The gate fails and the finding is not mine
 
-`yidam lint` asks *did this change make the corpus less clean?*, not *is the corpus clean?* If
-you have inherited debt, adopt the ratchet rather than fixing everything first:
+Run `yidam lint --explain` to identify the finding. Check whether it already exists on the branch you started from.
+If your project accepts existing findings, create the [lint baseline](vocabulary.md#checks-and-revisions) **before** making new edits.
 
 ```sh
 yidam lint --init-baseline   # write .yidam/lint-baseline.yml if absent; safe to re-run
 ```
 
-Existing findings become the baseline; new ones fail. After a genuine cleanup pass, re-bless —
-**a baselined finding that is later repaired also fails the build**, because the entry no longer
-describes reality and a stale ratchet has stopped ratcheting:
+New findings still fail. Fixing an existing finding leaves its old baseline entry stale, which also fails the check.
+After cleanup, review all remaining findings before replacing the baseline.
 
 ```sh
 yidam lint --bless
 ```
 
-`yidam lint --explain` prints each check's rationale beside its findings, which is usually
-faster than guessing what a check is for.
+Review the changes to `.yidam/lint-baseline.yml` before committing. Run `yidam lint` again.
 
 ## A REGEN block is stale and CI is red
 
@@ -224,9 +214,8 @@ mise run regen        # or: yidam regen
 yidam regen --check   # what CI runs — reports staleness, writes nothing
 ```
 
-**Careful:** `regen`, `status`, `open-questions` and the other index commands *rewrite files*.
-`yidam --help-all` marks each command that does with a `*`. Against a checkout you only
-mean to read, `yidam doctor` is the one that is guaranteed not to touch anything.
+Use `yidam status` or `yidam open-questions` to preview a block without editing files.
+Run `yidam regen status` or `yidam regen open-questions` to update just that block.
 
 **`this is a shallow clone, and a REGEN block cannot be generated from one`.** The block reports
 the corpus genesis, which is the repository's first commit. A truncated history does not have it,
@@ -314,23 +303,17 @@ calls, and CI elsewhere, are not read.
 
 ## The editor shows nothing, or disagrees with CI
 
-**Nothing at all.** The extension activates only on a workspace containing `.yidam.toml` or
-`.yidam/`. Opening the yidam template repository itself activates nothing — it has neither, by
-design.
+**The extension stays inactive.** Open a workspace containing `.yidam.toml` or `.yidam/`.
+The template checkout contains neither.
 
-**Nothing rendered, but it activated.** It resolves a binary and never downloads or builds one.
-Run `yidam: Show binary and contract status` to see which one answered. If the binary speaks a
-report contract the extension does not understand, verdict features are disabled and the status
-bar says so.
+**The extension activates but shows no results.** Run `yidam: Show binary and contract status`.
+The extension needs an installed CLI. The status bar reports incompatible versions of the report contract.
 
-**Verdicts disagree with CI.** Almost always the wrong binary. The extension prefers the
-repository's own build (`.yidam/bin`) over `PATH` precisely because a machine-wide binary is one
-per machine while the pin is one per repository. `yidam doctor` answers this directly — the
-`binary` and `path` checks exist for it.
+**Results differ from CI.** Compare the CLI versions. The extension prefers `.yidam/bin` over `PATH`.
+Check the `binary` and `path` rows in `yidam doctor`.
 
-**Findings look too mild.** Baseline membership outranks severity: inherited debt renders as a
-Hint however severe the finding is. `yidam.lint.showBaselined` controls whether they appear at
-all.
+**Findings appear as hints.** The editor displays findings in the lint baseline as hints regardless of severity.
+Use `yidam.lint.showBaselined` to control their visibility.
 
 **A finding that fails CI renders as a Warning.** If it is not baselined, the extension
 predates #655. Older builds read the check's declared severity rather than the finding's own.
@@ -348,42 +331,44 @@ command.
 
 ## `serve --mcp` returns `degraded`
 
-`retrieve` is doing keyword search alone, with no vector ranking to fuse. It says so on every
-call rather than returning keyword results as though they were embeddings. Every other MCP tool is
-unaffected. `degraded_reason` names the cause. Usually there is no index yet (`no_index`).
-Otherwise the binary lacks `vector-read` (`no_vector_support`). That is a binary from before it
-joined the default set, or one built `--no-default-features`. An Intel Mac with no ONNX
-Runtime is different: `retrieve` over an index is refused, not degraded. The error says to
-`brew install onnxruntime`.
+The `retrieve` tool used keyword search. Other tools still work.
+You can keep using keyword search if it meets your needs.
 
-To get semantic retrieval you need a current binary and a built index:
+For semantic search, check `yidam --version` on the machine running the server.
+Then read `degraded_reason` in the response.
+
+- **`no_vector_support`** means the server cannot read the index. [Choose a build with `vector-read`](installation.md#check-which-build-you-have) if your platform supports it.
+- **`no_index`** means the repository lacks an index. A keyword build can also report this reason.
+- **`stale_contract`** means the embedding settings changed. Rebuild the index with the server’s current settings.
+- **`remote_unavailable`** or **`model_unavailable`** points to a service or model problem. [Check the remote index or model cache](mcp-server.md#4-check-what-you-are-connected-to).
+
+For `no_index` or `stale_contract`, use a build with `vector-read`.
+On Intel Macs, install the runtime first with `brew install onnxruntime`.
+Run these commands in the repository.
 
 ```sh
 yidam embed
 yidam index build
 ```
 
-[Connecting an agent](mcp-server.md) covers what `degraded` and `origin` mean on the wire.
+Restart the server. Run `retrieve` again and check for `degraded: false`.
 
 ## The index is stale
 
 `yidam index status` reports freshness against the corpus; `doctor`'s `index` check summarises
-it. Rebuild after corpus changes:
+it. To rebuild after corpus changes, use a CLI with `vector-read`.
 
 ```sh
 yidam embed && yidam index build
 ```
 
-If a *provider* is the question rather than the index — whether some other embedding runtime
-reproduces this index — `yidam index verify --provider <cmd>` checks it against the index's
-reproducibility contract.
+To test whether another embedding runtime reproduces this index, run `yidam index verify --provider <cmd>`.
 
 ## Catalog sources have aged out
 
-`catalog-expired` names each one. TTLs are opt-in in both forms, and absent means nothing
-expires: set `[catalog] ttl_days` in `.yidam/config.toml` for a corpus whose sources age alike,
-or `ttl_days:` on the individual entry, which is the primary form because a gauge record and a
-statute do not age at the same rate. See [Configuration](configuration.md#catalog-ttl_days).
+`catalog-expired` lists the sources due for review.
+Check the individual entry’s `ttl_days:` first. Otherwise, check [the default review interval](configuration.md#catalog-ttl_days) in `.yidam/config.toml`.
+Without either setting, sources never expire.
 
 ## A corpus a dependency declares is not there
 
@@ -392,16 +377,12 @@ fail  corpora      not installed: hydrology
                    → mise run tonpa-install
 ```
 
-`mise install` fetches the corpora `.yidam/tonpa.toml` declares, through a `postinstall` hook.
-**A green `mise install` is not proof they arrived**: mise logs a failing postinstall hook as a
-warning and exits 0 anyway, so a corpus that could not be fetched leaves one line in a log that
-scrolls past. This check is what still says so afterwards.
+Run `mise run tonpa-install` directly to see which dependency failed.
+If the source moved, correct its URL in `.yidam/tonpa.toml` before retrying.
 
-Run `mise run tonpa-install` on its own — invoked directly it returns a real exit code — and
-read what it says about the dependency it could not get. A URL that has rotted is the common
-cause; the remedy is a `tonpa.toml` edit, not a re-run.
+`mise install` runs this task through a postinstall hook. A failed hook can produce a warning while `mise install` exits successfully.
 
-Four other readings of the same check:
+The `corpora` row can also report these conditions.
 
 | Line | What it means |
 |---|---|
@@ -410,9 +391,8 @@ Four other readings of the same check:
 | `<name>: the unpacked bundle's manifest.yml cannot be read (…)` | The install works and the pin has no commit. Run `yidam tonpa update <name>`, which fetches the bundle again and unpacks it over the copy. If the line stays, the bundle was built broken: its producer has to build it again. A `yidam` before `cli/v0.37.0` wrote such a bundle where the genesis subject held a `"` or a `\`. |
 | `N path` | Path dependencies, read from a sibling checkout. Nothing to fetch, and never graded. |
 
-It answers offline. It compares what is unpacked under `.yidam/tonpa/` against `tonpa.lock`,
-which is the whole correctness story for a fetched corpus — so it works on a plane, and on a
-binary built without the `tonpa` feature, which can read a corpus but not fetch one.
+The check compares `.yidam/tonpa/` with `tonpa.lock` offline.
+It works even when the binary lacks the `tonpa` feature needed to fetch dependencies.
 
 ---
 
@@ -430,8 +410,8 @@ answer the question. See *The class contract* in `.yidam/.vendor/prelude/GRAPH.m
 
 ## The pin is old, or the prelude is stale
 
-`doctor`'s `prelude` check reports the age of the pinned commit — the *commit's* date, not the
-date you last ran the vendor step. To adopt a newer template:
+The `prelude` check measures time since the pinned commit, even if you installed it today.
+Choose one command to update the template.
 
 ```sh
 mise run yidam-vendor-update           # re-vendor and re-pin to the newest cli/v* release
@@ -586,8 +566,11 @@ The same rules hold for the remote index under `YIDAM_INDEX_`, which `remote-ind
 
 ## Still stuck
 
-- `yidam <command> --help` is generated from the same source as the behaviour, so it cannot
-  disagree with the binary you have.
-- [Open an issue](https://github.com/goedelsoup/yidam/issues) with the output of
-  `yidam doctor` and `yidam --version` — between them they answer most of the first round of
-  questions.
+Check the options your version accepts with `yidam <command> --help`.
+
+- [Report a first-run problem](https://github.com/goedelsoup/yidam/issues/new?template=first-run.md) with the page, step and expected result.
+- [Report a defect in a derived repository](https://github.com/goedelsoup/yidam/issues/new?template=derived-repo-finding.md) with the template revision and a minimal example.
+- [Report a security vulnerability privately](https://github.com/goedelsoup/yidam/security/policy).
+
+For CLI problems, include `yidam --version` and the relevant rows from `yidam doctor`.
+Remove private paths, repository names, credentials and corpus content before posting.

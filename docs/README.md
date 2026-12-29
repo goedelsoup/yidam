@@ -21,20 +21,14 @@ This README stays on GitHub.
 
 ## Contents
 
-The sidebar in [`yidam/web/docs/astro.config.mjs`](../yidam/web/docs/astro.config.mjs) is the
-contents table, and the [published site](https://goedelsoup.github.io/yidam/) is how to read it.
-It is gated in both directions: a page missing from the sidebar fails the build, and a sidebar
-entry naming no page fails too.
+Edit the [site sidebar](../yidam/web/docs/astro.config.mjs) to add or move a page.
+The build checks that every published page has a sidebar entry and every entry has a page.
+Follow the [style guide](style-guide.md) to assign a tier and check your changes.
 
-The build also writes that sidebar as an `llms.txt` for agents: one section per group, "Start
-here" first. Each version carries its own beside its pages, so `main`'s is at
-[`/yidam/main/llms.txt`](https://goedelsoup.github.io/yidam/main/llms.txt). The site root serves
-the latest release's build, so `/yidam/llms.txt` arrives with the first release cut after #2277.
-
-This file used to carry a second copy of that list. Nothing gated it, so it drifted — by the
-time it was removed it had lost `artifact-vaults`, `upgrading`, five of six walkthroughs and
-every research page. One contents table, and it is the gated one. The
-[style guide](style-guide.md) records the rule.
+The build also generates an index for agents from the sidebar.
+Choose the index that matches the docs you’re reading, either the
+[latest release](https://goedelsoup.github.io/yidam/llms.txt) or
+[development version](https://goedelsoup.github.io/yidam/main/llms.txt).
 
 ## What belongs here
 

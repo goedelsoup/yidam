@@ -21,13 +21,11 @@ const sidebar = [
     label: 'Start here',
     items: [
       { label: 'Overview', link: '/' },
-      { slug: 'what-yidam-is', label: 'What yidam is' },
       { slug: 'quickstart', label: 'Quickstart' },
       { slug: 'installation', label: 'Installation' },
-      // After the quickstart rather than instead of it. The quickstart's route to a corpus
-      // of your own is an agent dialogue run from a template checkout, and a reader with
-      // neither stops at its §3. This is the same destination reached by typing (#951).
-      { slug: 'first-corpus-by-hand', label: 'Your first corpus, by hand' },
+      { slug: 'first-corpus-by-hand', label: 'Build a graph by hand' },
+      { slug: 'connect-an-agent', label: 'Connect an agent' },
+      { slug: 'what-yidam-is', label: 'What yidam is' },
     ],
   },
   // Keep the two learning paths together. Starlight expands the current subgroup.
