@@ -625,7 +625,7 @@ fn next_acts(
             // `due` sets the two together; a remedy without one is a builder that forgot, and
             // the safe reading of a missing kind is the one a consumer is told to use.
             actor: c.actor.clone().unwrap_or(Actor::Person),
-            targets: c.subjects.clone(),
+            targets: c.targets(),
         });
     }
 
