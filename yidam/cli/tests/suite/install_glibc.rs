@@ -412,7 +412,7 @@ fn yidam_build(os: &str, arch: &str, libc: Libc) -> Build {
     std::fs::create_dir_all(&repo).expect("a scratch repository");
     std::fs::write(
         repo.join(".yidam.toml"),
-        format!("[upstream]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n"),
+        format!("[yidam]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n"),
     )
     .expect(".yidam.toml writes");
     let task = root.join("yidam-build.sh");
@@ -617,7 +617,7 @@ fn yidam_build_source(os: &str, arch: &str, libc: Libc, features: Option<&[&str]
     let pinned = upstream_with_real_manifest(&upstream);
     let repo = root.join("repo");
     std::fs::create_dir_all(&repo).expect("a scratch repository");
-    let mut declared = format!("[upstream]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n");
+    let mut declared = format!("[yidam]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n");
     if let Some(list) = features {
         let quoted: Vec<String> = list.iter().map(|f| format!("\"{f}\"")).collect();
         declared = format!("{declared}\n[build]\nfeatures = [{}]\n", quoted.join(", "));

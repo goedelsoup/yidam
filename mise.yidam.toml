@@ -64,15 +64,160 @@ if [ ! -f .yidam.toml ]; then
   echo "       run 'mise run yidam-vendor-update' to create one." >&2
   exit 1
 fi
-origin=$(sed -n 's/^ *origin *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
-commit=$(sed -n 's/^ *commit *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+pin_keys="origin commit"
+# PIN-FILE BEGIN
+# .yidam.toml, read as TOML: strings, comments and brackets, and which table a key is in. A `sed`
+# read it before, one line at a time, and took a list over several lines for no list (#3118,
+# #3132). It is awk because a build runs where no `yidam` is installed yet.
+#
+# `pin_keys` names the [yidam] keys the task uses. `pin_file read` prints them and `features`, one
+# `<name> <value>` to a line. A file that cannot be read safely is refused with the line, and the
+# task stops: a shorter list would install a binary without what was declared.
+#
+# Four tasks carry this text, since a task cannot source another; `suite/task_layer.rs` holds the
+# copies equal. LC_ALL=C, so that a byte is a character. No backslashes, for the reason the tools
+# block of yidam-vendor-update gives.
+pin_program='
+  BEGIN {
+    dq = sprintf("%c", 34); sq = sprintf("%c", 39); esc = sprintf("%c", 92)
+    nl = sprintf("%c", 10); cr = sprintf("%c", 13); blank = " " sprintf("%c", 9) cr
+    owned = split(keys, own, " ")
+    declared = "build" SUBSEP "features"
+    unread = "does not give [build] features as a list of plain names, such as: features = [" dq "a" dq "]"
+    for (i = 1; i <= owned; i++) mine[own[i]] = 1
+  }
+  function refuse(line, why) { print (line ? "line " line " " : "") why; exit 1 }
+  function token(k, s, at, till) {
+    kind[++n] = k; text[n] = s; row[n] = r; from[n] = at; upto[n] = till
+    escaped[n] = (k == "basic" && index(s, esc) > 0)
+  }
+  # Reads [build] features from the array that starts at token k. Returns the token that ends it.
+  function strings(k) {
+    if (listed++) refuse(row[k], "sets [build] features a second time")
+    if (kind[k] != "[") refuse(row[k], unread)
+    for (k++; k <= n && kind[k] != "]"; k++) {
+      if (kind[k] != "basic" && kind[k] != "literal") refuse(row[k], unread)
+      if (text[k] !~ "^[A-Za-z0-9_][A-Za-z0-9_+./-]*$") refuse(row[k], unread)
+      features = features " " text[k]
+      if (kind[k + 1] == ",") k++
+      else if (kind[k + 1] != "]") refuse(row[k], unread)
+    }
+    return k
+  }
+  # Tokens k to the one of kind stop, as a dotted name. SUBSEP is the dot, since a quoted name may
+  # hold one. An escaped name could be any name.
+  function name(k, stop,   s) {
+    for (s = ""; k <= n && kind[k] != stop; k++) {
+      if (escaped[k] && (table == "" || table == "yidam" || table == "build")) refuse(row[k], "has a name with an escape in it")
+      s = s (kind[k] == "." ? SUBSEP : text[k])
+    }
+    after = k
+    return s
+  }
+  function statement(   key, v, k, depth, part, line, path) {
+    line = row[1]
+    if (kind[1] == "[") {
+      table = ""
+      table = (kind[2] == "[") ? "[" name(3, "]") : name(2, "]")
+      if (table == "[build" || table == "[" declared || index(table SUBSEP, declared SUBSEP) == 1) refuse(line, unread)
+      if (table == "yidam") { if (head) refuse(line, "opens [yidam] a second time"); head = line }
+      return
+    }
+    key = name(1, "="); v = after + 1
+    if (after == 1 || after >= n) refuse(line, "is not a table, a key or a comment")
+    path = (table == "" ? "" : table SUBSEP) key
+    if (index(path, declared SUBSEP) == 1) refuse(line, unread)
+    if (path == declared && strings(v) != n) refuse(line, unread)
+    if (path == "build" && kind[v] == "{") {
+      depth = 1
+      for (k = v + 1; k <= n; k++) {
+        if (kind[k] == "[" || kind[k] == "{") depth++
+        if (kind[k] == "]" || kind[k] == "}") depth--
+        if (depth != 1 || (kind[k - 1] != "{" && kind[k - 1] != ",")) continue
+        # A key of the table itself.
+        if (escaped[k]) refuse(row[k], "has a name with an escape in it")
+        if (text[k] != "features") continue
+        if (kind[k + 1] != "=") refuse(row[k], unread)
+        k = strings(k + 2)
+        if (kind[k + 1] != "," && kind[k + 1] != "}") refuse(row[k], unread)
+      }
+    }
+    split(key, part, SUBSEP)
+    if (table == "" && part[1] == "yidam") refuse(line, "sets yidam outside a [yidam] table")
+    if (table != "yidam") return
+    # Written by an older yidam and read by nothing (#2593).
+    if (key == "template" && n == 3 && substr(L[line], upto[3] + 1) ~ "^[" blank "]*$") gone[line] = 1
+    if (!(part[1] in mine)) return
+    if (key != part[1] || n != v || escaped[v] || (kind[v] != "basic" && kind[v] != "literal"))
+      refuse(line, "does not set " part[1] " to a string on one line, with no escape in it")
+    if (key in at) refuse(line, "sets " key " a second time")
+    at[key] = line; first[key] = from[v]; last[key] = upto[v]; has[key] = text[v]; anchor = line
+  }
+  { L[NR] = $0 }
+  END {
+    # The caller adds one character after the file, so a last line with no newline is seen as one.
+    L[NR] = substr(L[NR], 1, length(L[NR]) - 1)
+    for (r = 1; r <= NR; r++) {
+      l = L[r]; len = length(l); c = 1
+      while (c <= len) {
+        ch = substr(l, c, 1)
+        if (open != "") {
+          if (ch == esc && open == dq dq dq) { c += 2; continue }
+          if (substr(l, c, 3) != open) { c++; continue }
+          c += 3
+          # A string may end in quotes of its own, two at most.
+          for (i = 0; i < 2 && substr(l, c, 1) == ch; i++) c++
+          open = ""
+          continue
+        }
+        if (index(blank, ch)) { c++; continue }
+        if (ch == "#") break
+        if (ch == dq || ch == sq) {
+          if (substr(l, c, 3) == ch ch ch) { token("lines", "", c, c); open = ch ch ch; c += 3; continue }
+          for (e = c + 1; e <= len && substr(l, e, 1) != ch; e++) if (ch == dq && substr(l, e, 1) == esc) e++
+          if (e > len) refuse(r, "opens a string it does not close")
+          token(ch == dq ? "basic" : "literal", substr(l, c + 1, e - c - 1), c, e)
+          c = e + 1
+          continue
+        }
+        if (index("[]{}=,.", ch)) {
+          if (ch == "[" || ch == "{") nested++
+          if (ch == "]" || ch == "}") nested--
+          token(ch, ch, c, c); c++
+          continue
+        }
+        for (e = c; e <= len && !index("[]{}=,.#" blank dq sq, substr(l, e, 1)); e++) ;
+        token("bare", substr(l, c, e - c), c, e - 1)
+        c = e
+      }
+      if (n && !nested && open == "") { statement(); n = 0 }
+    }
+    if (n) refuse(row[1], "opens a bracket or a string that nothing closes")
+    if (owned && !head) refuse(0, "has no [yidam] table")
+    if (mode == "read") {
+      for (i = 1; i <= owned; i++) print own[i] " " has[own[i]]
+      print "features " substr(features, 2)
+      exit
+    }
+  }
+'
+pin_file() { { cat .yidam.toml; printf .; } | LC_ALL=C awk -v mode="$1" -v keys="$pin_keys" "$pin_program${pin_edit:-}"; }
+pinned=""
+if [ -f .yidam.toml ] && ! pinned=$(pin_file read); then
+  echo "ERROR: .yidam.toml: $pinned" >&2
+  echo "       This task cannot use that file as it is, so it stopped." >&2
+  echo "       Nothing in this repository has changed. Write the pin as a [yidam] table, each key on a" >&2
+  echo "       line of its own, and [build] features as a list of plain strings." >&2
+  exit 1
+fi
+pin_value() { printf '%s\\n' "$pinned" | sed -n "s/^$1 //p"; }
+# PIN-FILE END
+origin=$(pin_value origin)
+commit=$(pin_value commit)
 # Features this repository's binary must have, from `[build] features` in .yidam.toml.
 # One declaration, read by both channels: the source build passes it to cargo, and the
 # download below declines a release that was not built with it.
-#
-# A single-line array only. That is what the file's own writer emits, and a parser for the
-# multi-line form would be a TOML parser written in sed.
-required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+required=$(pin_value features)
 if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
   echo "ERROR: .yidam.toml records no resolvable commit." >&2
   echo "       repair it with 'mise run yidam-vendor-update'." >&2
@@ -303,6 +448,155 @@ description = "Compile the yidam binary from a pinned commit. Invoked by yidam-b
 tools = { rust = "1.89.0" }
 run = """
 set -eu
+# First, so a declaration that cannot be read costs no clone. The pin comes from the environment.
+pin_keys=""
+# PIN-FILE BEGIN
+# .yidam.toml, read as TOML: strings, comments and brackets, and which table a key is in. A `sed`
+# read it before, one line at a time, and took a list over several lines for no list (#3118,
+# #3132). It is awk because a build runs where no `yidam` is installed yet.
+#
+# `pin_keys` names the [yidam] keys the task uses. `pin_file read` prints them and `features`, one
+# `<name> <value>` to a line. A file that cannot be read safely is refused with the line, and the
+# task stops: a shorter list would install a binary without what was declared.
+#
+# Four tasks carry this text, since a task cannot source another; `suite/task_layer.rs` holds the
+# copies equal. LC_ALL=C, so that a byte is a character. No backslashes, for the reason the tools
+# block of yidam-vendor-update gives.
+pin_program='
+  BEGIN {
+    dq = sprintf("%c", 34); sq = sprintf("%c", 39); esc = sprintf("%c", 92)
+    nl = sprintf("%c", 10); cr = sprintf("%c", 13); blank = " " sprintf("%c", 9) cr
+    owned = split(keys, own, " ")
+    declared = "build" SUBSEP "features"
+    unread = "does not give [build] features as a list of plain names, such as: features = [" dq "a" dq "]"
+    for (i = 1; i <= owned; i++) mine[own[i]] = 1
+  }
+  function refuse(line, why) { print (line ? "line " line " " : "") why; exit 1 }
+  function token(k, s, at, till) {
+    kind[++n] = k; text[n] = s; row[n] = r; from[n] = at; upto[n] = till
+    escaped[n] = (k == "basic" && index(s, esc) > 0)
+  }
+  # Reads [build] features from the array that starts at token k. Returns the token that ends it.
+  function strings(k) {
+    if (listed++) refuse(row[k], "sets [build] features a second time")
+    if (kind[k] != "[") refuse(row[k], unread)
+    for (k++; k <= n && kind[k] != "]"; k++) {
+      if (kind[k] != "basic" && kind[k] != "literal") refuse(row[k], unread)
+      if (text[k] !~ "^[A-Za-z0-9_][A-Za-z0-9_+./-]*$") refuse(row[k], unread)
+      features = features " " text[k]
+      if (kind[k + 1] == ",") k++
+      else if (kind[k + 1] != "]") refuse(row[k], unread)
+    }
+    return k
+  }
+  # Tokens k to the one of kind stop, as a dotted name. SUBSEP is the dot, since a quoted name may
+  # hold one. An escaped name could be any name.
+  function name(k, stop,   s) {
+    for (s = ""; k <= n && kind[k] != stop; k++) {
+      if (escaped[k] && (table == "" || table == "yidam" || table == "build")) refuse(row[k], "has a name with an escape in it")
+      s = s (kind[k] == "." ? SUBSEP : text[k])
+    }
+    after = k
+    return s
+  }
+  function statement(   key, v, k, depth, part, line, path) {
+    line = row[1]
+    if (kind[1] == "[") {
+      table = ""
+      table = (kind[2] == "[") ? "[" name(3, "]") : name(2, "]")
+      if (table == "[build" || table == "[" declared || index(table SUBSEP, declared SUBSEP) == 1) refuse(line, unread)
+      if (table == "yidam") { if (head) refuse(line, "opens [yidam] a second time"); head = line }
+      return
+    }
+    key = name(1, "="); v = after + 1
+    if (after == 1 || after >= n) refuse(line, "is not a table, a key or a comment")
+    path = (table == "" ? "" : table SUBSEP) key
+    if (index(path, declared SUBSEP) == 1) refuse(line, unread)
+    if (path == declared && strings(v) != n) refuse(line, unread)
+    if (path == "build" && kind[v] == "{") {
+      depth = 1
+      for (k = v + 1; k <= n; k++) {
+        if (kind[k] == "[" || kind[k] == "{") depth++
+        if (kind[k] == "]" || kind[k] == "}") depth--
+        if (depth != 1 || (kind[k - 1] != "{" && kind[k - 1] != ",")) continue
+        # A key of the table itself.
+        if (escaped[k]) refuse(row[k], "has a name with an escape in it")
+        if (text[k] != "features") continue
+        if (kind[k + 1] != "=") refuse(row[k], unread)
+        k = strings(k + 2)
+        if (kind[k + 1] != "," && kind[k + 1] != "}") refuse(row[k], unread)
+      }
+    }
+    split(key, part, SUBSEP)
+    if (table == "" && part[1] == "yidam") refuse(line, "sets yidam outside a [yidam] table")
+    if (table != "yidam") return
+    # Written by an older yidam and read by nothing (#2593).
+    if (key == "template" && n == 3 && substr(L[line], upto[3] + 1) ~ "^[" blank "]*$") gone[line] = 1
+    if (!(part[1] in mine)) return
+    if (key != part[1] || n != v || escaped[v] || (kind[v] != "basic" && kind[v] != "literal"))
+      refuse(line, "does not set " part[1] " to a string on one line, with no escape in it")
+    if (key in at) refuse(line, "sets " key " a second time")
+    at[key] = line; first[key] = from[v]; last[key] = upto[v]; has[key] = text[v]; anchor = line
+  }
+  { L[NR] = $0 }
+  END {
+    # The caller adds one character after the file, so a last line with no newline is seen as one.
+    L[NR] = substr(L[NR], 1, length(L[NR]) - 1)
+    for (r = 1; r <= NR; r++) {
+      l = L[r]; len = length(l); c = 1
+      while (c <= len) {
+        ch = substr(l, c, 1)
+        if (open != "") {
+          if (ch == esc && open == dq dq dq) { c += 2; continue }
+          if (substr(l, c, 3) != open) { c++; continue }
+          c += 3
+          # A string may end in quotes of its own, two at most.
+          for (i = 0; i < 2 && substr(l, c, 1) == ch; i++) c++
+          open = ""
+          continue
+        }
+        if (index(blank, ch)) { c++; continue }
+        if (ch == "#") break
+        if (ch == dq || ch == sq) {
+          if (substr(l, c, 3) == ch ch ch) { token("lines", "", c, c); open = ch ch ch; c += 3; continue }
+          for (e = c + 1; e <= len && substr(l, e, 1) != ch; e++) if (ch == dq && substr(l, e, 1) == esc) e++
+          if (e > len) refuse(r, "opens a string it does not close")
+          token(ch == dq ? "basic" : "literal", substr(l, c + 1, e - c - 1), c, e)
+          c = e + 1
+          continue
+        }
+        if (index("[]{}=,.", ch)) {
+          if (ch == "[" || ch == "{") nested++
+          if (ch == "]" || ch == "}") nested--
+          token(ch, ch, c, c); c++
+          continue
+        }
+        for (e = c; e <= len && !index("[]{}=,.#" blank dq sq, substr(l, e, 1)); e++) ;
+        token("bare", substr(l, c, e - c), c, e - 1)
+        c = e
+      }
+      if (n && !nested && open == "") { statement(); n = 0 }
+    }
+    if (n) refuse(row[1], "opens a bracket or a string that nothing closes")
+    if (owned && !head) refuse(0, "has no [yidam] table")
+    if (mode == "read") {
+      for (i = 1; i <= owned; i++) print own[i] " " has[own[i]]
+      print "features " substr(features, 2)
+      exit
+    }
+  }
+'
+pin_file() { { cat .yidam.toml; printf .; } | LC_ALL=C awk -v mode="$1" -v keys="$pin_keys" "$pin_program${pin_edit:-}"; }
+pinned=""
+if [ -f .yidam.toml ] && ! pinned=$(pin_file read); then
+  echo "ERROR: .yidam.toml: $pinned" >&2
+  echo "       This task cannot use that file as it is, so it stopped." >&2
+  echo "       Nothing in this repository has changed. Write the pin as a [yidam] table, each key on a" >&2
+  echo "       line of its own, and [build] features as a list of plain strings." >&2
+  exit 1
+fi
+pin_value() { printf '%s\\n' "$pinned" | sed -n "s/^$1 //p"; }
+# PIN-FILE END
 # SHALLOW-ORIGIN BEGIN
 # shallow_local <url>: true, and says why on stderr, when <url> is a local repository cloned
 # with --depth. `git clone --filter=blob:none` against one never finishes: each promisor
@@ -375,13 +669,10 @@ esac || {
 # repository that needs a non-default feature says so once, here, rather than editing this
 # task — which a re-vendor would replace.
 features=""
-want=""
-if [ -f .yidam.toml ]; then
-  want=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
-  if [ -n "$want" ]; then
-    features="--features $(echo $want | tr ' ' ',')"
-    echo "building with $features (from .yidam.toml [build] features)"
-  fi
+want=$(pin_value features)
+if [ -n "$want" ]; then
+  features="--features $(echo $want | tr ' ' ',')"
+  echo "building with $features (from .yidam.toml [build] features)"
 fi
 
 # ── which feature set, on this host? ──────────────────────────────────
@@ -743,22 +1034,26 @@ shallow_local() {
   echo "       (in GitHub Actions, fetch-depth: 0 on actions/checkout)." >&2
 }
 # SHALLOW-ORIGIN END
+pin_keys="origin commit committed release cli"
 # PIN-FILE BEGIN
-# .yidam.toml is edited in place: the five keys this task owns move, and every other byte is the
-# repository's (#3118). It used to be read with `sed`, overwritten, and written back from what the
-# `sed` understood, so an array over several lines was lost, and so was any table added by hand.
+# .yidam.toml, read as TOML: strings, comments and brackets, and which table a key is in. A `sed`
+# read it before, one line at a time, and took a list over several lines for no list (#3118,
+# #3132). It is awk because a build runs where no `yidam` is installed yet.
 #
-# `pin_file read` prints what the task needs, one `<name> <value>` to a line. `pin_file edit`
-# prints the new file, with the values taken from PIN_<key>. Both scan the file as TOML: strings,
-# comments and brackets, and which table a key is in. A file they cannot edit is refused by the
-# first of them, before anything is fetched. LC_ALL=C, so that a byte is a character.
+# `pin_keys` names the [yidam] keys the task uses. `pin_file read` prints them and `features`, one
+# `<name> <value>` to a line. A file that cannot be read safely is refused with the line, and the
+# task stops: a shorter list would install a binary without what was declared.
 #
-# No backslashes, for the reason the tools block gives.
+# Four tasks carry this text, since a task cannot source another; `suite/task_layer.rs` holds the
+# copies equal. LC_ALL=C, so that a byte is a character. No backslashes, for the reason the tools
+# block of yidam-vendor-update gives.
 pin_program='
   BEGIN {
     dq = sprintf("%c", 34); sq = sprintf("%c", 39); esc = sprintf("%c", 92)
     nl = sprintf("%c", 10); cr = sprintf("%c", 13); blank = " " sprintf("%c", 9) cr
-    owned = split("origin commit committed release cli", own, " ")
+    owned = split(keys, own, " ")
+    declared = "build" SUBSEP "features"
+    unread = "does not give [build] features as a list of plain names, such as: features = [" dq "a" dq "]"
     for (i = 1; i <= owned; i++) mine[own[i]] = 1
   }
   function refuse(line, why) { print (line ? "line " line " " : "") why; exit 1 }
@@ -766,41 +1061,55 @@ pin_program='
     kind[++n] = k; text[n] = s; row[n] = r; from[n] = at; upto[n] = till
     escaped[n] = (k == "basic" && index(s, esc) > 0)
   }
-  # The strings of the array that starts at token k.
+  # Reads [build] features from the array that starts at token k. Returns the token that ends it.
   function strings(k) {
-    if (kind[k] != "[") return
-    for (k++; k <= n && kind[k] != "]"; k++)
-      if (kind[k] == "basic" || kind[k] == "literal") features = features " " text[k]
+    if (listed++) refuse(row[k], "sets [build] features a second time")
+    if (kind[k] != "[") refuse(row[k], unread)
+    for (k++; k <= n && kind[k] != "]"; k++) {
+      if (kind[k] != "basic" && kind[k] != "literal") refuse(row[k], unread)
+      if (text[k] !~ "^[A-Za-z0-9_][A-Za-z0-9_+./-]*$") refuse(row[k], unread)
+      features = features " " text[k]
+      if (kind[k + 1] == ",") k++
+      else if (kind[k + 1] != "]") refuse(row[k], unread)
+    }
+    return k
   }
   # Tokens k to the one of kind stop, as a dotted name. SUBSEP is the dot, since a quoted name may
   # hold one. An escaped name could be any name.
   function name(k, stop,   s) {
     for (s = ""; k <= n && kind[k] != stop; k++) {
-      if (escaped[k] && (table == "" || table == "yidam")) refuse(row[k], "has a name with an escape in it")
+      if (escaped[k] && (table == "" || table == "yidam" || table == "build")) refuse(row[k], "has a name with an escape in it")
       s = s (kind[k] == "." ? SUBSEP : text[k])
     }
     after = k
     return s
   }
-  function statement(   key, v, k, depth, part, line) {
+  function statement(   key, v, k, depth, part, line, path) {
     line = row[1]
     if (kind[1] == "[") {
       table = ""
-      if (kind[2] == "[") { table = "[" name(3, "]"); return }
-      table = name(2, "]")
+      table = (kind[2] == "[") ? "[" name(3, "]") : name(2, "]")
+      if (table == "[build" || table == "[" declared || index(table SUBSEP, declared SUBSEP) == 1) refuse(line, unread)
       if (table == "yidam") { if (head) refuse(line, "opens [yidam] a second time"); head = line }
       return
     }
     key = name(1, "="); v = after + 1
-    if (after == 1 || after > n) refuse(line, "is not a table, a key or a comment")
-    if (table == "build" && key == "features") strings(v)
-    if (table == "" && key == "build" SUBSEP "features") strings(v)
-    if (table == "" && key == "build" && kind[v] == "{") {
+    if (after == 1 || after >= n) refuse(line, "is not a table, a key or a comment")
+    path = (table == "" ? "" : table SUBSEP) key
+    if (index(path, declared SUBSEP) == 1) refuse(line, unread)
+    if (path == declared && strings(v) != n) refuse(line, unread)
+    if (path == "build" && kind[v] == "{") {
       depth = 1
       for (k = v + 1; k <= n; k++) {
         if (kind[k] == "[" || kind[k] == "{") depth++
         if (kind[k] == "]" || kind[k] == "}") depth--
-        if (depth == 1 && text[k] == "features" && kind[k + 1] == "=") strings(k + 2)
+        if (depth != 1 || (kind[k - 1] != "{" && kind[k - 1] != ",")) continue
+        # A key of the table itself.
+        if (escaped[k]) refuse(row[k], "has a name with an escape in it")
+        if (text[k] != "features") continue
+        if (kind[k + 1] != "=") refuse(row[k], unread)
+        k = strings(k + 2)
+        if (kind[k + 1] != "," && kind[k + 1] != "}") refuse(row[k], unread)
       }
     }
     split(key, part, SUBSEP)
@@ -854,12 +1163,30 @@ pin_program='
       if (n && !nested && open == "") { statement(); n = 0 }
     }
     if (n) refuse(row[1], "opens a bracket or a string that nothing closes")
-    if (!head) refuse(0, "has no [yidam] table")
+    if (owned && !head) refuse(0, "has no [yidam] table")
     if (mode == "read") {
-      print "origin " has["origin"]; print "commit " has["commit"]; print "release " has["release"]
+      for (i = 1; i <= owned; i++) print own[i] " " has[own[i]]
       print "features " substr(features, 2)
       exit
     }
+  }
+'
+pin_file() { { cat .yidam.toml; printf .; } | LC_ALL=C awk -v mode="$1" -v keys="$pin_keys" "$pin_program${pin_edit:-}"; }
+pinned=""
+if [ -f .yidam.toml ] && ! pinned=$(pin_file read); then
+  echo "ERROR: .yidam.toml: $pinned" >&2
+  echo "       This task cannot use that file as it is, so it stopped." >&2
+  echo "       Nothing in this repository has changed. Write the pin as a [yidam] table, each key on a" >&2
+  echo "       line of its own, and [build] features as a list of plain strings." >&2
+  exit 1
+fi
+pin_value() { printf '%s\\n' "$pinned" | sed -n "s/^$1 //p"; }
+# PIN-FILE END
+# .yidam.toml is edited in place: the five keys this task owns move, and every other byte is the
+# repository's (#3118). `pin_file edit` prints the new file, with the values from PIN_<key>. It
+# runs after the scan above, which has refused a file it could not edit before anything is fetched.
+pin_edit='
+  END {
     eol = (substr(L[head], length(L[head])) == cr) ? cr : ""
     if (!anchor) anchor = head
     added = ""
@@ -878,17 +1205,6 @@ pin_program='
     for (r = 1; r <= NR; r++) if (!(r in gone)) { printf "%s%s", sep, L[r]; sep = nl }
   }
 '
-pin_file() { { cat .yidam.toml; printf .; } | LC_ALL=C awk -v mode="$1" "$pin_program"; }
-pinned=""
-if [ -f .yidam.toml ] && ! pinned=$(pin_file read); then
-  echo "ERROR: .yidam.toml: $pinned" >&2
-  echo "       This task edits that file in place and cannot edit this one, so it stopped." >&2
-  echo "       Nothing in this repository has changed. Write the pin as a [yidam] table, each key" >&2
-  echo "       on a line of its own, such as: commit = \\"<sha>\\"" >&2
-  exit 1
-fi
-pin_value() { printf '%s\\n' "$pinned" | sed -n "s/^$1 //p"; }
-# PIN-FILE END
 origin=$(pin_value origin)
 [ -n "$origin" ] || origin="git@github.com:goedelsoup/yidam.git"
 # NEWEST-RELEASE BEGIN
@@ -933,17 +1249,8 @@ fi
 previous=$(pin_value commit)
 previous_release=$(pin_value release)
 # `[build] features` is the repository's, not yidam's. It decides below whether the release at
-# this pin may be put in `[tools]`. The build tasks read it with this `sed`, one line only.
-required=""
-if [ -f .yidam.toml ]; then
-  required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
-fi
-declared=$(pin_value features)
-if [ "$(echo $required)" != "$declared" ]; then
-  echo "WARNING: .yidam.toml: yidam-build will read [build] features as '$(echo $required)', and the file declares '$declared'." >&2
-  echo '         It reads one line, such as: features = ["a", "b"]. Give no other table a key of that name.' >&2
-  required=$declared
-fi
+# this pin may be put in `[tools]`.
+required=$(pin_value features)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if shallow_local "$origin"; then exit 1; fi
@@ -1717,9 +2024,157 @@ if [ -f .yidam/tonpa.toml ]; then
 fi
 
 # ── 1. The pinned binary ──────────────────────────────────────────────
-commit=$(sed -n 's/^ *commit *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
-origin=$(sed -n 's/^ *origin *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
-required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+pin_keys="origin commit"
+# PIN-FILE BEGIN
+# .yidam.toml, read as TOML: strings, comments and brackets, and which table a key is in. A `sed`
+# read it before, one line at a time, and took a list over several lines for no list (#3118,
+# #3132). It is awk because a build runs where no `yidam` is installed yet.
+#
+# `pin_keys` names the [yidam] keys the task uses. `pin_file read` prints them and `features`, one
+# `<name> <value>` to a line. A file that cannot be read safely is refused with the line, and the
+# task stops: a shorter list would install a binary without what was declared.
+#
+# Four tasks carry this text, since a task cannot source another; `suite/task_layer.rs` holds the
+# copies equal. LC_ALL=C, so that a byte is a character. No backslashes, for the reason the tools
+# block of yidam-vendor-update gives.
+pin_program='
+  BEGIN {
+    dq = sprintf("%c", 34); sq = sprintf("%c", 39); esc = sprintf("%c", 92)
+    nl = sprintf("%c", 10); cr = sprintf("%c", 13); blank = " " sprintf("%c", 9) cr
+    owned = split(keys, own, " ")
+    declared = "build" SUBSEP "features"
+    unread = "does not give [build] features as a list of plain names, such as: features = [" dq "a" dq "]"
+    for (i = 1; i <= owned; i++) mine[own[i]] = 1
+  }
+  function refuse(line, why) { print (line ? "line " line " " : "") why; exit 1 }
+  function token(k, s, at, till) {
+    kind[++n] = k; text[n] = s; row[n] = r; from[n] = at; upto[n] = till
+    escaped[n] = (k == "basic" && index(s, esc) > 0)
+  }
+  # Reads [build] features from the array that starts at token k. Returns the token that ends it.
+  function strings(k) {
+    if (listed++) refuse(row[k], "sets [build] features a second time")
+    if (kind[k] != "[") refuse(row[k], unread)
+    for (k++; k <= n && kind[k] != "]"; k++) {
+      if (kind[k] != "basic" && kind[k] != "literal") refuse(row[k], unread)
+      if (text[k] !~ "^[A-Za-z0-9_][A-Za-z0-9_+./-]*$") refuse(row[k], unread)
+      features = features " " text[k]
+      if (kind[k + 1] == ",") k++
+      else if (kind[k + 1] != "]") refuse(row[k], unread)
+    }
+    return k
+  }
+  # Tokens k to the one of kind stop, as a dotted name. SUBSEP is the dot, since a quoted name may
+  # hold one. An escaped name could be any name.
+  function name(k, stop,   s) {
+    for (s = ""; k <= n && kind[k] != stop; k++) {
+      if (escaped[k] && (table == "" || table == "yidam" || table == "build")) refuse(row[k], "has a name with an escape in it")
+      s = s (kind[k] == "." ? SUBSEP : text[k])
+    }
+    after = k
+    return s
+  }
+  function statement(   key, v, k, depth, part, line, path) {
+    line = row[1]
+    if (kind[1] == "[") {
+      table = ""
+      table = (kind[2] == "[") ? "[" name(3, "]") : name(2, "]")
+      if (table == "[build" || table == "[" declared || index(table SUBSEP, declared SUBSEP) == 1) refuse(line, unread)
+      if (table == "yidam") { if (head) refuse(line, "opens [yidam] a second time"); head = line }
+      return
+    }
+    key = name(1, "="); v = after + 1
+    if (after == 1 || after >= n) refuse(line, "is not a table, a key or a comment")
+    path = (table == "" ? "" : table SUBSEP) key
+    if (index(path, declared SUBSEP) == 1) refuse(line, unread)
+    if (path == declared && strings(v) != n) refuse(line, unread)
+    if (path == "build" && kind[v] == "{") {
+      depth = 1
+      for (k = v + 1; k <= n; k++) {
+        if (kind[k] == "[" || kind[k] == "{") depth++
+        if (kind[k] == "]" || kind[k] == "}") depth--
+        if (depth != 1 || (kind[k - 1] != "{" && kind[k - 1] != ",")) continue
+        # A key of the table itself.
+        if (escaped[k]) refuse(row[k], "has a name with an escape in it")
+        if (text[k] != "features") continue
+        if (kind[k + 1] != "=") refuse(row[k], unread)
+        k = strings(k + 2)
+        if (kind[k + 1] != "," && kind[k + 1] != "}") refuse(row[k], unread)
+      }
+    }
+    split(key, part, SUBSEP)
+    if (table == "" && part[1] == "yidam") refuse(line, "sets yidam outside a [yidam] table")
+    if (table != "yidam") return
+    # Written by an older yidam and read by nothing (#2593).
+    if (key == "template" && n == 3 && substr(L[line], upto[3] + 1) ~ "^[" blank "]*$") gone[line] = 1
+    if (!(part[1] in mine)) return
+    if (key != part[1] || n != v || escaped[v] || (kind[v] != "basic" && kind[v] != "literal"))
+      refuse(line, "does not set " part[1] " to a string on one line, with no escape in it")
+    if (key in at) refuse(line, "sets " key " a second time")
+    at[key] = line; first[key] = from[v]; last[key] = upto[v]; has[key] = text[v]; anchor = line
+  }
+  { L[NR] = $0 }
+  END {
+    # The caller adds one character after the file, so a last line with no newline is seen as one.
+    L[NR] = substr(L[NR], 1, length(L[NR]) - 1)
+    for (r = 1; r <= NR; r++) {
+      l = L[r]; len = length(l); c = 1
+      while (c <= len) {
+        ch = substr(l, c, 1)
+        if (open != "") {
+          if (ch == esc && open == dq dq dq) { c += 2; continue }
+          if (substr(l, c, 3) != open) { c++; continue }
+          c += 3
+          # A string may end in quotes of its own, two at most.
+          for (i = 0; i < 2 && substr(l, c, 1) == ch; i++) c++
+          open = ""
+          continue
+        }
+        if (index(blank, ch)) { c++; continue }
+        if (ch == "#") break
+        if (ch == dq || ch == sq) {
+          if (substr(l, c, 3) == ch ch ch) { token("lines", "", c, c); open = ch ch ch; c += 3; continue }
+          for (e = c + 1; e <= len && substr(l, e, 1) != ch; e++) if (ch == dq && substr(l, e, 1) == esc) e++
+          if (e > len) refuse(r, "opens a string it does not close")
+          token(ch == dq ? "basic" : "literal", substr(l, c + 1, e - c - 1), c, e)
+          c = e + 1
+          continue
+        }
+        if (index("[]{}=,.", ch)) {
+          if (ch == "[" || ch == "{") nested++
+          if (ch == "]" || ch == "}") nested--
+          token(ch, ch, c, c); c++
+          continue
+        }
+        for (e = c; e <= len && !index("[]{}=,.#" blank dq sq, substr(l, e, 1)); e++) ;
+        token("bare", substr(l, c, e - c), c, e - 1)
+        c = e
+      }
+      if (n && !nested && open == "") { statement(); n = 0 }
+    }
+    if (n) refuse(row[1], "opens a bracket or a string that nothing closes")
+    if (owned && !head) refuse(0, "has no [yidam] table")
+    if (mode == "read") {
+      for (i = 1; i <= owned; i++) print own[i] " " has[own[i]]
+      print "features " substr(features, 2)
+      exit
+    }
+  }
+'
+pin_file() { { cat .yidam.toml; printf .; } | LC_ALL=C awk -v mode="$1" -v keys="$pin_keys" "$pin_program${pin_edit:-}"; }
+pinned=""
+if [ -f .yidam.toml ] && ! pinned=$(pin_file read); then
+  echo "ERROR: .yidam.toml: $pinned" >&2
+  echo "       This task cannot use that file as it is, so it stopped." >&2
+  echo "       Nothing in this repository has changed. Write the pin as a [yidam] table, each key on a" >&2
+  echo "       line of its own, and [build] features as a list of plain strings." >&2
+  exit 1
+fi
+pin_value() { printf '%s\\n' "$pinned" | sed -n "s/^$1 //p"; }
+# PIN-FILE END
+commit=$(pin_value commit)
+origin=$(pin_value origin)
+required=$(pin_value features)
 # is_pin <binary>: it runs, was built at the pinned commit, and has the features asked for.
 # Its commit is abbreviated and the pin is whole, so one is a prefix of the other.
 is_pin() {

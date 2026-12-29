@@ -96,7 +96,7 @@ fn nearest(tag: &str, n: u64) -> String {
 /// `commit` of `unknown` is what [`Provenance`] writes for a tree with no git, so it is kept:
 /// whether it is usable is the caller's question. A key this does not name is ignored.
 ///
-/// The mise tasks read the same file with `sed`, because `yidam-build` runs where no binary is
+/// The mise tasks read the same file in shell, because `yidam-build` runs where no binary is
 /// installed yet. `tests/suite/vendor_status.rs` holds the two to one table of spellings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pin {
