@@ -280,7 +280,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](../../yidam/cli/src/cmd/intersect/evaluate.rs#L354), or through what that
+[`evaluate_binding`](../../yidam/cli/src/cmd/intersect/evaluate.rs#L353), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
