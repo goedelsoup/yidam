@@ -1765,4 +1765,21 @@ origin/rigpa/payload-budget
         assert_ne!(genesis_date(&source), UNKNOWN_COMMIT);
         assert_eq!(genesis_message(&clone), "");
     }
+
+    /// `rev-parse --quiet` says by its exit code whether there is no such branch or no answer.
+    #[test]
+    fn a_base_branch_git_cannot_look_up_is_not_one_that_is_absent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        fixture::init(root);
+        assert_eq!(read_base_branch(root).unwrap(), None);
+        fixture::write(root, "a", "a");
+        fixture::commit(root, "genesis");
+        assert_eq!(read_base_branch(root).unwrap().as_deref(), Some("main"));
+
+        fixture::write(root, ".git/packed-refs", "garbage\n");
+        let why = read_base_branch(root).unwrap_err().to_string();
+        assert!(why.contains("packed-refs"), "{why}");
+        assert_eq!(base_branch(root), None);
+    }
 }

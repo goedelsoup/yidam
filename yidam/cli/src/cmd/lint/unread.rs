@@ -328,6 +328,24 @@ mod tests {
         unread(tmp.path(), "cat-file");
     }
 
+    /// A receipt the seat had and took away. The tip's tree says it is not there, and the
+    /// commits before it, which would say that it was, are not asked.
+    #[test]
+    fn a_receipt_the_seat_removed_is_not_one_git_cannot_read() {
+        let tmp = sangha();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/auditor"]);
+        // Rewritten first, so that no other tip read here holds the one that is gone.
+        write(root, RECEIPT, "model: m3\n");
+        commit(root, "revise: the receipt");
+        std::fs::remove_file(root.join(RECEIPT)).unwrap();
+        commit(root, "retract: the receipt");
+        git(root, &["switch", "-q", "main"]);
+        for v in findings(root, "elector-receipt-disagrees") {
+            assert!(!v.contains("git could not"), "{v}");
+        }
+    }
+
     /// A branch that git lists and whose commit it cannot find. `rev-parse --quiet` exits 1,
     /// as it does for a name that is not there, but this name was just listed.
     #[test]
@@ -472,7 +490,56 @@ mod tests {
             ),
         ] {
             not_read(root, id, severity, node, call);
+            // What git said of the remote before it gave up on the object is left out: it holds
+            // a path that differs on every machine.
+            let said = &findings(root, id)[0];
+            assert!(!said.contains("nowhere"), "{said}");
         }
+    }
+
+    /// The last thing git said, where it died of an earlier failure.
+    #[test]
+    fn only_the_last_failure_is_told() {
+        let heard = "fatal: '/nowhere' is no repository\nfatal: Could not read.\n\nPlease \
+                     look.\nfatal: could not fetch 1d73 from promisor remote\n";
+        assert_eq!(
+            super::said("cat-file", &anyhow::anyhow!(heard)).to_string(),
+            "`git cat-file` failed: fatal: could not fetch 1d73 from promisor remote"
+        );
+    }
+
+    /// With no branch to list and a seat the registry has dropped, the record that read its tip
+    /// still names it.
+    #[test]
+    fn a_seat_only_a_record_names_is_one_of_the_seats() {
+        let tmp = sangha();
+        let root = tmp.path();
+        let records = crate::cmd::sangha::sangha_data(root).resolutions;
+        std::fs::remove_file(root.join(REGISTRY)).unwrap();
+        assert_eq!(super::seats(root, &records), ["ma/auditor"]);
+        assert!(super::seats(root, &[]).is_empty());
+    }
+
+    /// The commit that asked may add records itself, and is read by a call of its own.
+    #[test]
+    fn a_commit_that_asked_and_git_cannot_read_is_not_one_that_added_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        write(root, ".yidam/corpus/concept.ont.yml", "class: concept\n");
+        write(root, PROTOCOL, "```\nevolution: <name>\nrounds: <n>\n```\n");
+        write(root, RECORD, "---\nevolution: e\ndate: 2026-01-02\n---\n");
+        commit(root, "genesis: the protocol and a record");
+        let asked = findings(root, "resolution-deliberation-unrecorded");
+        assert!(asked[0].starts_with("Error "), "{asked:?}");
+        lose(root, "HEAD:.yidam/sangha/resolutions");
+        not_read(
+            root,
+            "resolution-deliberation-unrecorded",
+            Severity::Warn,
+            RECORD,
+            "show",
+        );
     }
 
     /// An entry past its time fails the gate, and the history is what says how long it stood.
@@ -494,6 +561,12 @@ mod tests {
         assert!(d.expired.is_empty());
         let said = d.unaged_line().unwrap();
         assert!(said.contains("`git log` failed: "), "{said}");
+
+        // A baseline that sets no time to be held to has nothing to say of it.
+        let timed = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        assert_eq!(gate().diff.unaged_line(), None);
+        std::fs::write(&path, timed).unwrap();
 
         // Nor is one written without the clock it would have had.
         let before = std::fs::read_to_string(&path).unwrap();

@@ -238,8 +238,8 @@ pub(crate) fn files_at(root: &Path, names: &[String]) -> Result<HashMap<String, 
     let (mut trees, mut paths) = (BTreeSet::new(), BTreeSet::new());
     for (rev, path) in read.missing.iter().filter_map(|n| split(n)) {
         if let Some(oid) = read.oids.get(&commit(&rev)) {
-            // The tree and not the commit, which `rev-list` passes over where the path is as its
-            // parent had it.
+            // The tree and not the commit: from a commit, `rev-list` lists what the path held in
+            // each ancestor too, and a file since removed would read as one it cannot return.
             trees.insert(format!("{oid}^{{tree}}"));
             paths.insert(path);
         }

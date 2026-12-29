@@ -377,11 +377,8 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
         .output()
         .map_err(|why| said(args.first().copied().unwrap_or_default(), &why))?;
     if !out.status.success() {
-        anyhow::bail!(
-            "`git {}` failed: {}",
-            args.first().copied().unwrap_or_default(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        let heard = anyhow::anyhow!(String::from_utf8_lossy(&out.stderr).into_owned());
+        return Err(said(args.first().copied().unwrap_or_default(), &heard));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
