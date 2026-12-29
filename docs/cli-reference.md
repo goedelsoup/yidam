@@ -2012,6 +2012,9 @@ A rule a repository never had the chance to break is `unmeasurable`, not kept. E
 quoted over the repositories the question could be asked of. Norms that **held** are reported
 too: a negative result about coverage is the only durable record that coverage was checked.
 
+A rule git could not be asked about is `unread`, with git's reason. It is in no share. A
+repository whose history git cannot read is not surveyed at all, and is listed with the reason.
+
 Members are lettered rather than named. Most derived repositories are private, and this report
 is written to be pasted somewhere. `--paths` opts back in.
 

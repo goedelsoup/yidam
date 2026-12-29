@@ -304,65 +304,171 @@ fn the_shell_reads_the_pin_as_toml_does() {
     }
 }
 
-/// The same, of `[build] features`, as the build tasks read it. Here a misread is not only a wrong
-/// word on a screen: a build takes a release without a feature it did not read (#3132). The update
-/// reads the file as TOML instead (`re_vendor_pin.rs`).
+/// What the tasks' `PIN-FILE` program answers for `name`, over each text. `REFUSED` where it stops.
+fn pin_program_reads(name: &str, texts: &[&str]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    for (i, text) in texts.iter().enumerate() {
+        let at = dir.path().join(i.to_string());
+        std::fs::create_dir(&at).unwrap();
+        std::fs::write(at.join(".yidam.toml"), text).unwrap();
+    }
+    let fragment = vendor_fragment("PIN-FILE");
+    let key = if name == "features" { "" } else { name };
+    let read = format!("pin_keys=\"{key}\"\n{fragment}\necho $(pin_value {name})");
+    let script = format!(
+        "for i in $(seq 0 {}); do\n( cd \"$i\"\n{read}\n) 2>/dev/null || echo REFUSED\ndone\n",
+        texts.len() - 1
+    );
+    sh(dir.path(), &script)
+}
+
+/// The tasks that build read the pin as TOML does, or stop. They never read something else.
+#[test]
+fn the_pin_program_reads_the_pin_as_toml_does_or_refuses() {
+    let cases: &[(&str, &str, &str)] = &[
+        ("as written", "[yidam]\ncommit    = \"a1\"\n", "a1"),
+        ("CRLF", "[yidam]\r\ncommit = \"a1\"\r\n", "a1"),
+        ("a comment", "[yidam]\ncommit = \"a1\" # was \"b2\"\n", "a1"),
+        ("a literal string", "[yidam]\ncommit = 'a1'\n", "a1"),
+        ("a quoted key", "[yidam]\n\"commit\" = \"a1\"\n", "a1"),
+        ("tabs", "[yidam]\n\tcommit\t=\t\"a1\"\n", "a1"),
+        (
+            "the key in another table",
+            "[yidam]\ncommit = \"a1\"\n[mine]\ncommit = \"b2\"\n",
+            "a1",
+        ),
+        (
+            "a key the task does not use, of another type",
+            "[yidam]\ncommit = \"a1\"\nmine = 2026-01-02\n",
+            "a1",
+        ),
+        (
+            "an inline table",
+            "yidam = { commit = \"a1\" }\n",
+            "REFUSED",
+        ),
+        ("a dotted key", "yidam.commit = \"a1\"\n", "REFUSED"),
+        ("an escape", "[yidam]\ncommit = \"\\u00611\"\n", "REFUSED"),
+        (
+            "a multi-line string",
+            "[yidam]\ncommit = \"\"\"a1\"\"\"\n",
+            "REFUSED",
+        ),
+    ];
+    for key in ["origin", "commit"] {
+        let texts: Vec<String> = cases.iter().map(|c| c.1.replace("commit", key)).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let shell = pin_program_reads(key, &texts);
+        assert_eq!(shell.len(), cases.len());
+        for (i, (spelling, _, want)) in cases.iter().enumerate() {
+            let pin = Pin::parse(texts[i]).expect(spelling);
+            let rust = if key == "origin" {
+                pin.origin
+            } else {
+                pin.commit
+            };
+            assert_eq!(rust.as_deref(), Some("a1"), "{key}, {spelling}");
+            assert_eq!(shell[i], *want, "{key}, {spelling}");
+        }
+    }
+}
+
+/// The same, of `[build] features`. Here a misread is not only a wrong word on a screen: a build
+/// takes a release without a feature it did not read (#3132).
+///
+/// `REFUSED` is where the task stops. The Rust reads some of those, and is not asked to agree. No
+/// row holds a third answer.
 #[test]
 fn the_shell_reads_the_declared_features_as_toml_does() {
-    let cases: &[(&str, &str, &str, Shell)] = &[
-        ("one", "[build]\nfeatures = [\"index\"]\n", "index", Agrees),
-        ("none", "[build]\nfeatures = []\n", "", Agrees),
-        ("absent", "[yidam]\ncommit = \"a1\"\n", "", Agrees),
-        ("two", "[build]\nfeatures = [\"a\", \"b\"]\n", "a b", Agrees),
-        (
-            "a last comma",
-            "[build]\nfeatures = [\"a\",]\n",
-            "a",
-            Agrees,
-        ),
-        ("CRLF", "[build]\r\nfeatures = [\"a\"]\r\n", "a", Agrees),
+    let cases: &[(&str, &str, &str)] = &[
+        ("one", "[build]\nfeatures = [\"index\"]\n", "index"),
+        ("none", "[build]\nfeatures = []\n", ""),
+        ("absent", "[yidam]\ncommit = \"a1\"\n", ""),
+        ("two", "[build]\nfeatures = [\"a\", \"b\"]\n", "a b"),
+        ("a last comma", "[build]\nfeatures = [\"a\",]\n", "a"),
+        ("CRLF", "[build]\r\nfeatures = [\"a\"]\r\n", "a"),
+        ("no last newline", "[build]\nfeatures = [\"a\"]", "a"),
         (
             "a comment with brackets",
             "[build]\nfeatures = [\"a\"] # not [\"b\"]\n",
             "a",
-            Agrees,
         ),
         (
             "over several lines",
-            "[build]\nfeatures = [\n  \"a\",\n  \"b\",\n]\n",
+            "[build]\nfeatures = [\n  \"a\", # ] \"c\"\n  \"b\",\n]\n",
             "a b",
-            Says(""),
         ),
         (
-            "literal strings",
-            "[build]\nfeatures = ['a']\n",
-            "a",
-            Says("'a'"),
+            "over several lines, CRLF",
+            "[build]\r\nfeatures = [\r\n  \"a\",\r\n  \"b\"\r\n]\r\n",
+            "a b",
         ),
+        ("literal strings", "[build]\nfeatures = ['a']\n", "a"),
+        ("a quoted key", "[\"build\"]\n'features' = [\"a\"]\n", "a"),
+        ("an inline table", "build = { features = [\"a\"] }\n", "a"),
         (
-            "an inline table",
-            "build = { features = [\"a\"] }\n",
+            "an inline table with more in it",
+            "build = { x = { features = [\"b\"] }, features = [\"a\"], y = \"features\" }\n",
             "a",
-            Says(""),
         ),
+        ("a dotted key", "build.features = [\"a\"]\n", "a"),
         (
             "the key in another table",
             "[mine]\nfeatures = [\"b\"]\n",
             "",
-            Says("b"),
+        ),
+        ("the key in no table", "features = [\"b\"]\n", ""),
+        (
+            "a table under another",
+            "[mine.build]\nfeatures = [\"b\"]\n[build.mine]\nfeatures = [\"b\"]\n",
+            "",
+        ),
+        (
+            "the text of a string",
+            "a = \"\"\"\n[build]\nfeatures = [\"b\"]\n\"\"\"\n",
+            "",
+        ),
+        (
+            "an escape",
+            "[build]\nfeatures = [\"\\u0061\"]\n",
+            "REFUSED",
+        ),
+        (
+            "a multi-line string",
+            "[build]\nfeatures = [\"\"\"a\"\"\"]\n",
+            "REFUSED",
+        ),
+        ("a number", "[build]\nfeatures = [\"a\", 1]\n", "REFUSED"),
+        ("a list in it", "[build]\nfeatures = [[\"a\"]]\n", "REFUSED"),
+        ("a space", "[build]\nfeatures = [\"a b\"]\n", "REFUSED"),
+        ("a string", "[build]\nfeatures = \"a\"\n", "REFUSED"),
+        ("a table", "[build.features]\na = true\n", "REFUSED"),
+        ("a dotted table", "build.features.a = true\n", "REFUSED"),
+        (
+            "an escaped key",
+            "[build]\n\"f\\u0065atures\" = [\"a\"]\n",
+            "REFUSED",
+        ),
+        (
+            "an escaped key in an inline table",
+            "build = { \"f\\u0065atures\" = [\"a\"] }\n",
+            "REFUSED",
+        ),
+        (
+            "a list of tables",
+            "[[build]]\nfeatures = [\"a\"]\n",
+            "REFUSED",
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
-    numbered(dir.path(), cases.iter().map(|c| c.1));
-    let sed = sed_for("features");
-    let script: String = (0..cases.len())
-        .map(|i| format!("v=$({sed} {i} | tr -d '\" ' | tr ',' ' '); echo $v\n"))
-        .collect();
-    let shell = sh(dir.path(), &script);
-    for (i, (spelling, text, want, expected)) in cases.iter().enumerate() {
+    let texts: Vec<&str> = cases.iter().map(|c| c.1).collect();
+    let shell = pin_program_reads("features", &texts);
+    assert_eq!(shell.len(), cases.len());
+    for (i, (spelling, text, want)) in cases.iter().enumerate() {
         let rust = Pin::parse(text).expect(spelling).features.join(" ");
-        assert_eq!(rust, *want, "{spelling}");
-        hold("features", spelling, &rust, &shell[i], expected);
+        if *want != "REFUSED" {
+            assert_eq!(rust, *want, "{spelling}");
+        }
+        assert_eq!(shell[i], *want, "{spelling}");
     }
 }
 
