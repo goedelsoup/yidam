@@ -15,6 +15,10 @@
 /// `- - class: x` is the first key of a mapping in a nested list, and `-class: x` is the key
 /// `-class`, which this does not find. A `resource:` is not a `source:`.
 ///
+/// A colon ends a bare key only before a blank or the end of the line (#3094): `class:Bridge` is
+/// one string, as `https://x` is, and has no key. A quoted key is closed by its quote, so
+/// `"class":Bridge` is a pair.
+///
 /// Not a YAML parse: a key inside a flow collection is not found, and the quotes are matched as
 /// written, so a key spelled with an escape is not its reading.
 pub(crate) fn key_on(line: &str, key: &str) -> Option<(usize, usize, usize)> {
@@ -30,35 +34,105 @@ pub(crate) fn key_on(line: &str, key: &str) -> Option<(usize, usize, usize)> {
         _ => (0, body.strip_prefix(key)?),
     };
     let rest = rest.trim_start().strip_prefix(':')?;
+    if quote == 0 && !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+        return None;
+    }
     let start = line.len() - body.len() + quote;
     Some((start, start + key.len(), line.len() - rest.len()))
 }
 
 /// The value of `key:` on this line **as written**, quotes and all, with its byte range, or none
-/// where the key is not in key position ([`key_on`]) or has nothing after it.
+/// where the key is not in key position ([`key_on`]) or has no value on this line.
 ///
 /// Deliberately not a YAML parse: this is used to rewrite one scalar in place, leaving
 /// every other byte of the file — comments, block scalars, key order — exactly as written.
-/// A trailing ` #` comment is not part of the value.
+/// It reads the line as the parser does all the same (#3094), and a test compares the two:
+///
+/// - A comment is a `#` at the start of the value or after a blank, and is not part of it. So
+///   `key: # none` has no value: YAML reads a null there.
+/// - A quoted value ends at its closing quote, whatever it holds: `"a #b"` is the value, and a
+///   comment starts only after it. One that does not close on this line, or that has anything
+///   but a comment after it, is not a value this can place, and reads as none.
+/// - A flow collection is the value whole, and a `#` inside a quoted scalar in it is not a
+///   comment.
 ///
 /// [`scalar_on`] is this same reading with the quotes stripped off, which is what a rename
 /// wants and the exact opposite of what a requote wants: the value *inside* the quotes of
 /// `"24"` is `24` already, so rewriting that span would write the same bytes back.
 pub(crate) fn raw_scalar_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
     let (_, _, after) = key_on(line, key)?;
-    let mut value = line[after..].trim_start();
-    let start = line.len() - value.len();
-    if let Some(hash) = value.find(" #") {
-        value = &value[..hash];
-    }
-    let value = value.trim_end();
-    if value.is_empty() {
-        return None;
-    }
+    let value = written_value(&line[after..])?;
+    let start = line.len() - line[after..].trim_start().len();
     Some((start, start + value.len(), value.to_string()))
 }
 
+/// The one value written at the start of `rest`, past any blanks, without the comment after it:
+/// the rule [`raw_scalar_on`] reads a key's value by, for a caller that found the place itself
+/// (a list item's text after its `- `).
+pub(crate) fn written_value(rest: &str) -> Option<&str> {
+    let value = rest.trim_start();
+    let end = match value.chars().next()? {
+        '#' => return None,
+        '"' | '\'' => {
+            let end = closing_quote(value)?;
+            let tail = &value[end..];
+            let comment = tail.starts_with([' ', '\t']) && tail.trim_start().starts_with('#');
+            if !tail.trim().is_empty() && !comment {
+                return None;
+            }
+            end
+        }
+        first => comment_at(value, matches!(first, '[' | '{'))?,
+    };
+    Some(value[..end].trim_end())
+}
+
+/// The byte just past the quote that closes the quoted scalar `text` opens with, or none where
+/// it does not close. A `\` in double quotes takes the next character with it, and `''` in
+/// single quotes is a quote and not the end.
+pub(crate) fn closing_quote(text: &str) -> Option<usize> {
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut chars = text.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' && quote == '"' {
+            chars.next();
+        } else if c == quote {
+            if quote == '\'' && chars.next_if(|(_, c)| *c == '\'').is_some() {
+                continue;
+            }
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+/// Where the comment starts in an unquoted `value`, or its length where it has none: the first
+/// `#` after a blank. In a flow collection a quoted scalar is passed over whole, and none where
+/// one does not close on this line. A quote opens a scalar only where one can start, so the
+/// apostrophe of `[it's]` is not one.
+fn comment_at(value: &str, flow: bool) -> Option<usize> {
+    let mut at = 0;
+    let (mut blank, mut opening) = (false, false);
+    while let Some(c) = value[at..].chars().next() {
+        if c == '#' && blank {
+            return Some(at);
+        }
+        if flow && opening && matches!(c, '"' | '\'') {
+            at += closing_quote(&value[at..])?;
+            (blank, opening) = (false, false);
+            continue;
+        }
+        blank = c.is_whitespace();
+        opening = matches!(c, '[' | '{' | ',' | ':') || (blank && opening);
+        at += c.len_utf8();
+    }
+    Some(at)
+}
+
 /// The value of `key:` on this line, inside its quotes where it has them, with its byte range.
+///
+/// The inside is as written: `"a\tb"` reads as the five characters between the quotes, and
+/// `'it''s'` with both of its apostrophes.
 pub(crate) fn scalar_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
     let (start, end, value) = raw_scalar_on(line, key)?;
     match unquoted(&value) {
@@ -299,6 +373,183 @@ mod tests {
             let found = scalar_on(line, "class").map(|(_, _, value)| value);
             assert_eq!(found, parsed(line), "{line}");
         }
+    }
+
+    /// What the parser reads under `key` in the first entry this line opens: none where the line
+    /// has no such key, and an error where the line alone is not YAML.
+    fn parsed_under(line: &str, key: &str) -> Result<Option<Value>, ()> {
+        let read: Value = from_str(line).map_err(|_| ())?;
+        let mut at = &read;
+        while let Some(items) = at.as_sequence() {
+            match items.first() {
+                Some(first) => at = first,
+                None => return Ok(None),
+            }
+        }
+        Ok(at.get(key).cloned())
+    }
+
+    /// Each way a line is put together, for the comparison below: what stands before the key, the
+    /// key, its colon, the value, and what follows the value.
+    const LEADS: &[&str] = &["", "  ", "- ", "  - ", "- - ", "-\t", "-"];
+    const KEYS: &[&str] = &["class", "a:b", "a#b"];
+    const COLONS: &[&str] = &[":", ": ", ":\t", " : ", " :", ":  "];
+    const VALUES: &[&str] = &[
+        "",
+        "Bridge",
+        "a b",
+        "a:b",
+        "a :b",
+        "a: b",
+        "a#b",
+        "a #b",
+        "a\t#b",
+        "#b",
+        "# none",
+        "https://x.test/a#b",
+        "it's",
+        "a \"b\" c",
+        "a \"b #c\"",
+        "24",
+        "~",
+        "null",
+        "true",
+        "\"a\"",
+        "\"\"",
+        "\"a #b\"",
+        "\"a: b\"",
+        "\"#b\"",
+        "\"it's\"",
+        "\"a\\\"b\"",
+        "\"a\\\" #b\"",
+        "\"a\\\\\"",
+        "\"a\\\\\" #b\"",
+        "\"a\\tb\"",
+        "\"\\u0041 #b\"",
+        "\"a\" b",
+        "\"a",
+        "\"a #b",
+        "'a'",
+        "''",
+        "'a #b'",
+        "'a: b'",
+        "'#b'",
+        "'a\"b'",
+        "'it''s'",
+        "'it''s #1'",
+        "''''",
+        "'a\\'",
+        "'a' b",
+        "'a",
+        "'it''s",
+        "[a, b]",
+        "[]",
+        "{}",
+        "{a: b}",
+        "{a: b, c: [d, \"e, #f\"]}",
+        "[a, \"b #c\"]",
+        "[a, 'b #c', 'it''s #1']",
+        "{a: 'b #c'}",
+        "{\"a\":\"b #c\"}",
+        "[it's, b]",
+        "[a#b, c]",
+        "[\"a\\\" #b\", c]",
+    ];
+    const TAILS: &[&str] = &[
+        "", " ", "\t", " # c", "\t# c", "  #c", "#c", " # \"c\"", " # it's",
+    ];
+
+    /// #3094: the line reader agrees with the parser on every line the parser reads, over each
+    /// combination of the parts above. Where it finds a value, the bytes it names parse alone as
+    /// what the parser read under the key; where it finds none, the parser read no key, or a
+    /// null that nothing spells. A line the parser refuses alone is not compared: 137,898 of
+    /// the 200,718 are.
+    #[test]
+    fn the_line_reader_agrees_with_the_parser_over_generated_lines() {
+        let (mut compared, mut values, mut wrong) = (0usize, 0usize, vec![]);
+        let heads = LEADS.iter().flat_map(|lead| {
+            let keys = KEYS.iter().flat_map(move |key| {
+                ["", "\"", "'"].map(|quote| (format!("{lead}{quote}{key}{quote}"), *key))
+            });
+            keys.flat_map(|(head, key)| COLONS.iter().map(move |c| (format!("{head}{c}"), key)))
+        });
+        for (head, key) in heads {
+            for (value, tail) in VALUES
+                .iter()
+                .flat_map(|v| TAILS.iter().map(move |t| (v, t)))
+            {
+                let line = format!("{head}{value}{tail}");
+                let Ok(parsed) = parsed_under(&line, key) else {
+                    continue;
+                };
+                compared += 1;
+                let raw = raw_scalar_on(&line, key);
+                let agrees = match (&raw, &parsed) {
+                    (None, None) => true,
+                    // A null that nothing spells: no value, or a comment where one would be.
+                    (None, Some(Value::Null)) => value.is_empty() || value.starts_with('#'),
+                    (Some((start, end, raw)), Some(read)) => {
+                        values += 1;
+                        // A comment alone parses as the null the parser read, and is no value.
+                        line[*start..*end] == *raw
+                            && !raw.starts_with('#')
+                            && from_str::<Value>(raw).ok().as_ref() == Some(read)
+                    }
+                    _ => false,
+                };
+                // Inside its quotes a value reads as written, which is its reading wherever it
+                // holds no escape and no doubled quote.
+                let plain = !value.contains('\\') && !value.contains("''");
+                let inner = match (scalar_on(&line, key), &parsed) {
+                    (Some((start, end, inner)), Some(Value::String(read))) if plain => {
+                        line[start..end] == inner && inner == *read
+                    }
+                    _ => true,
+                };
+                if !agrees || !inner {
+                    wrong.push(format!("{line:?}: reader {raw:?}, parser {parsed:?}"));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} of {compared}:\n{}",
+            wrong.len(),
+            wrong[..wrong.len().min(80)].join("\n")
+        );
+        // The parser read these, so the comparison is not empty of lines or of values.
+        assert!(
+            compared > 100_000 && values > 60_000,
+            "{compared} lines, {values} values"
+        );
+    }
+
+    /// The three lines of #3094, and what the reader cannot place: a quoted value that does not
+    /// close on its line, or that has more than a comment after it.
+    #[test]
+    fn a_pair_needs_a_blank_and_a_quoted_value_ends_at_its_quote() {
+        assert_eq!(key_on("class:Bridge", "class"), None);
+        assert_eq!(scalar_on("class:Bridge", "class"), None);
+        let read = |line| scalar_on(line, "class").map(|(_, _, value)| value);
+        assert_eq!(read("class: \"a #b\""), Some("a #b".to_string()));
+        assert_eq!(read("class: 'a #b' # why"), Some("a #b".to_string()));
+        assert_eq!(read("class: # none"), None);
+        assert_eq!(read("class:\t# none"), None);
+        assert_eq!(read("class: a#b # c"), Some("a#b".to_string()));
+        assert_eq!(read("class: \"a"), None);
+        assert_eq!(read("class: \"a\" b"), None);
+        assert_eq!(read("class: 'it''s"), None);
+        let line = "  - values: [\"ft #3\", cfs] # units";
+        let (start, end, raw) = raw_scalar_on(line, "values").unwrap();
+        assert_eq!(
+            (&line[start..end], raw.as_str()),
+            ("[\"ft #3\", cfs]", "[\"ft #3\", cfs]")
+        );
+        assert_eq!(
+            written_value(" \"ft #3\"  # the old unit"),
+            Some("\"ft #3\"")
+        );
+        assert_eq!(written_value("  # only a comment"), None);
     }
 
     /// The ranges are the key's and the value's own bytes, whatever is written around them.
