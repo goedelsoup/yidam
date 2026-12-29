@@ -289,7 +289,8 @@ enum Command {
     ///
     /// Looks each content word up in the corpus's classes, properties, relationships, node
     /// labels and slugs, as `serve --mcp`'s `covers` tool does. Advisory: exits 0 whether or not
-    /// every word is found, and a pass does not mean the question is answerable.
+    /// every word is found, and a pass does not mean the question is answerable. `--across`
+    /// looks in each installed dependency as well and names the corpora that matched each word.
     Covers(yidam::CoversArgs),
     /// Quote what a query would cost before running it — nodes matched, and what each
     /// projection would run to in characters and approximate tokens

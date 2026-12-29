@@ -284,6 +284,7 @@
     {"name":"corpus-index --root","tier":"stable"},
     {"name":"count --format","tier":"stable"},
     {"name":"count --root","tier":"stable"},
+    {"name":"covers --across","tier":"stable"},
     {"name":"covers --format","tier":"stable"},
     {"name":"covers --root","tier":"stable"},
     {"name":"crates-index --root","tier":"stable"},
