@@ -193,7 +193,7 @@ mod tests {
                 "source-failed sources 4",
                 "unknown-class claims 2",
                 "unknown-node profile 1",
-                "unknown-node tools 1",
+                "unknown-node resolve 1",
                 "unknown-tool profile 1",
                 "unknown-tool tools 1",
             ]

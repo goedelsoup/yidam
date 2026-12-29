@@ -39,6 +39,7 @@ mod prompts;
 mod reason;
 pub(crate) mod record;
 mod refusal;
+mod resolve;
 mod resources;
 mod retrieve;
 mod sources;

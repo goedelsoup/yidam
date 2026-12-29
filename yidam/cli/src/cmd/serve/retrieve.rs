@@ -3,9 +3,9 @@
 use serde_json::{json, Value};
 
 use super::refusal::{Code, Refusal};
+use super::resolve::{find_any_node, find_node, node_aliases};
 #[cfg(feature = "vector-read")]
 use super::tools::internal;
-use super::tools::{find_any_node, find_node, node_aliases};
 #[cfg(feature = "vector-read")]
 use super::Retrieval;
 use super::ServerState;
