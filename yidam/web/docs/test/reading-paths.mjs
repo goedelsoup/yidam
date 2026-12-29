@@ -33,7 +33,7 @@ export function checkReadingPaths(dir, base = '/yidam') {
     }
   }
   const starts = {
-    '': ['guides/', 'reference/'],
+    '': ['quickstart/', 'corpora/streamflow/', 'guides/', 'reference/'],
     guides: ['visual-guide/', 'corpora/streamflow/', 'quickstart/', 'first-corpus-by-hand/'],
     reference: ['cli-reference/', 'configuration/', 'mcp-server/#3-choose-the-right-tool', 'troubleshooting/'],
   };

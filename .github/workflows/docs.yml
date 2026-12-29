@@ -234,6 +234,13 @@ jobs:
           gh run download "$run_id" --name quality-report --dir "${RUNNER_TEMP}/quality"
           echo "path=${RUNNER_TEMP}/quality/quality-report.json" >> "$GITHUB_OUTPUT"
 
+          # The README points at main. Use the same run as the quality page
+          # so the line counts and the commit printed beside them agree.
+          if [ "${{ matrix.id }}" = main ]; then
+            gh run download "$run_id" --name coverage-full-lcov --dir "${RUNNER_TEMP}/quality"
+            echo "lcov=${RUNNER_TEMP}/quality/coverage-full.lcov" >> "$GITHUB_OUTPUT"
+          fi
+
       # The series behind /quality/trends (#468). `quality-report.json` describes one commit;
       # this is the sequence, appended by ci.yml's `series` job to an orphan branch that
       # shares no history with main. Fetched rather than checked out for that reason.
@@ -257,6 +264,7 @@ jobs:
       - name: Build
         env:
           YIDAM_QUALITY_REPORT: ${{ steps.quality.outputs.path }}
+          YIDAM_FULL_LCOV: ${{ steps.quality.outputs.lcov }}
           YIDAM_QUALITY_SERIES: ${{ steps.series.outputs.path }}
         run: npx astro build --base "${{ matrix.base }}"
         working-directory: yidam/web/docs
