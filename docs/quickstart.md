@@ -70,17 +70,17 @@ Find `.yidam/corpus/concept/low-flow.yml` in your copy.
 <details>
 <summary>Browse the examples online without installing yidam</summary>
 
-- [cloud-inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/)
-- [fleet-controls](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/)
-- [genealogy](https://goedelsoup.github.io/yidam/main/corpora/genealogy/)
-- [incidents](https://goedelsoup.github.io/yidam/main/corpora/incidents/)
-- [journalism](https://goedelsoup.github.io/yidam/main/corpora/journalism/)
-- [language-documentation](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/)
-- [obligations](https://goedelsoup.github.io/yidam/main/corpora/obligations/)
-- [property](https://goedelsoup.github.io/yidam/main/corpora/property/)
-- [rulebook](https://goedelsoup.github.io/yidam/main/corpora/rulebook/)
-- [site-controls](https://goedelsoup.github.io/yidam/main/corpora/site-controls/)
-- [streamflow](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+- [cloud-inventory](https://yidam.goedelsoup.io/docs/main/corpora/cloud-inventory/)
+- [fleet-controls](https://yidam.goedelsoup.io/docs/main/corpora/fleet-controls/)
+- [genealogy](https://yidam.goedelsoup.io/docs/main/corpora/genealogy/)
+- [incidents](https://yidam.goedelsoup.io/docs/main/corpora/incidents/)
+- [journalism](https://yidam.goedelsoup.io/docs/main/corpora/journalism/)
+- [language-documentation](https://yidam.goedelsoup.io/docs/main/corpora/language-documentation/)
+- [obligations](https://yidam.goedelsoup.io/docs/main/corpora/obligations/)
+- [property](https://yidam.goedelsoup.io/docs/main/corpora/property/)
+- [rulebook](https://yidam.goedelsoup.io/docs/main/corpora/rulebook/)
+- [site-controls](https://yidam.goedelsoup.io/docs/main/corpora/site-controls/)
+- [streamflow](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
 
 </details>
 

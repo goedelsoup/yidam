@@ -173,7 +173,7 @@ pub fn clone(target: &Path, git_ref: Option<&str>) -> Result<()> {
 /// The by-hand route's page. A URL rather than a path: `docs/` is in [`NOT_INHERITED`], so
 /// the clone does not carry the page it would name. The same URL the `starting-a-corpus`
 /// skill links to.
-const FIRST_CORPUS_BY_HAND_URL: &str = "https://goedelsoup.github.io/yidam/first-corpus-by-hand/";
+const FIRST_CORPUS_BY_HAND_URL: &str = "https://yidam.goedelsoup.io/docs/first-corpus-by-hand/";
 
 /// What `clone` ends with (#2269): the two ways out of the state it leaves, a pin and no
 /// `.yidam/`. The agent route is [`crate::paths::BOOTSTRAP_REMEDY`], the sentence a gate run
