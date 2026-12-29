@@ -23,13 +23,25 @@
 export const KEEP = 3;
 
 /**
- * The Pages subpath this repository's site is served from.
+ * The origin the site is served from: the custom domain set on this repository's Pages site.
+ *
+ * A released tag's own config names the origin it was cut under, and the tag cannot be changed.
+ * So each build is told this one with `--site`, or an old version's canonical links, sitemap and
+ * `llms.txt` would name the address the site used to have.
+ */
+export const SITE = 'https://yidam.goedelsoup.io';
+
+/**
+ * The path under that origin the site is served from.
+ *
+ * It was `/yidam` on `goedelsoup.github.io`. `scripts/old-paths.mjs` keeps those addresses
+ * working.
  *
  * Every base is derived from it, so the one place that knows the deployment lives here
  * rather than being spelled separately in the workflow, the config and the tests — which is
  * the shape of the three-copies-of-the-palette problem #465 spent a phase undoing.
  */
-export const ROOT = '/yidam';
+export const ROOT = '/docs';
 
 /**
  * `cli/v<major>.<minor>.<patch>` only, newest first.
@@ -60,11 +72,11 @@ export function cliTags(tags) {
  *
  * # Why series rather than tags
  *
- * #466 says "the last 3 released `cli/v*` tags" and writes the URL as `/yidam/v0.2/`. Those
+ * #466 says "the last 3 released `cli/v*` tags" and writes the URL as `/docs/v0.2/`. Those
  * two disagree the moment a patch ships: `cli/v0.7.1` and `cli/v0.7.0` are two tags and one
- * `/yidam/v0.7/`, and a matrix built from tags would have two jobs writing the same path.
+ * `/docs/v0.7/`, and a matrix built from tags would have two jobs writing the same path.
  *
- * Series wins because the URL is the thing a reader keeps. `/yidam/v0.7/` means "the 0.7
+ * Series wins because the URL is the thing a reader keeps. `/docs/v0.7/` means "the 0.7
  * docs" for as long as 0.7 gets patches, instead of dying at each one. `KEEP` therefore
  * counts series, and each is built from its newest patch.
  *
@@ -127,8 +139,8 @@ export function resolve({ tags, yanked = new Set(), keep = KEEP }) {
  * # Why the latest is built twice rather than copied
  *
  * `base` is baked into every URL Starlight generates and every link the loader rewrites, so
- * a copy of `/yidam/v0.7/` served at `/yidam/` would have every internal link pointing back
- * into `/yidam/v0.7/`. Two builds of one ref is the cheaper half of that trade.
+ * a copy of `/docs/v0.7/` served at `/docs/` would have every internal link pointing back
+ * into `/docs/v0.7/`. Two builds of one ref is the cheaper half of that trade.
  *
  * The alias carries the latest's own `id`, so its banner and switcher behave exactly as the
  * versioned copy's do: no "you are reading an old release" notice, and the switcher showing
@@ -137,13 +149,13 @@ export function resolve({ tags, yanked = new Set(), keep = KEEP }) {
  * # What the root loses, and why that is right
  *
  * A page that exists on `main` and in no release is not at the site root any more. The
- * quality surface is the first: `cli/v0.7.0` has no `src/pages/` at all, so `/yidam/quality/`
- * moves to `/yidam/main/quality/` until a release contains it. That is the correct answer
+ * quality surface is the first: `cli/v0.7.0` has no `src/pages/` at all, so `/docs/quality/`
+ * moves to `/docs/main/quality/` until a release contains it. That is the correct answer
  * rather than a regression to route around — those pages describe commits on `main` and say
  * so on their own face — but it does change a live URL, which is the sort of thing a
  * migration should state rather than let a reader discover.
  *
- * `cli/v0.8.0` is the release that contains it, so the root serves `/yidam/quality/` again
+ * `cli/v0.8.0` is the release that contains it, so the root serves `/docs/quality/` again
  * from that tag onward. The paragraph above is kept because the arrangement it describes is
  * not over: it is what happens to every page whose first release has not been cut yet, and
  * the quality surface is only the instance that made it visible.
@@ -157,8 +169,8 @@ export function buildTargets(versions) {
     // identifier the *alias* does not share with the version it copies, or the two would
     // overwrite each other on the way back from CI and the site root would be whatever
     // finished last.
-    ...versions.map((v) => ({ ...v, alias: false, slot: v.id })),
-    ...(latest ? [{ ...latest, base: ROOT, alias: true, slot: ROOT_SLOT }] : []),
+    ...versions.map((v) => ({ ...v, site: SITE, alias: false, slot: v.id })),
+    ...(latest ? [{ ...latest, base: ROOT, site: SITE, alias: true, slot: ROOT_SLOT }] : []),
   ];
 }
 

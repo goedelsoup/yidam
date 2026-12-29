@@ -13,18 +13,18 @@ use crate::model::{corpus_nodes, DomainModel};
 /// link — an unowned namespace already published in other people's data is registrable by a
 /// stranger, who would then be authoritative for terms this project minted (RFC-0032 §2).
 ///
-/// `goedelsoup.github.io/yidam` is the one origin with a demonstrated 200. It is where the docs
-/// site is served from, and the docs site is versioned — `/yidam/` is the release build and
-/// `/yidam/main/` is not — so **the term URIs here are stable while the document they resolve to
-/// is not yet published**: a page describing these terms appears at `/yidam/main/…` on merge and
-/// at this path with the next `cli/v*` tag. The gate below asserts *ownership* rather than
+/// `goedelsoup.github.io/yidam` was where the docs site was served when this was chosen. The site
+/// has since moved to `yidam.goedelsoup.io/docs` and **the namespace has not moved with it**: it is
+/// an identifier in triples people have already exported, and a second one would split their graphs.
+/// The old origin is still this project's, and redirects to the new one. No page describes these
+/// terms yet, so the URIs resolve to a 404. The gate below asserts *ownership* rather than
 /// resolution, deliberately, because a check keyed on an artifact that does not exist yet goes
 /// red the day it lands and teaches everyone to ignore it.
 const YIDAM_NS: &str = "https://goedelsoup.github.io/yidam/ontology#";
 
 /// Every prefix a subject or predicate this exporter mints is allowed to have.
 ///
-/// `urn:yidam:` for identity, the docs origin for terms. Read by
+/// `urn:yidam:` for identity, the namespace above for terms. Read by
 /// `every_minted_iri_is_owned_or_a_urn`, which is the guard RFC-0032 §2 asks for: the export
 /// already tests *other people's* alignment IRIs for a scheme it can dereference and never
 /// applied that test to its own.

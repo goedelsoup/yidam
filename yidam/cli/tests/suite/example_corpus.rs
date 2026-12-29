@@ -677,7 +677,7 @@ fn clone_does_not_copy_the_example_into_a_derived_repository() {
 
     let out = yidam()
         .current_dir(&src)
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .unwrap();
     assert!(

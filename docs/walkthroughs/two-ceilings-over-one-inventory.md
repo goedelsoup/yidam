@@ -12,7 +12,7 @@ beside it. The design is
 [RFC-0087](../rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md), and this page is its
 reference case.
 
-With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/), [the group policy](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) and [the site rule](https://goedelsoup.github.io/yidam/main/corpora/site-controls/) as pages.
+With nothing installed, you can browse [the inventory](https://yidam.goedelsoup.io/docs/main/corpora/cloud-inventory/), [the group policy](https://yidam.goedelsoup.io/docs/main/corpora/fleet-controls/) and [the site rule](https://yidam.goedelsoup.io/docs/main/corpora/site-controls/) as pages.
 
 <details>
 <summary>Runnable example · Set up cloud-inventory locally</summary>

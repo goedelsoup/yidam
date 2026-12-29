@@ -24,8 +24,8 @@
 // # What it fixes as well as adds
 //
 // Astro applies `base` to a redirect's key and not to its value, so every version's
-// `redirects: { '/': '/yidam/what-yidam-is/' }` resolves to the *root* copy. Typing
-// `/yidam/v0.6/` sent a reader to the latest release's first page instead of that version's.
+// `redirects: { '/': '/docs/what-yidam-is/' }` resolves to the *root* copy. Typing
+// `/docs/v0.6/` sent a reader to the latest release's first page instead of that version's.
 // The old tags carry that in their configs and cannot be fixed at their source; it is fixed
 // here, for every version at once.
 

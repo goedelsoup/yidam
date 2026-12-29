@@ -283,7 +283,7 @@ fn a_derived_repository_inherits_no_seeds() {
     let target = tmp.path().join("derived");
     let out = yidam()
         .current_dir(repo_root())
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .expect("clone runs");
     assert!(

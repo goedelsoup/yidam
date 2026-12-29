@@ -96,20 +96,6 @@ if (!ROOT_PREFIX.startsWith('/')) {
   process.exit(2);
 }
 
-/**
- * Fragments the framework emits and owns, listed rather than pattern-matched.
- *
- * `#_top` is Starlight's table-of-contents "Overview" entry. It has no matching `id` on any
- * page — 195 of them in this site — and a browser scrolls to the top for an unresolvable
- * fragment, which is what the link means. It is Starlight's markup, not this repository's,
- * and nothing here can fix it.
- *
- * An exclusion roster, so it says what it excludes and why. Anything not named here is
- * graded, which is the direction that matters: a new framework fragment shows up as a
- * failure and gets a decision, rather than being swallowed by a pattern nobody revisits.
- */
-const FRAMEWORK_FRAGMENTS = new Set(['_top']);
-
 const files = walk(root);
 const pages = new Map(); // served path -> anchors
 const present = new Set(); // every served path, pages and assets alike
@@ -132,7 +118,7 @@ for (const rel of files) {
       deadPages.push(`  ${from} → ${href}`);
       continue;
     }
-    if (!target.fragment || FRAMEWORK_FRAGMENTS.has(target.fragment)) continue;
+    if (!target.fragment) continue;
     const anchors = pages.get(target.path);
     if (!anchors) continue; // a fragment on a non-HTML target; not ours to grade
     if (!anchors.has(target.fragment) && !anchors.has(decodeURIComponent(target.fragment))) {
