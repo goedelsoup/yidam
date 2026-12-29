@@ -1073,8 +1073,14 @@ pub(crate) fn serve(
     policy: Policy,
     load: impl FnOnce() -> Result<ServerState> + Send + 'static,
     announce: impl FnOnce(&ServerState),
+    announcing: Option<super::announce::Pending>,
 ) -> Result<()> {
     let addr = SocketAddr::new(ip, port);
+    // What `/healthz` names this server as, for a reader of its announcement (RFC-0104 §3).
+    // Only on a server that announces: one that does not answers as it always has.
+    let instance: Option<HeaderValue> = announcing
+        .as_ref()
+        .and_then(|pending| HeaderValue::from_str(pending.instance()).ok());
 
     // The crate's one runtime (#930), not a private one. The `LocalSet` runs on this thread
     // inside its `block_on`, which is where the `Rc`s below need it to. A `retrieve` over
@@ -1114,6 +1120,7 @@ pub(crate) fn serve(
             let state = Rc::clone(&state);
             let stop = Rc::clone(&stop);
             let policy = Rc::clone(&policy);
+            let instance = instance.clone();
             let mut closing = closing.subscribe();
             tokio::task::spawn_local(async move {
                 let _slot = slot;
@@ -1121,9 +1128,16 @@ pub(crate) fn serve(
                     let state = Rc::clone(&state);
                     let stop = Rc::clone(&stop);
                     let policy = Rc::clone(&policy);
+                    let instance = instance.clone();
                     async move {
-                        let answer = serve_one(&state, &stop, &policy, BODY_TIMEOUT, req);
-                        Ok::<_, Infallible>(answer.await)
+                        let live = req.uri().path() == HEALTHZ;
+                        let mut answer = serve_one(&state, &stop, &policy, BODY_TIMEOUT, req).await;
+                        if let (true, Some(instance)) = (live, instance) {
+                            answer
+                                .headers_mut()
+                                .insert(super::announce::INSTANCE_HEADER, instance);
+                        }
+                        Ok::<_, Infallible>(answer)
                     }
                 });
                 // A connection made while the server is stopping is answered once, so that
@@ -1156,6 +1170,9 @@ pub(crate) fn serve(
 
         let mut loading = tokio::task::spawn_blocking(load);
         let mut announce = Some(announce);
+        let mut announcing = announcing;
+        // Held from the moment the endpoint answers until the server is told to stop.
+        let mut announced = None;
         let mut accepting = Accepting::default();
         let say = |line: String| log_line!("yidam: {line}");
         let told = loop {
@@ -1166,7 +1183,13 @@ pub(crate) fn serve(
                         announce(&loaded);
                     }
                     // Set once, here, and never again: the cell is empty only until this line.
+                    let domain = loaded.domain.clone();
                     let _ = state.set(Arc::new(Served::new(loaded)));
+                    // The endpoint answers from the line above, and not before. Written ahead
+                    // of the address line, so whoever waits for that line finds the file.
+                    if let Some(pending) = announcing.take() {
+                        announced = super::announce::announce_or_say(pending, bound, &domain);
+                    }
                     // stderr, not stdout: an HTTP client has no stderr to read, but a person
                     // running the command in a terminal does, and stdout carries no protocol
                     // here to pollute. #424 is the issue for the connect-time facts a remote
@@ -1193,6 +1216,9 @@ pub(crate) fn serve(
 
         stop.told.set(true);
         let _ = closing.send(true);
+        // Withdrawn before the drain: from here a new call is refused, and a reader told that
+        // this server is running would be told something false.
+        drop(announced);
         // Kept though the queue is full: it is how an operator learns why calls are refused.
         log_always(format_args!(
             "yidam: {told}: taking no new call. {} in progress, given up to {} s; a second \
@@ -2556,7 +2582,7 @@ mod tests {
             std::thread::sleep(SOON * 5);
             anyhow::bail!("nothing to serve")
         };
-        let _ = serve(IpAddr::from([127, 0, 0, 1]), 0, policy, load, |_| ());
+        let _ = serve(IpAddr::from([127, 0, 0, 1]), 0, policy, load, |_| (), None);
     }
 
     // ── the seam ──────────────────────────────────────────────────────────────

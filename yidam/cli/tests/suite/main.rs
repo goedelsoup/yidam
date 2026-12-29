@@ -174,6 +174,7 @@ mod samudaya_examples;
 mod scale_journey;
 mod schema_ownership;
 mod score_range;
+mod serve_announce;
 mod serve_http;
 mod serve_lsp;
 mod serve_unread_stderr;

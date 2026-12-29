@@ -1,6 +1,7 @@
 # RFC-0104 — A running server announces itself to its own user (`serve --list`)
 
-- **Status:** Draft
+- **Status:** Accepted
+- **Surface:** `path yidam/cli/src/cmd/serve/announce.rs`
 - **Track:** I87
 - **Relates to:**
   - #423, which gave `serve --mcp` an HTTP transport. This RFC adds nothing to what that
@@ -16,10 +17,10 @@
     change calls "told".
   - RFC-0099 D1 (tiers). Every name here ships `experimental`.
 - **Versioning layers touched:**
-  - **CLI.** Minor, when built. Three flags on `serve` and one config key.
+  - **CLI.** Minor. Three flags on `serve`, one config key and two environment variables.
   - **MCP contract.** None.
   - **Reports, bundle format, lock, prelude, SDKs, class schema.** None.
-  - **The bump.** None while this is a Draft.
+  - **The bump.** A CLI minor at the next release.
 - **Downstream reference case:** the viewer in `goedelsoup/mandala` under `web/`. Its hub
   shows a server it started itself, or one a person typed the URL of, and no other.
 
@@ -116,8 +117,8 @@ and the mode. On Windows this RFC promises less, and the table says so.
 
 #### 2.1 Announce
 
-The file is written at the point where `serve` logs the address line: the socket is bound and
-the corpus has loaded. Before that moment the server would refuse a call as `loading`, so
+The file is written just before `serve` logs the address line: the socket is bound and the
+corpus has loaded. Whoever waits for that line then finds the file. Before that moment the server would refuse a call as `loading`, so
 there is nothing yet to connect to. The file is written under a temporary name and renamed,
 so a reader never sees half of one.
 
@@ -142,17 +143,17 @@ A server ended by `SIGKILL`, a panic or a power cut removes nothing. §3 is for 
 
 For each file the reader sends one `GET /healthz` to the announced address, with a short
 timeout. `/healthz` gains one response header, `Yidam-Instance`, carrying the server's
-`instance`. Its body and status do not change. The verdict has three values:
+`instance`. Its body and status do not change. The verdict has four values:
 
 | `state` | What the reader saw | What it does |
 |---|---|---|
 | `running` | An answer whose `Yidam-Instance` is the file's | Reports it |
 | `stale` | The connection was refused, or the answer named another instance or none | Reports it apart from the running ones, and removes the file |
 | `unanswered` | No answer inside the timeout, or the address could not be reached | Reports it as unknown, and leaves the file |
+| `unread` | A file with a newer `format`, or one that does not parse | Reports its path, and leaves the file |
 
 The pid is reported and never used as proof. A pid can be reused by an unrelated process, and
 a port by another server. The header answers both, and it needs no per-platform process call.
-A file whose `format` is newer than the reader's is listed as `unread`, with its path.
 
 The JSON is the file's keys, plus `state`, under two lists:
 
@@ -176,13 +177,14 @@ directly takes on the checks of §1 and §3 itself.
 | nothing | Announce when the bind is loopback. Do not announce on any other bind. |
 | `--no-announce` | This server does not announce. |
 | `--announce` | This server announces whatever its bind. |
-| `[serve] announce = false` in `.yidam/config.toml` | No server of this corpus announces, unless `--announce` is passed. |
-| `[serve] announce = true` | Every HTTP server of this corpus announces, unless `--no-announce` is passed. |
+| `YIDAM_SERVE_ANNOUNCE=0` | No server this person starts announces, unless `--announce` is passed. `1` is the reverse. |
+| `[serve] announce = false` in `.yidam/config.toml` | No server of this corpus announces, unless a row above says otherwise. |
+| `[serve] announce = true` | Every HTTP server of this corpus announces, unless a row above says otherwise. |
 
 A server that does not announce writes nothing, adds no header and behaves as it does today.
 
-The recommendation is on for loopback, and it is the part of this RFC most in need of a
-decision. Two things in the tree pull in opposite directions.
+The default is on for loopback. Two things in the tree pulled in opposite directions, and the
+first was judged the stronger.
 
 - **For on.** `is_loopback` in [`serve/mod.rs`](../../yidam/cli/src/cmd/serve/mod.rs) already
   separates *this machine* from everything else, and a loopback server is the one a person
@@ -250,14 +252,20 @@ A health probe that reads the body of `/healthz` sees what it saw before.
 
 ## Open questions
 
-1. **The default.** On for loopback as §4 recommends, or off everywhere until asked for.
-2. **Whether `--list` removes a stale file**, or only reports it and leaves removal to a
-   `--prune`. §3 removes, because a file proven dead is of no use to anyone.
-3. **A switch for the whole machine**, such as an environment variable that turns announcing
-   off for every server a person starts. The request asked for two scopes, and this would be a
-   third.
-4. **Whether the list's JSON belongs in `report.schema.json`.** It describes a machine and not
-   a revision, so no golden can hold its values. It could still hold its shape.
-5. **Windows.** Whether to set an access list on the directory, or keep to the profile's.
-6. **`auth: "oauth"`.** Whether to add the resource and issuer, which the banner prints. They
+Decided 2026-12-28, when this was accepted:
+
+1. **The default** is on for loopback and off for any other bind, as §4 has it.
+2. **A switch for the whole machine** is built, as `YIDAM_SERVE_ANNOUNCE`. The test suite needed
+   it: every server a test starts would otherwise announce.
+
+Still open:
+
+1. **Whether `--list` removes a stale file**, or only reports it and leaves removal to a
+   `--prune`. It removes, because a file proven dead is of no use to anyone.
+2. **Whether the list's JSON belongs in `report.schema.json`.** It describes a machine and not
+   a revision, so no golden can hold its values. It could still hold its shape. It is not there.
+3. **Windows.** Whether to set an access list on the directory, or keep to the profile's.
+4. **`auth: "oauth"`.** Whether to add the resource and issuer, which the banner prints. They
    would let a client begin the OAuth flow without asking the server first.
+5. **The owner check.** `std` has no `getuid`, so the implementation reads its own uid off a
+   file it creates in the temporary directory. A dependency that asks the system would be plainer.
