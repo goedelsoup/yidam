@@ -134,6 +134,7 @@ re-deriving it.
 | [0102](0102-an-elector-authorizes-a-run-in-advance.md) | I85 | An elector authorizes a run in advance: a mandate, a queue of proposed decisions and an audit (`mandate`) | Draft |
 | [0103](0103-a-person-reads-claims-against-their-sources.md) | I86 | A person reads claims against their sources, and one that does not hold becomes a doubt (`yidam-edit`, `claims --between`) | Draft |
 | [0104](0104-a-running-server-announces-itself.md) | I87 | A running server announces itself to its own user, and a reader asks it whether it is still there (`serve --list`) | Accepted |
+| [0105](0105-an-organization-bounds-a-corpus-configuration.md) | I88 | An organization bounds what a corpus may configure, through properties its repository carries (`managed`) | Draft |
 
 ## Reading order
 

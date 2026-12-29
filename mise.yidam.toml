@@ -64,15 +64,15 @@ if [ ! -f .yidam.toml ]; then
   echo "       run 'mise run yidam-vendor-update' to create one." >&2
   exit 1
 fi
-origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
+origin=$(sed -n 's/^ *origin *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+commit=$(sed -n 's/^ *commit *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
 # Features this repository's binary must have, from `[build] features` in .yidam.toml.
 # One declaration, read by both channels: the source build passes it to cargo, and the
 # download below declines a release that was not built with it.
 #
 # A single-line array only. That is what the file's own writer emits, and a parser for the
 # multi-line form would be a TOML parser written in sed.
-required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
 if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
   echo "ERROR: .yidam.toml records no resolvable commit." >&2
   echo "       repair it with 'mise run yidam-vendor-update'." >&2
@@ -377,7 +377,7 @@ esac || {
 features=""
 want=""
 if [ -f .yidam.toml ]; then
-  want=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+  want=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
   if [ -n "$want" ]; then
     features="--features $(echo $want | tr ' ' ',')"
     echo "building with $features (from .yidam.toml [build] features)"
@@ -500,6 +500,17 @@ echo "yidam from somewhere else will answer for this repository."
 description = "Show the pinned yidam commit and whether a newer cli/v* release exists (or YIDAM_REF, if set)."
 run = """
 set -eu
+# IN-THE-CLI BEGIN
+# `yidam vendor status` is this report over a TOML parser (#2711). The binary that answers is the
+# one this repository pinned, which may be older than the command, or absent. It is asked for the
+# subcommand's help first: an older one refuses that, as one that cannot start does, and what
+# follows runs instead. YIDAM_ROOT is dropped because this task reads the directory it runs in.
+if yidam vendor status --help >/dev/null 2>&1; then
+  unset YIDAM_ROOT
+  if [ -n "${YIDAM_REF:-}" ]; then exec yidam vendor status --ref="$YIDAM_REF"; fi
+  exec yidam vendor status
+fi
+# IN-THE-CLI END
 # SHALLOW-ORIGIN BEGIN
 # shallow_local <url>: true, and says why on stderr, when <url> is a local repository cloned
 # with --depth. `git clone --filter=blob:none` against one never finishes: each promisor
@@ -521,12 +532,12 @@ if [ ! -f .yidam.toml ]; then
   echo "no .yidam.toml — this repo has no recorded yidam provenance"
   exit 1
 fi
-origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-committed=$(sed -n 's/^ *committed *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-release=$(sed -n 's/^ *release *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-echo "origin    $origin"
-echo "pinned    $commit (release ${release:-unrecorded}, committed $committed)"
+origin=$(sed -n 's/^ *origin *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+commit=$(sed -n 's/^ *commit *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+committed=$(sed -n 's/^ *committed *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+release=$(sed -n 's/^ *release *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+echo "origin    ${origin:-unrecorded}"
+echo "pinned    ${commit:-unrecorded} (release ${release:-unrecorded}, committed ${committed:-unrecorded})"
 # What a re-vendor would adopt, asked the way yidam-vendor-update asks it: the newest
 # `cli/v*` release unless YIDAM_REF names something else (#1308). Measured against the
 # origin's HEAD, this reported "origin has moved" on almost every run — main is rarely
@@ -925,7 +936,7 @@ previous_release=$(pin_value release)
 # this pin may be put in `[tools]`. The build tasks read it with this `sed`, one line only.
 required=""
 if [ -f .yidam.toml ]; then
-  required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+  required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
 fi
 declared=$(pin_value features)
 if [ "$(echo $required)" != "$declared" ]; then
@@ -1012,9 +1023,11 @@ fi
 # VENDOR-SOURCES BEGIN
 # SATISFIES BEGIN
 satisfies() {
-  awk -v v="$1" -v r="$2" '
+  # By environment, because awk reads a backslash in a `-v` value as an escape.
+  v="$1" r="$2" awk '
     function digits(s) { return s != "" && s !~ /[^0-9]/ }
     BEGIN {
+      v = ENVIRON["v"]; r = ENVIRON["r"]
       if (split(v, a, ".") != 3 || !digits(a[1]) || !digits(a[2]) || !digits(a[3])) exit 1
       op = substr(r, 1, 1)
       if (op == "^" || op == "~" || op == "=") rest = substr(r, 2)
@@ -1704,9 +1717,9 @@ if [ -f .yidam/tonpa.toml ]; then
 fi
 
 # ── 1. The pinned binary ──────────────────────────────────────────────
-commit=$(sed -n 's/^ *commit *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-origin=$(sed -n 's/^ *origin *= *"\\(.*\\)"/\\1/p' .yidam.toml)
-required=$(sed -n 's/^ *features *= *\\[\\(.*\\)\\]/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
+commit=$(sed -n 's/^ *commit *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+origin=$(sed -n 's/^ *origin *= *"\\([^"]*\\)".*/\\1/p' .yidam.toml)
+required=$(sed -n 's/^ *features *= *\\[\\([^]]*\\)\\].*/\\1/p' .yidam.toml | tr -d '" ' | tr ',' ' ')
 # is_pin <binary>: it runs, was built at the pinned commit, and has the features asked for.
 # Its commit is abbreviated and the pin is whole, so one is a prefix of the other.
 is_pin() {

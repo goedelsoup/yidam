@@ -1,8 +1,9 @@
 //! `--root <DIR>` reads the corpus it names, on every command that offers it.
 //!
-//! Fifty commands accept the flag: forty-two since #918, where two did before it, six
+//! Fifty-one commands accept the flag: forty-two since #918, where two did before it, six
 //! more since RFC-0064 §7 gave a producer's CI a reason to point every reader at a site,
-//! `model` since #1516 put the model cache under the corpus root, and `import` since #1675. Declaring it is a
+//! `model` since #1516 put the model cache under the corpus root, `import` since #1675, and
+//! `vendor status` since #2711. Declaring it is a
 //! line in `main.rs`; *honouring* it is a parameter threaded from that line through the
 //! command function to [`yidam::paths::resolve_root`], and the two are independent. A command
 //! that declares the flag and drops the value compiles, accepts `--root`, prints a plausible
@@ -214,6 +215,8 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("tonpa", &["list"], Tell::Names),
     ("vault", &["list"], Tell::Names),
     ("vault-status", &[], Tell::Stale("README.md")),
+    // Refused on the missing pin, so no origin is asked.
+    ("vendor status", &[], Tell::Names),
     ("vocabulary", &["--format", "json"], Tell::Envelope),
 ];
 

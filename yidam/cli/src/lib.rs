@@ -252,8 +252,9 @@ pub use cmd::{
     PhaseArgs, PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs,
     RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs,
     RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, ShowArgs, SignalArgs,
-    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS,
-    COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VendorArgs,
+    VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES,
+    PRELUDE_NORMS,
 };
 /// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
 /// `lint` holds a set to its corpus, and `question_set_checks` is those checks alone, so the
