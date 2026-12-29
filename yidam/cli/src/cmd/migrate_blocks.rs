@@ -407,13 +407,24 @@ impl Doc {
     fn set_key(&mut self, key: &str, to: &str) -> Result<Edit, String> {
         let (n, from) = match self.header(key) {
             Some(n) => {
-                let Some((from, till, value)) = crate::yaml_text::scalar_on(&self.lines[n].0, key)
-                else {
-                    return Err(format!(
-                        "{}:{}: `{key}` is written in a form this cannot edit",
-                        self.file,
-                        n + 1
-                    ));
+                let line = &self.lines[n].0;
+                // A key with nothing after it but a comment has no value to replace (#3094):
+                // the new one goes after the colon, and the comment stays.
+                let (from, till, value) = match crate::yaml_text::scalar_on(line, key) {
+                    Some(found) => found,
+                    None => match crate::yaml_text::key_on(line, key) {
+                        Some((_, _, colon)) if super::migrate::opens_block(line, key) => {
+                            self.lines[n].0.insert(colon, ' ');
+                            (colon + 1, colon + 1, String::new())
+                        }
+                        _ => {
+                            return Err(format!(
+                                "{}:{}: `{key}` is written in a form this cannot edit",
+                                self.file,
+                                n + 1
+                            ));
+                        }
+                    },
                 };
                 self.lines[n].0.replace_range(from..till, to);
                 (n, value)
@@ -742,5 +753,15 @@ mod tests {
         let mut c = doc("class: a\nlabel: c");
         c.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
         assert_eq!(text(&c), "class: a\nlabel: c\nmoved-from: ../a/x.yml");
+        // #3094: a quoted value is replaced whole, and a comment where a value would be is kept.
+        let mut d = doc("class: a\nmoved-from: \"../z/x #2.yml\" # twice\n");
+        d.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(text(&d), "class: a\nmoved-from: \"../a/x.yml\" # twice\n");
+        let mut e = doc("class: a\nmoved-from: # never\nlabel:\n");
+        e.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(
+            text(&e),
+            "class: a\nmoved-from: ../a/x.yml # never\nlabel:\n"
+        );
     }
 }

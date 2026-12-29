@@ -541,18 +541,13 @@ fn renames_through_awkward_values(declared: &str) {
     }
 }
 
-/// A value written with an anchor, a tag or a comment after a tab is more than the value, on the
-/// declaration or on an instance. The rename is refused and nothing is written.
+/// A value written with an anchor or a tag is more than the value, on the declaration or on an
+/// instance. The rename is refused and nothing is written.
 #[test]
-fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
+fn a_value_written_with_an_anchor_or_a_tag_is_refused() {
     let old = "cubic feet per second";
     let rename = ["migrate", "value", "gage", "units", old, "cfs"];
-    for written in [
-        format!("&u {old}"),
-        format!("!!str {old}"),
-        format!("{old}\t# note"),
-        format!("\"{old}\"\t# \"note\""),
-    ] {
+    for written in [format!("&u {old}"), format!("!!str {old}")] {
         let declared = Corpus::new();
         with_units_set(&declared, &format!("    values:\n      - {written}\n"));
         let held = Corpus::new();
@@ -570,6 +565,127 @@ fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
             assert!(!ok && out.contains("cannot rewrite"), "{written}: {out}");
             assert!(!c.dirty(), "{written}");
         }
+    }
+}
+
+/// #3094: a comment after a tab is a comment, as the parser reads it, so the value beside one is
+/// renamed and the comment stays where it was. It was read as part of the value, and refused.
+#[test]
+fn a_value_rename_leaves_a_comment_after_a_tab_where_it_was() {
+    let old = "cubic feet per second";
+    for (written, after) in [
+        (format!("{old}\t# note"), "cfs\t# note"),
+        (format!("\"{old}\"\t# \"note\""), "\"cfs\"\t# \"note\""),
+    ] {
+        let c = Corpus::new();
+        with_units_set(&c, &format!("    values:\n      - {written}\n"));
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = c
+            .read(node)
+            .replace(&format!("units: {old}"), &format!("units: {written}"));
+        std::fs::write(c.path().join(node), text).unwrap();
+        c.git(&[
+            "commit",
+            "-qam",
+            "migrate: a value with a comment beside it",
+        ]);
+        assert!(c.gate_is_clean(), "{written}");
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", old, "cfs"]);
+        assert!(ok, "{written}: {out}");
+        let ont = c.read(".yidam/corpus/gage.ont.yml");
+        assert!(ont.contains(&format!("      - {after}\n")), "{ont}");
+        let text = c.read(node);
+        assert!(text.contains(&format!("  units: {after}\n")), "{text}");
+        assert!(c.gate_is_clean(), "{written}");
+    }
+}
+
+/// #3094: a quoted value ends at its closing quote, so one that holds ` #` is a value like any
+/// other, in either spelling of the declared list and on the instance. The reader cut it at the
+/// `#`, and the rename was refused as written "in a form this cannot rewrite in place".
+#[test]
+fn a_value_holding_a_hash_inside_its_quotes_is_renamed() {
+    for declared in [
+        "    values: [\"ft #3\", cubic feet per second] # the set\n",
+        "    values:\n      - \"ft #3\" # the old unit\n      - cubic feet per second\n",
+        "    values:\n      - 'ft #3'\n      - cubic feet per second\n",
+    ] {
+        let c = Corpus::new();
+        with_units_set(&c, declared);
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = c.read(node).replace(
+            "units: cubic feet per second",
+            "units: \"ft #3\" # as published",
+        );
+        assert!(text.contains("ft #3"), "the fixture drifted:\n{text}");
+        std::fs::write(c.path().join(node), text).unwrap();
+        c.git(&["commit", "-qam", "migrate: a unit with a hash in it"]);
+        assert!(c.gate_is_clean(), "{declared}");
+
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", "ft #3", "cfs"]);
+        assert!(ok, "{declared}: {out}");
+        assert!(out.contains("2 edit(s) across 2 file(s)"), "{out}");
+        let ont = c.read(".yidam/corpus/gage.ont.yml");
+        assert!(!ont.contains("ft #3") && ont.contains("cfs"), "{ont}");
+        assert!(
+            c.read(node).contains("  units: \"cfs\" # as published\n"),
+            "{}",
+            c.read(node)
+        );
+        assert!(c.gate_is_clean(), "{declared}");
+    }
+}
+
+/// #3094: `class:gage` is one string, since a colon makes a key only before a blank. A class
+/// rename read it as the class file's `class:` and rewrote a declared value no one asked it to.
+#[test]
+fn a_class_rename_leaves_a_string_that_only_looks_like_a_pair() {
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values:\n      - cubic feet per second\n      - class:gage\n      - target:gage\n",
+    );
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    let ont = c.read(".yidam/corpus/station.ont.yml");
+    assert!(ont.starts_with("class: station\n"), "{ont}");
+    assert!(
+        ont.contains("      - class:gage\n      - target:gage\n"),
+        "{ont}"
+    );
+    assert!(c.gate_is_clean());
+}
+
+/// #3094: what `rename` says the moved node's `moved-from:` line held is what the parser reads
+/// there. It reported `"../gage/old` for the first line and `# never moved` for the second.
+#[test]
+fn rename_reads_the_moved_from_line_it_replaces_as_the_parser_does() {
+    for (line, held) in [
+        (
+            "moved-from: \"../gage/old #2.yml\" # moved twice",
+            "../gage/old #2.yml",
+        ),
+        ("moved-from: # never moved", ""),
+    ] {
+        let c = Corpus::new();
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        std::fs::write(c.path().join(node), format!("{}{line}\n", c.read(node))).unwrap();
+        c.git(&[
+            "commit",
+            "-qam",
+            "migrate: a node that says where it came from",
+        ]);
+        let (ok, out) = c.run(&[
+            "rename",
+            "--dry-run",
+            "--format",
+            "json",
+            "gage/valley-bridge",
+            "gage/valley",
+        ]);
+        assert!(ok, "{out}");
+        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["moved_from"]["from"], held, "{line}: {out}");
     }
 }
 
