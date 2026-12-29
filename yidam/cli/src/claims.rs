@@ -655,6 +655,14 @@ mod tests {
         assert_eq!(count_in_source(yaml).open, 0);
     }
 
+    /// Nor is one shown inside a fence that is itself shown (#3085).
+    #[test]
+    fn an_example_inside_a_longer_fence_is_not_counted() {
+        let yaml =
+            "description: |\n  ````md\n  ```md\n  Shown. [open]\n  ```\n  ````\n  Said. [open]\n";
+        assert_eq!(count_in_source(yaml).open, 1);
+    }
+
     #[test]
     fn repeated_markers_all_count() {
         let c = count_in_source("[verified] one. [verified] two.");
