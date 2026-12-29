@@ -15,7 +15,7 @@
 //! series that ended at `v0.26.0` (#2593). Nothing here writes it or reads it, and a pin that
 //! still has one loads as before.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::path::Path;
 
 /// Where a derived repository's provenance is recorded, relative to its root.
@@ -265,8 +265,53 @@ impl Provenance {
         )
     }
 
-    /// Write `.yidam.toml` into a derived repository root.
+    /// Whether `text` is a file [`Self::render`] wrote and nobody has touched since.
+    fn wrote(text: &str) -> bool {
+        let Ok(file) = toml::from_str::<toml::Table>(text) else {
+            return false;
+        };
+        let field = |key: &str| Some(file.get("yidam")?.get(key)?.as_str()?.to_string());
+        let read = || {
+            Some(Self {
+                origin: field("origin")?,
+                commit: field("commit")?,
+                committed: field("committed")?,
+                release: field("release")?,
+                cli: field("cli")?,
+            })
+        };
+        read().is_some_and(|p| p.render() == text)
+    }
+
+    /// Refuse a `.yidam.toml` at `target` that [`Self::write`] would lose something from (#3131).
+    ///
+    /// `write` replaces the file, so it may only replace its own. Over one of those, a new pin
+    /// changes the pin's values and nothing else, which is what `yidam-vendor-update` does to it.
+    /// Anything else in the file is a person's: a `[build]` table, a comment, another spelling.
+    /// Ask this before a command changes anything; `write` asks it again.
+    pub fn require_replaceable(target: &Path) -> Result<()> {
+        let path = target.join(MANIFEST);
+        match std::fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            _ => {}
+        }
+        if std::fs::read_to_string(&path).is_ok_and(|text| Self::wrote(&text)) {
+            return Ok(());
+        }
+        bail!(
+            "{MANIFEST} already exists in {}, and is not as yidam writes it\n  \
+             A new pin replaces the whole file, so anything added to it would be lost. It was \
+             left as it is.\n  \
+             If this repository is already overlaid, start at its BOOTSTRAP.md. To overlay it \
+             again, move {MANIFEST} aside, run this again, and add what is yours to the new file.",
+            target.display()
+        )
+    }
+
+    /// Write `.yidam.toml` into a derived repository root. Refuses to replace a file that holds
+    /// more than a pin.
     pub fn write(&self, target: &Path) -> Result<()> {
+        Self::require_replaceable(target)?;
         let path = target.join(MANIFEST);
         std::fs::write(&path, self.render())
             .with_context(|| format!("writing {}", path.display()))?;
