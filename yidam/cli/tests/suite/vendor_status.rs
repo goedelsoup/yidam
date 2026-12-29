@@ -4,7 +4,7 @@
 //! its own shell where it does not. Three things are held here:
 //!
 //! - **The readers.** `.yidam.toml`, `prelude_sources`, a pack's version and a version range are
-//!   each read by shell in `mise.yidam.toml` and by Rust. Each table below runs the shipped shell
+//!   each read by shell in `mise.yidam.toml` and by Rust. The scaffolded workflows read the pin too. Each table below runs the shipped shell
 //!   and the Rust over the same spellings. Where they differ, the row holds what the shell says,
 //!   and a test that finds the shell fixed fails until its row does too.
 //! - **The fallback.** Which of the two answers, for a binary that has the command, one that is
@@ -148,9 +148,60 @@ fn sed_for(key: &str) -> String {
     found[0].clone()
 }
 
+/// A step of a scaffolded workflow that reads `.yidam.toml` into a variable.
+struct WorkflowRead {
+    /// The workflow, its job and the step.
+    place: String,
+    /// The variable, which is the key it is for.
+    key: String,
+    /// The command, without the file it reads.
+    command: String,
+}
+
+/// Every `key=$(<command> .yidam.toml)` in the workflows a repository starts with (#3120).
+fn workflow_reads() -> Vec<WorkflowRead> {
+    let dir = common::repo_root().join("sadhana/github/workflows");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("the scaffolded workflows")
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    let mut reads = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let workflow: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (job, body) in workflow["jobs"].as_mapping().expect("jobs") {
+            for step in body["steps"].as_sequence().into_iter().flatten() {
+                let place = format!(
+                    "{name}, {}, {}",
+                    job.as_str().unwrap_or("?"),
+                    step["name"].as_str().unwrap_or("?")
+                );
+                let lines = step["run"].as_str().unwrap_or_default().lines();
+                for line in lines.filter(|l| l.contains("$(") && l.contains(".yidam.toml")) {
+                    let (key, command) = line
+                        .trim()
+                        .strip_suffix(" .yidam.toml)")
+                        .and_then(|l| l.split_once("=$("))
+                        .unwrap_or_else(|| panic!("{place} reads the pin another way: {line}"));
+                    reads.push(WorkflowRead {
+                        place: place.clone(),
+                        key: key.to_string(),
+                        command: command.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    reads
+}
+
 /// The shell reads a scalar of `.yidam.toml` as TOML does, but for the spellings named here.
 ///
-/// The file's two writers emit none of them. A person who edits it by hand may.
+/// The file's two writers emit none of them. A person who edits it by hand may. The task layer
+/// and the scaffolded workflows each read it, so the commands of both are run here.
 #[test]
 fn the_shell_reads_the_pin_as_toml_does() {
     let cases: &[(&str, &str, Shell)] = &[
@@ -195,14 +246,47 @@ fn the_shell_reads_the_pin_as_toml_does() {
         ),
     ];
     let dir = tempfile::tempdir().unwrap();
-    for key in ["origin", "commit", "committed", "release"] {
+    let keys = ["origin", "commit", "committed", "release"];
+    let workflows = workflow_reads();
+    for file in ["ci.yml", "index.yml", "release.yml"] {
+        for key in ["commit", "origin"] {
+            assert!(
+                workflows
+                    .iter()
+                    .any(|r| r.place.starts_with(file) && r.key == key),
+                "{file} no longer reads `{key}` where this test looks"
+            );
+        }
+    }
+    for read in &workflows {
+        assert!(
+            keys.contains(&read.key.as_str()),
+            "{} reads `{}`, which no row covers",
+            read.place,
+            read.key
+        );
+    }
+    for key in keys {
         let texts: Vec<String> = cases.iter().map(|c| c.1.replace("commit", key)).collect();
         numbered(dir.path(), texts.iter().map(String::as_str));
-        let sed = sed_for(key);
-        let script: String = (0..cases.len())
-            .map(|i| format!("v=$({sed} {i}); echo $v\n"))
+        let layer = ("the task layer".to_string(), sed_for(key));
+        let reads: Vec<(String, String)> = std::iter::once(layer)
+            .chain(
+                workflows
+                    .iter()
+                    .filter(|r| r.key == key)
+                    .map(|r| (r.place.clone(), r.command.clone())),
+            )
             .collect();
-        let shell = sh(dir.path(), &script);
+        let shells: Vec<Vec<String>> = reads
+            .iter()
+            .map(|(_, command)| {
+                let script: String = (0..cases.len())
+                    .map(|i| format!("v=$({command} {i}); echo $v\n"))
+                    .collect();
+                sh(dir.path(), &script)
+            })
+            .collect();
         for (i, (spelling, _, expected)) in cases.iter().enumerate() {
             let pin = Pin::parse(&texts[i]).expect(spelling);
             let rust = match key {
@@ -212,70 +296,179 @@ fn the_shell_reads_the_pin_as_toml_does() {
                 _ => pin.release,
             };
             assert_eq!(rust.as_deref(), Some("a1"), "{key}, {spelling}");
-            hold(key, spelling, "a1", &shell[i], expected);
+            for ((place, _), shell) in reads.iter().zip(&shells) {
+                let what = format!("{key} in {place}");
+                hold(&what, spelling, "a1", &shell[i], expected);
+            }
         }
     }
 }
 
-/// The same, of `[build] features`, as the build tasks read it. Here a misread is not only a wrong
-/// word on a screen: a build takes a release without a feature it did not read (#3132). The update
-/// reads the file as TOML instead (`re_vendor_pin.rs`).
+/// What the tasks' `PIN-FILE` program answers for `name`, over each text. `REFUSED` where it stops.
+fn pin_program_reads(name: &str, texts: &[&str]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    for (i, text) in texts.iter().enumerate() {
+        let at = dir.path().join(i.to_string());
+        std::fs::create_dir(&at).unwrap();
+        std::fs::write(at.join(".yidam.toml"), text).unwrap();
+    }
+    let fragment = vendor_fragment("PIN-FILE");
+    let key = if name == "features" { "" } else { name };
+    let read = format!("pin_keys=\"{key}\"\n{fragment}\necho $(pin_value {name})");
+    let script = format!(
+        "for i in $(seq 0 {}); do\n( cd \"$i\"\n{read}\n) 2>/dev/null || echo REFUSED\ndone\n",
+        texts.len() - 1
+    );
+    sh(dir.path(), &script)
+}
+
+/// The tasks that build read the pin as TOML does, or stop. They never read something else.
+#[test]
+fn the_pin_program_reads_the_pin_as_toml_does_or_refuses() {
+    let cases: &[(&str, &str, &str)] = &[
+        ("as written", "[yidam]\ncommit    = \"a1\"\n", "a1"),
+        ("CRLF", "[yidam]\r\ncommit = \"a1\"\r\n", "a1"),
+        ("a comment", "[yidam]\ncommit = \"a1\" # was \"b2\"\n", "a1"),
+        ("a literal string", "[yidam]\ncommit = 'a1'\n", "a1"),
+        ("a quoted key", "[yidam]\n\"commit\" = \"a1\"\n", "a1"),
+        ("tabs", "[yidam]\n\tcommit\t=\t\"a1\"\n", "a1"),
+        (
+            "the key in another table",
+            "[yidam]\ncommit = \"a1\"\n[mine]\ncommit = \"b2\"\n",
+            "a1",
+        ),
+        (
+            "a key the task does not use, of another type",
+            "[yidam]\ncommit = \"a1\"\nmine = 2026-01-02\n",
+            "a1",
+        ),
+        (
+            "an inline table",
+            "yidam = { commit = \"a1\" }\n",
+            "REFUSED",
+        ),
+        ("a dotted key", "yidam.commit = \"a1\"\n", "REFUSED"),
+        ("an escape", "[yidam]\ncommit = \"\\u00611\"\n", "REFUSED"),
+        (
+            "a multi-line string",
+            "[yidam]\ncommit = \"\"\"a1\"\"\"\n",
+            "REFUSED",
+        ),
+    ];
+    for key in ["origin", "commit"] {
+        let texts: Vec<String> = cases.iter().map(|c| c.1.replace("commit", key)).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let shell = pin_program_reads(key, &texts);
+        assert_eq!(shell.len(), cases.len());
+        for (i, (spelling, _, want)) in cases.iter().enumerate() {
+            let pin = Pin::parse(texts[i]).expect(spelling);
+            let rust = if key == "origin" {
+                pin.origin
+            } else {
+                pin.commit
+            };
+            assert_eq!(rust.as_deref(), Some("a1"), "{key}, {spelling}");
+            assert_eq!(shell[i], *want, "{key}, {spelling}");
+        }
+    }
+}
+
+/// The same, of `[build] features`. Here a misread is not only a wrong word on a screen: a build
+/// takes a release without a feature it did not read (#3132).
+///
+/// `REFUSED` is where the task stops. The Rust reads some of those, and is not asked to agree. No
+/// row holds a third answer.
 #[test]
 fn the_shell_reads_the_declared_features_as_toml_does() {
-    let cases: &[(&str, &str, &str, Shell)] = &[
-        ("one", "[build]\nfeatures = [\"index\"]\n", "index", Agrees),
-        ("none", "[build]\nfeatures = []\n", "", Agrees),
-        ("absent", "[yidam]\ncommit = \"a1\"\n", "", Agrees),
-        ("two", "[build]\nfeatures = [\"a\", \"b\"]\n", "a b", Agrees),
-        (
-            "a last comma",
-            "[build]\nfeatures = [\"a\",]\n",
-            "a",
-            Agrees,
-        ),
-        ("CRLF", "[build]\r\nfeatures = [\"a\"]\r\n", "a", Agrees),
+    let cases: &[(&str, &str, &str)] = &[
+        ("one", "[build]\nfeatures = [\"index\"]\n", "index"),
+        ("none", "[build]\nfeatures = []\n", ""),
+        ("absent", "[yidam]\ncommit = \"a1\"\n", ""),
+        ("two", "[build]\nfeatures = [\"a\", \"b\"]\n", "a b"),
+        ("a last comma", "[build]\nfeatures = [\"a\",]\n", "a"),
+        ("CRLF", "[build]\r\nfeatures = [\"a\"]\r\n", "a"),
+        ("no last newline", "[build]\nfeatures = [\"a\"]", "a"),
         (
             "a comment with brackets",
             "[build]\nfeatures = [\"a\"] # not [\"b\"]\n",
             "a",
-            Agrees,
         ),
         (
             "over several lines",
-            "[build]\nfeatures = [\n  \"a\",\n  \"b\",\n]\n",
+            "[build]\nfeatures = [\n  \"a\", # ] \"c\"\n  \"b\",\n]\n",
             "a b",
-            Says(""),
         ),
         (
-            "literal strings",
-            "[build]\nfeatures = ['a']\n",
-            "a",
-            Says("'a'"),
+            "over several lines, CRLF",
+            "[build]\r\nfeatures = [\r\n  \"a\",\r\n  \"b\"\r\n]\r\n",
+            "a b",
         ),
+        ("literal strings", "[build]\nfeatures = ['a']\n", "a"),
+        ("a quoted key", "[\"build\"]\n'features' = [\"a\"]\n", "a"),
+        ("an inline table", "build = { features = [\"a\"] }\n", "a"),
         (
-            "an inline table",
-            "build = { features = [\"a\"] }\n",
+            "an inline table with more in it",
+            "build = { x = { features = [\"b\"] }, features = [\"a\"], y = \"features\" }\n",
             "a",
-            Says(""),
         ),
+        ("a dotted key", "build.features = [\"a\"]\n", "a"),
         (
             "the key in another table",
             "[mine]\nfeatures = [\"b\"]\n",
             "",
-            Says("b"),
+        ),
+        ("the key in no table", "features = [\"b\"]\n", ""),
+        (
+            "a table under another",
+            "[mine.build]\nfeatures = [\"b\"]\n[build.mine]\nfeatures = [\"b\"]\n",
+            "",
+        ),
+        (
+            "the text of a string",
+            "a = \"\"\"\n[build]\nfeatures = [\"b\"]\n\"\"\"\n",
+            "",
+        ),
+        (
+            "an escape",
+            "[build]\nfeatures = [\"\\u0061\"]\n",
+            "REFUSED",
+        ),
+        (
+            "a multi-line string",
+            "[build]\nfeatures = [\"\"\"a\"\"\"]\n",
+            "REFUSED",
+        ),
+        ("a number", "[build]\nfeatures = [\"a\", 1]\n", "REFUSED"),
+        ("a list in it", "[build]\nfeatures = [[\"a\"]]\n", "REFUSED"),
+        ("a space", "[build]\nfeatures = [\"a b\"]\n", "REFUSED"),
+        ("a string", "[build]\nfeatures = \"a\"\n", "REFUSED"),
+        ("a table", "[build.features]\na = true\n", "REFUSED"),
+        ("a dotted table", "build.features.a = true\n", "REFUSED"),
+        (
+            "an escaped key",
+            "[build]\n\"f\\u0065atures\" = [\"a\"]\n",
+            "REFUSED",
+        ),
+        (
+            "an escaped key in an inline table",
+            "build = { \"f\\u0065atures\" = [\"a\"] }\n",
+            "REFUSED",
+        ),
+        (
+            "a list of tables",
+            "[[build]]\nfeatures = [\"a\"]\n",
+            "REFUSED",
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
-    numbered(dir.path(), cases.iter().map(|c| c.1));
-    let sed = sed_for("features");
-    let script: String = (0..cases.len())
-        .map(|i| format!("v=$({sed} {i} | tr -d '\" ' | tr ',' ' '); echo $v\n"))
-        .collect();
-    let shell = sh(dir.path(), &script);
-    for (i, (spelling, text, want, expected)) in cases.iter().enumerate() {
+    let texts: Vec<&str> = cases.iter().map(|c| c.1).collect();
+    let shell = pin_program_reads("features", &texts);
+    assert_eq!(shell.len(), cases.len());
+    for (i, (spelling, text, want)) in cases.iter().enumerate() {
         let rust = Pin::parse(text).expect(spelling).features.join(" ");
-        assert_eq!(rust, *want, "{spelling}");
-        hold("features", spelling, &rust, &shell[i], expected);
+        if *want != "REFUSED" {
+            assert_eq!(rust, *want, "{spelling}");
+        }
+        assert_eq!(shell[i], *want, "{spelling}");
     }
 }
 

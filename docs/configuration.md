@@ -58,6 +58,7 @@ Every path that can produce a binary reads it:
 |---|---|
 | `mise run yidam-build` (download) | asks the downloaded binary's `--version` and compiles instead if it is short |
 | `yidam-build-source` (compile) | passes it to `cargo install --features` |
+| `mise run worktree-setup` | runs `yidam-build` if a binary it finds is short |
 | `mise run yidam-vendor-update` | withholds the `[tools]` entry, so `mise install` cannot make the swap |
 
 On a Linux host below glibc 2.39, `yidam-build-source` compiles the default set without
@@ -67,7 +68,8 @@ warns and compiles what you asked for.
 Declare features here. A template update replaces `mise.yidam.toml`. In `.yidam.toml` it moves the
 five `[yidam]` fields above and keeps every other byte, your own tables and comments included.
 It stops before changing anything if it cannot edit the file.
-Keep the array on one line so the build scripts can read it. The update warns when they cannot.
+The list may take one line or several, and any TOML spelling of the table works. If a task cannot
+read the list, it stops and names the line. It does not build or download anything.
 The updater can still use a release that includes every requested feature.
 
 A template pin written before `cli/v0.37.0` also has a `template` field. It named the nearest tag

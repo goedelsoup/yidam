@@ -15,7 +15,5 @@ file, it stops before it changes anything and names the line.
 - A re-vendor runs the task the repository already holds, so the next one can still drop a table.
   Before it, put `features` on one line. After it, run `git diff .yidam.toml` and restore what is
   missing. The re-vendor after that one keeps it.
-- Keep `features` on one line. The build tasks still read only that form, and the update now warns
-  when they would read something else.
 
 The comment at the top of the file is no longer refreshed either. Edit it as you like.

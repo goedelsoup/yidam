@@ -7,7 +7,7 @@ The corpus is [`examples/incidents/`](../../examples/incidents/README.md) — th
 across four classes, with a **history** you can replay. Every transcript is
 output from a run against it.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/incidents/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/incidents/), with nothing installed.
 
 <details>
 <summary>Runnable example · Set up incidents locally</summary>

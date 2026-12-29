@@ -4504,6 +4504,10 @@ export interface YidamReportEnvelope {
        * The count behind the verdict, in the norm's own units.
        */
       evidence: string;
+      /**
+       * Why git could not be asked. Present only where it failed, and the verdict is then `unmeasurable`.
+       */
+      unread?: string;
     }[];
   }[];
   /**
@@ -6481,6 +6485,10 @@ export interface CohortNorm {
    * Members the question could not be asked of.
    */
   unmeasurable: number;
+  /**
+   * Members git could not be asked about. Counted in no other field here.
+   */
+  unread: number;
 }
 /**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.

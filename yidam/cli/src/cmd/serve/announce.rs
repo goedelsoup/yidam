@@ -35,9 +35,17 @@ pub(crate) const FORMAT: u32 = 1;
 /// The response header `/healthz` carries on a server that announces: its `instance`.
 pub(crate) const INSTANCE_HEADER: &str = "yidam-instance";
 
-/// How long [`list`] waits for one server's `/healthz`. The address is on this machine, where
-/// a live server answers in well under a millisecond.
+/// How long [`list`] waits for one server's `/healthz` once it is connected. The address is on
+/// this machine, where a live server answers in well under a millisecond.
 const PROBE: Duration = Duration::from_secs(2);
+
+/// How long [`probe`] waits for a connection to be made or refused.
+///
+/// Longer than [`PROBE`] on Windows, which does not report a refusal when it hears one. It
+/// tries a closed port again every half second, and says "refused" only after about two
+/// seconds. A limit of two seconds raced that, so a server that was gone was mostly
+/// [`State::Unanswered`] and its file was never removed. Elsewhere a refusal is immediate.
+const CONNECT: Duration = Duration::from_secs(if cfg!(windows) { 10 } else { 2 });
 
 /// What one server says about itself. Only facts that hold for its whole run: the commit, the
 /// node count and the tools served can change at a reload, and the handshake has those.
@@ -423,7 +431,8 @@ pub(crate) struct Listing {
     pub not_running: Vec<Entry>,
 }
 
-/// Ask `/healthz` at `endpoint` which instance is there.
+/// Ask `/healthz` at `endpoint` which instance is there. `timeout` bounds each read and write
+/// of the answer, and [`CONNECT`] bounds the connection.
 fn probe(endpoint: &str, instance: &str, timeout: Duration) -> State {
     let Some(authority) = endpoint
         .strip_prefix("http://")
@@ -434,7 +443,7 @@ fn probe(endpoint: &str, instance: &str, timeout: Duration) -> State {
     let Ok(addr) = authority.parse::<SocketAddr>() else {
         return State::Unanswered;
     };
-    let mut stream = match TcpStream::connect_timeout(&addr, timeout) {
+    let mut stream = match TcpStream::connect_timeout(&addr, CONNECT) {
         Ok(stream) => stream,
         // Nothing listens there. The file is written after the bind and removed before the
         // listener closes, so a refusal means the server that wrote it is gone.

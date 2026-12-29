@@ -1296,7 +1296,8 @@ dependency. A dependency's node, such as `pkg::class/name`, is refused as a star
 
 `covers` takes a question in plain language. It drops the stopwords, then looks each remaining
 word up in the names the corpus has written down. Those are its classes, properties,
-relationships, node labels and slugs. It is the same call `serve --mcp` answers, dispatched by
+relationships, node labels and slugs. A class goes by its slug, its label and the names it declares
+with `aliases:`. The `aliases:` of a node are not read. It is the same call `serve --mcp` answers, dispatched by
 tool name. So `--format json` is the tool's own answer. No model and no index are involved.
 
 ```sh
@@ -1341,7 +1342,8 @@ them. This corpus is kept where it is one of the two.
 - **A dependency's class files count.** So do the other names a class declares with `aliases:`.
 - **With no dependency installed it answers for this corpus.** The first line says that only
   this corpus was read. It is not an error.
-- **Without the flag nothing changes.** The output is what it was before the flag existed.
+- **Without the flag, no line names a corpus.** This corpus and its installed nodes are one list of
+  words. A dependency's class files are not read, so its class labels and `aliases:` do not count.
 
 ### The query language
 
@@ -1511,7 +1513,7 @@ record of what they touched.
 | `property` | Rename a declared property on a class and on every instance carrying it |
 | `retype` | Change a declared property's type; requotes an instance value where only the quoting differs, refuses the rest |
 | `value` | Rename one value of a declared `values:` set, on the declaration and on every instance holding it |
-| `edge` | Point a declared relationship at a different class, at both ends |
+| `edge` | Point a declared relationship at a different class, and drop the mirror its old target held |
 | `promote` | Turn each entry of a list property into a node of its own class, linked back to its owner |
 | `move-property` | Move a property's declaration and its values to another class |
 | `move-edge` | Move a relationship's declaration and its links to another class |
@@ -2009,6 +2011,9 @@ authored commit count, the count beside every row. No rate is normalised by age.
 A rule a repository never had the chance to break is `unmeasurable`, not kept. Every share is
 quoted over the repositories the question could be asked of. Norms that **held** are reported
 too: a negative result about coverage is the only durable record that coverage was checked.
+
+A rule git could not be asked about is `unread`, with git's reason. It is in no share. A
+repository whose history git cannot read is not surveyed at all, and is listed with the reason.
 
 Members are lettered rather than named. Most derived repositories are private, and this report
 is written to be pasted somewhere. `--paths` opts back in.
@@ -3525,7 +3530,7 @@ the report to one class, and the totals with it.
 
 | List | A row is |
 |---|---|
-| `words` | A word `covers` could not place, with every form asked |
+| `words` | A word `covers` could not place, with every form asked. It leaves once a class, a node or a relationship goes by it, or a class declares it with `aliases:` |
 | `undeclared` | A class or relationship a query named that the corpus does not have |
 | `gaps` | An absence or rejection code, with the class and relationship it is about |
 | `empty` | One question that keeps coming back empty, for a reason naming no declaration |
@@ -3600,7 +3605,8 @@ demo shell.
 A derived repository can neither run nor update any of it (#807).
 `clone` ends by naming two routes out of the state it leaves. One is an agent at `BOOTSTRAP.md`.
 The other is the by-hand page, given as a URL because `docs/` does not travel (#2269).
-`overlay` refuses a target that already has a `.yidam/`. It refuses the checkout it copies from,
+`overlay` refuses a target that already has a `.yidam/`. It also refuses a
+target whose `.yidam.toml` holds anything besides the pin yidam writes, before it copies a file. It refuses the checkout it copies from,
 by any path, since copying a file onto itself empties it (#1880). It also refuses a target whose
 `yidam/`, `sadhana/` or `samudaya/` holds that checkout. It adds `yidam/`, `sadhana/`,
 `BOOTSTRAP.md`, `mise.yidam.toml` and the `.yidam.toml` pin, without touching the repository's own

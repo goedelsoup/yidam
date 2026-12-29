@@ -155,6 +155,30 @@ pub struct Reading {
     /// The count behind the verdict, in the norm's own units. Present whether it held or not:
     /// `0 of 27` and `26 of 27` are the same sentence, and only one of them is a finding.
     pub evidence: String,
+    /// Why git could not be asked, where it could not (#3107). The verdict is then
+    /// [`Verdict::Unmeasurable`], and [`Standing::unread`] counts the member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+}
+
+impl Reading {
+    fn new(norm: &'static str, verdict: Verdict, evidence: impl Into<String>) -> Self {
+        Self {
+            norm,
+            verdict,
+            evidence: evidence.into(),
+            unread: None,
+        }
+    }
+
+    /// A norm git failed on. Not a held rule and not an occasion that never arose, because
+    /// nothing here says which it would have been.
+    fn unread(norm: &'static str, why: &anyhow::Error) -> Self {
+        Self {
+            unread: Some(why.to_string()),
+            ..Self::new(norm, Verdict::Unmeasurable, "not read, because git failed")
+        }
+    }
 }
 
 /// The endpoints of a corpus health series, and its shape.
@@ -230,6 +254,8 @@ pub struct Standing {
     pub vintage: usize,
     /// Members the question could not be asked of — the occasion never arose.
     pub unmeasurable: usize,
+    /// Members git could not be asked about (#3107). In no other count here.
+    pub unread: usize,
 }
 
 impl Standing {
@@ -262,35 +288,104 @@ pub struct Options {
 
 // ── the readings ──────────────────────────────────────────────────────────────
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    crate::git::Git::new(root).args(args).try_run()
+/// Git's stdout, or why it did not answer (#3107): the subcommand and the last thing git said.
+///
+/// Every `None` this used to return was read as an empty answer.
+fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let out = heard(root, args)?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn heard(root: &Path, args: &[&str]) -> Result<std::process::Output> {
+    let out = crate::git::Git::new(root).args(args).output()?;
+    if out.status.success() {
+        return Ok(out);
+    }
+    Err(said(args, &out.stderr))
+}
+
+fn said(args: &[&str], stderr: &[u8]) -> anyhow::Error {
+    let stderr = String::from_utf8_lossy(stderr);
+    let mut lines = stderr.lines().filter(|l| !l.trim().is_empty());
+    let last = lines.clone().rfind(|l| l.starts_with("fatal: "));
+    let why = last.or_else(|| lines.next()).unwrap_or("no reason given");
+    let call = args.first().copied().unwrap_or_default();
+    anyhow::anyhow!("`git {call}` failed: {why}")
+}
+
+/// Whether the history of `root` can be counted, and the reason where it cannot.
+///
+/// The whole log and not `HEAD` alone. Every count beside a member comes from this read, and
+/// one that stops at a commit git has lost used to count as a repository with no commits.
+fn history_unread(root: &Path) -> Option<String> {
+    let head = ["rev-parse", "--verify", "--quiet", "HEAD"];
+    let whole = || {
+        let out = crate::git::Git::new(root).args(head).output()?;
+        match out.status.code() {
+            Some(0) => crate::git::subjects::try_read_subjects(root)
+                .map(|_| None)
+                .map_err(|why| {
+                    // The runner's error names the whole call first, over git's own words.
+                    let why = why.root_cause().to_string();
+                    let words = why.split_once(" failed: ").map_or(&*why, |(_, w)| w);
+                    said(&["log"], words.as_bytes())
+                }),
+            // `--quiet` exits 1 where `HEAD` names no commit, and that is an answer.
+            Some(1) => Ok(Some(
+                "no commits, so there is no history to read".to_string(),
+            )),
+            _ => Err(said(&head, &out.stderr)),
+        }
+    };
+    whole().unwrap_or_else(|why: anyhow::Error| Some(format!("its history was not read — {why}")))
+}
+
+/// `text` with every path in it replaced, for a report that names nobody.
+///
+/// Git quotes the repository it refuses, the remote it could not reach and the branch it could
+/// not read. The directories above `root` go first and whole, because one may hold a space.
+/// After them goes any other word with a separator in it.
+fn unnamed(root: &Path, text: &str) -> String {
+    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut known: Vec<String> = [root, &canonical]
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .map(|p| p.display().to_string())
+        .filter(|p| p.len() > 1)
+        .collect();
+    known.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    let text = known
+        .iter()
+        .fold(text.to_string(), |t, p| t.replace(p.as_str(), "<path>"));
+    let words = text.split(' ').map(|word| {
+        if word.contains(['/', '\\']) {
+            "<path>"
+        } else {
+            word
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// `phase/*` refs that are merged ancestors of `HEAD`, and how many exist at all.
-fn phase_refs(root: &Path) -> (usize, usize) {
-    let all = git(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "refs/heads/phase/",
-        ],
-    )
-    .map(|s| s.lines().filter(|l| !l.is_empty()).count())
-    .unwrap_or(0);
-    let merged = git(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "--merged",
-            "HEAD",
-            "refs/heads/phase/",
-        ],
-    )
-    .map(|s| s.lines().filter(|l| !l.is_empty()).count())
-    .unwrap_or(0);
-    (all, merged)
+fn phase_refs(root: &Path) -> Result<(usize, usize)> {
+    let count = |more: &[&str]| -> Result<usize> {
+        let args = [
+            &["for-each-ref", "--format=%(refname:short)"],
+            more,
+            &["refs/heads/phase/"],
+        ]
+        .concat();
+        let out = heard(root, &args)?;
+        // Git leaves out a branch whose file it cannot read, and exits zero. It says so here.
+        let warned = String::from_utf8_lossy(&out.stderr);
+        if warned.contains("refs/heads/phase/") {
+            return Err(said(&args, &out.stderr));
+        }
+        let listed = String::from_utf8_lossy(&out.stdout);
+        Ok(listed.lines().filter(|l| !l.is_empty()).count())
+    };
+    Ok((count(&[])?, count(&["--merged", "HEAD"])?))
 }
 
 /// Commits that edited the vendored prelude outside the three acts licensed to.
@@ -299,13 +394,13 @@ fn phase_refs(root: &Path) -> (usize, usize) {
 /// it there. Anything else is a derived repository editing the copy it was told not to —
 /// which is the shape of divergence that costs the most, because the next re-vendor silently
 /// reverts it.
-fn vendor_edits(root: &Path) -> Option<usize> {
+fn vendor_edits(root: &Path) -> Result<Option<usize>> {
     let log = git(root, &["log", "--format=%s", "--", ".yidam/.vendor"])?;
     let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
     if lines.is_empty() {
-        return None; // no vendored prelude in this history; nothing to ask
+        return Ok(None); // no vendored prelude in this history; nothing to ask
     }
-    Some(
+    Ok(Some(
         lines
             .iter()
             .filter(|s| {
@@ -313,7 +408,7 @@ fn vendor_edits(root: &Path) -> Option<usize> {
                 !matches!(verb, "vendor" | "consume" | "genesis")
             })
             .count(),
-    )
+    ))
 }
 
 /// How a history changed its classes: RFC-0080 §6.
@@ -395,11 +490,7 @@ fn class_change_reading(
     } else {
         (verdict_of(held == of), evidence)
     };
-    Reading {
-        norm: id,
-        verdict,
-        evidence,
-    }
+    Reading::new(id, verdict, evidence)
 }
 
 /// Classes that declared what being pointed at means for them, and how many behave as
@@ -435,77 +526,66 @@ fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
 
     // Vintage-gated: a repository whose vendored GRAPH.md does not declare the list closed
     // was never told there was one to break.
+    let id = "commit-vocabulary";
     out.push(if !vintage.vocabulary_is_closed {
-        Reading {
-            norm: "commit-vocabulary",
-            verdict: Verdict::Vintage,
-            evidence: if vintage.graph_present {
-                "the vendored GRAPH.md does not declare the vocabulary closed".into()
-            } else {
-                "no vendored GRAPH.md to read".into()
-            },
-        }
+        let evidence = if vintage.graph_present {
+            "the vendored GRAPH.md does not declare the vocabulary closed"
+        } else {
+            "no vendored GRAPH.md to read"
+        };
+        Reading::new(id, Verdict::Vintage, evidence)
     } else if m.commits == 0 {
-        Reading {
-            norm: "commit-vocabulary",
-            verdict: Verdict::Unmeasurable,
-            evidence: "no authored commits".into(),
-        }
+        Reading::new(id, Verdict::Unmeasurable, "no authored commits")
     } else {
-        Reading {
-            norm: "commit-vocabulary",
-            verdict: verdict_of(m.off_vocabulary_commits == 0),
-            evidence: format!(
-                "{} of {} authored commits off-vocabulary, {} of them a verb wearing a scope",
-                m.off_vocabulary_commits, m.commits, m.suffixed_commits
-            ),
-        }
+        let evidence = format!(
+            "{} of {} authored commits off-vocabulary, {} of them a verb wearing a scope",
+            m.off_vocabulary_commits, m.commits, m.suffixed_commits
+        );
+        Reading::new(id, verdict_of(m.off_vocabulary_commits == 0), evidence)
     });
 
     // The occasion is a phase having been run, not the repository existing. Counted from the
     // commits that settle one, so a repository that ran phases and deleted every branch is
     // distinguishable from one that never ran a phase — which a ref count alone cannot do.
-    let (all_refs, merged_refs) = phase_refs(root);
-    out.push(if m.phase_commits == 0 && all_refs == 0 {
-        Reading {
-            norm: "phase-branch-deleted",
-            verdict: Verdict::Unmeasurable,
-            evidence: "no phase has been settled here".into(),
+    let id = "phase-branch-deleted";
+    out.push(match phase_refs(root) {
+        Err(why) => Reading::unread(id, &why),
+        Ok((0, _)) if m.phase_commits == 0 => {
+            Reading::new(id, Verdict::Unmeasurable, "no phase has been settled here")
         }
-    } else {
-        Reading {
-            norm: "phase-branch-deleted",
-            verdict: verdict_of(merged_refs == 0),
-            evidence: format!(
-                "{merged_refs} of {all_refs} phase/* ref(s) merged and still standing, \
+        Ok((all, merged)) => {
+            let evidence = format!(
+                "{merged} of {all} phase/* ref(s) merged and still standing, \
                  across {} phase commit(s)",
                 m.phase_commits
-            ),
+            );
+            Reading::new(id, verdict_of(merged == 0), evidence)
         }
     });
 
     let installed = root.join(".yidam/bin/yidam").exists();
-    out.push(Reading {
-        norm: "cli-installed",
-        verdict: verdict_of(installed),
-        evidence: if installed {
-            ".yidam/bin/yidam is present".into()
-        } else {
-            "no .yidam/bin/yidam — this repository has never run a gate against itself".into()
-        },
-    });
+    let evidence = if installed {
+        ".yidam/bin/yidam is present"
+    } else {
+        "no .yidam/bin/yidam — this repository has never run a gate against itself"
+    };
+    out.push(Reading::new(
+        "cli-installed",
+        verdict_of(installed),
+        evidence,
+    ));
 
+    let id = "vendored-prelude-unedited";
     out.push(match vendor_edits(root) {
-        None => Reading {
-            norm: "vendored-prelude-unedited",
-            verdict: Verdict::Unmeasurable,
-            evidence: "no commit has ever touched .yidam/.vendor/".into(),
-        },
-        Some(n) => Reading {
-            norm: "vendored-prelude-unedited",
-            verdict: verdict_of(n == 0),
-            evidence: format!("{n} commit(s) edited the vendored prelude outside a re-vendor"),
-        },
+        Err(why) => Reading::unread(id, &why),
+        Ok(None) => {
+            let evidence = "no commit has ever touched .yidam/.vendor/";
+            Reading::new(id, Verdict::Unmeasurable, evidence)
+        }
+        Ok(Some(n)) => {
+            let evidence = format!("{n} commit(s) edited the vendored prelude outside a re-vendor");
+            Reading::new(id, verdict_of(n == 0), evidence)
+        }
     });
 
     let c = class_changes(&crate::git::subjects::read_subjects(root, None));
@@ -661,10 +741,13 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                 continue;
             }
         };
-        if git(&root, &["rev-parse", "HEAD"]).is_none() {
+        if let Some(reason) = history_unread(&root) {
             skipped.push(Skipped {
                 path: named(&root),
-                reason: "no commits, so there is no history to read".into(),
+                reason: match show_paths {
+                    true => reason,
+                    false => unnamed(&root, &reason),
+                },
             });
             continue;
         }
@@ -704,7 +787,12 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                     .into(),
             });
         }
-        let readings = read_one(&root, &m, &vintage);
+        let mut readings = read_one(&root, &m, &vintage);
+        if !show_paths {
+            for why in readings.iter_mut().filter_map(|r| r.unread.as_mut()) {
+                *why = unnamed(&root, why);
+            }
+        }
         let series = match (rows.first(), rows.last()) {
             (Some(f), Some(l)) => Some(Series {
                 rows: rows.len(),
@@ -747,6 +835,7 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                 lost: 0,
                 vintage: 0,
                 unmeasurable: 0,
+                unread: 0,
             };
             for r in members
                 .iter()
@@ -754,6 +843,7 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                 .filter(|r| r.norm == n.id)
             {
                 match r.verdict {
+                    _ if r.unread.is_some() => s.unread += 1,
                     Verdict::Conforming => s.held += 1,
                     Verdict::Divergent => s.lost += 1,
                     Verdict::Vintage => s.vintage += 1,
@@ -828,6 +918,48 @@ impl CohortArgs {
                 paths: self.paths,
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_names_no_path_and_keeps_the_rest() {
+        let root = Path::new("/home/a b/my own corpus/sub");
+        for (said, unnamed_as) in [
+            (
+                "fatal: detected dubious ownership in repository at '/home/a b/my own corpus'",
+                "fatal: detected dubious ownership in repository at '<path>'",
+            ),
+            (
+                "fatal: bad config line 3 in file /home/a b/my own corpus/.git/config",
+                "fatal: bad config line 3 in file <path>",
+            ),
+            (
+                "fatal: unable to access 'https://example.org/a/b.git'",
+                "fatal: unable to access <path>",
+            ),
+            (
+                "fatal: could not fetch 1d73 from promisor remote",
+                "fatal: could not fetch 1d73 from promisor remote",
+            ),
+        ] {
+            assert_eq!(unnamed(root, said), unnamed_as);
+        }
+    }
+
+    /// The last thing git said, and only its line: a refusal may go on to give advice.
+    #[test]
+    fn one_line_of_what_git_said_is_kept() {
+        let told = |stderr: &str| said(&["log", "x"], stderr.as_bytes()).to_string();
+        assert_eq!(
+            told("fatal: first\nfatal: second\nTo add an exception, call:\n\n\tgit config\n"),
+            "`git log` failed: fatal: second"
+        );
+        assert_eq!(told("\nerror: x\nerror: y\n"), "`git log` failed: error: x");
+        assert_eq!(told(""), "`git log` failed: no reason given");
     }
 }
 
@@ -1010,15 +1142,20 @@ pub(crate) fn render(r: &CohortReport) -> String {
         if s.unmeasurable > 0 {
             aside.push(format!("{} never had the occasion", s.unmeasurable));
         }
+        if s.unread > 0 {
+            aside.push(format!("{} not read, because git failed", s.unread));
+        }
         if !aside.is_empty() {
             let _ = writeln!(out, "                ({})", aside.join("; "));
         }
-        // The count behind every loss, per member. A verdict with no number under it is a
+        // The count behind every loss, per member, and git's reason where there is no count. A verdict with no number under it is a
         // claim the reader cannot check, and a share quoted over a table nobody publishes is
         // how two of `kuten.yml`'s four bands shipped excluding their own evidence.
         for m in &r.members {
             for reading in m.readings.iter().filter(|x| x.norm == s.norm) {
-                if reading.verdict == Verdict::Divergent {
+                if let Some(why) = &reading.unread {
+                    let _ = writeln!(out, "                  {} — not read: {why}", m.letter);
+                } else if reading.verdict == Verdict::Divergent {
                     let _ = writeln!(out, "                  {} — {}", m.letter, reading.evidence);
                 }
             }
@@ -1292,6 +1429,7 @@ mod tests {
             lost,
             vintage,
             unmeasurable,
+            unread: 0,
         }
     }
 

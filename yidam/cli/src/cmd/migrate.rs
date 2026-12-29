@@ -16,7 +16,7 @@
 //! | property rename | the declaration, and the key on every instance carrying it |
 //! | property retype | the declaration, plus every instance value the new type only rewrites the *quoting* of — and it **refuses** a value the new type cannot admit at all |
 //! | value rename | one item of the declaration's `values:` list, and the value on every instance holding it |
-//! | edge re-target | the declaration at both ends, plus a report of the instances now in violation |
+//! | edge re-target | the declaration; the mirror its old target held, which is removed; and a report of the instances now in violation |
 //! | promote | a list property's entries, each into a node of another class, linked back; the declaration goes ([`crate::cmd::migrate_promote`]) |
 //! | move property | the declaration, and each value to the one instance of the new class its owner is linked with ([`crate::cmd::migrate_move`]) |
 //! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
@@ -226,6 +226,8 @@ impl Operation {
                 | Self::Split(_)
                 | Self::Merge(_)
                 | Self::Retire(_)
+                // Its plan may take a mirror out of a class file (#3051).
+                | Self::EdgeRetarget { .. }
         )
     }
 
@@ -367,6 +369,10 @@ pub struct MigrateReport {
     /// What a restructuring counts, and how many: `value`, `link`. Its edits are several to each.
     #[serde(skip)]
     pub units: Option<(usize, &'static str)>,
+    /// What an edge retarget did about the declaration at the other end, in sentences. Printed
+    /// with the plan; `edits` and `removed` carry the same facts for a reader of the report.
+    #[serde(skip)]
+    pub mirror: Vec<String>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Markdown references to a renamed path, and each goal whose query this affects and does not
@@ -444,6 +450,7 @@ impl MigrateReport {
             moved_from: vec![],
             created: vec![],
             removed: BTreeMap::new(),
+            mirror: vec![],
             kept: vec![],
             decision: None,
             changes: vec![],
@@ -672,20 +679,14 @@ fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 
 /// A block-form list item — `  - <value>` — reading `value`, with the item's byte range.
 ///
-/// The block spelling of [`values_item_on`]. A trailing ` #` comment is left where it is.
+/// The block spelling of [`values_item_on`]. A trailing comment is left where it is, and a `#`
+/// inside the item's quotes is not one (#3094): the item is read as a key's value is.
 fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
     let trimmed = line.trim_start();
     let indent = line.len() - trimmed.len();
     let rest = trimmed.strip_prefix("- ")?;
     let lead = rest.len() - rest.trim_start().len();
-    let mut item = rest.trim_start();
-    if let Some(hash) = item.find(" #") {
-        item = &item[..hash];
-    }
-    let item = item.trim_end();
-    if item.is_empty() || !spells(item, value) {
-        return None;
-    }
+    let item = crate::yaml_text::written_value(rest).filter(|item| spells(item, value))?;
     let s = indent + 2 + lead;
     Some((s, s + item.len()))
 }
@@ -693,8 +694,8 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 /// Whether a scalar as written is `value`: the same bytes, or one quoted scalar that reads as it.
 /// Read and not only unquoted, because [`scalar`] writes escapes.
 ///
-/// Nothing else is read. An anchor, a tag or a comment after a tab is part of what is written, and
-/// a token that matched would be replaced with it.
+/// Nothing else is read. An anchor or a tag is part of what is written, and a token that
+/// matched would be replaced with it.
 fn spells(written: &str, value: &str) -> bool {
     use yidam_core::yaml::Value;
     let quoted = written.starts_with(['"', '\''])
@@ -1179,6 +1180,20 @@ pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport)
     }
 }
 
+/// How many of the edges a class file declares name `class` as their target, as the parser
+/// reads the file. None where it does not parse: `lint` reports that file, and the scan of its
+/// lines stands alone.
+fn edges_at(text: &str, class: &str) -> usize {
+    use yidam_core::yaml::Value;
+    let read = yidam_core::yaml::from_str::<Value>(text).ok();
+    let edges = read.as_ref().and_then(|v| v.get("edges")?.as_sequence());
+    edges
+        .into_iter()
+        .flatten()
+        .filter(|e| e.get("target").and_then(Value::as_str) == Some(class))
+        .count()
+}
+
 fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &mut MigrateReport) {
     if !check_class(corpus, old, report) {
         return;
@@ -1218,22 +1233,35 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         to: format!("{}/{new}.ont.yml", report.corpus_dir),
     });
 
-    // Every OTHER class that names this one as an edge target. An edge is declared from
-    // both ends, so a class rename that fixed only its own side would leave the mirror
-    // pointing at a class that no longer exists — and `edge-target-class` would report the
-    // instances rather than the declaration, which is the finding a reader cannot act on.
+    // Every class that names this one as an edge target, the renamed class included. An edge
+    // is declared from both ends, so a class rename that fixed only its own side would leave the
+    // mirror pointing at a class that no longer exists — and `edge-target-class` would report
+    // the instances rather than the declaration, which is the finding a reader cannot act on.
+    // A class may also declare an edge at itself, and that edge's mirror: its own file was
+    // passed over here, and kept the old name in both (#3050).
     for path in walk_ont_files(corpus) {
-        if path == ont {
-            continue;
-        }
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut found = 0;
         for (i, line) in text.lines().enumerate() {
-            if let Some((_, _, value)) = scalar_on(line, "target") {
+            // `rename`'s reader, which `apply` places these by: it finds a target in a flow
+            // mapping too, `- {relationship: feeds, target: gage}`.
+            for (_, _, value) in super::rename::targets_on(line) {
                 if value == old {
                     push_edit(&mut report.edits, &file, i + 1, old, new);
+                    found += 1;
                 }
             }
+        }
+        // What the file declares is what the parse reads. An edge the scan did not find would
+        // be left on the old name with nothing said, so the rename is refused instead.
+        let declared = edges_at(&text, old);
+        if found < declared {
+            report.blocked.push(format!(
+                "{file}: declares {declared} edge(s) at `{old}`, and {found} of them on a line \
+                 this can rewrite — write each edge's `target:` on a line of its own, and \
+                 migrate again"
+            ));
         }
     }
 
@@ -1927,51 +1955,69 @@ fn plan_edge_retarget(
         return;
     }
 
-    // The declaration on this class, and the mirror on the class at the other end. An edge
-    // is documented from both ends; rewriting one leaves the ontology contradicting itself.
-    // Each is read for its direction: a class may author a relationship and be the other end of
-    // one of the same name (#3024).
-    let there = match ont_path(corpus, &old_target).is_file() {
-        true => read_declaration(corpus, &old_target, report),
-        false => None,
+    // The declaration on this class, which is the only one that moves. Read for its direction:
+    // a class may author a relationship and be the other end of one of the same name (#3024).
+    use super::migrate_move::text_of;
+    use yidam_core::yaml::Value;
+    let named = |e: &Value| text_of(e, "relationship") == Some(relationship);
+    let is_in = |e: &Value| text_of(e, "direction") == Some("in");
+    let mut docs = super::migrate_blocks::Docs::default();
+    let Some(own) = docs.read(root, &ont_path(corpus, class), report) else {
+        return;
     };
+    let edges = docs
+        .get(&own)
+        .map_or_else(Vec::new, |d| d.items("edges").to_vec());
+    let Some(authored) = edges.iter().position(|e| named(e) && !is_in(e)) else {
+        return;
+    };
+    docs.edit(&own, report, |d| {
+        d.set("edges", authored, "target", new_target)
+    });
+    // The mirror at the old target says that this class authors the relationship to it. That
+    // stops being true here, so the mirror goes: it was rewritten to name the new target as
+    // the author, which no class declares (#3051). It stays where this class still authors
+    // the relationship to the old target by another declaration.
+    let still = edges.iter().enumerate().any(|(i, e)| {
+        i != authored && named(e) && !is_in(e) && text_of(e, "target") == Some(&old_target)
+    });
+    let mirror = |e: &Value| named(e) && is_in(e) && text_of(e, "target") == Some(class);
+    let there = ont_path(corpus, &old_target);
+    let mut removed = 0;
+    if !still && there.is_file() {
+        if let Some(file) = docs.read(root, &there, report) {
+            removed = super::migrate_remove::take_items(
+                &mut docs,
+                &file,
+                "edges",
+                |_, e| mirror(e),
+                report,
+            );
+        }
+    }
+    // A mirror is optional (GRAPH.md), and one for the new target would need words this cannot
+    // write, so none is added. Where the old end had one, the plan says the new end has none.
+    if removed > 0 {
+        report.mirror.push(format!(
+            "`{old_target}` declared `{relationship}` `direction: in` from `{class}`. `{class}` \
+             no longer authors it to `{old_target}`, so that declaration is removed."
+        ));
+        let here = ont_path(corpus, new_target);
+        let held = docs
+            .read(root, &here, report)
+            .and_then(|file| docs.get(&file).map(|d| d.items("edges").iter().any(mirror)));
+        if held == Some(false) {
+            report.mirror.push(format!(
+                "`{new_target}` declares no `{relationship}` `direction: in` from `{class}`. \
+                 One is optional and this writes none: add it to {} if `{new_target}` should \
+                 say so from its end.",
+                rel(root, &here)
+            ));
+        }
+    }
+    docs.finish(report);
     if !report.blocked.is_empty() {
         return;
-    }
-    for (path, declared, want, mirror) in [
-        (
-            ont_path(corpus, class),
-            Some(contract),
-            old_target.as_str(),
-            false,
-        ),
-        (ont_path(corpus, &old_target), there, class, true),
-    ] {
-        let Some(declared) = declared else {
-            continue;
-        };
-        let mut directions = declared
-            .edges
-            .iter()
-            .filter(|e| e.relationship == relationship)
-            .map(|e| e.direction == "in");
-        let file = rel(root, &path);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut in_edge = false;
-        for (i, line) in text.lines().enumerate() {
-            if let Some((_, _, value)) = scalar_on(line, "relationship") {
-                in_edge = value == relationship && directions.next() == Some(mirror);
-            }
-            if !in_edge {
-                continue;
-            }
-            if let Some((_, _, value)) = scalar_on(line, "target") {
-                if value == want {
-                    push_edit(&mut report.edits, &file, i + 1, &value, new_target);
-                }
-                in_edge = false;
-            }
-        }
     }
 
     // What this migration creates and cannot do. Which instances should now point
@@ -2548,6 +2594,12 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
     out.push_str(&super::migrate_remove::render(r));
+    if !r.mirror.is_empty() {
+        let _ = writeln!(out, "\nThe declaration at the other end:");
+        for line in &r.mirror {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
     if !r.kept.is_empty() {
         let _ = write!(
             out,
@@ -3246,7 +3298,7 @@ pub enum MigrateCommand {
     /// in the migration record, so the author can add the link if the file should cite it.
     /// Idempotent; run it with `--dry-run` first.
     UsedBy,
-    /// Point a declared relationship at a different class, at both ends
+    /// Point a declared relationship at a different class, and drop the mirror its old target held
     Edge {
         /// The class that declares it
         class: String,
@@ -4235,15 +4287,7 @@ mod tests {
         for written in ["old", "\"old\"", "'old'", "\"\\x6fld\""] {
             assert!(spells(written, "old"), "{written}");
         }
-        for written in [
-            "&a old",
-            "&a \"old\"",
-            "!!str old",
-            "old\t# note",
-            "\"old\"\t# note",
-            "\"old\"\t# \"note\"",
-            "'old'\t# 'note'",
-        ] {
+        for written in ["&a old", "&a \"old\"", "!!str old"] {
             assert!(!spells(written, "old"), "{written}");
             assert_eq!(
                 list_item_on(&format!("  - {written}"), "old"),
@@ -4256,6 +4300,24 @@ mod tests {
                 "{written}"
             );
         }
+        // #3094: a comment is not in the item, after a blank or a tab, and a `#` in quotes is
+        // not a comment. The range is the value's own, so the comment stays where it was.
+        for (written, value, len) in [
+            ("old\t# note", "old", 3),
+            ("\"old\"\t# \"note\"", "old", 5),
+            ("'old' # 'note'", "old", 5),
+            ("\"ft #3\" # the old unit", "ft #3", 7),
+            ("'ft #3'", "ft #3", 7),
+        ] {
+            assert!(!spells(written, value) || written.len() == len, "{written}");
+            assert_eq!(
+                list_item_on(&format!("  - {written}"), value),
+                Some((4, 4 + len)),
+                "{written}"
+            );
+        }
+        assert_eq!(list_item_on("  - # old", "old"), None);
+        assert_eq!(list_item_on("  - \"old", "\"old"), None);
     }
 
     /// A lone quote both opens and closes.

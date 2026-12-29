@@ -7,6 +7,11 @@ These RFCs describe the yidam **template and tooling**, not any derived repo's d
 follow the register of the rest of [`docs/`](../README.md): precise, evidenced, and honest
 about what is not yet settled.
 
+- [**Browse the index** Find a proposal by number, title or status.](#index)
+- [**Choose a reading order** Follow related proposals across tracks.](#reading-order)
+- [**Check a status** See what each stage means.](#status-legend)
+- [**Write a proposal** Start with the RFC template.](#rfc-template)
+
 ## Why this set exists
 
 yidam's promise is that a derived repository can inherit a research instrument — the node
