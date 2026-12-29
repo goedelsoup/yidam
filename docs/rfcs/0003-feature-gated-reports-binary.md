@@ -161,7 +161,7 @@ plain function, [`main.rs:675-676`](../../yidam/cli/src/main.rs#L675-L676): *"fn
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
 ([`cmd/tonpa/mod.rs:79`](../../yidam/cli/src/cmd/tonpa/mod.rs#L79): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
-[`cmd/tonpa/install.rs:46-47`](../../yidam/cli/src/cmd/tonpa/install.rs#L46-L47): *"let client = client(idle, … .get(url)"*). Under
+[`cmd/tonpa/install.rs:104-107`](../../yidam/cli/src/cmd/tonpa/install.rs#L104-L107): *"let client = client(idle, … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
 future. `tokio`, `futures`, and `reqwest` then live entirely inside the optional features.

@@ -3617,6 +3617,8 @@
     {"name":"YIDAM_SOURCE_ORIGIN","tier":"stable"},
     {"name":"YIDAM_STEP","tier":"stable"},
     {"name":"YIDAM_TABLES","tier":"stable"},
+    {"name":"YIDAM_TONPA_TOKEN","tier":"stable"},
+    {"name":"YIDAM_TONPA_TOKEN_<NAME>","tier":"stable"},
     {"name":"YIDAM_VAULT_<NAME>_ACCESS_KEY_ID","tier":"stable"},
     {"name":"YIDAM_VAULT_<NAME>_ROLE_ARN","tier":"stable"},
     {"name":"YIDAM_VAULT_<NAME>_ROLE_SESSION_NAME","tier":"stable"},

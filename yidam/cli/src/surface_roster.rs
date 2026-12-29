@@ -476,10 +476,13 @@ fn sections() -> Vec<(&'static str, Vec<Entry>)> {
         (kind.section(), schema_entries(&schema, kind))
     });
 
-    use yidam::env::{CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX};
+    use yidam::env::{
+        CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, TONPA_TOKEN_PREFIX, VAULT_PREFIX,
+    };
     let environment = REGISTRY
         .iter()
         .map(|v| v.name.to_string())
+        .chain([format!("{TONPA_TOKEN_PREFIX}<NAME>")])
         .chain(CREDENTIAL_SUFFIXES.iter().flat_map(|s| {
             [
                 format!("{VAULT_PREFIX}<NAME>_{s}"),

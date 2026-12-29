@@ -513,12 +513,19 @@ jobs:
       # into a dependency fails lint here and passes on the machine that installed it
       # (#3088). A fetched bundle is downloaded and held to the lock's hash. A pinned path
       # has no sibling on a runner: it is fetched from the `remote` its declaration names,
-      # and one with no `remote` fails here, saying so. A private remote is reached with
-      # whatever credential git has been given in this job.
+      # and one with no `remote` fails here, saying so.
+      #
+      # A private dependency needs the repository secret `YIDAM_TONPA_TOKEN`: a token that
+      # can read it (#3089). It is sent to the host of a bundle's `url`, to the GitHub API
+      # for an `org/repo` release, and to git for an `https://` remote, and to nothing
+      # they redirect to. Unset, it is empty here, which yidam reads as no token. A pull
+      # request from a fork is not given secrets, so there a private dependency fails.
       #
       # Not a gate: it makes what the gates read. Skipped where nothing is declared.
       - name: Install declared dependencies
         if: hashFiles('.yidam/tonpa.toml') != ''
+        env:
+          YIDAM_TONPA_TOKEN: ${{ secrets.YIDAM_TONPA_TOKEN }}
         run: yidam tonpa install
 
       - name: graph-check
