@@ -50,6 +50,23 @@
 //! pin on every link, and a link has no pin to write. A quotation pinned to the new digest is
 //! covered anyway: the pin cannot be written until the digest exists, so writing it is a touch.
 //!
+//! # What rests on the nodes that cite it
+//!
+//! A node that cites no source can still rest on one that does, and touching the citing node
+//! answers nothing about it (#2874). Where the corpus names the relationships that carry
+//! support, in `[due] rests_on`, each node reached against those links from a citing node is
+//! owed a look too. **It is discharged by a commit touching it at or after one that touched the
+//! citing node**, both of them after the version: the same any-touch rule, one link on. The same
+//! commit counts, since revising a claim and its conclusion together is one act.
+//!
+//! Every node on a chain is measured against the citing node the chain starts from, not against
+//! the node before it. A node that cites the source itself is left to the rule above, and the
+//! walk stops at one: what rests on it is measured against it.
+//!
+//! The walk has no depth limit and visits a node once, so a cycle ends it. The list is bounded by
+//! which relationships are named. Over eight derived corpora, a relationship that carries support
+//! ran out within three hops; following every relationship reached most of the corpus.
+//!
 //! # Computed from history, on each run
 //!
 //! Nothing is stored. History is read only for entries whose working tree already holds two
@@ -60,8 +77,9 @@
 //! entry's age is read from (#2724). It used to be two `git log` per entry, which cost about
 //! three seconds of every `cycle` on a corpus with ninety such entries.
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use crate::corpus::{normalize, Corpus};
 use crate::parse::{parse_frontmatter, CatalogArtifact, CatalogLocation};
@@ -80,8 +98,13 @@ pub(crate) struct Superseded {
     pub commit: String,
     /// Its commit date, as days since the epoch.
     pub day: i64,
-    /// Nodes citing the entry and untouched since that commit, repo-relative and sorted.
+    /// Nodes citing the entry and untouched since that commit, repo-relative and sorted. Empty
+    /// when only [`Self::dependents`] are owed.
     pub nodes: Vec<String>,
+    /// Nodes resting on a node that cites the entry and not looked at since, nearest first and
+    /// then by path. Each is the path that reached it, from the citing node to the owed one, so
+    /// it holds at least two nodes.
+    pub dependents: Vec<Vec<String>>,
 }
 
 /// Everything the `due` clock needs from one read.
@@ -94,6 +117,8 @@ pub(crate) struct Reading {
     pub versioned: usize,
     /// Of those, the entries whose history could not be read.
     pub unread: usize,
+    /// [`Cites::unknown`], where the corpus was read.
+    pub unknown: Vec<String>,
 }
 
 /// Whether two records name the same origin and the same resource at it, for the purpose of
@@ -585,14 +610,18 @@ fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Vec<Revision
         .collect()
 }
 
-/// What every commit reachable from HEAD touched, read once to answer [`Touched::since`] for
-/// every entry (#2218).
+/// What every commit reachable from HEAD touched, read once to answer [`Touched::after`] for
+/// every entry (#2218). A commit is its index here, which is what the walks below step over.
 struct Touched {
-    /// Each commit's parents.
-    parents: HashMap<String, Vec<String>>,
+    index: HashMap<String, usize>,
+    /// Each commit's parents. `None` for a parent named by a commit and not itself in the log,
+    /// which is where a shallow clone ends.
+    parents: Vec<Option<Vec<usize>>>,
     /// The commits that changed each path. A merge changes none, as `log` without `-m` prints
     /// no diff for one, and `<since>..HEAD -- <nodes>` never counted it.
-    by_path: HashMap<String, Vec<String>>,
+    by_path: HashMap<String, Vec<usize>>,
+    /// [`Self::parents`] the other way round, built on the first walk that needs it.
+    children: OnceCell<Vec<Vec<usize>>>,
 }
 
 impl Touched {
@@ -604,21 +633,34 @@ impl Touched {
             .nul_fields()
             .ok()?;
         let mut t = Self {
-            parents: HashMap::new(),
+            index: HashMap::new(),
+            parents: Vec::new(),
             by_path: HashMap::new(),
+            children: OnceCell::new(),
         };
         for ([head], paths) in crate::git::named_changes(listing) {
-            let mut f = head.split_whitespace().map(str::to_string);
-            let sha = f.next().unwrap_or_default();
-            t.parents.insert(sha.clone(), f.collect());
+            let mut f = head.split_whitespace();
+            let commit = t.intern(f.next().unwrap_or_default());
+            let parents = f.map(|p| t.intern(p)).collect();
+            t.parents[commit] = Some(parents);
             for path in paths {
-                t.by_path.entry(path).or_default().push(sha.clone());
+                t.by_path.entry(path).or_default().push(commit);
             }
         }
         Some(t)
     }
 
-    /// Of `nodes`, the ones some commit in `<since>..HEAD` touched.
+    fn intern(&mut self, sha: &str) -> usize {
+        if let Some(&at) = self.index.get(sha) {
+            return at;
+        }
+        let at = self.parents.len();
+        self.index.insert(sha.to_string(), at);
+        self.parents.push(None);
+        at
+    }
+
+    /// The commits in `<since>..HEAD`, as a mask over the index.
     ///
     /// The range by reachability, as git reads it: a commit merged in after `since` counts
     /// whatever its date. Unlike `log -- <nodes>`, this does not simplify history, so a node
@@ -627,45 +669,189 @@ impl Touched {
     /// `None` when `since` is not in HEAD's history, which the caller reads as *everything owed
     /// is unknown* rather than as *nothing was touched*. The second would report every citing
     /// node as owed on a clone that simply cannot see the range.
-    fn since(&self, since: &str, nodes: &[String]) -> Option<HashSet<String>> {
-        if nodes.is_empty() {
-            return Some(HashSet::new());
-        }
-        if !self.parents.contains_key(since) {
-            return None;
-        }
-        let mut before: HashSet<&str> = HashSet::new();
+    fn after(&self, since: &str) -> Option<Vec<bool>> {
+        let since = *self.index.get(since)?;
+        self.parents[since].as_ref()?;
+        let mut after = vec![true; self.parents.len()];
         let mut stack = vec![since];
         while let Some(c) = stack.pop() {
-            if before.insert(c) {
-                if let Some(ps) = self.parents.get(c) {
-                    stack.extend(ps.iter().map(String::as_str));
-                }
+            if std::mem::replace(&mut after[c], false) {
+                stack.extend(self.parents[c].iter().flatten());
             }
         }
-        Some(
-            nodes
-                .iter()
-                .filter(|n| {
-                    self.by_path
-                        .get(n.as_str())
-                        .is_some_and(|cs| cs.iter().any(|c| !before.contains(c.as_str())))
-                })
-                .cloned()
-                .collect(),
-        )
+        Some(after)
+    }
+
+    /// Whether some commit in `range` touched `node`.
+    fn touched(&self, range: &[bool], node: &str) -> bool {
+        self.by_path
+            .get(node)
+            .is_some_and(|cs| cs.iter().any(|&c| range[c]))
+    }
+
+    /// The commits at or after one in `range` that touched `node`, or `None` when none did.
+    fn since_touch(&self, range: &[bool], node: &str) -> Option<Vec<bool>> {
+        let mut stack: Vec<usize> = self
+            .by_path
+            .get(node)?
+            .iter()
+            .copied()
+            .filter(|&c| range[c])
+            .collect();
+        if stack.is_empty() {
+            return None;
+        }
+        let children = self.children.get_or_init(|| {
+            let mut out = vec![Vec::new(); self.parents.len()];
+            for (child, parents) in self.parents.iter().enumerate() {
+                for &p in parents.iter().flatten() {
+                    out[p].push(child);
+                }
+            }
+            out
+        });
+        let mut seen = vec![false; self.parents.len()];
+        while let Some(c) = stack.pop() {
+            if !std::mem::replace(&mut seen[c], true) {
+                stack.extend(&children[c]);
+            }
+        }
+        Some(seen)
     }
 }
 
 /// The nodes citing each catalog entry, keyed by the entry's normalized path.
-pub(crate) fn citing_nodes(root: &Path) -> HashMap<std::path::PathBuf, Vec<String>> {
-    if !crate::paths::yidam_corpus_dir(root).exists() {
-        return HashMap::new();
+pub(crate) fn citing_nodes(root: &Path) -> HashMap<PathBuf, Vec<String>> {
+    Cites::read(root, &[]).by_entry
+}
+
+/// What the clocks ask of the corpus's links, from one read of it.
+#[derive(Debug, Default)]
+pub(crate) struct Cites {
+    /// The nodes citing each catalog entry, keyed by the entry's normalized path.
+    pub by_entry: HashMap<PathBuf, Vec<String>>,
+    /// The nodes resting on each node by a named relationship, sorted. Empty where none is named.
+    resting: HashMap<String, Vec<String>>,
+    /// Of the relationships named, those no class declares and no link carries. A walk by one
+    /// finds nothing, which is not the same as nothing resting there.
+    pub unknown: Vec<String>,
+}
+
+impl Cites {
+    /// Read `root`'s corpus. `rests_on` is `[due] rests_on`: the relationships whose author rests
+    /// on their target. Compared as written, as `unlicensed-edge` compares them.
+    pub(crate) fn read(root: &Path, rests_on: &[String]) -> Self {
+        if !crate::paths::yidam_corpus_dir(root).exists() {
+            return Self::default();
+        }
+        let corpus = Corpus::open(root);
+        let mut out = Self {
+            by_entry: super::audit::draws_on(&corpus)
+                .into_iter()
+                .map(|(k, v)| (k, v.nodes))
+                .collect(),
+            ..Self::default()
+        };
+        if rests_on.is_empty() {
+            return out;
+        }
+        let mut known: HashSet<&str> = corpus
+            .classes()
+            .iter()
+            .flat_map(|c| c.edges.iter().map(|e| e.relationship.as_str()))
+            .collect();
+        let nodes = corpus.nodes();
+        for (i, node) in nodes.iter().enumerate() {
+            for (edge, to) in corpus.edges().instance_links(i) {
+                let Some(rel) = edge.written_as(node).relationship.as_deref() else {
+                    continue;
+                };
+                known.insert(rel);
+                if to != i && rests_on.iter().any(|r| r == rel) {
+                    out.resting
+                        .entry(nodes[to].rel.clone())
+                        .or_default()
+                        .push(node.rel.clone());
+                }
+            }
+        }
+        for v in out.resting.values_mut() {
+            v.sort();
+            v.dedup();
+        }
+        out.unknown = rests_on
+            .iter()
+            .filter(|r| !known.contains(r.as_str()))
+            .cloned()
+            .collect();
+        out
     }
-    super::audit::draws_on(&Corpus::open(root))
-        .into_iter()
-        .map(|(k, v)| (k, v.nodes))
-        .collect()
+
+    /// Every node resting on `from`, nearest first, each as the path from `from` to it. `stop`
+    /// holds the nodes not to enter.
+    fn resting_on<'a>(&'a self, from: &'a str, stop: &HashSet<&str>) -> Vec<Vec<&'a str>> {
+        // Each reached node with the position of the one it was reached from.
+        let mut order: Vec<(&str, usize)> = vec![(from, 0)];
+        let mut seen: HashSet<&str> = HashSet::from([from]);
+        let mut queue: VecDeque<usize> = VecDeque::from([0]);
+        while let Some(at) = queue.pop_front() {
+            for next in self.resting.get(order[at].0).into_iter().flatten() {
+                if !stop.contains(next.as_str()) && seen.insert(next) {
+                    queue.push_back(order.len());
+                    order.push((next, at));
+                }
+            }
+        }
+        (1..order.len())
+            .map(|i| {
+                let mut path = vec![order[i].0];
+                let mut at = i;
+                while at != 0 {
+                    at = order[at].1;
+                    path.push(order[at].0);
+                }
+                path.reverse();
+                path
+            })
+            .collect()
+    }
+}
+
+/// The nodes resting on one of `citing` and not looked at since it was, each by its shortest
+/// path. `range` is the commits after the version.
+fn owed_dependents(
+    cites: &Cites,
+    touched: &Touched,
+    range: &[bool],
+    citing: &[String],
+) -> Vec<Vec<String>> {
+    let stop: HashSet<&str> = citing.iter().map(String::as_str).collect();
+    let mut owed: HashMap<&str, Vec<&str>> = HashMap::new();
+    for from in citing {
+        let paths = cites.resting_on(from, &stop);
+        if paths.is_empty() {
+            continue;
+        }
+        let since = touched.since_touch(range, from);
+        for path in paths {
+            let node = path[path.len() - 1];
+            if since.as_ref().is_some_and(|s| touched.touched(s, node)) {
+                continue;
+            }
+            match owed.get(node) {
+                Some(held) if (held.len(), held) <= (path.len(), &path) => {}
+                _ => {
+                    owed.insert(node, path);
+                }
+            }
+        }
+    }
+    let mut out: Vec<Vec<String>> = owed
+        .into_values()
+        .map(|p| p.into_iter().map(str::to_string).collect())
+        .collect();
+    out.sort_by(|a, b| (a.len(), a.last()).cmp(&(b.len(), b.last())));
+    out
 }
 
 /// Read every entry in `root`'s catalog.
@@ -674,7 +860,7 @@ pub(crate) fn citing_nodes(root: &Path) -> HashMap<std::path::PathBuf, Vec<Strin
 /// the caller's error to carry, and read as declaring nothing it left every pin under `repo:`
 /// unread (#2009).
 ///
-/// `citing` is [`citing_nodes`], handed over rather than walked for here. `yidam due` reads it
+/// `cites` is [`Cites::read`], handed over rather than walked for here. `yidam due` reads it
 /// for its catalog clock too, and the walk is the whole corpus: this is the caller's one read,
 /// asked for only when an entry holds a version to compare.
 ///
@@ -684,10 +870,10 @@ pub(crate) fn read<'a>(
     root: &Path,
     config: &crate::deps::TonpaConfig,
     history: &crate::cmd::lint::ttl::History,
-    citing: impl FnOnce() -> &'a HashMap<std::path::PathBuf, Vec<String>>,
+    cites: impl FnOnce() -> &'a Cites,
 ) -> Reading {
     let dir = yidam_catalog_dir(root);
-    let entries: Vec<(std::path::PathBuf, Vec<CatalogArtifact>)> = walk_md_files(&dir)
+    let entries: Vec<(PathBuf, Vec<CatalogArtifact>)> = walk_md_files(&dir)
         .into_iter()
         .filter(|p| p.file_name().is_some_and(|n| n != "README.md"))
         .filter_map(|p| {
@@ -710,7 +896,8 @@ pub(crate) fn read<'a>(
     if entries.is_empty() {
         return out;
     }
-    let citing = citing();
+    let cites = cites();
+    out.unknown.clone_from(&cites.unknown);
 
     let rel = |p: &Path| crate::paths::slash(p.strip_prefix(root).unwrap_or(p));
     let rels: Vec<String> = entries.iter().map(|(p, _)| rel(p)).collect();
@@ -758,21 +945,28 @@ pub(crate) fn read<'a>(
         let Some(rev) = history.get(at) else {
             continue;
         };
-        let nodes = citing.get(&normalize(&path)).cloned().unwrap_or_default();
-        let since = if nodes.is_empty() {
-            Some(HashSet::new())
-        } else {
-            touched
-                .get_or_insert_with(|| Touched::read(root))
-                .as_ref()
-                .and_then(|t| t.since(&rev.commit, &nodes))
+        // Uncited, and so nothing rests on a citation of it either.
+        let Some(nodes) = cites.by_entry.get(&normalize(&path)) else {
+            continue;
         };
-        let Some(touched) = since else {
+        if nodes.is_empty() {
+            continue;
+        }
+        let Some((touched, range)) = touched
+            .get_or_insert_with(|| Touched::read(root))
+            .as_ref()
+            .and_then(|t| Some((t, t.after(&rev.commit)?)))
+        else {
             out.unread += 1;
             continue;
         };
-        let mut owed: Vec<String> = nodes.into_iter().filter(|n| !touched.contains(n)).collect();
-        if owed.is_empty() {
+        let mut owed: Vec<String> = nodes
+            .iter()
+            .filter(|n| !touched.touched(&range, n))
+            .cloned()
+            .collect();
+        let dependents = owed_dependents(cites, touched, &range, nodes);
+        if owed.is_empty() && dependents.is_empty() {
             continue;
         }
         owed.sort();
@@ -786,6 +980,7 @@ pub(crate) fn read<'a>(
             commit: rev.commit.clone(),
             day: rev.day,
             nodes: owed,
+            dependents,
         });
     }
     out.superseded.sort_by(|a, b| a.entry.cmp(&b.entry));

@@ -485,6 +485,27 @@ export interface YidamReportEnvelope {
      */
     subjects?: string[];
     /**
+     * The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    dependents?: {
+      /**
+       * Repo-relative path of the owed node: the last of `path`.
+       */
+      node: string;
+      /**
+       * The changed source, by its catalog entry's file stem, as the lines of `subjects` name it.
+       */
+      entry: string;
+      /**
+       * Days since the commit that recorded the source's new version.
+       */
+      changed_days: number;
+      /**
+       * Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it.
+       */
+      path: string[];
+    }[];
+    /**
      * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
      */
     expired?: {
@@ -2589,6 +2610,27 @@ export interface YidamReportEnvelope {
      * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> — <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today; on `ontology`, the classes a review reads first, at most five. On every other clock each subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
+    /**
+     * The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    dependents?: {
+      /**
+       * Repo-relative path of the owed node: the last of `path`.
+       */
+      node: string;
+      /**
+       * The changed source, by its catalog entry's file stem, as the lines of `subjects` name it.
+       */
+      entry: string;
+      /**
+       * Days since the commit that recorded the source's new version.
+       */
+      changed_days: number;
+      /**
+       * Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it.
+       */
+      path: string[];
+    }[];
     /**
      * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
      */
