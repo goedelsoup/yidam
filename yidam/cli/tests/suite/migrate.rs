@@ -1446,6 +1446,155 @@ fn an_edge_retarget_moves_only_the_edge_the_class_authors() {
     assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
 }
 
+/// `entries` at the end of a class file, which in `streamflow` is the end of its `edges:`.
+fn with_last_edges(c: &Corpus, class: &str, entries: &str) {
+    let ont = format!(".yidam/corpus/{class}.ont.yml");
+    let text = c.read(&ont);
+    assert!(
+        text.trim_end().ends_with('.'),
+        "the fixture drifted:\n{text}"
+    );
+    std::fs::write(c.path().join(&ont), format!("{text}{entries}")).unwrap();
+    c.git(&[
+        "commit",
+        "-qam",
+        "sketch: an edge declared from the other end",
+    ]);
+}
+
+/// #3051: `reach` authors `measured-by` to `gage`, and `gage` says so from its end. Once `reach`
+/// authors it to `concept`, nothing authors it to `gage`, so that mirror goes. It was rewritten
+/// to say that `concept` authors the edge to `gage`, which no class declares. The plan says what
+/// became of it, and that `concept` has none.
+#[test]
+fn an_edge_retarget_removes_the_mirror_at_the_old_target() {
+    let c = Corpus::new();
+    let (gage, concept) = (c.read(GAGE_CLASS), c.read(".yidam/corpus/concept.ont.yml"));
+    with_last_edges(
+        &c,
+        "gage",
+        &format!("  # from the other end\n{MEASURED_BY_A_REACH}"),
+    );
+    assert!(c.gate_is_clean());
+
+    let (ok, plan) = c.run(&[
+        "migrate",
+        "--dry-run",
+        "edge",
+        "reach",
+        "measured-by",
+        "concept",
+    ]);
+    assert!(ok, "{plan}");
+    for said in [
+        ".yidam/corpus/reach.ont.yml:19  gage → concept",
+        ".yidam/corpus/gage.ont.yml:24  - relationship: measured-by removed",
+        "    # from the other end\n    - relationship: measured-by\n      target: reach\n      direction: in\n",
+        "The declaration at the other end:",
+        "`gage` declared `measured-by` `direction: in` from `reach`. `reach` no longer authors \
+         it to `gage`, so that declaration is removed.",
+        "`concept` declares no `measured-by` `direction: in` from `reach`. One is optional and \
+         this writes none: add it to .yidam/corpus/concept.ont.yml",
+        "2 instance(s) now in violation",
+    ] {
+        assert!(plan.contains(said), "{said}\n{plan}");
+    }
+    assert!(!plan.contains("reach → concept"), "{plan}");
+    assert!(!c.dirty(), "{plan}");
+
+    let (ok, out) = c.run(&["migrate", "edge", "reach", "measured-by", "concept"]);
+    assert!(ok, "{out}");
+    assert_eq!(c.read(GAGE_CLASS), gage, "the mirror, and only it, is gone");
+    assert_eq!(c.read(".yidam/corpus/concept.ont.yml"), concept);
+    assert!(c
+        .read(".yidam/corpus/reach.ont.yml")
+        .contains("  - relationship: measured-by\n    target: concept\n    direction: out\n"));
+    // What the mirror said is in the record, since it is written nowhere else.
+    let record =
+        c.read(".yidam/migrations/edge-retarget-reach-measured-by-now-targets-concept.yml");
+    assert!(record.contains("direction: in"), "{record}");
+    // The instances the plan named are the gate's findings, and it has no other.
+    c.gate_reports_only(&["reach/lower-canyon.yml", "reach/tailwater.yml"]);
+}
+
+/// A plan that names no instance leaves a corpus the gate passes (#3051). With the mirror
+/// rewritten, `concept` read as a class that authors the edge, and `lint` reported its nodes.
+/// Where the new target already declares the mirror, the plan does not say that it has none.
+#[test]
+fn an_edge_retarget_no_instance_uses_leaves_the_gate_clean() {
+    let c = Corpus::new();
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    let mirror = "  - relationship: upstream-of\n    target: gage\n    direction: in\n";
+    with_gage_edges(
+        &c,
+        "  - relationship: upstream-of\n    target: reach\n    direction: out\n    description: d.\n",
+    );
+    with_last_edges(&c, "concept", mirror);
+    let concept = c.read(".yidam/corpus/concept.ont.yml");
+    with_last_edges(&c, "reach", mirror);
+    // `reach` is now a class an edge is meant to land on, and one of its nodes has no link to it.
+    c.gate_reports_only(&["reach/lower-canyon.yml: nothing links to this node"]);
+
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "upstream-of", "concept"]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("in violation"), "{out}");
+    assert!(out.contains("so that declaration is removed"), "{out}");
+    assert!(!out.contains("declares no `upstream-of`"), "{out}");
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
+    assert_eq!(c.read(".yidam/corpus/concept.ont.yml"), concept);
+    assert!(c.gate_is_clean(), "{out}");
+}
+
+/// A class may author an edge at itself and say so from the other end in the same file. Both
+/// are in one file, and the mirror goes from it as it would from another (#3051).
+#[test]
+fn an_edge_retarget_removes_a_mirror_the_class_holds_itself() {
+    let c = Corpus::new();
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    assert!(reach.contains("  - relationship: downstream-of\n    target: reach\n"));
+    with_last_edges(
+        &c,
+        "reach",
+        "  - relationship: downstream-of\n    target: reach\n    direction: in\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "edge", "reach", "downstream-of", "concept"]);
+    assert!(ok, "{out}");
+    let moved = reach.replacen(
+        "  - relationship: downstream-of\n    target: reach\n",
+        "  - relationship: downstream-of\n    target: concept\n",
+        1,
+    );
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), moved, "{out}");
+    assert!(out.contains("1 instance(s) now in violation"), "{out}");
+    c.gate_reports_only(&["reach/lower-canyon.yml"]);
+}
+
+/// The mirror stays where the class still authors the relationship to the old target by another
+/// declaration: what it says is still true.
+#[test]
+fn an_edge_retarget_keeps_a_mirror_that_is_still_true() {
+    let c = Corpus::new();
+    let near =
+        "  - relationship: near\n    target: reach\n    direction: out\n    description: d.\n";
+    with_gage_edges(&c, &format!("{near}{near}"));
+    with_last_edges(
+        &c,
+        "reach",
+        "  - relationship: near\n    target: gage\n    direction: in\n",
+    );
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "near", "concept"]);
+    assert!(ok, "{out}");
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach, "{out}");
+    assert!(!out.contains("The declaration at the other end"), "{out}");
+    let gage = c.read(GAGE_CLASS);
+    assert!(
+        gage.contains(&format!("{}{near}", near.replace("reach", "concept"))),
+        "{gage}"
+    );
+}
+
 // ── refusals and the record ───────────────────────────────────────────────────
 
 #[test]

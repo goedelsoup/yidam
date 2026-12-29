@@ -16,7 +16,7 @@
 //! | property rename | the declaration, and the key on every instance carrying it |
 //! | property retype | the declaration, plus every instance value the new type only rewrites the *quoting* of — and it **refuses** a value the new type cannot admit at all |
 //! | value rename | one item of the declaration's `values:` list, and the value on every instance holding it |
-//! | edge re-target | the declaration at both ends, plus a report of the instances now in violation |
+//! | edge re-target | the declaration; the mirror its old target held, which is removed; and a report of the instances now in violation |
 //! | promote | a list property's entries, each into a node of another class, linked back; the declaration goes ([`crate::cmd::migrate_promote`]) |
 //! | move property | the declaration, and each value to the one instance of the new class its owner is linked with ([`crate::cmd::migrate_move`]) |
 //! | move edge | the declaration and its mirror, and each link to the one instance of the new class its author is linked with |
@@ -226,6 +226,8 @@ impl Operation {
                 | Self::Split(_)
                 | Self::Merge(_)
                 | Self::Retire(_)
+                // Its plan may take a mirror out of a class file (#3051).
+                | Self::EdgeRetarget { .. }
         )
     }
 
@@ -367,6 +369,10 @@ pub struct MigrateReport {
     /// What a restructuring counts, and how many: `value`, `link`. Its edits are several to each.
     #[serde(skip)]
     pub units: Option<(usize, &'static str)>,
+    /// What an edge retarget did about the declaration at the other end, in sentences. Printed
+    /// with the plan; `edits` and `removed` carry the same facts for a reader of the report.
+    #[serde(skip)]
+    pub mirror: Vec<String>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Markdown references to a renamed path, and each goal whose query this affects and does not
@@ -444,6 +450,7 @@ impl MigrateReport {
             moved_from: vec![],
             created: vec![],
             removed: BTreeMap::new(),
+            mirror: vec![],
             kept: vec![],
             decision: None,
             changes: vec![],
@@ -1948,51 +1955,69 @@ fn plan_edge_retarget(
         return;
     }
 
-    // The declaration on this class, and the mirror on the class at the other end. An edge
-    // is documented from both ends; rewriting one leaves the ontology contradicting itself.
-    // Each is read for its direction: a class may author a relationship and be the other end of
-    // one of the same name (#3024).
-    let there = match ont_path(corpus, &old_target).is_file() {
-        true => read_declaration(corpus, &old_target, report),
-        false => None,
+    // The declaration on this class, which is the only one that moves. Read for its direction:
+    // a class may author a relationship and be the other end of one of the same name (#3024).
+    use super::migrate_move::text_of;
+    use yidam_core::yaml::Value;
+    let named = |e: &Value| text_of(e, "relationship") == Some(relationship);
+    let is_in = |e: &Value| text_of(e, "direction") == Some("in");
+    let mut docs = super::migrate_blocks::Docs::default();
+    let Some(own) = docs.read(root, &ont_path(corpus, class), report) else {
+        return;
     };
+    let edges = docs
+        .get(&own)
+        .map_or_else(Vec::new, |d| d.items("edges").to_vec());
+    let Some(authored) = edges.iter().position(|e| named(e) && !is_in(e)) else {
+        return;
+    };
+    docs.edit(&own, report, |d| {
+        d.set("edges", authored, "target", new_target)
+    });
+    // The mirror at the old target says that this class authors the relationship to it. That
+    // stops being true here, so the mirror goes: it was rewritten to name the new target as
+    // the author, which no class declares (#3051). It stays where this class still authors
+    // the relationship to the old target by another declaration.
+    let still = edges.iter().enumerate().any(|(i, e)| {
+        i != authored && named(e) && !is_in(e) && text_of(e, "target") == Some(&old_target)
+    });
+    let mirror = |e: &Value| named(e) && is_in(e) && text_of(e, "target") == Some(class);
+    let there = ont_path(corpus, &old_target);
+    let mut removed = 0;
+    if !still && there.is_file() {
+        if let Some(file) = docs.read(root, &there, report) {
+            removed = super::migrate_remove::take_items(
+                &mut docs,
+                &file,
+                "edges",
+                |_, e| mirror(e),
+                report,
+            );
+        }
+    }
+    // A mirror is optional (GRAPH.md), and one for the new target would need words this cannot
+    // write, so none is added. Where the old end had one, the plan says the new end has none.
+    if removed > 0 {
+        report.mirror.push(format!(
+            "`{old_target}` declared `{relationship}` `direction: in` from `{class}`. `{class}` \
+             no longer authors it to `{old_target}`, so that declaration is removed."
+        ));
+        let here = ont_path(corpus, new_target);
+        let held = docs
+            .read(root, &here, report)
+            .and_then(|file| docs.get(&file).map(|d| d.items("edges").iter().any(mirror)));
+        if held == Some(false) {
+            report.mirror.push(format!(
+                "`{new_target}` declares no `{relationship}` `direction: in` from `{class}`. \
+                 One is optional and this writes none: add it to {} if `{new_target}` should \
+                 say so from its end.",
+                rel(root, &here)
+            ));
+        }
+    }
+    docs.finish(report);
     if !report.blocked.is_empty() {
         return;
-    }
-    for (path, declared, want, mirror) in [
-        (
-            ont_path(corpus, class),
-            Some(contract),
-            old_target.as_str(),
-            false,
-        ),
-        (ont_path(corpus, &old_target), there, class, true),
-    ] {
-        let Some(declared) = declared else {
-            continue;
-        };
-        let mut directions = declared
-            .edges
-            .iter()
-            .filter(|e| e.relationship == relationship)
-            .map(|e| e.direction == "in");
-        let file = rel(root, &path);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut in_edge = false;
-        for (i, line) in text.lines().enumerate() {
-            if let Some((_, _, value)) = scalar_on(line, "relationship") {
-                in_edge = value == relationship && directions.next() == Some(mirror);
-            }
-            if !in_edge {
-                continue;
-            }
-            if let Some((_, _, value)) = scalar_on(line, "target") {
-                if value == want {
-                    push_edit(&mut report.edits, &file, i + 1, &value, new_target);
-                }
-                in_edge = false;
-            }
-        }
     }
 
     // What this migration creates and cannot do. Which instances should now point
@@ -2569,6 +2594,12 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
     out.push_str(&super::migrate_remove::render(r));
+    if !r.mirror.is_empty() {
+        let _ = writeln!(out, "\nThe declaration at the other end:");
+        for line in &r.mirror {
+            let _ = writeln!(out, "  {line}");
+        }
+    }
     if !r.kept.is_empty() {
         let _ = write!(
             out,
@@ -3267,7 +3298,7 @@ pub enum MigrateCommand {
     /// in the migration record, so the author can add the link if the file should cite it.
     /// Idempotent; run it with `--dry-run` first.
     UsedBy,
-    /// Point a declared relationship at a different class, at both ends
+    /// Point a declared relationship at a different class, and drop the mirror its old target held
     Edge {
         /// The class that declares it
         class: String,
