@@ -1118,8 +1118,13 @@ stay. The body gains a `Regen:` trailer naming the generators. It refuses a merg
 ref holds, and a block file with uncommitted edits. A pushed commit gets `--commit` instead.
 `yidam run` folds on its own: each `compute:` commit carries the blocks stale against it.
 
-The practice block reads the history before the commit that carries it. Folded into HEAD, it reads
-HEAD's parents. Written but not committed, it reads HEAD, and the other parent during a merge.
+The practice block reads the history before the commit that carries it, and names the commit it
+reads through. Folded into HEAD, that is HEAD's parents. Written but not committed, it is HEAD, and
+the other parent during a merge. Written on any branch but the base branch, it is where the branch
+left the base branch. A pull request's own commits are then not in the table until they land, so
+no merge button moves it. The base branch is `origin/HEAD`, else the first of `origin/main`,
+`origin/master`, `main` and `master`. `regen --check` holds the block to the commit it names. It
+does not ask for a newer one, and `yidam regen` writes it.
 
 **A merge conflict inside a block is resolved by regenerating it.** Two branches that each add a
 node conflict in the node index, and neither side is right. Run `yidam regen --resolve`:

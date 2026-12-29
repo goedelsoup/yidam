@@ -9,7 +9,8 @@ Reads: the git history (authored commits only — a merge git named and `regen:`
        are outside the population; a merge a person wrote, such as a `phase:` merge, is in
        it but is never a sampled point), and each sampled commit's
        `.yidam/decisions/kuten.yml`, vendored kuten profile and vendored `GRAPH.md`, via
-       `git show`.
+       `git show`. Written off the base branch, it also reads where the branch left it:
+       `origin/HEAD`, else the first of `origin/main`, `origin/master`, `main`, `master`.
 -->
 _Run `yidam regen practice` to populate._
 <!-- /REGEN -->
