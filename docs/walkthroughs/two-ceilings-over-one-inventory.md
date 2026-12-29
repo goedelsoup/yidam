@@ -14,6 +14,23 @@ reference case.
 
 With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/), [the group policy](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) and [the site rule](https://goedelsoup.github.io/yidam/main/corpora/site-controls/) as pages.
 
+<details>
+<summary>Runnable example · Set up cloud-inventory locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main cloud-inventory && cd cloud-inventory
+yidam init --example cloud-inventory
+(cd .. && git init -q -b main fleet-controls && cd fleet-controls && yidam init --example fleet-controls)
+(cd .. && git init -q -b main site-controls && cd site-controls && yidam init --example site-controls)
+```
+
+The final two commands put the group and site policies beside the inventory.
+Use a [build with all features](../installation.md#build-with-all-features) for the calculated limits. The default build reports which measures it skips. Run the walkthrough commands from `cloud-inventory`.
+
+</details>
+
 ## The work, before either rule
 
 The group's policy says that no owner answers for more than three assets. A site that runs

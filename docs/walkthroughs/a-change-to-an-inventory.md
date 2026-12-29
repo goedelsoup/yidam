@@ -12,6 +12,22 @@ case. Every transcript is output from a run inside cloud-inventory after the set
 
 With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/) and [the rules](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) as pages.
 
+<details>
+<summary>Runnable example · Set up cloud-inventory locally</summary>
+
+[Install the CLI](../installation.md). Start at the root of a clean [template checkout](https://github.com/goedelsoup/yidam).
+Use a temporary directory because the exercise replaces the dependency file and deletes an account.
+
+```sh
+work=$(mktemp -d) && cp -R examples/fleet-controls "$work/" && cd "$work"
+git init -q -b main cloud-inventory && cd cloud-inventory
+yidam init --example cloud-inventory
+```
+
+The rules start as a directory of files. The setup under [The pair, pinned](#the-pair-pinned) creates their first commit. Run the walkthrough commands from `cloud-inventory`.
+
+</details>
+
 ## The question
 
 A reviewer is handed a commit to the inventory. It closes a GCP project, adds a batch host to
@@ -86,6 +102,9 @@ The commit does four things. It removes `account/platform-prod`. It adds
 
 It does not touch `build-runner` or `platform-default`. Both were owned by the project the
 commit closes, and both files still name it in their `owned-by` entry.
+
+After this edit, `yidam graph-check` reports three broken links to `platform-prod`.
+Leave them in place for the comparison. The next command shows how losing that owner changes the verdicts.
 
 ## The diff
 

@@ -14,6 +14,20 @@ suite.
 
 [Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/), with nothing installed.
 
+<details>
+<summary>Runnable example · Set up language-documentation locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main language-documentation && cd language-documentation
+yidam init --example language-documentation
+```
+
+Run the walkthrough commands from `language-documentation`.
+
+</details>
+
 ## Why the words are Japanese
 
 **The subject here is consent, and the example had to be chosen so that it asks nobody's.**

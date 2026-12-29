@@ -8,6 +8,20 @@ across three classes. Every transcript on this page is output from a run against
 
 [Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/property/), with nothing installed.
 
+<details>
+<summary>Runnable example · Set up property locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main property && cd property
+yidam init --example property
+```
+
+The CLI restores the earlier commit used by the `HEAD~1` query. Run the walkthrough commands from `property`.
+
+</details>
+
 ## The work, before a corpus
 
 The deliverable of a title examination is not a list of documents. It is a chain: the grantee

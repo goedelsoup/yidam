@@ -4,7 +4,7 @@
 own words. One file says how each set of words fills the office's role, and one command prints
 the answer as a single table.*
 
-The design is [RFC-0086](../rfcs/0086-a-role-is-read-against-many-subjects.md), and this page
+**Recorded demonstration.** The design is [RFC-0086](../rfcs/0086-a-role-is-read-against-many-subjects.md), and this page
 is its reference case. The four corpora on it are not under `examples/`. The CLI suite builds
 them as scratch repositories, side by side, and re-runs every command on this page against
 them. Every file shown below is a file in that set, and every block that starts with `$ yidam`

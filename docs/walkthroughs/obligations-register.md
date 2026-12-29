@@ -11,6 +11,20 @@ it.
 
 [Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/obligations/), with nothing installed.
 
+<details>
+<summary>Runnable example · Set up obligations locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main obligations && cd obligations
+yidam init --example obligations
+```
+
+Run the walkthrough commands from `obligations`.
+
+</details>
+
 ## The work, before a corpus
 
 An organisation signs a lease, a grant agreement and a printing contract. Each carries a few
