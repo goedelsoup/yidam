@@ -390,8 +390,8 @@ zeroize = { version = "1", optional = true }
 #
 # Both already in the build through reqwest: `ring` is rustls's crypto provider and signs the
 # RS256 JWT, and `base64` 0.23 encodes it. Named so the lander can call them, not to add them.
-# Every feature that builds an outbound client names `ring` too: `src/outbound/hybrid.rs` draws
-# the hybrid key exchange's randomness from it (#2213).
+# `ring` is in `_outbound` as well: `src/outbound/hybrid.rs` draws the hybrid key exchange's
+# randomness from it (#2213). `github-app` and `serve-http` use it through that.
 ring = { version = "0.17", optional = true }
 base64 = { version = "0.23", optional = true }
 
@@ -572,9 +572,14 @@ source-transforms = ["calculators-gluon", "dep:quick-xml"]
 # Without it a symbol pin is read at file grain, which can only report more reads due, and the
 # clock line says so.
 symbol-pins = ["dep:tree-sitter", "dep:tree-sitter-rust", "dep:tree-sitter-python", "dep:tree-sitter-typescript"]
+# Not a feature to build with: the crates `src/outbound.rs` needs, written once and implied by
+# every feature that opens a connection (#2699). Alone it compiles a module nothing calls. The
+# leading underscore marks it internal: `check-features-alone` skips it, and `light_build.rs`
+# leaves it out of the feature table, the report's list and `full`.
+_outbound = ["dep:reqwest", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
 # `tonpa` bundle dependency manager — async network fetch via reqwest. In the
 # default set; see the note there and on the reqwest dependency above.
-tonpa = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+tonpa = ["_outbound", "dep:tokio", "tokio/time"]
 # The S3 transport for `yidam vault`. **In the default set, deliberately.**
 #
 # Not because it is small — though it is, see the `hmac` note — but because PR CI never
@@ -584,7 +589,7 @@ tonpa = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:ring", "dep:rustls", "de
 #
 # The rest of the vault — addressing, the cache, the `file://` backend — is ungated and stays
 # that way. This feature buys the network and nothing else.
-vault-s3 = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:tokio-util", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+vault-s3 = ["_outbound", "dep:tokio", "tokio/time", "dep:tokio-util"]
 # The S3 Vectors transport (RFC-0033) — `yidam index push`, and the remote arm of the MCP
 # server's `retrieve`. **In the default set, deliberately**, and for the reason `vault-s3`,
 # `export-graph`, `serve-http` and `catalog-fetch` each give rather than a new one: PR CI never
@@ -601,7 +606,7 @@ vault-s3 = ["dep:reqwest", "dep:tokio", "tokio/time", "dep:tokio-util", "dep:rin
 # Note what this feature does NOT buy: a remote index is still only queryable by a build that
 # can embed the query, which is `vector-read`. This feature is the network, and a build
 # carrying it without `vector-read` still answers `no_vector_support`.
-s3-vectors = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+s3-vectors = ["_outbound", "dep:tokio"]
 # `serve --mcp --http` — MCP over a transport a URL can reach. **In the default set,
 # deliberately**, and for the reason `vault-s3` and `export-graph` give rather than a new one:
 # anything outside `default` ships code no pull request compiled, and this is the one command
@@ -618,7 +623,7 @@ s3-vectors = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-
 # verifying a JWT against it. All three are already in the default build through other
 # features, so the default build resolves no new package; only a build that asks for
 # `serve-http` alone gains any.
-serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "tokio/sync", "tokio/time", "dep:reqwest", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+serve-http = ["_outbound", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "tokio/sync", "tokio/time", "dep:base64"]
 # `yidam catalog fetch` against a `url` or `url_template` location. **In the default set,
 # deliberately**, and for the reason `vault-s3`, `export-graph` and `serve-http` each give
 # rather than a new one: anything outside `default` ships code no pull request has compiled.
@@ -637,7 +642,7 @@ serve-http = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", 
 # be fetched* — an unbound template slot, a path escaping the repository, a kind nothing can
 # follow — is ungated in `cmd/catalog/location.rs`, which is #460's stated mitigation:
 # anything gated takes gated facts as arguments.
-catalog-fetch = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+catalog-fetch = ["_outbound", "dep:tokio"]
 # A text reading of a PDF artifact (#1172), taken by `yidam catalog extract`.
 #
 # In the default set, measured rather than assumed. It adds 35 packages to the
@@ -665,7 +670,7 @@ pdf-text = ["dep:pdf-extract"]
 # links no signer and makes no request. What decides *what* is asked for (the repository read
 # off the remote, the one permission, the api url's scheme) is ungated in
 # `cmd/cluster/github_app.rs`.
-github-app = ["dep:reqwest", "dep:tokio", "dep:ring", "dep:base64", "dep:rustls", "dep:rustls-native-certs", "dep:ml-kem", "dep:zeroize"]
+github-app = ["_outbound", "dep:tokio", "dep:base64"]
 # Everything — reproduces the pre-partition monolith (`cargo install --features full`).
 full = [
   "reports",
