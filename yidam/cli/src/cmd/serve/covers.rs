@@ -95,18 +95,21 @@ impl Names {
         let model = crate::model::load_domain_model(root)?;
         let mut nodes = crate::model::corpus_nodes(&model);
         nodes.extend(crate::model::all_dependency_nodes(root)?);
-        let classes: Vec<ClassFile> = model
+        let classes: Vec<crate::corpus::Class> = model
             .classes
             .iter()
             .map(|c| {
-                let class = crate::corpus::Class::parse(
+                crate::corpus::Class::parse(
                     c.filename.clone(),
                     String::from_utf8_lossy(&c.content).into_owned(),
-                );
-                (class.name.clone(), class.contract())
+                )
             })
             .collect();
-        Ok(Self(vocabulary_of(&classes, nodes.iter())))
+        Ok(Self(vocabulary_of(
+            &class_files(&classes),
+            &classes,
+            nodes.iter(),
+        )))
     }
 
     /// Whether `covers` would now mark this word matched.
@@ -142,15 +145,36 @@ fn add_properties(vocab: &mut Vocabulary, props: &[yidam_core::ontology::Ontolog
 /// Local and installed nodes alike, because `retrieve` searches both and a question the
 /// dependency can answer is a question this server can answer. A node's own `class:` is read
 /// as a class name too, so a corpus with no `.ont.yml` still knows the classes it uses.
+///
+/// No installed class file is read, so a dependency's class label or declared other name is
+/// not here. `across` reads those, each under the corpus it is in.
 fn vocabulary(state: &ServerState) -> Vocabulary {
-    vocabulary_of(&state.classes, state.nodes.iter().chain(&state.dep_nodes))
+    vocabulary_of(
+        &state.classes,
+        &state.ontology,
+        state.nodes.iter().chain(&state.dep_nodes),
+    )
 }
 
+/// The one builder, of the plain vocabulary, of each corpus's under `across`, and of `fit`'s.
+///
+/// `named` are the same class files as `classes`, read for the names each class goes by.
+/// [`crate::corpus::Class::names`] is the list the `elsewhere` hint resolves a class against
+/// (RFC-0100 §3.2), a declared other name included (#3098). Reading it here is what keeps them
+/// from disagreeing: a corpus the hint says names a class is a corpus this names the word in.
+///
+/// An instance's `aliases:` are not read, on any path.
 fn vocabulary_of<'a>(
     classes: &[ClassFile],
+    named: &[crate::corpus::Class],
     nodes: impl Iterator<Item = &'a super::Node>,
 ) -> Vocabulary {
     let mut vocab = Vocabulary::new();
+    for class in named {
+        for (_, name) in class.names() {
+            add(&mut vocab, &name, CLASS);
+        }
+    }
     for (stem, contract) in classes {
         add(&mut vocab, stem, CLASS);
         // A class file that does not parse still names a class by its file; what it declares
@@ -201,12 +225,7 @@ fn class_files(classes: &[crate::corpus::Class]) -> Vec<ClassFile> {
         .collect()
 }
 
-/// One corpus's own vocabulary: [`vocabulary_of`], and every name its classes go by.
-///
-/// [`crate::corpus::Class::names`] is the list the `elsewhere` hint resolves a class against
-/// (RFC-0100 §3.2), a declared other name included. Reading it here is what keeps the two from
-/// disagreeing: a dependency the hint says names a class is a dependency this names the word
-/// in.
+/// One corpus's own vocabulary, by [`vocabulary_of`].
 fn held<'a>(
     name: &str,
     unpinned: bool,
@@ -214,16 +233,10 @@ fn held<'a>(
     classes: &[crate::corpus::Class],
     nodes: impl Iterator<Item = &'a super::Node>,
 ) -> Held {
-    let mut vocab = vocabulary_of(files, nodes);
-    for class in classes {
-        for (_, name) in class.names() {
-            add(&mut vocab, &name, CLASS);
-        }
-    }
     Held {
         name: name.to_string(),
         unpinned,
-        vocab,
+        vocab: vocabulary_of(files, classes, nodes),
     }
 }
 
@@ -828,6 +841,30 @@ mod tests {
         // A plain call reads no dependency's class file, as before.
         let plain = covers(&state, &json!({"question": "memo author"})).unwrap();
         assert_eq!(plain["matched"], 0, "{plain}");
+    }
+
+    /// The corpus's own class goes by a declared other name with the flag and without it
+    /// (#3098). An alias the lint reports names nothing, and an instance's is not read.
+    #[test]
+    fn a_class_of_this_corpus_is_named_by_a_declared_other_name() {
+        let mut state = test_state();
+        let class = crate::corpus::Class::parse(
+            "corpus/organization.ont.yml",
+            "class: organization\nlabel: Body\naliases:\n  - company\n  - 7\n",
+        );
+        state.classes = class_files(std::slice::from_ref(&class));
+        state.ontology = vec![class];
+        let question = "organization body company 7";
+        let plain = covers(&state, &json!({ "question": question })).unwrap();
+        let across = ask_across(&state, question);
+        for a in [&plain, &across] {
+            for word in ["organization", "body", "company"] {
+                assert_eq!(row_of(a, word)["matched"], true, "{word}: {a}");
+                assert_eq!(row_of(a, word)["kinds"], json!(["class"]), "{word}");
+            }
+            assert_eq!(row_of(a, "7")["matched"], false, "{a}");
+        }
+        assert_eq!(in_corpora(&across, "company"), [HOST]);
     }
 
     /// A call that does not pass `across`, or passes false, is the call it always was: the

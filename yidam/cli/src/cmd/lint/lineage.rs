@@ -73,7 +73,7 @@ pub(crate) struct Standing {
 }
 
 impl Standing {
-    fn unread(branch: &str, why: &anyhow::Error) -> Self {
+    fn unread(branch: &str, why: String) -> Self {
         Self {
             branch: branch.to_string(),
             declared: None,
@@ -82,7 +82,7 @@ impl Standing {
             through: None,
             behind: 0,
             absorbed: Vec::new(),
-            unread: Some(crate::yaml_text::one_line(&format!("{why:#}"))),
+            unread: Some(why),
         }
     }
 }
@@ -262,7 +262,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
     crate::git::Git::new(root)
         .args(args)
         .run()
-        .map_err(|why| super::scope::said(args.first().copied().unwrap_or_default(), &why))
+        .map_err(|why| super::unread::said(args.first().copied().unwrap_or_default(), &why))
 }
 
 /// Where each elector branch stands, and what it says about where it stands.
@@ -272,37 +272,52 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 ///
 /// A git call that fails makes a standing that was not read ([`Standing::unread`]), with git's
 /// reason: every branch when the settled line could not be read, and one branch when only its
-/// own history could not.
+/// own history could not. Where the branches themselves could not be listed, it is every seat
+/// the working tree names ([`super::unread::seats`]).
 pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
     if records.is_empty() {
         return Vec::new();
     }
-    let electors: Vec<crate::git::PhaseRef> = crate::git::phase_refs(root)
+    let unread = |branches: Vec<String>, why: &anyhow::Error| -> Vec<Standing> {
+        let Some(why) = super::unread::reason(root, why) else {
+            return Vec::new();
+        };
+        branches
+            .iter()
+            .map(|branch| Standing::unread(branch, why.clone()))
+            .collect()
+    };
+    let refs = match crate::git::read_phase_refs(root) {
+        Ok(refs) => refs,
+        Err(why) => {
+            let why = super::unread::said("for-each-ref", &why);
+            return unread(super::unread::seats(root, records), &why);
+        }
+    };
+    let electors: Vec<crate::git::PhaseRef> = refs
         .into_iter()
         .filter(|r| r.kind == RefKind::Position)
         .collect();
     if electors.is_empty() {
         return Vec::new();
     }
+    let all = || electors.iter().map(|e| e.name.clone()).collect();
 
     // Where each settlement sits in the line. Ordered by position in the baseline's history
     // rather than by commit date: a date is a claim the committer makes and `main`'s order is
     // the one the corpus was actually built in.
-    let unread = |why: &anyhow::Error| -> Vec<Standing> {
-        electors
-            .iter()
-            .map(|e| Standing::unread(&e.name, why))
-            .collect()
-    };
     let adds = match super::scope::adding_commits(root) {
         Ok(adds) => adds,
-        Err(why) => return unread(&why),
+        Err(why) => return unread(all(), &why),
     };
     let settlement: HashMap<String, String> = records
         .iter()
         .filter_map(|r| Some((r.evolution.clone(), adds.get(&r.file)?.clone())))
         .collect();
-    let base = crate::git::base_branch(root).unwrap_or_else(|| "HEAD".to_string());
+    let base = match crate::git::read_base_branch(root) {
+        Ok(base) => base.unwrap_or_else(|| "HEAD".to_string()),
+        Err(why) => return unread(all(), &super::unread::said("rev-parse", &why)),
+    };
     let electors_md = crate::paths::slash(
         &crate::paths::yidam_sangha_dir(root)
             .strip_prefix(root)
@@ -316,15 +331,17 @@ pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
                 .enumerate()
                 .map(|(i, sha)| (sha.to_string(), i))
                 .collect(),
-            Err(why) => return unread(&why),
+            Err(why) => return unread(all(), &why),
         };
 
     electors
         .iter()
-        .map(|e| {
-            standing(root, records, &settlement, &rank, &electors_md, e)
-                .unwrap_or_else(|why| Standing::unread(&e.name, &why))
-        })
+        .flat_map(
+            |e| match standing(root, records, &settlement, &rank, &electors_md, e) {
+                Ok(standing) => vec![standing],
+                Err(why) => unread(vec![e.name.clone()], &why),
+            },
+        )
         .collect()
 }
 
@@ -388,7 +405,7 @@ fn standing(
         .arg(format!("-S{}", e.name))
         .paths([electors_md])
         .run()
-        .map_err(|why| super::scope::said("log", &why))?
+        .map_err(|why| super::unread::said("log", &why))?
         .lines()
         .next()
         .and_then(|sha| rank.get(sha))

@@ -44,6 +44,7 @@ pub(crate) mod tables;
 mod testkit;
 pub(crate) mod ttl;
 pub(crate) mod uncited;
+pub(crate) mod unread;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -1169,7 +1170,22 @@ fn orphan_in_dated(i: &input::Input) -> Check {
     if check.violations.is_empty() {
         return check;
     }
-    let ages = history::uncited_age_over(i.root(), i.classes());
+    let ages = match history::uncited_age_over(i.root(), i.classes()) {
+        Ok(ages) => ages,
+        // An orphan nobody could date is one `escalate_after` cannot reach, so it says why
+        // (#3106).
+        Err(why) => {
+            if let Some(why) = unread::reason(i.root(), &why) {
+                for v in &mut check.violations {
+                    v.detail = format!(
+                        "{} — git could not be asked how long it has been uncited: {why}",
+                        v.detail
+                    );
+                }
+            }
+            return check;
+        }
+    };
     for v in &mut check.violations {
         let Some(age) = ages.get(&v.node).filter(|a| a.ts > 0) else {
             continue;
@@ -1204,9 +1220,22 @@ fn today_iso() -> String {
 ///
 /// One place, so `--bless` and `--init-baseline` cannot come to disagree about what a
 /// blessing preserves — and what it preserves is the part that constrains it.
+///
+/// Refused where git could not read the corpus's history (#3106): each new entry's clock starts
+/// at its last commit, and one written without a clock never expires.
 fn bless(root: &Path, all: &[Check]) -> Result<baseline::Baseline> {
     let previous = baseline::Baseline::load(root)?;
-    let commits = history::corpus_commits(root);
+    let commits = match history::read_corpus_commits(root) {
+        Ok(commits) => commits,
+        Err(why) => match unread::reason(root, &why) {
+            Some(why) => anyhow::bail!(
+                "{} was not written: git could not be asked which commit its entries date \
+                 from — {why}",
+                baseline::RELATIVE
+            ),
+            None => Vec::new(),
+        },
+    };
     let b = baseline::Baseline::blessed(all, &previous, &commits, &unasked(all));
     b.write(root)?;
     Ok(b)
@@ -1421,6 +1450,9 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     }
 
     let d = baseline::gate(&root, &all)?.diff;
+    if let Some(line) = d.unaged_line() {
+        crate::stderr::log_line!("{line}");
+    }
 
     if d.is_clean() {
         println!("{}", clean_line(&all));
@@ -1520,6 +1552,9 @@ fn lint_json(root: &Path, all: &[Check], opts: &Options) -> Result<()> {
 
     let (report, d) = gated_report(root, all, opts.warn_only)?;
     crate::report::emit(root, report)?;
+    if let Some(line) = d.unaged_line().filter(|_| !opts.warn_only) {
+        crate::stderr::log_line!("{line}");
+    }
 
     // Same verdict as the text path, and the same silence about it on success.
     if opts.warn_only || d.is_clean() {

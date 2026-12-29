@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ROOT } from '../src/versions.mjs';
 
-export function checkReadingPaths(dir, base = '/yidam') {
+export function checkReadingPaths(dir, base = ROOT) {
   const index = readFileSync(join(dir, 'llms.txt'), 'utf8');
   const page = id => readFileSync(join(dir, id, 'index.html'), 'utf8');
   function group(title) {
@@ -18,12 +19,35 @@ export function checkReadingPaths(dir, base = '/yidam') {
   const reference = ['CLI and tools', 'Older upgrade notes', 'Ontology', 'Governance', 'The model']
     .flatMap(name => group('Reference / ' + name));
 
+  const rfcs = group('RFCs');
+  const research = [
+    ...group('Research'),
+    ...group('Research / Ontology-anchored path resolution'),
+    ...group('Research / Ontology-anchored path resolution / Notes'),
+    ...group('Research / Catching up a new corpus'),
+  ];
+  assert.equal(rfcs[0], 'rfcs/README');
+  assert.equal(research[0], 'research/README');
+
+  // Both Starlight links must reach a focusable target inside main,
+  // on the title text. Keep the Markdown heading's own permalink.
+  for (const id of ['', 'quickstart', 'guides', 'visual-guide', 'reference', ...rfcs, ...research]) {
+    const html = page(id);
+    const main = html.split('<main ')[1]?.split('</main>')[0];
+    assert.equal(html.match(/\sid="_top"/g)?.length, 1, id);
+    assert.match(html, /<a [^>]*href="#_top"[^>]*>Skip to content<\/a>/, id);
+    assert.match(main, /<h1 [^>]*><span id="_top" tabindex="-1">.+?<\/span><\/h1>/s, id);
+  }
+  assert.match(page('quickstart'), /<h1 id="quickstart">/);
+  assert.match(page('quickstart'), /href="#_top"[^>]*><span[^>]*>Overview<\/span>/);
+
   // Section links must work without expanding the sidebar, including on a
   // deep page. A section is current by location, its landing page by page.
   function header(id, active) {
     const nav = page(id).match(/<nav aria-label="Documentation sections"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
     assert.ok(nav, id);
-    for (const slug of ['guides', 'reference']) {
+    assert.equal(nav.match(/aria-current=/g)?.length ?? 0, active ? 1 : 0, id);
+    for (const slug of ['guides', 'reference', 'rfcs/README', 'research/README']) {
       const href = `href="${base}/${slug}/"`;
       assert.ok(nav.includes(href), id);
       if (slug === active) {
@@ -36,36 +60,47 @@ export function checkReadingPaths(dir, base = '/yidam') {
     '': ['quickstart/', 'corpora/streamflow/', 'guides/', 'reference/'],
     guides: ['visual-guide/', 'corpora/streamflow/', 'quickstart/', 'first-corpus-by-hand/'],
     reference: ['cli-reference/', 'configuration/', 'mcp-server/#3-choose-the-right-tool', 'troubleshooting/'],
+    'rfcs/README': ['#index', '#reading-order', '#status-legend', '#rfc-template'],
+    'research/README': ['research/system/README/', 'research/system/notes/yidam-case/', 'research/rfc-0101-review/', 'research/unattended-rounds/README/'],
   };
   for (const [id, destinations] of Object.entries(starts)) {
     header(id, id);
     const choices = page(id).match(/<ul class="starting-points">([\s\S]*?)<\/ul>/)?.[1];
     assert.ok(choices, id);
-    for (const target of destinations) assert.ok(choices.includes(`href="${base}/${target}"`), target);
+    for (const target of destinations) {
+      const href = target.startsWith('#') ? target : `${base}/${target}`;
+      assert.ok(choices.includes(`href="${href}"`), target);
+    }
   }
   assert.equal(group('Guides')[0], 'guides');
   assert.equal(group('Reference')[0], 'reference');
-  for (const id of [...chapters, ...examples]) header(id, 'guides');
-  for (const id of reference) header(id, 'reference');
 
   // Each portal owns its sidebar. Compare every rendered destination
   // against the canonical groups, including order and any duplicates.
-  for (const ids of [['guides', ...chapters, ...examples], ['reference', ...reference]]) {
-    for (const id of ids) {
+  for (const [ids, groups] of [
+    [['guides', ...chapters, ...examples], 2], [['reference', ...reference], 5],
+    [rfcs, 0], [research, 3],
+  ]) {
+    for (const [i, id] of ids.entries()) {
+      header(id, ids[0]);
       const nav = page(id).match(/<sl-sidebar-state-persist[^>]*>([\s\S]*?)<\/sl-sidebar-state-persist>/)?.[1];
       assert.ok(nav, id);
       const links = [...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]);
       assert.deepEqual(links, ids.map(slug => `${base}/${slug}/`), id);
       assert.equal(nav.match(/aria-current="page"/g)?.length, 1, id);
-      assert.equal(nav.match(/<details\b/g)?.length, ids[0] === 'guides' ? 2 : 5, id);
+      assert.equal(nav.match(/<details\b/g)?.length ?? 0, groups, id);
+      const pagination = [...page(id).matchAll(/href="([^"]+)" rel="(prev|next)"/g)];
+      const expected = [ids[i - 1], ids[i + 1]].filter(Boolean).map(slug => `${base}/${slug}/`);
+      assert.deepEqual(pagination.map(match => match[1]), expected, id);
     }
   }
 
   // Use the published navigation inventory as an independent check on
-  // Pagefind metadata, including the two landing pages.
+  // Pagefind metadata, including the landing pages.
   for (const [kind, ids] of [
     ['How yidam works', chapters], ['Walkthrough', examples],
     ['Reference', ['reference', ...reference]], ['Guides', ['guides']],
+    ['RFCs', rfcs], ['Research', research],
   ]) {
     for (const id of ids) {
       const body = page(id).split('data-pagefind-body')[1]?.split('</main>')[0];

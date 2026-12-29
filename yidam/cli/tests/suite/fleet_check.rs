@@ -131,11 +131,16 @@ fn a_lint_change_fails_unless_an_upgrade_note_names_the_check() {
         "{said}"
     );
 
-    // The upgrade notes name this check under `cli/v0.35.0`, on whichever page holds that now.
+    // The upgrade notes name this check under `cli/v0.35.0`, on whichever page holds that now,
+    // and a staged note that names it answers first.
     let noted = fleet.wrapped("noted", &lint_gains("resolution-independence-mismatch"));
     let run = fleet.check(&noted, &[]);
     run.ok();
-    assert!(run.said().contains("[docs/upgrading"), "{}", run.said());
+    let said = run.said();
+    assert!(
+        said.contains("[docs/upgrading") || said.contains("[.changes/upgrading/"),
+        "{said}"
+    );
 }
 
 /// A heading a note shows in a code block does not end the note, nor make an old note a new one.

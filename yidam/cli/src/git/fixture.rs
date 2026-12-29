@@ -79,8 +79,14 @@ pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
 /// holds: a repository where git runs and fails, for the readers that used to take a failure
 /// as an empty answer (#2703).
 pub(crate) fn lose_head_tree(dir: &Path) {
-    let tree = git_out(dir, &["rev-parse", "HEAD^{tree}"]);
-    let object = dir.join(".git/objects").join(&tree[..2]).join(&tree[2..]);
+    lose(dir, "HEAD^{tree}");
+}
+
+/// Take away the one object `rev` names, a commit, a tree or a blob, and leave the rest
+/// (#3106).
+pub(crate) fn lose(dir: &Path, rev: &str) {
+    let oid = git_out(dir, &["rev-parse", "--verify", rev]);
+    let object = dir.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
     std::fs::remove_file(&object).unwrap_or_else(|e| panic!("{}: {e}", object.display()));
 }
 

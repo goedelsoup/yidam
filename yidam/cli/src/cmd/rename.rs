@@ -376,20 +376,9 @@ pub(super) fn ends_plain_key(rest: &str) -> bool {
 pub(super) fn flow_scalar(line: &str, at: usize) -> Option<(usize, usize, usize)> {
     let rest = &line[at..];
     let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
-    if let Some(quote) = quote {
-        let mut chars = rest.char_indices().skip(1).peekable();
-        while let Some((i, c)) = chars.next() {
-            if c == '\\' && quote == '"' {
-                chars.next();
-            } else if c == quote {
-                // `''` is a quote inside a single-quoted scalar, not the end of one.
-                if quote == '\'' && chars.next_if(|(_, c)| *c == '\'').is_some() {
-                    continue;
-                }
-                return Some((at + 1, at + i, at + i + 1));
-            }
-        }
-        return None;
+    if quote.is_some() {
+        let end = crate::yaml_text::closing_quote(rest)?;
+        return Some((at + 1, at + end - 1, at + end));
     }
     let mut end = rest.len();
     let mut spaced = true;

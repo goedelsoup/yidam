@@ -4,12 +4,12 @@ import starlight from '@astrojs/starlight';
 import { DOCS_BASE, publishedIds, resolveFrom } from './src/content/docs-source.ts';
 import { llmsTxt } from './src/llms-txt.mjs';
 
-// GitHub Pages serves this repository's site from a subpath, so `base` is part of
+// The site is served from `/docs` on the project's own domain, so `base` is part of
 // every URL Starlight generates and part of every link the loader rewrites. `site`
 // is what makes the sitemap and the canonical URLs absolute; without it Astro
 // skips the sitemap entirely, which it did for as long as this site had no host.
-const SITE = 'https://goedelsoup.github.io';
-const BASE = '/yidam';
+const SITE = 'https://yidam.goedelsoup.io';
+const BASE = '/docs';
 const TITLE = 'yidam';
 const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';
 
@@ -18,7 +18,7 @@ const sidebar = [
   // into this group. It is `docs/index.md`, listed by `link` rather than `slug` because a slug
   // of `index` would be published at `/index/`, and `sidebarSlugs` counts the link as the page.
   {
-    label: 'Start here',
+    label: 'YIDAM',
     items: [
       { label: 'Overview', link: '/' },
       { slug: 'quickstart', label: 'Quickstart' },
@@ -172,16 +172,11 @@ const sidebar = [
     ],
   },
   {
-    // Working documents, not user documentation: eighteen files, and by volume
-    // nearly two thirds of everything under docs/. They get their own collapsed
-    // section, near the end, rather than a place in the main flow — a reader arriving to
-    // find out what yidam is should not have to scroll past a design backlog to
-    // reach the answer. Labels are the index table's short titles, not the H1s,
-    // which run to a full sentence each.
+    // Keep the existing RFC index URL as the section landing page.
     label: 'RFCs',
     collapsed: true,
     items: [
-      { slug: 'rfcs/README', label: 'Overview' },
+      { slug: 'rfcs/README', label: 'Browse RFCs' },
       { slug: 'rfcs/0001-report-contract', label: '0001 · The report contract' },
       { slug: 'rfcs/0002-node-model-unification', label: '0002 · Node-model unification' },
       { slug: 'rfcs/0003-feature-gated-reports-binary', label: '0003 · Feature-gated builds' },
@@ -290,11 +285,13 @@ const sidebar = [
   },
   {
     label: 'Research',
+    collapsed: true,
     items: [
+      { slug: 'research/README', label: 'Explore research' },
       {
         label: 'Ontology-anchored path resolution',
         items: [
-          { slug: 'research/system/README', label: 'Overview' },
+          { slug: 'research/system/README', label: 'Paper overview' },
           { slug: 'research/system/outline', label: 'Outline' },
           {
             label: 'Notes',
@@ -383,7 +380,7 @@ export default defineConfig({
       logo: {
         light: './src/assets/logo-mark.svg',
         dark: './src/assets/logo-mark-dark.svg',
-        replacesTitle: false,
+        replacesTitle: true,
       },
       customCss: ['./src/styles/custom.css'],
       social: [
