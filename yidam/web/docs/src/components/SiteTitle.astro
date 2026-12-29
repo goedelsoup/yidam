@@ -1,5 +1,6 @@
 ---
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+import { sections as sectionLabels } from '../route-middleware';
 
 const sidebar = Astro.locals.docsNavigation;
 function containsCurrent(items: typeof sidebar): boolean {
@@ -9,7 +10,7 @@ function containsCurrent(items: typeof sidebar): boolean {
 // The first page of each section is its landing page. Use Starlight's URLs
 // so the header stays within the release the reader opened.
 const sections = sidebar.flatMap(group => {
-  if (group.type !== 'group' || !['Guides', 'Reference'].includes(group.label)) return [];
+  if (group.type !== 'group' || !sectionLabels.includes(group.label)) return [];
   const first = group.entries[0];
   if (first?.type !== 'link') throw new Error(`Missing landing page for ${group.label}`);
   const current = first.isCurrent ? 'page' : containsCurrent(group.entries) ? 'location' : undefined;
@@ -41,17 +42,19 @@ const sections = sidebar.flatMap(group => {
     border-color: var(--action-bg);
   }
   .sections a:focus-visible { outline: 2px solid var(--text-link); outline-offset: 1px; }
-  @media (max-width: 32rem) {
-    .sections { gap: .875rem; margin-inline: 1rem 0; }
-    .sections a { font-size: .8125rem; }
-  }
-  @media (max-width: 24rem) {
-    :global(.title-wrapper .site-title span) {
+  /* Give the section links a second row without enlarging the logo or
+     moving the menu button out of the first row. */
+  @media (max-width: 36rem) {
+    :global(:root) { --sl-nav-height: 6.25rem; }
+    :global(header.header > .header) { height: calc(100% - 2.75rem); }
+    :global(.title-wrapper .site-title), :global(.sl-menu-button) { --sl-nav-height: 3.5rem; }
+    .sections {
       position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+      inset: auto .75rem 0;
+      margin: 0;
+      gap: .375rem;
+      justify-content: space-between;
     }
+    .sections a { font-size: .8125rem; }
   }
 </style>

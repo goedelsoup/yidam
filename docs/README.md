@@ -1,8 +1,8 @@
 # yidam documentation
 
-[Read online](https://goedelsoup.github.io/yidam/) · [Quickstart](quickstart.md) · [Guides](guides.md) · [Reference](reference.md) · [Troubleshooting](troubleshooting.md)
+[Read online](https://yidam.goedelsoup.io/docs/) · [Quickstart](quickstart.md) · [Guides](guides.md) · [Reference](reference.md) · [Troubleshooting](troubleshooting.md)
 
-[Explore a working graph in your browser](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+[Explore a working graph in your browser](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
 or [build your first corpus by hand](first-corpus-by-hand.md).
 
 ## Editing these docs
@@ -11,8 +11,8 @@ This directory is part of the yidam template and does **not** get copied into de
 repositories. It describes yidam, not any domain being bootstrapped. For the documentation
 scaffold that derived repos receive, see [sadhana/docs/](../sadhana/docs/README.md).
 
-Each push to `main` builds the [development docs](https://goedelsoup.github.io/yidam/main/).
-The [site root](https://goedelsoup.github.io/yidam/) serves the latest release.
+Each push to `main` builds the [development docs](https://yidam.goedelsoup.io/docs/main/).
+The [site root](https://yidam.goedelsoup.io/docs/) serves the latest release.
 The [Pages workflow](../.github/workflows/docs.yml) uses the favicon and both header marks
 from `main` for every version. A [logo change](../yidam/design/readme.md) reaches the stable
 site on the next deployment. The pages and navigation still come from each release tag.
@@ -27,8 +27,8 @@ Follow the [style guide](style-guide.md) to assign a tier and check your changes
 
 The build also generates an index for agents from the sidebar.
 Choose the index that matches the docs you’re reading, either the
-[latest release](https://goedelsoup.github.io/yidam/llms.txt) or
-[development version](https://goedelsoup.github.io/yidam/main/llms.txt).
+[latest release](https://yidam.goedelsoup.io/docs/llms.txt) or
+[development version](https://yidam.goedelsoup.io/docs/main/llms.txt).
 
 ## What belongs here
 

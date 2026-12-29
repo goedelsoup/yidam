@@ -9,7 +9,7 @@ checks this page is about: a **quotation** property, an **interval** class, an *
 cardinality**, and a **date compared by order**. Every transcript is output from a run against
 it.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/obligations/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/obligations/), with nothing installed.
 
 <details>
 <summary>Runnable example · Set up obligations locally</summary>
