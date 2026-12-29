@@ -388,7 +388,11 @@ pub struct ClassEdge {
     #[serde(default)]
     pub relationship: String,
     /// The class at the *other* end, whichever end authors the link.
-    #[serde(default)]
+    ///
+    /// Empty when the key is absent or null. A `target: ~` used to read as the class `~`, and
+    /// `target: null` as the class `null`, where the SDK and `edge-target-not-a-string` both
+    /// read a null as no target at all (#2707).
+    #[serde(default, deserialize_with = "absent_when_null")]
     pub target: String,
     /// `out` when instances of this class author the link, `in` when the other side does.
     #[serde(default)]
@@ -504,11 +508,40 @@ pub struct EdgeView<'a> {
 /// derivation did, making this correction change only the cross-class case it is about.
 /// Measured: with self-edges counted, the terminal reach of `examples/streamflow`'s
 /// `downstream-of` chain becomes a finding, and every river has one.
+///
+/// # One derivation, and it is the SDK's
+///
+/// The rules above are [`yidam_core::ontology::source_classes`]'s, and this calls it: the
+/// CLI's own copy of them is gone (#2707). `lint` reads a class through [`ClassEdge`] and
+/// `schema`, the MCP server and `migrate` read it through the SDK's `OntologyEdge`, and the
+/// derivation was written once for each under one set of documented rules, with no test
+/// holding the two together. What is handed over is each edge's `target` and `direction` as
+/// [`ClassEdge`] read them, which is all the derivation reads.
 pub fn source_classes(view: &[EdgeView<'_>]) -> HashSet<String> {
-    let pointed = pointed_classes(view);
+    yidam_core::ontology::source_classes(&as_contracts(view))
+        .into_iter()
+        .collect()
+}
+
+/// Each view as the SDK's class model, carrying what its derivations over `direction:` read:
+/// the class name, and each edge's relationship, target and direction. An absent `direction`
+/// is the SDK's empty one, which it reads as [`pointed_classes`] reads `None`.
+fn as_contracts(view: &[EdgeView<'_>]) -> Vec<yidam_core::ontology::OntologyClass> {
     view.iter()
-        .filter(|v| !v.edges.is_empty() && !pointed.contains(v.name))
-        .map(|v| v.name.to_string())
+        .map(|v| yidam_core::ontology::OntologyClass {
+            name: v.name.to_string(),
+            edges: v
+                .edges
+                .iter()
+                .map(|e| yidam_core::ontology::OntologyEdge {
+                    relationship: e.relationship.clone(),
+                    target: e.target.clone(),
+                    direction: e.direction.clone().unwrap_or_default(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        })
         .collect()
 }
 
@@ -622,6 +655,25 @@ pub fn edge_views(classes: &[Class]) -> Vec<EdgeView<'_>> {
         })
         .collect()
 }
+/// A string, or the empty one where the value is null.
+fn absent_when_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(<Option<String> as serde::Deserialize>::deserialize(d)?.unwrap_or_default())
+}
+
+/// `edges:` as written, less its null entries.
+///
+/// **An entry that is not a mapping is no edge**, which is the rule
+/// [`yidam_core::ontology::parse_class`] documents and the three SDKs read by. A null entry, a
+/// `-` with nothing after it, used to read here as an edge with no relationship, no target and
+/// no direction. [`pointed_classes`] reads a declaration with no direction as naming both ends,
+/// so the stray dash told `lint` that something points at the class while `schema`'s reading
+/// said the class declared no such edge: one file, two sets of source classes, and no finding
+/// naming the dash (#2707). Any other entry that is not a mapping is still refused with the
+/// whole file, as it was, and `malformed-yaml` names it.
+fn declared_edges<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ClassEdge>, D::Error> {
+    let entries = <Vec<Option<ClassEdge>> as serde::Deserialize>::deserialize(d)?;
+    Ok(entries.into_iter().flatten().collect())
+}
 #[derive(Default, serde::Deserialize)]
 struct ClassFields {
     #[serde(default)]
@@ -630,7 +682,7 @@ struct ClassFields {
     description: Option<String>,
     #[serde(default)]
     properties: Vec<ClassProperty>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "declared_edges")]
     edges: Vec<ClassEdge>,
     #[serde(default)]
     edge_policy: Option<String>,
@@ -808,6 +860,247 @@ mod tests {
             .iter()
             .map(|(name, yaml)| Class::parse(format!(".yidam/corpus/{name}.ont.yml"), *yaml))
             .collect()
+    }
+
+    /// Every directory of class files this repository tracks, each file as its path and its
+    /// text: the examples, the conformance cases, the parity corpora and the fixtures. Read
+    /// from git, as every walk of this repository is.
+    fn shipped_ontologies() -> Vec<(String, Vec<(String, String)>)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut by_dir: std::collections::BTreeMap<String, Vec<(String, String)>> =
+            std::collections::BTreeMap::new();
+        for rel in crate::tracked::list(&root).unwrap() {
+            if !rel.ends_with(".ont.yml") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(root.join(&rel)) else {
+                continue;
+            };
+            let dir = rel.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+            by_dir.entry(dir).or_default().push((rel, text));
+        }
+        by_dir.into_iter().collect()
+    }
+
+    /// The source classes an SDK consumer derives: the SDK's reading of each file,
+    /// [`yidam_core::ontology::parse_class`], and the SDK's derivation over it. A file the SDK
+    /// refuses is no class, as it is for `schema`.
+    fn sdk_source_classes(files: &[(String, String)]) -> HashSet<String> {
+        let contracts: Vec<_> = files
+            .iter()
+            .filter_map(|(rel, text)| {
+                yidam_core::ontology::parse_class(&Class::name_of(rel), text).ok()
+            })
+            .collect();
+        yidam_core::ontology::source_classes(&contracts)
+            .into_iter()
+            .collect()
+    }
+
+    /// **`lint` and `schema` derive one set of source classes from every ontology this
+    /// repository ships** (#2707). `lint` reads a class file through [`ClassEdge`], and
+    /// `schema`, the MCP server and `migrate` read it through the SDK's `OntologyEdge`. The
+    /// derivation is the SDK's for both; this holds the two readings under it together, file by
+    /// file and then ontology by ontology.
+    #[test]
+    fn lint_and_schema_derive_the_same_source_classes_from_every_shipped_ontology() {
+        let ontologies = shipped_ontologies();
+        let examples = ontologies
+            .iter()
+            .filter(|(dir, _)| dir.starts_with("examples/"))
+            .count();
+        assert!(
+            examples >= 11 && ontologies.len() >= 80,
+            "{examples} example ontologies of {} found: the walk reads less than it did",
+            ontologies.len()
+        );
+        let mut exempting = 0;
+        // The files whose edges the two models read apart, which is one state and a reported
+        // one: a `target:` that is written and is not a string. `lint` keeps the scalar as
+        // written, the SDK reads it as absent, and `edge-target-not-a-string` is an error
+        // that says so. Its own test holds it to every such spelling.
+        let mut apart = Vec::new();
+        for (dir, files) in &ontologies {
+            let classes: Vec<Class> = files
+                .iter()
+                .map(|(rel, text)| Class::parse(rel.clone(), text.clone()))
+                .collect();
+            let before = apart.len();
+            for c in &classes {
+                let Ok(contract) = c.contract() else {
+                    assert!(
+                        c.malformed.is_some(),
+                        "{}: no contract, and no reason",
+                        c.rel
+                    );
+                    assert!(c.edges.is_empty(), "{}: refused, and read", c.rel);
+                    continue;
+                };
+                assert_eq!(c.edges.len(), contract.edges.len(), "{}", c.rel);
+                for (l, s) in c.edges.iter().zip(&contract.edges) {
+                    assert_eq!(l.relationship, s.relationship, "{}", c.rel);
+                    assert_eq!(
+                        l.direction.as_deref().unwrap_or_default(),
+                        s.direction,
+                        "{}",
+                        c.rel
+                    );
+                    if l.target != s.target {
+                        assert!(s.target.is_empty(), "{}: two targets", c.rel);
+                        apart.push(c.rel.clone());
+                    }
+                }
+            }
+            let by_lint = source_classes(&edge_views(&classes));
+            if apart.len() == before {
+                assert_eq!(
+                    by_lint,
+                    sdk_source_classes(files),
+                    "{dir}: `lint` and the SDK derive different source classes"
+                );
+            }
+            exempting += usize::from(!by_lint.is_empty());
+        }
+        assert!(
+            exempting >= 11,
+            "{exempting} ontologies have a source class: the comparison is of empty sets"
+        );
+        assert_eq!(
+            apart,
+            [
+                "yidam/cli/tests/fixtures/findings-corpus/declarations/.yidam/corpus/edge-target-not-a-string.ont.yml",
+                "yidam/sdks/conformance/cases/edge-target-not-a-string/repo/.yidam/corpus/report.ont.yml",
+            ],
+            "the files written to show `edge-target-not-a-string`, and no other"
+        );
+    }
+
+    /// Every class the SDK's derivation reads as pointed at, asked of it the only way it
+    /// answers: each named class is given a self-edge, which points at nothing, so that none
+    /// is silent, and whatever is then not a source class is pointed at.
+    fn pointed_by_the_sdk(view: &[EdgeView<'_>]) -> HashSet<String> {
+        let mut names: BTreeSet<&str> = view.iter().map(|v| v.name).collect();
+        names.extend(
+            view.iter()
+                .flat_map(|v| v.edges.iter().map(|e| e.target.as_str())),
+        );
+        let mut contracts = as_contracts(view);
+        let declared: HashSet<String> = contracts.iter().map(|c| c.name.clone()).collect();
+        contracts.extend(names.iter().filter(|n| !declared.contains(**n)).map(|n| {
+            yidam_core::ontology::OntologyClass {
+                name: (*n).to_string(),
+                ..Default::default()
+            }
+        }));
+        for c in &mut contracts {
+            c.edges.push(yidam_core::ontology::OntologyEdge {
+                relationship: "itself".into(),
+                target: c.name.clone(),
+                direction: "out".into(),
+                ..Default::default()
+            });
+        }
+        let sources = yidam_core::ontology::source_classes(&contracts);
+        names
+            .into_iter()
+            .filter(|n| !sources.contains(*n))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// [`pointed_classes`] is the reading of `direction:` the CLI still holds, for
+    /// `sink_classes` and the replay's expectations, which the SDK has no function for. It is
+    /// held here to the SDK's reading, over every shipped ontology and over each arm.
+    #[test]
+    fn pointed_classes_reads_direction_as_the_sdk_derivation_does() {
+        let arms = classes(&[
+            (
+                "out",
+                "edges:\n  - relationship: r\n    target: a\n    direction: out\n",
+            ),
+            (
+                "in",
+                "edges:\n  - relationship: r\n    target: b\n    direction: in\n",
+            ),
+            ("unsaid", "edges:\n  - relationship: r\n    target: c\n"),
+            (
+                "odd",
+                "edges:\n  - relationship: r\n    target: d\n    direction: Out\n",
+            ),
+            ("own", "edges:\n  - relationship: r\n    target: own\n"),
+            ("silent", "label: Silent\n"),
+        ]);
+        let view = edge_views(&arms);
+        let pointed: HashSet<String> = pointed_classes(&view)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            pointed,
+            ["a", "in", "unsaid", "c", "odd", "d"]
+                .map(str::to_string)
+                .into(),
+        );
+        assert_eq!(pointed, pointed_by_the_sdk(&view));
+
+        for (dir, files) in shipped_ontologies() {
+            let parsed: Vec<Class> = files
+                .into_iter()
+                .map(|(rel, text)| Class::parse(rel, text))
+                .collect();
+            let view = edge_views(&parsed);
+            let pointed: HashSet<String> = pointed_classes(&view)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            assert_eq!(pointed, pointed_by_the_sdk(&view), "{dir}");
+        }
+    }
+
+    /// **The difference #2707 found.** A null entry under `edges:` was an edge to `lint` and
+    /// nothing to the SDK. With no direction it named both ends, so the class holding it read
+    /// as pointed at, by itself: `reach` here stopped being a source class for `lint`, and
+    /// `orphan-in` reported its instances, while the SDK went on exempting them. Measured on
+    /// `examples/streamflow` with a `-` appended to `reach.ont.yml`: one `orphan-in` finding
+    /// more, and nothing naming the dash.
+    #[test]
+    fn a_null_edge_entry_is_no_edge_to_either_model() {
+        let files = [
+            (
+                ".yidam/corpus/reach.ont.yml".to_string(),
+                "edges:\n  - relationship: measured-by\n    target: gage\n    direction: out\n  -\n  - ~\n"
+                    .to_string(),
+            ),
+            (
+                ".yidam/corpus/gage.ont.yml".to_string(),
+                "edges:\n  - relationship: sources-from\n    target: concept\n    direction: out\n"
+                    .to_string(),
+            ),
+        ];
+        let parsed: Vec<Class> = files
+            .iter()
+            .map(|(rel, text)| Class::parse(rel.clone(), text.clone()))
+            .collect();
+        assert!(parsed.iter().all(|c| c.malformed.is_none()));
+        assert_eq!(parsed[0].edges.len(), 1);
+        assert_eq!(parsed[0].contract().unwrap().edges.len(), 1);
+        let by_lint = source_classes(&edge_views(&parsed));
+        assert_eq!(by_lint, HashSet::from(["reach".to_string()]));
+        assert_eq!(by_lint, sdk_source_classes(&files));
+
+        // Only null is dropped. Any other entry that is not a mapping is refused with the
+        // file, in the words it always was.
+        let refused = Class::parse(
+            ".yidam/corpus/reach.ont.yml",
+            "edges:\n  - just-a-string\n  - relationship: r\n    target: b\n",
+        );
+        assert_eq!(
+            refused.malformed.as_deref(),
+            Some("invalid type: string \"just-a-string\", expected struct ClassEdge at line 2, column 5")
+        );
+        // And an `edges:` that is null declares none, as it did.
+        let none = Class::parse(".yidam/corpus/reach.ont.yml", "edges: ~\n");
+        assert!(none.malformed.is_none() && none.edges.is_empty());
     }
 
     /// Either end may state who authors an edge, and each arm of `direction:` is read the way
