@@ -5,6 +5,7 @@ import { DOCS_BASE, REPO_BASE, docId, findMdFiles, publishedIds, resolveFrom } f
 import { MAIN_ID, movedNotes } from './moved-notes.ts';
 import { addReplays } from './replays.ts';
 import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
+import { exampleLanguages } from './example-languages.ts';
 
 /** The repository this site publishes, and the branch it is built from. */
 export const REPO_URL = 'https://github.com/goedelsoup/yidam';
@@ -65,7 +66,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
         gfm: true,
         smartypants: false,
         syntaxHighlight: 'shiki',
-        shikiConfig: { theme: 'github-dark' },
+        shikiConfig: { theme: 'github-dark', langs: exampleLanguages },
         rehypePlugins: [
           rewriteRepoLinks({
             repoRoot,

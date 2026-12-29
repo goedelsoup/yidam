@@ -96,6 +96,22 @@ check('the badge weights files by lines', badge('dist-quality-test').message ===
 checkReadingPaths(join(site, 'dist-quality-test'));
 checkMovedNotes(join(site, 'dist-quality-test'));
 
+// A missing Shiki grammar still builds successfully, but emits plaintext.
+for (const [route, language, count] of [
+  ['rfcs/0043-inline-regen-and-count', 'dafny', 1],
+  ['rfcs/0024-policy-as-code', 'rego', 2],
+  ['rfcs/0079-rules-read-another-corpus-through-a-role', 'rego', 1],
+  ['walkthroughs/one-role-over-many-corpora', 'rego', 1],
+]) {
+  const blocks = page('dist-quality-test', route).match(/<pre\b[^>]*>[\s\S]*?<\/pre>/g) ?? [];
+  const examples = blocks.filter(block => block.includes('data-language="' + language + '"'));
+  check(route + ' retains its ' + language + ' fences', examples.length === count);
+  for (const example of examples) {
+    const colors = new Set([...example.matchAll(/<span style="color:([^";]+)/g)].map(match => match[1]));
+    check(route + ' highlights ' + language + ' tokens', colors.size > 1);
+  }
+}
+
 const overview = page('dist-quality-test', 'quality');
 const tests = page('dist-quality-test', 'quality/tests');
 const coverage = page('dist-quality-test', 'quality/coverage');
