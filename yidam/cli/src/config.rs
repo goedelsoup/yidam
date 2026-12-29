@@ -1185,6 +1185,26 @@ pub struct ServeConfig {
     /// ```
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    /// Whether an HTTP server started against this corpus announces itself to the other
+    /// programs its user runs (RFC-0104), or the bind decides when absent.
+    ///
+    /// **Absent is not `false`.** With no key a server on loopback announces and one on any
+    /// other bind does not, because the first is started by hand and the second is a
+    /// deployment. `false` is for a corpus whose servers should never be listed, and `true`
+    /// for one whose deployment has a reader on the same machine. `--announce` and
+    /// `--no-announce` override it for one run, and `YIDAM_SERVE_ANNOUNCE` for one person.
+    ///
+    /// The announcement is one file outside the checkout, readable by the user who started
+    /// the server, and it never holds a token.
+    ///
+    /// ```toml
+    /// [serve]
+    /// announce = false
+    /// ```
+    // Read by the HTTP transport, which a light build does not have.
+    #[cfg_attr(not(feature = "serve-http"), allow(dead_code))]
+    #[serde(default)]
+    pub announce: Option<bool>,
     /// `[serve.oauth]`: what this corpus says about the people an OAuth subject names (#427).
     ///
     /// Only the corpus half. The identity provider a deployment trusts — its issuer, its keys,

@@ -5320,6 +5320,150 @@ export interface YidamReportEnvelope {
       };
     };
   };
+  /**
+   * `serve --list` only. The per-user directory the announcements were read from (RFC-0104).
+   */
+  directory?: string;
+  /**
+   * `serve --list` only. The announced servers that answered `/healthz` as themselves. A program that wants running servers reads this list and nothing else.
+   */
+  servers?: {
+    /**
+     * Always `running`: the server answered, and named the instance its file holds.
+     */
+    state: "running";
+    /**
+     * The version of the announcement file. A reader lists a newer one as `unread`.
+     */
+    format: number;
+    /**
+     * 128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header.
+     */
+    instance: string;
+    /**
+     * The server's process id. Reported, and never used as proof that the server is up.
+     */
+    pid: number;
+    /**
+     * When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`.
+     */
+    started: string;
+    /**
+     * The MCP endpoint, as a URL a program on this machine can connect to.
+     */
+    endpoint: string;
+    /**
+     * The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`.
+     */
+    bind: string;
+    /**
+     * The port the server holds.
+     */
+    port: number;
+    /**
+     * `none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from.
+     */
+    auth: string;
+    /**
+     * The release of the binary that is serving.
+     */
+    version: string;
+    /**
+     * The MCP contract version that binary speaks.
+     */
+    contract: string;
+    /**
+     * The corpora the server serves. One today.
+     */
+    corpora: {
+      /**
+       * The checkout served, or null under `--bundle`.
+       */
+      root: string | null;
+      /**
+       * The handshake's `corpus.domain`.
+       */
+      domain: string;
+      /**
+       * What `--bundle` was given, or null for a checkout.
+       */
+      bundle: string | null;
+    }[];
+  }[];
+  /**
+   * `serve --list` only. Every other announcement file, and what became of it.
+   */
+  not_running?: {
+    /**
+     * `stale`: the connection was refused, or the answer named another instance or none, so the server is gone and its file was removed. `unanswered`: no answer in time, so nothing is known and the file was left. `unread`: a newer format or not an announcement, and the file was left.
+     */
+    state: "stale" | "unanswered" | "unread";
+    /**
+     * True when this reader removed the file, which it does for a `stale` entry and no other. Absent otherwise.
+     */
+    removed?: boolean;
+    /**
+     * The file, for an `unread` entry. Absent otherwise.
+     */
+    path?: string;
+    /**
+     * The version of the announcement file. A reader lists a newer one as `unread`.
+     */
+    format?: number;
+    /**
+     * 128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header.
+     */
+    instance?: string;
+    /**
+     * The server's process id. Reported, and never used as proof that the server is up.
+     */
+    pid?: number;
+    /**
+     * When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`.
+     */
+    started?: string;
+    /**
+     * The MCP endpoint, as a URL a program on this machine can connect to.
+     */
+    endpoint?: string;
+    /**
+     * The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`.
+     */
+    bind?: string;
+    /**
+     * The port the server holds.
+     */
+    port?: number;
+    /**
+     * `none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from.
+     */
+    auth?: string;
+    /**
+     * The release of the binary that is serving.
+     */
+    version?: string;
+    /**
+     * The MCP contract version that binary speaks.
+     */
+    contract?: string;
+    /**
+     * The corpora the server serves. One today.
+     */
+    corpora?: {
+      /**
+       * The checkout served, or null under `--bundle`.
+       */
+      root: string | null;
+      /**
+       * The handshake's `corpus.domain`.
+       */
+      domain: string;
+      /**
+       * What `--bundle` was given, or null for a checkout.
+       */
+      bundle: string | null;
+    }[];
+  }[];
 }
 export interface ALintCheck {
   id: CheckId;

@@ -306,6 +306,8 @@ pub const SUITE_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/home");
 ///   configures (#1841), and the suite asserts the fixture's.
 /// - `TZ=UTC`: the zone a commit the binary writes is stamped in, as on the runner.
 /// - `LC_ALL=C`: the messages git and the binary print, in one language.
+/// - `YIDAM_SERVE_ANNOUNCE=0`: a `serve --http` a test starts writes no announcement
+///   (RFC-0104) and prints no line about one. `serve_announce.rs` removes it to test them.
 pub const PINNED: &[(&str, &str)] = &[
     ("HOME", SUITE_HOME),
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
@@ -315,6 +317,7 @@ pub const PINNED: &[(&str, &str)] = &[
     ("GIT_CONFIG_VALUE_0", "true"),
     ("TZ", "UTC"),
     ("LC_ALL", "C"),
+    ("YIDAM_SERVE_ANNOUNCE", "0"),
 ];
 
 /// The bootstrap skill, repo-relative.

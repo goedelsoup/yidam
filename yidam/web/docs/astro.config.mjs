@@ -286,6 +286,7 @@ const sidebar = [
       { slug: 'rfcs/0101-a-corpus-declares-what-it-must-answer', label: '0101 · a corpus declares what it must answer' },
       { slug: 'rfcs/0102-an-elector-authorizes-a-run-in-advance', label: '0102 · an elector authorizes a run in advance' },
       { slug: 'rfcs/0103-a-person-reads-claims-against-their-sources', label: '0103 · a person reads claims against their sources' },
+      { slug: 'rfcs/0104-a-running-server-announces-itself', label: '0104 · a running server announces itself' },
     ],
   },
   {

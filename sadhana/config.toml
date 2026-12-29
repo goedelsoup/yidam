@@ -250,6 +250,13 @@ act = "when-identity"
 # tools; a remote vector index is still asked.
 # offline_sources = true
 
+# Whether an HTTP server started against this corpus announces itself to the other programs
+# its user runs, so `yidam serve --list` and a viewer can find it. Absent, the bind decides: a
+# server on loopback announces and one on any other bind does not. `false` means none does.
+# The announcement is one file outside this checkout, readable only by whoever started the
+# server, and it never holds a token. `serve --no-announce` and `--announce` decide for one run.
+# announce = false
+
 # Which canonical tools the server serves. Absent, every tool its tiers back. A client is sent
 # every tool definition with every request, so a tool it never calls costs tokens on each one.
 # Every other canonical tool refuses with `not-in-profile`, and the handshake lists these as
