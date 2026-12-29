@@ -97,22 +97,66 @@ async function untar(view) {
 //
 // From this line to "end of the pure reading" nothing reads the DOM or the network.
 
+// A reader of fenced blocks, given every line in order: whether the line is `shown`, whether it is
+// a fence (`edge`), and whether the block before it `ended` with its list item. The Rust SDK's
+// `Fences` (#3085, #3137), which says where it leaves Markdown.
+function fenceReader() {
+  const run = (t) => /^(`{3,}(?!.*`)|~{3,}|)(.*?)\s*$/s.exec(t).slice(1);
+  let items = [];
+  let open = null;
+  let code = null;
+  return (raw) => {
+    let line = raw;
+    while (line.includes('\t')) line = line.replace('\t', ' '.repeat(4 - (line.indexOf('\t') % 4)));
+    let text = line.trimStart();
+    if (!text) return { shown: !!open };
+    let column = line.length - text.length;
+    const inside = items.length;
+    items = items.filter((item) => column >= item);
+    const ended = !!open && items.length < inside;
+    if (ended) open = null;
+    if (open) {
+      const [mark, rest] = run(text);
+      const edge = mark[0] === open.mark[0] && mark.length >= open.mark.length && !rest && column <= open.deepest;
+      if (edge) open = null;
+      return { shown: true, edge };
+    }
+    if (code !== null && column >= code) return { shown: false, ended };
+    code = null;
+    let deepest = Infinity;
+    for (let m; (m = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(text)); text = text.slice(m[0].length)) {
+      const item = column + m[1].length + 1;
+      if (m[2].length > 4 || m[0] === text) {
+        items.push(item);
+        if (run(text.slice(m[0].length))[0]) code = item + 4;
+        return { shown: false, ended };
+      }
+      column += m[0].length;
+      items.push(column);
+      deepest = column + 3;
+    }
+    const [mark] = run(text);
+    if (mark) open = { mark, deepest };
+    return { shown: !!open, edge: !!open, ended };
+  };
+}
+
 // Prose as blocks: `{kind: 'p' | 'h' | 'li' | 'quote' | 'pre', text}`. Enough markdown for the
 // paragraphs a corpus is written in. A shape it does not know stays a paragraph, words intact.
 function proseBlocks(text) {
   const out = [];
   let open = null;
   let fence = null;
-  let marker = '';
+  const read = fenceReader();
   for (const line of text.split('\n')) {
-    // A block closes at its own character, at least as long, with nothing after it (#3085).
-    const [, run, rest] = /^\s*(`{3,}(?!.*`)|~{3,}|)(.*?)\s*$/s.exec(line);
-    if (fence ? run[0] === marker[0] && run.length >= marker.length && !rest : run) {
-      if (fence) { out.push(fence); fence = null; } else { fence = { kind: 'pre', text: '' }; marker = run; }
+    const { shown, edge, ended } = read(line);
+    if (ended && fence) { out.push(fence); fence = null; }
+    if (edge) {
+      if (fence) { out.push(fence); fence = null; } else fence = { kind: 'pre', text: '' };
       open = null;
       continue;
     }
-    if (fence) { fence.text += (fence.text ? '\n' : '') + line; continue; }
+    if (shown) { fence.text += (fence.text ? '\n' : '') + line; continue; }
     const trimmed = line.trim();
     if (!trimmed) { open = null; continue; }
     let m;
