@@ -903,7 +903,8 @@ fn sidebar_entries(literal: &str) -> Vec<(&'static str, String)> {
         }
         for key in ["slug", "link"] {
             let needle = format!("{key}: '");
-            if let Some((_, rest)) = line.split_once(&needle) {
+            // Every one on the line: the older upgrade notes are listed on a single line.
+            for rest in line.split(&needle).skip(1) {
                 let value = rest
                     .split_once('\'')
                     .expect("an unterminated sidebar string")

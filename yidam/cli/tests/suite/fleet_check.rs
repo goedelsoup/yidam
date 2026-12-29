@@ -126,11 +126,11 @@ fn a_lint_change_fails_unless_an_upgrade_note_names_the_check() {
         "{said}"
     );
 
-    // `docs/upgrading.md` names this check under `cli/v0.35.0`.
+    // The upgrade notes name this check under `cli/v0.35.0`, on whichever page holds that now.
     let noted = fleet.wrapped("noted", &lint_gains("resolution-independence-mismatch"));
     let run = fleet.check(&noted, &[]);
     run.ok();
-    assert!(run.said().contains("[docs/upgrading.md]"), "{}", run.said());
+    assert!(run.said().contains("[docs/upgrading"), "{}", run.said());
 }
 
 #[test]

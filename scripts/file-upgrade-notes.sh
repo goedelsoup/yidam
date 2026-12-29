@@ -19,6 +19,9 @@
 # that already exists — a note merged after the first filing but before the tag — puts the new
 # notes at the top of it.
 #
+# Then `scripts/trim-upgrade-notes.py` moves the releases that are no longer among the newest to
+# the pages for their ranges, so the document does not grow with every release (#2784).
+#
 # Every problem is reported before anything is written, so a refusal leaves the tree untouched.
 
 set -euo pipefail
@@ -48,6 +51,12 @@ esac
 if [ -f "$DOC" ] && ! grep -qxF "$ANCHOR" "$DOC"; then
   problems+=("$DOC has no line reading: $ANCHOR")
 fi
+
+# The trim is asked first, while nothing is written yet.
+TRIM="scripts/trim-upgrade-notes.py"
+while IFS= read -r line; do
+  [ -n "$line" ] && problems+=("${line#refused: }")
+done < <(python3 "$TRIM" --check --filed "$TAG" 2>&1 || printf 'refused: %s --check failed\n' "$TRIM")
 
 notes=()
 if [ -d "$DIR" ]; then
@@ -112,6 +121,7 @@ for name in "${notes[@]}"; do
   rm -f "$DIR/$name"
 done
 git add -A -- "$DOC" "$DIR"
+python3 "$TRIM" --filed "$TAG"
 
 printf 'filed %d note(s) under %s in %s; review and commit it before cutting the tag\n' \
   "${#notes[@]}" "$heading" "$DOC" >&2

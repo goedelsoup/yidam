@@ -12,7 +12,7 @@ hardest where a misread costs the reader a broken repository.
 
 | Tier | Pages | Sentence ceiling |
 |---|---|---|
-| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading`, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference` | 20 words |
+| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading` and its older pages, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference` | 20 words |
 | **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
 | **3 — voice preserved** | Argument and narrative: `what-yidam-is`, `aesthetic-direction`, `contributing`, `versioning`, `walkthroughs/`, `research/`, `rfcs/` | none |
 

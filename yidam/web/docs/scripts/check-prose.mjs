@@ -72,8 +72,14 @@ export function isTier3(rel) {
     || ['what-yidam-is.md', 'aesthetic-direction.md', 'contributing.md', 'versioning.md'].includes(rel);
 }
 
+/**
+ * The pages `scripts/trim-upgrade-notes.py` moves old releases to. By name and not listed: the
+ * script makes one when a release is filed, and it holds text that was Tier 1 on `upgrading.md`.
+ */
+export const isUpgradeRange = (rel) => /^upgrading-\d+-\d+-to-\d+-\d+\.md$/.test(rel);
+
 export function tierOf(rel) {
-  if (TIER1.has(rel)) return 1;
+  if (TIER1.has(rel) || isUpgradeRange(rel)) return 1;
   if (TIER2.has(rel)) return 2;
   if (isTier3(rel)) return 3;
   return null; // unassigned — a failure, never a default

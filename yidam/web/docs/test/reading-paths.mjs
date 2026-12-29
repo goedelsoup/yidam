@@ -15,7 +15,7 @@ export function checkReadingPaths(dir, base = '/yidam') {
   }
   const chapters = group('Guides / How yidam works');
   const examples = group('Guides / Walkthroughs');
-  const reference = ['CLI and tools', 'Ontology', 'Governance', 'The model']
+  const reference = ['CLI and tools', 'Older upgrade notes', 'Ontology', 'Governance', 'The model']
     .flatMap(name => group('Reference / ' + name));
 
   // Section links must work without expanding the sidebar, including on a
@@ -57,7 +57,7 @@ export function checkReadingPaths(dir, base = '/yidam') {
       const links = [...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]);
       assert.deepEqual(links, ids.map(slug => `${base}/${slug}/`), id);
       assert.equal(nav.match(/aria-current="page"/g)?.length, 1, id);
-      assert.equal(nav.match(/<details\b/g)?.length, ids[0] === 'guides' ? 2 : 4, id);
+      assert.equal(nav.match(/<details\b/g)?.length, ids[0] === 'guides' ? 2 : 5, id);
     }
   }
 

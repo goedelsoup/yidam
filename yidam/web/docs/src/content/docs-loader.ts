@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { DOCS_BASE, REPO_BASE, docId, findMdFiles, publishedIds, resolveFrom } from './docs-source.ts';
+import { MAIN_ID, movedNotes } from './moved-notes.ts';
 import { addReplays } from './replays.ts';
 import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
 
@@ -77,6 +78,8 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
         ],
       });
 
+      const headings = new Map<string, string[]>();
+
       await Promise.all(
         files.map(async (filePath) => {
           const id = docId(filePath, absBase);
@@ -93,6 +96,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
           });
 
           const parsed = await parseData({ id, data, filePath });
+          headings.set(id, metadata.headings.map((h) => h.slug));
 
           store.set({
             id,
@@ -109,6 +113,13 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
           });
         }),
       );
+
+      // After every page is rendered, because it names headings on other pages.
+      const notes = store.get(MAIN_ID);
+      if (notes?.rendered) {
+        const html = movedNotes(headings) + notes.rendered.html;
+        store.set({ ...notes, rendered: { ...notes.rendered, html } });
+      }
     },
   };
 }
