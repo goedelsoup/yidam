@@ -390,6 +390,11 @@ fn a_pin_that_cannot_be_edited_is_refused_before_anything_changes() {
             "line 4 ",
         ),
         ("a conflict", format!("{table}<<<<<<< ours\n"), "line 4 "),
+        (
+            "a list of features it cannot read",
+            format!("{table}[build]\nfeatures = [\"\\u0061\"]\n"),
+            "line 5 ",
+        ),
     ] {
         let (run, repo) = up.re_vendor(Some(&text));
         let said = run.failed().stderr.clone();
@@ -416,38 +421,31 @@ fn a_pin_that_cannot_be_edited_is_refused_before_anything_changes() {
 }
 
 /// The update reads the declaration in every spelling it keeps, so the `[tools]` entry is still
-/// withheld where the release lacks a feature. The build tasks read one line only, so it says
-/// when they would read something else.
+/// withheld where the release lacks a feature.
 #[test]
 fn a_re_vendor_withholds_a_release_that_lacks_a_feature_however_it_is_spelled() {
     let up = Upstream::new();
     let p = up.before().render();
-    let hint = "read [build] features as";
-    for (what, text, hinted) in [
+    for (what, text) in [
         (
             "one line",
             format!("{p}[build]\nfeatures = [\"index\", \"a\"]\n"),
-            false,
         ),
         (
             "lines",
             format!("{p}[build]\nfeatures = [\n  \"index\",\n  \"a\",\n]\n"),
-            true,
         ),
         (
             "literal",
             format!("{p}[build]\nfeatures = ['index', 'a']\n"),
-            true,
         ),
         (
             "inline",
             format!("build = {{ x = [1], features = [\"index\", \"a\"] }}\n{p}"),
-            true,
         ),
         (
             "dotted",
             format!("build.features = [\"index\", \"a\"]\n{p}"),
-            true,
         ),
     ] {
         let (run, repo) = up.survives(what, &text);
@@ -458,7 +456,8 @@ fn a_re_vendor_withholds_a_release_that_lacks_a_feature_however_it_is_spelled() 
             run.stdout
         );
         assert!(!tools.contains("github:goedelsoup"), "{what}: {tools}");
-        assert_eq!(run.stderr.contains(hint), hinted, "{what}: {}", run.stderr);
+        // The build tasks read what this does, so there is nothing to warn about (#3132).
+        assert!(!run.stderr.contains("WARNING"), "{what}: {}", run.stderr);
     }
     // Another table's `features` is not this repository's declaration.
     let other = format!("{p}[mine]\nfeatures = [\"a\"]\n");
