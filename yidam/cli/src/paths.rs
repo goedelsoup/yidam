@@ -191,6 +191,23 @@ pub fn named_root(dir: &Path) -> PathBuf {
         .unwrap_or_else(|_| dir.to_path_buf())
 }
 
+/// The directory whose `.yidam.toml` a command about the pin reads.
+///
+/// A root that is named is a corpus, by [`resolve_root`]'s rule. With none named it is the
+/// nearest directory at or above this one that holds the pin or a `.yidam/`, and not git's
+/// toplevel: `yidam-vendor-status` runs in the directory of the `mise.toml`, which may be below
+/// it, and in a fresh `yidam clone`, which has a pin and no `.yidam/` yet.
+pub(crate) fn pinned_root(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
+    if explicit.is_some() || env.path(&env::ROOT).is_some() {
+        return resolve_root_noted(explicit, env);
+    }
+    let here = std::env::current_dir().context("reading the working directory")?;
+    let holds =
+        |d: &&Path| d.join(crate::provenance::MANIFEST).is_file() || d.join(".yidam").is_dir();
+    let nearest = here.ancestors().find(holds).map(Path::to_path_buf);
+    Ok(nearest.unwrap_or(here))
+}
+
 /// A repository `yidam clone` made, in which no bootstrap has run yet.
 ///
 /// `clone` writes `.yidam.toml`, copies the template and runs `git init`. `.yidam/` is
