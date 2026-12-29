@@ -743,6 +743,54 @@ mod typed {
     }
 }
 
+/// Remove every scratch tree and scratch index this process made, whoever holds them.
+///
+/// For a process about to exit that left a read behind on another thread (#2724), where `Drop`
+/// never runs.
+pub(crate) fn clear_own_scratch(root: &Path) {
+    let git_dir = git(root, None, &["rev-parse", "--absolute-git-dir"], None);
+    let dirs = [Some(std::env::temp_dir()), git_dir.ok().map(PathBuf::from)];
+    for entry in dirs
+        .into_iter()
+        .flatten()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flat_map(Iterator::flatten)
+    {
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .is_some_and(|n| scratch_of(std::process::id(), n))
+        {
+            let path = entry.path();
+            let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
+        }
+    }
+}
+
+/// Whether `name` is a scratch name process `pid` wrote: `yidam-run-<what>-<pid>-<n>` from
+/// [`Scratch::new`], or `yidam-run-<pid>-<n>-index` from [`TempIndex::new`].
+///
+/// The whole name is matched, because the count at its end can be another process's id.
+fn scratch_of(pid: u32, name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("yidam-run-") else {
+        return false;
+    };
+    let (owner, count) = match rest.strip_suffix("-index") {
+        Some(index) => match index.split_once('-') {
+            Some(parts) => parts,
+            None => return false,
+        },
+        None => {
+            let mut parts = rest.rsplitn(3, '-');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(count), Some(owner), Some(_)) => (owner, count),
+                _ => return false,
+            }
+        }
+    };
+    owner == pid.to_string() && !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
+}
+
 #[cfg(test)]
 mod declarations_tests {
     use std::path::Path;
@@ -897,5 +945,35 @@ mod passed_tests {
     #[test]
     fn nothing_is_passed_that_a_declaration_does_not_name_beyond_the_base() {
         assert!(passed(names(&["AWS_PROFILE", "SECRET"]), &[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod scratch_tests {
+    use super::{scratch_of, Scratch, TempIndex};
+
+    /// Both kinds of name are matched as they are really written, and another process's never is,
+    /// though its count can be this one's id.
+    #[test]
+    fn only_a_scratch_name_of_the_process_is_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::fixture::init(dir.path());
+        let name = |p: &std::path::Path| p.file_name().unwrap().to_str().unwrap().to_string();
+        let tree = Scratch::new("land-drafts").unwrap();
+        let index = TempIndex::new(dir.path(), "run").unwrap();
+        for own in [name(tree.path()), name(index.path())] {
+            assert!(scratch_of(std::process::id(), &own), "{own}");
+            assert!(!scratch_of(std::process::id() + 1, &own), "{own}");
+        }
+        for other in [
+            "yidam-run-in-4000-7",
+            "yidam-run-4000-7-index",
+            "yidam-run-in-7",
+            "yidam-run-7-index",
+            "yidam-propose-7-1-index",
+            "yidam-7-1",
+        ] {
+            assert!(!scratch_of(7, other), "{other}");
+        }
     }
 }

@@ -626,6 +626,14 @@ The command finds the root with git, so a subdirectory works. A linked worktree 
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
+**A hook stops reading after 20 seconds.** The scaffold gives it 30, and a hook killed there loses
+its round. At 20 it records what it has and names each part it did not read. The parts are read in
+this order: the phases in flight, the findings, the due clocks, the manifest's steps.
+
+A part that was not read is never recorded as clean. The record lists it under `unread`. It keeps
+what the last round to read that part saw, so nothing that moved is lost. `yidam doctor` warns
+until a full round replaces it. `yidam cycle --record` reads every part, with no limit.
+
 **A hook reads the network at most once a day.** The `template` clock's
 [listing is kept](#template-how-far-behind-the-origin) in `.yidam/loop/`. A refresh gets two seconds.
 

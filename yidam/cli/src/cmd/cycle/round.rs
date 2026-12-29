@@ -34,6 +34,7 @@
 //! or blocked *now*, which already fails on every arrival that gates.
 
 use anyhow::{Context as _, Result};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{acts, CycleReport};
@@ -56,6 +57,63 @@ pub struct Finding {
     pub gate: String,
     pub check: String,
     pub node: String,
+}
+
+/// One of the four parts a round is read in, and the field of [`Round`] that holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Half {
+    InFlight,
+    Findings,
+    Due,
+    StaleSteps,
+}
+
+impl Half {
+    /// In the order they are read. The findings come early, because what a turn did to them is
+    /// what a stop is asked, and a limit that runs out costs the halves at the end.
+    pub const ALL: [Self; 4] = [Self::InFlight, Self::Findings, Self::Due, Self::StaleSteps];
+
+    /// The half as a reader is told of it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::InFlight => "the phases in flight",
+            Self::Findings => "the lint and graph-check findings",
+            Self::Due => "the due clocks",
+            Self::StaleSteps => "the manifest's steps",
+        }
+    }
+}
+
+/// A half a round did not read (#2724).
+///
+/// The record's list for that half is then **not what this round saw**. It is what the last round
+/// that read the half saw, so the next full round is compared with something real. With no such
+/// round the list is empty, and `last_read` is `None`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Unread {
+    pub half: Half,
+    pub why: String,
+    /// The commit the last round to read this half stood on, in full.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<String>,
+}
+
+/// The halves that were not read, each with why.
+pub(crate) fn parts(unread: &[Unread]) -> String {
+    let each: Vec<String> = unread
+        .iter()
+        .map(|u| format!("{} ({})", u.half.name(), u.why))
+        .collect();
+    format!("not read: {}", each.join("; "))
+}
+
+/// [`parts`], and the command that reads them.
+pub(crate) fn not_read(unread: &[Unread]) -> String {
+    format!(
+        "{} — `yidam cycle --record` reads every part, with no limit",
+        parts(unread)
+    )
 }
 
 /// What one round saw. Identities only: the delta is over what is present, and the details
@@ -88,6 +146,10 @@ pub struct Round {
     /// The tips the ledger of acts was read from, so `cycle acts` can say what was settled since.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acts: Vec<String>,
+    /// The halves this round did not read, which are never to be taken as clean. Absent when it
+    /// read them all, as every round but a hook's does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<Unread>,
 }
 
 impl Round {
@@ -124,8 +186,27 @@ impl Round {
             in_flight,
             proposals: proposals(root),
             fingerprint: None,
-            gates: Some(acts::Gates::of(&report.blocked, &report.findings)),
+            gates: (!report.is_unread(Half::Findings))
+                .then(|| acts::Gates::of(&report.blocked, &report.findings)),
             acts: acts::tips(root),
+            unread: report.unread.clone(),
+        }
+    }
+
+    /// Give each unread half what `last` holds for it, and say which commit that was read at.
+    pub(crate) fn carry(&mut self, last: Option<&Self>) {
+        let Some(last) = last else { return };
+        for u in &mut self.unread {
+            match u.half {
+                Half::InFlight => self.in_flight.clone_from(&last.in_flight),
+                Half::Findings => self.findings.clone_from(&last.findings),
+                Half::Due => self.due.clone_from(&last.due),
+                Half::StaleSteps => self.stale_steps.clone_from(&last.stale_steps),
+            }
+            u.last_read = match last.unread.iter().find(|l| l.half == u.half) {
+                Some(before) => before.last_read.clone(),
+                None => Some(last.head.clone()),
+            };
         }
     }
 
@@ -386,10 +467,34 @@ pub struct SinceLast {
     pub in_flight: Moved<String>,
     /// Proposal heads opened, and heads gone — merged or deleted.
     pub proposals: Moved<String>,
+    /// The halves compared with a round before [`Self::head`]'s, which did not read them, and the
+    /// commit that round stood on. In the text only.
+    #[serde(skip)]
+    pub earlier: Vec<(Half, String)>,
 }
 
 impl SinceLast {
-    pub fn between(last: &Round, now: &Round) -> Self {
+    /// The delta, or the sentence saying there is none: `last` holds a half that no round on this
+    /// branch had read, so anything in it now would look like an arrival.
+    pub fn of(last: &Round, now: &Round) -> std::result::Result<Self, String> {
+        let never: Vec<&str> = last
+            .unread
+            .iter()
+            .filter(|u| u.last_read.is_none())
+            .map(|u| u.half.name())
+            .collect();
+        if never.is_empty() {
+            return Ok(Self::between(last, now));
+        }
+        Err(format!(
+            "the last round on this branch ran out of time before reading {}, and none before it \
+             had — `yidam cycle --record` reads every part, and until then there is nothing to \
+             compare against",
+            never.join(" and ")
+        ))
+    }
+
+    fn between(last: &Round, now: &Round) -> Self {
         Self {
             head: last.head.clone(),
             findings: Moved::between(&last.findings, &now.findings),
@@ -397,7 +502,24 @@ impl SinceLast {
             stale_steps: Moved::between(&last.stale_steps, &now.stale_steps),
             in_flight: Moved::between(&last.in_flight, &now.in_flight),
             proposals: Moved::between(&last.proposals, &now.proposals),
+            earlier: last
+                .unread
+                .iter()
+                .filter(|u| !now.unread.iter().any(|n| n.half == u.half))
+                .filter_map(|u| Some((u.half, u.last_read.clone()?)))
+                .collect(),
         }
+    }
+
+    /// The round the delta starts from, as a reader is told it, with each half that was last read
+    /// at an earlier one.
+    pub fn since(&self) -> String {
+        let mut out = self.short_head().to_string();
+        for (half, head) in &self.earlier {
+            let head = head.get(..8).unwrap_or(head);
+            let _ = write!(out, " ({} since {head})", half.name());
+        }
+        out
     }
 
     pub fn short_head(&self) -> &str {
