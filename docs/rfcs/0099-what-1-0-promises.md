@@ -329,6 +329,12 @@ each `outputSchema`, refusal codes and profile tool names. Something gone, or ne
 needs a higher minor below 1.0.0 and a higher major from it. The digest ledger stays as it
 is. It says a document changed, and this says which kind of change it was.
 
+> **Amended 2026-12-29 (#2736): the gate reads what a schema allows, and `capabilities`.** This is
+> the owner's decision. It also reads each `type` and `enum`, the result keys that `required` does
+> not list, `additionalProperties` on an argument, and the keys of `capabilities`. An argument that
+> allows less is a break, and so is a result that allows more. A refusal added for a call that used
+> to work is not in the document, so whoever makes the bump places it.
+
 **Answers.**
 
 - Whether the contract reaches 1.0 with the CLI: yes, in the same release.
