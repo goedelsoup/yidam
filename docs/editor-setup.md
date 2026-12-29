@@ -12,14 +12,12 @@ All three obey one rule, from [RFC-0016](rfcs/0016-editor-surface.md):
 
 > **TypeScript computes affordances. The CLI computes verdicts.**
 
-An affordance is a navigation or authoring convenience whose failure mode is *not helping* —
-go-to-definition on an edge, completion in a commit message. A verdict is a statement about
-whether the corpus is sound. Verdicts cross the process boundary as JSON from the binary the
-repository pins, and the editor renders them. It never derives them, because a TypeScript
-re-implementation of the checks is precisely the drift the RFC set exists to close.
+An **affordance** helps you navigate or write. For example, you can follow an edge or complete a commit message.
+A **verdict** tells you whether the corpus passes a check.
+The editor displays JSON verdicts from the CLI version your repository pins.
+This keeps the checks consistent in the editor and the terminal.
 
-**Install the CLI first.** No surface bundles, downloads, or builds a binary; with none
-reachable there is nothing to render. See [Installation](installation.md).
+**[Install the CLI](installation.md) first.** All three tools need an existing binary to display verdicts.
 
 ---
 
@@ -101,9 +99,9 @@ vim.api.nvim_create_autocmd('FileType', {
 })
 ```
 
-`root_dir` matters. The server takes the workspace from `rootUri` when the client sends one,
-and otherwise falls back to `git rev-parse --show-toplevel` from its own cwd. That is not
-necessarily the corpus you meant.
+Set `root_dir` to the corpus root. The server uses the client’s `rootUri` to select the workspace.
+Without it, the server runs `git rev-parse --show-toplevel` from its own working directory.
+That directory may belong to another repository.
 
 `markdown` is there because five of the six quick-fix checks read it: line citations, links and
 catalog entries.
@@ -125,9 +123,9 @@ name = "markdown"
 language-servers = ["marksman", "yidam"]
 ```
 
-Beside `yaml-language-server` rather than instead of it: that one applies the JSON Schemas
-`yidam schema` writes, and the two answer different questions. `yidam schema --settings` prints
-the `yaml.schemas` mapping to paste into an editor that wants one.
+Keep `yaml-language-server` alongside `yidam`. The YAML server applies the JSON Schemas that `yidam schema` writes.
+The yidam server checks the corpus. If your editor needs a `yaml.schemas` mapping, run `yidam schema --settings`.
+Paste the mapping into your editor settings.
 
 A repository may write its own schemas into `.yidam/schemas/`, stricter than the generic
 ones. `yidam schema` marks every file it writes in its `$comment`. A target without the mark
@@ -136,8 +134,8 @@ release wrote unmarked.
 
 ## Install the VS Code extension
 
-Five views over the corpus, lint and `graph-check` verdicts as diagnostics, claim decoration,
-and the inherited mise tasks as editor tasks.
+The extension adds five views, highlights claims and displays findings from `lint` and `graph-check` as diagnostics.
+You can also run inherited mise tasks from the editor.
 
 ### Installing
 
@@ -160,16 +158,12 @@ hand:
 code --install-extension yidam-vscode-<version>.vsix
 ```
 
-VS Code reads the Microsoft Marketplace and nothing else, and this project does not publish
-there — the publisher needs an Azure DevOps organisation that does not exist yet. That is stated
-rather than papered over: a documented install line that cannot succeed is exactly what
-`install-channels.yml` was written to catch.
+VS Code searches the Microsoft Marketplace. The project publishes to Open VSX and GitHub Releases, so use the `.vsix` on VS Code.
 
 ### It activates only in a corpus
 
-`workspaceContains:.yidam.toml` or `.yidam/**`, and nowhere else. Opening a repository that is
-not a derived corpus activates nothing, which is intended — including the yidam template
-repository itself, which has neither.
+The extension activates when the workspace matches `workspaceContains:.yidam.toml` or `.yidam/**`.
+The yidam template itself contains neither, so opening it leaves the extension inactive.
 
 ### How it finds a binary
 
@@ -187,49 +181,43 @@ it is whichever built last. Preferring `PATH` would let one repository's pinned 
 for another's corpus. An explicit `yidam.path` still wins — that is somebody's decision, and
 the rest is a default.
 
-If the binary it finds speaks a report contract this build does not understand, verdict
-features are disabled and the status bar says so. The extension does not guess at an envelope
-it cannot read. `yidam: Show binary and contract status` reports which binary answered.
+If the extension cannot read the CLI’s report format, it disables verdict features.
+The status bar shows the mismatch. Run `yidam: Show binary and contract status` to identify the binary that answered.
 
 ### What a node rests on
 
-A reader looking at a node in the Corpus view could not ask what it is sourced from without
-leaving the view. Sources now hang under the node that cites them, and clicking one opens the
-catalog entry. Only nodes that cite something get children.
+In the **Corpus** view, expand a node to see the sources it cites.
+Select a source to open its catalog entry. Only nodes with citations have children.
 
-The edge comes from the CLI: `catalog audit` gained `cited_by`, naming the corpus instances
-that link to each entry — resolved by the same function `catalog-uncited` gates on. Its
-`used_by` field is kept for compatibility. The editor inverts source → nodes into node → sources, which
-is a re-index of what the report said rather than a second opinion about what a citation is.
+For each catalog entry, `yidam catalog audit` lists citing nodes in `cited_by`.
+It resolves citations the same way as the `catalog-uncited` check.
+The editor groups those citations by node so you can find its sources.
+The report retains `used_by` for compatibility.
 
-An unretrieved source says `not obtained` and is not reddened: that is already a verdict
-elsewhere, in the lint diagnostics and the Health view.
+A source marked `not obtained` has yet to be retrieved.
+Check lint diagnostics or the **Health** view for related findings.
 
-Health also opens with a **Setup** row from `yidam doctor` — the right binary, a recorded
-provenance, a prelude that is not too stale. It is a precondition rather than a gate, so only
-`fail` renders red; a light `reports` install with no vector index warns and is normal. Each
-remedy is stated in a tooltip and never offered as a click.
+The **Setup** row in **Health** shows what `yidam doctor` found.
+It checks the binary, template provenance and age of the prelude.
+Only `fail` appears in red. A missing vector index warning is normal for a light `reports` installation.
+Hover over a finding to see how to fix it.
 
 ### Narrowing a view
 
-The views were built against a four-node fixture. A real derived corpus is 90 nodes across 13
-classes. That is thirteen collapsed groups, and a long scroll inside whichever one you open.
-The Open questions view is a flat list of sixty-four.
+Type in a focused VS Code tree to search visible labels.
+To search by node path, class or open question, select the funnel in **Corpus** or **Open questions**.
+You can also run `yidam: Filter the Corpus and Open questions views`.
 
-VS Code already narrows a tree — focus one and start typing. It matches the rendered label and
-nothing else, so it cannot ask *which class is this in* or *which of these carry an open
-claim*. `yidam: Filter the Corpus and Open questions views`, on the funnel in either view's
-title bar, asks both by reading `corpus-index` and `open-questions` rather than the screen.
-Free text matches a label or a node path, `class:<name>` restricts by class, and `is:open`
-keeps the nodes the report names.
+The filter uses the `corpus-index` and `open-questions` reports.
 
-The filter lives in memory and is gone with the window — deliberately not a setting, because a
-committed one would hide part of a corpus in a window whose reader did not narrow anything. A
-narrowed view says so in its message and a narrowed class reads `3 of 12`; the badges keep
-counting the repository rather than the view.
+- Enter text to match a label or node path.
+- Use `class:<name>` to narrow the results by class.
+- Use `is:open` to show nodes with an open question.
+- Clear the search box to remove the filter.
 
-Phases, Health and Sangha are not filtered. Health is five rows by construction, Phases and
-Sangha are bounded by how many branches a repository has, and nothing measured says they scroll.
+A message indicates when the filter is active. A class count such as `3 of 12` means three nodes match.
+View badges still show totals for the whole repository.
+The filter clears when you close the window. It leaves **Phases**, **Health** and **Sangha** unchanged.
 
 ### Settings
 
@@ -243,8 +231,9 @@ mise run ext-package -- dist/yidam-vscode.vsix   # packages, and checks what is 
 code --install-extension yidam/editors/vscode/dist/yidam-vscode.vsix
 ```
 
-`mise run ext-dev` instead opens an Extension Development Host against a staged fixture, which
-is the loop for working *on* it — see [Contributing](contributing.md#the-editor-extension).
+To test extension changes, run `mise run ext-dev`.
+It opens an Extension Development Host with a staged fixture.
+See [how to work on the extension](contributing.md#the-editor-extension).
 
 ## Run the web editor
 

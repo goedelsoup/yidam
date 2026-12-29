@@ -1,63 +1,35 @@
 # CLI reference
 
-Every command `yidam` carries, grouped as `yidam --help-all` groups them. This page is the map;
-`yidam <command> --help` is the detail. A gate holds the two *surfaces* equal: a command the
-binary offers and this page omits fails `cli_reference.rs`.
+Run `yidam --help` for common commands or `yidam --help-all` for every command in your build.
+Use `yidam <command> --help` to check flags. A `*` marks commands that can write repository files.
 
-`yidam --help` is a shorter listing: the fourteen commands a session usually needs. Everything
-on this page is on `--help-all`.
+| Task | Commands and options |
+|---|---|
+| Start or extend a graph | [`init`, `clone` and `overlay`](#deriving-and-maintaining-a-repository) · [Import notes](#import-notes) |
+| Check a change | [`doctor`, `graph-check` and `lint`](#checks-and-gates) · [CI checks](#the-gates-from-any-ci) · [Exit codes](#exit-codes) |
+| Find a node | [Search by text](#retrieval-and-the-corpora-it-can-reach) · [Query by relationship](#the-query-language) · [Inspect dependencies](#what-rests-on-a-node) |
+| Review edits | [`diff`, `log` and `rename`](#the-corpus-and-its-history) · [Review agent drafts](#reviewing-what-propose-drafted) · [Migrate a class](#migrate-subcommands) |
+| Maintain a repository | [Check outstanding work](#the-practice) · [Refresh README blocks](#readme-blocks) · [Rebuild the search index](#index-and-embeddings) |
+| Work with sources | [Catalog checks](#what-lint-holds-a-catalog-entry-to) · [Source packs](#source-packs) · [Artifact storage](#artifacts) |
+| Share a graph | [Export formats](#export) · [MCP and editor servers](#serving-the-domain-computer) · [Install dependencies](#tonpa-subcommands) |
 
-So the roster below is the roster you have. It says nothing about the prose. A description
-here, or in a long help, is written by hand. It can fall behind the behaviour it describes,
-which is what #873 was.
+[Follow a query from the CLI to the files it reads](inside-a-query.md) for a worked example.
 
-For a worked example, [follow a query from the CLI to a Git tree](inside-a-query.md).
+## Command conventions
 
-Three conventions run through the whole surface.
+**Available features.** Run `yidam --version` to see the features in your binary.
+[Compare builds](installation.md#check-which-build-you-have) if a command is missing. The label *(no flags)* means the command takes no options.
 
-**A `*` means the command rewrites files in the repository it is run against.** That was
-previously visible only in each command's long help, where you had to already suspect it to go
-looking. That is the wrong way round for a tool people point at a checkout
-they only meant to inspect.
+**Output.** Most commands print text by default. For scripts, use `--format json` and the [report contract](rfcs/0001-report-contract.md).
+Text can change between releases. The first line of `yidam --version` keeps the form `yidam <version> (<commit>) [<features>]`.
 
-**`--format json` is available on most commands** and emits the machine-readable report contract
-of [RFC-0016](rfcs/0016-editor-surface.md). `text` is the default. Text is for a person and may
-change in any release. `--format json` is the contract, and the editor surface and CI both consume
-it. Commands below that take no options at all are marked *(no flags)*.
+**Repository selection.** Reports use `--root <DIR>` first, then [`YIDAM_ROOT`](configuration.md#corpus-and-runtime), then the current Git repository.
+Check the `root` field in a JSON report to see which directory yidam selected.
 
-One line of text is excepted. The first line of `yidam --version` keeps its form,
-`yidam <version> (<commit>) [<features>]`, because tasks in `mise.yidam.toml` read it.
-
-**`--root <DIR>` names the corpus to read.** Every command that reads one takes it. So do
-the generators that refresh a README block, and the builds that write under `.yidam/`.
-`YIDAM_ROOT` supplies it when the flag is absent, and the flag wins when both are given. Its
-empty rule is in [the reference](configuration.md#corpus-and-runtime). Without either, `yidam` finds a repository with
-`git rev-parse --show-toplevel` from wherever the process started, which makes the working
-directory load-bearing. It takes the corpus directory or any directory inside one. The `root`
-field of every JSON report says which one was resolved.
-
-**A named `--root` must hold a corpus.** So must a `YIDAM_ROOT`. A directory with no `.yidam/`
-is refused, not reported empty. The working directory is not held to that. Run a report from
-nowhere and it still prints what it found, under the same exit code. Naming a directory is an
-assertion; being somewhere is not.
-
-**With no root named, a report over no corpus says so on stderr.** The note names the directory
-that has no `.yidam/`. The usual case is a corpus in `sub/` of a git repository, read from inside
-`sub/`. The toplevel is the root there, not `sub/`, and the note says to pass `--root .`. Stdout
-is unchanged, `--format json` included. A gate refuses instead, as it always has.
-
-The commands that **refuse** it are the `*` ones that author a commit or name a repository to
-derive. They ignore `YIDAM_ROOT` as well, and act on the repository they are run from.
-`vault push --commit` refuses a `--root` beside it for the same reason. Naming a corpus to
-report on is one promise. Being run inside the one you are about to write to is another. It is
-not a promise a reader should be able to make by passing a path. `yidam <command> --help` is
-the answer for any single command.
-
-Some commands need a build carrying the matching cargo feature. Those are marked, and
-[Installation](installation.md#check-which-build-you-have) has the table. `yidam --version` prints
-the feature list of the binary in your hand.
-
----
+- With `--root` or `YIDAM_ROOT`, yidam searches the named directory and its parents for the nearest `.yidam/`. It fails if it finds none.
+- With neither set, yidam uses `git rev-parse --show-toplevel`. Outside Git, it uses the current directory. Reports warn on stderr if the root lacks a graph. Gates refuse to run there.
+- Generators and builds that write under `.yidam/` can also accept `--root`. Commands that create commits or derive repositories use the current repository and ignore `YIDAM_ROOT`.
+- `vault push --commit` refuses `--root`. Check the command’s help before pointing a write at another directory.
 
 ## Exit codes
 
@@ -196,7 +168,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 |---|---|
 | `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. `--remote` also asks which key exchange each S3 vault negotiates, the one question that opens a connection. See [Troubleshooting](troubleshooting.md) |
 | `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
-| `lint` | Corpus quality checks against the baseline ratchet |
+| `lint` | Check for errors outside the [lint baseline](vocabulary.md#checks-and-revisions) |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `gates run [gate]…` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)*. A constitutional augmentation with no `.rego` rule, or a rule with no cases, is a note and not a problem |
@@ -271,9 +243,8 @@ Nothing is staged. It refuses, and leaves the file as it was, while any other fi
 does the same where a side does not parse, or where one side deleted the file. With no conflict it
 only lints. It takes no `--bless`, `--init-baseline`, `--fix`, `--staged` or `--warn`.
 
-`lint` answers *did this change make the corpus less clean?* — not *is the corpus clean?* The
-baseline is what makes that the question. — see
-[Configuration](configuration.md#yidamlint-baselineyml).
+A passing run can still report findings the project has accepted.
+[Review the lint baseline](configuration.md#yidamlint-baselineyml) before accepting new findings.
 
 ### Findings on a pull request
 
@@ -363,7 +334,7 @@ The job has to provide:
 - **The `yidam` this repository pins.** `mise run yidam-build` needs `mise`, `curl` and the network.
   It downloads the pinned release, or compiles where the pin has none. The gates need neither
   `mise` nor the network, so any other way to put that `yidam` there works too.
-- **Access to the pin's origin.** `.yidam.toml` may record a `git@` address, which a job without a
+- **Access to the template pin's origin.** `.yidam.toml` may record a `git@` address, which a job without a
   key cannot read. For a public origin, have git use HTTPS:
   `git config --global url."https://github.com/".insteadOf git@github.com:`. A private origin needs
   a credential of its own.
@@ -405,7 +376,7 @@ answers:
 **Each span must sit in one paragraph of the node it names.** Resolution, drift and a declared
 `tag:` are checked as `lint` checks a node's own local citation.
 
-**The tier is computed.** It is the weakest standing beneath the spans. `public` admits
+**The weakest [evidence standing](vocabulary.md#checks-and-revisions) among the cited spans determines the tier.** `public` admits
 `[verified]` only, `attributed` admits `[inference]` and stronger, and `internal` admits
 anything. An artifact citing nothing is `[open]`.
 
@@ -449,7 +420,7 @@ corpus has drifted, and however a contribution reads.
 
 | Command | What it answers |
 |---|---|
-| `due` | What is due? Ten clocks read together — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
+| `due` | Check ten [clocks](vocabulary.md#checks-and-revisions) for work that needs attention — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
 | `hook <event>` | The loop's session hooks, for Claude Code, Codex and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
@@ -468,7 +439,7 @@ a session runs none of them, or one.
 |---|---|
 | **owed** | `due`'s ten clocks, through `due`'s own reader |
 | **in flight** | the unsettled inquiry refs `yidam phases` lists — `active`, never a settled phase or a standing position |
-| **blocked** | what `lint`'s baseline ratchet and `graph-check` would fail on **today** |
+| **blocked** | what would fail `lint` or `graph-check` **today** |
 | **next** | one act per half, each carrying the finding, clock or declaration behind it |
 
 It **composes rather than computes**. Every number is read from the command that already owns
@@ -605,6 +576,8 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 
 `--root` and `YIDAM_ROOT` win over every source in the table. A directory from the event or from
 `CLAUDE_PROJECT_DIR` is searched upward, and the search stops at its own git repository.
+
+`--entry` adds to the standard scaffold migration, which also installs Claude Code hooks. Preview all changes with `yidam migrate --dry-run scaffold --entry <NAME>`.
 
 `yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
@@ -771,7 +744,7 @@ directory the sandbox blocks, which ends with `Ready for reading only`.
 | Resume a phase | `git switch phase/<name>` | The same, unless another checkout has it. Continue it there, or hand off |
 | Settle a phase | `yidam phase settle`, then `--merge` | `yidam phase settle`, then the commands it prints |
 
-**A detached HEAD is never read as the baseline.** `main` and an elector's `ma/<name>` can stand
+**A detached HEAD cannot serve as the baseline branch.** `main` and an elector's `ma/<name>` can stand
 at one commit, so you name the one you mean. `--from` works while `main` is checked out elsewhere.
 It refuses if this checkout is not at that branch's tip, and prints the command that moves it.
 
