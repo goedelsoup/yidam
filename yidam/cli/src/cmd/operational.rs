@@ -119,9 +119,10 @@ pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let mut args = vec!["status", "--porcelain", "--"];
-    args.extend(paths.iter().map(String::as_str));
-    Ok(git(root, &args)?
+    Ok(crate::git::Git::new(root)
+        .args(["status", "--porcelain"])
+        .paths(paths)
+        .run()?
         .lines()
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty())
@@ -141,7 +142,7 @@ pub fn dirty(root: &Path, paths: &[String]) -> Result<Vec<String>> {
 pub(crate) fn not_in_head(root: &Path, dirs: &[&str]) -> Result<Vec<String>> {
     // Git names a path from the repository's own root, which a corpus may sit below.
     let prefix = crate::git::prefix(root);
-    let mut args = vec![
+    let args = [
         "status",
         "--porcelain=v2",
         "-z",
@@ -150,10 +151,11 @@ pub(crate) fn not_in_head(root: &Path, dirs: &[&str]) -> Result<Vec<String>> {
         "--no-renames",
         // Over `diff.ignoreSubmodules` and each submodule's own `ignore`.
         "--ignore-submodules=none",
-        "--",
     ];
-    args.extend(dirs);
-    let mut out: Vec<String> = git(root, &args)?
+    let mut out: Vec<String> = crate::git::Git::new(root)
+        .args(args)
+        .paths(dirs)
+        .run()?
         .split('\0')
         .filter_map(|entry| {
             // The path is the last field, and may hold spaces.
@@ -358,16 +360,16 @@ pub fn author(
         return Ok(None);
     }
 
-    let mut staged = vec!["add", "--"];
-    staged.extend(paths.iter().map(String::as_str));
-    git(root, &staged)?;
+    crate::git::Git::new(root).arg("add").paths(paths).run()?;
 
     // Against HEAD and restricted to these paths: this is what says "has anything actually
     // changed" without consulting the rest of the index, which may hold a person's staged
     // work that is none of this command's business.
-    let mut diff = vec!["diff", "--cached", "--name-only", "HEAD", "--"];
-    diff.extend(paths.iter().map(String::as_str));
-    if git(root, &diff)?.trim().is_empty() {
+    let changed = crate::git::Git::new(root)
+        .args(["diff", "--cached", "--name-only", "HEAD"])
+        .paths(paths)
+        .run()?;
+    if changed.is_empty() {
         return Ok(None);
     }
 
@@ -691,6 +693,70 @@ mod tests {
             "notes.txt",
             "the person's work is still staged"
         );
+    }
+
+    /// `a[b].md`, whose name git reads as a pattern that matches `ab.md`, with both edited.
+    fn neighbours() -> (tempfile::TempDir, [String; 1]) {
+        use crate::git::fixture;
+        let dir = repo();
+        let root = dir.path();
+        let named = ".yidam/catalog/a[b].md";
+        for text in ["one\n", "two\n"] {
+            fixture::write(root, named, text);
+            fixture::write(root, ".yidam/catalog/ab.md", text);
+            if text == "one\n" {
+                fixture::commit(root, "scaffold: two names");
+            }
+        }
+        (dir, [named.to_string()])
+    }
+
+    /// A name that git could read as a pattern stages and commits its own file alone (#2952).
+    #[test]
+    fn a_name_with_a_wildcard_commits_its_own_file_and_not_its_neighbour() {
+        let (dir, named) = neighbours();
+        let root = dir.path();
+        author(root, WHO, "refresh: a[b]", "", &named)
+            .unwrap()
+            .expect("the entry was edited");
+        let committed = git(root, &["show", "--name-only", "--format=", "HEAD"]).unwrap();
+        assert_eq!(committed, named[0]);
+        assert_eq!(git(root, &["diff", "--cached", "--name-only"]).unwrap(), "");
+        let unstaged = git(root, &["diff", "--name-only"]).unwrap();
+        assert_eq!(unstaged, ".yidam/catalog/ab.md");
+    }
+
+    /// With only the neighbour edited there is nothing to refuse, stage or commit.
+    #[test]
+    fn a_neighbours_edit_is_not_read_as_the_named_files() {
+        let (dir, named) = neighbours();
+        let root = dir.path();
+        crate::git::fixture::write(root, &named[0], "one\n");
+        assert_eq!(dirty(root, &named).unwrap(), Vec::<String>::new());
+        require_clean(root, &named).unwrap();
+        assert!(author(root, WHO, "refresh: a[b]", "", &named)
+            .unwrap()
+            .is_none());
+        assert_eq!(git(root, &["diff", "--cached", "--name-only"]).unwrap(), "");
+    }
+
+    /// An empty name is refused by git, and must not come to mean every file.
+    #[test]
+    fn an_empty_name_stages_nothing() {
+        let (dir, _) = neighbours();
+        let root = dir.path();
+        assert!(author(root, WHO, "refresh: nothing", "", &[String::new()]).is_err());
+        assert_eq!(git(root, &["diff", "--cached", "--name-only"]).unwrap(), "");
+    }
+
+    /// The corpus's directory starts with a space, which a trimmed prefix loses (#2952).
+    #[cfg(unix)]
+    #[test]
+    fn a_file_below_a_directory_that_starts_with_a_space_is_named_from_the_corpus() {
+        let dir = repo();
+        let root = &dir.path().join(" sub");
+        crate::git::fixture::write(root, ENTRY, "new\n");
+        assert_eq!(not_in_head(root, &[".yidam"]).unwrap(), [ENTRY]);
     }
 
     #[test]

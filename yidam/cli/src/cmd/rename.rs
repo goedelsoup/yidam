@@ -211,6 +211,13 @@ fn slash(p: &Path) -> String {
     crate::paths::slash(p)
 }
 
+/// Whether what a file wrote lands on `rel`. A `\` in it is a separator (#1951), or a character
+/// of the entry's own name.
+fn lands_on(landed: &Path, rel: &str) -> bool {
+    let landed = slash(landed);
+    landed == rel || crate::paths::slash_str(&landed) == rel
+}
+
 /// Accept `concept/old.yml`, `concept/old`, or a repository-relative path.
 ///
 /// The same tolerance `neighbors` and the MCP surface offer: an id is written by hand at least
@@ -942,9 +949,9 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
             // A `target:` has only the second: it is a path from the node, as `dangling-edge`
             // resolves it, and never a bare stem.
             let [by_stem, by_path] = source_targets(dir, Path::new(".yidam/catalog"), value);
-            if key != "target" && slash(&by_stem) == old_rel {
+            if key != "target" && lands_on(&by_stem, &old_rel) {
                 Some(new_stem.clone())
-            } else if slash(&by_path) == old_rel {
+            } else if lands_on(&by_path, &old_rel) {
                 Some(relative_from(&rel, &new_rel))
             } else {
                 None
@@ -986,7 +993,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
                 m
             });
         for link in prose_links(&rel, dir, &text) {
-            if slash(&normalize(&link.resolved)) != old_rel {
+            if !lands_on(&normalize(&link.resolved), &old_rel) {
                 continue;
             }
             *handled.entry(link.line).or_default() += 1;

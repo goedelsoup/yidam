@@ -201,7 +201,7 @@ fn drift(root: &Path, sealed: &BTreeMap<String, String>, on_disk: &[String]) -> 
     } else {
         Git::new(root)
             .arg("hash-object")
-            .paths(&present)
+            .names(&present)
             .lines()
             .unwrap_or_default()
     };

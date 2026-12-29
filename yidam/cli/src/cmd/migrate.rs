@@ -868,6 +868,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         Operation::Pins => super::migrate_pins::plan(root, &mut report),
         Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
     }
+    check_moves(root, &mut report);
     plan_bench_sets(root, op, &mut report);
     plan_goal_filters(root, corpus, op, &mut report);
     if report.blocked.is_empty() {
@@ -967,6 +968,42 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
         );
     }
     report
+}
+
+/// Refuse a plan that moves two files to one path, or one onto a file that stays (#3046).
+///
+/// Read off the planned moves and not asked of each operation, as [`plan_bench_sets`] is. Every
+/// node keeps its path below its class, so no operation plans one today. One that did would lose
+/// a node: the second write goes over the first.
+fn check_moves(root: &Path, report: &mut MigrateReport) {
+    if !report.blocked.is_empty() {
+        return;
+    }
+    let leaving: BTreeSet<&str> = report.moves.iter().map(|m| m.from.as_str()).collect();
+    let mut arriving: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for m in &report.moves {
+        arriving.entry(&m.to).or_default().push(&m.from);
+    }
+    let mut refused = vec![];
+    for (to, from) in arriving {
+        if from.len() > 1 {
+            refused.push(format!(
+                "{} would each become {to} — rename one of them first",
+                from.join(" and ")
+            ));
+        } else if !leaving.contains(to) && root.join(to).exists() {
+            refused.push(format!(
+                "{}: {to} already exists — rename one of them first",
+                from.concat()
+            ));
+        }
+    }
+    if !refused.is_empty() {
+        report.blocked = refused;
+        report.edits.clear();
+        report.moves.clear();
+        report.moved_from.clear();
+    }
 }
 
 /// Follow every node this moves into the question set and the goal set, which name nodes by id
@@ -1175,6 +1212,15 @@ fn filter_changes<'a>(
             }
             out
         }
+        // It had no instance, so a `*` step answers as it did. Only a step at the class is lost,
+        // and a hop that ends at it has one.
+        Operation::Retire(m) => {
+            let gone = |class| Change::Class {
+                class,
+                what: "which was retired".to_string(),
+            };
+            m.classes.iter().map(|c| gone(c.as_str())).collect()
+        }
         _ => vec![],
     }
 }
@@ -1284,17 +1330,19 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
                     }
                 }
             }
-            let name = id.split('/').next_back().unwrap_or_default();
+            // The whole path below the class directory, which is part of the node's id: two nodes
+            // of one file name in two directories went to one path, and the first was lost (#3046).
+            let below = id.split_once('/').map_or(id.as_str(), |(_, below)| below);
+            let to = format!("{new}/{below}");
             report.moves.push(Edit {
                 file: file.clone(),
                 line: 0,
                 from: format!("{}/{id}", report.corpus_dir),
-                to: format!("{}/{new}/{name}", report.corpus_dir),
+                to: format!("{}/{to}", report.corpus_dir),
             });
             // Without it the history replay sees a delete and an add, and every instance
             // restarts its uncited and open-question ages: a class rename would reset each
             // orphan's escalation clock and drop each overdue question off `due` (#1192).
-            let to = format!("{new}/{name}");
             report.moved_from.push(super::rename::moved_from_line(
                 format!("{}/{to}", report.corpus_dir),
                 &text,
@@ -1309,8 +1357,8 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         let (edits, refused) =
             super::rename::respell(&file, &file, &text, &["target"], |_, value| {
                 let resolved = slash(&resolve_target(Path::new(&id), value));
-                // What moves is the *class directory*, and every instance sits at exactly
-                // `<class>/<file>` — so a rename preserves every instance's depth. A link
+                // What moves is the *class directory*, and every instance keeps its path below
+                // it — so a rename preserves every instance's depth. A link
                 // therefore changes when its TARGET moved, and never merely because its owner
                 // did. Rewriting on the owner rebuilt links that had not changed, and rebuilt
                 // them wrongly: `../../catalog/x.md` leaves the corpus, `normalize` swallows
@@ -1930,9 +1978,20 @@ fn plan_edge_retarget(
     };
     let Some(old_target) = declared_edge_target(&contract, relationship) else {
         if report.blocked.is_empty() {
-            report.blocked.push(format!(
-                "`{class}` declares no relationship `{relationship}`"
-            ));
+            let named = contract
+                .edges
+                .iter()
+                .filter(|e| e.relationship == relationship);
+            let authors: Vec<String> = named.map(|e| format!("`{}`", e.target)).collect();
+            report.blocked.push(if authors.is_empty() {
+                format!("`{class}` declares no relationship `{relationship}`")
+            } else {
+                format!(
+                    "`{class}` declares `{relationship}` `direction: in`: {} authors it — \
+                     re-target it from there",
+                    authors.join(" and ")
+                )
+            });
         }
         return;
     };
@@ -1947,19 +2006,38 @@ fn plan_edge_retarget(
 
     // The declaration on this class, and the mirror on the class at the other end. An edge
     // is documented from both ends; rewriting one leaves the ontology contradicting itself.
-    for (path, want) in [
-        (ont_path(corpus, class), old_target.as_str()),
-        (ont_path(corpus, &old_target), class),
+    // Each is read for its direction: a class may author a relationship and be the other end of
+    // one of the same name (#3024).
+    let there = match ont_path(corpus, &old_target).is_file() {
+        true => read_declaration(corpus, &old_target, report),
+        false => None,
+    };
+    if !report.blocked.is_empty() {
+        return;
+    }
+    for (path, declared, want, mirror) in [
+        (
+            ont_path(corpus, class),
+            Some(contract),
+            old_target.as_str(),
+            false,
+        ),
+        (ont_path(corpus, &old_target), there, class, true),
     ] {
-        if !path.is_file() {
+        let Some(declared) = declared else {
             continue;
-        }
+        };
+        let mut directions = declared
+            .edges
+            .iter()
+            .filter(|e| e.relationship == relationship)
+            .map(|e| e.direction == "in");
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut in_edge = false;
         for (i, line) in text.lines().enumerate() {
             if let Some((_, _, value)) = scalar_on(line, "relationship") {
-                in_edge = value == relationship;
+                in_edge = value == relationship && directions.next() == Some(mirror);
             }
             if !in_edge {
                 continue;
@@ -2050,7 +2128,7 @@ fn declared_values(declared: &yidam_core::ontology::OntologyClass, property: &st
         .unwrap_or_default()
 }
 
-/// The class a relationship declares as its other end.
+/// The class that a relationship the declaring class authors lands on.
 fn declared_edge_target(
     declared: &yidam_core::ontology::OntologyClass,
     relationship: &str,
@@ -2058,7 +2136,7 @@ fn declared_edge_target(
     declared
         .edges
         .iter()
-        .find(|e| e.relationship == relationship)
+        .find(|e| e.relationship == relationship && e.direction != "in")
         .map(|e| e.target.clone())
 }
 
@@ -2413,14 +2491,9 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
     // directory named after a class that no longer exists reads as a class with no
     // instances rather than as debris.
     if let Operation::ClassRename { old, .. } = op {
-        let dir = corpus.join(old);
-        if dir.is_dir()
-            && std::fs::read_dir(&dir)
-                .map(|d| d.count() == 0)
-                .unwrap_or(false)
-        {
-            let _ = std::fs::remove_dir(&dir);
-        }
+        super::migrate_restructure::remove_emptied(root, report);
+        // Refused for one that holds anything. A class with no instances moved nothing out of it.
+        let _ = std::fs::remove_dir(corpus.join(old));
     }
 
     write_record(
@@ -3823,6 +3896,45 @@ mod tests {
             old: old.into(),
             new: new.into(),
         }
+    }
+
+    /// Two files planned onto one path, and one onto a file that stays, are each refused with both
+    /// named (#3046). Onto a path that another move leaves is no collision.
+    #[test]
+    fn moves_that_would_lose_a_file_are_refused() {
+        let (_t, root, corpus) = corpus();
+        for file in ["concept/a.yml", "concept/b.yml", "gauge/a.yml"] {
+            std::fs::write(corpus.join(file), "class: x\n").unwrap();
+        }
+        let planned = |moves: &[(&str, &str)]| {
+            let mut report = MigrateReport::new(&root, &corpus, &class_rename("concept", "gauge"));
+            for (from, to) in moves {
+                push_edit(&mut report.moves, from, 0, from, to);
+            }
+            check_moves(&root, &mut report);
+            (report.blocked, report.moves.len())
+        };
+        let [a, b, taken] =
+            ["concept/a.yml", "concept/b.yml", "gauge/a.yml"].map(|f| format!(".yidam/corpus/{f}"));
+        let free = ".yidam/corpus/gauge/b.yml";
+
+        let (blocked, moves) = planned(&[(&a, free), (&b, free)]);
+        assert_eq!(moves, 0);
+        assert_eq!(
+            blocked,
+            [format!(
+                "{a} and {b} would each become {free} — rename one of them first"
+            )]
+        );
+        let (blocked, moves) = planned(&[(&a, &taken)]);
+        assert_eq!(moves, 0);
+        assert_eq!(
+            blocked,
+            [format!(
+                "{a}: {taken} already exists — rename one of them first"
+            )]
+        );
+        assert_eq!(planned(&[(&a, free), (&b, &a)]), (vec![], 2));
     }
 
     /// A class file that does not parse blocks every plan that reads its declaration, with

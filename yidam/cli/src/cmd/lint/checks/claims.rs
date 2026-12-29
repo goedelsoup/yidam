@@ -876,7 +876,7 @@ mod tests {
     fn collect_ont_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let output = crate::git::Git::new(dir)
             .args(["ls-files", "-z"])
-            .paths(["*.ont.yml"])
+            .patterns(["*.ont.yml"])
             .output()
             .expect("git ls-files");
         assert!(

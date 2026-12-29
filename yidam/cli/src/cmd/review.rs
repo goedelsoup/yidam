@@ -592,6 +592,23 @@ mod tests {
         (tmp, root, base, drafted)
     }
 
+    /// Each file is read at its path from the top, and a directory's name may start with a space
+    /// (#2952).
+    #[cfg(unix)]
+    #[test]
+    fn a_class_below_a_directory_that_starts_with_a_space_is_reviewed() {
+        let (_tmp, top) = repo();
+        let root = top.join(" sub");
+        write(&root, FILE, &class_file("First.", ""));
+        person(&top, "seed");
+        write(&root, FILE, &class_file("First.", B));
+        let drafted = tool(&top, "propose: add b");
+        assert_eq!(
+            review(&root).property("b").cloned(),
+            of(ReviewState::Drafted, &drafted)
+        );
+    }
+
     // ── §2's landing table ───────────────────────────────────────────────────────────────
 
     #[test]

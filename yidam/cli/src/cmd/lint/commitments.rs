@@ -37,7 +37,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use super::lineage::git;
 use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::git::RefKind;
 
@@ -335,13 +334,11 @@ fn vanished(
     path: &str,
     elector: &str,
 ) -> Vec<(String, String)> {
-    let shas: Vec<String> = git(
-        root,
-        &["log", "--reverse", "--format=%H", git_ref, "--", path],
-    )
-    .lines()
-    .map(str::to_string)
-    .collect();
+    let shas = crate::git::Git::new(root)
+        .args(["log", "--reverse", "--format=%H", git_ref])
+        .paths([path])
+        .lines()
+        .unwrap_or_default();
     if shas.len() < 2 {
         return Vec::new();
     }

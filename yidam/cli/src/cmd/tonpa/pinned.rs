@@ -245,11 +245,9 @@ fn read_export_at(sibling: &Path, sha: &str, export: &str) -> Result<Vec<u8>> {
 }
 
 /// The commit on `rev`'s history that last wrote `export`, which is where a pack computed
-/// from the corpus lands (RFC-0063 §0.2). Literal pathspecs, so an export named with a `*`
-/// means that file.
+/// from the corpus lands (RFC-0063 §0.2).
 pub fn last_write(sibling: &Path, rev: &str, export: &str) -> Result<String> {
     Git::new(sibling)
-        .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["log", "-1", "--format=%H"])
         .rev(rev)
         .paths([export])
@@ -624,7 +622,6 @@ fn file_at(sibling: &Path, sha: &str, path: &str) -> Result<Option<String>> {
 /// `vault::holds_content` for a path at `sha`: anything there but a placeholder.
 fn holds_content_at(sibling: &Path, sha: &str, path: &str) -> Result<bool> {
     let listed = Git::new(sibling)
-        .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["ls-tree", "-r", "-z", "--name-only"])
         .rev(sha)
         .paths([path])

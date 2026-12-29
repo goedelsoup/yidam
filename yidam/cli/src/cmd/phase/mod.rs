@@ -607,7 +607,7 @@ impl<'a> AtCommit<'a> {
             Some(blob) if linked => {
                 let on_disk = crate::git::Git::new(self.root)
                     .arg("hash-object")
-                    .paths([rel])
+                    .names([rel])
                     .try_run();
                 on_disk.as_ref() != Some(blob)
             }
@@ -2205,11 +2205,12 @@ fn take_refresh(root: &Path, tree: &str, files: &[(String, bool)]) -> Result<()>
         return Ok(());
     }
     let source = format!("--source={tree}");
-    let mut args = vec!["restore", &source, "--staged", "--worktree"];
-    args.extend(["--ignore-skip-worktree-bits", "--"]);
-    args.extend(files.iter().map(|(f, _)| f.as_str()));
     let flags = flagged(root)?;
-    git(root, None, &args, None)
+    crate::git::Git::new(root)
+        .args(["restore", &source, "--staged", "--worktree"])
+        .arg("--ignore-skip-worktree-bits")
+        .paths(files.iter().map(|(f, _)| f))
+        .run()
         .context("staging the refreshed REGEN blocks")
         .map_err(|e| explain_blocked(root, e, "The blocks were not refreshed"))?;
     // git writes a new entry for each, without the flags the person set on the old one.
@@ -2376,7 +2377,7 @@ fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
         .args(args)
         .arg("--ignored")
         .paths([".yidam"])
-        .paths(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
+        .patterns(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
         .nul_fields()?;
     others.extend(ignored);
     others.retain(|p| {

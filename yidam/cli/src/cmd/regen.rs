@@ -771,13 +771,12 @@ fn fold(
     crate::cmd::operational::require_clean(resolved, &paths)?;
     crate::regen::with_carrier(crate::regen::Carrier::Head, || run_all(&generators, root))?;
 
-    let mut add = vec!["add", "--"];
-    add.extend(paths.iter().map(String::as_str));
-    git(&add)
+    git(&["add"])
+        .paths(&paths)
         .run()
         .context("staging the refreshed REGEN blocks")?;
     let trailer = format!("Regen: {}", generators_of(&stale).join(", "));
-    let mut amend = vec![
+    let amend = [
         "commit",
         "--amend",
         "--no-edit",
@@ -785,10 +784,9 @@ fn fold(
         "--quiet",
         "--trailer",
         &trailer,
-        "--",
     ];
-    amend.extend(paths.iter().map(String::as_str));
     git(&amend)
+        .paths(&paths)
         .run()
         .context("amending HEAD with the refreshed blocks")?;
     let head = git(&["log", "-1", "--format=%h %s"]).run()?;

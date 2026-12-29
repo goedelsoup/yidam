@@ -205,6 +205,47 @@ fn a_revision_that_looks_like_an_option_is_not_one() {
     );
 }
 
+// ── 4. a pathspec variable ────────────────────────────────────────────────────
+
+/// **`git check-ignore` refuses to run under any of these**, so each command that asks what is
+/// ignored failed or answered wrongly for a person who exports one (#2952). `init --example`
+/// asks before it writes, then stages and commits; `rename` asks which of its paths to name.
+#[test]
+fn an_exported_pathspec_variable_changes_nothing() {
+    let answers = |var: Option<&str>| {
+        let env: Vec<(&str, &str)> = var.iter().map(|v| (*v, "1")).collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        common::git::init(root, "t@t.co", "T");
+        let (made, code) = run(root, &["init", "--example", "rulebook"], &env);
+        assert_eq!(code, 0, "{var:?}: {made}");
+        let committed = common::git::out(root, &["ls-tree", "-r", "HEAD"]);
+
+        let node = "class: concept\nlabel: A\n";
+        let two = tempfile::tempdir().unwrap();
+        corpus(two.path(), "genesis: seed", &[("a.yml", node)]);
+        std::fs::write(two.path().join(".gitignore"), "hidden.yml\n").unwrap();
+        std::fs::write(
+            two.path().join(".yidam/corpus/concept.ont.yml"),
+            "class: concept\n",
+        )
+        .unwrap();
+        let (moved, code) = run(two.path(), &["rename", "concept/a", "concept/hidden"], &env);
+        assert_eq!(code, 0, "{var:?}: {moved}");
+        (committed, moved)
+    };
+    let plain = answers(None);
+    assert!(plain.1.contains("git ignores these"), "{}", plain.1);
+    for var in [
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+    ] {
+        assert_eq!(answers(Some(var)), plain, "{var}");
+    }
+}
+
 /// The tests #1841 found, run again in a child of this test binary with an identity exported.
 ///
 /// A child process, because the condition is the *inherited* environment: set on this

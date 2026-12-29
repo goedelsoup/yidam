@@ -8,6 +8,7 @@
 //! and the `instance-of` edge every instance carries pointing at a file that had moved.
 
 use crate::common::yidam;
+use crate::migrate_reclass::{both_nested_nodes_are_at, with_nested_nodes};
 use std::path::Path;
 
 use crate::common;
@@ -784,6 +785,14 @@ const MORE_GOALS: &str = "
      expect: [reach/tailwater], why: w}
   - {id: any-landing, question: q, kind: one-hop, anchored: 'reach -measured-by-> *', flat: q,
      expect: [gage/canyon-outlet], why: w}
+  - {id: at-a-weir, question: q, kind: one-hop, anchored: weir, flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-a-weir, question: q, kind: one-hop, anchored: '* -held-by-> weir', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-anything, question: q, kind: one-hop, anchored: '* -held-by-> *', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: at-a-flume, question: q, kind: one-hop, anchored: flume, flat: q,
+     expect: [reach/tailwater], why: w}
 ";
 
 /// #2931: a hop with no edge, a filter with no property, and a step whose instances are not the
@@ -795,7 +804,7 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
         "concepts-computed-from-the-regulated-record",
         "reaches-behind-the-low-flow-statistic",
     ];
-    let cases: [(&str, &[&str], &str); 7] = [
+    let cases: [(&str, &[&str], &str); 9] = [
         (
             "remove-edge reach measured-by",
             &[&hops[..], &["any-landing"]].concat(),
@@ -838,6 +847,17 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
             ]
             .concat(),
             "a step at `gage`, which now has the 1 instance(s) of `station` too",
+        ),
+        // #3023: a step at it, and a hop that ends at it. A `*` answers as it did.
+        (
+            "retire weir",
+            &["at-a-weir", "to-a-weir"],
+            "a step at `weir`, which was retired",
+        ),
+        (
+            "retire weir flume",
+            &["at-a-flume"],
+            "a step at `flume`, which was retired",
         ),
     ];
     for (args, goals, why) in cases {
@@ -883,15 +903,15 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
                     "{args}: {goal}: {rows:#?}"
                 );
             }
-            if !args.starts_with("merge") {
+            if !args.starts_with("merge") && args != "retire weir flume" {
                 assert_eq!(rows.len(), goals.len(), "{args}: {rows:#?}");
             }
         }
     }
 }
 
-/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, and the
-/// goals that name them.
+/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, two
+/// classes with no instance to retire, and the goals that name them.
 fn to_strand(c: &Corpus) {
     let corpus = c.path().join(".yidam/corpus");
     let edit = |file: &str, from: &str, to: &str| {
@@ -908,6 +928,15 @@ fn to_strand(c: &Corpus) {
         "reach/tailwater.yml",
         "properties:\n",
         "properties:\n  parameters:\n    - code: x\n",
+    );
+    for class in ["weir", "flume"] {
+        let text = format!("class: {class}\nlabel: A {class}\ndescription: None is known yet.\n");
+        std::fs::write(corpus.join(format!("{class}.ont.yml")), text).unwrap();
+    }
+    edit(
+        "reach.ont.yml",
+        "edges:\n",
+        "edges:\n  - relationship: held-by\n    target: weir\n    direction: out\n",
     );
     let gage = std::fs::read_to_string(corpus.join("gage.ont.yml")).unwrap();
     let station = gage.replacen("class: gage", "class: station", 1);
@@ -973,6 +1002,16 @@ fn a_class_rename_leaves_the_corpus_passing_its_own_gate() {
     // The empty directory left behind reads as a class with no instances.
     assert!(!c.path().join(".yidam/corpus/gage").exists());
     assert!(c.gate_is_clean(), "{out}");
+}
+
+/// #3046: each went to `place/weir.yml`, and the first was lost.
+#[test]
+fn a_class_rename_keeps_a_nested_nodes_path_below_the_class() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    let (ok, out) = c.run(&["migrate", "class", "site", "place"]);
+    assert!(ok, "{out}");
+    both_nested_nodes_are_at(&c, "place");
 }
 
 /// A question cites a node by id, and a class rename changes the id (#2670). Each citation
@@ -1149,6 +1188,59 @@ fn an_edge_retarget_at_a_class_that_does_not_exist_is_refused() {
     assert!(!ok, "{out}");
     assert!(out.contains("has no nonesuch.ont.yml"), "{out}");
     assert!(!c.dirty());
+}
+
+const GAGE_CLASS: &str = ".yidam/corpus/gage.ont.yml";
+
+/// `gage` with `entries` first among its edges, committed.
+fn with_gage_edges(c: &Corpus, entries: &str) {
+    let text = c.read(GAGE_CLASS);
+    let text = text.replacen("edges:\n", &format!("edges:\n{entries}"), 1);
+    std::fs::write(c.path().join(GAGE_CLASS), text).unwrap();
+    c.git(&["commit", "-qam", "sketch: more edges on a gage"]);
+}
+
+const MEASURED_BY_A_REACH: &str =
+    "  - relationship: measured-by\n    target: reach\n    direction: in\n";
+
+/// #3024: it was planned as if `gage` authored it, and left each class naming `concept` as the
+/// other end of an edge that the other class did not declare.
+#[test]
+fn an_edge_retarget_at_the_class_that_does_not_author_it_is_refused() {
+    let c = Corpus::new();
+    with_gage_edges(&c, MEASURED_BY_A_REACH);
+    for args in [
+        &[
+            "migrate",
+            "--dry-run",
+            "edge",
+            "gage",
+            "measured-by",
+            "concept",
+        ][..],
+        &["migrate", "edge", "gage", "measured-by", "concept"],
+    ] {
+        let (ok, out) = c.run(args);
+        assert!(!ok, "{out}");
+        let why = "`gage` declares `measured-by` `direction: in`: `reach` authors it";
+        assert!(out.contains(why), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
+}
+
+/// A class can author a relationship and be the other end of one of the same name. Only the edge
+/// it authors moves, whichever is declared first, and so does nothing `reach` authors.
+#[test]
+fn an_edge_retarget_moves_only_the_edge_the_class_authors() {
+    let c = Corpus::new();
+    let authored = "  - relationship: measured-by\n    target: reach\n    direction: out\n";
+    with_gage_edges(&c, &format!("{MEASURED_BY_A_REACH}{authored}"));
+    let (gage, reach) = (c.read(GAGE_CLASS), c.read(".yidam/corpus/reach.ont.yml"));
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "measured-by", "concept"]);
+    assert!(ok, "{out}");
+    let moved = authored.replace("reach", "concept");
+    assert_eq!(c.read(GAGE_CLASS), gage.replacen(authored, &moved, 1));
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
 }
 
 // ── refusals and the record ───────────────────────────────────────────────────

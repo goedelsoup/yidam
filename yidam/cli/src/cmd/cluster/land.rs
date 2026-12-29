@@ -728,12 +728,10 @@ pub(super) fn reparent(
             )?;
             continue;
         }
-        let entry = git(
-            root,
-            None,
-            &["ls-tree", "--full-tree", sha, "--", path],
-            None,
-        )?;
+        let entry = crate::git::Git::new(root)
+            .args(["ls-tree", "--full-tree", sha])
+            .paths([path])
+            .run()?;
         let Some((meta, _)) = entry.split_once('\t') else {
             bail!("`{path}` is in {sha}'s diff and not in its tree");
         };

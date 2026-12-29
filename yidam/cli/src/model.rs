@@ -464,8 +464,7 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
     let mut instances = Vec::new();
     for path in walk_corpus_instances(&corpus_dir) {
         // `class` and `filename` off the native path, as before #1637, so a `\` in a file
-        // name on a platform where it is not a separator changes neither; `rel` is slashed
-        // as every other reader's path is before it becomes an id.
+        // name on a platform where it is not a separator changes neither.
         let class = class_of_rel(path.strip_prefix(&corpus_dir).unwrap_or(&path));
         let filename = path
             .file_name()
@@ -1049,7 +1048,7 @@ fn dependency_dir_nodes(
         let path = f.path();
         let name = f.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
-            let sub = format!("{dir_rel}/{}", crate::paths::slash_str(&name));
+            let sub = format!("{dir_rel}/{}", name);
             dependency_dir_nodes(corpus_dir, &path, &sub, package, out);
             continue;
         }
@@ -1062,7 +1061,7 @@ fn dependency_dir_nodes(
         let content = crate::regen::strip_markers(&content).into_owned();
         let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
             crate::corpus::parse_or_default(&content);
-        let rel = format!("{dir_rel}/{}", crate::paths::slash_str(&name));
+        let rel = format!("{dir_rel}/{}", name);
         let id = crate::corpus::NodeId::written(&rel);
         let links = parsed
             .links

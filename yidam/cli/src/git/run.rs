@@ -53,6 +53,18 @@ pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
     "GIT_COMMON_DIR",
 ];
 
+/// Variables that change what a pathspec means.
+///
+/// With the first exported, `:(top)a` is a file of that name and `*.md` is another. `git
+/// check-ignore` refuses to run under any of the four (#2952). Removed on every invocation, so
+/// what [`Git::paths`] and [`Git::patterns`] pass is read as they wrote it.
+const PATHSPEC_VARS: &[&str] = &[
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
 /// Configuration this crate needs to be true of every invocation, whatever the user's own
 /// config says.
 ///
@@ -202,10 +214,41 @@ impl Git {
         self
     }
 
-    /// Pathspecs, placed after `--`.
-    pub fn paths<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(mut self, p: I) -> Self {
+    /// Files and directories, each meaning itself, placed after `--`.
+    ///
+    /// Git reads `*`, `?`, `[` and `\` in a path it is given as a pattern, and a leading `:` as
+    /// magic, so `add -- 'a[b].md'` stages `ab.md` too (#2952). `:(literal)` turns both off. It is
+    /// a prefix and not `--literal-pathspecs`, which git exports to every hook it runs.
+    pub fn paths<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| literal(":(literal)", p))
+    }
+
+    /// [`Git::paths`], each named from the top of the repository and not from where git runs.
+    pub fn paths_from_top<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| literal(":(top,literal)", p))
+    }
+
+    /// Patterns this crate wrote, such as `*.ont.yml` or `:(exclude)x`. Never a name from outside.
+    pub fn patterns<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, OsStr::to_owned)
+    }
+
+    /// Files for `hash-object`, which takes no pathspec, and `check-ignore`, which refuses
+    /// `:(literal)` and reads no wildcard. A leading `:` is still magic to the second.
+    pub fn names<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| match p.as_encoded_bytes().first() {
+            Some(b':') => prefixed("./", p),
+            _ => p.to_owned(),
+        })
+    }
+
+    fn behind_dashes<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(
+        mut self,
+        p: I,
+        written: impl Fn(&OsStr) -> OsString,
+    ) -> Self {
         self.paths
-            .extend(p.into_iter().map(|s| s.as_ref().to_owned()));
+            .extend(p.into_iter().map(|s| written(s.as_ref())));
         self
     }
 
@@ -266,7 +309,7 @@ impl Git {
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
         cmd.args(self.argv());
-        for k in GIT_LOCATION_VARS {
+        for k in GIT_LOCATION_VARS.iter().chain(PATHSPEC_VARS) {
             cmd.env_remove(k);
         }
         // A test build only (#1841). The released binary lets an exported identity win — a
@@ -411,6 +454,21 @@ impl Git {
     }
 }
 
+/// `path` behind `magic`. Git refuses an empty path, and behind magic it would be every file, so
+/// an empty one is left for git to refuse.
+fn literal(magic: &str, path: &OsStr) -> OsString {
+    match path.is_empty() {
+        true => path.to_owned(),
+        false => prefixed(magic, path),
+    }
+}
+
+fn prefixed(prefix: &str, path: &OsStr) -> OsString {
+    let mut out = OsString::from(prefix);
+    out.push(path);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,9 +517,30 @@ mod tests {
                 "--end-of-options",
                 "HEAD",
                 "--",
-                "a/b",
+                ":(literal)a/b",
             ]
         );
+    }
+
+    /// The three kinds of path, each as git has to be given it.
+    #[test]
+    fn a_path_is_literal_a_pattern_is_as_written_and_a_name_is_no_magic() {
+        let behind = |g: Git| {
+            let v = shown(g);
+            let i = v.iter().position(|a| a == "--").expect("separator");
+            v[i + 1..].to_vec()
+        };
+        let given = ["a[b].md", ":x", ""];
+        assert_eq!(
+            behind(Git::here().paths(given)),
+            [":(literal)a[b].md", ":(literal):x", ""]
+        );
+        assert_eq!(
+            behind(Git::here().paths_from_top(given)),
+            [":(top,literal)a[b].md", ":(top,literal):x", ""]
+        );
+        assert_eq!(behind(Git::here().patterns(given)), given);
+        assert_eq!(behind(Git::here().names(given)), ["a[b].md", "./:x", ""]);
     }
 
     /// A separator with nothing behind it is a separator git has to interpret. Neither is
