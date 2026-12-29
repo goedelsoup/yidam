@@ -1,0 +1,29 @@
+{
+  "tool": "covers",
+  "why": "`concept` is a class in both corpora, so the row lists both, this corpus first. `across.spans` still names one: a word two corpora name needs only one of them, and among sets of the same size the one holding the corpus being served is taken. A server that answered `spans` with every corpus that matched anything would name two here, and would name more than one for nearly every question on a composed corpus, which is a signal that routes nothing.",
+  "call": {
+    "question": "concept",
+    "across": true
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "across"
+    ],
+    "equalsAt": {
+      "covered": true,
+      "words.0.kinds": [
+        "class"
+      ],
+      "words.0.corpora.0.corpus": ".",
+      "words.0.corpora.1.corpus": "upstream",
+      "across.spans": [
+        "."
+      ]
+    },
+    "count": {
+      "words": 1,
+      "words.0.corpora": 2
+    }
+  }
+}

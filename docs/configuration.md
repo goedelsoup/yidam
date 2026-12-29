@@ -1076,6 +1076,23 @@ which repository.
 The key narrows every session the corpus serves. For one project that reads a shared corpus, set
 `YIDAM_SERVE_TOOLS` for that project's sessions instead.
 
+### `[serve] announce`
+
+Whether an HTTP server started against this corpus announces itself to the programs its user runs.
+
+Absent, the bind decides. A server on loopback announces, and a server on any other bind does not.
+`false` means no server of this corpus announces. `true` means every HTTP server of it does.
+
+```toml
+[serve]
+announce = false
+```
+
+`serve --announce` and `--no-announce` override it for one run. `YIDAM_SERVE_ANNOUNCE` overrides it
+for every server one person starts. The announcement is one file outside the checkout, and it
+never holds a token. [Connecting an agent](mcp-server.md#finding-a-running-server) says what it
+holds and where it goes. The key is `experimental`.
+
 ### `[serve] record`
 
 Whether a server started against this corpus keeps a record of what it was asked.
@@ -1646,6 +1663,8 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 |---|---|---|---|---|---|
 | `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, `yidam-edit` | The corpus to act on when `--root` is not passed. The flag wins. A directory in no corpus is refused naming the variable. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
 | `YIDAM_SERVE_TOOLS` | string | every tool | unset | `serve --mcp` | A comma-separated list of the canonical tools to serve, as `--tools`. The flag wins; naming it beside `--profile` is refused. See [`[serve] tools`](#serve-tools) |
+| `YIDAM_SERVE_ANNOUNCE` | flag | by the bind | unset | `serve --mcp --http` | Whether a server announces itself where no flag says: `0` for never, `1` for always. It outranks [`[serve] announce`](#serve-announce). Experimental |
+| `YIDAM_ANNOUNCE_DIR` | path | a per-user directory | unset | `serve --mcp --http`, `serve --list` | Where announcements are written and read. See [Finding a running server](mcp-server.md#finding-a-running-server). Experimental |
 | `YIDAM_SERVE_TOKEN` | string | — | refused | `serve --mcp --http` | The bearer token every request must carry. Setting it beside `--token-file` is refused. A secret: never printed |
 | `YIDAM_FETCH_IDLE_SECS` | secs | `30` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when no bytes arrive for this long. Whole seconds, positive; anything else is refused before a request is sent |
 | `YIDAM_FETCH_TOTAL_SECS` | secs | `300` | unset | `tonpa add`, `install`, `update`; `cluster ask` | A bundle fetch fails when it is not complete within this long. Validated as `YIDAM_FETCH_IDLE_SECS` is |
@@ -1656,6 +1675,8 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 | `YIDAM_BUDGET_MINUTES` | count | — | unset | `hook session-start`, `cycle --record` | How many minutes an unattended run of the loop may take. Read as `YIDAM_BUDGET_ROUNDS` is |
 | `YIDAM_CONTACT` | string | — | unset | `catalog fetch`, `source` | Appended to the fetcher's user agent as `(+<contact>)`. A pack declaring `contact = "required"` is refused without it |
 | `XDG_CACHE_HOME` | path | `$HOME/.cache` | unset | the vault cache | The base of the vault cache when `YIDAM_CACHE_DIR` is unset |
+| `XDG_RUNTIME_DIR` | path | — | unset | `serve --mcp --http`, `serve --list`, on Linux | The base of the announcement directory |
+| `XDG_STATE_HOME` | path | `$HOME/.local/state` | unset | `serve --mcp --http`, `serve --list`, on Linux | The base of the announcement directory when `XDG_RUNTIME_DIR` is unset |
 | `LOCALAPPDATA` | path | — | unset | the vault cache, on Windows | Where Windows keeps the vault cache when neither name above is set: `%LOCALAPPDATA%\yidam\vault`. Not read elsewhere |
 | `HOME` | path | — | unset | the vault cache; a step's process | The last fallback for the vault cache. Handed to every step and elector |
 | `PATH` | string | — | unset | `doctor`; a step's process | Searched for tools. Handed to every step and elector |

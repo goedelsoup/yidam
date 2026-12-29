@@ -89,6 +89,18 @@ impl Drop for Server {
     }
 }
 
+impl Server {
+    /// End the server at once, as `SIGKILL` does: nothing it would do on the way out runs.
+    pub(crate) fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id()
+    }
+}
+
 #[cfg(unix)]
 impl Server {
     /// Send the server `signal`, as `kill` names it: `TERM`, `INT`.
@@ -155,7 +167,7 @@ pub(crate) fn start_with_env(
 }
 
 /// [`start`], over a command that ends in the binary: `serve` and its flags are added here.
-fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
+pub(crate) fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
     let mut child = command
         .current_dir(repo)
         .args(["serve", "--mcp", "--http", "--port", "0"])

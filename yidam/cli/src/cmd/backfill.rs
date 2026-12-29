@@ -141,27 +141,10 @@ pub fn backfill(since_ref: Option<&str>) -> Result<()> {
     backfill_history(&root, since_ref)
 }
 
+/// A commit subject as a record's file name: forty characters at most, and `untitled` for a
+/// subject with no letter or digit in it.
 fn slugify(subject: &str) -> String {
-    let mut slug = String::new();
-    let mut last_dash = true; // suppress leading dashes
-    for ch in subject.chars() {
-        if ch.is_ascii_alphanumeric() {
-            slug.push(ch.to_ascii_lowercase());
-            last_dash = false;
-        } else if !last_dash {
-            slug.push('-');
-            last_dash = true;
-        }
-        if slug.len() >= 40 {
-            break;
-        }
-    }
-    let slug = slug.trim_end_matches('-').to_string();
-    if slug.is_empty() {
-        "untitled".to_string()
-    } else {
-        slug
-    }
+    crate::slug::slug(subject, crate::slug::Cap::Hard(40), "untitled")
 }
 
 #[derive(Debug)]

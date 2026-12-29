@@ -817,21 +817,8 @@ pub(crate) fn slug_for(r: &Resolved) -> String {
 ///
 /// `pub(crate)` for `import notes`, which names a node after its note by the same rule.
 pub(crate) fn slug(from: &str) -> String {
-    let mut out = String::new();
-    for c in from.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
     // Sixty characters at a word boundary: a title is a sentence, and a file name is not.
-    let mut out = out.trim_matches('-').to_string();
-    if out.len() > 60 {
-        let cut = out[..60].rfind('-').unwrap_or(60);
-        out.truncate(cut);
-    }
-    out
+    crate::slug::slug(from, crate::slug::Cap::Word(60), "")
 }
 
 /// `base`, or `base-2`, `base-3`… — the first that is neither on disk nor taken by this run.

@@ -669,6 +669,91 @@ them.
 
 Both probes answer while tool calls run.
 
+### Finding a running server
+
+A server on loopback announces itself to the other programs you run. `yidam serve --list` prints
+the servers that are up:
+
+```bash
+yidam serve --list
+yidam serve --list --format json
+```
+
+**What is written.** One JSON file for each running server, named `<instance>.json`. The server
+writes it once the corpus has loaded, just before it prints its address. It removes the file when
+it is told to stop.
+
+```json
+{
+  "format": 1,
+  "instance": "5f0c2b9e7a414d0c9d3e6a1b8c2f7e55",
+  "pid": 41873,
+  "started": "2026-12-28T14:03:11Z",
+  "endpoint": "http://127.0.0.1:8787/mcp",
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "auth": "none",
+  "version": "0.37.0",
+  "contract": "0.68.0",
+  "corpora": [
+    { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
+  ]
+}
+```
+
+`auth` is `none`, `token` or `oauth`. The file never holds a token, a digest of one, or the path
+of `--token-file`. Under `--bundle`, `root` is null and `bundle` holds what the flag was given.
+The commit and the node count are left out, because a reload changes them. Read those from the
+handshake.
+
+**Where.** In a directory that belongs to you, outside every checkout:
+
+| Platform | Directory |
+|---|---|
+| Linux | `$XDG_RUNTIME_DIR/yidam/serve`, else `$XDG_STATE_HOME/yidam/serve`, else `~/.local/state/yidam/serve` |
+| macOS | `~/Library/Application Support/yidam/serve` |
+| Windows | `%LOCALAPPDATA%\yidam\serve` |
+
+`YIDAM_ANNOUNCE_DIR` names another directory. On Linux and macOS the directory has mode `700` and
+each file `600`. The server and `--list` both refuse a directory that another user can enter. On
+Windows nothing is set or checked: your profile directory's own access list keeps others out.
+
+**How to turn it off.** Each row outranks the rows below it:
+
+| Setting | Effect |
+|---|---|
+| `--no-announce` | This server does not announce |
+| `--announce` | This server announces, whatever its bind |
+| `YIDAM_SERVE_ANNOUNCE=0` | No server you start announces. `1` makes every one announce |
+| `[serve] announce = false` | No server of this corpus announces. `true` makes every one announce |
+| none of them | A loopback bind announces. Any other bind does not |
+
+A server that does not announce writes nothing and answers as it always has. A server that cannot
+write its file says why on stderr and serves anyway. Only `--http` servers announce. A stdio
+server has no endpoint, so `serve --mcp` and `serve --lsp` never do.
+
+**What a reader may rely on.** A killed server leaves its file behind. So `--list` asks each
+announced address for `/healthz` before it reports anything. A server that announces answers with
+a `Yidam-Instance` header that holds its `instance`.
+
+| `state` | What `--list` saw | What it does |
+|---|---|---|
+| `running` | An answer that names the file's instance | Lists it under `servers` |
+| `stale` | A refused connection, or an answer that names another instance or none | Lists it under `not_running` and removes the file |
+| `unanswered` | No answer within two seconds | Lists it under `not_running` and leaves the file |
+| `unread` | A file with a newer `format`, or one it cannot parse | Lists its `path` under `not_running` and leaves it |
+
+`--format json` is a report like any other, in the same envelope. It adds `directory`, `servers`
+and `not_running`. Each entry holds the file's keys and a `state`. A program that wants running
+servers reads `servers` and nothing else. The envelope's `root` is where the command stood, and
+is not a served corpus. The pid is reported and never used as proof, since another process can
+reuse it.
+
+Use the command, and not the files, from a program. A program that reads the directory itself has
+to make the same checks. The flags, the key and both variables are `experimental`. The
+report's fields are in `report.schema.json` for `serve`, and change as that contract does. [RFC-0104](rfcs/0104-a-running-server-announces-itself.md)
+has the design.
+
 ### Calls at once
 
 `serve --http` answers each connection's call beside the others. It holds at most 128
@@ -924,7 +1009,7 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 | `list_nodes` | Nodes a page at a time (`limit`, `offset`), optionally in one class, each description cut to its first paragraph, with `total` and `next_offset` | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
 | `claims` | Assertions with the standing each is made at, filterable by standing | You want what the corpus *holds*, not the documents holding it |
-| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words |
+| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. With `across`, which installed dependency names each word. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words, or which corpus does |
 | `check_subject` | Whether a commit subject is in the closed vocabulary | Before you write the commit |
 | `check_citation` | Whether a `cites:` into a dependency would hold, and which of the four checks would fire | Before you write the citation |
 | `claim_tags` | The three tags, their meanings, and how each may be written | Before you tag a claim |
@@ -988,6 +1073,12 @@ here are the values it does have. The relationship is declared and no instance a
 edges exist and go somewhere else. **An empty result is where an agent invents**, and this is the
 field that stops it. `absence.elsewhere` names installed packages holding what this corpus does
 not. It is a pointer, and whatever it names is that corpus's claim, not this one's.
+
+**`elsewhere` finds a class by any of its names.** Each dependency is asked whether it names the
+class. It may do so by its slug, by its label, or by a name it declares with `aliases:`. It is listed only
+where it also holds an instance. Where the dependency uses another slug, the message gives it.
+`across: true` runs the query as written in each corpus, so it does not reach that class. Ask
+for the class by the dependency's own name.
 
 **Every read tool answers from the corpus the server loaded at startup, or from its own last
 write.** `retrieve`, `get_node`, `neighbors` and `query` all read the corpus and index built on
@@ -1060,6 +1151,16 @@ corpus, so the anchor can open on more entries than `anchor_k`, and `anchor.k_pe
 `corpus`. Each entry carries `origin`, like a result. Without an index, every corpus is entered
 by keyword and `degraded` says so once. A remote index holds no dependency's rows, so it refuses
 the call `anchor-across`. So does a local index built before the dependency was installed.
+
+**`covers` takes `across` too** (contract 0.68.0). Each word is then looked up in this corpus and
+in each installed dependency, one vocabulary per corpus. A row gains `corpora`, the corpora that
+name the word, each with the word and kinds it has there. This corpus is `.`. The answer gains
+`across.corpora`, every corpus that was read, and `across.spans`. `spans` is the fewest corpora
+that between them name every matched word. One entry means one corpus has names for all of them.
+
+A live path dependency is read, and carries `unpinned: true` wherever it is named. A server with
+no dependency installed answers for its own corpus, and `across.corpora` then has one entry. A
+call without `across` is answered exactly as before, with neither key.
 
 `pack` and `estimate` have no `across`, deliberately. A pack is what you write *from*. One mixing
 two corpora would put a dependency's prose under this repository's class names. The
@@ -1468,7 +1569,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.67.0",
+{"contract": "0.68.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

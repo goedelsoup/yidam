@@ -122,7 +122,8 @@ fn entry(
         .iter()
         .filter(|n| classes.contains(&class_of(n)))
         .count();
-    let elsewhere = elsewhere(ctx, classes);
+    let held = holders(ctx, classes);
+    let elsewhere = packages(&held);
 
     // An anchor that landed nowhere is its own answer, and it is not a statement about the
     // corpus. Reporting `class-unpopulated` here would blame a populated class for a
@@ -169,7 +170,7 @@ fn entry(
                  nothing has been written into it yet.{}",
                 names(classes),
                 is_are(classes),
-                offer(&elsewhere)
+                offer(&held)
             ),
             instances,
             elsewhere,
@@ -386,12 +387,45 @@ fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> S
     )
 }
 
-/// Installed packages holding instances of any of these classes.
+/// A dependency that holds what this corpus does not: which one, what it calls the class,
+/// and which of that class's names the query's word matched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Holder {
+    package: String,
+    /// The dependency's own slug for the class.
+    class: String,
+    by: crate::corpus::NamedBy,
+}
+
+/// Installed packages holding instances of any of these classes: [`holders`], by name.
+fn elsewhere(ctx: &Context, classes: &[String]) -> Vec<String> {
+    packages(&holders(ctx, classes))
+}
+
+/// The packages `holders` names, once each, in the order they were read.
+fn packages(holders: &[Holder]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for holder in holders {
+        if !out.contains(&holder.package) {
+            out.push(holder.package.clone());
+        }
+    }
+    out
+}
+
+/// Each installed package that names one of these classes and holds an instance of it
+/// (RFC-0100 §3.2).
 ///
-/// A directory read per package and no parsing: the question is whether a corpus this one
-/// merely installed has nodes where this one has none, and the answer is the presence of
-/// `<pkg>/corpus/<class>/*.yml`. Run only on an empty answer. The packages are the context's
-/// [`installed`](Context::installed), read with the corpus, so this reads no `tonpa.lock`.
+/// **Asked by name, not by directory.** A dependency names a class by its slug, by its label,
+/// or by another name it declares (RFC-0076), and [`crate::corpus::classes_named`] is the one
+/// reading of that: the list `covers --across` takes its class words from. A dependency with
+/// no class file is still asked for a directory of the name, so one that declares nothing
+/// keeps the answer it had. Either way an instance has to be there. A dependency that
+/// declares the class and holds nothing in it is as quiet as this corpus is.
+///
+/// A class file read per package and a directory read per match. Run only on an empty answer.
+/// The packages are the context's [`installed`](Context::installed), read with the corpus, so
+/// this reads no `tonpa.lock`.
 ///
 /// **Silent in two situations, and both are the same argument.** A query about a past commit
 /// gets no offer: a dependency set has no history — what this repository has is whatever
@@ -400,39 +434,86 @@ fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> S
 /// `--at` are refused together, one field further in. And a run that already spanned the
 /// dependency set gets none either: it looked, and "re-run with `--across`" to a caller who
 /// did is advice to repeat the query that just came back empty.
-fn elsewhere(ctx: &Context, classes: &[String]) -> Vec<String> {
+fn holders(ctx: &Context, classes: &[String]) -> Vec<Holder> {
+    use crate::corpus::NamedBy;
     let graph = ctx.graph;
     if classes.is_empty() || ctx.at().is_some() || !graph.across.is_empty() {
         return Vec::new();
     }
-    ctx.installed
-        .iter()
-        .filter(|dep| {
-            classes.iter().any(|class| {
-                std::fs::read_dir(dep.corpus_dir.join(class))
-                    .map(|mut entries| {
-                        entries.any(|e| {
-                            e.map(|e| e.path().extension().is_some_and(|x| x == "yml"))
-                                .unwrap_or(false)
-                        })
-                    })
+    let mut out = Vec::new();
+    for dep in &ctx.installed {
+        let declared = crate::corpus::read_classes(&dep.corpus_dir);
+        for class in classes {
+            let mut named: Vec<(String, NamedBy)> = crate::corpus::classes_named(&declared, class)
+                .into_iter()
+                .map(|(c, by)| (c.name.clone(), by))
+                .collect();
+            // No class file says so, and a directory of the name is still a class the
+            // dependency files nodes under.
+            if named.is_empty() {
+                named.push((class.clone(), NamedBy::Slug));
+            }
+            for (slug, by) in named {
+                if has_instance(&dep.corpus_dir.join(&slug)) {
+                    out.push(Holder {
+                        package: dep.name.clone(),
+                        class: slug,
+                        by,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether a class directory holds an instance file.
+fn has_instance(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|mut entries| {
+            entries.any(|e| {
+                e.map(|e| e.path().extension().is_some_and(|x| x == "yml"))
                     .unwrap_or(false)
             })
         })
-        .map(|dep| dep.name.clone())
-        .collect()
+        .unwrap_or(false)
 }
 
 /// The offer to look next door, when there is one.
-fn offer(elsewhere: &[String]) -> String {
-    match elsewhere.is_empty() {
-        true => String::new(),
-        false => format!(
+///
+/// Two sentences, because two different things are true. A dependency that files the class
+/// under the name the query wrote is reached by `--across`, which runs the same query in each
+/// corpus. One that calls it something else is not: its own check does not know the query's
+/// word, so the run would exclude it. That one is named with the word it does use.
+fn offer(holders: &[Holder]) -> String {
+    use crate::corpus::NamedBy;
+    use std::fmt::Write as _;
+    let (same, other): (Vec<&Holder>, Vec<&Holder>) =
+        holders.iter().partition(|h| h.by == NamedBy::Slug);
+    let mut out = String::new();
+    if !same.is_empty() {
+        let names = packages(&same.into_iter().cloned().collect::<Vec<_>>());
+        let _ = write!(
+            out,
             " `{}` holds instances of it — re-run with `--across` to query the dependency \
              set, and read the result as that corpus's claim rather than this one's.",
-            elsewhere.join("`, `")
-        ),
+            names.join("`, `")
+        );
     }
+    for holder in other {
+        let _ = write!(
+            out,
+            " `{}` calls it `{}`, matched by {}, and holds instances under that name — \
+             `--across` asks each corpus for the class as the query spelled it and does not \
+             reach them, so query that corpus for `{}`, and read the result as its claim \
+             rather than this one's.",
+            holder.package,
+            holder.class,
+            holder.by.phrase(),
+            holder.class
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -702,5 +783,116 @@ mod tests {
             a.elsewhere
         );
         assert!(!a.message.contains("--across"), "{}", a.message);
+    }
+
+    // ── the hint reads names (RFC-0100 §3.2) ──────────────────────────────────
+
+    /// The fixture, plus a package that files what this corpus calls `note` under another
+    /// slug. `how` is the rest of its class file: a label, or a declared other name.
+    fn with_dependency_calling_it(slug: &str, how: &str, instance: bool) -> tempfile::TempDir {
+        let dir = fixture();
+        let write_dep = |rel: &str, body: &str| {
+            let path = dir.path().join(".yidam/tonpa/upstream").join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        };
+        write_dep("manifest.yml", "commit: \"abc1234\"\n");
+        write_dep(
+            &format!("corpus/{slug}.ont.yml"),
+            &format!("class: {slug}\n{how}"),
+        );
+        if instance {
+            write_dep(
+                &format!("corpus/{slug}/first.yml"),
+                &format!("class: {slug}\nlabel: First\n"),
+            );
+        }
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
+        dir
+    }
+
+    /// The dependency has no `note/` directory. It has `memo/`, and `memo` declares `note` as
+    /// another name. The directory read this replaced found nothing here.
+    #[test]
+    fn a_dependency_that_declares_the_class_as_another_name_is_found() {
+        let dir = with_dependency_calling_it("memo", "aliases:\n  - Note\n", true);
+        let a = absent(&dir, "note");
+        assert_eq!(a.code, "class-unpopulated");
+        assert_eq!(a.elsewhere, vec!["upstream".to_string()]);
+        assert!(
+            a.message
+                .contains("`upstream` calls it `memo`, matched by a declared other name"),
+            "{}",
+            a.message
+        );
+        // The same query under `--across` is excluded by that corpus's own check, so the
+        // offer must not promise it: it names the word to ask that corpus with.
+        assert!(
+            a.message.contains("query that corpus for `memo`"),
+            "{}",
+            a.message
+        );
+        assert!(
+            !a.message.contains("re-run with `--across`"),
+            "{}",
+            a.message
+        );
+        let spanned = run_across(dir.path(), "note", &Options::default()).unwrap();
+        assert_eq!(spanned.matched, 0, "the spanning run does not reach `memo`");
+    }
+
+    #[test]
+    fn a_dependency_that_labels_the_class_with_the_name_is_found() {
+        let a = absent(
+            &with_dependency_calling_it("memo", "label: Note\n", true),
+            "note",
+        );
+        assert_eq!(a.elsewhere, vec!["upstream".to_string()]);
+        assert!(a.message.contains("matched by its label"), "{}", a.message);
+    }
+
+    /// Naming the class is not holding it. A dependency whose `memo` is as empty as this
+    /// corpus's `note` is offered for nothing.
+    #[test]
+    fn a_dependency_that_names_the_class_and_holds_nothing_is_not_offered() {
+        let a = absent(
+            &with_dependency_calling_it("memo", "aliases:\n  - note\n", false),
+            "note",
+        );
+        assert!(a.elsewhere.is_empty(), "{:?}", a.elsewhere);
+        assert!(!a.message.contains("upstream"), "{}", a.message);
+    }
+
+    /// A dependency that calls something else entirely by an unrelated name is not a lead.
+    #[test]
+    fn a_dependency_that_does_not_name_the_class_is_not_offered() {
+        let a = absent(
+            &with_dependency_calling_it("memo", "aliases:\n  - minute\n", true),
+            "note",
+        );
+        assert!(a.elsewhere.is_empty(), "{:?}", a.elsewhere);
+    }
+
+    /// A dependency with no class file at all still answers for a directory of the name, as
+    /// it did when the directory was all that was read.
+    #[test]
+    fn a_dependency_that_declares_nothing_is_still_found_by_its_directory() {
+        let dir = fixture();
+        let path = dir.path().join(".yidam/tonpa/upstream");
+        std::fs::create_dir_all(path.join("corpus/note")).unwrap();
+        std::fs::write(path.join("manifest.yml"), "commit: \"abc1234\"\n").unwrap();
+        std::fs::write(
+            path.join("corpus/note/first.yml"),
+            "class: note\nlabel: First\n",
+        )
+        .unwrap();
+        crate::deps::test_lock::lock(dir.path(), &["upstream"]);
+        let a = absent(&dir, "note");
+        assert_eq!(a.elsewhere, vec!["upstream".to_string()]);
+        assert!(
+            a.message.contains("re-run with `--across`"),
+            "{}",
+            a.message
+        );
     }
 }

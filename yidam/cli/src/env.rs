@@ -110,6 +110,10 @@ pub const SERVE_TOKEN: Var = Var {
 };
 /// The canonical tools `serve --mcp` serves, comma-separated, when `--tools` is not passed (#2230).
 pub const SERVE_TOOLS: Var = var("YIDAM_SERVE_TOOLS", Kind::Input, Type::String);
+/// Whether `serve --http` announces itself to this user, where no flag says (RFC-0104).
+pub const SERVE_ANNOUNCE: Var = var("YIDAM_SERVE_ANNOUNCE", Kind::Input, Type::Flag);
+/// Where `serve --http` writes its announcement and `serve --list` reads them (RFC-0104).
+pub const ANNOUNCE_DIR: Var = var("YIDAM_ANNOUNCE_DIR", Kind::Input, Type::Path);
 /// How long a download may go without a byte.
 pub const FETCH_IDLE_SECS: Var =
     with_default(var("YIDAM_FETCH_IDLE_SECS", Kind::Input, Type::Secs), "30");
@@ -177,6 +181,10 @@ pub const AWS_ENDPOINT_URL_STS: Var = var("AWS_ENDPOINT_URL_STS", Kind::ThirdPar
 pub const AWS_REGION: Var = var("AWS_REGION", Kind::ThirdParty, Type::String);
 pub const AWS_DEFAULT_REGION: Var = var("AWS_DEFAULT_REGION", Kind::ThirdParty, Type::String);
 pub const XDG_CACHE_HOME: Var = var("XDG_CACHE_HOME", Kind::ThirdParty, Type::Path);
+/// A per-user directory emptied at logout, where there is one: where announcements go.
+pub const XDG_RUNTIME_DIR: Var = var("XDG_RUNTIME_DIR", Kind::ThirdParty, Type::Path);
+/// Where announcements go with no runtime directory, before `~/.local/state`.
+pub const XDG_STATE_HOME: Var = var("XDG_STATE_HOME", Kind::ThirdParty, Type::Path);
 /// Read on Windows only, where HOME is usually unset.
 pub const LOCALAPPDATA: Var = var("LOCALAPPDATA", Kind::ThirdParty, Type::Path);
 pub const HOME: Var = var("HOME", Kind::ThirdParty, Type::Path);
@@ -242,6 +250,8 @@ pub const REGISTRY: &[&Var] = &[
     &CONTACT,
     &SERVE_TOKEN,
     &SERVE_TOOLS,
+    &SERVE_ANNOUNCE,
+    &ANNOUNCE_DIR,
     &FETCH_IDLE_SECS,
     &FETCH_MAX_BYTES,
     &FETCH_TOTAL_SECS,
@@ -260,6 +270,8 @@ pub const REGISTRY: &[&Var] = &[
     &AWS_REGION,
     &AWS_DEFAULT_REGION,
     &XDG_CACHE_HOME,
+    &XDG_RUNTIME_DIR,
+    &XDG_STATE_HOME,
     &LOCALAPPDATA,
     &HOME,
     &PATH,

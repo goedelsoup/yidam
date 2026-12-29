@@ -510,7 +510,7 @@ A rejected query **emits its report and exits 1**. That is the shape four comman
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1095)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L1143)), `rename`
-([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1206)) and `index-verify`
+([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1174)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
 fail.
 
@@ -559,12 +559,12 @@ Exit **2** is not the code for a rejected query.
 `run` itself exits 2 at three sites, all reached *before* `match command`:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:699-714`](../../yidam/cli/src/main.rs#L699-L714): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:700-715`](../../yidam/cli/src/main.rs#L700-L715): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:716`](../../yidam/cli/src/main.rs#L716): *"Err(e) => e.exit()"*);
+  ([`main.rs:717`](../../yidam/cli/src/main.rs#L717): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:725-730`](../../yidam/cli/src/main.rs#L725-L730): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:726-731`](../../yidam/cli/src/main.rs#L726-L731): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
@@ -577,7 +577,7 @@ The one `Err` that is not ordinary is
 [`report::GateFailed`](../../yidam/cli/src/report.rs#L208), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. For
 a query it carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L671): *"if !yidam::report::already_reported(&e)"*) — so the report emitted above it is
+([`fn main`](../../yidam/cli/src/main.rs#L672): *"if !yidam::report::already_reported(&e)"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. #926 did not move the exit code; it moved the call to `exit`.
 

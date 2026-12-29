@@ -367,7 +367,7 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
 /// and the entry's header has to read back with this one location changed. Quotes are kept
 /// where they were, and added where the bare digits would read as a number.
 fn in_full(p: &Pending, full: &str) -> Option<FixEdit> {
-    use crate::cmd::migrate::{raw_scalar_on, unquoted};
+    use crate::yaml_text::{raw_scalar_on, unquoted};
     use yidam_core::yaml::{from_str, Value};
     let text = &p.source.text;
     let header = |text: &str| -> Option<Value> {

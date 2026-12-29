@@ -76,7 +76,12 @@ pub(crate) fn covers(state: &ServerState, args: &Value) -> Result<Value, Refusal
     let question = args["question"]
         .as_str()
         .ok_or_else(|| Code::InvalidArgument.refuse("question is required"))?;
-    Ok(answer(&vocabulary(state), question))
+    // Absent is false, as on `query`: a caller that did not ask reads one vocabulary and gets
+    // the answer this tool has always given.
+    Ok(match args["across"].as_bool().unwrap_or(false) {
+        false => answer(&vocabulary(state), question),
+        true => answer_across(&corpora(state), question),
+    })
 }
 
 /// This tool's vocabulary over a corpus nobody is serving, for `yidam fit` (#2135).
@@ -171,6 +176,237 @@ fn vocabulary_of<'a>(
     vocab
 }
 
+// ── across the dependency set (RFC-0100 §3.1) ────────────────────────────────
+
+/// How the corpus being served is named among the corpora `across` reads.
+///
+/// `.`, the spelling `intersect` and `gather` already use for this repository beside its
+/// dependencies. A dependency cannot take the name: `tonpa.toml` refuses it.
+pub(crate) const HOST: &str = ".";
+
+/// One corpus `across` reads: the one being served, or one installed dependency.
+struct Held {
+    name: String,
+    /// Read from a sibling's working tree, with no commit behind what was read. Always false
+    /// for the corpus being served.
+    unpinned: bool,
+    vocab: Vocabulary,
+}
+
+/// A corpus's class files as this tool reads them: the stem and the contract.
+fn class_files(classes: &[crate::corpus::Class]) -> Vec<ClassFile> {
+    classes
+        .iter()
+        .map(|c| (c.name.clone(), c.contract()))
+        .collect()
+}
+
+/// One corpus's own vocabulary: [`vocabulary_of`], and every name its classes go by.
+///
+/// [`crate::corpus::Class::names`] is the list the `elsewhere` hint resolves a class against
+/// (RFC-0100 §3.2), a declared other name included. Reading it here is what keeps the two from
+/// disagreeing: a dependency the hint says names a class is a dependency this names the word
+/// in.
+fn held<'a>(
+    name: &str,
+    unpinned: bool,
+    files: &[ClassFile],
+    classes: &[crate::corpus::Class],
+    nodes: impl Iterator<Item = &'a super::Node>,
+) -> Held {
+    let mut vocab = vocabulary_of(files, nodes);
+    for class in classes {
+        for (_, name) in class.names() {
+            add(&mut vocab, &name, CLASS);
+        }
+    }
+    Held {
+        name: name.to_string(),
+        unpinned,
+        vocab,
+    }
+}
+
+/// The corpus being served, then every installed dependency by name, each on its own.
+///
+/// **The set `query --across` reads, from the snapshot it reads.** The dependencies are
+/// [`ServerState::dependencies`], their nodes are the startup walk and their class files are
+/// the spanning graph's, so a word this names in a dependency is a word a spanning query is
+/// checked against there. A live path dependency is in that set, read where it sits, and is
+/// marked `unpinned` wherever it is named.
+///
+/// Never merged. Plain `covers` folds the installed nodes into one vocabulary because
+/// `retrieve` searches both; here the question is which corpus, so each keeps its own.
+fn corpora(state: &ServerState) -> Vec<Held> {
+    let mut out = vec![held(
+        HOST,
+        false,
+        &state.classes,
+        &state.ontology,
+        state.nodes.iter(),
+    )];
+    for (name, dep) in &state.dependencies {
+        let classes: &[crate::corpus::Class] = state
+            .graph_across
+            .iter()
+            .flat_map(|g| g.across.iter())
+            .find(|f| &f.package == name)
+            .map(|f| f.classes.as_slice())
+            .unwrap_or(&[]);
+        out.push(held(
+            name,
+            dep.kind == crate::deps::DependencyKind::Path,
+            &class_files(classes),
+            classes,
+            state
+                .dep_nodes
+                .iter()
+                .filter(|n| n.origin.as_deref() == Some(name.as_str())),
+        ));
+    }
+    out
+}
+
+/// The fewest corpora that between them name every matched word.
+///
+/// `needs[w]` is the corpora, by position, that name matched word `w`. Among the smallest
+/// sets, the one that keeps the corpus being served wins, then the earliest by name, so one
+/// question has one answer. Exact while the corpora that matched anything are few enough to
+/// try every set of; past that, the corpus naming the most uncovered words is taken first.
+fn spans(needs: &[BTreeSet<usize>]) -> BTreeSet<usize> {
+    const EXACT: usize = 16;
+    let candidates: Vec<usize> = needs
+        .iter()
+        .flatten()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if candidates.len() <= EXACT {
+        let mut best: Option<Vec<usize>> = None;
+        for mask in 0u32..(1u32 << candidates.len()) {
+            let set: Vec<usize> = candidates
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| mask & (1 << bit) != 0)
+                .map(|(_, c)| *c)
+                .collect();
+            if !needs
+                .iter()
+                .all(|need| set.iter().any(|c| need.contains(c)))
+            {
+                continue;
+            }
+            // Fewest first, then the earliest corpora: the corpus being served is position 0.
+            if best
+                .as_ref()
+                .is_none_or(|b| (set.len(), &set) < (b.len(), b))
+            {
+                best = Some(set);
+            }
+        }
+        return best.unwrap_or_default().into_iter().collect();
+    }
+    let mut left: Vec<&BTreeSet<usize>> = needs.iter().collect();
+    let mut out = BTreeSet::new();
+    while !left.is_empty() {
+        let Some(&pick) = candidates.iter().max_by_key(|c| {
+            (
+                left.iter().filter(|n| n.contains(c)).count(),
+                std::cmp::Reverse(**c),
+            )
+        }) else {
+            break;
+        };
+        out.insert(pick);
+        left.retain(|n| !n.contains(&pick));
+    }
+    out
+}
+
+/// The answer for one question against each corpus on its own.
+///
+/// Every key plain `covers` answers with is here and means the same thing, counted over the
+/// corpora together: a word is matched when any one corpus names it. A hyphenated term is
+/// matched only where one corpus names every part, because a term whose parts are split
+/// between two corpora is a term neither can be asked about. Each row adds `corpora`, the
+/// corpora that name the word, and the answer adds `across`: what was read, and `spans`.
+fn answer_across(corpora: &[Held], question: &str) -> Value {
+    let mut seen = BTreeSet::new();
+    let mut needs: Vec<BTreeSet<usize>> = Vec::new();
+    let mut named = vec![0usize; corpora.len()];
+    let mut words: Vec<Value> = Vec::new();
+    for term in crate::retrieval::terms(question)
+        .into_iter()
+        .filter(|t| !STOPWORDS.contains(&t.as_str()))
+        .filter(|t| seen.insert(t.clone()))
+    {
+        let mut within: Vec<Value> = Vec::new();
+        let mut kinds: BTreeSet<String> = BTreeSet::new();
+        let mut found: Option<Value> = None;
+        let mut need = BTreeSet::new();
+        let mut content = false;
+        for (at, corpus) in corpora.iter().enumerate() {
+            // `None` is a term of stopwords alone, which is one in every corpus.
+            let Some(row) = row(&corpus.vocab, &term) else {
+                continue;
+            };
+            content = true;
+            if row["matched"] != true {
+                continue;
+            }
+            kinds.extend(
+                row["kinds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|k| k.as_str().map(str::to_string)),
+            );
+            found.get_or_insert_with(|| row["as"].clone());
+            need.insert(at);
+            named[at] += 1;
+            within.push(json!({
+                "corpus": corpus.name,
+                "unpinned": corpus.unpinned,
+                "as": row["as"],
+                "kinds": row["kinds"],
+            }));
+        }
+        if !content {
+            continue;
+        }
+        let matched = !within.is_empty();
+        if matched {
+            needs.push(need);
+        }
+        words.push(json!({
+            "word": term,
+            "matched": matched,
+            "kinds": kinds.into_iter().collect::<Vec<_>>(),
+            "as": found.unwrap_or(Value::Null),
+            "corpora": within,
+        }));
+    }
+    let needed = spans(&needs);
+    let mut out = summary(words);
+    out["across"] = json!({
+        "corpora": corpora
+            .iter()
+            .enumerate()
+            .map(|(at, c)| json!({
+                "corpus": c.name,
+                "unpinned": c.unpinned,
+                "matched": named[at],
+            }))
+            .collect::<Vec<_>>(),
+        "spans": needed
+            .into_iter()
+            .map(|at| corpora[at].name.clone())
+            .collect::<Vec<_>>(),
+    });
+    out
+}
+
 /// One question word against the vocabulary: the word it matched and that word's kinds.
 ///
 /// Exact first. Otherwise the vocabulary word sharing the longest root under [`same_word`],
@@ -234,6 +470,11 @@ fn answer(vocab: &Vocabulary, question: &str) -> Value {
         .filter(|t| seen.insert(t.clone()))
         .filter_map(|t| row(vocab, &t))
         .collect();
+    summary(words)
+}
+
+/// The counts, the verdict and the fixed keys over a question's rows.
+fn summary(words: Vec<Value>) -> Value {
     let total = words.len();
     let matched = words.iter().filter(|w| w["matched"] == true).count();
     let unmatched = total - matched;
@@ -417,6 +658,206 @@ mod tests {
     fn a_dependency_node_is_vocabulary() {
         let a = ask("upstream");
         assert_eq!(row_of(&a, "upstream")["matched"], true, "{a}");
+    }
+
+    // ── across (RFC-0100 §3.1) ───────────────────────────────────────────────
+
+    fn ask_across(state: &ServerState, question: &str) -> Value {
+        covers(state, &json!({ "question": question, "across": true })).unwrap()
+    }
+
+    fn in_corpora(answer: &Value, word: &str) -> Vec<String> {
+        row_of(answer, word)["corpora"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["corpus"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The four places a word can be: here only, in the dependency only, in both, in neither.
+    #[test]
+    fn across_names_the_corpora_that_matched_each_word() {
+        let a = ask_across(&test_state(), "traversal upstream knowledge hydropeaking");
+        assert_eq!(in_corpora(&a, "traversal"), [HOST]);
+        assert_eq!(in_corpora(&a, "upstream"), ["upstream"]);
+        assert_eq!(in_corpora(&a, "knowledge"), [HOST, "upstream"]);
+        assert!(in_corpora(&a, "hydropeaking").is_empty());
+        assert_eq!(row_of(&a, "hydropeaking")["matched"], false, "{a}");
+        assert_eq!((&a["matched"], &a["unmatched"]), (&json!(3), &json!(1)));
+        assert_eq!(a["covered"], false);
+        assert_eq!(a["across"]["spans"], json!([HOST, "upstream"]), "{a}");
+        assert_eq!(
+            a["across"]["corpora"],
+            json!([
+                {"corpus": HOST, "unpinned": false, "matched": 2},
+                {"corpus": "upstream", "unpinned": false, "matched": 2},
+            ]),
+            "{a}"
+        );
+        assert_eq!(a["advisory"], ADVISORY);
+    }
+
+    /// A row says what the word is in each corpus, which need not be the same there.
+    #[test]
+    fn across_gives_each_corpus_its_own_word_and_kinds() {
+        let a = ask_across(&test_state(), "graph");
+        assert_eq!(
+            row_of(&a, "graph")["corpora"],
+            json!([
+                {"corpus": HOST, "unpinned": false, "as": "graph", "kinds": ["label", "slug"]},
+                {"corpus": "upstream", "unpinned": false, "as": "graph", "kinds": ["label", "slug"]},
+            ]),
+            "{a}"
+        );
+    }
+
+    /// A word both corpora name needs one of them, and the corpus being served is the one.
+    #[test]
+    fn a_word_both_corpora_name_spans_only_this_one() {
+        let a = ask_across(&test_state(), "knowledge graph");
+        assert_eq!(a["covered"], true, "{a}");
+        assert_eq!(a["across"]["spans"], json!([HOST]), "{a}");
+    }
+
+    /// Nothing matched, so nothing is needed: `spans` is about the matched words.
+    #[test]
+    fn a_question_no_corpus_names_spans_nothing() {
+        let a = ask_across(&test_state(), "hydropeaking");
+        assert_eq!(a["across"]["spans"], json!([]), "{a}");
+        assert_eq!(a["across"]["corpora"].as_array().unwrap().len(), 2);
+        let none = ask_across(&test_state(), "which of the");
+        assert_eq!(none["absence"]["code"], "query-no-terms", "{none}");
+        assert_eq!(none["across"]["spans"], json!([]), "{none}");
+    }
+
+    /// The fewest corpora, not every corpus that matched something: a dependency that names
+    /// all three words is enough alone, though this corpus names two of them.
+    #[test]
+    fn spans_is_the_fewest_corpora_and_keeps_the_earliest_on_a_tie() {
+        let set = |c: &[usize]| c.iter().copied().collect::<BTreeSet<usize>>();
+        assert_eq!(
+            spans(&[set(&[0, 1]), set(&[0, 1]), set(&[1])]),
+            set(&[1]),
+            "one corpus names every word"
+        );
+        assert_eq!(
+            spans(&[set(&[0]), set(&[1, 2])]),
+            set(&[0, 1]),
+            "two are needed, and the earlier of the two that tie is taken"
+        );
+        assert_eq!(spans(&[set(&[1, 2]), set(&[0, 1, 2])]), set(&[1]));
+        assert!(spans(&[]).is_empty());
+        // Past the size every set is tried at, one corpus per word is still one per word.
+        let many: Vec<BTreeSet<usize>> = (0..20).map(|c| set(&[c])).collect();
+        assert_eq!(spans(&many).len(), 20);
+    }
+
+    /// A term's parts split between two corpora is a term neither can be asked about.
+    #[test]
+    fn a_hyphenated_term_is_matched_only_where_one_corpus_names_every_part() {
+        let a = ask_across(&test_state(), "traversal-upstream knowledge-graph");
+        assert_eq!(row_of(&a, "traversal-upstream")["matched"], false, "{a}");
+        assert_eq!(in_corpora(&a, "knowledge-graph"), [HOST, "upstream"]);
+    }
+
+    /// No dependency installed is an answer for this corpus, and it lists what was read.
+    #[test]
+    fn across_with_nothing_installed_answers_for_this_corpus_alone() {
+        let mut state = test_state();
+        state.dependencies.clear();
+        state.dep_nodes.clear();
+        let a = ask_across(&state, "traversal upstream");
+        assert_eq!(
+            a["across"]["corpora"],
+            json!([{"corpus": HOST, "unpinned": false, "matched": 1}]),
+            "{a}"
+        );
+        assert_eq!(in_corpora(&a, "traversal"), [HOST]);
+        assert_eq!(row_of(&a, "upstream")["matched"], false, "{a}");
+        assert_eq!(a["across"]["spans"], json!([HOST]));
+    }
+
+    /// A live path dependency is read, and says so wherever it is named.
+    #[test]
+    fn a_live_path_dependency_is_marked_unpinned_on_every_row() {
+        let mut state = test_state();
+        state.dependencies.get_mut("upstream").unwrap().kind = crate::deps::DependencyKind::Path;
+        let a = ask_across(&state, "upstream");
+        assert_eq!(
+            row_of(&a, "upstream")["corpora"][0]["unpinned"],
+            true,
+            "{a}"
+        );
+        assert_eq!(a["across"]["corpora"][1]["unpinned"], true, "{a}");
+        assert_eq!(a["across"]["corpora"][0]["unpinned"], false, "{a}");
+    }
+
+    /// A dependency's class files are its vocabulary, and so is a name its class declares as
+    /// another name: the list [`crate::corpus::classes_named`] resolves the hint against.
+    #[test]
+    fn a_dependency_names_a_word_by_a_class_file_and_by_a_declared_other_name() {
+        let mut state = test_state();
+        let classes = vec![crate::corpus::Class::parse(
+            "corpus/memo.ont.yml",
+            "class: memo\nlabel: Minute\naliases:\n  - note\nproperties:\n  - name: \
+             author\n    type: string\n",
+        )];
+        // What the hint asks, of the same class file.
+        assert_eq!(
+            crate::corpus::classes_named(&classes, "note")[0].1,
+            crate::corpus::NamedBy::Alias
+        );
+        state.graph_across = Some(crate::cmd::query::Graph {
+            across: vec![crate::cmd::query::Foreign {
+                package: "upstream".into(),
+                nodes: Vec::new(),
+                edges: crate::corpus::Edges::build(&[]),
+                classes,
+                universal: crate::universal::Universal::parse(""),
+                corpus_dir: "corpus".into(),
+            }],
+            ..crate::cmd::query::Graph::load(std::path::Path::new("/nonexistent/query-fixture"))
+        });
+        let a = ask_across(&state, "note memo minute author");
+        for word in ["note", "memo", "minute"] {
+            assert_eq!(in_corpora(&a, word), ["upstream"], "{word}: {a}");
+            assert_eq!(row_of(&a, word)["kinds"], json!(["class"]), "{word}");
+        }
+        assert_eq!(row_of(&a, "author")["kinds"], json!(["property"]), "{a}");
+        // A plain call reads no dependency's class file, as before.
+        let plain = covers(&state, &json!({"question": "memo author"})).unwrap();
+        assert_eq!(plain["matched"], 0, "{plain}");
+    }
+
+    /// A call that does not pass `across`, or passes false, is the call it always was: the
+    /// same keys and the same values, with no row naming a corpus.
+    #[test]
+    fn without_across_the_answer_is_the_one_it_was() {
+        let state = test_state();
+        let question = "Which knowledge graph enables hydropeaking upstream?";
+        let plain = covers(&state, &json!({ "question": question })).unwrap();
+        assert_eq!(
+            plain,
+            json!({
+                "words": [
+                    {"word": "knowledge", "matched": true, "kinds": ["label", "slug"], "as": "knowledge"},
+                    {"word": "graph", "matched": true, "kinds": ["label", "slug"], "as": "graph"},
+                    {"word": "enables", "matched": true, "kinds": ["relationship"], "as": "enables"},
+                    {"word": "hydropeaking", "matched": false, "kinds": [], "as": null},
+                    {"word": "upstream", "matched": true, "kinds": ["label", "slug"], "as": "upstream"},
+                ],
+                "matched": 4,
+                "unmatched": 1,
+                "share": 0.8,
+                "covered": false,
+                "advisory": ADVISORY,
+                "rejected": null,
+                "absence": null,
+            })
+        );
+        let off = covers(&state, &json!({ "question": question, "across": false })).unwrap();
+        assert_eq!(off, plain);
     }
 
     #[test]

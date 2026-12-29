@@ -168,10 +168,20 @@ notice:
 | `reads` | dispatch key | `experimental` | | |
 | `run` | dispatch key | `experimental` | | |
 | `version` | dispatch key | `experimental` | | |
+| `serve --announce` | flag | `experimental` | | |
+| `serve --no-announce` | flag | `experimental` | | |
+| `serve --list` | flag | `experimental` | | |
+| `serve --format` | flag | `experimental` | | |
+| `serve.announce` | config key | `experimental` | | |
+| `YIDAM_SERVE_ANNOUNCE` | environment variable | `experimental` | | |
+| `YIDAM_ANNOUNCE_DIR` | environment variable | `experimental` | | |
 | `tonpa split` | command | `experimental` | | |
 
 So every key of a dispatch declaration is experimental, and one key of the file that `serve --oauth`
 names. `yidam dispatch` and the `--oauth` flag are themselves `stable`.
+
+Everything that [announces a running server](mcp-server.md#finding-a-running-server) is
+experimental too: four flags of `serve`, one config key and two variables.
 
 One command is experimental: [`tonpa split`](#tonpa-split), with its flags and its report. The
 design it reports for is only partly built, and the report may change with it.
@@ -1194,7 +1204,7 @@ only mean to read. `yidam doctor` is the read-only check.
 | `query <query>` | A typed path over the resolved graph |
 | `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
 | `estimate <query>` | What a query would cost before you run it |
-| `covers <question>` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. Advisory: exits 0 either way |
+| `covers <question>` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. `--across` says which installed dependency names each word. Advisory: exits 0 either way |
 | `count [query]` | How many nodes a query matches. With no query, reads every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set and names the stale ones; `regen count` writes them ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
 | `signal [<node-ref> <name>]` | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, reads every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files and names the stale ones; `regen signal` writes them ([RFC-0058](rfcs/0058-signal-citations.md)) |
 | `diff <range>` | Node and edge changes between two git refs |
@@ -1320,6 +1330,37 @@ curator about.
 It is advisory, so it exits 0 whether or not the question is covered. A pass means the words are
 present, not that the question is answerable. The output says so every time. A question of
 only stopwords prints `query-no-terms` in place of a share.
+
+**`--across` says which corpus names each word.** It looks each word up in this corpus and in
+each installed dependency, one corpus at a time. A matched line then ends with the corpora that
+matched it. This corpus is `.`, and a dependency is the name `tonpa.toml` gives it.
+
+```sh
+yidam covers --across 'which parcel is named in a document'
+```
+
+```text
+covers "which parcel is named in a document" across 2 corpora: ., property (unpinned)
+  matched    parcel (as parcel; class, property) in property (unpinned)
+  unmatched  named
+  matched    document (as document; class, property) in .
+2 of 3 words matched (67%) — not covered
+spans: ., property (unpinned)
+A pass does not mean the question is answerable.
+```
+
+`spans` lists the fewest corpora that between them name every matched word. One corpus there
+means one corpus has names for all of them. More than one means the question is spread over
+several, and `query --across` is the next call. A word that two corpora name needs only one of
+them. This corpus is kept where it is one of the two.
+
+- **It reads what `query --across` reads.** A live path dependency is read where it sits, and
+  is marked `(unpinned)` wherever it is named. A declared dependency that is not installed is
+  not read.
+- **A dependency's class files count.** So do the other names a class declares with `aliases:`.
+- **With no dependency installed it answers for this corpus.** The first line says that only
+  this corpus was read. It is not an error.
+- **Without the flag nothing changes.** The output is what it was before the flag existed.
 
 ### The query language
 
@@ -1461,8 +1502,20 @@ does not map link qualifiers.
 | `--between <a..b>` | `query` | Answer at every corpus-touching commit in the range, as a series |
 | `--dependency <name>` | `query` | Answer from a pinned path dependency at its locked commit: `--root <path> --at <rev>`, both read from tonpa |
 | `--across` | `query` | Query installed dependencies too. Every result says whose corpus it came from, and no hop crosses a corpus boundary. An anchor enters each corpus through its own nodes |
+| `--across` | `covers` | Look each word up in every installed dependency too, and name the corpora that matched it. `spans` lists the corpora a fully covered answer would need |
 | `--paths <from> <to>` | `query` | Print the typed paths between two nodes, shortest first. Each one is a query that returns `<to>` when run. Takes no query |
 | `--max-hops` | `query --paths` | The longest path searched (default 4). A cut-off search names the nearest length that would connect |
+
+**An empty answer says which dependency to look in.** A query that matches nothing reports
+`absence.elsewhere`, the installed dependencies that hold the class it asked for. Each
+dependency is asked whether it names the class. It may do so by its slug, by its label, or by
+another name the class declares with `aliases:`. A dependency is listed only if it also holds an
+instance.
+
+The message says which case it is. Where the dependency uses the same slug, it offers `--across`.
+Where the dependency calls the class something else, it gives that name instead. `--across` asks
+each corpus for the class as the query spelled it. It does not reach a class under another
+name. Query that corpus for the name the message gives.
 
 ### `migrate` subcommands
 
@@ -3299,6 +3352,7 @@ a `serve --mcp --http` that others can reach refuse the same way. See
 | `serve --mcp --http` | The same server over HTTP, for a client that takes a URL rather than spawning a process. `--bind` (loopback by default; an address off loopback with no token prints a startup warning naming every tool it serves), `--port`, `--allow-origin`, `--token-file` (or `YIDAM_SERVE_TOKEN`) to require a bearer token, or `--oauth <file>` to accept an identity provider's access tokens instead and serve `/.well-known/oauth-protected-resource`. `--bundle` serves a `.yiz`, or the git bundle `cluster pin` made, read-only. `--drafts` leaves what `propose` would write in `--vault-url`'s vault, for [`cluster land --drafts`](cluster-runs.md#land-what-a-server-drafted); it needs `--oauth`. `/healthz` and `/readyz` need no token. It [never waits for its stderr to be read](mcp-server.md#its-stderr-and-who-reads-it) |
 | `serve --mcp --profile openai` | `search` and `fetch` in place of the canonical tools, for ChatGPT deep research. Renders `retrieve` and `get_node`; every canonical tool refuses with `not-in-profile`. Needs `--public-base <url>` or a top-level `public_base`. Read-only. See [Connecting an agent](mcp-server.md#as-two-tools-for-chatgpt-deep-research) |
 | `serve --mcp --tools <names>` | Only the named canonical tools, comma-separated; every other refuses with `not-in-profile`. Overrides `[serve] tools`. Not with `--profile`. See [Connecting an agent](mcp-server.md#serving-fewer-tools) |
+| `serve --list` | The `serve --mcp --http` servers you are running on this machine. It serves nothing. Each announced server is asked whether it is still there, and a dead one is reported as `stale`. `--format json` is for a program. A loopback server announces by default; `--no-announce` and `--announce` decide for one server. See [Finding a running server](mcp-server.md#finding-a-running-server) |
 | `serve --lsp` | LSP over stdio — the editor surface. See [Editor setup](editor-setup.md) |
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
 | `record --node <id>` | The recorded calls that returned one node or asked for it by id, and how many more may have. Reads only, and exits 0 |

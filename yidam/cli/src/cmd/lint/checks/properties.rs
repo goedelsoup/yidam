@@ -524,7 +524,8 @@ fn other_quoting(
     declared: &str,
     admits: impl Fn(&yidam_core::yaml::Value) -> bool,
 ) -> Option<FixEdit> {
-    use crate::cmd::migrate::{property_value_line, raw_scalar_on, requote, Requote};
+    use crate::cmd::migrate::{property_value_line, requote, Requote};
+    use crate::yaml_text::raw_scalar_on;
     use yidam_core::yaml::{from_str, Value};
     let (line, written) = property_value_line(&n.text, key)?;
     let Requote::Write(replacement) = requote(declared, value, &written) else {

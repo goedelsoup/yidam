@@ -21,6 +21,8 @@ mod absence;
 #[cfg(feature = "serve-http")]
 mod accept;
 mod act;
+#[cfg(feature = "serve-http")]
+mod announce;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
@@ -1208,6 +1210,7 @@ pub fn serve_mcp_http(
     vault: Option<&crate::cmd::cluster::VaultArgs>,
     drafts: bool,
     profile: ProfileRequest<'_>,
+    announce_flag: Option<bool>,
 ) -> Result<()> {
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
@@ -1283,6 +1286,33 @@ pub fn serve_mcp_http(
         }
         _ => None,
     };
+    // RFC-0104 §4: the flag, the variable, the corpus's own key, and then the bind. Decided
+    // here, where each of the four is in hand, and before the socket is bound.
+    let announcing = {
+        let env = crate::env::Env::process();
+        let asked = announce::decided(
+            announce_flag,
+            env.flag(&crate::env::SERVE_ANNOUNCE)?,
+            config.strict()?.serve.announce,
+            is_loopback(bind),
+        );
+        let word = match &auth {
+            http::Auth::None => "none",
+            http::Auth::Static(_) => "token",
+            http::Auth::Provider(_) => "oauth",
+        };
+        // Under `--bundle` the root is scratch, which names nothing a reader could use.
+        let checkout = unpacked.is_none().then_some(root.as_path());
+        match asked.then(|| announce::Pending::new(&env, bind, word, checkout, bundle)) {
+            Some(Ok(pending)) => Some(pending),
+            // A machine with nowhere to announce still serves.
+            Some(Err(e)) => {
+                log_line!("yidam: not announced: {e:#}");
+                None
+            }
+            None => None,
+        }
+    };
     let identity = unpacked
         .as_ref()
         .map(|u| (u.commit.clone(), u.domain.clone()));
@@ -1341,7 +1371,7 @@ pub fn serve_mcp_http(
         auth,
     };
     // `unpacked` is held to here: the bundle's scratch directory lives as long as the server.
-    let served = http::serve(ip, port, policy, load, announce);
+    let served = http::serve(ip, port, policy, load, announce, announcing);
     drop(unpacked);
     served
 }
@@ -1695,6 +1725,28 @@ pub struct ServeArgs {
         requires = "vault_url"
     )]
     vault: String,
+    /// Announce this server to other programs you run, whatever its bind (RFC-0104).
+    ///
+    /// A server on loopback announces without this. It writes one file in a directory only
+    /// you can read, naming its endpoint, corpus, pid, version and whether it needs a token,
+    /// and never the token. `serve --list` reads those files.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, requires = "http", conflicts_with = "no_announce")]
+    announce: bool,
+    /// Do not announce this server. Overrides `[serve] announce` and YIDAM_SERVE_ANNOUNCE.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, requires = "http")]
+    no_announce: bool,
+    /// List the `serve --http` servers you are running on this machine, and serve nothing.
+    ///
+    /// Each announced server is asked whether it is still there. One that is gone is
+    /// reported as stale and its file removed. `--format json` is for a program.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, conflicts_with_all = ["mcp", "lsp"])]
+    list: bool,
+    #[cfg(feature = "serve-http")]
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
     /// The S3 region, where `--vault-url` is an S3 one
     #[cfg(feature = "serve-http")]
     #[arg(long = "vault-region", value_name = "REGION", requires = "vault_url")]
@@ -1791,6 +1843,20 @@ impl ServeArgs {
     // needs `index`; every tool it serves does not, and the server reports the difference on
     // the handshake and on every `retrieve`.
     pub fn run(self) -> Result<()> {
+        #[cfg(feature = "serve-http")]
+        if self.list {
+            let listing = announce::list(&crate::env::Env::process())?;
+            // The envelope's `root` is where a report was computed. This one is about a
+            // machine, so it names where the command stood: a repository, or a directory.
+            let stood = crate::paths::working_root().or_else(|_| std::env::current_dir())?;
+            return crate::report::finish(&stood, self.format.value, listing, |listing| {
+                print!("{}", announce::render(listing));
+            });
+        }
+        #[cfg(feature = "serve-http")]
+        if self.format.value.is_json() {
+            anyhow::bail!("`--format` is for `yidam serve --list`. A server prints no report.")
+        }
         let transport = self.transport()?;
         let root = self.root.as_deref();
         let tools = self.tools_requested(&crate::env::Env::process())?;
@@ -1824,6 +1890,11 @@ impl ServeArgs {
                     vault.as_ref(),
                     self.drafts,
                     profile,
+                    match (self.announce, self.no_announce) {
+                        (true, _) => Some(true),
+                        (_, true) => Some(false),
+                        _ => None,
+                    },
                 )
             }
         }

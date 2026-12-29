@@ -77,8 +77,11 @@ use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
-use super::yaml_text::{needs_escape, one_line, quoted};
 use crate::corpus::resolve_target;
+use crate::yaml_text::{
+    key_on, needs_escape, one_line, quoted, raw_scalar_on, reads_bare, scalar, scalar_on,
+    single_quoted, unquoted,
+};
 
 /// Which migration to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -487,56 +490,6 @@ pub(super) fn ont_path(corpus: &Path, name: &str) -> PathBuf {
     corpus.join(format!("{name}.ont.yml"))
 }
 
-/// The value of a `key: value` line at any indent **as written**, quotes and all, with its
-/// byte range.
-///
-/// Deliberately not a YAML parse: this is used to rewrite one scalar in place, leaving
-/// every other byte of the file — comments, block scalars, key order — exactly as written.
-///
-/// [`scalar_on`] is this same reading with the quotes stripped off, which is what every
-/// rename here wants and the exact opposite of what a requote wants: the value *inside* the
-/// quotes of `"24"` is `24` already, so rewriting that span would write the same bytes back.
-pub(super) fn raw_scalar_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
-    let trimmed = line.trim_start();
-    let indent = line.len() - trimmed.len();
-    let body = trimmed
-        .strip_prefix("- ")
-        .map(|r| (2, r))
-        .unwrap_or((0, trimmed));
-    let rest = body.1.strip_prefix(key)?.strip_prefix(':')?;
-    let lead = rest.len() - rest.trim_start().len();
-    let mut value = rest.trim_start();
-    if let Some(hash) = value.find(" #") {
-        value = &value[..hash];
-    }
-    let value = value.trim_end();
-    if value.is_empty() {
-        return None;
-    }
-    let start = indent + body.0 + key.len() + 1 + lead;
-    Some((start, start + value.len(), value.to_string()))
-}
-
-/// The value of a `key: value` line, inside its quotes where it has them.
-fn scalar_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
-    let (start, end, value) = raw_scalar_on(line, key)?;
-    match unquoted(&value) {
-        Some(inner) => Some((start + 1, end - 1, inner.to_string())),
-        None => Some((start, end, value)),
-    }
-}
-
-/// The inside of a quoted scalar, or `None` when it carries no quotes.
-///
-/// The length test is not redundant: a lone `"` both starts and ends with one.
-pub(super) fn unquoted(value: &str) -> Option<&str> {
-    let quote = value.chars().next()?;
-    if !matches!(quote, '"' | '\'') || value.len() < 2 || !value.ends_with(quote) {
-        return None;
-    }
-    Some(&value[1..value.len() - 1])
-}
-
 /// For each line of a class file, the top-level key it sits under: `properties`, `edges`,
 /// `metrics`, or empty before the first.
 ///
@@ -658,31 +611,25 @@ pub(super) fn property_owners(text: &str) -> Vec<Option<String>> {
 /// Whether a line opens a block value for `key`: `key:` with nothing after it but a comment.
 /// A class list item's first key may share its `- ` line.
 pub(super) fn opens_block(line: &str, key: &str) -> bool {
-    let trimmed = line.trim_start();
-    trimmed
-        .strip_prefix("- ")
-        .unwrap_or(trimmed)
-        .trim_start()
-        .strip_prefix(key)
-        .and_then(|rest| rest.strip_prefix(':'))
-        .is_some_and(|rest| rest.trim().is_empty() || rest.trim_start().starts_with('#'))
+    key_on(line, key).is_some_and(|(_, _, after)| {
+        let rest = line[after..].trim_start();
+        rest.is_empty() || rest.starts_with('#')
+    })
 }
 
-/// A mapping key line — `  <name>:` — with the key's byte range.
+/// A mapping key line — `  <name>:` — with the key's byte range, inside its quotes where it has
+/// them.
 ///
 /// Used for the instance side of a property rename, where the property *is* the key.
 fn mapping_key_on(line: &str, key: &str) -> Option<(usize, usize)> {
-    let trimmed = line.trim_start();
-    let indent = line.len() - trimmed.len();
+    let indent = line.len() - line.trim_start().len();
     // Only a nested key: a top-level `class:` is not a property of the property bag.
     if indent == 0 {
         return None;
     }
-    let rest = trimmed.strip_prefix(key)?;
-    if !rest.starts_with(':') {
-        return None;
-    }
-    Some((indent, indent + key.len()))
+    // The key opens the line, so a list item's first key is not one.
+    let (start, end, _) = key_on(line, key).filter(|(start, _, _)| start - indent <= 1)?;
+    Some((start, end))
 }
 
 /// An item of a flow-form `values: [a, b, c]` line reading `value`, with its byte range.
@@ -744,7 +691,7 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 }
 
 /// Whether a scalar as written is `value`: the same bytes, or one quoted scalar that reads as it.
-/// Read and not only unquoted, because [`yaml_token`] writes escapes.
+/// Read and not only unquoted, because [`scalar`] writes escapes.
 ///
 /// Nothing else is read. An anchor, a tag or a comment after a tab is part of what is written, and
 /// a token that matched would be replaced with it.
@@ -758,30 +705,6 @@ fn spells(written: &str, value: &str) -> bool {
                 .is_ok_and(|read| read.as_str() == Some(value))
 }
 
-/// `value` spelled so that YAML reads it back as exactly that string.
-///
-/// Bare where bare reads back as itself — the candidate is parsed rather than reasoned about,
-/// which is what keeps `true`, `24` and `null` from silently leaving the set they were renamed
-/// into — and quoted otherwise. The YAML writer is asked too, for a word this parser reads as
-/// text and a YAML 1.1 one does not: `yes`, `off`. The flow-list separators are quoted whether or
-/// not the parser would mind them in a block, because the declaration may be written either way.
-pub(super) fn yaml_token(value: &str) -> String {
-    use yidam_core::yaml::{from_str, to_string, Value};
-    let plain = !value.is_empty()
-        && value.trim() == value
-        && !value.contains(['"', '\'', ',', '[', ']', '{', '}', '#'])
-        && !value.contains(needs_escape)
-        && matches!(from_str::<Value>(value), Ok(Value::String(s)) if s == value)
-        && to_string(value).is_ok_and(|w| !w.starts_with(['"', '\'']));
-    if plain {
-        value.to_string()
-    } else if value.contains('"') && !value.contains(needs_escape) {
-        format!("'{}'", value.replace('\'', "''"))
-    } else {
-        quoted(value)
-    }
-}
-
 /// `to`, written the way `written` was: quoted with the same quote where it had one that can
 /// hold `to`, bare where a bare spelling reads back as itself, and otherwise quoted.
 fn written_like(written: &str, to: &str) -> String {
@@ -791,8 +714,8 @@ fn written_like(written: &str, to: &str) -> String {
         .filter(|_| unquoted(written).is_some())
     {
         Some('"') if !to.contains('"') => quoted(to),
-        Some('\'') if !to.contains('\'') && !to.contains(needs_escape) => format!("'{to}'"),
-        _ => yaml_token(to),
+        Some('\'') if !to.contains('\'') && !to.contains(needs_escape) => single_quoted(to),
+        _ => scalar(to),
     }
 }
 
@@ -1242,14 +1165,14 @@ pub(super) fn check_class(corpus: &Path, class: &str, report: &mut MigrateReport
 /// Refused and not quoted: [`crate::cmd::query::lang::ident_ok`] is the rule a query reads a
 /// class or a property by, so a quoted one would parse and never be asked for. That rule admits
 /// `true` and `yes`, which a YAML reader may take for a boolean: the Python SDK reads `yes` as
-/// one. [`yaml_token`] knows those words, and leaves bare only what needs no quoting.
+/// one. [`reads_bare`] knows those words.
 pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport) {
     if !crate::cmd::query::lang::ident_ok(name) {
         report.blocked.push(format!(
             "`{name}` is not a {kind} name: use letters, digits, `-` and `_`, starting with a \
              letter or `_`"
         ));
-    } else if yaml_token(name) != name {
+    } else if !reads_bare(name) {
         report.blocked.push(format!(
             "`{name}` is not a {kind} name: written bare, some YAML readers do not take it as text"
         ));
@@ -2271,7 +2194,9 @@ pub(super) fn record_file(stem: &str) -> String {
 /// and a reference lift recomputes its summary from what it found, which would put the corpus's
 /// finding counts in the record's filename and change it on every run.
 fn free_stem(root: &Path, op: &Operation) -> String {
-    let stem = format!("{}-{}", op.kind(), slug(&op.summary()));
+    // A filename-safe form of the thing being migrated.
+    let summary = crate::slug::slug(&op.summary(), crate::slug::Cap::None, "");
+    let stem = format!("{}-{summary}", op.kind());
     let taken = |stem: &str| root.join(record_file(stem)).symlink_metadata().is_ok();
     if !taken(&stem) {
         return stem;
@@ -2280,20 +2205,6 @@ fn free_stem(root: &Path, op: &Operation) -> String {
         .map(|n: usize| format!("{stem}-{n}"))
         .find(|s| !taken(s))
         .unwrap_or(stem)
-}
-
-/// A filename-safe form of the thing being migrated.
-pub(super) fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        match c {
-            'a'..='z' | '0'..='9' => out.push(c),
-            'A'..='Z' => out.extend(c.to_lowercase()),
-            _ if !out.ends_with('-') && !out.is_empty() => out.push('-'),
-            _ => {}
-        }
-    }
-    out.trim_matches('-').to_string()
 }
 
 /// Apply the plan. Content edits land before any move, so nothing observes a half-state.
@@ -3891,6 +3802,53 @@ mod tests {
         (tmp, root, corpus)
     }
 
+    /// #2703: `migrate` located a key by a rule of its own, which had no quoted key, no blank
+    /// before the colon and one space after a list dash. A class rename moved such an instance
+    /// to the new directory and left it saying the old class; a property rename left its key.
+    #[test]
+    fn a_key_yaml_reads_is_a_key_migrate_rewrites() {
+        let (_t, root, corpus) = corpus();
+        std::fs::write(
+            corpus.join("gauge.ont.yml"),
+            "\"class\": gauge\nlabel: gauge\nproperties:\n  -   \"name\" : amount\n      type: number\n",
+        )
+        .unwrap();
+        for (file, text) in [
+            ("quoted", "\"class\": gauge\nproperties:\n  \"amount\": 4\n"),
+            ("single", "'class': 'gauge'\nproperties:\n  'amount' : 4\n"),
+            ("spaced", "class : gauge\nproperties:\n  amount : 4\n"),
+        ] {
+            std::fs::write(corpus.join(format!("gauge/{file}.yml")), text).unwrap();
+        }
+        let op = property_rename("amount", "flow");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+        let op = class_rename("gauge", "meter");
+        let mut r = plan(&root, &corpus, &op);
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &corpus, &op, &mut r).unwrap();
+
+        let read = |file: &str| std::fs::read_to_string(corpus.join(file)).unwrap();
+        assert_eq!(
+            read("meter.ont.yml"),
+            "\"class\": meter\nlabel: gauge\nproperties:\n  -   \"name\" : flow\n      type: number\n"
+        );
+        let body = |text: String| text.split("moved-from:").next().unwrap().to_string();
+        assert_eq!(
+            body(read("meter/quoted.yml")),
+            "\"class\": meter\nproperties:\n  \"flow\": 4\n"
+        );
+        assert_eq!(
+            body(read("meter/single.yml")),
+            "'class': 'meter'\nproperties:\n  'flow' : 4\n"
+        );
+        assert_eq!(
+            body(read("meter/spaced.yml")),
+            "class : meter\nproperties:\n  flow : 4\n"
+        );
+    }
+
     fn class_rename(old: &str, new: &str) -> Operation {
         Operation::ClassRename {
             old: old.into(),
@@ -4208,7 +4166,8 @@ mod tests {
         assert_eq!(written_like("extant", "a, b"), "\"a, b\"");
         assert_eq!(written_like("extant", "say \"so\""), "'say \"so\"'");
         assert_eq!(written_like("extant", "yes"), "\"yes\"");
-        assert_eq!(written_like("extant", r"C:\temp"), r"C:\temp");
+        // Quoted since #2703, as every other writer quotes a `:` wherever it stands.
+        assert_eq!(written_like("extant", r"C:\temp"), r#""C:\\temp""#);
         assert_eq!(written_like("'ruin'", r"a\q: b"), r"'a\q: b'");
     }
 
