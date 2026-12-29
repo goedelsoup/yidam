@@ -77,7 +77,7 @@ that made it so records why:
 > Measured: with `false`, one derived repository was rejected 117 nodes of 117 (`summary`,
 > `findings`, `revisions`, `unfilled` at the top level), a projecting consumer 199 of 199
 >
-> — [`schema.rs:175-177`](../../yidam/cli/src/cmd/schema.rs#L175-L177)
+> — [`schema.rs:177-179`](../../yidam/cli/src/cmd/schema.rs#L177-L179)
 
 `summary` and `findings` are prose. So is `analytic_note`, which `class-asserts-purpose` tells an
 author to move prose *into*. None of them is on `CorpusInstance`, so all of them are silently
@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:1081-1082`](../../yidam/cli/src/cmd/schema.rs#L1081-L1082)
+   > — [`schema.rs:1083-1084`](../../yidam/cli/src/cmd/schema.rs#L1083-L1084)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,
