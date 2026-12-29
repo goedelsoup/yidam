@@ -58,6 +58,11 @@ on:
       - '.github/workflows/install-channels.yml'
       - 'install.sh'
 
+# Declared, not inherited (#3115). `release.yml` already calls this workflow under exactly this
+# ceiling, so the scheduled and dispatched runs now hold what the release run always has.
+permissions:
+  contents: read
+
 # Every job resolves the same expected version and every job asserts against it,
 # so a channel serving a stale artifact fails as loudly as one serving none.
 jobs:
