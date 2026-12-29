@@ -162,9 +162,14 @@ pub fn node(data: &[u8]) {
 }
 
 /// A class definition, `<class>.ont.yml`, read and compiled to its JSON Schema.
+///
+/// Asserts that the one parse a class file is read by reads what its two parses read (#2743).
 pub fn ontology(data: &[u8]) {
     let text = String::from_utf8_lossy(data);
     let class = crate::corpus::Class::parse("concept.ont.yml", &*text);
+    if let Err(apart) = crate::corpus::Class::reads_as_twice(&text) {
+        panic!("{apart}");
+    }
     if let Ok(contract) = class.contract() {
         let _ = yidam_core::ontology::compile_class_schema(&contract);
     }

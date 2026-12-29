@@ -88,8 +88,12 @@ const LARGEST: Bounds = &[
     ("lint", 2.6),  // 1.4, 1.2; was 2.8
     ("query", 0.5), // 0.17, 0.08; was 3.0
 ];
+// #2743 took four of the five parses of each class file out of `lint`. On the laptop, with the
+// five journeys side by side, that moved this step from 1.47 to 1.25, and the bound moved in
+// the same proportion. It has not been measured on the runner since. `status` parses each class
+// file too, and once where it was twice, so the multiple understates what `lint` stopped doing.
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 2.5), // 1.6, 0.8; was 3.7
+    ("lint", 2.1), // 1.25, and 0.8 before #2743; was 3.7
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.

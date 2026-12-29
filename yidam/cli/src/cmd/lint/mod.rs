@@ -1169,7 +1169,7 @@ fn orphan_in_dated(i: &input::Input) -> Check {
     if check.violations.is_empty() {
         return check;
     }
-    let ages = history::uncited_age(i.root());
+    let ages = history::uncited_age_over(i.root(), i.classes());
     for v in &mut check.violations {
         let Some(age) = ages.get(&v.node).filter(|a| a.ts > 0) else {
             continue;

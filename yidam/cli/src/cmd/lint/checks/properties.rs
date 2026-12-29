@@ -578,6 +578,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         }
     }
 
@@ -857,6 +858,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         }
     }
 

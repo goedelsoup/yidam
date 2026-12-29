@@ -1,11 +1,21 @@
 # RFC-0004 — Drift detection: making `.yidam.toml` enforceable (`yidam sync`)
 
-- **Status:** Draft
+- **Status:** Superseded
+- **Superseded by:** RFC-0065, for the pin and the lag report only. See the note under the header.
 - **Commands:** `sync`, `check-drift`, `upgrade`
 - **Track:** I4
 - **Relates to:** RFC-0001 (report contract), RFC-0003 (light reports-only binary), RFC-0006 (embed drift)
 - **Versioning layers touched:** template (the `.yidam.toml` schema + the bootstrap scaffold); tooling (the `yidam` CLI — [Layer 4](../../VERSIONING.md), which this RFC predates)
 - **Downstream reference case:** Project BOSC (watermark-directory)
+
+> **Superseded, 2026-12-28.** None of the three commands is built, and the tree answers the
+> pin and lag half another way. The pin's schema is `origin`, `commit`, `committed`, `release`
+> and `cli` ([`VERSIONING.md`](../../VERSIONING.md)), with no `template`, `bootstrap` or
+> `cli_ref`. [RFC-0065](0065-template-age.md)'s `template` clock in `yidam due`
+> counts the releases past the pin, `mise run yidam-vendor-status` reports drift against the
+> origin, and `mise run yidam-vendor-update` does what `upgrade` was to do. RFC-0065 does not
+> cover the rest: the conformance gate, the local-edit breach check and its allow-list are
+> unbuilt and carried by no RFC. The text below is kept as written.
 
 ## Summary
 
