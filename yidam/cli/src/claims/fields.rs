@@ -361,17 +361,18 @@ fn undeclared_tags_in(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::edges::node_standing;
+    use super::super::open::has_open_claim;
     use super::super::serve::{claims_in_node, ClaimScope};
-    use super::super::{count_in_node, count_in_source, has_open_claim, is_question_node};
+    use super::super::{count_in_node, count_in_source};
     use super::*;
     use tempfile::TempDir;
 
     /// One class, named by its file. The stem is what [`ClaimFields`] keys by, so a fixture
     /// whose `class:` says something else is still filed under `class` (#1116) — which is
     /// why this takes the name rather than letting the YAML supply it.
-    fn corpus_named(class: &str, ont: &str) -> (TempDir, std::path::PathBuf) {
+    pub(in super::super) fn corpus_named(class: &str, ont: &str) -> (TempDir, std::path::PathBuf) {
         let tmp = TempDir::new().unwrap();
         let corpus = tmp.path().join(".yidam/corpus");
         std::fs::create_dir_all(corpus.join(class)).unwrap();
@@ -589,53 +590,5 @@ mod tests {
         let f = ClaimFields::load(&corpus);
         assert_eq!(f.for_class("lead"), ["claim_tag"]);
         assert!(f.for_class("measure").is_empty());
-    }
-
-    /// **The distinction the rename exists for.** A node stuffed with open claims — in prose,
-    /// in a declared field, and in a carried finding — is not thereby a question, and the two
-    /// predicates must disagree about it. Measured downstream at 60.1% against 0.36%: if this
-    /// test ever passes with one predicate standing in for the other, the twenty-fold error
-    /// RFC-0037 documents is back.
-    ///
-    /// The shape is taken from a real node rather than invented. One corpus declares
-    /// `attestation_standing` as a `type: claim` property, and its `technique/blast-beat.yml`
-    /// reads `open` there — how well the technique is attested is unsettled, and the node is
-    /// still a technique. The carried finding is the one arm no corpus exercises: **0 of 2,770
-    /// nodes** across sixteen corpora carry one, so this fixture is the only place it is read
-    /// alongside the other three.
-    #[test]
-    fn a_node_full_of_open_claims_is_not_a_question_node() {
-        let (_t, corpus) = corpus_named(
-            "technique",
-            "class: technique\nlabel: Technique\nproperties:\n  \
-             - name: attestation_standing\n    type: claim\n    description: How attested.\n",
-        );
-        let fields = ClaimFields::load(&corpus);
-        let node = "class: technique\nlabel: Blast Beat\nproperties:\n  \
-                    attestation_standing: open\ndescription: |\n  \
-                    Who played it first is [open].\nyidam:\n  findings:\n    \
-                    - id: 7f3a1c94b2e1\n      check: orphan-in\n      opened_at: 4f2a1c9\n      \
-                    detail: 'nothing links to this node'\n      standing: open\n";
-
-        // All three non-label arms, so a regression in any one of them still leaves the test
-        // asserting the distinction rather than silently resting on the survivors.
-        assert!(
-            count_structural(node, fields.for_class("technique")).open > 0,
-            "the declared field is read"
-        );
-        assert!(
-            crate::findings::parse(node)
-                .iter()
-                .any(|f| f.standing == "open"),
-            "the carried finding is read — the arm no real corpus supplies"
-        );
-        assert!(
-            has_open_claim("Blast Beat", node, fields.for_class("technique")),
-            "so it carries an open claim"
-        );
-        assert!(
-            !is_question_node("Blast Beat"),
-            "and it is still a technique, not a question"
-        );
     }
 }

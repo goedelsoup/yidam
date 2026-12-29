@@ -259,10 +259,8 @@ fn mask_around_links(text: &str, blank_inside: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        count_in_node, count_in_source, has_open_claim, open_claim_state, open_claims, owes,
-        OpenClaimState,
-    };
+    use super::super::open::has_open_claim;
+    use super::super::{count_in_node, count_in_source};
     use super::*;
 
     const NODE: &str = r#"class: person
@@ -456,57 +454,5 @@ links:
             0
         );
         assert_eq!(count_in_edges("class: [unterminated\n").total(), 0);
-    }
-
-    /// `owes` without its shortcut: the predicate as it read before #2255.
-    fn owes_in_full(label: &str, text: &str, fields: &[String]) -> bool {
-        open_claim_state(&open_claims(label, text, fields)) == OpenClaimState::Open
-            || edge_claims(text)
-                .iter()
-                .any(|c| c.standing == "open" && c.unanswerable.is_none())
-    }
-
-    /// The shortcut in [`owes`] skips only texts the full reading finds owe nothing.
-    ///
-    /// Each case is a route to an owed question that does or does not spell `open`, and
-    /// the escaped and the defaulted ones are the routes a word scan alone would miss.
-    #[test]
-    fn owes_skips_reading_only_a_text_that_cannot_owe() {
-        let fields = vec!["claim_tag".to_string()];
-        let cases: &[(&str, bool)] = &[
-            ("label: A\ndescription: settled `[verified]`\n", false),
-            (
-                "label: A\ndescription: an opened matter, `[verified]`\n",
-                false,
-            ),
-            (
-                "label: A\ndescription: whether it holds is `[open]`\n",
-                true,
-            ),
-            ("label: A\nproperties:\n  claim_tag: open\n", true),
-            // `\x6f` is `o`: the parse reads `open` where the text never spells it.
-            ("label: A\nproperties:\n  claim_tag: \"\\x6fpen\"\n", true),
-            ("label: A\nproperties:\n  claim_tag: \"[\\x6fpen]\"\n", true),
-            // A finding is open unless it says otherwise.
-            (
-                "label: A\nyidam:\n  findings:\n    - id: abc\n      check: x\n      detail: y\n",
-                true,
-            ),
-            ("label: '?does it hold'\n", true),
-            (
-                "label: A\nlinks:\n  - target: b.yml\n    relationship: r\n    claim_tag: open\n",
-                true,
-            ),
-        ];
-        for (text, owed) in cases {
-            let inst = crate::parse::parse_instance(text);
-            let label = inst.label.clone().unwrap_or_default();
-            assert_eq!(
-                owes_in_full(&label, text, &fields),
-                *owed,
-                "full reading of {text:?}"
-            );
-            assert_eq!(owes(&label, text, &inst, &fields), *owed, "{text:?}");
-        }
     }
 }
