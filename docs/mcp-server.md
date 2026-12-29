@@ -672,7 +672,7 @@ it is told to stop.
   "port": 8787,
   "auth": "none",
   "version": "0.37.0",
-  "contract": "0.68.0",
+  "contract": "0.69.0",
   "corpora": [
     { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
   ]
@@ -1055,8 +1055,8 @@ not. It is a pointer, and whatever it names is that corpus's claim, not this one
 **`elsewhere` finds a class by any of its names.** Each dependency is asked whether it names the
 class. It may do so by its slug, by its label, or by a name it declares with `aliases:`. It is listed only
 where it also holds an instance. Where the dependency uses another slug, the message gives it.
-`across: true` runs the query as written in each corpus, so it does not reach that class. Ask
-for the class by the dependency's own name.
+`across: true` asks by the same names, so it reaches that class. Where the word names two of the
+dependency's classes, it chooses neither, and the message names both.
 
 **Every read tool answers from the corpus the server loaded at startup, or from its own last
 write.** `retrieve`, `get_node`, `neighbors` and `query` all read the corpus and index built on
@@ -1122,6 +1122,12 @@ cannot see a foreign node at all, which is the boundary rather than an oversight
 crosses between corpora. Two corpora sharing a class name is not agreement, so the walk stays
 inside whichever corpus it started in. `scope` on the response says what actually happened. Asking
 to span a repository with no dependencies installed answers `local`, and that is not an error.
+
+**Each dependency is asked for a class by its own name for it** (contract 0.69.0). A dependency can
+file your `organization` as `company` and declare `organization` in that class's `aliases:`. It is
+then asked for `company`. Its rows show `company`, and a `class-resolved` diagnostic says which word
+matched. A label counts as well, and the dependency's own slug wins over both. A word that names
+two of its classes chooses neither, and that corpus is left out as `corpus-excluded`.
 
 **An anchor spans too** (contract 0.59.0). `concept~"telemetry"` with `across: true` enters each
 corpus through its own nodes, and each walk starts from its own entries. `anchor_k` counts per
@@ -1547,7 +1553,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.68.0",
+{"contract": "0.69.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

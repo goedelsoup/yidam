@@ -587,6 +587,11 @@ message gives the dependency's own slug and says to query that corpus for it. Wh
 is the same, the offer is the one it was. A test holds both halves. #3097 tracks the spanning
 run, which no phase here covers: §3.3 is about a class the host knows through `package:`.
 
+**Closed 2026-12-29 (#3097, contract 0.69.0).** `query --across` now asks each dependency for a
+class by the names the hint reads, so the hint offers `--across` for it again. A match by label or
+alias is said in a `class-resolved` diagnostic, and the rows keep the dependency's own class. A
+name two of its classes share chooses neither.
+
 ### The third falsifier is not met where it could be measured
 
 `city-engine` at `ea2e3112` has no bench set, and none in its history. So the falsifier is not

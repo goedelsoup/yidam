@@ -73,6 +73,15 @@
         "act": false,
         "sources": false
       }
+    },
+    "corpus-renamed": {
+      "why": "One `organization` and one `zone`, and a `partner` dependency that files the first as `company` and has two classes, `district` and `parcel`, that both declare `zone`. It exists because `corpus/`'s dependency shares the local class slug, so a server that asks a dependency for a class by the caller's spelling alone passes every case over that corpus. Only here does it lose a row, and only here can one that guesses between two classes be caught (#3097).",
+      "capabilities": {
+        "ontology": true,
+        "dependencies": true,
+        "act": false,
+        "sources": false
+      }
     }
   }
 }

@@ -1485,10 +1485,11 @@ dependency is asked whether it names the class. It may do so by its slug, by its
 another name the class declares with `aliases:`. A dependency is listed only if it also holds an
 instance.
 
-The message says which case it is. Where the dependency uses the same slug, it offers `--across`.
-Where the dependency calls the class something else, it gives that name instead. `--across` asks
-each corpus for the class as the query spelled it. It does not reach a class under another
-name. Query that corpus for the name the message gives.
+The message offers `--across`, which asks each dependency by the same names. Where the dependency
+calls the class something else, the message gives that name, and the rows show it. A
+`class-resolved` line under the answer says which word matched. Where the word names two of the
+dependency's classes, `--across` chooses neither. The message names both, so query that corpus for
+one of them.
 
 ### `migrate` subcommands
 
