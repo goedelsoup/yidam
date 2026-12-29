@@ -898,3 +898,183 @@ fn a_repository_with_nothing_committed_is_still_reported_on() {
         r.stdout
     );
 }
+
+/// A repository whose `main` holds a practice block and is pushed, and a pull-request branch
+/// `pr` of three commits, the middle one empty, with the blocks refreshed in a fourth.
+///
+/// The shape #3111 was found on: an overlay's pull request, whose empty `consume:` commit a
+/// rebase merge drops.
+fn a_pull_request_carrying_a_practice_block() -> tempfile::TempDir {
+    let tmp = fixture();
+    let root = tmp.path();
+    let at = |hour: u32| format!("2026-01-02T{hour:02}:00:00Z");
+    let block = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("PRACTICE.md"), block).unwrap();
+    assert_eq!(run(root, &["regen"]).code, 0);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "establish: a practice"],
+        &at(1),
+    );
+    common::git::git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    common::git::git(root, &["switch", "-q", "-c", "pr"]);
+    std::fs::write(root.join("a.md"), "a\n").unwrap();
+    common::git::git(root, &["add", "a.md"]);
+    common::git::git_at(root, &["commit", "-q", "-m", "establish: a"], &at(2));
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "consume: nothing"],
+        &at(3),
+    );
+    std::fs::write(root.join("b.md"), "b\n").unwrap();
+    common::git::git(root, &["add", "b.md"]);
+    common::git::git_at(root, &["commit", "-q", "-m", "establish: b"], &at(4));
+    // What a contributor does before pushing: refresh, and commit what moved.
+    assert_eq!(run(root, &["regen"]).code, 0);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "regen: blocks"],
+        &at(5),
+    );
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "the pull request is green: {}", check.said());
+    tmp
+}
+
+/// `main` after each of GitHub's three merge buttons has landed `pr`.
+fn land(root: &Path, button: &str) {
+    let later = "2026-01-03T00:00:00Z";
+    common::git::git(root, &["switch", "-q", "main"]);
+    match button {
+        "merge" => common::git::git_at(
+            root,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge pull request #1 from pr",
+                "pr",
+            ],
+            later,
+        ),
+        // Every commit again with a new committer date, so a new id, and the empty one dropped.
+        "rebase" => {
+            for commit in ["pr~3", "pr~1", "pr"] {
+                common::git::git_at(root, &["cherry-pick", "--allow-empty", commit], later);
+            }
+        }
+        "squash" => {
+            common::git::git(root, &["merge", "-q", "--squash", "pr"]);
+            common::git::git_at(root, &["commit", "-q", "-m", "A pull request (#1)"], later);
+        }
+        other => panic!("no merge button `{other}`"),
+    }
+}
+
+/// **#3111: a pull request that is green on `regen` leaves `main` green, whichever button
+/// merges it.** The block a branch carries reads through where the branch left the base
+/// branch, so it names no commit a merge button rewrites or drops.
+#[test]
+fn no_merge_button_makes_a_green_practice_block_stale() {
+    let mut red = Vec::new();
+    for button in ["merge", "rebase", "squash"] {
+        let tmp = a_pull_request_carrying_a_practice_block();
+        let root = tmp.path();
+        let on_the_branch = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+        let base = git_out(root, &["rev-parse", "origin/main"]);
+        land(root, button);
+        if button == "rebase" {
+            let landed = git_out(root, &["rev-list", "--count", "origin/main..HEAD"]);
+            assert_eq!(landed, "3", "four pushed, and the empty one dropped");
+        }
+        let check = run(root, &["regen", "--check"]);
+        if check.code != 0 {
+            red.push(format!("after a {button} merge:\n{}", check.said()));
+        }
+        if !on_the_branch.contains(&format!("Read through commit `{base}`.")) {
+            red.push(format!(
+                "and the {button} branch's block does not read through the base branch"
+            ));
+        }
+    }
+    assert!(red.is_empty(), "`main` is red {}", red.join("\n"));
+}
+
+/// The gate asks for no newer table, and `yidam regen` still writes one: on `main` after the
+/// merge, the pull request's commits have landed and become points.
+#[test]
+fn regen_brings_a_practice_block_forward_after_the_merge() {
+    let tmp = a_pull_request_carrying_a_practice_block();
+    let root = tmp.path();
+    land(root, "rebase");
+    let before = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    assert!(!before.contains("| 4 |"), "{before}");
+    assert_eq!(run(root, &["regen", "practice"]).code, 0);
+    let after = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    let head = git_out(root, &["rev-parse", "HEAD"]);
+    assert!(
+        after.contains(&format!("Read through commit `{head}`.")),
+        "{after}"
+    );
+    assert!(after.contains("| 4 |"), "{after}");
+    assert_eq!(run(root, &["regen", "--check"]).code, 0, "dirty, refreshed");
+}
+
+/// **Where no base branch is known the block names the branch's own commits, and the gate
+/// says what happened to them.** The remedy printed for a stale block is to run `regen`, which
+/// is right and does not say why a green pull request turned `main` red.
+#[test]
+fn a_practice_block_naming_a_rewritten_commit_says_so() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let block = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("PRACTICE.md"), block).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "establish: a practice"],
+        "2026-01-02T01:00:00Z",
+    );
+    // On the base branch, so the block reads through `HEAD`.
+    assert_eq!(run(root, &["regen"]).code, 0);
+    let named = git_out(root, &["rev-parse", "HEAD"]);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "regen: blocks"],
+        "2026-01-02T02:00:00Z",
+    );
+    assert_eq!(run(root, &["regen", "--check"]).code, 0);
+
+    // The named commit again, with a new id: what a rebase does to it.
+    let carried = git_out(root, &["rev-parse", "HEAD"]);
+    common::git::git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--amend", "--no-edit"],
+        "2026-01-03T00:00:00Z",
+    );
+    common::git::git_at(root, &["cherry-pick", &carried], "2026-01-03T01:00:00Z");
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 1, "{}", check.said());
+    assert!(
+        check.stdout.contains("PRACTICE.md  (practice)"),
+        "{}",
+        check.stdout
+    );
+    assert!(
+        check.stderr.contains(&format!("reads through `{named}`"))
+            && check.stderr.contains("rebase or squash merge"),
+        "the gate does not name the cause: {}",
+        check.stderr
+    );
+    // And the remedy it names clears it.
+    assert_eq!(run(root, &["regen", "practice"]).code, 0);
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "{}", check.said());
+    assert_eq!(check.stderr, "", "a current block is noted as lost");
+}
