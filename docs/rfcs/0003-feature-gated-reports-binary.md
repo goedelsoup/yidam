@@ -3,7 +3,10 @@
 - **Status:** Implemented
 - **Surface:** `path .github/workflows/publish-crates.yml`, `path .github/workflows/release.yml`, `path yidam/cli/tests/gates/light_build.rs`, `path yidam/cli/tests/gates/feature_split.rs`
 - **Track:** I3
-- **Relates to:** RFC-0001 (the report contract), RFC-0004 (drift detection), RFC-0007 (the Python index layer)
+- **Relates to:**
+  - RFC-0001 (the report contract)
+  - RFC-0004 (drift detection)
+  - RFC-0007 (the Python index layer)
 - **Versioning layers touched:** template (the CLI ships in the template tree; its build + install story is template-owned)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 
@@ -161,7 +164,7 @@ plain function, [`main.rs:670-671`](../../yidam/cli/src/main.rs#L670-L671): *"fn
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
 ([`cmd/tonpa/mod.rs:79`](../../yidam/cli/src/cmd/tonpa/mod.rs#L79): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
-[`cmd/tonpa/install.rs:46-47`](../../yidam/cli/src/cmd/tonpa/install.rs#L46-L47): *"let client = client(idle, … .get(url)"*). Under
+[`cmd/tonpa/install.rs:104-107`](../../yidam/cli/src/cmd/tonpa/install.rs#L104-L107): *"let client = client(idle, … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
 future. `tokio`, `futures`, and `reqwest` then live entirely inside the optional features.

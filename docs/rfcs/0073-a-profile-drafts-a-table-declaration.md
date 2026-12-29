@@ -13,7 +13,7 @@
   - RFC-0032 (the reference grammar), the resolution a `ref` column is held to
   - #2033 (a table that opens with `#` lines cannot be declared), which covered 127 of the 281
     measured tables. RFC-0059's amendment answered it: every reader skips a leading `#`
-    prelude, and this command's refusal is gone
+    prelude, and this command's refusal is gone.
 - **Versioning layers touched:**
   - **CLI.** One new top-level command, `yidam catalog-profile`. It reads and prints; it
     writes nothing. No lint check, report field or flag of another command changes.

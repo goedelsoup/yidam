@@ -3,9 +3,13 @@
 - **Status:** Implemented
 - **Track:** I38
 - **Relates to:**
-  - #1500 (the watch commits an `unchanged` heartbeat on every run; the evidence this answers), parent epic #1513
+  - #1500 (the watch commits an `unchanged` heartbeat on every run; the evidence this answers)
+  - #1513 (parent epic)
   - #1073 (the watch scaffold, whose three rules this keeps)
-  - #1497 / RFC-0052 and #1499 / RFC-0054 (the other bookkeeping commits the epic removes)
+  - #1497 (receipt-only commits)
+  - RFC-0052 (receipt re-validation)
+  - #1499 (derived updates)
+  - RFC-0054 (folding those updates into the commit that caused them)
 - **Versioning layers touched:** template only. `sadhana/github/workflows/watch.yml` writes its row to a `yidam/watch` branch instead of the default branch. The `watch` job in `sadhana/github/workflows/ci.yml` reads the ledger from that branch. No CLI change. No report or MCP contract change. No SDK change.
 - **Downstream reference case:** matt-huffman, measured read-only on 2026-11-22 at `origin/main` (7fcec05). It is the only corpus on the measuring machine with an armed watch. Its workflow is the local original that #1073 generalised, pinned at v0.14.0, and it is not the template's `watch.yml` (§1.2).
 

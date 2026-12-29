@@ -3,8 +3,8 @@
 - **Status:** Implemented
 - **Track:** I45
 - **Relates to:**
-  - #1507 (asks for an engineering profile; the measurement here answers no), parent epic
-    #1513
+  - #1507 (asks for an engineering profile; the measurement here answers no)
+  - #1513 (parent epic)
   - #1464 (`kuten check` reads an object-coupled corpus's artifact commits as its practice;
     this RFC closes it)
   - RFC-0028 §4 "As built" (the A3 decision that `kuten check` is not scoped by the register,

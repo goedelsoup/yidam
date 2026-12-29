@@ -39,6 +39,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use anyhow::Result;
+
 use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::cmd::sangha::Resolution;
 use crate::git::RefKind;
@@ -62,6 +64,27 @@ pub(crate) struct Standing {
     ///
     /// Sorted as the line runs, so a reader gets them in the order they settled.
     pub absorbed: Vec<String>,
+    /// Why git could not be asked where this branch stands, where it could not (#2703).
+    ///
+    /// Every other field is then empty and says nothing. A failed call used to read as an
+    /// empty answer: a branch that held its declared settlement was reported at Error as not
+    /// holding it, and one that had absorbed resolutions was reported as having absorbed none.
+    pub unread: Option<String>,
+}
+
+impl Standing {
+    fn unread(branch: &str, why: &anyhow::Error) -> Self {
+        Self {
+            branch: branch.to_string(),
+            declared: None,
+            known: false,
+            held: false,
+            through: None,
+            behind: 0,
+            absorbed: Vec::new(),
+            unread: Some(crate::yaml_text::one_line(&format!("{why:#}"))),
+        }
+    }
 }
 
 // ── the checks ────────────────────────────────────────────────────────────────
@@ -82,6 +105,9 @@ pub const ELECTOR_BASELINE_UNMET: CheckSpec = CheckSpec {
 pub(crate) fn baseline_unmet(standings: &[Standing]) -> Check {
     let violations = standings
         .iter()
+        // A branch git could not be asked about carries no declaration, so it is passed over
+        // here: it is not one shown to break its claim, and this check gates.
+        // `elector-baseline-undeclared` says that it was not read.
         .filter_map(|s| {
             let declared = s.declared.as_ref()?;
             let why = match (s.known, s.held) {
@@ -123,6 +149,17 @@ pub(crate) fn baseline_undeclared(standings: &[Standing]) -> Check {
         .iter()
         .filter(|s| s.declared.is_none())
         .map(|s| {
+            // The one check of the three that says where a branch stands, so it is the one
+            // that says when that could not be read. The other two are silent about it.
+            if let Some(why) = &s.unread {
+                return Violation::new(
+                    s.branch.clone(),
+                    format!(
+                        "git could not be asked where this branch stands, so nothing about it \
+                         was checked — {why}"
+                    ),
+                );
+            }
             let detail = match (&s.through, s.behind) {
                 (Some(e), 0) => format!(
                     "no `Baseline:` trailer — it holds every settlement, through `{e}`"
@@ -217,21 +254,25 @@ fn declared_evolution(message: &str) -> Option<String> {
     })
 }
 
-/// Stdout, or `""` for any failure at all — see [`super::scope::git`] for why that is held
-/// rather than improved here.
-pub(crate) fn git(root: &Path, args: &[&str]) -> String {
+/// Stdout, or why git did not answer (#2703).
+///
+/// This returned `""` for any failure at all. [`standings`] now gets the failure, and each
+/// check decides what a branch that could not be read means.
+fn git(root: &Path, args: &[&str]) -> Result<String> {
     crate::git::Git::new(root)
         .args(args)
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default()
+        .run()
+        .map_err(|why| super::scope::said(args.first().copied().unwrap_or_default(), &why))
 }
 
 /// Where each elector branch stands, and what it says about where it stands.
 ///
 /// Returns nothing without touching git when there are no records — collective mode is opt-in and
 /// a corpus with no resolutions has no line to stand in.
+///
+/// A git call that fails makes a standing that was not read ([`Standing::unread`]), with git's
+/// reason: every branch when the settled line could not be read, and one branch when only its
+/// own history could not.
 pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
     if records.is_empty() {
         return Vec::new();
@@ -247,7 +288,16 @@ pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
     // Where each settlement sits in the line. Ordered by position in the baseline's history
     // rather than by commit date: a date is a claim the committer makes and `main`'s order is
     // the one the corpus was actually built in.
-    let adds = super::scope::adding_commits(root);
+    let unread = |why: &anyhow::Error| -> Vec<Standing> {
+        electors
+            .iter()
+            .map(|e| Standing::unread(&e.name, why))
+            .collect()
+    };
+    let adds = match super::scope::adding_commits(root) {
+        Ok(adds) => adds,
+        Err(why) => return unread(&why),
+    };
     let settlement: HashMap<String, String> = records
         .iter()
         .filter_map(|r| Some((r.evolution.clone(), adds.get(&r.file)?.clone())))
@@ -259,109 +309,130 @@ pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
             .unwrap_or(Path::new(".yidam/sangha"))
             .join("electors.md"),
     );
-    let rank: HashMap<String, usize> = git(root, &["rev-list", "--topo-order", "--reverse", &base])
-        .lines()
-        .enumerate()
-        .map(|(i, sha)| (sha.to_string(), i))
-        .collect();
+    let rank: HashMap<String, usize> =
+        match git(root, &["rev-list", "--topo-order", "--reverse", &base]) {
+            Ok(line) => line
+                .lines()
+                .enumerate()
+                .map(|(i, sha)| (sha.to_string(), i))
+                .collect(),
+            Err(why) => return unread(&why),
+        };
 
     electors
         .iter()
         .map(|e| {
-            let reachable: HashSet<String> = git(root, &["rev-list", &e.git_ref])
-                .lines()
-                .map(str::to_string)
-                .collect();
-            let held: Vec<(&String, usize)> = settlement
-                .iter()
-                .filter(|(_, sha)| reachable.contains(*sha))
-                .filter_map(|(evo, sha)| rank.get(sha).map(|r| (evo, *r)))
-                .collect();
-            // Ties broken by name, and a tie is not exotic: one commit in the measured
-            // repository added two resolution records, so two settlements genuinely share a
-            // position in the line. Ranking on position alone left the answer to hash order,
-            // which agreed with itself locally and disagreed in CI — the fixture's two records
-            // are both added by its genesis commit, and the golden picked a different one on
-            // each machine. Neither evolution is later than the other; what this owes a reader
-            // is the same answer twice.
-            let through = held
-                .iter()
-                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(b.0)))
-                .map(|(evo, _)| (*evo).clone());
-            let declared = declared_evolution(&git(
-                root,
-                &[
-                    "log",
-                    "-n",
-                    "1",
-                    "--extended-regexp",
-                    "--grep=^Baseline: rigpa/",
-                    "--format=%B",
-                    &e.git_ref,
-                ],
-            ));
-            // When this seat was registered — the commit that first put its branch in
-            // `electors.md`, which is what PROTOCOL defines becoming an elector as.
-            //
-            // **A resolution that settled before a seat existed is not one that seat sat out.**
-            // Without this the report conflates two states: `ma/advocate` reads as holding 13
-            // resolutions it "took no part in", and 8 of them predate its registration by days.
-            // An elector inherits the corpus as it stands when they join; what is worth
-            // reporting is what settled while they were there. Filtering on registration takes
-            // the measured repository from 13 and 4 to 5 and 4 — which is exactly its count of
-            // resolutions where a registered seat existed and was not read.
-            //
-            // A seat whose registration cannot be located reports everything, which fails
-            // toward saying too much rather than too little.
-            let seated_at = crate::git::Git::new(root)
-                .args(["log", "--reverse", "--format=%H"])
-                .arg(format!("-S{}", e.name))
-                .paths([&electors_md])
-                .lines()
-                .and_then(|shas| shas.into_iter().next())
-                .and_then(|sha| rank.get(&sha))
-                .copied();
-
-            // Where the declaration reaches. A declaration binds its holder to the line up to
-            // and including that evolution; anything later is held and not adopted.
-            let declared_rank = declared
-                .as_ref()
-                .and_then(|d| settlement.get(d))
-                .and_then(|sha| rank.get(sha))
-                .copied();
-            let mut absorbed: Vec<(usize, String)> = records
-                .iter()
-                // A participant is an elector whose tip the record says was read. It is the
-                // crisp definition and, measured, the only available one: nothing records who
-                // was notified, so "notified and declined" cannot be told from "never asked".
-                .filter(|r| {
-                    !r.tips
-                        .iter()
-                        .any(|t| t.split('@').next().unwrap_or(t) == e.name)
-                })
-                .filter_map(|r| Some((r, settlement.get(&r.evolution)?)))
-                .filter(|(_, sha)| reachable.contains(*sha))
-                .filter_map(|(r, sha)| Some((*rank.get(sha)?, r.evolution.clone())))
-                .filter(|(at, _)| declared_rank.is_none_or(|d| d < *at))
-                .filter(|(at, _)| seated_at.is_none_or(|seated| seated < *at))
-                .collect();
-            absorbed.sort();
-            Standing {
-                branch: e.name.clone(),
-                absorbed: absorbed.into_iter().map(|(_, e)| e).collect(),
-                known: declared
-                    .as_ref()
-                    .is_some_and(|d| settlement.contains_key(d)),
-                held: declared
-                    .as_ref()
-                    .and_then(|d| settlement.get(d))
-                    .is_some_and(|sha| reachable.contains(sha)),
-                declared,
-                through,
-                behind: settlement.len() - held.len(),
-            }
+            standing(root, records, &settlement, &rank, &electors_md, e)
+                .unwrap_or_else(|why| Standing::unread(&e.name, &why))
         })
         .collect()
+}
+
+/// One branch's standing, or why git could not be asked about it.
+fn standing(
+    root: &Path,
+    records: &[Resolution],
+    settlement: &HashMap<String, String>,
+    rank: &HashMap<String, usize>,
+    electors_md: &str,
+    e: &crate::git::PhaseRef,
+) -> Result<Standing> {
+    let reachable: HashSet<String> = git(root, &["rev-list", &e.git_ref])?
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let held: Vec<(&String, usize)> = settlement
+        .iter()
+        .filter(|(_, sha)| reachable.contains(*sha))
+        .filter_map(|(evo, sha)| rank.get(sha).map(|r| (evo, *r)))
+        .collect();
+    // Ties broken by name, and a tie is not exotic: one commit in the measured
+    // repository added two resolution records, so two settlements genuinely share a
+    // position in the line. Ranking on position alone left the answer to hash order,
+    // which agreed with itself locally and disagreed in CI — the fixture's two records
+    // are both added by its genesis commit, and the golden picked a different one on
+    // each machine. Neither evolution is later than the other; what this owes a reader
+    // is the same answer twice.
+    let through = held
+        .iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(b.0)))
+        .map(|(evo, _)| (*evo).clone());
+    let declared = declared_evolution(&git(
+        root,
+        &[
+            "log",
+            "-n",
+            "1",
+            "--extended-regexp",
+            "--grep=^Baseline: rigpa/",
+            "--format=%B",
+            &e.git_ref,
+        ],
+    )?);
+    // When this seat was registered — the commit that first put its branch in
+    // `electors.md`, which is what PROTOCOL defines becoming an elector as.
+    //
+    // **A resolution that settled before a seat existed is not one that seat sat out.**
+    // Without this the report conflates two states: `ma/advocate` reads as holding 13
+    // resolutions it "took no part in", and 8 of them predate its registration by days.
+    // An elector inherits the corpus as it stands when they join; what is worth
+    // reporting is what settled while they were there. Filtering on registration takes
+    // the measured repository from 13 and 4 to 5 and 4 — which is exactly its count of
+    // resolutions where a registered seat existed and was not read.
+    //
+    // A seat whose registration cannot be located reports everything, which fails
+    // toward saying too much rather than too little. A log that failed is not that
+    // case: it located nothing because it did not run.
+    let seated_at = crate::git::Git::new(root)
+        .args(["log", "--reverse", "--format=%H"])
+        .arg(format!("-S{}", e.name))
+        .paths([electors_md])
+        .run()
+        .map_err(|why| super::scope::said("log", &why))?
+        .lines()
+        .next()
+        .and_then(|sha| rank.get(sha))
+        .copied();
+
+    // Where the declaration reaches. A declaration binds its holder to the line up to
+    // and including that evolution; anything later is held and not adopted.
+    let declared_rank = declared
+        .as_ref()
+        .and_then(|d| settlement.get(d))
+        .and_then(|sha| rank.get(sha))
+        .copied();
+    let mut absorbed: Vec<(usize, String)> = records
+        .iter()
+        // A participant is an elector whose tip the record says was read. It is the
+        // crisp definition and, measured, the only available one: nothing records who
+        // was notified, so "notified and declined" cannot be told from "never asked".
+        .filter(|r| {
+            !r.tips
+                .iter()
+                .any(|t| t.split('@').next().unwrap_or(t) == e.name)
+        })
+        .filter_map(|r| Some((r, settlement.get(&r.evolution)?)))
+        .filter(|(_, sha)| reachable.contains(*sha))
+        .filter_map(|(r, sha)| Some((*rank.get(sha)?, r.evolution.clone())))
+        .filter(|(at, _)| declared_rank.is_none_or(|d| d < *at))
+        .filter(|(at, _)| seated_at.is_none_or(|seated| seated < *at))
+        .collect();
+    absorbed.sort();
+    Ok(Standing {
+        unread: None,
+        branch: e.name.clone(),
+        absorbed: absorbed.into_iter().map(|(_, e)| e).collect(),
+        known: declared
+            .as_ref()
+            .is_some_and(|d| settlement.contains_key(d)),
+        held: declared
+            .as_ref()
+            .and_then(|d| settlement.get(d))
+            .is_some_and(|sha| reachable.contains(sha)),
+        declared,
+        through,
+        behind: settlement.len() - held.len(),
+    })
 }
 
 #[cfg(test)]
@@ -409,6 +480,7 @@ mod tests {
             through: through.map(str::to_string),
             behind,
             absorbed: Vec::new(),
+            unread: None,
         }
     }
 
@@ -983,5 +1055,98 @@ mod tests {
         git(root, &["config", "commit.gpgsign", "false"]);
         commit(root, "genesis: nothing collective");
         assert!(standings(root, &[]).is_empty());
+    }
+
+    // ── a git call that fails (#2703) ─────────────────────────────────────────
+
+    /// A branch that declares a baseline it holds, in a repository whose history git can no
+    /// longer read. The settled line read as empty, so the branch was told at Error that no
+    /// record carries the evolution it declares, and the one resolution it had absorbed went
+    /// unreported.
+    #[test]
+    fn a_branch_git_cannot_read_is_not_told_it_breaks_its_claim() {
+        let tmp = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        commit(root, "revise: my position\n\nBaseline: rigpa/first@0000000");
+        git(root, &["switch", "-q", "main"]);
+        let before = run(root);
+        assert!(before.elector_baseline_unmet.passed());
+        assert!(before.elector_baseline_undeclared.passed());
+
+        crate::git::fixture::lose_head_tree(root);
+        let Checks {
+            elector_baseline_unmet: unmet,
+            elector_baseline_undeclared: undeclared,
+            elector_holds_unadopted: unadopted,
+        } = run(root);
+        assert!(unmet.passed(), "not shown to break its claim: {unmet:?}");
+        assert!(unadopted.passed(), "{unadopted:?}");
+        assert_eq!(undeclared.violations.len(), 1, "{undeclared:?}");
+        let v = &undeclared.violations[0];
+        assert_eq!(v.node, "ma/one");
+        assert!(v.detail.contains("git could not be asked"), "{}", v.detail);
+        assert!(v.detail.contains("git log"), "names the call: {}", v.detail);
+        assert!(!v.detail.contains('\n'), "one line: {:?}", v.detail);
+    }
+
+    /// The wrapper says that git failed. It returned `""` here.
+    #[test]
+    fn a_failed_call_is_an_error() {
+        let tmp = repo();
+        assert!(super::git(tmp.path(), &["rev-list", "refs/heads/nowhere"]).is_err());
+        assert!(super::git(tmp.path(), &["rev-list", "ma/one"]).is_ok());
+    }
+
+    /// `lint` runs in the thin clones a CI runner makes. No git call fails in one, so no
+    /// branch is reported as unread. A clone that fetched only `main` has no elector branch.
+    #[test]
+    fn a_thin_clone_is_not_a_failed_call() {
+        let tmp = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        commit(root, "revise: my position\n\nBaseline: rigpa/first@0000000");
+        git(root, &["switch", "-q", "main"]);
+        let url = format!("file://{}", root.display());
+
+        for (shape, branches) in [
+            (&["--depth", "1"][..], 0),
+            (&["--depth", "1", "--no-single-branch"], 1),
+            (&["--single-branch"], 0),
+            (&["--no-single-branch"], 1),
+        ] {
+            let thin = tempfile::TempDir::new().unwrap();
+            let mut args = vec!["clone", "-q", "--branch", "main"];
+            args.extend_from_slice(shape);
+            args.extend_from_slice(&[&url, "."]);
+            git(thin.path(), &args);
+            let records = crate::cmd::sangha::sangha_data(thin.path()).resolutions;
+            let found = standings(thin.path(), &records);
+            assert_eq!(found.len(), branches, "{shape:?}");
+            for s in &found {
+                assert_eq!(s.unread, None, "{shape:?}");
+            }
+        }
+    }
+
+    /// Records on disk with no repository under them, or none committed: no branch, so
+    /// nothing is asked and nothing is reported.
+    #[test]
+    fn a_directory_with_no_history_is_silent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let p = root.join(".yidam/sangha/resolutions/first.md");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(
+            &p,
+            "---\nevolution: first\ntips:\n  - ma/one@0000000\n---\n",
+        )
+        .unwrap();
+        let records = crate::cmd::sangha::sangha_data(root).resolutions;
+        assert_eq!(records.len(), 1);
+        assert!(standings(root, &records).is_empty(), "no repository");
+
+        git(root, &["init", "-q", "-b", "main"]);
+        assert!(standings(root, &records).is_empty(), "no commit yet");
     }
 }

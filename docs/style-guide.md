@@ -1,19 +1,17 @@
 # Documentation style guide
 
-*What each kind of page owes its reader: sentence length, heading grammar, terminology, and how
-long a page should be. Written to be checkable, because a standard nothing measures decays.*
+Choose a tier by the reader’s task. Someone installing the CLI needs short steps.
+Someone reading a design proposal needs the reasoning behind each choice.
 
-These docs are not one register. A reader running `yidam bootstrap` for the first time and a
-reader weighing an RFC's alternatives want opposite things from a sentence, and a rule that
-serves one harms the other. So the corpus is tiered, and Simplified Technical English is applied
-hardest where a misread costs the reader a broken repository.
+Apply Tier 1 to the repository README’s setup instructions too. Keep the first command near the top.
+Introduce the graph in plain English before the naming table. Link to a guide for the next task.
 
 ## The three tiers
 
 | Tier | Pages | Sentence ceiling |
 |---|---|---|
-| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading` and its older pages, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference` | 20 words |
-| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
+| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `first-corpus-by-hand`, `connect-an-agent`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading` and its older pages, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference`, `cluster-runs`, `source-packs` | 20 words |
+| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `when-agents-disagree`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
 | **3 — voice preserved** | Argument and narrative: `what-yidam-is`, `aesthetic-direction`, `contributing`, `versioning`, `walkthroughs/`, `research/`, `rfcs/` | none |
 
 ### Tier 1 — strict
@@ -21,20 +19,14 @@ hardest where a misread costs the reader a broken repository.
 The reader is executing something. Write so a sentence cannot be misread at speed.
 
 - **One instruction per sentence.** A step that does two things is two sentences.
-- **Imperative mood, active voice, present tense.** "Run `yidam doctor`", not "`doctor` should
-  then be run".
-- **State what is true, not what is false.** "A vault holds bytes; git holds the record" beats
-  "a vault is not a mutable store". Definition by negation makes the reader hold two things.
-- **One term per concept, every time.** Do not vary a noun for prose rhythm. The corpus has 620
-  `is not X` / `rather than` constructions and they cluster here; they are the first thing to
-  rewrite.
+- **Use active verbs in the present tense.** Give instructions in the imperative, as in “Run `yidam doctor`.”
+- **State what is true.** For example, “The vault stores the bytes. Git records their digest.”
+- **Use one term per concept.** Keep the same noun throughout the task.
 - **Twenty words.** Above that, split at the conjunction.
 
 ### Tier 2 — moderate
 
-The reader is looking something up. The ceiling loosens because the content is descriptive
-rather than procedural, but terminology discipline is absolute: these are the pages that *define*
-what the rest of the corpus spends.
+The reader is looking something up. Define terms precisely so task pages can use them consistently.
 
 - Twenty-five words.
 - Every domain noun the page introduces appears in [vocabulary](vocabulary.md), spelled the same
@@ -43,12 +35,8 @@ what the rest of the corpus spends.
 
 ### Tier 3 — voice preserved
 
-The reader is following an argument. There is no sentence-length target and no register change:
-the em-dash, the subordinate clause and the aphorism are the house voice, and
-[aesthetic direction](aesthetic-direction.md) commits to it deliberately — "serious,
-contemplative, precise". Em-dash density runs at roughly 0.3 per sentence across every group in
-the corpus, evenly, which is what a deliberate style looks like rather than what decay looks
-like.
+The reader is following an argument. Preserve the author’s rhythm, including em dashes, subordinate clauses and aphorisms.
+The [aesthetic direction](aesthetic-direction.md) describes the voice as “serious, contemplative, precise”.
 
 Fix only what is mechanically broken:
 
@@ -68,16 +56,9 @@ match how the page is used.
 | Reference | The noun being looked up | `` `.yidam/config.toml` ``, `Environment variables` |
 | Argument | Free — the register is the point | "Where `foundational_type` stops being a field" |
 
-Two rules apply everywhere:
-
-- **Heading levels do not skip.** A page's first subheading is `##`, not `###`. This is a
-  correctness rule, not a rendering one: Starlight's contents panel measures depth from the
-  shallowest heading a page actually has, so an all-`###` page renders a flat panel that looks
-  right. What is wrong is the document outline — a skipped level is an error to anything reading
-  the page structurally, including assistive technology — and the inconsistency with every other
-  page, which makes `###` mean "subsection" here and "section" there.
-- **A heading a reader cannot match to a task is not a heading.** An evocative line that hides
-  what the section is for belongs in the section's first sentence, not its title.
+- **Nest headings one level at a time.** Start with `##` under the page title. Use `###` for a subsection.
+  A skipped level breaks the outline even when the contents panel looks right.
+- **Name the task or subject.** Put an evocative opening line in the first paragraph.
 
 ## Length bands
 
@@ -95,8 +76,8 @@ a signal to merge, split, or write more — not an automatic defect.
 | Walkthrough | 1,500 – 2,700 words |
 | RFC | no cap — template compliance instead |
 
-A page under its band either needs writing or does not deserve a sidebar entry of its own. A page
-far over it is usually two pages.
+Before expanding a short page, check whether it already answers the reader’s question.
+Split a long page when readers need separate starting points.
 
 ## Terminology
 
@@ -111,14 +92,30 @@ The live case is **artifact**, which carries three distinct meanings in this cor
 - **artifact node** — a corpus node describing a thing produced or found in the domain.
 - **knowledge artifact** — a derived repository as a whole.
 
-Write the qualified form whenever the bare word could be read either way.
+Qualify *baseline* and *pin* when introducing them. A phase starts from a **baseline branch**.
+A project accepts existing findings in a **lint baseline**.
+A **template pin** selects inherited guidance. A **dependency pin** selects a revision of another corpus.
+
+Use **evidence standing** for a claim’s confidence and **governance standing** for participation in a resolution.
+Keep literal field names such as `standing` unchanged in examples and output.
 
 ## Tables of contents
 
-The sidebar in `yidam/web/docs/astro.config.mjs` is the only contents table, and it is gated in
-both directions: a built page missing from it fails the build, and an entry naming no page fails
-too. Do not keep a second list of pages anywhere — an ungated copy drifts, and
-[`docs/README.md`](README.md) carried one that had lost eight entries before it was removed.
+Maintain the sidebar in `yidam/web/docs/astro.config.mjs`. The build checks it against the published pages in both directions.
+Link to the relevant guide or reference section from GitHub. Keep the full contents list in the sidebar.
+
+## Before you submit a change
+
+1. Assign a new page a tier in `yidam/web/docs/scripts/check-prose.mjs`. Update the tier table above.
+2. Check command names, defaults and exit codes against the CLI. Preserve tested examples and recorded output.
+3. Run `node yidam/web/docs/scripts/check-prose.mjs` from the repository root.
+   Split overlong sentences before updating the baseline.
+4. Use `--update` to record a new page or lower a page’s allowance. The checker refuses to raise existing allowances.
+   Review the diff in `prose-baseline.json`.
+5. Run `mise run docs-test`. Preview the page and follow its next step from the reader’s starting point.
+
+The prose check covers published Markdown pages. Review the repository README separately.
+The check skips tables, code blocks and quotations when counting words. Review those by hand too.
 
 ## Anchors and links
 

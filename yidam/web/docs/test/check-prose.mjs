@@ -8,12 +8,12 @@
 // looks at nothing passes, which is the failure this file exists to rule out.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { measure, proseBlocks, sentences, tierOf, wordCount } from '../scripts/check-prose.mjs';
+import { TIER1, measure, proseBlocks, sentences, tierOf, wordCount } from '../scripts/check-prose.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '../scripts/check-prose.mjs');
@@ -91,6 +91,49 @@ console.error('a page whose first subheading is ### skips a level…');
 check('h1 then h3 is a skip', measure('# T\n\n### S\n\nWords here now.\n', 20).skipsLevel === true);
 check('h1 then h2 is not', measure('# T\n\n## S\n\nWords here now.\n', 20).skipsLevel === false);
 check('a page with no subheading is not', measure('# T\n\nWords here now.\n', 20).skipsLevel === false);
+
+check('a later section cannot repair a skipped level',
+  measure('# T\n### Early\n## Late', 20).skipLine === 2);
+check('a nested skip reports the source line',
+  measure('# T\n## S\n\n#### Detail', 20).skipLine === 4);
+check('returning to a parent section is valid',
+  !measure('# T\n## S\n### A\n#### B\n## Next', 20).skipsLevel);
+for (const example of [
+  '```markdown\n## Example\n```',
+  '  ~~~\n## Example\n  ~~~~',
+  '````md\n```\n## Example\n````',
+  '<!--\n## Example\n-->',
+]) {
+  check('example headings cannot repair the outline',
+    measure('# T\n' + example + '\n### Real', 20).skipsLevel, example);
+}
+check('inline code cannot open a comment',
+  measure('# T\nUse `<!--` here.\n### Real', 20).skipsLevel);
+const fenced = measure('# T\n~~~md\n#### Detail\n' + LONG + '\n~~~\n## S', 20);
+check('fenced headings and long sentences are ignored', fenced.total === 0 && !fenced.skipsLevel);
+
+// Check the published editorial instructions against the files they describe.
+const docs = join(here, '../../../../docs');
+const guide = readFileSync(join(docs, 'style-guide.md'), 'utf8');
+const vocabulary = readFileSync(join(docs, 'vocabulary.md'), 'utf8');
+const tierRows = guide.split('\n').filter((line) => /^\| \*\*[123] /.test(line));
+check('the style guide describes all three tiers', tierRows.length === 3);
+const tasks = new Set();
+for (const row of tierRows) {
+  const tier = Number(row.match(/\*\*(\d)/)[1]);
+  for (const [, name] of row.matchAll(/`([^`]+)`/g)) {
+    const page = name.endsWith('/') ? name + 'sample.md' : name + '.md';
+    check('the style guide assigns the same tier as the checker', tierOf(page) === tier, page);
+    if (tier === 1) tasks.add(page);
+  }
+}
+for (const page of TIER1) check('the style guide lists each task page', tasks.has(page), page);
+
+const terms = guide.split('## Terminology\n')[1].split('\n## ')[0];
+const defined = new Set([...vocabulary.matchAll(/^\| \*\*([^*]+)\*\* \|/gm)].map((m) => m[1]));
+for (const [, term] of terms.matchAll(/\*\*([^*]+)\*\*/g)) {
+  check('qualified terms in the style guide have vocabulary entries', defined.has(term), term);
+}
 
 // ── the gate ─────────────────────────────────────────────────────────────────
 console.error('a clean tree passes, and a regressed one does not…');
@@ -177,6 +220,11 @@ console.error('--update writes what it measured…');
   writeFileSync(base, '{}');
   check('update exits zero', run(root, base, '--update').code === 0);
   check('and then the gate is green', run(root, base).code === 0);
+  writeFileSync(join(root, 'quickstart.md'), SHORT);
+  check('update can lower the allowance', run(root, base, '--update').code === 0);
+  writeFileSync(join(root, 'quickstart.md'), LONG);
+  check('update refuses to raise the allowance', run(root, base, '--update').code === 1);
+  check('a failed update leaves the baseline intact', run(root, base).code === 1);
   rmSync(root, { recursive: true, force: true });
 }
 

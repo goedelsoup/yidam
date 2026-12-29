@@ -1,13 +1,8 @@
 # Quality rubric
 
-This is the evaluation framework for bootstrap runs. It defines the quality bar the system
-must help users achieve.
-
-This page is a copy. [`yidam/tests/rubric.md`](https://github.com/goedelsoup/yidam/blob/main/yidam/tests/rubric.md)
-is the rubric the harness implements, and it is the source when they disagree — but they
-cannot disagree for long: `the_docs_copy_of_the_rubric_states_the_same_criteria` fails the
-build when these tables drift from it. It caught Q7 already, worded one way here and another
-there since both were written.
+The bootstrap harness scores each run against the [evaluation rubric](https://github.com/goedelsoup/yidam/blob/main/yidam/tests/rubric.md).
+That rubric defines the criteria reproduced below.
+The test `the_docs_copy_of_the_rubric_states_the_same_criteria` fails the build if these tables differ from the source.
 
 ## Structural checks (pass/fail)
 

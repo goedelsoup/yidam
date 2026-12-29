@@ -7,7 +7,9 @@
   - RFC-0019 (`cites:` and its `commit:` pin, the precedent for a pin that `lint` resolves and that moves)
   - RFC-0023 (the `artifacts:` record and its SHA-256 digest, which this leaves alone for bytes a corpus fetched)
   - RFC-0034 (a citation into a file the corpus owns, which this extends to a file the corpus's own repository, or a sibling's, owns)
-  - RFC-0035 and #1491/#1495 (the coverage clock, which §6 extends to a registry kept as code)
+  - RFC-0035 (class extent)
+  - #1491 (the coverage clock, which §6 extends to a registry kept as code)
+  - #1495 (`scope`, `matches` and excluded members)
   - RFC-0046 (the quotation's optional `sha256` pin, the other place a read is dated by its bytes)
   - RFC-0048 (the closed location-kind set, which this keeps closed)
 - **Versioning layers touched:** template (`guidelines/directories.md` documents the three new fields on a `file` location) / tooling (a pinned read in the catalog clock and the superseded clock, six lint checks, `[[due.coverage]]` reads TOML and gains `orphans`, one migration). No MCP change. No SDK parity change: the SDKs read catalog frontmatter as a mapping and carry the new keys through untouched. One non-default feature, `symbol-pins` (§4.1), carries the only native dependency.

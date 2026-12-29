@@ -9,21 +9,25 @@ labels: from:first-run
 This is for a first run that went wrong. A defect found while doing domain work in a
 repository that already works is "Finding from a derived repository" instead.
 
-Every field below is a command you can run or a line you can copy. Please do not paste
-corpus content. For a security problem, do not open an issue: see SECURITY.md.
+Remove private paths, repository names, credentials and corpus content before posting.
+For security problems, use https://github.com/goedelsoup/yidam/security/policy instead.
 -->
 
 ## Install channel
 
-<!-- Tick the one you used. -->
+<!-- Select all that apply. -->
 
 - [ ] The install script (`install.sh`)
 - [ ] Homebrew
 - [ ] mise
 - [ ] cargo-binstall
+- [ ] Windows ZIP
 - [ ] Claude Desktop, as a bundle
 - [ ] Claude Code, as a plugin
 - [ ] Built from source
+
+If you installed only the Desktop bundle, give its filename and skip the CLI checks.
+If installation failed, include the installer error instead.
 
 ## `yidam --version`
 
@@ -32,7 +36,7 @@ corpus content. For a security problem, do not open an issue: see SECURITY.md.
 
 ## `yidam doctor`
 
-<!-- Run it in the directory where the step failed. Paste the whole output, failing rows included. -->
+<!-- Run it in the directory where the step failed. Include only the relevant rows after removing private details. -->
 
 ```
 ```

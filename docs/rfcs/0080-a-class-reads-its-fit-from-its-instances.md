@@ -4,8 +4,8 @@
 - **Commands:** `fit`
 - **Track:** I63
 - **Relates to:**
-  - #2131 (nothing reports how far a class has drifted from what it declares), which this
-    answers, and #2130, the epic whose measurement it has to reproduce.
+  - #2131 (nothing reports how far a class has drifted from what it declares), which this answers.
+  - #2130, the epic whose measurement it has to reproduce.
   - RFC-0078 (a declaration reads its review state from history). Its `review` is derived for
     every declaration and read by no report about fit. This RFC is a reader of it (§4).
   - RFC-0001 (the report contract). `fit --format json` is a report under that contract: a

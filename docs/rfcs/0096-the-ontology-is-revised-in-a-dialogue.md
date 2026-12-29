@@ -4,7 +4,8 @@
 - **Surface:** `path yidam/cli/src/cmd/propose/ontology.rs`
 - **Track:** I79
 - **Relates to:**
-  - #2134, which this answers, and its epic #2130 (the ontology is written once).
+  - #2134, which this answers.
+  - #2130 (parent epic, the ontology is written once).
   - RFC-0080 (the ontology fit report), which is what the dialogue reads. This adds one list
     to it.
   - RFC-0020 (`propose`). §2 adds a fourth act, and amends it.

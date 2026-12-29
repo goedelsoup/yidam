@@ -21,25 +21,25 @@ focused_scan_cost(N, C, k, t_per_candidate) = min(C, k) × t_per_candidate
 ```
 
 Where:
-- N = corpus size (nodes)
-- k = top-k retrieval parameter (RAG default: 5–20)
-- C = class-constrained candidate count
-- depth = hops from anchor to relevant node (empirically ≤ 4 for structured domains)
-- branch = branching factor of relevant path (≤ 5–10 for typed edges)
-- t_per_candidate = tokens to evaluate one candidate (embed + read + reason over)
+- N = corpus size (nodes).
+- k = top-k retrieval parameter (RAG default: 5–20).
+- C = class-constrained candidate count.
+- depth = hops from anchor to relevant node (empirically ≤ 4 for structured domains).
+- branch = branching factor of relevant path (≤ 5–10 for typed edges).
+- t_per_candidate = tokens to evaluate one candidate (embed + read + reason over).
 
 For the sustainability argument: token cost → FLOPs → energy. Published estimates from
 model providers (cost-per-million-tokens) and energy-per-FLOP estimates can bridge these.
 
 ## What to research
 
-- Published energy estimates for LLM inference (tokens → Wh/MWh)
-  - AI energy consumption papers (Patterson et al., Lottick et al., Strubell et al.)
-  - Anthropic, OpenAI, Google published efficiency reports if any
-- RAG pipeline token consumption measurements at scale
-  - Any published studies of production RAG cost
+- Published energy estimates for LLM inference (tokens → Wh/MWh):
+  - AI energy consumption papers (Patterson et al., Lottick et al., Strubell et al.).
+  - Anthropic, OpenAI, Google published efficiency reports if any.
+- RAG pipeline token consumption measurements at scale:
+  - Any published studies of production RAG cost.
 - Scaling law literature: does retrieval cost scale differently than generation cost?
-- KGQA benchmarks with efficiency measurements (not just accuracy)
+- KGQA benchmarks with efficiency measurements (not just accuracy).
 
 ## The quality argument
 

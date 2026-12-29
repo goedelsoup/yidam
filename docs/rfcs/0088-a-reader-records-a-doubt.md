@@ -4,7 +4,8 @@
 - **Surface:** `tool doubt`
 - **Track:** I71
 - **Relates to:**
-  - #2304, which this answers, and its epic #2313 (uses outside research).
+  - #2304, which this answers.
+  - #2313 (parent epic, uses outside research).
   - RFC-0020 (proposing what a finding already says). Its carriage rule is the one this tool is
     held to. Its licence for an `open:` is read again here, and amended for one case.
   - RFC-0029 (the MCP write tier). The tier gains a second write. Its gate, its snapshot rule

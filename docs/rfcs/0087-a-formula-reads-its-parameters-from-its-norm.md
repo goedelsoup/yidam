@@ -5,12 +5,12 @@
 - **Track:** I70
 - **Relates to:**
   - RFC-0079 (the role, the norm, the binding, the reduct and the law. This RFC adds one
-    table to the role file and one field to two report rows, and changes none of the rest)
+    table to the role file and one field to two report rows, and changes none of the rest).
   - RFC-0042 (the typed calculator arm a `measures` script runs on, and its entry point
     `Corpus -> Computed`, which §3 leaves as it is)
   - RFC-0056 (a calculator's signals, the table a parameter rides in)
   - RFC-0085 (the sibling shape, change × standing state. It reads this report twice and
-    needs nothing from this RFC)
+    needs nothing from this RFC).
   - RFC-0001 (the report contract `intersect run --format json` emits on)
 - **Versioning layers touched:**
   - **Role file.** One optional table, `[norms.parameters]` (§1). A role that declares it is

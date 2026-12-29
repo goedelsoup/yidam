@@ -28,9 +28,9 @@ retrieval corpus.
    architectures.
 
 **Evidence needed:**
-- Published token/cost measurements for RAG pipelines on structured-domain queries
-- Long-context vs. structured-retrieval cost comparisons
-- Any empirical work on "how many documents does a RAG system read before it finds the answer"
+- Published token/cost measurements for RAG pipelines on structured-domain queries.
+- Long-context vs. structured-retrieval cost comparisons.
+- Any empirical work on "how many documents does a RAG system read before it finds the answer?"
 
 **Open questions:**
 - What fraction of real user goals have determinate answers vs. requiring broad synthesis?
@@ -63,15 +63,15 @@ search problem into a graph walk with bounded depth.
    semantics. An ontology gives the map; a corpus network populates it with findings.
 
 **Evidence needed:**
-- Wikidata and DBpedia path-length distributions for domain-relevant concept pairs
+- Wikidata and DBpedia path-length distributions for domain-relevant concept pairs.
 - BFO and domain-ontology coverage surveys (how many concepts in a given domain are
-  represented)
-- Examples of entity linking / ontological grounding work in the literature (SPARQL, EL)
-- Comparison of SPARQL-style structured retrieval vs. embedding retrieval on matched tasks
+  represented).
+- Examples of entity linking / ontological grounding work in the literature (SPARQL, EL).
+- Comparison of SPARQL-style structured retrieval vs. embedding retrieval on matched tasks.
 
 **Open questions:**
 - How good are current LLMs at performing ontological anchoring without explicit ontology
-  access? (relevant to how much external tooling is required)
+  access? (Relevant to how much external tooling is required.)
 - What domains have insufficient public ontology coverage to support this approach?
 
 ---
@@ -98,10 +98,10 @@ scan that is substantially cheaper than blind scan without requiring a complete 
    to a 2-hop neighborhood. Uncertainty does not force a reversion to blind scan.
 
 **Evidence needed:**
-- Class-size distributions in representative ontologies and corpus networks
+- Class-size distributions in representative ontologies and corpus networks.
 - Empirical measurements of candidate-set reduction from class filtering in SPARQL / graph
-  query systems
-- Any work on uncertainty-aware ontological anchoring
+  query systems.
+- Any work on uncertainty-aware ontological anchoring.
 
 **Open questions:**
 - How is the transition between lookup and focused scan operationalized at runtime?
@@ -139,9 +139,9 @@ correspond to a specific reduction in traversal cost.
    state — without scanning the full commit log.
 
 **Evidence needed:**
-- Concrete traversal examples from a bootstrapped yidam-derived repo
+- Concrete traversal examples from a bootstrapped yidam-derived repo.
 - Token-count comparison: agent navigating by edges vs. agent using blind semantic search
-  over the same corpus
+  over the same corpus.
 
 ---
 
@@ -172,10 +172,10 @@ structurally bounded.
    efficiency alone — are underexplored. Ontological anchoring is one such structural approach.
 
 **Evidence needed:**
-- Token cost estimates for representative goals under scan vs. lookup regimes
-- Energy-per-token estimates (publicly available from model provider cost data)
-- Literature on scaling laws and retrieval efficiency
-- Any work on "semantic efficiency" in LLM pipelines
+- Token cost estimates for representative goals under scan vs. lookup regimes.
+- Energy-per-token estimates (publicly available from model provider cost data).
+- Literature on scaling laws and retrieval efficiency.
+- Any work on "semantic efficiency" in LLM pipelines.
 
 **The executable, and what it can and cannot settle.** `yidam bench` measures this section's
 claim against a goal set committed to the repository. Four corrections it forced on the

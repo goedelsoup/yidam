@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I39
 - **Relates to:**
-  - #1501 (five derived repos wrote their own `$YIDAM_GRAPH` reader or output writer; the evidence this answers), parent epic #1513
+  - #1501 (five derived repos wrote their own `$YIDAM_GRAPH` reader or output writer; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0026 (the capability manifest and `yidam run`, whose §4.2 signal table and §4.3 graph this keeps)
   - RFC-0042 (the typed gluon arm, which already hands a calculator a parsed corpus and needs nothing here)
   - RFC-0052 §2.6 (the doctor check on an output that stamps its own input commit)

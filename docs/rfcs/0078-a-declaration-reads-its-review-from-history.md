@@ -15,9 +15,11 @@
   - RFC-0072 (an edge declares how many), whose `cardinality` is the precedent for an
     optional key on a `licensed_edges` edge and on the graph report's edge: absent, never
     null.
-  - RFC-0071, RFC-0073, RFC-0075 and RFC-0076, the sibling findings of the same comparison.
-    RFC-0073 prints a draft for a person to paste, so its drafts enter under a person's
-    commit and read as that commit reads.
+  - RFC-0071 (class metrics, the first of four sibling findings from the same comparison)
+  - RFC-0073 (table declarations). It prints a draft for a person to paste, so its drafts
+    enter under a person's commit and read as that commit reads.
+  - RFC-0075 (where a skill stops)
+  - RFC-0076 (other names)
 - **Versioning layers touched:**
   - **CLI.** One derivation over git history (§2 to §4), read by two surfaces. No command,
     flag or lint check is added.

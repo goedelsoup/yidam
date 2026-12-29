@@ -1,24 +1,28 @@
 # Configuration
 
-A derived repository configures yidam through four files, and the split between them is not
-arbitrary. Each answers a different question. Putting an answer in the wrong file is how one
-repository's judgement ends up imposed on another.
+Choose the file that controls the behavior you want to change.
+A small graph can run checks and serve MCP without these four files.
 
-| File | Answers | Written by |
+| File | Purpose | Who updates it |
 |---|---|---|
-| `.yidam.toml` | *Which yidam governs this corpus?* | `clone` / `overlay`, then `mise run yidam-vendor-update` |
-| `.yidam/config.toml` | *What has this corpus decided about itself?* | You |
-| `.yidam/lint-baseline.yml` | *What debt did this corpus start with?* | `yidam lint --bless` / `--init-baseline` |
-| `.yidam/tonpa.toml` | *Which other corpora does this one draw on?* | `yidam tonpa add` |
+| [`.yidam.toml`](#yidamtoml) | Template revision and associated release | `clone`, `overlay` and `mise run yidam-vendor-update` |
+| [`.yidam/config.toml`](#yidamconfigtoml) | Project settings for checks, search and agents | You |
+| [`.yidam/lint-baseline.yml`](#yidamlint-baselineyml) | Findings the project already knows about | `yidam lint --init-baseline` or `yidam lint --bless` |
+| [`.yidam/tonpa.toml`](#yidamtonpatoml) | Other graphs this project uses | `yidam tonpa add` |
 
-Everything is optional. A repository with none of them still lints, still gates, and still
-serves. It simply has no ratchet, no dependencies, and no opinion about how its sources age.
+## Common settings
 
----
+| Task | Setting |
+|---|---|
+| Choose how often to review sources | [Default source lifetime in days](#catalog-ttl_days) and [review intervals](#due) |
+| Change semantic search | [Embedding model](#index-model), [model cache](#index-cache_dir) and [build performance](#index-batch_size-threads-session_options) |
+| Control agent access | [Draft permissions](#serve-act), [available tools](#serve-tools) and [request logging](#serve-record) |
+| Diagnose a configuration error | [Unknown keys](troubleshooting.md#config-names-a-key-nothing-reads) and [editor settings](#editor-settings) |
+| Override a setting for a process | [Environment variables](#environment-variables) and [credentials](#credentials) |
 
 ## `.yidam.toml`
 
-The template provenance pin, at the repository root. Generated; you do not normally edit it.
+This generated file records the [template pin](vocabulary.md#checks-and-revisions) at the repository root. You rarely need to edit it.
 
 ```toml
 [yidam]
@@ -60,17 +64,11 @@ On a Linux host below glibc 2.39, `yidam-build-source` compiles the default set 
 `vector-read` and adds these features to it. If a declared feature asks for `vector-read`, it
 warns and compiles what you asked for.
 
-Declare it here rather than editing `mise.yidam.toml`: that file is the inherited task layer
-and a re-vendor replaces it wholesale. This table survives the re-vendor that rewrites
-everything else in `.yidam.toml`.
+Declare features here. A template update preserves `[build]` but replaces `mise.yidam.toml`.
+Keep the array on one line so the build scripts can read it.
+The updater can still use a release that includes every requested feature.
 
-A release that carries what you asked for is still adopted — the declaration costs nothing
-until it would cost you a capability. A single-line array; the writer emits that form and the
-readers are `sed`, not a TOML parser.
-
-`commit` is the field that makes the pin mean anything; the others are for reading.
-
-A pin written before `cli/v0.37.0` also has a `template` field. It named the nearest tag
+A template pin written before `cli/v0.37.0` also has a `template` field. It named the nearest tag
 of a `v*` series that [ended at `v0.26.0`](versioning.md#layer-1--template). Nothing reads it, and
 the second re-vendor after the upgrade drops it. A script that read it should read `release`.
 
@@ -82,21 +80,20 @@ records which yidam governs the repository, and only that one gets to say.
 
 ## `.yidam/config.toml`
 
-What this corpus has decided about itself. Every section and every key is optional, and
-**absent means the behaviour is off** — not a compiled-in default quietly applying.
-A key no table knows is refused, so a misspelling stops every command rather than reading as absent.
+Add the sections your project needs. Check each key’s default below before removing a setting.
+An unknown key can stop commands from running.
 
-Bootstrap scaffolds this file with every key present and commented out. That is the delivered
-state, not an unfinished one. A number shipped in a scaffold is one corpus's judgement,
-arriving in another that never agreed to it. What the file gives you is the list. Leaving a
-clock unset is then a choice you looked at, rather than a key you never met. Uncomment what
-you mean; an empty section says what no section says.
+Bootstrap supplies a commented list of settings alongside active choices.
+For example, new scaffolds set [`act = "when-identity"`](#serve-act).
+Review the active values in your own file.
 
 Bootstrap also copies `.yidam/config.schema.json`, a JSON Schema derived from the binary's own
 config types. The scaffold's first line, `#:schema ./config.schema.json`, points a TOML
 language server at it, such as Taplo or Even Better TOML. The editor then completes keys and
 marks an unknown one before any command runs. A repository made before the schema shipped can
 copy it from `sadhana/config.schema.json` and add the same first line.
+
+The following values illustrate individual settings. Review the permissions and paths before adopting any of them.
 
 ```toml
 [lint]
@@ -141,22 +138,14 @@ record = true
 tools = ["retrieve", "get_node", "open_questions"]
 ```
 
-`[index.remote]` and `[vault.<name>]` are the two sections not shown above. Each has required
-fields, so a half-filled one is refused rather than ignored. Both are in the scaffold,
-commented, with those fields named. The shared vector index is covered in
-[`cli-reference.md`](cli-reference.md#index-and-embeddings); the stores, in
-[`artifact-vaults.md`](artifact-vaults.md).
+For a [shared vector index](cli-reference.md#index-and-embeddings), configure `[index.remote]`.
+For [artifact storage](artifact-vaults.md), configure `[vault.<name>]`.
+Both sections require additional fields. The scaffold lists them in comments.
 
 ### `[lint] escalate_after`
 
-Corpus-touching commits a dated finding may hold before it escalates from a warning to an
-error.
-
-Absent means **no finding ever escalates**, and that is the design rather than timidity. The
-number is a judgement about how fast *this* corpus is meant to consume what it collects. A
-breadth sweep landing twelve nodes it will link over the next eighty commits is healthy in one
-repository and over-collection in another. A value compiled into the binary would be one
-corpus's answer arriving as a build failure in a repository that never agreed to it.
+Set how many commits touching the corpus a dated warning can survive before it becomes an error.
+Omit this key to keep warnings at their original severity.
 
 #### It reaches one check, and the report says which
 
@@ -241,13 +230,10 @@ commits. So it needs `[serve] record`, and calls not yet folded do not count.
 
 ### `[catalog] ttl_days`
 
-Days a catalog entry may stand before it is worth looking at again, **when the entry does not
-declare its own**. The per-entry `ttl_days:` is the primary form, because a gauge record and a
-statute do not age at the same rate. This key exists for the common case: a corpus whose
-sources mostly do age alike. Adopting a TTL is then one line rather than one line per entry.
+Set the default number of days before a catalog source needs review.
+An entry’s own `ttl_days:` takes precedence. Without either setting, the entry never expires.
 
-Absent means no entry expires unless it says so itself. An entry whose every location is a pinned
-read (a `file` location with a `commit`) has no TTL. `due` measures it by change instead.
+For entries with every file location pinned to a commit, `due` checks for changes instead of age.
 
 ### `[cluster]`
 
@@ -382,7 +368,7 @@ never comes due.
 | Key | Subject | Unit |
 |---|---|---|
 | `questions_after` | An owed open question, not one marked `unanswerable` | corpus-touching commits |
-| `phases_after` | A bounded inquiry ref not yet on the baseline | days |
+| `phases_after` | A bounded inquiry ref still missing from the baseline branch | days |
 | `index_after` | Corpus files changed since the index was built | files |
 | `superseded_after` | A node citing a source that gained a new version since the node's last commit | days |
 | `rests_on` | Not an interval: the relationships [the `superseded` clock follows](#due-rests_on) past a citing node | names |
@@ -702,10 +688,9 @@ Any other value fails the run and names the two it accepts.
 
 ### `[index] model`
 
-The embedding model `index build` uses. Read only by `index build`, which the light `reports`
-binary does not carry. The key is still *parsed* there, so a binary that cannot act on a model
-does not reject a config naming one. `yidam index build --model` overrides it. Absent, the model
-is `Xenova/all-MiniLM-L6-v2`.
+`yidam index build` uses `Xenova/all-MiniLM-L6-v2` by default.
+Set `model` to change it for this project. Pass `--model` to override it for one build.
+A keyword build accepts this setting but cannot build an index.
 
 ### `[index] batch_size`, `threads`, `session_options`
 
@@ -1308,9 +1293,7 @@ per class.
 
 ## `.yidam/policy/`
 
-The rules this repository writes about itself (RFC-0024), as [Rego](https://www.openpolicyagent.org/docs/policy-language).
-**Absent in every corpus until somebody disagrees with a default** — the binary carries a
-complete rule set, and this directory exists only to supersede part of it.
+The CLI supplies a complete policy. Add [Rego](https://www.openpolicyagent.org/docs/policy-language) files here to override individual decisions (RFC-0024).
 
 ```
 .yidam/policy/
@@ -1318,16 +1301,12 @@ complete rule set, and this directory exists only to supersede part of it.
   record_test.rego   # your cases for it
 ```
 
-A file overrides **by package name**. Declaring `package yidam.disclose.record` replaces that
-decision entirely; every other decision stays the one the binary shipped, and `yidam policy
-check` says which is which.
+The package name selects the decision to replace. For example, `package yidam.disclose.record` replaces the entire recording decision.
+Other decisions keep their defaults.
 
-**The local rule decides, including by being more permissive.** That is the model RFC-0024
-settled on, and the cost is that a loosened guard is a rule nobody is stopped from writing. It
-is not, however, a rule anybody can write *quietly*: `policy check` names every override, and
-`policy test` runs the inherited cases against yours and reports what they no longer say.
+A local rule can allow more than the default. Run `yidam policy test` to compare it with inherited test cases.
 
-**An override shows up in three places**, none of which fails a build:
+These reports identify overrides. An override alone does not fail a build.
 
 | Where | What it says |
 |---|---|
@@ -1335,26 +1314,18 @@ is not, however, a rule anybody can write *quietly*: `policy check` names every 
 | `yidam lint` — `policy-override`, `Info` | one finding per overridden decision, in the JSON report and therefore in the editor |
 | `yidam doctor` — `policy` | how many decisions are this repository's, and whether every rule compiles |
 
-`doctor` is also where a **broken** policy is caught: a rule that does not compile, or that
-names a builtin this build does not carry, is a `fail` — a rule that cannot answer refuses
-nothing. That is deliberately not a new CI job. `doctor` is already offline and read-only and
-derived CI already runs it, and machinery nobody invokes is how a check comes to cover nothing.
+`yidam doctor` fails if a rule cannot compile or uses a built-in function unavailable in your build.
+The inherited CI workflow runs this check.
 
-Two things belong nowhere near this directory:
-
-- **The vendored copy.** `.yidam/.vendor/prelude/policy/` is the default policy as shipped,
-  and it is read-only like the rest of the vendored prelude — an edit there is discarded at the
-  next re-vendor. It is the copy you *read*; this is the one you *write*.
-- **A credential.** Nothing here is secret and everything here is committed.
+Read the defaults in `.yidam/.vendor/prelude/policy/`. A template update replaces those files.
+Keep credentials out of policy files. Git tracks these rules.
 
 ## `.yidam/lint-baseline.yml`
 
-The ratchet. It records the findings a corpus already had when the baseline was written, so
-`yidam lint` can answer *did this change make the corpus less clean?* rather than *is the
-corpus clean?* — which is the only question a corpus with inherited debt can usefully be asked.
+The lint baseline records existing findings. `yidam lint` compares the current results with that record to identify new problems.
 
-Generated, sorted for a stable diff, and identified by node path plus message. You do not
-hand-edit the entries. Four things in it are written by people, and `--bless` keeps each:
+The CLI identifies entries by node path and message. It sorts the generated entries for review.
+Use the commands below to update them. `--bless` preserves four kinds of manual edits.
 
 - **The argument block.** Everything after the line
   `# ── this repository's argument: kept by --bless, written by people ──` is copied through
@@ -1379,12 +1350,8 @@ yidam lint --resolve         # merge both sides of it, when a merge left it in c
 
 Two consequences worth knowing:
 
-- **A baselined finding that is later repaired fails the build.** The baseline says "this was
-  broken"; a fix means the entry no longer describes reality, and a stale ratchet is a ratchet
-  that has stopped ratcheting. Re-bless after a cleanup pass.
-- **Baseline membership outranks severity in the editor.** Inherited debt renders as a Hint
-  however severe the finding is. The severity read is the finding's own, not its check's —
-  see [Editor setup](editor-setup.md).
+- **A fixed finding leaves a stale entry.** The stale entry fails the build. Review the remaining findings before running `yidam lint --bless`.
+- **The editor displays existing findings as hints.** [Adjust their visibility](editor-setup.md) without changing the checks.
 
 Commit-vocabulary findings are baselined by **commit**, not by file: history is immutable, so a
 baselined commit stays baselined.
@@ -1456,45 +1423,32 @@ before. `retrieve` stops ranking the dependency rows an index already holds. Key
 search spans the dependencies either way.
 [Sharing a derivation](sharing-derivations.md#what-changes-once-a-dependency-is-installed) says
 what the index holds and what is published from it.
-A repository with no dependencies and one that never declared any are the same answer to every
-caller, and neither is an error.
-
-[Sharing a derivation](sharing-derivations.md) covers what a cross-corpus citation is and is not.
+An empty dependency list has the same effect as omitting the file. Both are valid.
 
 ## `.yidam/corpus/<class>.ont.yml`
 
-Class definitions live at `.yidam/corpus/<class>.ont.yml` and are configuration in the sense
-that matters most: they decide what the gate will and will not accept.
-[Information architecture](information-architecture.md#ontology-class-definitions) has the full
-shape. Three fields are worth calling out here because their defaults are load-bearing.
+Each class file defines the properties and relationships its instances can use.
+See [the class file structure](information-architecture.md#ontology-class-definitions) for a complete example.
 
-**`required:` on a property defaults to false.** It is what lets the `missing-property` check
-gate at all — without it the check cannot distinguish *every instance of this class has this*
-from *an instance may have this*, and gating on the second reading asserts a contract the
-ontology never wrote. Defaulting it to true would demand a declaration nobody made, in every
-derived repository at once.
+**`required`** determines what happens when a node omits a property.
 
-Absent and `false` both mean an instance may omit the property, but they report differently.
-`missing-property` warns about an omission where the property says nothing. It is silent where
-the property says `required: false`, because the class has already answered.
+| Value | Result of an omission |
+|---|---|
+| `true` | `missing-property` reports an error |
+| `false` | The check accepts the omission silently |
+| Omitted | The check warns and allows the omission |
 
-**`implemented_by:` is absent by default, and nothing is checked without it.** A class may
-name the `struct` or `enum` under `crates/` that implements it, and `unimplemented-class` then
-gates when the tree defines no type of that name — the class stated a fact about the code, and
-a missing type contradicts it. Reading the *absence* of a type as a finding was measured and
-rejected: across twelve derived corpora 129 of 157 declared classes have no type bearing their
-name, and matching traits, aliases and every language in the tree raises it to 165 of 186. An
-ontology models a domain while `crates/` models the pipeline that gathers evidence about it, so
-a class with no type is the ordinary case rather than debt. Name the type as Rust spells it —
-`HTTPServer` and `HttpServer` are two types and one kebab-case name, so nothing is derived.
+**`implemented_by`** names a Rust `struct` or `enum` under `crates/`.
+When you set this key, `unimplemented-class` fails if it cannot find the type.
+Use the exact spelling. Rust distinguishes `HTTPServer` from `HttpServer`.
+Omit the key for [classes without a matching Rust type](ontology/what-an-ontology-is.md#an-ontology-is-not-a-specification-of-the-code).
 
-**A property `type:` the corpus coins is carried through unconstrained.** `string`, `text`,
-`date`, `number`, `ref`, `claim`, `quotation` and `list` are the types the tooling understands; anything
-else is accepted and left alone rather than rejected. A `number` is written unquoted. Its unit,
-if it has one, is declared once on the property as `unit:` rather than in each value. A
-`quotation` holds `of:` and `span:`: a catalog entry and words copied from it. Lint compares
-the words with the entry's cached bytes. Add `sha256:` when the entry holds more than one
-artifact.
+**`type`** supports `string`, `text`, `date`, `number`, `ref`, `claim`, `quotation` and `list`.
+The CLI accepts other type names without validating their values.
+
+- Write a `number` without quotes. Declare its `unit` once on the property.
+- For a `quotation`, set `of` to the catalog entry and `span` to the quoted words.
+  Lint compares them with the cached source. Include `sha256` when the entry holds several artifacts.
 
 **A `list` holds several values**, and declares what they are in one of two ways.
 `items: number` makes every item a number. `fields:` makes every item a record, declared in
@@ -1661,7 +1615,7 @@ the code. A variable read anywhere and missing here fails it, and so does a row 
 
 | Variable | Type | Default | Empty | Read by | Effect |
 |---|---|---|---|---|---|
-| `YIDAM_ROOT` | path | — | unset | every command that reads a corpus, `yidam-edit` | The corpus to act on when `--root` is not passed. The flag wins. A directory in no corpus is refused naming the variable. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
+| `YIDAM_ROOT` | path | — | unset | commands that accept `--root`, `cluster`, `yidam-edit` | Unless `--root` overrides it, yidam searches this directory and its parents for the nearest `.yidam/`. If the search fails, the error names `YIDAM_ROOT`. `bin/yidam-edit.mjs` sets it from `--root` for the editor's server |
 | `YIDAM_SERVE_TOOLS` | string | every tool | unset | `serve --mcp` | A comma-separated list of the canonical tools to serve, as `--tools`. The flag wins; naming it beside `--profile` is refused. See [`[serve] tools`](#serve-tools) |
 | `YIDAM_SERVE_ANNOUNCE` | flag | by the bind | unset | `serve --mcp --http` | Whether a server announces itself where no flag says: `0` for never, `1` for always. It outranks [`[serve] announce`](#serve-announce). Experimental |
 | `YIDAM_ANNOUNCE_DIR` | path | a per-user directory | unset | `serve --mcp --http`, `serve --list` | Where announcements are written and read. See [Finding a running server](mcp-server.md#finding-a-running-server). Experimental |
@@ -1705,6 +1659,8 @@ in `pass_env`.
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | string | — | unset | the `default` vault and the remote index only | The fallback keys when their own variables are unset. Never read for any other vault |
 | `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` | string | — | unset | the `default` vault and the remote index only | The fallback role, on the same terms |
 | `AWS_WEB_IDENTITY_TOKEN_FILE` | path | — | unset | the `default` vault and the remote index only | The fallback token file |
+| `YIDAM_TONPA_TOKEN` | string | — | unset | `tonpa add`, `install`, `update` | A token for private dependencies. Sent as a bearer to the host of a bundle's `url`, to the GitHub API for an `org/repo` release, and to git as the password for a pinned path's `https://` remote. Never sent to a host a request redirects to. See [private dependencies](sharing-derivations.md#private-dependencies) |
+| `YIDAM_TONPA_TOKEN_<NAME>` | string | — | unset | `tonpa add`, `install`, `update` | One dependency's own token, which wins over `YIDAM_TONPA_TOKEN` for it. `<NAME>` is the dependency's name in capitals, every other character an underscore |
 | `AWS_ENDPOINT_URL_STS` | string | — | unset | web identity | The STS endpoint. Unset, the regional one is used |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | string | — | unset | web identity | The region of that endpoint, `AWS_REGION` first. Neither set means the global endpoint |
 
@@ -1790,9 +1746,7 @@ each matters.
 | `yidam.claims.decorate` | `true` | Tint `[verified]` / `[inference]` / `[open]` inline |
 | `yidam.vendor.protect` | `true` | Guard `.yidam/.vendor/` against edits the next re-vendor would discard |
 
-`yidam.claims.decorate` is **always off in high-contrast themes** regardless of this setting: a
-high-contrast theme is a stated accessibility choice, and tinting text against it would override
-a decision the reader made deliberately.
+High-contrast themes always disable inline claim colors, even when `yidam.claims.decorate` is on.
 
-Turning `showBaselined` off loses nothing a reader needs — the debt is still in
-`.yidam/lint-baseline.yml` and still in the gate.
+Turning off `yidam.lint.showBaselined` hides existing findings in the editor.
+The CLI still checks them against `.yidam/lint-baseline.yml`.

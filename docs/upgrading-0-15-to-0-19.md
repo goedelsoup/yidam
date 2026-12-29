@@ -976,8 +976,8 @@ a line of its own.
 ### `AGENTS.md` reads by occasion, and a new generator writes it
 
 **`yidam routes` (#972, RFC-0039).** A new derivation's `AGENTS.md` no longer lists every
-prelude file to read before acting. It carries a `<!-- REGEN: yidam routes -->` block instead:
-what every occasion reads, then one heading per occasion, each a list of section links. An
+prelude file to read before acting. Its `<!-- REGEN: yidam routes -->` block lists the shared reading first.
+Each occasion then has a heading and a list of section links. An
 occasion is named by the commit verb it ends in. The block is rendered from
 `.yidam/.vendor/prelude/routes.yml`, so a re-vendor brings the new routes and `regen --check`
 reports a stale block.
@@ -1615,11 +1615,9 @@ before. Only what they say changed.
 
 ### `yidam --help` is short, and `--help-all` is the full listing
 
-**`yidam --help` now prints thirteen commands instead of fifty-eight (#921).** It ran to ninety
-lines, and the eleven `<!-- REGEN -->` generators — `corpus-index`, `crates-index`,
-`bundle-status` and the rest — printed above `graph`, `retrieve` and `query`, which are what
-the tool is for. A reader opening it to find out what `yidam` does met a maintenance surface
-first.
+**`yidam --help` now prints thirteen commands instead of fifty-eight (#921).** The old help ran to ninety lines.
+It listed eleven `<!-- REGEN -->` generators, including `corpus-index`, `crates-index` and `bundle-status`, above `graph`, `retrieve` and `query`.
+New readers saw maintenance commands first.
 
 **What changes for you.** Nothing about the commands themselves: every one still exists, still
 takes the same flags, and `yidam <command> --help` is unchanged. What moved is where the whole

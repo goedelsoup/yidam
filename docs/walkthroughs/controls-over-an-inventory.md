@@ -13,6 +13,23 @@ reference case.
 
 With nothing installed, you can browse [the inventory](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/) and [the rules](https://goedelsoup.github.io/yidam/main/corpora/fleet-controls/) as pages.
 
+<details>
+<summary>Runnable example · Set up cloud-inventory locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main cloud-inventory && cd cloud-inventory
+yidam init --example cloud-inventory
+(cd .. && git init -q -b main fleet-controls && cd fleet-controls && yidam init --example fleet-controls)
+(cd .. && git init -q -b main site-controls && cd site-controls && yidam init --example site-controls)
+```
+
+The final two commands put the group and site policies beside the inventory.
+Use the default build to reproduce the skipped measures in the transcript. Run the walkthrough commands from `cloud-inventory`.
+
+</details>
+
 ## The work, before either corpus
 
 An organization has an infrastructure ownership policy. It says that everything the

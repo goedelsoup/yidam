@@ -1,7 +1,7 @@
 # Staged upgrade notes
 
 Each file here is one upgrade note waiting for its release. See
-[`docs/upgrading.md`](../../docs/upgrading.md) for what belongs in one.
+[Prepare an upgrade note](../../docs/contributing.md#prepare-an-upgrade-note) for what belongs in one.
 
 - Name the file `<issue>-<slug>.md`, such as `1172-pdf-quotation.md`.
 - Start it with the note's `### ` heading. Use no `#` or `##` heading inside it.

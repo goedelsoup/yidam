@@ -6,7 +6,10 @@
 - **Relates to:**
   - RFC-0024 (whose settlement — the repository's own rule decides, and an override is visible as one — is one of the three routes a derivation already has)
   - RFC-0028 (whose binding rule names the other two: a kuten narrows the loop, and a domain extension appended at genesis is where a constitutional departure goes)
-  - RFC-0012 (extended by #293 and #295, the sibling E8 designs, whose venue reasoning — *not the constitution* — this RFC follows and then departs from, once, for a reason)
+  - RFC-0012 (elector attestation)
+  - #293 (one of the sibling E8 designs extending RFC-0012)
+  - #295 (the other). This RFC follows their venue reasoning — *not the constitution* —
+    and then departs from it, once, for a reason.
   - RFC-0004 (the pin, and drift over it; superseded unbuilt, and the reason staleness is reported rather than enforced)
 - **Versioning layers touched:** template (one new prelude document, two in-place link edits that change no line count, one section added to `directories.md`, one scaffold reading-list entry, one issue template). **No tooling change, no SDK change, and nothing on disk in any corpus moves.**
 - **Downstream reference case:** fifteen derived repositories with a vendored prelude and at least one commit, measured read-only on 2026-09-22.
@@ -249,8 +252,8 @@ measured by an instrument with no subject, in a layer whose recurring failure is
 
 **The falsifier is a condition, not an intention.** Build it when either holds:
 
-- a misfit report is filed that none of the three existing routes can express; or
-- two derivations file a misfit against the same norm.
+- A misfit report is filed that none of the three existing routes can express.
+- Two derivations file a misfit against the same norm.
 
 *Read 2026-12-22.* Two misfits have been filed, #1391 and #1600, and both are closed. They are
 against different norms, so the second condition has not been met. Whether either one met the first

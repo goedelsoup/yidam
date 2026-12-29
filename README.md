@@ -6,7 +6,7 @@
 [![CI on main][ci-badge]][ci-link] [![Docs build on main][docs-build-badge]][docs-build-link] [![Latest CLI release][cli-release-badge]][cli-release-link]
 [![yidam on crates.io][crate-badge]][crate-link] [![CLI line coverage with all features][coverage-badge]][coverage-link] [![MIT license][license-badge]][license-link]
 
-**People and agents build a knowledge graph in Git. The yidam CLI checks the links between files before you commit.**
+**Build a knowledge graph in Git with people and AI agents.** Keep claims and sources in files. Use `yidam rename` to move a concept and update its incoming links together.
 
 [Documentation](https://goedelsoup.github.io/yidam/) · [Quickstart](https://goedelsoup.github.io/yidam/quickstart/) · [Explore a graph](https://goedelsoup.github.io/yidam/main/corpora/streamflow/) · [Connect an agent](#an-agent-in-a-corpus) · [Contribute](docs/contributing.md)
 
@@ -16,17 +16,37 @@
 brew install goedelsoup/tap/yidam
 ```
 
-Or run the macOS or Linux install script, which verifies the release checksum and installs to `~/.local/bin`.
+Homebrew needs glibc 2.39 or newer on Linux.
+As an alternative on macOS and Linux, the install script verifies the release checksum and installs to `~/.local/bin`.
+On Linux with glibc 2.35–2.38, it selects the keyword build.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
 ```
 
-See [Installation](https://goedelsoup.github.io/yidam/installation/) for other channels and source builds.
+On Windows, [install the CLI from the ZIP](https://goedelsoup.github.io/yidam/installation/#windows).
+Run `yidam --version` to verify your installation.
+
+### Try a working graph
+
+Start outside an existing repository with Git identity configured. Choose an unused directory name.
+
+```sh
+git init -q streamflow && cd streamflow
+yidam init --example streamflow
+yidam graph-check
+yidam lint
+```
+
+All eight nodes should pass. The [quickstart](https://goedelsoup.github.io/yidam/quickstart/) shows
+how to break three links and repair them together. If you already created `streamflow`, skip to the rename exercise.
 
 ### Create a graph
 
-Start in a new Git repository.
+Choose this route for a small graph you can edit yourself. For inherited guidance and CI,
+[start with the full template](#a-full-repository) before creating `.yidam/`.
+
+Start in a fresh terminal outside the sample repository. Use an unused directory name.
 
 ```sh
 git init -q my-domain && cd my-domain
@@ -35,47 +55,36 @@ yidam graph-check && yidam lint
 git add -A && git commit -m 'genesis: my-domain'
 ```
 
-The third line is the gate. Over what `init` wrote, it prints:
+The two checks print the following results before the first commit.
 
 ```text
 Checked 2 instances across 2 classes — all clean.
 lint: 0 finding(s), no errors
 ```
 
-`init` writes two classes, one node of each, and one source entry, all placeholders. It does
-not pin a CLI version, vendor the inherited model, or lay down the scaffold and CI that
-[a full repository](#a-full-repository) carries, and it holds no dialogue about your domain.
-[Your first corpus, by hand](https://goedelsoup.github.io/yidam/first-corpus-by-hand/) explains
-every key it wrote. The [quickstart](https://goedelsoup.github.io/yidam/quickstart/) takes a
-worked corpus through a failing gate and its repair, in about twenty minutes. The binary
-carries that corpus, so it needs no clone either:
-
-```sh
-git init -q streamflow && cd streamflow
-yidam init --example streamflow
-yidam graph-check && yidam lint
-```
+`yidam init` creates two classes, one node of each class and a source entry.
+[Build your first graph by hand](https://goedelsoup.github.io/yidam/first-corpus-by-hand/)
+explains how to replace the placeholders with your own material.
 
 ### An agent in a corpus
 
-In Claude Code, two lines install the plugin:
+Install the CLI first. Open your graph in Claude Code and install the plugin.
 
 ```
 /plugin marketplace add goedelsoup/yidam
 /plugin install yidam@yidam
 ```
 
-They add the MCP server registration and thirteen skills, each one saying when to ask the server
-rather than guess. The plugin carries no binary, so install the CLI first. Without the plugin,
-`claude mcp add yidam -- yidam serve --mcp` registers the server alone, and
-[Connecting an agent](https://goedelsoup.github.io/yidam/mcp-server/) covers every other client.
-The same folder installs into [Antigravity](yidam/plugin/README.md#antigravity) and into
+The plugin registers the MCP server and adds thirteen skills. To register only the server,
+run `claude mcp add yidam -- yidam serve --mcp` from your repository.
+[Connect another client](https://goedelsoup.github.io/yidam/mcp-server/) or check which tools your agent can use.
+You can also install the plugin in [Antigravity](yidam/plugin/README.md#antigravity) and
 [ChatGPT and Codex](yidam/plugin/README.md#chatgpt-and-codex).
 
 MCP Registry name: `mcp-name: io.github.goedelsoup/yidam`
 
-A session then reads like this, in lines cut from the transcript one of this repository's
-tests prints. `~` is a call the agent makes, `$` a command a person runs, `…` a cut.
+This example uses a repository that [allows agent drafts](https://goedelsoup.github.io/yidam/mcp-server/).
+The agent calls MCP tools (`~`). A person runs Git commands (`$`). Ellipses mark omitted output.
 
 <!-- session: journey_smoke_an_agent_session_writes_a_proposal_is_refused_and_reconnects -->
 ```text
@@ -92,9 +101,8 @@ $ git merge --ff-only -q propose/d2d73a3
     ← … "branch":"propose/ebb00ce","head":"ebb00ce","proposals":[] …
 ```
 
-The agent reads a node and drafts what the corpus owes as a commit on a `propose/` branch. It
-cannot merge that branch, and a second write at the same head is turned down. A person merges
-it, and the agent reconnects to a corpus with nothing left to propose.
+The agent drafts a change on a `propose/` branch. The server refuses a second draft at the same commit.
+A person reviews and merges the branch. After reconnecting, the agent finds nothing left to propose.
 
 ## The model
 
@@ -104,7 +112,7 @@ the graph is the repository:
 
 | Git | Graph |
 |---|---|
-| a file | a node — one concept, relation, artifact, or open question |
+| a file | a node — one concept, relation, artifact node, or open question |
 | a `links:` entry | a typed, directional edge |
 | a commit | a knowledge event |
 | a branch | a parallel inquiry thread |
@@ -163,21 +171,27 @@ one marks a part of the system:
 
 ## A full repository
 
-`yidam init` gives a corpus. A full repository also pins its CLI, vendors the inherited model
-under `.yidam/`, and carries the scaffold, the task layer and CI. The two commands that make
-one copy the template, so both run from a checkout of it:
+The full template adds inherited guidance, automated checks and a record of the template revision.
+Start outside your example repositories. Get a fresh checkout of the template.
 
 ```sh
 git clone https://github.com/goedelsoup/yidam && cd yidam
-yidam clone ../my-domain          # new repo, fresh git history
-yidam overlay ../existing-repo    # existing repo, content untouched
 ```
 
-Neither writes knowledge. Point an agent at the new repository's `BOOTSTRAP.md`. It holds an
-ontology dialogue with you before it scaffolds anything, and only then writes the genesis
-commit; [Bootstrap flow](https://goedelsoup.github.io/yidam/bootstrap-flow/) is the
-specification. Files dropped into `samudaya/` beforehand seed that dialogue, as
-[samudaya/README.md](samudaya/README.md) describes.
+From that checkout, choose **one** command. Use an unused path for a new repository.
+For an existing project, choose a repository without `.yidam/`.
+
+```sh
+yidam clone ../my-corpus       # new repository
+```
+
+```sh
+yidam overlay ../existing-repo # existing project
+```
+
+Open the destination in your agent. Describe the questions you want the graph to answer.
+The [bootstrap dialogue](https://goedelsoup.github.io/yidam/bootstrap-flow/) helps you choose classes
+and relationships before the first knowledge commit. You can [supply seed files](samudaya/README.md) beforehand.
 
 For editors, `yidam serve --lsp` is a language server in the binary you installed, and a VS
 Code extension renders the same verdicts.

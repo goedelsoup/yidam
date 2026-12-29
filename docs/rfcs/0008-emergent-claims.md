@@ -3,7 +3,10 @@
 - **Status:** Implemented
 - **Surface:** `check resolution-scope-unheld`, `check resolution-scope-unverifiable`
 - **Track:** G1 (governance)
-- **Relates to:** RFC-0009 (resolution execution authority), `CONSTITUTION.md` Article V, `sangha/PROTOCOL.md`
+- **Relates to:**
+  - RFC-0009 (resolution execution authority)
+  - `CONSTITUTION.md` Article V
+  - `sangha/PROTOCOL.md`
 - **Versioning layers touched:** template (constitutional commentary)
 - **Downstream reference case:** none — this is a sangha-layer constraint that applies to every derived repo, not a BOSC integration gap.
 

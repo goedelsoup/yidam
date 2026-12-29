@@ -13,10 +13,10 @@ replaced draft.
 
 Each finding carries a label:
 
-- **[M]** measured in this review
-- **[I]** inferred from measurements
-- **[H]** hypothesis, not tested
-- **[D]** design recommendation
+- **[M]** measured in this review.
+- **[I]** inferred from measurements.
+- **[H]** hypothesis, not tested.
+- **[D]** design recommendation.
 
 ## 1. Executive assessment
 

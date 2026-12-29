@@ -1,9 +1,7 @@
 # Vocabulary
 
-These terms carry specific meaning throughout the system and should be treated as design
-tokens in their own right. One term carries one meaning; where English gives a word several
-senses, each sense is named separately below and the docs use the qualified form. The
-[style guide](style-guide.md) states the rule.
+Use this page to interpret a command report or a repository file. For example, `lint` compares
+findings with the lint baseline. A phase starts from a baseline branch.
 
 ## The graph
 
@@ -23,11 +21,24 @@ senses, each sense is named separately below and the docs use the qualified form
 | **drift** | Divergence between the corpus and something derived from it — a stale index, an aged-out catalog source, a regenerated block no longer matching its source |
 | **paths** | The typed paths `yidam query --paths <from> <to>` prints between two nodes, shortest first. Each is a query that returns `<to>`. Unrelated to `cohort --paths`, which names repositories |
 
+## Checks and revisions
+
+| Term | Meaning |
+|------|---------|
+| **finding** | A single result from a check. Its severity tells you whether it can block a change |
+| **lint baseline** | The findings a repository has accepted in [`.yidam/lint-baseline.yml`](configuration.md#yidamlint-baselineyml). An entry can expire or become stale |
+| **ratchet** | A rule that allows existing problems while preventing new ones. For example, `lint` can fail on a new error even when older errors are accepted |
+| **baseline branch** | The shared branch that supplies the starting point for an inquiry. In a [single-elector repository](git-branch-model.md), this is usually `main` |
+| **clock** | A rule `yidam due` uses to decide when work needs attention. For example, the catalog clock checks whether sources need review. See [the practice commands](cli-reference.md#the-practice) |
+| **template pin** | The exact template commit recorded in `.yidam.toml`. It identifies the version of the prelude the repository inherits |
+| **dependency pin** | The revision a repository has selected for an external corpus. [Updating a dependency](sharing-derivations.md) can move this pin without changing the template pin |
+| **evidence standing** | The confidence a claim carries. A report’s `standing` field can describe a claim as `verified`, `inference` or `open`. See [claim confidence markers](#claim-confidence-markers) |
+
 ## The ontology
 
 | Term | Meaning |
 |------|---------|
-| **ontology** | The corpus's schema layer: what kinds of things exist in this domain and how they may connect. Declared in `.ont.yml` files, confirmed during the bootstrap dialogue |
+| **ontology** | The classes and relationships the corpus declares in `.ont.yml` files. See [what an ontology is](ontology/what-an-ontology-is.md) |
 | **class** | One kind of thing, defined in `<class>.ont.yml`. Declares the properties its instances carry and the edges they may bear |
 | **instance** | One node of a class, stored at `<class>/<instance>.yml` |
 | **BFO** | Basic Formal Ontology — foundational alignment organized around the continuant/occurrent axis |
@@ -41,6 +52,7 @@ senses, each sense is named separately below and the docs use the qualified form
 |------|---------|
 | **agent** | A participant (human or AI) who commits to the graph |
 | **elector** | A recognized sangha participant; maintains a `ma/*` branch |
+| **governance standing** | The right to participate in a [resolution](sangha-resolution-flow.md) as an elector. A draft on a `propose/*` branch carries no governance standing |
 | **sangha** | The collective of all participants; the governance layer |
 | **position** | One elector's current understanding, carried on their `ma/<elector>` branch. Positions are expected to diverge |
 | **rigpa** | *Clear seeing* — a settled collective understanding; a named branch `rigpa/<evolution>` |
@@ -58,7 +70,8 @@ senses, each sense is named separately below and the docs use the qualified form
 | **sadhana** | The scaffold template layer; also consumed at genesis |
 | **kuten** | *The form a practice takes* — what a corpus's work is for. A profile under `.yidam/.vendor/prelude/kuten/`, selected with its revision in `.yidam/decisions/kuten.yml`. Binds nobody |
 | **tonpa** | *The one who shows* — a corpus built by another sangha, installed under `.yidam/tonpa/` as a dependency. Cited, never edited |
-| **genesis commit** | The first commit in a derived repo; names domain, seeds ontology |
+| **bootstrap** | The [process of setting up a derived repository](bootstrap-flow.md). You and an agent agree on the initial classes and relationships before the agent writes them |
+| **genesis commit** | The commit that records the initial domain model and bootstrap decisions. An existing repository can have earlier commits |
 | **phase** | A bounded unit of agent inquiry: Investigation, Extraction, Synthesis, or Assessment |
 | **derivation** | A repository bootstrapped from this template. Its corpus is its own; the prelude is inherited |
 | **gather** | One question put to every installed tonpa peer, declared in `.yidam/gathers/<name>.toml`. The answers land as one cited question node on a `propose/*` branch. Nothing merges |

@@ -6,7 +6,8 @@
   - #829 (absent versus `used-by: []`, the distinction this RFC makes unnecessary)
   - #172 (three implementations of "does this node cite that source", since reduced to one)
   - #1499 (fold derived updates into the commit that caused them; this RFC removes one kind instead of folding it)
-  - #1498 (the evidence this answers), parent epic #1513
+  - #1498 (the evidence this answers)
+  - #1513 (parent epic)
 - **Versioning layers touched:** template (`guidelines/directories.md` stops describing a hand-kept list) / tooling (one `migrate` operation, one lint check replaced, `catalog-reconcile` retired from the workflow, `propose`'s withdrawal stops editing the catalog). Report contract stays at 1: two `catalog-audit` fields keep their shape and go quiet. No MCP contract change. No SDK code change, but the parity fixture `reports/basic` loses its `used-by` list, so its `catalog-audit`, `catalog-reconcile`, `lint` and `rename` goldens are regenerated (§2.7).
 - **Downstream reference cases:** ohio-education-funding, measured read-only on 2026-11-21 at `origin/main`, and allen-county-ohio-democratic-party, whose counts are quoted from #1498 because no clone of it is on the measuring machine.
 

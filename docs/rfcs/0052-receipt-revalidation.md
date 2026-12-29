@@ -5,7 +5,9 @@
 - **Relates to:**
   - RFC-0026 (the orchestrator layer: the receipt, its input state, and the lander that holds the only credential for a ref)
   - #1162 (a proposal that reproduces itself lands nothing, the precedent for a run that writes no commit)
-  - #1497 (the evidence this answers), #1536 (one commit per whole-manifest run, kept separate), parent epic #1513
+  - #1497 (the evidence this answers)
+  - #1536 (one commit per whole-manifest run, kept separate)
+  - #1513 (parent epic)
 - **Versioning layers touched:** template (`guidelines/directories.md` says what `YIDAM_INPUT_COMMIT` is for, and what it is not for) / tooling (`run`'s freshness, `doctor`'s standing, one doctor check). No receipt format change: the receipt a run commits is byte-for-byte what it commits today. No MCP change. No SDK parity change.
 - **Downstream reference cases:** allen-county-ohio-democratic-party (pinned v0.16.0), whose receipt-only commits #1497 counts, and city-engine, measured read-only on 2026-11-20 at its v0.15.0 pin.
 - **Amended 2026-11-27 (#1598, #1600):** §2.7 lets a step declare an output whose consumer
@@ -84,7 +86,7 @@ be a field a person can write.
 
 ### 1.4 An output that stamps its own input commit
 
-The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/env.rs#L219), the commit the step read. city-engine's
+The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/env.rs#L226), the commit the step read. city-engine's
 `engine-state` calculator writes it into the output it produces, as `input_commit:`. Measured
 over the whole of city-engine's history on 2026-11-20:
 

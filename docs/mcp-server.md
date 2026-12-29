@@ -1,23 +1,23 @@
-# Connecting an agent
+# MCP server and tools
 
-*How to put a corpus behind an MCP server and point an agent at it. Five minutes.*
+[Connect an agent to a local graph](connect-an-agent.md) to set up a client and verify its first answer.
+Use this reference for client settings, server permissions and tool responses.
 
-`yidam serve --mcp` is the surface that makes a corpus reachable by an agent. That is close to the
-point of the whole system. [RFC-0005](rfcs/0005-mcp-tool-contract.md) specifies the tool contract:
-the names, the arguments, the response shapes. That is what someone implementing a second server
-needs. This is the other document. It covers what to put in a client configuration. It says which
-tool to reach for, and how to tell what you are connected to.
-
----
-
-The [snapshot experiment](inside-a-query.md#three-views-of-one-edit) shows when a running server sees an edit.
-[Inside retrieval](inside-retrieval.md) compares `retrieve`, `query` and `pack` on the same two stations.
+| Task | Where to look |
+|---|---|
+| Register a local client | [Claude Desktop](#claude-desktop-as-a-bundle), [Claude Code](#claude-code-by-hand), [Codex](#codex), [Antigravity](#antigravity) or [another client](#configuring-other-clients) |
+| Select a graph | [Working directory and `--root`](#the-working-directory-is-load-bearing) or [Git worktrees](#in-a-git-worktree) |
+| Run a remote server | [HTTP transport](#over-http-for-a-client-that-cannot-spawn-a-process), [bearer tokens](#a-bearer-token) and [identity providers](#behind-an-identity-provider) |
+| Control access | [Limit the tool list](#serving-fewer-tools), [allow local drafts](configuration.md#serve-act) or [configure remote drafts](#drafting-for-callers-on-other-machines) |
+| Choose a tool | [Compare tools by question](#3-choose-the-right-tool) or [compare search, query and context selection](inside-retrieval.md) |
+| Diagnose results | [Check the active repository](#4-check-what-you-are-connected-to), [interpret an empty answer](#5-when-it-answers-nothing) or [check the server snapshot](inside-a-query.md#three-views-of-one-edit) |
+| Implement a client | [Tool names, arguments and response formats](rfcs/0005-mcp-tool-contract.md) |
 
 ## 1. Check which binary carries `serve`
 
-**Any of them.** `serve --mcp` is in the default build. The install script, the Homebrew tap, mise
-and `cargo binstall` all give you that one. It includes semantic retrieval and needs no C
-toolchain. Through mise, that is:
+Both the default and keyword builds include `serve --mcp`.
+[Choose a build for your platform](installation.md) before installing.
+For example, on macOS or Linux with glibc 2.39 or newer, you can use mise.
 
 ```sh
 mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
@@ -27,11 +27,10 @@ mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
 `@latest` resolves the editor release, which ships only a `.vsix` — so it fails rather than
 installing something stale. See [installation](installation.md#mise).
 
-The `vector-read` feature is in the default set. What it adds is not the server but the
-*quality of one tool*. With it,
-`retrieve` fuses semantic search over a vector index with keyword search. Without it, `retrieve` falls back to
-keyword search and says so on every call. `get_node`, `neighbors`, `list_nodes`,
-`open_questions` and every resource are identical in both builds.
+Run `yidam --version` to look for `vector-read`. With that feature and an index, `retrieve` combines semantic and keyword search.
+The keyword build uses keyword search alone. Both builds support `get_node`, `neighbors`, `list_nodes` and `open_questions`.
+
+The following examples show abbreviated feature lists.
 
 ```sh
 yidam --version
@@ -39,9 +38,8 @@ yidam --version
 # 0.2.1 (a1b2c3d) [reports vector-read index tonpa]    ← serves; retrieve is semantic
 ```
 
-A binary from before `vector-read` joined the default set prints the first form; reinstalling
-from any channel gives the second. On an Intel Mac, semantic retrieval also needs ONNX Runtime
-installed (`brew install onnxruntime`) — see [Installation](installation.md#check-which-build-you-have).
+On an Intel Mac, install ONNX Runtime for semantic search with `brew install onnxruntime`.
+[Check the requirements for your build](installation.md#check-which-build-you-have).
 
 Inside a yidam checkout, `mise install && mise run yidam-build` provisions the toolchain and
 installs a `--features full` binary into `.local/bin`.
@@ -57,8 +55,8 @@ installs a `--features full` binary into `.local/bin`.
 
 ### Claude Desktop, as a bundle
 
-The one route with no terminal in it. Download the `.mcpb` for your machine from the [latest CLI
-release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Desktop's
+Download the `.mcpb` for your machine from the [latest CLI
+release](https://github.com/goedelsoup/yidam/releases). Drag it onto Claude Desktop's
 Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
@@ -67,10 +65,8 @@ open yidam-0.37.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
-your `PATH` and writes no configuration file by hand. **The installer asks which corpus to
-serve**: a directory picker fills `--root`, replacing the `cd` incantation two sections below.
-That question is the whole reason this channel exists. It is the one thing every other route
-leaves to the working directory.
+your `PATH` and writes no configuration file by hand. Select your repository when the installer asks which graph to serve.
+The directory picker sets `--root` for you.
 
 Two things to know. The Mac bundles carry the **default build**, so `retrieve` is semantic once
 the corpus has an index (§1). On an Intel Mac that also needs `brew install onnxruntime`.
@@ -84,10 +80,7 @@ file onto the same pane.
 
 ### Claude Code, as a plugin
 
-This is the one that gives you both halves. Four of the seventeen read tools the contract
-freezes exist for one reason. The practice is documented in the prelude. But *an agent that has
-to hold that prose in context complies by having remembered*. The plugin puts the prose and the
-tools in the same install.
+Install the CLI first. In Claude Code, register the plugin to add the server and its workflow instructions.
 
 ```
 /plugin marketplace add goedelsoup/yidam
@@ -232,8 +225,9 @@ root. It takes the same `type`, `command` and `args`. Its documentation marks `.
 the older destination, so check which one your VS Code version offers.
 
 **Codex**: `.codex/config.toml` in the project, or `~/.codex/config.toml` for every project. The
-table is `mcp_servers`, with an underscore. In a derived repository, ask for it rather than typing
-it. [Codex](#codex) says what it writes.
+table is `mcp_servers`, with an underscore. For Codex alone, [copy the table below](#codex).
+To install the standard scaffold hooks for Claude Code as well, run the following command.
+Preview all changes first with `yidam migrate --dry-run scaffold --entry codex-mcp`.
 
 ```bash
 yidam migrate scaffold --entry codex-mcp
@@ -260,8 +254,8 @@ server starts in; see [the working directory](#the-working-directory-is-load-bea
 
 ### Codex
 
-`yidam migrate scaffold --entry codex-mcp` writes `.codex/config.toml`. Nothing writes it unless
-you ask, and nothing touches `~/.codex/config.toml`.
+Add this table to `.codex/config.toml`. If you ran `yidam migrate scaffold --entry codex-mcp`, check for the table before adding it.
+The migration leaves `~/.codex/config.toml` alone.
 
 ```toml
 [mcp_servers.yidam]
@@ -274,8 +268,7 @@ The command names no directory, so it survives a move and can be committed. It t
 from `YIDAM_BIN`, else `.yidam/bin/`, else `PATH`, else `.local/bin/`. `env_vars` hands the server
 the three variables from your shell. It runs `sh`, and it has not been tried on Windows.
 
-A file of your own is not edited. The command prints the table to add, or to replace a bare
-`yidam` with. `yidam doctor` warns about a bare one where the repository holds a pin.
+If you already have a project configuration, the migration prints the table for you to merge. `yidam doctor` warns about a bare one where the repository holds a pin.
 
 **Trust the project.** Codex reads a project's `.codex/config.toml` only once you do. `codex mcp
 list` shows whether `yidam` is configured, and `/mcp` shows it inside a session. Check both if you
@@ -283,7 +276,8 @@ also have a `yidam` entry in `~/.codex/config.toml`. `codex mcp add yidam -- yid
 writes the bare form, which skips the pin.
 
 **Check what it serves.** The [banner](#4-check-what-you-are-connected-to) names the binary and the
-corpus. From a shell in the project, this prints it and exits:
+corpus. If you installed yidam on `PATH`, run `yidam serve --mcp </dev/null`.
+For a project with a pinned binary, run this command instead.
 
 ```bash
 .yidam/bin/yidam serve --mcp </dev/null
@@ -354,25 +348,13 @@ named `yidam` therefore does not replace it, as it does in Codex. Disable the on
 
 ### The working directory is load-bearing
 
-`serve` locates the corpus with `git rev-parse --show-toplevel`, from wherever the process was
-started. It falls back to the current directory when that fails.
+Start the server from the project directory. Without `--root` or `YIDAM_ROOT`, it uses the Git root.
+Outside Git, it uses the current directory.
 
-**It now refuses to serve a directory that is not a corpus.** Started somewhere with no
-`.yidam/`, it fails at the command and names the repair. On the HTTP transport it fails before
-the socket is bound. It does not start.
+The server needs a `.yidam/` directory, even for an empty graph.
+If that directory is missing, startup fails before the server opens an HTTP socket.
 
-That is a change, and worth knowing if you are upgrading. A client configuration pointing at the
-wrong directory used to produce a server that answered every tool with nothing. It now produces a
-server that does not come up. The second is the same misconfiguration, reported. The first was
-worse than it sounds. Its handshake matched a real corpus that was merely empty. It showed the
-same `nodes: 0`, and a `domain` field derived from the directory's own name. An agent had no way
-to know a folder was answering it.
-
-A repository bootstrapped an hour ago with nothing written into it yet is still served. The
-test is `.yidam/`, not corpus content.
-
-The entries above are correct for a client that starts its servers in the project
-directory. For one that does not, or when you are unsure, **say which corpus you mean**:
+If the client starts elsewhere, set `--root` to the absolute path of the directory containing `.yidam/`.
 
 ```json
 {
@@ -385,15 +367,11 @@ directory. For one that does not, or when you are unsure, **say which corpus you
 }
 ```
 
-`--root` takes the corpus directory, or any directory inside one. The nearest `.yidam/` at or
-above it wins — the same corpus `cd`-ing there would have found. This is not `git rev-parse
---show-toplevel`, and the difference matters for a corpus inside another repository. Pointed at
-one of those, toplevel resolution answers with the *outer* repository, which is no corpus at
-all.
+`--root` overrides [`YIDAM_ROOT`](configuration.md#corpus-and-runtime). With either setting, the server searches the named directory and its parents for the nearest `.yidam/`.
+If it finds none, startup fails.
 
-**A `--root` that names no corpus is refused, like a working directory that is not one.** A
-typo, or a path that moved, fails at startup. It is not served empty. Every other command that
-takes `--root` refuses the same way.
+For a graph in a subdirectory of a larger Git repository, pass `--root` explicitly.
+Changing directories alone still selects the outer Git root.
 
 This replaces the shell form these docs used to prescribe:
 
@@ -1551,9 +1529,9 @@ vector index: absent (no_index) — `retrieve` degrades to keyword search; run `
 serving MCP over stdio — corpus /home/you/streamflow
 ```
 
-That first line is the check that matters. A domain you do not recognise, or `0 node(s)`, means
-the working directory was wrong — see above. It also warns when HEAD has advanced past the commit
-the index was built at. It keeps serving the stale index rather than refusing.
+Compare the domain and node count with your repository. An empty graph legitimately reports `0 node(s)`.
+If either value surprises you, [check the working directory](#the-working-directory-is-load-bearing).
+The server warns when HEAD advances past the indexed commit. It continues using that index.
 
 **Over HTTP there is no banner to read.** The server is on another machine, so the same facts
 are in the handshake — see `capabilities.yidam.corpus` below. Nothing about the check changes;
@@ -1667,16 +1645,14 @@ The reason says which repair you need, and they are not the same repair:
 
 | `degraded_reason` | What it means | What to do |
 |---|---|---|
-| `no_index` | This corpus has no vector index | `yidam embed && yidam index build` |
-| `no_vector_support` | An index exists; this binary cannot read it | Reinstall from any channel; a build from before `vector-read` joined the default set, or one built `--no-default-features`, lacks it |
+| `no_index` | This corpus has no vector index | With `vector-read`, run `yidam embed && yidam index build`. Otherwise, keep using keyword search. |
+| `no_vector_support` | An index exists but this binary cannot read it | Keep using keyword search or [choose a build with `vector-read`](installation.md#check-which-build-you-have). |
 | `stale_contract` | An index exists and was built with different embedding settings than this server uses, so answering from it would be answering in another vector space | `yidam embed && yidam index build` with this binary |
 | `remote_unavailable` | This corpus is served out of a remote vector index and the service did not answer — a permission, a throttle, an outage, no network | Check `[index.remote]` and its credentials; `yidam doctor` |
 | `model_unavailable` | An index exists and this binary can read it, but the embedding model is not cached and could not be downloaded | Seed the cache: `yidam model fetch --from <dir>` (see [the model cache](configuration.md#index-cache_dir)) |
 
-The distinction is why the field exists. Both answer keyword-degraded. Being told to build an
-index you already built is the kind of advice that costs an afternoon. Note the precedence. A
-binary without `vector-read` on a corpus with *no* index reports `no_index`, not `no_vector_support`. Indexing is
-the repair under either build, so the reason names the nearer cause.
+A keyword build also reports `no_index` when the corpus lacks an index.
+Check the server’s features before building one. Restart the server after changing the binary or local index.
 
 `remote_unavailable` and `model_unavailable` are different in kind from the other three. It is
 worth knowing which you are looking at. Those three are properties of a deployment: they are

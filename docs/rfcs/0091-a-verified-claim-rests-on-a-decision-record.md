@@ -4,8 +4,8 @@
 - **Surface:** `check verified-unsourced`
 - **Track:** I74
 - **Relates to:**
-  - #2300, which this answers, and its epic #2313 (uses outside research). #2300 put three
-    routes and asked for one to be picked. This picks the first.
+  - #2300 proposed three routes and asked for one to be picked. This picks the first.
+  - #2313 (parent epic, uses outside research).
   - RFC-0031 (the node prose model). Its second open question records why an edge's `source:`
     may name a decision record. This RFC gives a node's claim the same ground.
   - RFC-0050 (the list property type), whose evidenced entry carries a `source:` that is read

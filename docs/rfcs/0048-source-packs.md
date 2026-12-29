@@ -45,10 +45,10 @@ and Europe PMC by hand. Of 1,014 entries with frontmatter, 220 record any `artif
 This RFC proposes a **source pack**: a directory the template ships, and a derived repository may
 also write, that names a family of sources by identifier. It covers four things:
 
-1. how an identifier **resolves** to a fetchable address
-2. how the publisher is to be **asked** for it (contact, key, spacing, archive)
-3. what a new catalog entry for it **looks like** before anyone has read it
-4. optionally, a **pure transform** from what was fetched to a derived reading of it
+1. how an identifier **resolves** to a fetchable address.
+2. how the publisher is to be **asked** for it (contact, key, spacing, archive).
+3. what a new catalog entry for it **looks like** before anyone has read it.
+4. optionally, a **pure transform** from what was fetched to a derived reading of it.
 
 A pack performs no effects. The host does every fetch, through `catalog-fetch`, into `artifacts:`.
 Logic a pack needs beyond a template is gluon under RFC-0042's closed prelude, so a pack cannot

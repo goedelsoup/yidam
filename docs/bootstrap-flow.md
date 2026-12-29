@@ -1,7 +1,7 @@
 # The bootstrap flow
 
 Run `yidam clone ~/my-corpus` from a template checkout. Open the new repository with
-an agent and describe the domain. The [quickstart](quickstart.md#4-make-your-own--the-bootstrap-dialogue)
+an agent and describe the domain. The [quickstart](quickstart.md#design-a-graph-with-an-agent)
 covers the commands.
 
 ![The template supplies a new repository with optional seeds, a scaffold and guidance. You and an agent choose classes and links before genesis.](../yidam/web/docs/public/diagrams/bootstrap.png)

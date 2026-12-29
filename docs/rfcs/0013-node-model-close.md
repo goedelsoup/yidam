@@ -2,8 +2,10 @@
 
 - **Status:** Implemented
 - **Track:** I8
-- **Relates to:** RFC-0002 (resolves its open questions), RFC-0001 (blocked on this), RFC-0006 (tag
-  reconciliation)
+- **Relates to:**
+  - RFC-0002 (resolves its open questions)
+  - RFC-0001 (blocked on this)
+  - RFC-0006 (tag reconciliation)
 - **Versioning layers touched:** SDK+parity / template / bootstrap protocol
 - **Downstream reference case:** Project BOSC (watermark-directory)
 - **Amended 2026-09-07 (#714):** this document was recorded `Implemented` for the whole time
@@ -18,7 +20,7 @@
 
 RFC-0002 recommended option **(A)** — the YAML instance is the canonical graph, Markdown is an
 ingestion projection — but parked five open questions, and RFC-0001 cannot freeze report fixtures
-until they close ("RFC-0001 is blocked on this", [`0002:145`](0002-node-model-unification.md#L145)). This RFC decides all
+until they close ("RFC-0001 is blocked on this", [`0002:148`](0002-node-model-unification.md#L148)). This RFC decides all
 five: **one canonical model** (instances; Markdown is a doorway, not a second graph);
 `project_markdown` runs at **authoring time** (one on-disk form — YAML — produced from ephemeral
 prose); **generated nodes are instance-only**; **anchors are dropped** at the projection boundary,
@@ -28,7 +30,7 @@ made; three take a position so the draft has something to disagree with.
 
 ## Problem
 
-RFC-0002's five "Open questions" ([`0002:171-187`](0002-node-model-unification.md#L171-L187)) each block
+RFC-0002's five "Open questions" ([`0002:174-190`](0002-node-model-unification.md#L174-L190)) each block
 a downstream decision:
 
 1. **Two audiences, or one?** Is human Markdown authoring a workflow yidam commits to keeping, or is
@@ -37,13 +39,13 @@ a downstream decision:
    should generated nodes be instance-only?
 3. **Anchor semantics.** Markdown links carry `#anchor` (`corpus.rs:81-90`); instance links have no
    anchor field. Drop, or grow the schema?
-4. **`properties:` on the parity surface.** The Rust parser drops the free-form `properties:` map
-   silently ([`0002:47`](0002-node-model-unification.md#L47)); surface and type it, or keep it opaque?
+4. **`properties:` on the parity surface.** The free-form `properties:` map is
+   "silently dropped" ([`0002:50`](0002-node-model-unification.md#L50)). Surface and type it, or keep it opaque?
 5. **Tag spelling.** `[inferred]` (SDK) vs `[inference]` (conduct norms + CLI) — pin at the projection
    or defer entirely to RFC-0006?
 
 Until these are answered, "parity" keeps certifying a Markdown model the products never touch
-([`0002:24`](0002-node-model-unification.md#L24): "a shape the tool's own outputs never touch"), and BOSC keeps re-deriving an instance
+([`0002:27`](0002-node-model-unification.md#L27): "a shape the tool's own outputs never touch"), and BOSC keeps re-deriving an instance
 parser no SDK offers.
 
 ## Proposal
@@ -78,7 +80,7 @@ raw prose preserved commits it as its own authored node, not as a hidden twin of
 
 The only path to a `Generated` node is projection/pipeline emission into an instance. There is no
 Markdown `Generated` node. This matches how a projecting consumer actually operates — BOSC emits
-instances, "never authors Markdown corpus nodes" ([`0002:104`](0002-node-model-unification.md#L104)).
+instances, "never authors Markdown corpus nodes" ([`0002:107`](0002-node-model-unification.md#L107)).
 
 ### Anchors dropped at the boundary *(decides Q3)*
 
@@ -101,8 +103,8 @@ silent-loss ethic this clause invoked is served the other way round — every un
 is *kept*, in `extra`, because dropping them made one corpus measure 21 lines where it had written
 118 (#674). The open question below asking whether deny-unknown needs a grace period is answered:
 it needed not to ship. This applies the silent-loss ethic the whole RFC
-set is built on — the same ethic that flags "silently dropped" as the cardinal sin
-([`0002:47`](0002-node-model-unification.md#L47), and RFC-0001/0005/0007 throughout). "Settled in
+set is built on — the same ethic that flags "silently dropped"
+([`0002:50`](0002-node-model-unification.md#L50)) as the cardinal sin throughout RFC-0001/0005/0007. "Settled in
 direction, unratified" becomes ratified: surface and deny-unknown.
 
 ### Tag spelling pinned *(ratifies the standing call)*
@@ -112,19 +114,19 @@ already ([`agent-conduct.md:49`](../../yidam/prelude/guidelines/agent-conduct.md
 `project_markdown` maps the SDK's legacy `[inferred]` → `[inference]` on ingest; the SDK's
 `EvidenceTag::Inference` reads the canonical spelling. The broader marker reconciliation stays in
 RFC-0006, per RFC-0002's recommendation ("keep the broader reconciliation in RFC-0006",
-[`0002:186-187`](0002-node-model-unification.md#L186-L187)).
+[`0002:189-190`](0002-node-model-unification.md#L189-L190)).
 
 ## Migration & compatibility
 
 - **SDK + parity (`parity/VERSION` 0.3.0 → 0.4.0).** Add `parse_instance` and `project_markdown` to
   the parity surface with real Python/TS implementations and fixtures (not directory stubs — the gate
-  "only checks that a fixture directory exists per name", [`0002:130-133`](0002-node-model-unification.md#L130-L133)).
+  "only checks that a fixture directory exists per name", [`0002:133-136`](0002-node-model-unification.md#L133-L136)).
   `parse_instance` sets `deny_unknown_fields` and types `properties:`.
 - **Template (minor).** Collapse `information-architecture.md`'s two "corpus node" sections into one
   canonical instance model plus an ingestion note.
 - **Bootstrap protocol.** Rewrite rubric S1/S2 to check instance files and instance `links` rather
   than `.md` files and markdown links ("restated against instance files and instance `links`",
-  [`0002:138-139`](0002-node-model-unification.md#L138-L139)).
+  [`0002:141-142`](0002-node-model-unification.md#L141-L142)).
 - **Unblocks RFC-0001**, which can now freeze report fixtures against the settled model.
 - **BOSC** drops its hand-rolled instance walk/parse for the SDK's `parse_instance`; its artifacts
   already write `[inference]`, so the pinned spelling costs it nothing.

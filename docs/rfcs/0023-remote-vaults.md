@@ -5,7 +5,8 @@
 - **Track:** I18
 - **Relates to:**
   - RFC-0003 (the light binary this must run in, and the feature gate it argues about)
-  - RFC-0001 and RFC-0016 (the report contract the new checks and the new report emit on)
+  - RFC-0001 (the report contract the new checks and the new report emit on)
+  - RFC-0016 (the editor surface for that contract)
   - RFC-0019 (which established that a `.yiz` bundle is a tarball with no object store behind it — this is the object store)
   - RFC-0005 (the MCP contract this deliberately does not touch)
 - **Versioning layers touched:** template (catalog frontmatter gains an optional field;
