@@ -111,6 +111,18 @@ check('inline code cannot open a comment',
   measure('# T\nUse `<!--` here.\n### Real', 20).skipsLevel);
 const fenced = measure('# T\n~~~md\n#### Detail\n' + LONG + '\n~~~\n## S', 20);
 check('fenced headings and long sentences are ignored', fenced.total === 0 && !fenced.skipsLevel);
+const RUN_ON = 'word '.repeat(30) + 'end.';
+for (const [name, item] of [
+  ['a bullet', '- ```md\n  ' + RUN_ON + '\n  ```'],
+  ['a number', '1. ~~~\n   ' + RUN_ON + '\n   ~~~'],
+  ['nested markers', '- 1. ```\n     ' + RUN_ON + '\n     ```'],
+  ['an item that ends first', '- ```\n  ' + RUN_ON],
+]) {
+  const { over, total } = measure('# T\n' + item + '\n\nSaid after it here.', 20);
+  check('a fence after a list marker hides its block and no more', over === 0 && total === 1, name);
+}
+check('five spaces after a marker open no fence',
+  measure('# T\n-     ```\n      ```\n\n  Said after it here.', 20).total === 1);
 
 // Check the published editorial instructions against the files they describe.
 const docs = join(here, '../../../../docs');
