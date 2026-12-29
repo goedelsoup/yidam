@@ -407,9 +407,6 @@ impl Lander<'_> {
         }
         let fetched = Git::new(self.root)
             .config("fetch.fsckObjects", "true")
-            // Otherwise git leaves `maintenance run --auto` behind it in the background, which
-            // for a long chain writes a commit-graph into the clone as it is removed (#3010).
-            .config("maintenance.auto", "false")
             .args(["fetch", "-q", "--no-tags"])
             .arg(&file)
             .arg(format!("+{OUT_REF}:{INCOMING}"))
