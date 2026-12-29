@@ -19,8 +19,8 @@ What fails the check, unless it is explained:
   - a command wrote to the working tree
 
 A lint change is explained by an upgrade note that names the check id in backticks: one staged in
-`.changes/upgrading/`, or one filed in `docs/upgrading.md` above the base release. Anything can be
-explained by `--expect`, given a check id or a command as this script prints it.
+`.changes/upgrading/`, or one filed under a release after the base, in `docs/upgrading.md` or a page
+older releases moved to. Anything can be explained by `--expect`, given a check id or a command as this script prints it.
 
 Output that differs with no change of verdict, and a slower candidate, are totalled at the end and
 do not fail. A repository is named by its line in the manifest unless `--names` is given, and only check
@@ -230,15 +230,15 @@ def noted_ids(base):
         str(p.relative_to(ROOT)): p.read_text()
         for p in sorted((ROOT / ".changes/upgrading").glob("*.md")) if p.name != "README.md"
     }
-    doc = (ROOT / "docs/upgrading.md").read_text()
-    if ANCHOR not in doc:
+    if ANCHOR not in (ROOT / "docs/upgrading.md").read_text():
         raise CannotCompare("docs/upgrading.md has lost the line its release sections go under")
-    released = doc.split(ANCHOR, 1)[1]
-    end = re.search(rf"^## cli/v{re.escape(base)}\s*$", released, re.M)
-    if end:
-        texts["docs/upgrading.md"] = released[: end.start()]
-    else:
-        print(f"fleet-check: docs/upgrading.md has no section for cli/v{base}; reading staged notes only")
+    # Every page, because the base's own section may have moved off the first one (#2784).
+    for page in sorted((ROOT / "docs").glob("upgrading*.md"), reverse=True):
+        for section in re.split(r"^(?=## cli/v)", page.read_text(), flags=re.M):
+            filed = re.match(r"## cli/v(\d+)\.(\d+)\.(\d+)", section)
+            if filed and tuple(map(int, filed.groups())) > tuple(map(int, base.split("."))):
+                name = str(page.relative_to(ROOT))
+                texts[name] = texts.get(name, "") + section
     ids = {}
     for path, text in texts.items():
         for word in re.findall(r"`([a-z0-9-]+)`", text):

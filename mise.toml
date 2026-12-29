@@ -1499,8 +1499,9 @@ description = "Cut a release tag for one layer, checking its preconditions. Usag
 run = "./release.sh"
 
 # Upgrade notes are staged one file each in .changes/upgrading/, so two pull requests never
-# edit the same line of docs/upgrading.md. This files them under the tag being cut; release.sh
-# refuses the tag until that is committed.
+# edit the same line of docs/upgrading.md. This files them under the tag being cut, and
+# moves the oldest releases on the page to the pages for their ranges; release.sh refuses the
+# tag until that is committed.
 [tasks.file-upgrade-notes]
 description = "File the staged upgrade notes in .changes/upgrading/ under a release tag. Usage: mise run file-upgrade-notes <tag>"
 run = "scripts/file-upgrade-notes.sh"

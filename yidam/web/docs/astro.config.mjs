@@ -102,6 +102,13 @@ const sidebar = [
         ],
       },
       {
+        // One line, written by `scripts/trim-upgrade-notes.py` when a release is filed. A line
+        // per page would move every line below it, which RFC-0030 cites by number.
+        label: 'Older upgrade notes',
+        collapsed: true,
+        items: [{ slug: 'upgrading-0-30-to-0-34', label: '0.30 to 0.34' }, { slug: 'upgrading-0-25-to-0-29', label: '0.25 to 0.29' }, { slug: 'upgrading-0-20-to-0-24', label: '0.20 to 0.24' }, { slug: 'upgrading-0-15-to-0-19', label: '0.15 to 0.19' }, { slug: 'upgrading-0-10-to-0-14', label: '0.10 to 0.14' }, { slug: 'upgrading-0-5-to-0-9', label: '0.5 to 0.9' }], // trim-upgrade-notes
+      },
+      {
         label: 'Ontology',
         collapsed: true,
         items: [
