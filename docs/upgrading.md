@@ -1,19 +1,19 @@
 # Upgrade notes
 
-*What changes when you move to a new release, where a version number cannot say it.*
+Run `yidam --version` to find your installed CLI version.
+Read each release after that version through your target release. Check the changes that affect your commands, hooks and configuration.
 
-Most releases need nothing here. Semver carries compatibility, `--generate-notes` carries the
-list of what changed, and the four layers in [versioning](versioning.md) carry which of them
-moved. What none of those can carry is the sentence a person needs before upgrading: **your
-working setup will behave differently, and here is the repair.**
+For example, moving from 0.35.0 to 0.37.0 means reading the notes for 0.36.0 and 0.37.0.
+Use [older releases](#older-releases) for earlier versions.
 
-A change belongs here when a configuration that works today stops working, or starts
-working differently, without the person having changed it. A new feature does not; a bug fix
-usually does not; a fix that makes a previously-quiet misconfiguration loud does.
+- [Update the installed CLI](installation.md#upgrade) using your original installation method.
+- To update inherited files, [check the template revision](configuration.md#yidamtoml) first.
+  Choose a `cli/v*` tag at least as recent as your pin.
 
-**A note's commands date from its release.** A `YIDAM_REF` older than your pin moves you back. A
-task vendored before `cli/v0.37.0` says nothing when it does. A pin older than `cli/v0.19.0` takes unreleased `main` from a bare
-`mise run yidam-vendor-update`. In either case, set `YIDAM_REF` to the newest `cli/v*` tag.
+**Check old commands before copying them.** An older `YIDAM_REF` moves the repository back.
+Tasks from before `cli/v0.37.0` can do this without warning.
+Before `cli/v0.19.0`, `mise run yidam-vendor-update` defaults to unreleased `main`.
+For those tasks, set `YIDAM_REF` explicitly to your chosen tag.
 
 ## Older releases
 
@@ -32,29 +32,11 @@ This page holds the newest 3 minor releases that have notes. Older ones are here
 
 <!-- /trim-upgrade-notes: index -->
 
-A note applies to every upgrade that crosses its release. Moving across many releases means reading
-each section between your pin and the one you take. To search them all at once, use this site's
-search. In a checkout of the template, run `grep -n <word> docs/upgrading*.md`.
+Search all releases with the site search. In a template checkout, use `grep -n 'search term' docs/upgrading*.md`.
 
-## How this reaches a release
+<span id="how-this-reaches-a-release"></span>
 
-A note is written as its own file in [`.changes/upgrading/`](https://github.com/goedelsoup/yidam/tree/main/.changes/upgrading).
-The version it ships in is unknown until the release is cut. Name the file `<issue>-<slug>.md` and
-open it with the note's `### ` heading.
-
-Notes do not go in this file directly. Each one used to be added at the same line, so two open
-pull requests always conflicted.
-
-When a tag is chosen, `mise run file-upgrade-notes <tag>` moves every staged note under
-`## <tag>` here. Newest issue comes first. At release time, `.github/workflows/release.yml`
-prepends that section to the generated notes. The note then appears in the release itself.
-
-The same task trims this page. A release that is no longer among the newest moves to the page for
-its range, with its text unchanged.
-
-`release.sh` **refuses a tag while a note is still staged.** An unfiled note fails silently in
-two ways. It is dropped from the release being cut, or it lands in a later release. The repair
-is to run the filing task and commit.
+Contributors can [prepare an upgrade note](contributing.md#prepare-an-upgrade-note) before the release tag is known.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
 

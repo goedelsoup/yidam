@@ -212,7 +212,7 @@ so a VS Code user installs the `.vsix` from the GitHub release, which is why tha
 attached before either registry is tried. Restoring the Marketplace means restoring three things
 together, and a test refuses any subset: the table row, the publish path, and the channel check.
 
-**The CLI's five channels are one artifact reached five ways**, and only the first is built. The
+**The CLI's five channels are one release artifact reached five ways**, and only the first is built. The
 release workflow cross-compiles the default build for four targets and publishes them as
 release assets; `install.sh`, the Homebrew formula, mise's `github:` backend and `cargo binstall`
 all download *those* assets. The two Linux targets also get a `-keyword` asset without
@@ -227,7 +227,7 @@ recently — and an `editor/v*` release ships only a `.vsix`, so the install doe
 fails. See [installation](installation.md#mise).
 
 **`@goedelsoup/yidam-edit` publishes no GitHub release at all**, because npm is its only channel
-and the package *is* the artifact. That makes it the one layer whose version cannot be read off
+and the package *is* the release artifact. That makes it the one layer whose version cannot be read off
 the release list — the channel check resolves it from the `edit/v*` tag instead. `edit/v*` and
 `editor/v*` are four characters apart and disjoint as patterns, so neither tag starts the
 other's workflow; a test holds that, because a workflow firing on the wrong tag publishes
