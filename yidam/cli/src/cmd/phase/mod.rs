@@ -295,16 +295,8 @@ fn is_kebab(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-pub(crate) fn kebab(name: &str) -> String {
-    let mut out = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.extend(c.to_lowercase());
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').to_string()
+fn kebab(name: &str) -> String {
+    crate::slug::slug(name, crate::slug::Cap::None, "")
 }
 
 fn branch_exists(root: &Path, branch: &str) -> bool {
