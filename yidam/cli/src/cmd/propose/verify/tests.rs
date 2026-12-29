@@ -318,6 +318,8 @@ fn a_path_that_is_not_the_corpus_is_refused() {
     for path in [
         ".yidam/config.toml",
         ".yidam/decisions/0001-x.md",
+        ".yidam/decisions/README.md",
+        ".yidam/decisions/old/0001-x.yml",
         "README.md",
         "elsewhere/x.ont.yml",
         ".github/workflows/ci.yml",
@@ -327,6 +329,128 @@ fn a_path_that_is_not_the_corpus_is_refused() {
         let mut d = open();
         d.message = d.message.replace(NODE, path);
         d.path = path.into();
-        d.refused("not a node, a class or a catalog entry");
+        d.refused("not a node, a class, a catalog entry or a decision record");
     }
+}
+
+// ── a decision record (#2963) ─────────────────────────────────────────────────
+
+const RECORD: &str = ".yidam/decisions/low-flow.yml";
+/// With what a rewrite of the whole file would lose, and with this command's own words quoted.
+const DECISION: &str = "id: low-flow\nsummary: |   # as it was said\n  A choice.\n\n  Opened by \
+                        `yidam propose` at 1234567 [orphan-in] is how it once began.\n\n\
+                        # Who asked.\nby: me\n";
+
+/// `d` as a draft on [`RECORD`].
+fn on_record(d: Drafted) -> Drafted {
+    Drafted {
+        message: d.message.replace(NODE, RECORD),
+        path: RECORD.into(),
+        ..d
+    }
+}
+
+fn opens_on(before: &str) -> Drafted {
+    on_record(Drafted::of(
+        &open_proposal(&BASE[..7], &eligible("orphan-in"), before).unwrap(),
+        before,
+    ))
+}
+
+fn closes_on(before: &str) -> Drafted {
+    let f = findings::parse(before).remove(0);
+    on_record(Drafted::of(
+        &close_record_proposal(NODE, before, &f, Closed::Gone).unwrap(),
+        before,
+    ))
+}
+
+#[test]
+fn a_question_in_a_decision_record_and_its_close_are_taken() {
+    let open = opens_on(DECISION);
+    assert_eq!(open.check(), Ok(()), "{}", open.message);
+    let close = closes_on(open.after.as_deref().unwrap());
+    assert_eq!(close.check(), Ok(()), "{}", close.message);
+    assert_eq!(close.after.as_deref(), Some(DECISION));
+}
+
+/// Each edit is made beside an honest question and beside an honest close.
+#[test]
+fn a_draft_that_changes_anything_else_in_a_decision_record_is_refused() {
+    let open = || opens_on(DECISION);
+    let close = || closes_on(&open().after.unwrap());
+    for (from, to) in [
+        ("A choice.", "Another choice."),
+        ("id: low-flow", "id: high-flow"),
+        ("by: me", "by: you"),
+        ("# Who asked.\n", ""),
+        ("   # as it was said", ""),
+        ("by: me\n", "by: me\nsupersedes: ontology\n"),
+        (
+            "by: me\n",
+            "by: me\ndeclines: {node: a.yml, finding: orphan-in}\n",
+        ),
+        ("by: me\n", "by: me\n\n"),
+    ] {
+        for (mut d, why) in [
+            (open(), "adds one finding record"),
+            (close(), "removes one question"),
+        ] {
+            let after = d.after.unwrap();
+            assert!(after.contains(from), "{after}");
+            d.after = Some(after.replacen(from, to, 1));
+            d.refused(why);
+        }
+    }
+}
+
+/// The writer renders the block whole, so a node's would lose this. A record is a person's.
+#[test]
+fn a_draft_that_drops_what_a_person_wrote_in_the_block_is_refused() {
+    let theirs = opens_on(DECISION)
+        .after
+        .unwrap()
+        .replace("yidam:\n", "yidam:\n  # Asked twice.\n");
+    closes_on(&theirs).refused("removes one question");
+    let other = Finding::open("dangling", DETAIL, &BASE[..7]);
+    let mut open = opens_on(DECISION);
+    open.message = open
+        .message
+        .replace("Finding: orphan-in", "Finding: dangling");
+    open.after = findings::add(&theirs, &other);
+    open.before = theirs;
+    open.refused("adds one finding record");
+}
+
+/// A record a person settled or reworded is theirs, and so are words that only read as a
+/// paragraph an earlier release wrote.
+#[test]
+fn a_close_of_what_a_person_wrote_in_a_decision_record_is_refused() {
+    let honest = Finding::open("orphan-in", DETAIL, &BASE[..7]);
+    for f in [
+        Finding {
+            standing: "answered".into(),
+            ..honest.clone()
+        },
+        Finding {
+            id: "0123456789ab".into(),
+            ..honest
+        },
+    ] {
+        closes_on(&findings::add(DECISION, &f).unwrap()).refused("removes one question");
+    }
+    let m = draft::marked(DECISION).remove(0);
+    on_record(Drafted::of(
+        &draft::close_proposal(NODE, DECISION, &m, Closed::Gone),
+        DECISION,
+    ))
+    .refused("removes one question");
+}
+
+#[test]
+fn a_decision_record_is_neither_withdrawn_nor_revised() {
+    on_record(withdraw()).refused("deletes one node");
+    let mut d = opens_on(DECISION);
+    d.message = d.message.replacen("open:", "revise:", 1);
+    d.refused("to a class file");
 }

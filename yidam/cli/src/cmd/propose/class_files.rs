@@ -13,15 +13,12 @@
 //! # What may be removed
 //!
 //! A record whose id is the digest of its own words, out of a block that is byte for byte what
-//! [`findings::write`] makes of its records. A comment, a key or a rewording in there is a
-//! person's, and removal by this writer would lose it.
+//! [`findings::write`] makes of its records: what [`by_hand::remove`] takes.
 
 use std::collections::BTreeSet;
 
-use yidam_core::yaml::Mapping;
-
 use super::draft::{self, Change, Proposal, Verb};
-use super::{usage, Drafts};
+use super::{by_hand, usage, Drafts};
 use crate::cmd::lint::model::Check;
 use crate::corpus::{Class, Corpus};
 use crate::findings::{self, Finding};
@@ -51,21 +48,8 @@ pub(super) fn closes(corpus: &Corpus, checks: &[Check], drafts: &mut Drafts) {
 
 fn close(class: &Class, record: &Finding, drafts: &mut Drafts) {
     let (check, node) = (record.check.as_str(), class.rel.as_str());
-    let removed = if record.id_is_ours() {
-        remove(&drafts.text(node), record)
-    } else {
-        None
-    };
-    let Some(content) = removed else {
-        return drafts.skip(
-            check,
-            node,
-            format!(
-                "its finding is gone, and record `{}` or the block holding it is not as `yidam \
-                 propose` wrote it. Removing it is a person's",
-                record.id
-            ),
-        );
+    let Some(content) = by_hand::remove(&drafts.text(node), record) else {
+        return drafts.skip(check, node, by_hand::is_a_persons(&record.id));
     };
     let why = if check.starts_with(usage::PREFIX) {
         "The corpus has filled the gap this question asked about"
@@ -96,25 +80,6 @@ fn close(class: &Class, record: &Finding, drafts: &mut Drafts) {
             content,
         }],
     });
-}
-
-/// `text` without `record`, or `None` where the lines cannot be shown to lose exactly that.
-///
-/// The counterpart of the question's own `add`: the edit is made as text, then read back as data.
-fn remove(text: &str, record: &Finding) -> Option<String> {
-    let mut want = findings::parse(text);
-    if findings::write(text, &want)? != text {
-        return None;
-    }
-    let at = want.iter().position(|f| f == record)?;
-    want.remove(at);
-    let written = findings::remove(text, &record.id)?;
-    let others = |text: &str| -> Option<Mapping> {
-        let mut m: Mapping = yidam_core::yaml::from_str(text).ok()?;
-        m.remove(findings::CONTAINER);
-        Some(m)
-    };
-    (others(&written)? == others(text)? && findings::parse(&written) == want).then_some(written)
 }
 
 #[cfg(test)]

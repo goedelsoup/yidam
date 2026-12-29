@@ -68,8 +68,8 @@ pub(crate) struct Input<'a> {
     standings: OnceLock<Vec<lineage::Standing>>,
     commitments: OnceLock<Vec<commitments::Commitments>>,
     prose_paths: OnceLock<Vec<PathBuf>>,
-    regen_files: OnceLock<Vec<(String, String)>>,
-    authored_text: OnceLock<Vec<(String, String)>>,
+    regen_files: OnceLock<Vec<(String, std::borrow::Cow<'a, str>)>>,
+    authored_text: OnceLock<Vec<(String, std::borrow::Cow<'a, str>)>>,
     links: OnceLock<(Vec<checks::ProseLink>, Vec<checks::UnauthoredLink<'a>>)>,
     object_links: OnceLock<Vec<checks::ProseLink>>,
     stale_regions: OnceLock<Vec<&'a Region>>,
@@ -549,6 +549,16 @@ impl<'a> Input<'a> {
         })
     }
 
+    /// Reuse the graph's path index even when unsaved buffers follow the disk walk.
+    fn prose_text(&self, path: &Path) -> std::borrow::Cow<'a, str> {
+        if path.starts_with(self.corpus.dir()) {
+            if let Some(i) = self.edges().index_of(path) {
+                return std::borrow::Cow::Borrowed(&self.nodes()[i].text);
+            }
+        }
+        std::borrow::Cow::Owned(self.overlay.read(path))
+    }
+
     /// Every authored file the generators can write into (#524).
     ///
     /// The walk is the prose-link walk plus the repository README, which `yidam status` and
@@ -556,7 +566,7 @@ impl<'a> Input<'a> {
     /// contributes nothing, so a walk wider than the generators' own list costs a read and
     /// cannot miss a target — which a list copied from the ten `update_file_regen` call sites
     /// would.
-    pub(crate) fn regen_files(&self) -> &[(String, String)] {
+    pub(crate) fn regen_files(&self) -> &[(String, std::borrow::Cow<'a, str>)] {
         self.regen_files.get_or_init(|| {
             let readme = [self.root.join("README.md")];
             self.prose_paths()
@@ -570,7 +580,7 @@ impl<'a> Input<'a> {
                         .covering(rel)
                         .is_none_or(|r| r.kind.reportable())
                 })
-                .map(|(rel, p)| (rel, self.overlay.read(p)))
+                .map(|(rel, p)| (rel, self.prose_text(p)))
                 .collect()
         })
     }
@@ -591,10 +601,10 @@ impl<'a> Input<'a> {
     /// or vendored file is reportable, since a generator or an upstream can act on a finding
     /// in it. But what such a file says is not this repository saying it: the prelude names
     /// `decisions/ontology` in every derived corpus, whether or not that corpus has the record.
-    pub(crate) fn authored_text(&self) -> &[(String, String)] {
+    pub(crate) fn authored_text(&self) -> &[(String, std::borrow::Cow<'a, str>)] {
         self.authored_text.get_or_init(|| {
             let mine = |rel: &str| self.authorship.covering(rel).is_none();
-            let mut files: Vec<(String, String)> = self
+            let mut files: Vec<_> = self
                 .regen_files()
                 .iter()
                 .filter(|(rel, _)| mine(rel))
@@ -619,7 +629,7 @@ impl<'a> Input<'a> {
             rest.sort_unstable();
             files.extend(
                 rest.into_iter()
-                    .map(|rel| (rel.to_string(), self.overlay.read(&self.root.join(rel)))),
+                    .map(|rel| (rel.to_string(), self.prose_text(&self.root.join(rel)))),
             );
             files
         })
@@ -651,7 +661,7 @@ impl<'a> Input<'a> {
                     continue;
                 }
                 let dir = p.parent().unwrap_or(self.root);
-                let links = checks::prose_links(&rel, dir, &self.overlay.read(p));
+                let links = checks::prose_links(&rel, dir, &self.prose_text(p));
                 match region {
                     Some(region) => theirs.extend(
                         links
