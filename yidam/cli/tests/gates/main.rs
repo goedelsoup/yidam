@@ -68,6 +68,7 @@ mod mcp_contract_bump;
 mod mcp_contract_digest;
 mod mutation_residue;
 mod outbound_client;
+mod owned_protocols;
 mod packaging;
 mod parity_implementations;
 mod path_separators;

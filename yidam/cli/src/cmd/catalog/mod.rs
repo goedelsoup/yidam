@@ -28,7 +28,7 @@ pub(crate) mod superseded;
 pub(crate) mod transport;
 
 pub(crate) use crate::cmd::operational::{refuse_epistemic, Detached, Writer};
-pub use audit::{catalog_audit, CatalogAuditArgs};
+pub use audit::CatalogAuditArgs;
 
 /// The author every catalog commit carries.
 ///

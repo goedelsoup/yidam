@@ -261,8 +261,8 @@ fn evaluate_both(
         &classes(subject_head),
         &head_nodes,
     );
-    let gaps = transitions::gaps(identity, &renames, &side_base, &side_head);
-    let failures = transitions::failures(at_base.failures, at_head.failures);
+    let (gaps, withheld) = transitions::gaps(identity, &renames, &side_base, &side_head);
+    let failures = transitions::failures(at_base.failures, at_head.failures, withheld);
     Ok((norms, gaps, failures))
 }
 

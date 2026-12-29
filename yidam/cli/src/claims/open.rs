@@ -62,20 +62,32 @@ use super::{count_tag, is_narrated, OPEN};
 /// bracketed `claim_tag: "[open]"` used to be read as an `[open]` in the node's own sentences.
 /// [`edge_claims`](super::edges::edge_claims) is where that standing is answered for, and the surfaces call both.
 pub fn has_open_claim(label: &str, text: &str, fields: &[String]) -> bool {
+    let masked = crate::markdown::mask_fenced(&mask_links_and_records(text));
+    open_in(label, text, &masked, || {
+        count_structural(text, fields).open > 0
+    })
+}
+
+pub(super) fn open_in(
+    label: &str,
+    text: &str,
+    masked: &str,
+    structural: impl FnOnce() -> bool,
+) -> bool {
     // Delegated, not respelled. Splitting the name must not split the rule: two copies of
     // `starts_with('?')` is what RFC-0006 removed, and re-creating one inside the function
     // that was renamed for clarity would be the same defect wearing the repair's clothes.
     is_question_node(label)
         // Masked, for the same reason the counter is: a node explaining what `[open]` means
         // is not thereby an open question.
-        || count_tag(&crate::markdown::mask_fenced(&mask_links_and_records(text)), OPEN) > 0
+        || count_tag(masked, OPEN) > 0
         // The terminal form in prose (RFC-0061). A terminal claim is still an open claim, and
         // the bare-token arm above cannot see a bracket that carries a detail. Without this, an
         // author who marked their only `[open]` unanswerable would take the node off every
         // surface instead of moving it to the unanswerable heading. No corpus wrote the form
         // before the RFC, so no existing membership moves.
-        || terminal_forms(&crate::markdown::mask_fenced(&mask_links_and_records(text))) > 0
-        || count_structural(text, fields).open > 0
+        || terminal_forms(masked) > 0
+        || structural()
         // A question `yidam propose` carried here. RFC-0020 put it where this predicate
         // looks, deliberately, and moving it out of the prose must not move it out of view:
         // the whole point of carriage is that somebody meets the finding on the node.
