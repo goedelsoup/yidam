@@ -66,6 +66,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
+use anyhow::Result;
+
 use super::history::{is_instance, read_blobs};
 use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::cmd::sangha::Resolution;
@@ -103,6 +105,11 @@ pub(crate) struct ScopeAudit {
     /// is left. Reporting a clean gate instead is the decorative outcome the whole check
     /// exists to avoid.
     pub history_truncated: bool,
+    /// Why git could not be asked about this record, where it could not (#2703).
+    ///
+    /// A failed call used to read as an empty answer, and an empty answer is what a draft
+    /// nobody has committed gives: the record was passed over and both checks were clean.
+    pub unread: Option<String>,
     pub introduced: Vec<Introduced>,
     /// The record's `## What remains open` section, verbatim.
     pub remains_open: String,
@@ -111,12 +118,18 @@ pub(crate) struct ScopeAudit {
 impl ScopeAudit {
     /// Why the scope clauses were not decided for this resolution, if they were not.
     ///
-    /// Three ways to be undecidable and one to be decided, and the difference matters at the
+    /// Four ways to be undecidable and one to be decided, and the difference matters at the
     /// severity that gates: partial evidence is not evidence. A record naming no tips is
     /// included deliberately — everything such a resolution introduces is trivially held by
     /// nobody, and reporting that as a scope violation would blame the synthesis for a
     /// malformed record.
     fn unverifiable(&self) -> Option<String> {
+        if let Some(why) = &self.unread {
+            return Some(format!(
+                "git could not be asked what this resolution changed, so nothing here was \
+                 checked — {why}"
+            ));
+        }
         if self.history_truncated {
             return Some(
                 "the commit that added this record is not in this clone — a shallow checkout \
@@ -338,34 +351,62 @@ fn remains_open(text: &str) -> String {
     }
 }
 
-/// Stdout, or `""` for any failure at all — **including git exiting non-zero**.
+/// Stdout, or why git did not answer (#2703).
 ///
-/// `.output()` rather than `.try_run()` deliberately: this collapses "no findings" into "git
-/// could not answer", and that is the behaviour on the branch before it. Fixing it changes
-/// what `lint` reports, which is a question about lint and not about how git is spawned.
-fn git(root: &Path, args: &[&str]) -> String {
+/// This returned `""` for any failure at all, which collapsed "git could not answer" into "git
+/// found nothing". Each caller now gets the failure and [`audit`] decides what it means.
+fn git(root: &Path, args: &[&str]) -> Result<String> {
     crate::git::Git::new(root)
         .args(args)
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default()
+        .run()
+        .map_err(|why| said(args.first().copied().unwrap_or_default(), &why))
 }
 
-/// Feed `input` to `git <args>` and read stdout.
-/// Feed `input` to `git <args>` and read stdout.
+/// A failure as a finding can carry it: the subcommand and git's own words.
+///
+/// The runner's error names the whole invocation, which holds the absolute path of the
+/// corpus. A finding's text is written into the baseline, where that path would differ on
+/// every machine.
+pub(super) fn said(call: &str, why: &anyhow::Error) -> anyhow::Error {
+    let root = why.root_cause().to_string();
+    let words = root
+        .split_once(" failed: ")
+        .map_or(root.as_str(), |(_, w)| w);
+    anyhow::anyhow!("`git {call}` failed: {}", words.trim())
+}
+
+/// Feed `input` to `git <args>` and read stdout, or why git did not answer.
+///
+/// Nothing is trimmed: each line answers one line of `input`, in order.
 ///
 /// The writer thread this used to own is now the runner's, and for the reason it was written
 /// here: a batch large enough to fill the pipe buffer deadlocks against a child that is
 /// blocked writing its own answer.
-fn git_stdin(root: &Path, args: &[&str], input: &str) -> String {
-    crate::git::Git::new(root)
+fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
+    let out = crate::git::Git::new(root)
         .args(args)
         .stdin(input.as_bytes().to_vec())
         .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default()
+        .map_err(|why| said(args.first().copied().unwrap_or_default(), &why))?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "`git {}` failed: {}",
+            args.first().copied().unwrap_or_default(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Whether there is a history to ask about: a repository whose `HEAD` names a commit.
+///
+/// Outside a repository, and in one with no commit yet, every record is a draft and git has
+/// nothing to say about it. That is not a failure, and it is told apart from one here so that
+/// a call failing in a repository that does have a history is not read as the same silence.
+pub(super) fn has_history(root: &Path) -> bool {
+    crate::git::Git::new(root)
+        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+        .succeeded()
 }
 
 /// The commit that first added each path under `.yidam/sangha/resolutions`.
@@ -393,7 +434,7 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> String {
 ///
 /// Shared with [`super::lineage`], which needs the same commit to say which settlements a branch
 /// holds. Two readings of *when did this resolution happen* would be two answers.
-pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
+pub(super) fn adding_commits(root: &Path) -> Result<HashMap<String, String>> {
     let listing = crate::git::Git::new(root)
         .args([
             "log",
@@ -407,7 +448,7 @@ pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
         ])
         .paths([RESOLUTIONS])
         .nul_fields()
-        .unwrap_or_default();
+        .map_err(|why| said("log", &why))?;
     // (status, blob, path). The blob is the pre-image for a deletion and the post-image
     // otherwise — the revision whose evolution is the question.
     type RecordChange = (u8, String, String);
@@ -454,21 +495,21 @@ pub(super) fn adding_commits(root: &Path) -> HashMap<String, String> {
                 .or_insert_with(|| settled.unwrap_or_else(|| sha.clone()));
         }
     }
-    adds
+    Ok(adds)
 }
 
 /// Which of `shas` have no parent — a real genesis, or a shallow clone's boundary.
-fn roots_among(root: &Path, shas: &BTreeSet<String>) -> HashSet<String> {
+fn roots_among(root: &Path, shas: &BTreeSet<String>) -> Result<HashSet<String>> {
     if shas.is_empty() {
-        return HashSet::new();
+        return Ok(HashSet::new());
     }
     let mut args: Vec<&str> = vec!["rev-list", "--no-walk", "--parents"];
     args.extend(shas.iter().map(String::as_str));
-    git(root, &args)
+    Ok(git(root, &args)?
         .lines()
         .filter(|l| l.split_whitespace().count() == 1)
         .map(|l| l.trim().to_string())
-        .collect()
+        .collect())
 }
 
 /// What each of `shas` changed under the corpus, in one subprocess.
@@ -481,9 +522,9 @@ fn roots_among(root: &Path, shas: &BTreeSet<String>) -> HashSet<String> {
 fn corpus_changes(
     root: &Path,
     shas: &BTreeSet<String>,
-) -> HashMap<String, Vec<crate::git::RawChange>> {
+) -> Result<HashMap<String, Vec<crate::git::RawChange>>> {
     if shas.is_empty() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
     let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
     let listing = crate::git::Git::new(root)
@@ -498,8 +539,8 @@ fn corpus_changes(
         ])
         .stdin(input)
         .nul_fields()
-        .unwrap_or_default();
-    crate::git::raw_changes(listing).into_iter().collect()
+        .map_err(|why| said("diff-tree", &why))?;
+    Ok(crate::git::raw_changes(listing).into_iter().collect())
 }
 
 /// Resolve every `ma/<elector>@<hash>` tip to a commit, in one subprocess.
@@ -507,23 +548,23 @@ fn corpus_changes(
 /// Keyed on the `@<hash>` half rather than on the branch: the branch has moved, and the whole
 /// point of recording a hash is that the tip read is the tip named. A record naming no hash
 /// at all resolves to nothing, which is the honest answer — there is no commit in it.
-fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> HashMap<String, String> {
+fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
     if tips.is_empty() {
-        return out;
+        return Ok(out);
     }
     let asked: Vec<&String> = tips.iter().collect();
     let input: String = asked
         .iter()
         .map(|t| format!("{}^{{commit}}\n", t.rsplit('@').next().unwrap_or(t)))
         .collect();
-    let text = git_stdin(root, &["cat-file", "--batch-check"], &input);
+    let text = git_stdin(root, &["cat-file", "--batch-check"], &input)?;
     for (tip, line) in asked.iter().zip(text.lines()) {
         if let Some((oid, "commit", _)) = crate::git::object_header(line) {
             out.insert((*tip).clone(), oid.to_string());
         }
     }
-    out
+    Ok(out)
 }
 
 /// Which of `paths` exist at each of `revs`, in one subprocess. `prefix` is
@@ -533,10 +574,10 @@ fn present(
     prefix: &str,
     revs: &[String],
     paths: &BTreeSet<String>,
-) -> HashSet<(String, String)> {
+) -> Result<HashSet<(String, String)>> {
     let mut out = HashSet::new();
     if revs.is_empty() || paths.is_empty() {
-        return out;
+        return Ok(out);
     }
     // Each request is a line, so a path holding a newline would be two. It reads as absent.
     let paths = || paths.iter().filter(|p| !p.contains('\n'));
@@ -548,13 +589,13 @@ fn present(
         .iter()
         .map(|(r, p)| format!("{r}:{prefix}{p}\n"))
         .collect();
-    let text = git_stdin(root, &["cat-file", "--batch-check"], &input);
+    let text = git_stdin(root, &["cat-file", "--batch-check"], &input)?;
     for (pair, line) in asked.iter().zip(text.lines()) {
         if let Some((_, "blob", _)) = crate::git::object_header(line) {
             out.insert(pair.clone());
         }
     }
-    out
+    Ok(out)
 }
 
 /// Whether any position filed at `rev` so much as names this node.
@@ -568,11 +609,12 @@ fn present(
 /// Measured, this is a real widening and not a blanket pardon: across the tips of the
 /// resolutions that seated anything, the positions name 13 to 20 of the corpus's 106 node
 /// stems. It withdrew none of the four findings.
-fn named_in_a_position(root: &Path, rev: &str, node: &str) -> bool {
+///
+/// `git grep` exits 1 when it finds nothing, which is an answer. Any other failure is not.
+fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
     let stem = node.rsplit('/').next().unwrap_or(node);
-    !git(
-        root,
-        &[
+    let out = crate::git::Git::new(root)
+        .args([
             "grep",
             "--name-only",
             "-F",
@@ -583,10 +625,17 @@ fn named_in_a_position(root: &Path, rev: &str, node: &str) -> bool {
             rev,
             "--",
             POSITIONS,
-        ],
-    )
-    .trim()
-    .is_empty()
+        ])
+        .output()
+        .map_err(|why| said("grep", &why))?;
+    match out.status.code() {
+        Some(0) => Ok(!String::from_utf8_lossy(&out.stdout).trim().is_empty()),
+        Some(1) => Ok(false),
+        _ => anyhow::bail!(
+            "`git grep` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
 }
 
 /// Audit every resolution record against the tips it names.
@@ -598,31 +647,56 @@ fn named_in_a_position(root: &Path, rev: &str, node: &str) -> bool {
 /// A record with no adding commit is not audited: it has been written and not yet committed,
 /// which is the ordinary state of a resolution somebody is drafting, and there is no tree to
 /// diff it against.
+///
+/// **A git call that fails is not an empty answer** (#2703). Every reading here came back
+/// empty when git failed, and empty is what an uncommitted draft gives, so a repository git
+/// could not read had every record passed over and both checks clean. Now the failure reaches
+/// here, and each record is returned as one that was not read, with git's reason:
+/// `resolution-scope-unverifiable` reports it. A directory with no history at all
+/// ([`has_history`]) is still silent, because there every record is a draft.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
-    if records.is_empty() {
+    if records.is_empty() || !has_history(root) {
         return Vec::new();
     }
-    let mut adds = adding_commits(root);
+    audit_history(root, records).unwrap_or_else(|why| {
+        let why = crate::yaml_text::one_line(&format!("{why:#}"));
+        records
+            .iter()
+            .map(|r| ScopeAudit {
+                file: r.file.clone(),
+                tips: r.tips.len(),
+                unreadable_tips: Vec::new(),
+                history_truncated: false,
+                unread: Some(why.clone()),
+                remains_open: String::new(),
+                introduced: Vec::new(),
+            })
+            .collect()
+    })
+}
+
+fn audit_history(root: &Path, records: &[Resolution]) -> Result<Vec<ScopeAudit>> {
+    let mut adds = adding_commits(root)?;
     // A shallow clone's boundary commit has no parents, so git reports it as a root and every
     // path in it as *added*. That is the one shape that could turn a thin checkout into a
     // flood of errors rather than into silence: the boundary would read as a resolution that
     // seated the entire corpus. Records attributed to it are dropped here and reported as
     // unverifiable below, which is what they are.
-    if git(root, &["rev-parse", "--is-shallow-repository"]).trim() == "true" {
-        let roots = roots_among(root, &adds.values().cloned().collect());
+    if git(root, &["rev-parse", "--is-shallow-repository"])? == "true" {
+        let roots = roots_among(root, &adds.values().cloned().collect())?;
         adds.retain(|_, sha| !roots.contains(sha));
     }
     let shas: BTreeSet<String> = records
         .iter()
         .filter_map(|r| adds.get(&r.file).cloned())
         .collect();
-    let changes = corpus_changes(root, &shas);
+    let changes = corpus_changes(root, &shas)?;
 
     let all_tips: BTreeSet<String> = records
         .iter()
         .flat_map(|r| r.tips.iter().cloned())
         .collect();
-    let resolved = resolve_tips(root, &all_tips);
+    let resolved = resolve_tips(root, &all_tips)?;
 
     // Which records the baseline actually carries. A record with no adding commit is one of
     // two very different things — a draft nobody has committed, or a committed record whose
@@ -633,7 +707,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         &prefix,
         &["HEAD".to_string()],
         &records.iter().map(|r| r.file.clone()).collect(),
-    );
+    )?;
 
     // One pass to collect what has to be read, then two batched reads. Doing this per record
     // would spawn a subprocess per file per tip.
@@ -655,7 +729,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         }
     }
     let live_tips: Vec<String> = resolved.values().cloned().collect();
-    let at_tip = present(root, &prefix, &live_tips, &want_paths);
+    let at_tip = present(root, &prefix, &live_tips, &want_paths)?;
     // The node's text at each tip, for the edge half: an edge is held when the same
     // `(relationship, target)` stands on the same node somewhere in the tips.
     let tip_blobs: Vec<String> = at_tip
@@ -687,6 +761,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
                 .cloned()
                 .collect(),
             history_truncated: sha.is_none(),
+            unread: None,
             remains_open: remains_open(
                 &std::fs::read_to_string(root.join(&r.file)).unwrap_or_default(),
             ),
@@ -707,10 +782,14 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
             }
             let id = node_id(&c.path);
             if c.status == b'A' {
-                let held = tips.iter().any(|t| {
-                    at_tip.contains(&(t.clone(), c.before().to_string()))
-                        || named_in_a_position(root, t, &id)
-                });
+                let mut held = false;
+                for t in &tips {
+                    held = at_tip.contains(&(t.clone(), c.before().to_string()))
+                        || named_in_a_position(root, t, &id)?;
+                    if held {
+                        break;
+                    }
+                }
                 audit.introduced.push(Introduced {
                     node: id.clone(),
                     edge: None,
@@ -743,7 +822,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         }
         out.push(audit);
     }
-    out
+    Ok(out)
 }
 
 /// The group's checks, one field per spec and named for it, so the roster reaches each
@@ -789,6 +868,7 @@ mod tests {
             tips: 2,
             unreadable_tips: Vec::new(),
             history_truncated: false,
+            unread: None,
             introduced,
             remains_open: String::new(),
         }
@@ -1019,9 +1099,7 @@ mod tests {
     use crate::git::fixture::{commit, git, write};
 
     fn head(dir: &Path) -> String {
-        super::git(dir, &["rev-parse", "--short", "HEAD"])
-            .trim()
-            .to_string()
+        crate::git::fixture::git_out(dir, &["rev-parse", "--short", "HEAD"])
     }
 
     /// A repository holding two nodes, with `ma/one` parked at a tip that holds them.
@@ -1346,7 +1424,7 @@ mod tests {
     // ── a record that moves (#1171) ───────────────────────────────────────────
 
     fn full_head(dir: &Path) -> String {
-        super::git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+        crate::git::fixture::git_out(dir, &["rev-parse", "HEAD"])
     }
 
     /// **The finding a rename used to erase.** The record is renamed as a delete plus an add,
@@ -1444,7 +1522,7 @@ mod tests {
         write(root, &format!("{dir}/c-restored.md"), &body("c"));
         commit(root, "chore: restore c elsewhere");
 
-        let adds = adding_commits(root);
+        let adds = adding_commits(root).unwrap();
         for moved_record in ["a-moved", "b-moved", "c-restored"] {
             assert_eq!(
                 adds.get(&format!("{dir}/{moved_record}.md")),
@@ -1474,8 +1552,115 @@ mod tests {
         }
         commit(root, "genesis: three files");
         let paths = ["a\nb.yml", "c.yml", "d.yml", "gone.yml"].map(str::to_string);
-        let found = present(root, "", &["HEAD".to_string()], &paths.into());
+        let found = present(root, "", &["HEAD".to_string()], &paths.into()).unwrap();
         let held = ["c.yml", "d.yml"].map(|p| ("HEAD".to_string(), p.to_string()));
         assert_eq!(found, held.into());
+    }
+
+    // ── a git call that fails (#2703) ─────────────────────────────────────────
+
+    /// A resolution that seats a node no tip holds, in a repository whose history git can
+    /// no longer read. Every reading came back empty, the record read as a draft nobody had
+    /// committed, and both checks passed.
+    #[test]
+    fn a_history_git_cannot_read_is_not_a_clean_one() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+
+        crate::git::fixture::lose_head_tree(root);
+        let Checks {
+            resolution_scope_unheld: unheld,
+            resolution_scope_unverifiable: unreadable,
+        } = run(root);
+        assert!(
+            unheld.passed(),
+            "nothing was read, so nothing is shown: {unheld:?}"
+        );
+        assert_eq!(unreadable.violations.len(), 1, "{unreadable:?}");
+        let v = &unreadable.violations[0];
+        assert_eq!(v.node, ".yidam/sangha/resolutions/e.md");
+        assert!(v.detail.contains("git could not be asked"), "{}", v.detail);
+        assert!(v.detail.contains("git log"), "names the call: {}", v.detail);
+        assert!(!v.detail.contains('\n'), "one line: {:?}", v.detail);
+    }
+
+    /// Outside a repository, and before the first commit, every record is a draft. That is
+    /// not a failure and it is reported as nothing, as it was.
+    #[test]
+    fn a_directory_with_no_history_is_silent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&["ma/one@0000000".to_string()], "Nothing."),
+        );
+        let records = crate::cmd::sangha::sangha_data(root).resolutions;
+        assert_eq!(records.len(), 1);
+        assert!(!has_history(root));
+        assert!(audit_repo(root, &records).is_empty(), "no repository");
+
+        crate::git::fixture::init(root);
+        assert!(!has_history(root));
+        assert!(audit_repo(root, &records).is_empty(), "no commit yet");
+    }
+
+    /// The wrappers say that git failed. Each returned `""` here.
+    #[test]
+    fn a_failed_call_is_an_error_and_an_empty_answer_is_not() {
+        let outside = tempfile::TempDir::new().unwrap();
+        assert!(super::git(outside.path(), &["rev-parse", "HEAD"]).is_err());
+        assert!(git_stdin(outside.path(), &["cat-file", "--batch-check"], "HEAD\n").is_err());
+        assert!(adding_commits(outside.path()).is_err());
+
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        assert_eq!(adding_commits(root).unwrap(), HashMap::new());
+        // `cat-file` answers `missing` for a name it does not know, and exits zero.
+        let answer = git_stdin(root, &["cat-file", "--batch-check"], "nowhere\n").unwrap();
+        assert_eq!(answer, "nowhere missing\n");
+        // `grep` exits 1 when it finds nothing. Naming a commit that is not there is a failure.
+        assert!(!named_in_a_position(root, "HEAD", "concept/a").unwrap());
+        assert!(named_in_a_position(root, "nowhere", "concept/a").is_err());
+    }
+
+    /// `lint` runs in the thin clones a CI runner makes. No git call fails in one, so none
+    /// is reported as a failure: the record is unverifiable for the reason it always was.
+    #[test]
+    fn a_thin_clone_is_not_a_failed_call() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        let url = format!("file://{}", root.display());
+
+        for shape in [
+            &["--depth", "1"][..],
+            &["--depth", "1", "--no-single-branch"],
+            &["--single-branch"],
+        ] {
+            let thin = tempfile::TempDir::new().unwrap();
+            let mut args = vec!["clone", "-q", "--branch", "main"];
+            args.extend_from_slice(shape);
+            args.extend_from_slice(&[&url, "."]);
+            git(thin.path(), &args);
+            let records = crate::cmd::sangha::sangha_data(thin.path()).resolutions;
+            let audits = audit_repo(thin.path(), &records);
+            assert_eq!(audits.len(), 1, "{shape:?}");
+            assert_eq!(audits[0].unread, None, "{shape:?}");
+        }
     }
 }
