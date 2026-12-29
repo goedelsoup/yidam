@@ -556,7 +556,7 @@ scheme, host and port. If the fetch fails, it refuses to start. The banner says 
 `issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
 A token minted for another server is refused, even from the same provider. An unknown `kid`
 re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
-the keys it holds.
+the keys it holds. It does the same if the new set has no signing key for `algorithms`.
 
 **Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
 RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points

@@ -375,6 +375,22 @@ async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Ke
     Ok(parse_jwks(&doc))
 }
 
+/// Refuse a key set that no token could verify against: the rule for the first set and for each
+/// one after it (#3015).
+fn usable(settings: &Settings, keys: &HashMap<String, Key>) -> Result<()> {
+    if !keys
+        .values()
+        .any(|k| settings.algorithms.iter().any(|a| k.alg_matches(*a)))
+    {
+        bail!(
+            "the key set at {} holds no signing key for {:?}, so no token could verify",
+            settings.jwks_uri,
+            settings.algorithms
+        );
+    }
+    Ok(())
+}
+
 impl Verifier {
     /// Fetch the key set and refuse to start without one: a server that started with no keys
     /// would answer every caller 401, and look exactly like a server whose callers are wrong.
@@ -389,16 +405,7 @@ impl Verifier {
         keys: HashMap<String, Key>,
         client: reqwest::Client,
     ) -> Result<Self> {
-        if !keys
-            .values()
-            .any(|k| settings.algorithms.iter().any(|a| k.alg_matches(*a)))
-        {
-            bail!(
-                "the key set at {} holds no signing key for {:?}, so no token could verify",
-                settings.jwks_uri,
-                settings.algorithms
-            );
-        }
+        usable(&settings, &keys)?;
         Ok(Self {
             settings,
             keys: RefCell::new(keys),
@@ -423,18 +430,22 @@ impl Verifier {
             && self.fetched.get().elapsed() >= REFETCH_INTERVAL
     }
 
-    /// Fetch the key set again. The time is stamped before the fetch, so concurrent requests
-    /// naming unknown keys cause one fetch and not one each. A failed fetch keeps the old set.
+    /// Fetch the key set again. One that cannot be fetched, or that [`usable`] refuses, changes
+    /// nothing, and stderr says why.
     pub(crate) async fn refresh(&self) {
-        self.fetched.set(Instant::now());
-        match fetch(&self.client, &self.settings.jwks_uri).await {
-            Ok(keys) if !keys.is_empty() => *self.keys.borrow_mut() = keys,
-            Ok(_) => log_line!(
-                "oauth: the key set at {} came back empty; keeping the keys already held",
-                self.settings.jwks_uri
-            ),
-            Err(e) => log_line!("oauth: {e:#}; keeping the keys already held"),
+        if let Err(e) = self.replace_keys().await {
+            log_line!("oauth: {e:#}; keeping the keys already held");
         }
+    }
+
+    /// The time is stamped before the fetch, so concurrent requests naming unknown keys cause one
+    /// fetch and not one each.
+    async fn replace_keys(&self) -> Result<()> {
+        self.fetched.set(Instant::now());
+        let keys = fetch(&self.client, &self.settings.jwks_uri).await?;
+        usable(&self.settings, &keys)?;
+        *self.keys.borrow_mut() = keys;
+        Ok(())
     }
 
     /// Verify a bearer token and return its subject.
@@ -931,6 +942,34 @@ pub(crate) mod tests {
         assert!(v.verify(&others.sign(&good_claims()), NOW).is_err());
         assert_eq!(v.verify(&held.sign(&good_claims()), NOW), Ok("00u1".into()));
         assert!(other.seen().is_empty(), "{:?}", other.seen());
+    }
+
+    /// A refreshed set is held to the rule the first one was (#3015). One with no key for
+    /// `algorithms` changes nothing, whatever else is in it.
+    #[test]
+    fn a_refreshed_key_set_with_no_key_for_the_algorithms_keeps_the_keys_held() {
+        let held = Signer::new("k1");
+        let rsa = json!({"kty": "RSA", "kid": "r1", "use": "sig", "n": "AQAB", "e": "AQAB"});
+        assert_eq!(parse_jwks(&json!({"keys": [rsa]})).len(), 1);
+        for unusable in [json!([rsa]), json!([])] {
+            let first = Cell::new(Some(key_set(&held)));
+            let next = ok(&json!({ "keys": unusable }).to_string());
+            let issuer = listen(move |_| first.take().unwrap_or_else(|| next.clone()));
+            let es_only = Settings {
+                algorithms: vec![Alg::ES256],
+                ..keys_at(&issuer.origin)
+            };
+            let v = Verifier::start(es_only).unwrap();
+            let token = held.sign(&good_claims());
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
+            // What `refresh` writes to stderr, before it says the keys are kept.
+            let said = crate::runtime::block_on_local(v.replace_keys()).unwrap_err();
+            let expected = format!("{}/keys holds no signing key for [ES256]", issuer.origin);
+            assert!(said.to_string().contains(&expected), "{said}");
+            crate::runtime::block_on_local(v.refresh());
+            assert_eq!(issuer.seen().len(), 3);
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()), "{unusable}");
+        }
     }
 
     #[test]
