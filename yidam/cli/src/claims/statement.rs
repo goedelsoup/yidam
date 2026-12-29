@@ -279,10 +279,6 @@ pub(crate) fn block_end(text: &str, from: usize) -> usize {
     text.len()
 }
 
-/// Drop what introduces a statement rather than being part of it.
-///
-/// The block boundary above stops *at* a list marker or a YAML key rather than skipping over
-/// it, which is what makes it a boundary; both then have to come off the front.
 /// One line of prose.
 ///
 /// A statement that spans a wrapped paragraph carries the file's line breaks and its block
@@ -306,7 +302,11 @@ pub(crate) fn collapse_whitespace(s: &str) -> String {
     out
 }
 
-/// `out` less a list marker or YAML key at its front.
+/// `out` less what introduces a statement rather than being part of it: a list marker or YAML
+/// key at its front.
+///
+/// The block boundary above stops *at* a list marker or a YAML key rather than skipping over
+/// it, which is what makes it a boundary; both then have to come off the front.
 ///
 /// A suffix of `out`, uncollapsed, so a caller can tell how many bytes of the source the
 /// lead-in took.

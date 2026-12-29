@@ -12755,6 +12755,501 @@
       ],
       "description": "In `migrate` and `phase start`, a string: the repository-relative path of the record written, which `migrate` leaves empty until it applies. In a `cluster` command, the object it hands to the next pod. That object is not flattened into the envelope, because it has a `format_version` of its own."
     },
+    "cut": {
+      "x-commands": [
+        "tonpa split"
+      ],
+      "type": "object",
+      "required": [
+        "applied",
+        "as",
+        "moved",
+        "stays",
+        "edges",
+        "sources",
+        "declarations",
+        "names",
+        "seams"
+      ],
+      "description": "`tonpa split --dry-run` only. What moving the named classes into a new corpus would cross (RFC-0100 \u00a71.1). An edge is a `links:` entry that lands on an instance, as `query` and `graph-check` read one.",
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "description": "Whether anything was written. Always false: only the dry run is built."
+        },
+        "as": {
+          "enum": [
+            "dependent",
+            "dependency"
+          ],
+          "description": "`--as` as given: which side depends on the other."
+        },
+        "into": {
+          "type": "string",
+          "description": "`--into` as given. Absent where it was not."
+        },
+        "into_exists": {
+          "type": "boolean",
+          "description": "Whether `into` exists already, which a split refuses. Absent with `into`."
+        },
+        "moved": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "classes"
+          ],
+          "description": "The classes named, and their instances.",
+          "properties": {
+            "nodes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Instances on this side."
+            },
+            "classes": {
+              "type": "array",
+              "description": "One entry for each class on this side, by name. A class with no instance is listed.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class",
+                  "nodes",
+                  "leaving",
+                  "arriving"
+                ],
+                "description": "One class.",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "description": "The class, as its file stem names it."
+                  },
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its instances."
+                  },
+                  "leaving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges its instances author."
+                  },
+                  "arriving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges that land on its instances."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "stays": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "classes"
+          ],
+          "description": "Every other class. A directory of instances with no class file is listed here.",
+          "properties": {
+            "nodes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Instances on this side."
+            },
+            "classes": {
+              "type": "array",
+              "description": "One entry for each class on this side, by name. A class with no instance is listed.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class",
+                  "nodes",
+                  "leaving",
+                  "arriving"
+                ],
+                "description": "One class.",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "description": "The class, as its file stem names it."
+                  },
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its instances."
+                  },
+                  "leaving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges its instances author."
+                  },
+                  "arriving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges that land on its instances."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "object",
+          "required": [
+            "total",
+            "within_moved",
+            "within_stays",
+            "crossing",
+            "out_of_moved",
+            "into_moved",
+            "by_relationship"
+          ],
+          "description": "Links that land on an instance.",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Every such link in the corpus."
+            },
+            "within_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Both ends move."
+            },
+            "within_stays": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Both ends stay."
+            },
+            "crossing": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "One end moves and the other stays."
+            },
+            "out_of_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges a moved node authors."
+            },
+            "into_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges a staying node authors."
+            },
+            "by_relationship": {
+              "type": "array",
+              "description": "The crossing edges by relationship, in name order.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "relationship",
+                  "out_of_moved",
+                  "into_moved"
+                ],
+                "description": "One relationship.",
+                "properties": {
+                  "relationship": {
+                    "type": "string",
+                    "description": "As the link writes it. Empty where a link names none."
+                  },
+                  "out_of_moved": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Authored by a moved node."
+                  },
+                  "into_moved": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Authored by a staying node."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "object",
+          "required": [
+            "both",
+            "moved_only",
+            "stays_only",
+            "uncited"
+          ],
+          "description": "Catalog entries by which side cites them. A citation is what `catalog-uncited` counts as one.",
+          "properties": {
+            "both": {
+              "type": "array",
+              "description": "Entries a moved node and a staying node both cite, repository-relative.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "moved_only": {
+              "type": "array",
+              "description": "Entries only moved nodes cite.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "stays_only": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Entries only staying nodes cite."
+            },
+            "uncited": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Entries no node cites."
+            }
+          }
+        },
+        "declarations": {
+          "type": "array",
+          "description": "Each class edge declaration whose `target` is a class on the other side.",
+          "items": {
+            "type": "object",
+            "required": [
+              "class",
+              "relationship",
+              "target",
+              "direction",
+              "side"
+            ],
+            "description": "One declaration.",
+            "properties": {
+              "class": {
+                "type": "string",
+                "description": "The class that declares it."
+              },
+              "relationship": {
+                "type": "string",
+                "description": "The relationship declared."
+              },
+              "target": {
+                "type": "string",
+                "description": "The class it names."
+              },
+              "direction": {
+                "type": "string",
+                "description": "`out` or `in`, as written. `out` where the declaration writes none."
+              },
+              "side": {
+                "enum": [
+                  "moved",
+                  "stays"
+                ],
+                "description": "The side the declaring class is on."
+              }
+            }
+          }
+        },
+        "names": {
+          "type": "object",
+          "required": [
+            "decisions",
+            "skills",
+            "questions",
+            "bindings"
+          ],
+          "description": "Files outside the corpus directory that name a moved node. Read as text: a mention is a moved node's `<class>/<name>` with nothing joined to either end, with or without `.yml`.",
+          "properties": {
+            "decisions": {
+              "type": "array",
+              "description": "Decision records, `.yidam/decisions/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "skills": {
+              "type": "array",
+              "description": "Skills, `.yidam/skills/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "questions": {
+              "type": "array",
+              "description": "Bench sets, `.yidam/bench/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "bindings": {
+              "type": "array",
+              "description": "Bindings and collations, `.yidam/intersections/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "classes": {
+                    "type": "array",
+                    "description": "The moved classes a `classes` table of the binding names. Absent where it names none.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "seams": {
+          "type": "object",
+          "required": [
+            "as",
+            "holder",
+            "as_written",
+            "rewritten",
+            "rewritten_share",
+            "other"
+          ],
+          "description": "Which side would hold the seams under `as`, and what that costs (RFC-0100 \u00a71.3).",
+          "properties": {
+            "as": {
+              "enum": [
+                "dependent",
+                "dependency"
+              ],
+              "description": "The `--as` this cost is for."
+            },
+            "holder": {
+              "enum": [
+                "new",
+                "origin"
+              ],
+              "description": "The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`."
+            },
+            "as_written": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges the holder already authors. Each becomes a seam as written."
+            },
+            "rewritten": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link."
+            },
+            "rewritten_share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "`rewritten` over `edges.crossing`, to four places. 0 where nothing crosses."
+            },
+            "other": {
+              "type": "object",
+              "required": [
+                "as",
+                "holder",
+                "as_written",
+                "rewritten",
+                "rewritten_share"
+              ],
+              "description": "The same cut under the other `--as`.",
+              "properties": {
+                "as": {
+                  "enum": [
+                    "dependent",
+                    "dependency"
+                  ],
+                  "description": "The `--as` this cost is for."
+                },
+                "holder": {
+                  "enum": [
+                    "new",
+                    "origin"
+                  ],
+                  "description": "The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`."
+                },
+                "as_written": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Crossing edges the holder already authors. Each becomes a seam as written."
+                },
+                "rewritten": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link."
+                },
+                "rewritten_share": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "`rewritten` over `edges.crossing`, to four places. 0 where nothing crosses."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "directory": {
       "x-commands": ["serve"],
       "type": "string",

@@ -17,7 +17,7 @@
 // The report it builds against is `ci-report`'s committed golden, not a fixture of its own. A
 // second fixture would be a second opinion about the contract, and the first thing to drift.
 
-import { checkMovedNotes } from './moved-notes.mjs';
+import { checkFencedHeadings, checkMovedNotes } from './moved-notes.mjs';
 import { checkReadingPaths } from './reading-paths.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -80,8 +80,19 @@ function inline(html) {
 
 // ── with a report ────────────────────────────────────────────────────────────
 
+await checkFencedHeadings();
 console.log('building the quality pages against the committed golden…');
-build('dist-quality-test', { YIDAM_QUALITY_REPORT: golden });
+const lcov = join(site, 'quality-test.lcov');
+try {
+  writeFileSync(lcov, 'SF:a.rs\nLF:2\nLH:1\nend_of_record\nSF:b.rs\nLF:8\nLH:8\nend_of_record\n');
+  build('dist-quality-test', { YIDAM_QUALITY_REPORT: golden, YIDAM_FULL_LCOV: lcov });
+} finally {
+  rmSync(lcov, { force: true });
+}
+function badge(dir) {
+  return JSON.parse(readFileSync(join(site, dir, 'quality/coverage.json'), 'utf8'));
+}
+check('the badge weights files by lines', badge('dist-quality-test').message === '90.0%');
 checkReadingPaths(join(site, 'dist-quality-test'));
 checkMovedNotes(join(site, 'dist-quality-test'));
 
@@ -90,6 +101,7 @@ const tests = page('dist-quality-test', 'quality/tests');
 const coverage = page('dist-quality-test', 'quality/coverage');
 const trends = page('dist-quality-test', 'quality/trends');
 
+check('the page explains the badge', text(coverage).includes('90.0%') && text(coverage).includes('9 of 10'));
 console.log('a fully-skipped suite does not render as a passing one');
 {
   const skipped = section(tests, 'yidam::vault_s3');
@@ -562,7 +574,8 @@ console.log('one record is not a trend…');
 // ── with no report ───────────────────────────────────────────────────────────
 
 console.log('building with no report at all…');
-build('dist-quality-empty', { YIDAM_QUALITY_REPORT: '' });
+build('dist-quality-empty', { YIDAM_QUALITY_REPORT: '', YIDAM_FULL_LCOV: '' });
+check('missing LCOV is not zero coverage', badge('dist-quality-empty').message === 'unavailable');
 
 for (const route of ['quality', 'quality/tests', 'quality/coverage', 'quality/trends']) {
   const t = text(page('dist-quality-empty', route));

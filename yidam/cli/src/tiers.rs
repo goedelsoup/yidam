@@ -249,6 +249,9 @@ pub static SURFACES: &[Surface] = &[
     experimental(Kind::Config, "serve.announce"),
     experimental(Kind::Environment, "YIDAM_SERVE_ANNOUNCE"),
     experimental(Kind::Environment, "YIDAM_ANNOUNCE_DIR"),
+    // RFC-0100 is built to phase 0 only, its open question 4 is this command's name, and
+    // phase 4 reads the report back, so its fields may move with that phase.
+    experimental(Kind::Command, "tonpa split"),
 ];
 
 const fn experimental(kind: Kind, name: &'static str) -> Surface {

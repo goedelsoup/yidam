@@ -191,6 +191,7 @@ mod subcommand_holders_args;
 mod task_layer;
 mod template_root;
 mod template_source_packs;
+mod tonpa_split;
 mod tool_hooks;
 mod unanswerable;
 // Runs a vendored task, which is POSIX shell: mise hands it to `cmd` on Windows (#1673).

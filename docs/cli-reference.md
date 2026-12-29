@@ -175,12 +175,16 @@ notice:
 | `serve.announce` | config key | `experimental` | | |
 | `YIDAM_SERVE_ANNOUNCE` | environment variable | `experimental` | | |
 | `YIDAM_ANNOUNCE_DIR` | environment variable | `experimental` | | |
+| `tonpa split` | command | `experimental` | | |
 
 So every key of a dispatch declaration is experimental, and one key of the file that `serve --oauth`
 names. `yidam dispatch` and the `--oauth` flag are themselves `stable`.
 
 Everything that [announces a running server](mcp-server.md#finding-a-running-server) is
 experimental too: four flags of `serve`, one config key and two variables.
+
+One command is experimental: [`tonpa split`](#tonpa-split), with its flags and its report. The
+design it reports for is only partly built, and the report may change with it.
 
 ---
 
@@ -3628,8 +3632,53 @@ edges `lint` names, and merge it. Run again at the same `HEAD`, the import chang
 | `status` | Per-dependency: installed / missing / stale |
 | `verify` | Check installed bundle hashes against the lock file |
 | `update` | Re-fetch one or all dependencies to the latest bundle. A pinned path moves to the sibling's `HEAD`, or with an export to the commit that last wrote it |
+| `split --dry-run <class>...` | Report what moving the named classes into a new corpus would cross. It writes nothing. `--as dependent\|dependency` is required; `--into <dir>` is optional. See [`tonpa split`](#tonpa-split) |
 
 A bundle address with a user name or password follows redirects only on its own scheme, host and port.
 
 [Sharing a derivation](sharing-derivations.md) covers publishing a `.yiz` and consuming one,
 and what a cross-corpus citation is and is not.
+
+### `tonpa split`
+
+`tonpa split` is experimental ([RFC-0100](rfcs/0100-a-corpus-is-split-along-a-measured-cut.md)).
+Only its report is built. Without `--dry-run` it is refused, and nothing here moves a file.
+
+```sh
+yidam tonpa split --dry-run parameter profile-point --as dependent
+```
+
+A split names classes. Every instance of a named class would move to a new corpus, and no other
+instance would. The report says what that cut crosses:
+
+- **moves** and **stays**: each class, its nodes, and the crossing edges that leave it and arrive.
+- **edges**: the links that land on a node, inside each part and crossing. The crossing ones are
+  counted by relationship, and by which side authors them.
+- **sources**: the catalog entries cited from both sides, from the moved part only, and from the
+  rest only.
+- **declarations**: each class edge declaration whose `target` is a class on the other side.
+- **names a moved node**: the decision records, skills, bench sets and bindings that do.
+- **seams**: which corpus would hold them, and how many edges it would rewrite from the far end.
+
+`--as` says which side depends on the other, and that side holds every seam. `dependent` makes the
+new corpus depend on this one. `dependency` makes this one depend on the new corpus. An edge the
+holding side already authors becomes a seam as written. An edge the other side authors is
+rewritten from the far end. The node that wrote it loses the link. The report gives both
+counts for the `--as` you chose, and for the other one.
+
+An edge here is a `links:` entry that lands on a node, which is the edge `query` walks. A citation
+is what `catalog-uncited` counts as one. A decision record, a skill, a bench set and a binding are
+read as text. A mention is a moved node's `<class>/<name>` with nothing joined to either end. A
+binding is also read for the moved classes its `classes` tables name.
+
+`--into <dir>` is where the new corpus would go. A dry run does not need it. Given, the report
+says whether the directory exists, which a split refuses.
+
+The command is refused, with exit 2, where:
+
+- a named class is not a class of this corpus. The refusal gives the count and the names.
+- every class is named, so nothing would stay.
+- `--as` is missing. It has no default, because the report is what tells you which is right.
+- `--dry-run` is missing.
+
+`--format json` puts the same fields under `cut`.

@@ -865,7 +865,7 @@ before it wrote one, and none of them is decided here.
 
 **Whose assertion a row is.** `.yidam/computed/` is committed because
 *"a computed quantity is an assertion this repository is making"*
-([`directories.md:897`](../../yidam/prelude/guidelines/directories.md#L897)). A quantity from
+([`directories.md:900`](../../yidam/prelude/guidelines/directories.md#L900)). A quantity from
 `holdings.glu` was computed by a rule the host did not write. When the subject is a
 dependency, the row is also about a node the host does not own, and `computed.rs` already
 turns away a signal that names another corpus. When the subject is the host, the row is about

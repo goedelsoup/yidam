@@ -30,6 +30,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Nothing beside the scripts but the scripts.
+from upgrade_sections import Unclosed, sections  # noqa: E402
+
 KEEP = 3
 SPAN = 5
 
@@ -54,25 +57,6 @@ def version(tag):
     """A sort key for a release tag, or None. A candidate sorts before its release."""
     m = TAG.fullmatch(tag)
     return m and (int(m[1]), int(m[2]), int(m[3]), m[4] is None, m[4] or "")
-
-
-def sections(text):
-    """`text` as (what precedes the first `## `, [(heading, section text)]).
-
-    Joined again, the parts are `text`. A `## ` inside a fence is an example and not a heading.
-    """
-    head, found, fence = [], [], None
-    for line in text.splitlines(keepends=True):
-        mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if fence:
-            if mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
-                fence = None
-        elif mark:
-            fence = mark[1]
-        elif line.startswith("## "):
-            found.append((line[3:].strip(), []))
-        (found[-1][1] if found else head).append(line)
-    return "".join(head), [(name, "".join(body)) for name, body in found]
 
 
 def joined(head, parts):
@@ -145,11 +129,25 @@ def plan(filed):
         raise Refused(problems)
 
     above, below = page.split(ANCHOR + "\n")
-    lead, parts = sections(below)
+
+    def read(path, text):
+        try:
+            return sections(text)
+        except Unclosed as unclosed:
+            problems.append(f"{path}: {unclosed}")
+            return "", []
+
+    # The part above by itself too: a fence left open there would hide the releases from
+    # `release.yml`, which reads the whole page.
+    read(MAIN, above)
+    read(MAIN, page)
     older = {
-        p.name: sections(p.read_text(encoding="utf-8"))
+        p.name: read(p, p.read_text(encoding="utf-8"))
         for p in DOCS.glob("upgrading-*.md") if PAGE.fullmatch(p.name)
     }
+    if problems:
+        raise Refused(list(dict.fromkeys(problems)))
+    lead, parts = sections(below)
 
     seen = {}
     for name, held in [(MAIN.name, parts), *((n, p) for n, (_, p) in older.items())]:

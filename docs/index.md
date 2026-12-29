@@ -1,14 +1,16 @@
-# yidam: a knowledge graph with a gate over it
+# Knowledge graphs in Git
 
-A yidam corpus is a git repository whose files are a knowledge graph. Every change to it
-passes a gate.
+People and agents build a graph together. Files are nodes, links are edges and Git records every change.
+The yidam CLI checks the links before you commit.
 
-- [**Guides** Learn how the graph works, build your first corpus or try a walkthrough.](guides.md)
-- [**Reference** Look up a command, connect an agent or diagnose a failed check.](reference.md)
-
-[See the rename below in a diagram](visual-guide.md#the-neighborhood-of-low-flow).
+- [**Try the quickstart** Install the CLI and repair a broken link in a sample graph.](quickstart.md)
+- [**Explore in your browser** Follow the links in a river flow study without installing anything.](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+- [**Guides** Build a graph by hand or follow an agent’s work.](guides.md)
+- [**Reference** Find a command, setting or error message.](reference.md)
 
 ## The gate, once
+
+[See the three incoming links in a diagram](visual-guide.md#the-neighborhood-of-low-flow).
 
 This runs against [`examples/streamflow/`](../examples/streamflow/), a worked corpus of eight
 instances on streamflow below dams. First, rename a node the obvious way:
