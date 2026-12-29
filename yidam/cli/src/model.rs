@@ -7,7 +7,7 @@ use crate::corpus::{link_target, CORPUS_DIR};
 use crate::embed_config::{EmbedConfig, EMBED_CONFIG_FILENAME};
 use crate::git::{genesis_date, genesis_message, head_commit_short};
 use crate::paths::{yidam_corpus_dir, yidam_decisions_dir, yidam_index_dir, yidam_skills_dir};
-use crate::walk::{walk_corpus_instances, walk_decision_files, walk_md_files, walk_ont_files};
+use crate::walk::{walk_decision_files, walk_md_files, walk_ont_files};
 
 /// A single `.ont.yml` class schema file from the corpus directory.
 pub struct OntClass {
@@ -434,6 +434,10 @@ fn domain_from_genesis(first_line: &str) -> Option<String> {
 /// that can be derived from the loaded data (rendered views, archive bytes)
 /// is computed downstream without touching the filesystem.
 pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
+    Ok(load_with_corpus(root)?.0)
+}
+
+pub(crate) fn load_with_corpus(root: &Path) -> Result<(DomainModel, crate::corpus::Corpus)> {
     let corpus_dir = yidam_corpus_dir(root);
     let decisions_dir = yidam_decisions_dir(root);
     let skills_dir = yidam_skills_dir(root);
@@ -462,21 +466,22 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
     }
 
     let mut instances = Vec::new();
-    for path in walk_corpus_instances(&corpus_dir) {
+    let (read, bytes) = crate::corpus::Corpus::with_instance_bytes(root)?;
+    for (path, content) in read.instance_paths().iter().zip(bytes) {
         // `class` and `filename` off the native path, as before #1637, so a `\` in a file
         // name on a platform where it is not a separator changes neither.
-        let class = class_of_rel(path.strip_prefix(&corpus_dir).unwrap_or(&path));
+        let class = class_of_rel(path.strip_prefix(&corpus_dir).unwrap_or(path));
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("unknown")
             .to_string();
-        let rel = crate::paths::slash(path.strip_prefix(&corpus_dir).unwrap_or(&path));
+        let rel = crate::paths::slash(path.strip_prefix(&corpus_dir).unwrap_or(path));
         instances.push(InstanceFile {
             class,
             filename,
             rel,
-            content: std::fs::read(&path)?,
+            content,
         });
     }
 
@@ -640,36 +645,38 @@ pub fn load_domain_model(root: &Path) -> Result<DomainModel> {
     // way the README's was, one layer further from anyone who would notice.
     // One reading of the corpus for both renderings, where each used to walk and parse the
     // tree for itself. See [`crate::corpus::Corpus`].
-    let read = crate::corpus::Corpus::open(root);
     let corpus_index = render_corpus_index("../corpus/", &read);
     let (graph_check, _) = render_graph_check(&read);
     let decisions_log = render_decisions_log(&decisions_dir);
     let skills_index = render_skills_index(&skills_dir);
 
-    Ok(DomainModel {
-        classes,
-        instances,
-        skills,
-        decisions,
-        roles,
-        index,
-        provenance: Provenance {
-            commit,
-            genesis,
-            domain,
-            generated_at,
-            genesis_hash,
-            corpus_id,
-            generated_by,
-            public_base: crate::public_base::of_corpus(root).unwrap_or_default(),
+    Ok((
+        DomainModel {
+            classes,
+            instances,
+            skills,
+            decisions,
+            roles,
+            index,
+            provenance: Provenance {
+                commit,
+                genesis,
+                domain,
+                generated_at,
+                genesis_hash,
+                corpus_id,
+                generated_by,
+                public_base: crate::public_base::of_corpus(root).unwrap_or_default(),
+            },
+            rendered: RenderedViews {
+                corpus_index,
+                graph_check,
+                decisions_log,
+                skills_index,
+            },
         },
-        rendered: RenderedViews {
-            corpus_index,
-            graph_check,
-            decisions_log,
-            skills_index,
-        },
-    })
+        read,
+    ))
 }
 
 /// One row of the vector index, decoded from `index/corpus.arrow`.
@@ -861,9 +868,26 @@ pub(crate) fn corpus_node(inst: &InstanceFile) -> NodeView {
     let content = crate::regen::strip_markers(&content).into_owned();
     let (parsed, _malformed): (crate::parse::CorpusInstance, _) =
         crate::corpus::parse_or_default(&content);
+    node_view(inst, content, &parsed)
+}
+
+/// Reuse the parse made for the graph when serving a freshly loaded model.
+pub(crate) fn loaded_view(inst: &InstanceFile, node: &crate::corpus::Node) -> NodeView {
+    if node.malformed.is_some() || std::str::from_utf8(&inst.content).is_err() {
+        return corpus_node(inst);
+    }
+    node_view(inst, node.prose().to_owned(), &node.inst)
+}
+
+fn node_view(
+    inst: &InstanceFile,
+    content: String,
+    parsed: &crate::parse::CorpusInstance,
+) -> NodeView {
     let path = Path::new(CORPUS_DIR).join(&inst.rel);
     let links = parsed
         .links
+        .as_deref()
         .unwrap_or_default()
         .iter()
         .filter_map(|l| {
@@ -878,8 +902,8 @@ pub(crate) fn corpus_node(inst: &InstanceFile) -> NodeView {
     NodeView {
         id: inst.id().into_string(),
         class: inst.class.clone(),
-        label: parsed.label.unwrap_or_default(),
-        description: parsed.description.unwrap_or_default(),
+        label: parsed.label.clone().unwrap_or_default(),
+        description: parsed.description.clone().unwrap_or_default(),
         content,
         links,
         origin: None,

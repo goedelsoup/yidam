@@ -170,7 +170,9 @@ pub(crate) struct Checks {
 /// walks look free.
 #[must_use]
 pub fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields) -> Checks {
-    let corpus = local::corpus(nodes);
+    // The index owns a copy of every node's text. A corpus with no
+    // local citations never needs it.
+    let corpus = std::cell::LazyCell::new(|| local::corpus(nodes));
     let found: Vec<(&Node, Vec<Finding>)> = nodes
         .iter()
         .flat_map(|n| {

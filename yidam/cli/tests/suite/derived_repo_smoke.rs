@@ -877,6 +877,12 @@ fn the_shared_gate_refuses_a_shallow_checkout() {
 #[test]
 fn the_gate_table_is_right_without_a_workflow_and_with_an_older_one() {
     let repo = Derived::bootstrap();
+    // #3115: every workflow the scaffold installs says what its token may do.
+    let doctor = text(&repo.yidam(&["doctor", "--only", "workflows"]));
+    assert!(
+        doctor.contains("none this binary lacks, and each declares its token's permissions"),
+        "{doctor}"
+    );
     let ci = repo.path().join(".github/workflows/ci.yml");
     std::fs::remove_file(&ci).unwrap();
     assert!(repo.yidam(&["regen"]).status.success());
@@ -909,8 +915,16 @@ fn the_gate_table_is_right_without_a_workflow_and_with_an_older_one() {
         doctor.contains("runs yidam graph-check, yidam lint"),
         "{doctor}"
     );
+    // #3115: an older `ci.yml` declares no permissions, and that is all the row finds in it.
     let doctor = text(&repo.yidam(&["doctor", "--only", "workflows"]));
-    assert!(doctor.contains("none this binary lacks"), "{doctor}");
+    assert!(
+        doctor.contains("no `permissions:` in `.github/workflows/ci.yml`"),
+        "{doctor}"
+    );
+    assert!(
+        !doctor.contains("does not have what is called here"),
+        "{doctor}"
+    );
 }
 
 /// The local gate reports a bad commit verb, over the commits this branch adds and no more.

@@ -115,8 +115,9 @@ impl Edges {
         let mut incoming: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
         let mut out: Vec<Vec<Edge>> = Vec::with_capacity(nodes.len());
         for (i, n) in nodes.iter().enumerate() {
-            let mut edges = Vec::new();
-            for (index, l) in n.inst.links.iter().flatten().enumerate() {
+            let links = n.inst.links.as_deref().unwrap_or_default();
+            let mut edges = Vec::with_capacity(links.len());
+            for (index, l) in links.iter().enumerate() {
                 let Some(target) = l.target.as_deref() else {
                     continue;
                 };
@@ -143,7 +144,11 @@ impl Edges {
 
     /// Whether `path` is a node of this corpus — membership without reading the filesystem.
     pub fn holds(&self, path: &Path) -> bool {
-        self.by_path.contains_key(&normalize(path))
+        self.index_of(path).is_some()
+    }
+
+    pub(crate) fn index_of(&self, path: &Path) -> Option<usize> {
+        self.by_path.get(&normalize(path)).copied()
     }
 
     /// Every link node `i` authored, in the order the file wrote them.
