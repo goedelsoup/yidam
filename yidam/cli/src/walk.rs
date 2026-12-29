@@ -151,17 +151,30 @@ pub fn walk_rust_files(dir: &Path) -> Vec<PathBuf> {
 // Instance .yml files live at depth >= 2 inside the corpus dir (inside class subdirs).
 // Depth 1 files ending in .ont.yml are class schema files, not instances.
 pub fn walk_corpus_instances(corpus: &Path) -> Vec<PathBuf> {
-    walk_files(
+    // Split at class directories. WalkDir still owns symlink and git pruning.
+    let dirs = walk_files(
         corpus,
-        ANY_DEPTH,
+        1,
         |_| true,
-        |e| {
-            e.file_type().is_file()
-                && e.depth() >= 2
-                && e.path().extension().is_some_and(|x| x == "yml")
-                && !e.file_name().to_string_lossy().ends_with(".ont.yml")
-        },
-    )
+        |e| e.depth() == 1 && e.file_type().is_dir() && not_git(e),
+    );
+    let mut paths: Vec<_> = crate::corpus::load::ordered_map(&dirs, |dir| {
+        walk_files(
+            dir,
+            ANY_DEPTH,
+            |_| true,
+            |e| {
+                e.file_type().is_file()
+                    && e.path().extension().is_some_and(|x| x == "yml")
+                    && !e.file_name().to_string_lossy().ends_with(".ont.yml")
+            },
+        )
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    paths.sort();
+    paths
 }
 
 // Class schema files live directly in the corpus dir and end in .ont.yml.

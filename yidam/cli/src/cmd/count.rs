@@ -64,9 +64,12 @@ pub struct CountReport {
 /// only what is shown — so nothing is lost by projecting nothing, and the rows are not built.
 ///
 /// The outer error is [`query::run`]'s: a `tonpa.lock` that does not load (#1995).
-fn answer(root: &Path, text: &str) -> Result<std::result::Result<usize, query::check::Rejection>> {
-    let report = query::run(
-        root,
+fn answer(
+    graph: &query::Graph,
+    text: &str,
+) -> Result<std::result::Result<usize, query::check::Rejection>> {
+    let report = query::run_graph(
+        graph,
         text,
         &query::Options {
             limit: 0,
@@ -81,7 +84,7 @@ fn answer(root: &Path, text: &str) -> Result<std::result::Result<usize, query::c
 
 /// The same answer, in the shape `--format json` publishes.
 fn run_one(root: &Path, text: &str) -> Result<CountReport> {
-    let (matched, rejected) = match answer(root, text)? {
+    let (matched, rejected) = match answer(&query::Graph::load(root), text)? {
         Ok(n) => (Some(n), None),
         Err(rejection) => (None, Some(rejection)),
     };
@@ -217,12 +220,18 @@ fn in_document(text: &str, node_file: bool) -> Vec<(String, String)> {
 /// whatever it holds, and this says which block and why. Every block is visited before the
 /// failure, so one bad query does not hide the next.
 pub fn block(root: Option<&Path>) -> Result<()> {
+    block_from(root, None)
+}
+
+pub(crate) fn block_from(root: Option<&Path>, read: Option<crate::corpus::Corpus>) -> Result<()> {
     let resolved = crate::paths::resolve_root(root)?;
     let blocks = blocks(&resolved)?;
     if blocks.is_empty() {
         return Ok(());
     }
 
+    let graph =
+        query::Graph::from_corpus(read.unwrap_or_else(|| crate::corpus::Corpus::open(&resolved)));
     // Each distinct query once, however many blocks publish it. Two sentences citing the same
     // figure are the case this exists for — *"44 districts … of those 44 districts"* — and
     // running the traversal twice for them would make the generator's cost a function of how
@@ -231,7 +240,7 @@ pub fn block(root: Option<&Path>) -> Result<()> {
         BTreeMap::new();
     for b in &blocks {
         if let std::collections::btree_map::Entry::Vacant(e) = answers.entry(b.query.as_str()) {
-            e.insert(answer(&resolved, &b.query)?);
+            e.insert(answer(&graph, &b.query)?);
         }
     }
 

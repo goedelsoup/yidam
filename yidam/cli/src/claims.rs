@@ -109,6 +109,7 @@
 //! - `open`: which nodes carry an open claim, and which of those are still owed.
 
 mod edges;
+pub(crate) use edges::count_edges_of;
 mod fields;
 mod open;
 mod serve;
@@ -122,11 +123,10 @@ pub use edges::{
 pub(crate) use edges::{
     link_tag_spellings, mask_links, mask_links_and_records, mask_outside_links,
 };
+#[cfg(test)]
+pub use fields::count_structural;
 pub(crate) use fields::declared_claim_fields;
-use fields::structural_values;
-pub use fields::{
-    count_structural, entry_field, undeclared_structural_tags, ClaimFields, CLAIM_PROPERTY_TYPE,
-};
+pub use fields::{entry_field, undeclared_structural_tags, ClaimFields, CLAIM_PROPERTY_TYPE};
 pub(crate) use open::unanswerable_misuses;
 pub use open::{has_open_claim, is_question_node, owes, Terminal};
 #[cfg(test)]
@@ -225,40 +225,34 @@ pub(crate) fn count_in_node_reading_records(text: &str, fields: &[String]) -> Cl
 
 /// The tally of a node whose prose pass reads `masked` and whose structural pass reads `text`.
 fn count_in_masked_node(masked: &str, text: &str, fields: &[String]) -> ClaimCounts {
-    let mut counts = count_in_source(masked);
-    let structural = count_structural(text, fields);
-    let bracketed = count_bracketed_structural(text, fields);
+    let counts = count_in_source(masked);
+    let (structural, bracketed) = fields::structural_counts(text, fields);
+    combine(counts, structural, bracketed)
+}
+
+/// Status needs both answers. Share the masked prose and structural parse,
+/// keeping finding records in the open predicate alone.
+pub(crate) fn status_counts(node: &crate::corpus::Node, fields: &[String]) -> (bool, ClaimCounts) {
+    let text = &node.text;
+    let label = node.inst.label.as_deref().unwrap_or_default();
+    let masked = crate::markdown::mask_fenced(&mask_links_and_records(text));
+    let (structural, bracketed) = fields::node_counts(node, fields);
+    let open = open::open_in(label, text, &masked, || structural.open > 0);
+    let mut counts = ClaimCounts::default();
+    tally(&masked, &mut counts);
+    (open, combine(counts, structural, bracketed))
+}
+
+fn combine(
+    mut counts: ClaimCounts,
+    structural: ClaimCounts,
+    bracketed: ClaimCounts,
+) -> ClaimCounts {
     counts.add(structural);
     // Subtract what both passes saw.
     counts.verified -= bracketed.verified.min(counts.verified);
     counts.inference -= bracketed.inference.min(counts.inference);
     counts.open -= bracketed.open.min(counts.open);
-    counts
-}
-
-/// Structural values that are *also* visible to the text scan, i.e. already bracketed.
-fn count_bracketed_structural(text: &str, fields: &[String]) -> ClaimCounts {
-    let mut counts = ClaimCounts::default();
-    if fields.is_empty() {
-        return counts;
-    }
-    let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
-        return counts;
-    };
-    let mut values = Vec::new();
-    structural_values(&doc, fields, &mut values);
-    for v in values {
-        let trimmed = v.trim();
-        if !trimmed.starts_with('[') {
-            continue;
-        }
-        match tag_of(trimmed) {
-            Some(VERIFIED) => counts.verified += 1,
-            Some(INFERENCE) => counts.inference += 1,
-            Some(OPEN) => counts.open += 1,
-            _ => {}
-        }
-    }
     counts
 }
 
@@ -477,6 +471,50 @@ pub fn count_in_source(text: &str) -> ClaimCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn combined_status_agrees_with_the_individual_claim_readers() {
+        for (text, field) in [
+            ("description: '[open] one'\n", "standing"),
+            ("standing: '[verified]'\n", "standing"),
+            ("standing: open\n", "standing"),
+            ("standing: [", "standing"),
+            ("links:\n  - claim_tag: open\n", "claim_tag"),
+            (
+                "description: '[open — unanswerable: superseded] text'\n",
+                "standing",
+            ),
+            (
+                "standing: open\nproperties: {standing: [verified, inference]}\n",
+                "standing",
+            ),
+            (
+                "properties: {effects: [{tag: open}, {tag: ['[verified]', inference]}]}\n",
+                "effects[].tag",
+            ),
+            ("label: open\n", "label"),
+            ("links: invalid\nproperties: {standing: open}\n", "standing"),
+            (
+                "standing: '<!-- REGEN: yidam signal x -->open<!-- /REGEN -->'\n",
+                "standing",
+            ),
+        ] {
+            for prefix in ["", "label: '? question'\n"] {
+                let node =
+                    crate::corpus::Node::parse("x.yml".into(), "x.yml", format!("{prefix}{text}"));
+                let label = node.inst.label.as_deref().unwrap_or_default();
+                let fields = [field.to_owned()];
+                assert_eq!(
+                    status_counts(&node, &fields),
+                    (
+                        has_open_claim(label, &node.text, &fields),
+                        count_in_node(&node.text, &fields)
+                    ),
+                    "{}",
+                    node.text
+                );
+            }
+        }
+    }
 
     /// The arms that keep this module from publishing claims nobody made, on a scoped tag.
     ///

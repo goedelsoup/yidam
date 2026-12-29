@@ -106,8 +106,12 @@ pub fn edge_claims_of(inst: &crate::parse::CorpusInstance) -> Vec<ServedClaim> {
 
 /// The list form of [`edge_claims`], as a tally.
 pub fn count_in_edges(text: &str) -> ClaimCounts {
+    count_edges_of(&crate::parse::parse_instance(text))
+}
+
+pub(crate) fn count_edges_of(inst: &crate::parse::CorpusInstance) -> ClaimCounts {
     let mut counts = ClaimCounts::default();
-    for claim in edge_claims(text) {
+    for claim in edge_claims_of(inst) {
         match claim.standing {
             "verified" => counts.verified += 1,
             "inference" => counts.inference += 1,
