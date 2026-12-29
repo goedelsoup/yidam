@@ -3514,6 +3514,10 @@ with a gate over it. Creating one where you are standing is a larger thing to do
 subject is a `genesis:` naming your domain. `export` and `bundle` read it back later, and only
 you know the domain.
 
+It also refuses, before writing anything, where git ignores a file it would write. `git add -A`
+would leave that file out of the genesis commit without saying so. The message names each file and
+the rule (#3027).
+
 It refuses a tree that already holds a `.yidam/`, the way `clone` and `overlay` do. To add a
 class to a corpus that exists, write its `.ont.yml` beside the others.
 [first-corpus-by-hand.md](first-corpus-by-hand.md) explains the shape `init` writes.

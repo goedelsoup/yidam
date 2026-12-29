@@ -28,6 +28,10 @@
 //! **It does not commit.** The first commit's subject is a `genesis:` naming the domain, and
 //! only the person knows the domain. `export` and `bundle` read it later. `--example` is the
 //! exception, because an example's domain is known: see `init_example.rs` (#2271).
+//!
+//! **It refuses where git ignores a file it would write** (#3027). The commit is the person's,
+//! and `git add -A` leaves an ignored file out without saying so. The gates read the disk and
+//! pass, and a clone of that commit holds no corpus.
 
 use anyhow::{bail, Result};
 use std::fmt::Write as _;
@@ -474,6 +478,10 @@ fn init_into(root: &Path, named: &[String]) -> Result<Vec<PathBuf>> {
     if !root.join(AGENTS).exists() {
         files.push(agents_file());
     }
+    // Asked before the first byte, and after the refusal outside git, where there is nothing
+    // to ask.
+    let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+    super::init_example::require_nothing_ignored(root, "`init` writes", &rels)?;
     let mut written = Vec::new();
     for file in files {
         let path = root.join(&file.rel);

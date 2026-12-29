@@ -206,7 +206,8 @@ fn require_empty_index(root: &Path, name: &str) -> Result<()> {
     );
 }
 
-/// Refuse a repository whose exclude rules cover a file of the example (#2869).
+/// Refuse a repository whose exclude rules cover a file about to be written (#2869, #3027).
+/// `which` says whose files they are, and reads after "file(s)".
 ///
 /// `git add` refuses an ignored path, and by then the files are written and some are staged, which
 /// a second run refuses. `add -f` was the other fix. It would commit a file under a name the
@@ -214,8 +215,8 @@ fn require_empty_index(root: &Path, name: &str) -> Result<()> {
 ///
 /// git is asked rather than the rules read, because they come from `core.excludesFile`,
 /// `info/exclude` and any `.gitignore` above a path, none of which the paths need to exist for.
-fn require_nothing_ignored(root: &Path, name: &str, corpus: &[(&str, &[u8])]) -> Result<()> {
-    let asked: String = corpus.iter().map(|(rel, _)| format!("{rel}\0")).collect();
+pub(super) fn require_nothing_ignored(root: &Path, which: &str, rels: &[&str]) -> Result<()> {
+    let asked: String = rels.iter().map(|rel| format!("{rel}\0")).collect();
     let out = crate::git::Git::new(root)
         .args(["check-ignore", "--verbose", "-z", "--stdin"])
         .stdin(asked)
@@ -239,7 +240,7 @@ fn require_nothing_ignored(root: &Path, name: &str, corpus: &[(&str, &[u8])]) ->
         return Ok(());
     }
     bail!(
-        "git ignores {} file(s) of the {name} example in {}, so they cannot be committed\n{}  \
+        "git ignores {} file(s) {which} in {}, so they cannot be committed\n{}  \
          Take the rule out or narrow it, and run this again. Nothing has been written.\n  \
          For a rule in your global excludes file, this sets it aside in this repository alone:\n      \
          git config core.excludesFile /dev/null",
@@ -479,7 +480,8 @@ pub(super) fn write_example(root: &Path, name: &str) -> Result<WrittenExample> {
         );
     }
     require_empty_index(root, name)?;
-    require_nothing_ignored(root, name, &corpus)?;
+    let rels: Vec<&str> = corpus.iter().map(|(rel, _)| *rel).collect();
+    require_nothing_ignored(root, &format!("of the {name} example"), &rels)?;
     let commits = history(name, files)?;
 
     let subjects = match commits {
