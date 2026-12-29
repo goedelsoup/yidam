@@ -26,7 +26,8 @@
 //! - **Versions:** TLS 1.3 and 1.2, `rustls::ALL_VERSIONS`, as reqwest passed with no minimum
 //!   or maximum set.
 //! - **Roots:** the operating system's store, through `rustls-native-certs`, which honours
-//!   `SSL_CERT_FILE` and `SSL_CERT_DIR` before the platform store. See [`roots`].
+//!   `SSL_CERT_FILE` and `SSL_CERT_DIR` before the platform store. See [`roots`]. Read once a
+//!   run, where reqwest read it for each client (#2716). See [`Native`].
 //! - **ALPN:** `h2` then `http/1.1`. A preconfigured config is used as given, so this module
 //!   sets what reqwest would have set; without it every connection would speak HTTP/1.1.
 //!
@@ -41,7 +42,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -84,13 +85,44 @@ pub enum Limit {
 
 /// An HTTP client for a connection that leaves this process.
 ///
-/// Loads the native root store on every call, as reqwest did on every build: the store is read
-/// where the client is made, so a certificate an operator adds is seen by the next client.
+/// The first call reads the native root store and the rest of the run uses what it found, so a
+/// certificate an operator adds is seen by the next run and not by a `serve` already running.
 pub fn client(options: Options) -> Result<reqwest::Client> {
-    build(options, roots(rustls_native_certs::load_native_certs())?)
+    build(options, native_roots()?)
 }
 
-fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
+/// The native root store, as this run first found it.
+fn native_roots() -> Result<Arc<RootCertStore>> {
+    static NATIVE: Native = Native(Mutex::new(None));
+    NATIVE.get(rustls_native_certs::load_native_certs)
+}
+
+/// The root store once it has been read (#2716). Reading it opens the operating system's
+/// keychain or parses its whole bundle, and a command may build several clients.
+///
+/// A store that was refused, or that yielded nothing, is not kept: under `serve` that would make
+/// one bad read last until a restart. The lock is held while reading, so two first calls read
+/// once.
+struct Native(Mutex<Option<Arc<RootCertStore>>>);
+
+impl Native {
+    fn get(
+        &self,
+        load: impl FnOnce() -> rustls_native_certs::CertificateResult,
+    ) -> Result<Arc<RootCertStore>> {
+        let mut held = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(read) = held.as_ref() {
+            return Ok(Arc::clone(read));
+        }
+        let read = Arc::new(roots(load())?);
+        if !read.is_empty() {
+            *held = Some(Arc::clone(&read));
+        }
+        Ok(read)
+    }
+}
+
+fn build(options: Options, roots: impl Into<Arc<RootCertStore>>) -> Result<reqwest::Client> {
     let mut b = reqwest::Client::builder().use_preconfigured_tls(tls(roots)?);
     // reqwest's default adds the address before a redirect to the request after it.
     b = b.referer(false);
@@ -186,7 +218,7 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(provider)
 }
 
-fn tls(roots: RootCertStore) -> Result<rustls::ClientConfig> {
+fn tls(roots: impl Into<Arc<RootCertStore>>) -> Result<rustls::ClientConfig> {
     let mut config = rustls::ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(rustls::ALL_VERSIONS)?
         .with_root_certificates(roots)
@@ -211,10 +243,10 @@ pub struct Negotiated {
 /// here uses, then report the key exchange it settled on. Nothing is sent after the handshake.
 ///
 /// reqwest does not expose the rustls connection, so a request cannot say. The roots are the
-/// native store, as [`client`] loads them: a server whose certificate does not verify has no
+/// native store, as [`client`] has them: a server whose certificate does not verify has no
 /// answer to give and the error says why.
 pub fn negotiated_group(host: &str, port: u16, timeout: Duration) -> Result<Negotiated> {
-    let config = Arc::new(tls(roots(rustls_native_certs::load_native_certs())?)?);
+    let config = Arc::new(tls(native_roots()?)?);
     probe(config, host, port, timeout)
 }
 
@@ -598,6 +630,29 @@ mod tests {
         assert_eq!(roots(loaded).unwrap().len(), 1);
     }
 
+    /// Every client of a run shares one reading of the store (#2716), and a reading that failed
+    /// or found nothing is not the one shared.
+    #[test]
+    fn the_root_store_is_read_once_and_a_bad_reading_is_not_kept() {
+        let native = Native(Mutex::new(None));
+        let good = || rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
+        let mut unparseable = rustls_native_certs::CertificateResult::default();
+        unparseable.certs.push(CertificateDer::from(vec![0u8; 4]));
+        native.get(|| unparseable).unwrap_err();
+        assert!(native.get(Default::default).unwrap().is_empty());
+        let first = native.get(good).unwrap();
+        assert_eq!(first.len(), 1);
+        let again = native.get(|| panic!("the store was read again")).unwrap();
+        assert!(Arc::ptr_eq(&first, &again));
+    }
+
+    /// The reading [`client`] uses is shared, where this machine has a root store to read.
+    #[test]
+    fn the_native_roots_are_one_reading_for_the_whole_run() {
+        let (first, again) = (native_roots().unwrap(), native_roots().unwrap());
+        assert!(first.is_empty() || Arc::ptr_eq(&first, &again));
+    }
+
     #[test]
     fn an_empty_store_is_not_an_error() {
         let loaded = rustls_native_certs::CertificateResult::default();
@@ -818,8 +873,7 @@ mod tests {
     #[ignore = "reaches AWS and GitHub over the network"]
     fn live_endpoints_negotiate_the_hybrid_or_fall_back() {
         fn negotiate(host: &str) -> rustls::NamedGroup {
-            let config =
-                Arc::new(tls(roots(rustls_native_certs::load_native_certs()).unwrap()).unwrap());
+            let config = Arc::new(tls(native_roots().unwrap()).unwrap());
             let name = rustls::pki_types::ServerName::try_from(host.to_string()).unwrap();
             let mut conn = rustls::ClientConnection::new(config, name).unwrap();
             let mut sock = std::net::TcpStream::connect((host, 443)).unwrap();
