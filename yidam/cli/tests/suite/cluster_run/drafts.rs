@@ -968,6 +968,104 @@ fn a_branch_the_sweep_could_not_see_is_not_moved() {
     assert_eq!(s.proposals(), format!("{main} propose/{short}"));
 }
 
+/// Sweep with `tmp` as the machine's temporary directory and git tracing itself to `trace`.
+#[cfg(unix)]
+fn sweep_watched(s: &Server, tmp: &Path, trace: &Path) -> (Value, String, i32) {
+    std::fs::create_dir_all(tmp).unwrap();
+    let o = crate::common::yidam()
+        .current_dir(s.c.work.path())
+        .args(["cluster", "land", "--drafts", "--format", "json"])
+        .arg("--remote")
+        .arg(s.c.remote())
+        .args(["--vault-url", &s.c.vault_url()])
+        .env("TMPDIR", tmp)
+        .env("GIT_TRACE", trace)
+        .env("GIT_CONFIG_GLOBAL", s.c.work.path().join("gitconfig"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+    let v: Value = serde_json::from_slice(&o.stdout)
+        .unwrap_or_else(|e| panic!("the sweep printed no record: {e}\n{stderr}"));
+    (v["record"].clone(), stderr, o.status.code().unwrap_or(-1))
+}
+
+/// A clone that cannot be removed costs no draft its outcome: not the one it was made for, and
+/// not the one after it (#3010).
+///
+/// The fault is a directory nobody may write in, put in the first draft's clone as its commits
+/// arrive. It is opened again as the second draft's arrive, so the sweep can clear it at the end.
+#[cfg(unix)]
+#[test]
+fn a_clone_that_cannot_be_removed_stops_no_draft() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = Server::new();
+    let honest = s.honest();
+    let mut hostile = honest.clone();
+    hostile.record["base"] = json!("0".repeat(40));
+    let (honest_id, hostile_id) = (s.put(&honest), s.put(&hostile));
+    let first = (&honest_id).min(&hostile_id);
+
+    let work = s.c.work.path();
+    let hooks = work.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("reference-transaction");
+    let marker = work.join("locked");
+    // git runs this inside the repository whose refs move. Only a draft's clone has this ref.
+    let body = format!(
+        "#!/bin/sh\n[ \"$1\" = committed ] || exit 0\ngrep -q refs/yidam/draft || exit 0\n\
+         if [ -e '{0}' ]; then chmod 755 \"$(cat '{0}')\"; exit 0; fi\n\
+         mkdir held && touch held/file && chmod 555 held && echo \"$PWD/held\" > '{0}'\n",
+        marker.display()
+    );
+    std::fs::write(&hook, body).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = work.join("gitconfig");
+    let had = std::fs::read_to_string(&config).unwrap();
+    let set = format!("{had}[core]\n\thooksPath = {}\n", hooks.display());
+    std::fs::write(config, set).unwrap();
+
+    let tmp = work.join("tmp");
+    let (swept, stderr, code) = sweep_watched(&s, &tmp, &work.join("trace"));
+    assert!(marker.exists(), "the fault was never made: {stderr}");
+    assert_eq!(code, 0, "{swept}\n{stderr}");
+    assert_eq!(swept["left"], json!([]), "{swept}");
+    s.assert_landed(&honest_id, &honest);
+    let said = s.settled(&hostile_id).unwrap();
+    assert!(
+        super::s(&said["reason"]).contains("names a base other than"),
+        "{said}"
+    );
+    let warned: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("was not removed"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{stderr}");
+    assert!(warned[0].contains(first.as_str()), "{stderr}");
+    let over: Vec<_> = std::fs::read_dir(&tmp).unwrap().flatten().collect();
+    assert!(over.is_empty(), "left behind: {over:?}");
+}
+
+/// `git fetch` starts `git maintenance` and does not wait for it. For a long chain that wrote a
+/// commit-graph into the draft's clone while the sweep was removing it (#3010).
+#[cfg(unix)]
+#[test]
+fn a_sweep_leaves_no_git_running_in_a_drafts_clone() {
+    let s = Server::new();
+    let mut left = s.honest();
+    // Refused after its commits are fetched, and so before a push, which has the remote tidy.
+    left.record["base"] = json!("0".repeat(40));
+    let id = s.put(&left);
+    let trace = s.c.work.path().join("trace");
+    let (swept, stderr, code) = sweep_watched(&s, &s.c.work.path().join("tmp"), &trace);
+    assert_eq!(code, 0, "{swept}\n{stderr}");
+    assert!(s.settled(&id).is_some(), "{swept}");
+    let ran = std::fs::read_to_string(trace).unwrap();
+    assert!(ran.contains("fetch -q --no-tags"), "{ran}");
+    assert!(!ran.contains("git maintenance run"), "{ran}");
+    assert!(!ran.contains("git gc"), "{ran}");
+}
+
 /// A draft another sweep settled after this one listed it is left as it was settled.
 #[cfg(unix)]
 #[test]

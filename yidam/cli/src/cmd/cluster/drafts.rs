@@ -312,8 +312,9 @@ impl Lander<'_> {
         let draft = self.record_of(id, &name)?;
         // A clone of its own, sharing the sweep's objects and adding to none of them. In one
         // clone a draft could lean on commits an earlier one brought, and what became of it
-        // would depend on what else was waiting.
-        let repo = self.scratch.join("draft.git");
+        // would depend on what else was waiting. A path of its own too, so a clone that could
+        // not be made or removed is in no later draft's way (#3010).
+        let repo = self.scratch.join(format!("draft-{id}.git"));
         Git::new(self.scratch)
             .args(["clone", "-q", "--bare", "--shared"])
             .arg(self.root)
@@ -325,7 +326,14 @@ impl Lander<'_> {
             ..*self
         };
         let stood = alone.stand(&draft);
-        std::fs::remove_dir_all(&repo).context("removing the draft's scratch clone")?;
+        // Not the draft's outcome, which is decided by now. The sweep's scratch directory is
+        // removed at the end, and what is left here goes with it.
+        if let Err(e) = std::fs::remove_dir_all(&repo) {
+            crate::stderr::log_line!(
+                "warning: draft {id} was decided, and its scratch clone {} was not removed: {e}",
+                repo.display()
+            );
+        }
         stood.map(Some)
     }
 
@@ -399,6 +407,9 @@ impl Lander<'_> {
         }
         let fetched = Git::new(self.root)
             .config("fetch.fsckObjects", "true")
+            // Otherwise git leaves `maintenance run --auto` behind it in the background, which
+            // for a long chain writes a commit-graph into the clone as it is removed (#3010).
+            .config("maintenance.auto", "false")
             .args(["fetch", "-q", "--no-tags"])
             .arg(&file)
             .arg(format!("+{OUT_REF}:{INCOMING}"))
