@@ -1,6 +1,6 @@
 {
   "description": "Knowledge graphs in git that people and agents write together, with a CLI that checks every change",
-  "homepage": "https://yidam.goedelsoup.io/docs/",
+  "homepage": "https://yidam.goedelsoup.io/",
   "topics": [
     "claude-code",
     "claude-code-plugin",
