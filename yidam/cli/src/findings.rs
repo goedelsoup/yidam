@@ -270,15 +270,14 @@ fn render(findings: &[Finding]) -> String {
         if !f.opened_at.is_empty() {
             let _ = writeln!(out, "      opened_at: {}", f.opened_at);
         }
-        let _ = writeln!(out, "      detail: {}", quote(&f.detail));
+        let _ = writeln!(
+            out,
+            "      detail: {}",
+            crate::yaml_text::single_quoted(&f.detail)
+        );
         let _ = writeln!(out, "      standing: {}", f.standing);
     }
     out
-}
-
-/// A YAML single-quoted scalar. The detail is the finding's own words and may hold anything.
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
 }
 
 /// The line range of an existing top-level `yidam:` block within `yaml`, if any.
@@ -422,6 +421,30 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2703: the detail was written between single quotes with nothing escaped, so one holding
+    /// a line break ended its scalar on the next line and the whole block stopped reading.
+    #[test]
+    fn a_detail_holding_a_line_break_or_a_control_character_reads_back() {
+        for detail in [
+            "one\ntwo",
+            "a\tb",
+            "it's\r\nhere",
+            "bell\u{7}",
+            "plain 'words'",
+        ] {
+            let f = Finding::open("orphan-in", detail, "4f2a1c9");
+            let out = write("class: x\n", std::slice::from_ref(&f)).unwrap();
+            assert_eq!(parse(&out), [f], "{out}");
+        }
+        // What needs no escape is written as it always was.
+        let out = write(
+            "class: x\n",
+            &[Finding::open("orphan-in", "it's so", "4f2a1c9")],
+        )
+        .unwrap();
+        assert!(out.contains("      detail: 'it''s so'\n"), "{out}");
+    }
 
     const NODE: &str = "class: gage\nlabel: Canyon\ndescription: |\n  It measures flow.\nproperties:\n  claim_tag: verified\nlinks:\n  - target: ../gage.ont.yml\n    relationship: instance-of\n";
 

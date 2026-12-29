@@ -11,9 +11,10 @@ use std::path::Path;
 
 use yidam_core::yaml::{Mapping, Value};
 
-use super::migrate::{file_eol, opens_block, rel, settle_ends, unquoted, MigrateReport};
+use super::migrate::{file_eol, opens_block, rel, settle_ends, MigrateReport};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
+use crate::yaml_text::unquoted;
 
 /// The blocks a restructuring edits. Absent, null and empty mean the same thing for each.
 const BLOCKS: [&str; 3] = ["properties", "links", "edges"];
@@ -406,7 +407,7 @@ impl Doc {
     fn set_key(&mut self, key: &str, to: &str) -> Result<Edit, String> {
         let (n, from) = match self.header(key) {
             Some(n) => {
-                let Some((from, till, value)) = super::rename::value_on(&self.lines[n].0, key)
+                let Some((from, till, value)) = crate::yaml_text::scalar_on(&self.lines[n].0, key)
                 else {
                     return Err(format!(
                         "{}:{}: `{key}` is written in a form this cannot edit",
@@ -453,7 +454,7 @@ impl Doc {
     }
 }
 
-/// `field:` on a line of a list item, as [`super::rename::value_on`] reads it.
+/// `field:` on a line of a list item, as [`crate::yaml_text::scalar_on`] reads it.
 fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, String)> {
     let body = line.trim_start();
     let key = match first {
@@ -463,7 +464,7 @@ fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, Strin
     if key_of(key) != Some(field) {
         return None;
     }
-    super::rename::value_on(line, field)
+    crate::yaml_text::scalar_on(line, field)
 }
 
 impl Taken {

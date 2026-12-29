@@ -161,6 +161,9 @@ mod warehouse;
 mod workflow_calls;
 /// What a linked worktree on a detached HEAD can do next (#2563).
 mod worktree;
+/// YAML read and written a line at a time (#2703). Below `cmd`, so that `findings` writes a
+/// record's `detail` by the rule the commands write every other scalar by.
+mod yaml_text;
 #[doc(hidden)]
 pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 

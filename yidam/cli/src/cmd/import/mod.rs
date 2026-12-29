@@ -500,41 +500,41 @@ fn read_note(path: &Path, rel: &str) -> Refusable<Note> {
 }
 
 /// The frontmatter's keys, the body after it, and the line the body starts on.
+///
+/// The fences are where [`crate::parse::split_frontmatter`] finds them, the one rule every
+/// reader of a header goes by (#2703): the note opens with a `---` line and the next one closes
+/// it.
 fn split_frontmatter(text: &str) -> Refusable<(Vec<String>, &str, usize)> {
-    let Some(rest) = text.strip_prefix("---\n") else {
-        return Ok((vec![], text, 1));
-    };
-    let mut offset = 0;
-    for (n, line) in rest.split_inclusive('\n').enumerate() {
-        if matches!(line.trim_end(), "---" | "...") {
-            let yaml = &rest[..offset];
-            let keys = match yidam_core::yaml::from_str::<yidam_core::yaml::Value>(yaml) {
-                Ok(yidam_core::yaml::Value::Mapping(m)) => m
-                    .keys()
-                    .map(|k| match k {
-                        yidam_core::yaml::Value::String(s) => s.clone(),
-                        other => yidam_core::yaml::to_string(other)
-                            .unwrap_or_default()
-                            .trim()
-                            .to_string(),
-                    })
-                    .collect(),
-                Ok(yidam_core::yaml::Value::Null) => vec![],
-                Ok(_) => {
-                    return Err((Some(1), "its frontmatter is not a mapping of keys".into()));
-                }
-                Err(e) => return Err((Some(1), format!("its frontmatter is not YAML: {e}"))),
-            };
-            let body = &rest[offset + line.len()..];
-            // Line 1 opens the block, and `n + 2` is the line that closes it.
-            return Ok((keys, body, n + 3));
+    use yidam_core::yaml::Value;
+    let split = match crate::parse::split_frontmatter(text) {
+        Ok(Some(split)) => split,
+        Ok(None) => return Ok((vec![], text, 1)),
+        Err(_) => {
+            return Err((
+                Some(1),
+                "its frontmatter opens on line 1 and never closes".into(),
+            ))
         }
-        offset += line.len();
-    }
-    Err((
-        Some(1),
-        "its frontmatter opens on line 1 and never closes".into(),
-    ))
+    };
+    let keys = match yidam_core::yaml::from_str::<Value>(split.yaml) {
+        Ok(Value::Mapping(m)) => m
+            .keys()
+            .map(|k| match k {
+                Value::String(s) => s.clone(),
+                other => yidam_core::yaml::to_string(other)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            })
+            .collect(),
+        Ok(Value::Null) => vec![],
+        Ok(_) => {
+            return Err((Some(1), "its frontmatter is not a mapping of keys".into()));
+        }
+        Err(e) => return Err((Some(1), format!("its frontmatter is not YAML: {e}"))),
+    };
+    let first = text[..split.body_offset].matches('\n').count() + 1;
+    Ok((keys, split.body, first))
 }
 
 /// A note's node, and the links in it that dangle; or why the note is refused.
@@ -762,6 +762,20 @@ fn render(r: &Notes, dry_run: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2703: the opening fence was the bytes `---\n` and a `...` line closed the block, neither
+    /// of which is the parser's rule. A note opening `--- ` kept its header as its first lines of
+    /// prose.
+    #[test]
+    fn the_fences_are_the_ones_every_reader_of_a_header_finds() {
+        let (keys, body, first) = split_frontmatter("--- \ntags: [a]\n--- \nline four\n").unwrap();
+        assert_eq!(
+            (keys, body, first),
+            (vec!["tags".to_string()], "line four\n", 4)
+        );
+        let err = split_frontmatter("---\ntags: [a]\n...\nbody\n").unwrap_err();
+        assert!(err.1.contains("never closes"), "{}", err.1);
+    }
 
     #[test]
     fn frontmatter_is_read_for_its_keys_and_the_body_line_is_counted() {

@@ -337,6 +337,16 @@ pub fn parse_frontmatter_reporting(text: &str) -> (Frontmatter, Option<String>) 
 // that the SDKs' findings mask reads a catalog entry's header by the parser's own rule.
 pub(crate) use yidam_core::frontmatter::split_frontmatter;
 
+/// The line the closing fence is on, counting from 0 as [`str::lines`] does, for a header that
+/// opens on the text's first line; none where [`split_frontmatter`] finds no closed header.
+///
+/// For the editors that locate an edit by line number (#2703): each scanned for the fences
+/// itself, and now asks the one place that decides where a header stops.
+pub(crate) fn closing_fence_line(text: &str) -> Option<usize> {
+    let split = split_frontmatter(text).ok()??;
+    Some(text[..split.yaml_offset + split.yaml.len()].lines().count())
+}
+
 /// The YAML inside a document's frontmatter block, as [`split_frontmatter`] finds it after
 /// leading whitespace.
 fn frontmatter_yaml(text: &str) -> Result<Option<&str>, &'static str> {

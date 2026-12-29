@@ -38,8 +38,8 @@ use super::bench::questions::{question_line, read_questions};
 use super::migrate_blocks::key_token;
 use super::rename::{ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Unhandled};
 use super::rename_filters::{Change as FilterChange, Reading};
-use super::yaml_text::{needs_escape, one_line, quoted};
 use crate::corpus::id::{NodeId, CORPUS_DIR};
+use crate::yaml_text::{needs_escape, one_line, quoted};
 
 /// A file under `.yidam/bench/` that names nodes.
 #[derive(Debug)]
