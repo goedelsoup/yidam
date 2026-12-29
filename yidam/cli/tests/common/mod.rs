@@ -189,6 +189,38 @@ pub fn install_pin(root: &Path) {
     std::fs::copy(env!("CARGO_BIN_EXE_yidam"), bin.join("yidam")).expect("installing the pin");
 }
 
+/// Each heading on a page of upgrade notes, with its `#`s and the line it is on, from 1.
+///
+/// Asked of `scripts/upgrade_sections.py`, which is what the release and the filing read a page
+/// with. A gate with a second opinion about code fences could pass a note the release cuts (#3079).
+pub fn note_headings(text: &str) -> Vec<(usize, String)> {
+    use std::io::Write;
+    let mut child = cleared("python3")
+        .arg(repo_root().join("scripts/upgrade_sections.py"))
+        .args(["--headings", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("python3 runs scripts/upgrade_sections.py");
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    stdin
+        .write_all(text.as_bytes())
+        .expect("the script reads a page");
+    drop(stdin);
+    let out = child.wait_with_output().expect("the script ends");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "the page has no headings:\n{said}");
+    String::from_utf8(out.stdout)
+        .expect("the headings are text")
+        .lines()
+        .map(|l| {
+            let (line, heading) = l.split_once('\t').expect("a line number and a heading");
+            (line.parse().expect("a line number"), heading.to_string())
+        })
+        .collect()
+}
+
 /// Any program, started in the environment [`yidam`] gives the built binary.
 ///
 /// For a program that is, or that goes on to start, a copy of the build which [`yidam`]

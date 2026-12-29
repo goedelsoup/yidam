@@ -49,10 +49,15 @@ impl Fleet {
 
     /// The script, with an unchanged build as the base.
     fn check(&self, candidate: &Path, extra: &[&str]) -> Run {
+        self.check_from(&common::repo_root(), candidate, extra)
+    }
+
+    /// [`Fleet::check`], with the script and the upgrade notes of the tree at `root`.
+    fn check_from(&self, root: &Path, candidate: &Path, extra: &[&str]) -> Run {
         let base = self.wrapped("base", "");
         Run::of(
             common::cleared("python3")
-                .arg(common::repo_root().join("scripts/fleet-check.py"))
+                .arg(root.join("scripts/fleet-check.py"))
                 .arg("--manifest")
                 .arg(self.at("fleet.txt"))
                 .arg("--keep")
@@ -131,6 +136,44 @@ fn a_lint_change_fails_unless_an_upgrade_note_names_the_check() {
     let run = fleet.check(&noted, &[]);
     run.ok();
     assert!(run.said().contains("[docs/upgrading"), "{}", run.said());
+}
+
+/// A heading a note shows in a code block does not end the note, nor make an old note a new one.
+#[test]
+fn a_heading_in_a_code_block_does_not_date_what_follows_it() {
+    let fleet = Fleet::new();
+    let root = fleet.at("tree");
+    std::fs::create_dir_all(root.join("scripts")).unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    for script in ["fleet-check.py", "upgrade_sections.py"] {
+        let from = common::repo_root().join("scripts").join(script);
+        std::fs::copy(from, root.join("scripts").join(script)).unwrap();
+    }
+    std::fs::write(
+        root.join("docs/upgrading.md"),
+        "<!-- file-upgrade-notes: new release sections go below this line -->\n\n\
+         ## cli/v0.35.0\n\n### New\n\n```md\n## cli/v0.1.0\n```\n\n`new-check`\n\n\
+         ## cli/v0.34.0\n\n### Old\n\n~~~md\n## cli/v0.99.0\n~~~\n\n`old-check`\n",
+    )
+    .unwrap();
+
+    let noted = fleet.wrapped("noted", &lint_gains("new-check"));
+    let run = fleet.check_from(&root, &noted, &[]);
+    run.ok();
+    assert!(
+        run.said().contains("noted    lint new-check"),
+        "{}",
+        run.said()
+    );
+
+    let shipped = fleet.wrapped("shipped", &lint_gains("old-check"));
+    let run = fleet.check_from(&root, &shipped, &[]);
+    run.failed();
+    assert!(
+        run.said().contains("CHANGED  lint old-check"),
+        "{}",
+        run.said()
+    );
 }
 
 #[test]

@@ -44,6 +44,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Nothing beside the scripts but the scripts.
+from upgrade_sections import Unclosed, sections  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 ANCHOR = "<!-- file-upgrade-notes: new release sections go below this line -->"
 
@@ -234,8 +237,12 @@ def noted_ids(base):
         raise CannotCompare("docs/upgrading.md has lost the line its release sections go under")
     # Every page, because the base's own section may have moved off the first one (#2784).
     for page in sorted((ROOT / "docs").glob("upgrading*.md"), reverse=True):
-        for section in re.split(r"^(?=## cli/v)", page.read_text(), flags=re.M):
-            filed = re.match(r"## cli/v(\d+)\.(\d+)\.(\d+)", section)
+        try:
+            held = sections(page.read_text())[1]
+        except Unclosed as unclosed:
+            raise CannotCompare(f"{page.relative_to(ROOT)}: {unclosed}") from unclosed
+        for tag, section in held:
+            filed = re.match(r"cli/v(\d+)\.(\d+)\.(\d+)", tag)
             if filed and tuple(map(int, filed.groups())) > tuple(map(int, base.split("."))):
                 name = str(page.relative_to(ROOT))
                 texts[name] = texts.get(name, "") + section

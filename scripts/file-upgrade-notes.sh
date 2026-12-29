@@ -52,6 +52,8 @@ if [ -f "$DOC" ] && ! grep -qxF "$ANCHOR" "$DOC"; then
   problems+=("$DOC has no line reading: $ANCHOR")
 fi
 
+# What finds a heading, and what `release.yml` finds the filed section with.
+READ="scripts/upgrade_sections.py"
 # The trim is asked first, while nothing is written yet.
 TRIM="scripts/trim-upgrade-notes.py"
 while IFS= read -r line; do
@@ -77,7 +79,13 @@ for name in ${notes[@]+"${notes[@]}"}; do
   fi
   # A `#` or `##` heading would end the release section early: release.yml reads up to the next
   # `## `, so everything after it would reach no release.
-  outer=$(awk '/^```/ { fence = !fence; next } !fence && /^##? / { print FNR; exit }' "$file")
+  # A `## ` line in a code fence is an example, and every reader takes it as one (#3079). A fence
+  # that is never closed would take in the releases below the note, so it is refused.
+  if ! headings=$(python3 "$READ" --headings "$file" 2>&1); then
+    problems+=("${headings#refused: }")
+    continue
+  fi
+  outer=$(awk -F '\t' '$2 ~ /^##? / { print $1; exit }' <<< "$headings")
   if [ -n "$outer" ]; then
     problems+=("$file:$outer: a '#' or '##' heading would split the release section")
   fi
@@ -103,11 +111,14 @@ for name in "${notes[@]}"; do
 done
 
 heading="## $TAG"
-if grep -qxF "$heading" "$DOC"; then
+# By the line it is on, because a note may show the same heading in an example.
+at=$(python3 "$READ" --headings "$DOC" \
+  | awk -F '\t' -v heading="$heading" '$2 == heading && !at { at = $1 } END { print at }')
+if [ -n "$at" ]; then
   # Into the existing section, above what is already filed there.
-  awk -v heading="$heading" -v block="$block" '
+  awk -v at="$at" -v block="$block" '
     { print }
-    $0 == heading { while ((getline line < block) > 0) print line }
+    NR == at { while ((getline line < block) > 0) print line }
   ' "$DOC" > "$block.doc"
 else
   awk -v anchor="$ANCHOR" -v heading="$heading" -v block="$block" '
