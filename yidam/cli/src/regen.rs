@@ -420,6 +420,10 @@ fn reading_now() -> bool {
 /// block must never be counted in it, or no block could ever be current in its own commit.
 /// So the block in a carrier `C` reads `C`'s strict ancestors, and a generator has to know
 /// which commit `C` is before it can read them.
+///
+/// It also decides what a block is held to (#3111). A writer's block is the one it would
+/// write. [`Carrier::Checked`] holds the committed block to the commits it names, and does not
+/// ask for a newer one: see `cmd/practice.rs`, "What the block reads through".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
     /// The commit about to be made, whose parent is `HEAD`: plain `regen`, `--commit`,
