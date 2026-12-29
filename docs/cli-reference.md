@@ -1835,6 +1835,17 @@ Blessing a finding is this corpus answering for it, so its question closes. If t
 finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
 not close a question there.
 
+#### A question in a decision record
+
+A decision record in `.yidam/decisions/*.yml` takes a question too, under `yidam:`. It is asked and
+closed as one on a node is.
+
+The rest of the file is yours. `propose` never removes a record you wrote or edited. It adds nothing to
+a `yidam:` block that you wrote in, such as one with a comment. The run lists the finding instead, with
+the reason. `yidam cluster land --drafts` refuses a draft that changes anything else in the file.
+
+`yidam open-questions` and the `questions` clock do not read decision records.
+
 ### Reviewing what `propose` drafted
 
 [Inside a proposal](inside-a-proposal.md) walks through a review in a disposable repository.

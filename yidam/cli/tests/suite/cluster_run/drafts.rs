@@ -668,7 +668,7 @@ fn a_hostile_draft_is_refused_for_its_own_reason_and_stops_no_other() {
                 Some("[serve]\nact = true\n"),
             )
         }),
-        "not a node, a class or a catalog entry",
+        "not a node, a class, a catalog entry or a decision record",
     );
     hostile(
         "a class deleted",
@@ -1154,6 +1154,91 @@ fn a_sweep_goes_on_from_the_last_draft_taken_up() {
     );
     s.sweep();
     assert_eq!(std::fs::read_to_string(seen).unwrap(), ids[1]);
+}
+
+/// A question on a decision record lands, and so does its close. A draft that changes anything
+/// else in the record is refused, and so is one that writes another decision (#2963).
+#[test]
+fn a_draft_on_a_decision_record_lands_only_where_it_changes_a_question() {
+    let s = Server::new();
+    let (asked, answered) = (
+        ".yidam/decisions/asked.yml",
+        ".yidam/decisions/answered.yml",
+    );
+    s.c.push_to_main("decide: two choices", |root| {
+        std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+        // A link that lands nowhere, and a question whose link is gone.
+        std::fs::write(
+            root.join(asked),
+            "id: asked\nsummary: |\n  A choice. See [it](./nowhere.md).\nby: me\n",
+        )
+        .unwrap();
+        let detail = "a link that has since been fixed";
+        let id = &sha256_hex(format!("broken-prose-link\0{detail}").as_bytes())[..12];
+        std::fs::write(
+            root.join(answered),
+            format!(
+                "id: answered\nsummary: A choice.\nby: me\nyidam:\n  findings:\n    - id: {id}\n      \
+                 check: broken-prose-link\n      opened_at: 1234567\n      detail: '{detail}'\n      \
+                 standing: open\n"
+            ),
+        )
+        .unwrap();
+    });
+    let drafted = s.propose_as(ADA);
+    // The one commit of the draft on `path`, with `edit` made to that file.
+    let on = |path: &str, verb: &str, edit: &dyn Fn(String) -> String| {
+        let dir = s.clone_as(ADA);
+        let from = drafted.to_str().unwrap();
+        git(&dir, &["fetch", "-q", from, "HEAD"]);
+        let commits = out(
+            &dir,
+            &[
+                "log",
+                "--format=%H %s",
+                "origin/main..FETCH_HEAD",
+                "--",
+                path,
+            ],
+        );
+        let (sha, subject) = commits.split_once(' ').expect("one draft on the record");
+        assert!(
+            subject.starts_with(verb) && !subject.contains('\n'),
+            "{commits}"
+        );
+        git(&dir, &["cherry-pick", sha]);
+        amend(&dir, TOOL, None, |d| {
+            let text = std::fs::read_to_string(d.join(path)).unwrap();
+            std::fs::write(d.join(path), edit(text)).unwrap();
+        });
+        s.put(&s.left(&dir, "user-ada"))
+    };
+    let mut refused = Vec::new();
+    for (path, verb) in [(asked, "open:"), (answered, "close:")] {
+        for (from, to) in [
+            ("A choice.", "Another choice."),
+            ("by: me\n", "by: me\nsupersedes: ontology\n"),
+        ] {
+            refused.push(on(path, verb, &|text| {
+                assert!(text.contains(from), "{text}");
+                text.replacen(from, to, 1)
+            }));
+        }
+    }
+    s.sweep();
+    for id in &refused {
+        let settled = s.settled(id).expect("refused, and recorded");
+        assert_eq!(settled["outcome"], "refused", "{settled}");
+        let why = super::s(&settled["reason"]);
+        assert!(why.contains("touches nothing else"), "{why}");
+    }
+    assert_eq!(s.proposals(), "");
+
+    // The whole draft, both of them in it, as `propose` made it.
+    let left = s.left(&drafted, "user-ada");
+    let id = s.put(&left);
+    s.sweep();
+    s.assert_landed(&id, &left);
 }
 
 /// What a corpus holds beside its nodes is nothing a lander can always read. A draft that takes
