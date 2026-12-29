@@ -549,7 +549,7 @@ accepts that form — `find_any_node` asks `yidam_core::uri::parse_reference` wh
 names and reads the dependency when it names one, while `find_node` returns nothing for any id
 that names a corpus, so a bare id can never fall through to a dependency and silently change what
 this repository says about itself. Both behaviours are under test
-(`get_node_reads_a_dependency_by_its_qualified_id` and its neighbours in `tools.rs`). Since
+(`get_node_reads_a_dependency_by_its_qualified_id` and its neighbours in `cmd/serve/graph.rs`). Since
 RFC-0032, `yidam://<pkg>/node/<class>/<name>` reaches the same dependency node by the same path.
 
 So `fetch` accepts `pkg::class/name` because refusing it would break the pair, not because this

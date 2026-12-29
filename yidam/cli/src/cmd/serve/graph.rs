@@ -3,10 +3,11 @@
 use serde_json::{json, Value};
 
 use super::refusal::{Code, Refusal};
-use super::tools::{
-    aliases_json, aliases_under, find_any_node, find_node, internal, node_aliases, unknown_node,
+use super::resolve::{
+    aliases_json, aliases_under, find_any_node, find_node, node_aliases, unknown_node,
     CANONICAL_IDS,
 };
+use super::tools::internal;
 use super::ServerState;
 
 /// A typed path over the graph — #263's half of hybrid anchoring that an agent can reach.

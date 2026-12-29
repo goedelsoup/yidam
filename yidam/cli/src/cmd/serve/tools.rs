@@ -1,4 +1,4 @@
-//! MCP tools — the contract, the tiers, argument checking, dispatch and the act tier.
+//! MCP tools — the contract, the tiers, argument checking and dispatch.
 
 use serde_json::{json, Value};
 
@@ -470,7 +470,7 @@ pub(crate) fn answered(
 
 /// Whether a call to `name` may write, and so takes its turn behind every other that may.
 ///
-/// [`act`] reaches a function that can leave a snapshot only for a name this admits.
+/// [`act`](super::act::act) reaches a function that can leave a snapshot only for a name this admits.
 pub(crate) fn writes(name: &str) -> bool {
     matches!(name, "propose" | "doubt")
 }
@@ -496,7 +496,7 @@ fn dispatch(
     (read(state, name, args), None)
 }
 
-/// A call to a tool that may write: the checks every call meets, and then [`act`].
+/// A call to a tool that may write: the checks every call meets, and then [`super::act::act`].
 fn write(
     state: &ServerState,
     caller: &super::Caller,
@@ -504,7 +504,7 @@ fn write(
     args: &Value,
 ) -> Result<(Value, Option<ServerState>), Refusal> {
     admitted(state, name, args)?;
-    act(state, caller, name, args)
+    super::act::act(state, caller, name, args)
 }
 
 /// What every canonical call meets before its tool runs.
@@ -531,7 +531,7 @@ fn read(state: &ServerState, name: &str, args: &Value) -> Result<Value, Refusal>
     }
     admitted(state, name, args)?;
     match name {
-        "cycle" => act_cycle(state),
+        "cycle" => super::act::act_cycle(state),
         "retrieve" => super::retrieve::retrieve(state, args),
         "get_node" => super::graph::get_node(state, args),
         "neighbors" => super::graph::neighbors(state, args),
@@ -555,9 +555,9 @@ fn read(state: &ServerState, name: &str, args: &Value) -> Result<Value, Refusal>
 
 /// One outcome as the MCP wire shape.
 ///
-/// One function, where [`call`] and [`act`] each held a copy of the same two arms. They could
-/// not drift while both were three lines long; they could once the record needed the outcome and
-/// only one of them had it.
+/// One function, where [`call`] and [`super::act::act`] each held a copy of the same two arms.
+/// They could not drift while both were three lines long; they could once the record needed the
+/// outcome and only one of them had it.
 fn wrap(outcome: Result<Value, Refusal>) -> Value {
     match outcome {
         Ok(result) => {
@@ -579,237 +579,6 @@ fn wrap(outcome: Result<Value, Refusal>) -> Value {
 /// A failure this server did not expect to reach, such as serialising a report it built.
 pub(super) fn internal(e: impl std::fmt::Display) -> Refusal {
     Code::InternalError.refuse(e)
-}
-
-// ── the act tier ──────────────────────────────────────────────────────────────
-
-/// The `act` tier's two tools that write. `cycle`, the third, is an arm of [`read`].
-///
-/// # Why this is a separate function and not two more lines in that match
-///
-/// Every read tool answers a value and nothing else. These answer a value and, where they
-/// wrote, the snapshot read after the write, which replaces the one every later call answers
-/// from. Keeping them apart puts the whole of what this server may do to a repository in one
-/// function, which is the thing a reviewer asks about, and lets a transport that answers many
-/// calls at once give a write its turn by name ([`writes`]).
-///
-/// # What a write may be
-///
-/// `propose` and `doubt`, and nothing else. RFC-0026's invariant is the licence: *a run
-/// authors operational commits directly; every epistemic commit it produces goes to a proposal
-/// branch, and nothing merges itself* — and `propose` is the command built to that shape. It
-/// drafts `open:`, `withdraw:` and `close:` against a `propose/<head>` branch, never onto the
-/// baseline, and a person reviews the branch as commits. `doubt` (RFC-0088) writes one `open:`
-/// to a `propose/doubt/<head>` branch under the same invariant, carrying a reader's words
-/// where `propose` carries a finding's; [`super::doubt`] holds what it may assert. `cycle`
-/// joins the tier and writes nothing at all: RFC-0029 §2.3 puts it here because the tier means
-/// *addressed to an agent that can act here*, not *performs a write*, so an agent never reads
-/// "here is your next act" from a surface where it cannot act.
-///
-/// Nothing else is reachable. There is no `merge`, no `run`, no `index-build`, and adding one
-/// is a contract event under RFC-0005 rather than an arm in this match.
-fn act(
-    state: &ServerState,
-    caller: &super::Caller,
-    name: &str,
-    args: &Value,
-) -> Result<(Value, Option<ServerState>), Refusal> {
-    match name {
-        "propose" => match super::drafts::propose(state, caller, args) {
-            // A draft is left in the vault and the served corpus is not written.
-            Some(drafted) => Ok((drafted?, None)),
-            None => act_propose(state, args),
-        },
-        // The one other name [`writes`] admits, and [`dispatch`] sends no other here.
-        _ => super::doubt::doubt(state, args),
-    }
-}
-
-/// `propose` over MCP — draft the commits the gate's findings license, onto a branch.
-///
-/// The CLI's own [`crate::cmd::propose::run`], called with this server's root rather than
-/// re-implemented. That is `query`'s rule — a tool is a call into the CLI's traversal, not a
-/// second walk — and it matters more here than anywhere it has been applied before: two
-/// implementations of what a finding licenses would be two answers to what a tool may write
-/// into a knowledge graph, and the disagreement would be invisible until somebody read the
-/// branch.
-///
-/// **`dry_run` defaults to false and `force` is not offered.** A caller that wants the draft
-/// without the branch asks for it; a caller that wants to replace an existing `propose/<head>`
-/// is asking to discard commits nobody reviewed, and the repair — delete the branch, or merge
-/// it — is a person's. The CLI keeps `--force` because a person can see what they are
-/// replacing. So the refusal of a branch that already stands is rendered here from
-/// [`crate::cmd::propose::write::AlreadyProposed::for_agent`], which names those repairs and
-/// not the flag (#2159).
-///
-/// **The snapshot is reloaded after a write**, so the `get_node` the agent runs next answers
-/// from the corpus this call produced. See [`ServerState::reload`] for what that changed about
-/// a published promise.
-fn act_propose(state: &ServerState, args: &Value) -> Result<(Value, Option<ServerState>), Refusal> {
-    // Not read as absent: that would write a branch for a caller who asked a question.
-    if !args["draft"].is_null() {
-        return Err(Code::ProposeRefused.refuse(
-            "this server writes its branch itself and leaves no drafts, so \
-             there is no draft to ask about. Call it without `draft`.",
-        ));
-    }
-    let dry_run = args["dry_run"].as_bool().unwrap_or(false);
-    let opts = crate::cmd::propose::Options {
-        dry_run,
-        // Never from the caller. See above.
-        force: false,
-        format: crate::report::Format::Json,
-    };
-    let report = crate::cmd::propose::run(&state.root, &opts).map_err(|e| {
-        // The CLI's text for this one ends "re-run with --force", which this tool does not
-        // take (#2159). Every other refusal reads the same on both surfaces.
-        match e.downcast_ref::<crate::cmd::propose::write::AlreadyProposed>() {
-            Some(already) => Code::ProposeRefused.refuse(already.for_agent()),
-            None => Code::ProposeRefused.refuse(format!("{e:#}")),
-        }
-    })?;
-    let wrote = report.written.is_some();
-    let value = proposed(&report)?;
-
-    // Only where something was written. A dry run and a run with nothing to propose both
-    // leave the corpus exactly as it was, and reloading for them would pay the startup cost
-    // to arrive at the same snapshot.
-    let reloaded = match wrote {
-        true => Some(
-            state
-                .reloaded()
-                .map_err(|e| Code::ProposeWroteButReloadFailed.refuse(format!("{e:#}")))?,
-        ),
-        false => None,
-    };
-    Ok((value, reloaded))
-}
-
-/// A `propose` report as the contract answers it.
-pub(super) fn proposed(report: &crate::cmd::propose::ProposeReport) -> Result<Value, Refusal> {
-    let mut value = serde_json::to_value(report).map_err(internal)?;
-    // The CLI's report says which number licensed a usage question (#1909). The contract's
-    // answer has no such field, and what is drafted reads the same without it.
-    if let Some(answer) = value.as_object_mut() {
-        answer.remove("open_gap_after");
-    }
-    Ok(value)
-}
-
-/// `cycle` over MCP — where this repository is in its loop, and what the next act is.
-///
-/// [`crate::cmd::cycle::read_cycle`] against this server's root. `strict` is not offered and
-/// takes `false`: it is an exit code, and an exit code is a thing a scheduled job reads off a
-/// process. There is no process here to exit, and the same report carries the counts a caller
-/// would have branched on.
-///
-/// **The clocks are read live, not from the snapshot**, and the difference is deliberate: a
-/// clock is a fact about the working repository — refs in flight, a source's age against
-/// today, how far the index is behind HEAD — and none of it is in the corpus `ServerState`
-/// loaded. A `cycle` answering from the startup snapshot would tell an agent that a phase it
-/// settled this session is still in flight.
-fn act_cycle(state: &ServerState) -> Result<Value, Refusal> {
-    let report = crate::cmd::cycle::read_cycle(&state.root, false, crate::dates::today_days())
-        .map_err(|e| Code::CycleUnreadable.refuse(format!("{e:#}")))?;
-    serde_json::to_value(&report).map_err(internal)
-}
-
-/// Resolve an id to a node this repository owns.
-///
-/// Bare ids only. A reference naming a corpus never matches here, which is what keeps a
-/// dependency from answering as though it were local.
-///
-/// **The spellings are [`yidam_core::uri`]'s, not this function's.** This tolerated three that
-/// no contract mentioned — a bare id, a trailing `.yml`, and any path ending in
-/// `corpus/<class>/<name>` — which is what an absent grammar looks like from the inside
-/// (RFC-0032 §1). The parser now answers first and admits strictly more, including the
-/// `yidam://` forms. The `ends_with` line stays underneath it as a fallback because the loose
-/// path shape is *served* behaviour that no case pins in either direction, and narrowing it
-/// silently is the mistake #777 was about; `the_parser_answers_every_shape_the_fallback_used_to`
-/// records that it currently catches nothing.
-pub(super) fn find_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
-    let reference = yidam_core::uri::parse_reference(id)?;
-    if reference.corpus.is_some() {
-        return None;
-    }
-    let path = reference.path.as_str();
-    state.node(path).or_else(|| state.node_ending(path))
-}
-
-/// The refusal of an id that names no node (#2448), in the CLI's words and under its code.
-///
-/// `unknown-node` is the code `paths` already answers with and `yidam neighbors` prints, so a
-/// client meets one name for one mistake across every tool that takes an id. The hint names a
-/// near miss or the nodes a bare name belongs to; failing both, the form an id takes. `deps`
-/// says whether an installed dependency's qualified ids are candidates: `get_node` reads one,
-/// and `neighbors` refuses to walk one, so offering one there would be offering a refusal.
-/// `read_from` names where the caller reads an id, in the vocabulary it was offered: a profile
-/// that lists no `retrieve` must not send a caller there.
-pub(super) fn unknown_node(state: &ServerState, id: &str, deps: bool, read_from: &str) -> Refusal {
-    let qualified: Vec<String> = match deps {
-        true => state.dep_nodes.iter().map(|n| n.qualified_id()).collect(),
-        false => Vec::new(),
-    };
-    let ids = state
-        .nodes
-        .iter()
-        .map(|n| n.id.as_str())
-        .chain(qualified.iter().map(String::as_str));
-    let hint = crate::cmd::query::check::unknown_node_hint(id, ids)
-        .unwrap_or_else(|| format!("write it as `class/name`, {read_from}"));
-    Code::UnknownNode.refuse(format!("`{id}` names no node in this corpus — {hint}"))
-}
-
-/// Where a canonical caller reads an id, as [`unknown_node`] names it.
-pub(super) const CANONICAL_IDS: &str = "the id `retrieve` and `list_nodes` return";
-
-/// Resolve an id that may name a dependency's node, as `pkg::class/name`.
-///
-/// `retrieve` hands back qualified ids, so they have to be usable — an id a client is shown
-/// and then cannot fetch is a worse affordance than not surfacing the node at all. Reading
-/// one is allowed; it is *citing* one that is not.
-///
-/// Which corpus a reference names is [`yidam_core::uri`]'s answer now, so a `yidam://<corpus>/…`
-/// identifier reaches a dependency the same way `pkg::class/name` does. That is additive: the
-/// `id` argument's schema is a string in both cases, and every spelling that resolved before
-/// resolves to the same node.
-pub(super) fn find_any_node<'a>(state: &'a ServerState, id: &str) -> Option<&'a super::Node> {
-    let reference = yidam_core::uri::parse_reference(id)?;
-    match &reference.corpus {
-        Some(pkg) => state.installed_node(pkg, &reference.path),
-        None => find_node(state, id),
-    }
-}
-
-/// The aliases `n` declares that add a name, as the lint keeps them (RFC-0076 §1, §4).
-///
-/// Its own `aliases:`, then the values of the properties its class names in
-/// `alias_properties:`. A dependency's node is read against no class: its class is its own
-/// corpus's, and this server holds only this repository's ontology (RFC-0076 §8), so a
-/// dependency node's own `aliases:` is all it is served with.
-pub(super) fn node_aliases(state: &ServerState, n: &super::Node) -> Vec<crate::corpus::KeptAlias> {
-    let class = n
-        .is_local()
-        .then(|| state.ontology.iter().find(|c| c.name == n.class))
-        .flatten();
-    aliases_under(n, class)
-}
-
-/// [`node_aliases`], with the node's class in hand.
-pub(super) fn aliases_under(
-    n: &super::Node,
-    class: Option<&crate::corpus::Class>,
-) -> Vec<crate::corpus::KeptAlias> {
-    crate::corpus::Node::parse(std::path::PathBuf::new(), n.id.clone(), n.content.clone())
-        .kept_aliases(class)
-}
-
-/// Each alias as a read serves it: `{"name", "kind"?}`.
-pub(super) fn aliases_json(aliases: &[crate::corpus::KeptAlias]) -> Vec<Value> {
-    aliases
-        .iter()
-        .map(crate::corpus::KeptAlias::to_json)
-        .collect()
 }
 
 /// The handshake's `instructions` (contract 0.42.0): the contract's own top-level string,
@@ -847,42 +616,6 @@ pub(super) mod tests {
 
     use super::super::tests::test_state;
     use super::*;
-
-    /// The id the vector arm hands back is the id `get_node` takes.
-    ///
-    /// `retrieve` finds and `get_node` reads; the handle between them was on the degraded
-    /// keyword path and absent from the semantic one, so a corpus that had done the work of
-    /// building an index got results it could not follow (#425).
-    ///
-    /// This asserts the resolution, not the wiring: the vector arm is `--features
-    /// vector-read` and its search loads model weights, so an end-to-end call is neither
-    /// compiled by a pull request nor runnable without a download. What the arm now does is
-    /// hand `VectorRow::path` to `find_node` and take `qualified_id`, and `find_node` is what
-    /// `get_node` resolves with — so the round trip holds if this path form resolves at all.
-    /// That tolerance existed and was undeclared; #425 is what made it load-bearing.
-    #[test]
-    fn an_index_row_path_resolves_to_the_id_get_node_takes() {
-        let mut state = test_state();
-        let node = state.nodes.first().expect("the fixture corpus has a node");
-        let id = node.id.clone();
-
-        // The shape `index_rows` yields, which is what the vector arm passes in.
-        let row_path = format!(".yidam/corpus/{id}.yml");
-        let resolved = find_node(&state, &row_path).map(|n| n.qualified_id());
-        assert_eq!(
-            resolved.as_deref(),
-            Some(id.as_str()),
-            "an index row path did not resolve; the vector arm would emit a null id"
-        );
-
-        // And what it resolves to is fetchable, which is the whole affordance.
-        let fetched = call_ok(
-            &mut state,
-            "get_node",
-            serde_json::json!({"id": resolved.unwrap()}),
-        );
-        assert_eq!(fetched["id"], id);
-    }
 
     /// `&mut`, because `call` is: RFC-0029's write tier reloads the snapshot behind one
     /// dispatch arm. Every call in this module is a read tool and none of them reaches it.
@@ -946,52 +679,10 @@ pub(super) mod tests {
         check_arguments(name, args).map_err(|refusal| refusal.to_string())
     }
 
-    fn refusal(name: &str, args: Value) -> String {
+    pub(in super::super) fn refusal(name: &str, args: Value) -> String {
         let result = call(&mut test_state(), name, &args);
         assert_eq!(result["isError"], true, "{result}");
         result["content"][0]["text"].as_str().unwrap().to_string()
-    }
-
-    /// An id one edit from a node's is answered with that node's id (#2448).
-    #[test]
-    fn an_unknown_id_names_its_near_miss() {
-        assert_eq!(
-            refusal("get_node", json!({"id": "concept/traversl"})),
-            "unknown-node: `concept/traversl` names no node in this corpus — did you mean \
-             `concept/traversal`?"
-        );
-    }
-
-    /// A bare name is answered with the id it belongs to, and a dependency's node counts for
-    /// `get_node`, which reads one, and not for `neighbors`, which refuses to walk one.
-    #[test]
-    fn a_bare_name_is_answered_with_the_ids_that_carry_it() {
-        assert_eq!(
-            refusal("get_node", json!({"id": "traversal"})),
-            "unknown-node: `traversal` names no node in this corpus — an id is `class/name`, \
-             and `concept/traversal` is the one node named `traversal`"
-        );
-        assert_eq!(
-            refusal("get_node", json!({"id": "knowledge-graph"})),
-            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
-             `class/name`, and 2 nodes are named `knowledge-graph`: `concept/knowledge-graph`, \
-             `upstream::concept/knowledge-graph`"
-        );
-        assert_eq!(
-            refusal("neighbors", json!({"id": "knowledge-graph"})),
-            "unknown-node: `knowledge-graph` names no node in this corpus — an id is \
-             `class/name`, and `concept/knowledge-graph` is the one node named `knowledge-graph`"
-        );
-    }
-
-    /// With nothing near it, the refusal says what an id looks like and where to read one.
-    #[test]
-    fn an_id_near_nothing_is_told_the_form() {
-        assert_eq!(
-            refusal("get_node", json!({"id": "nothing/here"})),
-            "unknown-node: `nothing/here` names no node in this corpus — write it as \
-             `class/name`, the id `retrieve` and `list_nodes` return"
-        );
     }
 
     /// Every required argument the contract declares, left out, is refused with the frozen
@@ -1061,86 +752,6 @@ pub(super) mod tests {
             content: format!("class: concept\nlabel: {label}\ndescription: {description}\n"),
             links: vec![],
             origin: None,
-        }
-    }
-
-    /// Every spelling `find_node` used to tolerate still resolves, and by the parser.
-    ///
-    /// The `ends_with` fallback under the primary lookup is what the old code did *instead* of
-    /// parsing. It is kept because the loose path shape is served behaviour no case pins, and
-    /// #777 is what happens when a narrowing is made quietly. This asserts it is currently
-    /// dead: the parser answers every shape, and the fallback catches none of them.
-    ///
-    /// If the fallback ever starts catching one, that is a spelling the grammar does not cover
-    /// and this test names it — which is the point of keeping it rather than deleting it.
-    #[test]
-    fn the_parser_answers_every_shape_the_fallback_used_to() {
-        let state = super::super::tests::test_state();
-        for id in [
-            "concept/knowledge-graph",
-            "concept/knowledge-graph.yml",
-            ".yidam/corpus/concept/knowledge-graph.yml",
-            ".yidam/corpus/concept/knowledge-graph",
-            "  concept/knowledge-graph  ",
-            "node/concept/knowledge-graph",
-            "yidam://corpus/concept/knowledge-graph",
-        ] {
-            let node =
-                find_node(&state, id).unwrap_or_else(|| panic!("{id:?} resolved to nothing"));
-            assert_eq!(node.id, "concept/knowledge-graph", "{id:?}");
-
-            // …and by the parser, not the fallback: the parsed path is the id exactly.
-            let reference = yidam_core::uri::parse_reference(id)
-                .unwrap_or_else(|| panic!("{id:?} did not parse"));
-            assert_eq!(
-                reference.path, "concept/knowledge-graph",
-                "{id:?} reached the node through the fallback, not the grammar"
-            );
-        }
-    }
-
-    /// The fallback answers with the first node in corpus order whose id the path ends with, as
-    /// a scan would, though it looks the endings up (#2685).
-    #[test]
-    fn a_path_ending_in_two_ids_names_the_first_in_corpus_order() {
-        let mut state = super::super::tests::test_state();
-        let named = |id: &str| super::super::Node {
-            id: id.into(),
-            class: String::new(),
-            label: String::new(),
-            description: String::new(),
-            content: String::new(),
-            links: vec![],
-            origin: None,
-        };
-        state.nodes = vec![named("b/c"), named("é/b/c"), named("d/e")];
-        for path in ["x/é/b/c", "é/b/c", "b/c", "/b/c", "xd/e", "b/c/", ""] {
-            let scanned = state.nodes.iter().find(|n| path.ends_with(&n.id));
-            assert_eq!(
-                state.node_ending(path).map(|n| &n.id),
-                scanned.map(|n| &n.id),
-                "{path:?}"
-            );
-        }
-    }
-
-    /// A reference naming a corpus never resolves locally, however it is spelled.
-    ///
-    /// Three call sites asked this question in three different words before one parser
-    /// answered it. `yidam://upstream/node/…` is refused here for the same reason
-    /// `upstream::…` is, where previously only the second spelling was recognised at all and
-    /// the first would have been read as a local id with a very odd name.
-    #[test]
-    fn a_reference_naming_a_corpus_is_never_local() {
-        let state = super::super::tests::test_state();
-        for id in [
-            "upstream::concept/knowledge-graph",
-            "yidam://upstream/node/concept/knowledge-graph",
-        ] {
-            assert!(find_node(&state, id).is_none(), "{id:?} resolved locally");
-            let found = find_any_node(&state, id)
-                .unwrap_or_else(|| panic!("{id:?} resolved to nothing at all"));
-            assert_eq!(found.origin.as_deref(), Some("upstream"), "{id:?}");
         }
     }
 

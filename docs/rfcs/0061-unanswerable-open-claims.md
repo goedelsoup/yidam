@@ -11,7 +11,7 @@
   - RFC-0031 and #789 (the scoped tag, `[verified — as proposed]`, whose grammar this extends)
   - RFC-0020 (a resolution event is a person's act, which is why the clock proposes nothing)
 - **Versioning layers touched:**
-  - **The claim grammar.** `claims.rs` reads one new detail shape on an `[open]` tag. The
+  - **The claim grammar.** `claims/tags.rs` reads one new detail shape on an `[open]` tag. The
     standing vocabulary (`verified`, `inference`, `open`) does not change.
   - **The MCP contract.** An `open_questions` entry gains `unanswerable` and `reasons`. The
     entries and their order do not change, so the change is additive, 0.34.0 to 0.35.0.
