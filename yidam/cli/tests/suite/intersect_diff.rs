@@ -1417,6 +1417,198 @@ fn a_norm_whose_rule_failed_has_its_gap_withheld_and_another_norms_is_listed() {
     );
 }
 
+/// `claims` refused, whatever the subject holds.
+const REFUSED: &str = r#"claim[nonesuch = "x"]"#;
+
+/// Each failure over `range`, as `state norm: withheld`, with a withheld gap spelled
+/// `term class node (norms)`.
+fn withheld(report: &Value) -> Vec<String> {
+    let text = |v: &Value| v.as_str().unwrap().to_string();
+    report["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let rows: Vec<String> = f["withheld"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|g| {
+                    assert_eq!(g["kind"], "missing-property", "{f:#}");
+                    assert_eq!(g["layer"], "rules", "{f:#}");
+                    let norms: Vec<String> =
+                        g["norms"].as_array().unwrap().iter().map(text).collect();
+                    format!(
+                        "{} {} {} ({})",
+                        text(&g["term"]),
+                        text(&g["subject_class"]),
+                        text(&g["node"]),
+                        norms.join(", ")
+                    )
+                })
+                .collect();
+            format!(
+                "{} {}: {}",
+                text(&f["state"]),
+                text(&f["norm"]),
+                rows.join("; ")
+            )
+        })
+        .collect()
+}
+
+/// Over `HEAD~1..HEAD` and the same range backwards: the `missing-property` gaps `closed`
+/// forwards and opened backwards, how many of every kind are `carried`, and what each failure
+/// withholds. `STATE` in `failures` is `head` forwards and `base` backwards, and `OTHER` the
+/// reverse.
+#[track_caller]
+fn holds_missing(root: &Path, closed: &[&str], carried: u64, failures: &[&str]) {
+    for (range, at, other, gone, come) in [
+        ("HEAD~1..HEAD", "head", "base", "closed", "opened"),
+        ("HEAD..HEAD~1", "base", "head", "opened", "closed"),
+    ] {
+        let report = diff(root, range, &["--format", "json"]).failed().json();
+        let missing = |key: &str| -> Vec<String> {
+            let mut rows = gaps(&report, key);
+            rows.retain(|g| g.starts_with("missing-property"));
+            rows
+        };
+        assert_eq!(missing(gone), closed, "{range}: {report:#}");
+        assert!(missing(come).is_empty(), "{range}: {report:#}");
+        assert_eq!(report["gaps"]["carried"], carried, "{range}: {report:#}");
+        let mut expected: Vec<String> = failures
+            .iter()
+            .map(|f| f.replace("STATE", at).replace("OTHER", other))
+            .collect();
+        // `base`'s failures are listed first.
+        expected.sort_by_key(|f| f.starts_with("head"));
+        assert_eq!(withheld(&report), expected, "{range}: {report:#}");
+    }
+}
+
+/// `filing/brief` has no status and `claims` alone selects it. Refused at the other state,
+/// `claims` asks after no node there, so the gap neither closes nor opens: nothing in the
+/// subject changed (#3022).
+#[test]
+fn a_property_a_failed_norm_found_missing_is_withheld_and_named() {
+    let (tmp, root) = diff_world();
+    selecting(tmp.path(), &root, "claims", REFUSED);
+    let brief = "STATE norm/claims: claim.certainty filing filing/brief (norm/claims)";
+    holds_missing(&root, &[], 4, &[brief]);
+    withholds_the_gap_of(&root, "norm/claims", "undeclared-property", 4);
+    for range in ["HEAD~1..HEAD", "HEAD..HEAD~1"] {
+        let text = diff(&root, range, &[]).failed().stdout.clone();
+        let last = text.lines().last().unwrap();
+        assert_eq!(
+            last, "    withheld  missing-property rules claim.certainty filing filing/brief",
+            "{range}: {text}"
+        );
+    }
+}
+
+/// Another norm that selects the brief finds the gap at both commits, so it is carried, and the
+/// failure withholds nothing.
+#[test]
+fn a_missing_property_another_norm_still_finds_is_carried() {
+    let (tmp, root) = diff_world();
+    selecting(tmp.path(), &root, "every", "claim");
+    selecting(tmp.path(), &root, "claims", REFUSED);
+    holds_missing(&root, &[], 5, &["STATE norm/claims: "]);
+}
+
+/// Two norms found the gap and one fails at the other state. The other selects the brief there
+/// and finds a status, so the gap is known to be gone and is listed.
+#[test]
+fn a_missing_property_is_listed_where_a_norm_that_did_not_fail_selects_the_node() {
+    let (tmp, root) = diff_world();
+    selecting(tmp.path(), &root, "every", "claim");
+    filed(&root, "brief", "pending");
+    selecting(tmp.path(), &root, "claims", REFUSED);
+    holds_missing(
+        &root,
+        &["missing-property claim.certainty (norm/claims, norm/every)"],
+        4,
+        &["STATE norm/claims: "],
+    );
+}
+
+/// As above, but the norm that did not fail selects only settled claims there: nobody asked after
+/// the brief's status, which it still lacks.
+#[test]
+fn a_missing_property_is_withheld_where_the_norm_that_did_not_fail_left_the_node() {
+    let (tmp, root) = diff_world();
+    selecting(tmp.path(), &root, "every", "claim");
+    let settled = r#"claim[certainty = "settled"]"#;
+    crate::intersect::norm(&tmp.path().join("rules"), "every", settled);
+    selecting(tmp.path(), &root, "claims", REFUSED);
+    holds_missing(
+        &root,
+        &[],
+        4,
+        &["STATE norm/claims: claim.certainty filing filing/brief (norm/claims, norm/every)"],
+    );
+}
+
+/// Every norm that found the gap failed at the other state: the gap is named under each.
+#[test]
+fn a_missing_property_two_failed_norms_found_is_named_under_both() {
+    let (tmp, root) = diff_world();
+    selecting(tmp.path(), &root, "every", "claim");
+    crate::intersect::norm(&tmp.path().join("rules"), "every", REFUSED);
+    selecting(tmp.path(), &root, "claims", REFUSED);
+    let gap = "claim.certainty filing filing/brief (norm/claims, norm/every)";
+    holds_missing(
+        &root,
+        &[],
+        4,
+        &[
+            &format!("STATE norm/claims: {gap}"),
+            &format!("STATE norm/every: {gap}"),
+        ],
+    );
+}
+
+/// A norm refused at both states found no gap at either, so it withholds none: the brief's is
+/// `every`'s, which was evaluated at both.
+#[test]
+fn a_norm_refused_at_both_states_withholds_no_missing_property() {
+    let (tmp, root) = diff_world();
+    crate::intersect::norm(&tmp.path().join("rules"), "claims", REFUSED);
+    selecting(tmp.path(), &root, "every", "claim");
+    filed(&root, "brief", "pending");
+    commit(&root, "fix: the brief is pending");
+    holds_missing(
+        &root,
+        &["missing-property claim.certainty (norm/every)"],
+        4,
+        &["STATE norm/claims: ", "OTHER norm/claims: "],
+    );
+}
+
+/// A norm whose rule failed is a failed norm, as it is for its own gap: the brief gains a status
+/// as the rule breaks the law, and the gap is withheld.
+#[test]
+fn a_missing_property_is_withheld_whatever_part_of_the_norm_failed() {
+    let (tmp, root) = diff_world();
+    let rules = tmp.path().join("rules");
+    filed(&root, "brief", "pending");
+    judged(&rules, "claims", "claim", "planted.rego", READS_FIRST);
+    repin(
+        &root,
+        &commit_rules_again(&rules, "feat: claims reads position"),
+    );
+    commit(
+        &root,
+        "feat: the brief is pending, under a rule of position",
+    );
+    holds_missing(
+        &root,
+        &[],
+        4,
+        &["STATE norm/claims: claim.certainty filing filing/brief (norm/claims)"],
+    );
+}
+
 /// A role may give a class and a relationship one name. A range over which the unbound one of the
 /// two changes closes a gap and opens another, though both rows' `term` is that name (#2829).
 #[test]
@@ -2092,8 +2284,16 @@ fn hold_intersect_diff_reports() {
         .failed()
         .json();
 
+    // A norm refused at `head` as the brief it found a gap on moves.
+    let (refused_tmp, refused_root) = diff_world();
+    run(&refused_root, &["rename", "filing/brief", "filing/summary"]).ok();
+    selecting(refused_tmp.path(), &refused_root, "claims", REFUSED);
+    let withheld = diff(&refused_root, "HEAD~1..HEAD", &["--format", "json"])
+        .failed()
+        .json();
+
     let mut emitted = std::collections::BTreeSet::new();
-    for report in [&nodes, &moved, &unaligned, &failed] {
+    for report in [&nodes, &moved, &unaligned, &failed, &withheld] {
         crate::common::paths_of(report, "", &mut emitted);
     }
     crate::common::assert_emits("intersect diff", [&nodes, &moved, &unaligned, &failed], &[]);
@@ -2209,7 +2409,7 @@ fn hold_intersect_diff_reports() {
             "norms[].quantities[].was",
         ],
     });
-    let mut docs = vec![&nodes, &moved, &unaligned, &failed, &measured];
+    let mut docs = vec![&nodes, &moved, &unaligned, &failed, &withheld, &measured];
     docs.extend(&both);
     crate::common::assert_printed("intersect diff", docs, &excused);
     for path in &emitted {
@@ -2305,6 +2505,14 @@ fn hold_intersect_diff_reports() {
         "failures[].query",
         "failures[].code",
         "failures[].message",
+        "failures[].withheld",
+        "failures[].withheld[].kind",
+        "failures[].withheld[].layer",
+        "failures[].withheld[].term",
+        "failures[].withheld[].subject_class",
+        "failures[].withheld[].node",
+        "failures[].withheld[].was",
+        "failures[].withheld[].norms",
     ];
     let missing: Vec<&&str> = expected.iter().filter(|p| !emitted.contains(**p)).collect();
     assert!(

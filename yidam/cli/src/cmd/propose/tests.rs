@@ -311,6 +311,64 @@ fn a_file_whose_block_does_not_read_is_asked_nothing() {
     assert_eq!(said, files);
 }
 
+/// `lint` names most findings on a decision record by a line. One that names the file alone is
+/// asked about and retired the same way, and by its own words (#2963).
+#[test]
+fn a_finding_on_a_decision_record_that_names_no_line_is_asked_about_and_closed() {
+    let dir = repo();
+    let root = dir.path();
+    let record = ".yidam/decisions/d.yml";
+    let bare = "id: d\nsummary: A choice.   # mine\n";
+    std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+    std::fs::write(root.join(record), bare).unwrap();
+    commit(root, "decide: a choice");
+
+    // On the record alone, with one check reporting each of these words there.
+    let drafted = |said: &[&str]| {
+        let mut checks = checks_at(root);
+        for c in &mut checks {
+            c.violations.clear();
+            if c.id == "broken-prose-link" {
+                let found = said.iter();
+                c.violations
+                    .extend(found.map(|w| lint::model::Violation::new(record, *w)));
+            }
+        }
+        let found = Found::read(root, checks).unwrap();
+        let corpus = Corpus::open(root);
+        let head = write::head(root).unwrap().1;
+        let drafts = plan(root, &found, None, &head, corpus.decisions());
+        assert!(drafts.skipped.is_empty(), "{:?}", drafts.skipped);
+        drafts.proposals
+    };
+    let content = |p: &Proposal| match &p.changes[..] {
+        [Change::Write { path, content }] if path == record => content.clone(),
+        other => panic!("the record alone is written: {other:?}"),
+    };
+    let opened = drafted(&["one", "two"]);
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert_eq!(
+        (opened[0].verb, opened[0].detail.as_str()),
+        (Verb::Open, "one")
+    );
+    std::fs::write(root.join(record), content(&opened[0])).unwrap();
+    commit(root, "open: one");
+    assert!(drafted(&["one", "two"]).is_empty());
+
+    // The first is fixed: its question goes, and the other is asked about in its place.
+    let swapped = drafted(&["two"]);
+    let said: Vec<_> = swapped
+        .iter()
+        .map(|p| (p.verb, p.detail.as_str()))
+        .collect();
+    assert_eq!(said, [(Verb::Open, "two"), (Verb::Close, "one")]);
+
+    let closed = drafted(&[]);
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0].verb, Verb::Close);
+    assert_eq!(content(&closed[0]), bare);
+}
+
 #[test]
 fn a_question_a_person_wrote_is_never_closed() {
     let dir = repo();

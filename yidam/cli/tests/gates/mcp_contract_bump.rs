@@ -11,50 +11,77 @@
 //!
 //! | since the last release | below 1.0.0 | from 1.0.0 |
 //! |---|---|---|
-//! | something gone, or newly required of a caller, or newly refused on a path | a higher minor | a higher major |
+//! | a break | a higher minor | a higher major |
 //! | something added | any version | a higher minor |
 //!
 //! ## What is read
 //!
-//! - `tools`: each name, its tier, its declared and required arguments, and the `required` keys
-//!   of its `outputSchema` at every depth.
+//! - `tools`: each name, its tier, its declared and required arguments, the declared and
+//!   required keys of its `outputSchema` at every depth, and what each schema allows.
 //! - `profiles`: each profile, and its tools the same way.
+//! - `capabilities`: each key, and each key and type of a `shape`.
 //! - `refusals`: each code.
 //! - `transport`: as any other section, and each path's refusals. A code that is new on a path
 //!   already there is a request that worked and may now fail, not only a new name. One that is
 //!   new under `otherwise` is an addition, since every request there was refused already.
-//! - `resources`: as any other section, and what its `prompt` requires of a caller.
+//! - `resources`: as any other section, and what its `prompt` requires and allows of a caller.
 //! - any other section: all of it but its prose, by [`everything`]. A section added to
 //!   `tools.json` is therefore read without a change here, and errs toward refusing.
 //!
+//! ## What is a break
+//!
+//! A name that is gone is one wherever it was: a tool, a tier, an argument, a result key, a
+//! code, a capability. For the rest, an argument and a result have opposite rules (#2736). A
+//! caller is broken by an argument that allows less, and a reader by a result that allows more.
+//!
+//! | what moved | on an argument | on a result |
+//! |---|---|---|
+//! | a `type` replaced by another | break | break |
+//! | a `type` that lists more, or is dropped | addition | break |
+//! | a `type` that lists fewer, or is new | break | addition |
+//! | an `enum` value removed, or an `enum` new | break | addition |
+//! | an `enum` value added, or the `enum` dropped | addition | break |
+//! | a name added to `required` | break | addition |
+//! | a name dropped from `required` | addition | break |
+//! | `additionalProperties` stricter | break | not read |
+//! | `additionalProperties` looser | addition | not read |
+//!
+//! - **A `type` is the set of types it lists.** So `string` to `["string", "null"]` lists more.
+//!   `integer` to `number` is a replacement, and errs toward refusing.
+//! - **A `const` is an `enum` of one value.**
+//! - **Depth changes nothing.** The items of an array and the properties of an object are held
+//!   to the rules of the argument or the result they are in. A line about the items themselves
+//!   ends in `items`.
+//! - **A result's `additionalProperties` is not read**, because `VERSIONING.md` has a reader
+//!   ignore a key it does not know.
+//! - **A capability is read at the handshake, so it is held to a result's rules.** A key added
+//!   to `capabilities` or to a `shape` is an addition.
+//!
 //! ## What is not
 //!
-//! The type or `enum` of an argument, a result key that `properties` declares and `required`
-//! does not, the `capabilities` block, and a meaning that moved in prose. A person chooses the
-//! bump for those, from the table. Passing here is not evidence that a change is additive:
-//! 0.41.0 made an undeclared argument a refusal, and no name moved. Over every pair of
-//! consecutive releases to `cli/v0.36.0`, this comparison finds additions and no break.
+//! - **A refusal added for a call that used to work.** The code can be an old one and the schema
+//!   the same, so nothing in the document moves but prose. Whoever makes the bump places it.
+//! - **A meaning that moved in prose.** 0.15.0 renamed three codes that only `query`'s notes
+//!   list, and no structure moved.
+//! - **`minimum` and `maximum`.** Only results carry them, and no rule has been decided.
+//!
+//! Passing here is therefore not evidence that a change is additive. It is also silent on a
+//! second break in one release: once the version has moved far enough, it is paid.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::{json, Value};
 use yidam::git::Git;
 
 use crate::common::{self, canonical_repo_root};
-use crate::mcp_contract_digest::{contract, declared_version, semver, CONTRACT};
+use crate::mcp_contract_digest::{contract, declared_version, semver, CONTRACT, FORMERLY};
 
 /// One name in the contract, outermost part first: `["tool retrieve", "argument k"]`.
 type Name = Vec<String>;
 
 /// Top-level keys that hold no name the comparison reads.
-const UNREAD: &[&str] = &[
-    "$schema",
-    "contract",
-    "description",
-    "instructions",
-    "capabilities",
-];
+const UNREAD: &[&str] = &["$schema", "contract", "description", "instructions"];
 
 /// Keys whose value is prose wherever [`everything`] meets one.
 const PROSE: &[&str] = &["description", "notes", "why"];
@@ -79,6 +106,63 @@ struct Surface {
     demanded: BTreeSet<Name>,
     /// What a path can refuse. One new is a break, where the path is not itself new.
     refused: BTreeSet<Name>,
+    /// The result keys an answer always has. One that becomes optional is a break.
+    promised: BTreeSet<Name>,
+    /// What each schema allows, by the side it is on and its place. A place in one copy only is
+    /// a name that came or went, and is reported as that.
+    limits: BTreeMap<(Side, Name), Limits>,
+}
+
+/// Who sends the value a schema describes. A schema that allows less breaks the sender of an
+/// argument, and one that allows more breaks the reader of a result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Side {
+    Argument,
+    Result,
+}
+
+impl Side {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Argument => "argument",
+            Self::Result => "result",
+        }
+    }
+
+    fn key(self, name: &str) -> String {
+        match self {
+            Self::Argument => format!("argument {name}"),
+            Self::Result => format!("result key {name}"),
+        }
+    }
+}
+
+/// What one schema allows. `None` is an absent keyword, which allows anything.
+#[derive(Default)]
+struct Limits {
+    types: Option<BTreeSet<String>>,
+    /// Its `enum`, or its `const` as an `enum` of one.
+    values: Option<BTreeSet<String>>,
+    undeclared: Undeclared,
+}
+
+/// What `additionalProperties` does with a name the schema does not declare, strictest first.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Undeclared {
+    Refused,
+    HeldToASchema,
+    #[default]
+    Accepted,
+}
+
+impl Undeclared {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::HeldToASchema => "held to a schema",
+            Self::Accepted => "accepted",
+        }
+    }
 }
 
 fn under(at: &[String], part: String) -> Name {
@@ -140,10 +224,83 @@ fn arguments(schema: &Value, at: &Name, into: &mut Surface) {
 
 fn result_keys(schema: &Value, at: &Name, into: &mut Surface) {
     for name in required(schema) {
-        into.offered.insert(under(at, format!("result key {name}")));
+        let at = under(at, format!("result key {name}"));
+        into.offered.insert(at.clone());
+        into.promised.insert(at);
     }
     for (name, schema) in inside(schema, at) {
-        result_keys(schema, &under(at, format!("result key {name}")), into);
+        let at = under(at, format!("result key {name}"));
+        into.offered.insert(at.clone());
+        result_keys(schema, &at, into);
+    }
+}
+
+/// What `schema` allows, and everything in it. `place` is the schema's own. `at` is what its
+/// named properties go under, which skips `items` as [`inside`] does.
+fn limits(schema: &Value, side: Side, place: Name, at: &Name, into: &mut Surface) {
+    let word = |value: &Value| {
+        let text = value.as_str().map(str::to_string);
+        text.unwrap_or_else(|| value.to_string())
+    };
+    let listed = |keyword: &str| match &schema[keyword] {
+        Value::Null => None,
+        Value::Array(several) => Some(several.iter().map(word).collect::<BTreeSet<_>>()),
+        one => Some(BTreeSet::from([word(one)])),
+    };
+    let types = listed("type");
+
+    // An array that says nothing of its items allows any, so its items are a place too.
+    let is_array = types.as_ref().is_some_and(|t| t.contains("array"));
+    if is_array || schema["items"].is_object() {
+        let place = under(&place, "items".to_string());
+        limits(&schema["items"], side, place, at, into);
+    }
+    let others = &schema["additionalProperties"];
+    if others.is_object() {
+        let place = under(&place, "any other key".to_string());
+        limits(others, side, place, at, into);
+    }
+    for (name, schema) in schema["properties"].as_object().into_iter().flatten() {
+        let at = under(at, side.key(name));
+        limits(schema, side, at.clone(), &at, into);
+    }
+    // A name `required` lists and `properties` does not has a place, and no limit.
+    for name in schema["required"].as_array().into_iter().flatten() {
+        let name = name.as_str().expect("`required` lists names");
+        let at = under(at, side.key(name));
+        into.limits.entry((side, at)).or_default();
+    }
+
+    let own = Limits {
+        types,
+        values: listed("enum").or_else(|| listed("const")),
+        undeclared: match others {
+            Value::Bool(false) => Undeclared::Refused,
+            Value::Object(_) => Undeclared::HeldToASchema,
+            _ => Undeclared::Accepted,
+        },
+    };
+    into.limits.insert((side, place), own);
+}
+
+/// The keys of a capability's `shape`, whose values are types written `string|null`. A client
+/// reads them at the handshake, so they are held to the rules of a result.
+fn shape(keys: &Value, at: &Name, into: &mut Surface) {
+    for (key, value) in keys.as_object().expect("a `shape` is keyed by name") {
+        let at = under(at, format!("key {key}"));
+        if value.is_object() {
+            shape(value, &at, into);
+        } else {
+            let types = value.as_str().unwrap_or_else(|| {
+                panic!("{} is neither a type nor a shape: {value}", at.join(", "))
+            });
+            let own = Limits {
+                types: Some(types.split('|').map(str::to_string).collect()),
+                ..Limits::default()
+            };
+            into.limits.insert((Side::Result, at.clone()), own);
+        }
+        into.offered.insert(at);
     }
 }
 
@@ -154,6 +311,8 @@ fn tool(name: &str, tool: &Value, at: &[String], into: &mut Surface) {
     }
     arguments(&tool["inputSchema"], &at, into);
     result_keys(&tool["outputSchema"], &at, into);
+    limits(&tool["inputSchema"], Side::Argument, at.clone(), &at, into);
+    limits(&tool["outputSchema"], Side::Result, at.clone(), &at, into);
     into.offered.insert(at);
 }
 
@@ -217,6 +376,25 @@ fn surface(doc: &Value) -> Surface {
                     out.offered.insert(at);
                 }
             }
+            "capabilities" => {
+                let entries = section.as_object();
+                for (name, entry) in entries.expect("`capabilities` is keyed by name") {
+                    let at = vec![format!("capability {name}")];
+                    // One that is a string is a flag, and the string is prose about it.
+                    for (key, value) in entry.as_object().into_iter().flatten() {
+                        match key.as_str() {
+                            prose if PROSE.contains(&prose) => {}
+                            "shape" => shape(value, &at, &mut out),
+                            _ => {
+                                let at = under(&at, key.clone());
+                                everything(value, &at, &mut out);
+                                out.offered.insert(at);
+                            }
+                        }
+                    }
+                    out.offered.insert(at);
+                }
+            }
             "refusals" => {
                 for code in section.as_object().expect("`refusals` is keyed by code") {
                     out.offered.insert(vec![format!("refusal code {}", code.0)]);
@@ -235,7 +413,9 @@ fn surface(doc: &Value) -> Surface {
                 }
                 // What a prompt's caller must send, where the section describes a prompt.
                 let prompt = under(&at, "prompt".to_string());
-                arguments(&section["prompt"]["arguments"], &prompt, &mut out);
+                let schema = &section["prompt"]["arguments"];
+                arguments(schema, &prompt, &mut out);
+                limits(schema, Side::Argument, prompt.clone(), &prompt, &mut out);
                 out.offered.insert(at);
             }
         }
@@ -259,6 +439,85 @@ struct Change {
     adds: Vec<String>,
 }
 
+impl Change {
+    fn record(&mut self, breaks: bool, line: String) {
+        if breaks {
+            self.breaks.push(line);
+        } else {
+            self.adds.push(line);
+        }
+    }
+
+    /// One schema, before and after.
+    fn limits(&mut self, side: Side, place: &Name, was: &Limits, is: &Limits) {
+        let (word, place) = (side.word(), place.join(", "));
+        // Allowing less breaks who sends an argument. Allowing more breaks who reads a result.
+        let hurts = |less: bool, more: bool| match side {
+            Side::Argument => less,
+            Side::Result => more,
+        };
+        let became = |was: &Option<BTreeSet<String>>, is: &Option<BTreeSet<String>>| {
+            let say = |set: &Option<BTreeSet<String>>| match set {
+                None => "anything".to_string(),
+                Some(set) => {
+                    let quoted: Vec<String> = set.iter().map(|v| format!("`{v}`")).collect();
+                    quoted.join(" or ")
+                }
+            };
+            format!("{} became {}", say(was), say(is))
+        };
+
+        let less = allows_less(&was.types, &is.types);
+        let more = allows_less(&is.types, &was.types);
+        if less || more {
+            let became = became(&was.types, &is.types);
+            self.record(
+                hurts(less, more),
+                format!("{word} type changed: {place}, {became}"),
+            );
+        }
+
+        if let (Some(before), Some(after)) = (&was.values, &is.values) {
+            for value in before.difference(after) {
+                self.record(
+                    hurts(true, false),
+                    format!("{word} enum value removed: {place}, `{value}`"),
+                );
+            }
+            for value in after.difference(before) {
+                self.record(
+                    hurts(false, true),
+                    format!("{word} enum value added: {place}, `{value}`"),
+                );
+            }
+        } else if was.values != is.values {
+            let became = became(&was.values, &is.values);
+            self.record(
+                hurts(is.values.is_some(), is.values.is_none()),
+                format!("{word} enum changed: {place}, {became}"),
+            );
+        }
+
+        // A result's reader ignores a key it does not know, so only an argument is asked.
+        if side == Side::Argument && was.undeclared != is.undeclared {
+            let (before, after) = (was.undeclared.word(), is.undeclared.word());
+            self.record(
+                is.undeclared < was.undeclared,
+                format!("undeclared arguments: {place}, {before} became {after}"),
+            );
+        }
+    }
+}
+
+/// Whether `is` leaves out something `was` allows.
+fn allows_less(was: &Option<BTreeSet<String>>, is: &Option<BTreeSet<String>>) -> bool {
+    match (was, is) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(was), Some(is)) => !was.is_subset(is),
+    }
+}
+
 fn change(released: &Value, now: &Value) -> Change {
     let (was, is) = (surface(released), surface(now));
     let mut out = Change::default();
@@ -276,6 +535,23 @@ fn change(released: &Value, now: &Value) -> Change {
         if was.offered.contains(&name[..name.len() - 1]) {
             out.breaks
                 .push(format!("newly refused: {}", name.join(", ")));
+        }
+    }
+    for name in was.promised.difference(&is.promised) {
+        if is.offered.contains(name) {
+            out.breaks
+                .push(format!("no longer always sent: {}", name.join(", ")));
+        }
+    }
+    for ((side, place), limits) in &was.limits {
+        if let Some(now) = is.limits.get(&(*side, place.clone())) {
+            out.limits(*side, place, limits, now);
+        }
+    }
+    for name in is.promised.difference(&was.promised) {
+        if was.offered.contains(name) {
+            out.adds
+                .push(format!("now always sent: {}", name.join(", ")));
         }
     }
     for name in only_in(&is.offered, &was.offered) {
@@ -367,14 +643,32 @@ fn sample() -> Value {
     json!({
         "contract": "0.0.0",
         "description": "prose",
-        "capabilities": { "graph": "prose" },
+        "capabilities": {
+            "graph": "prose",
+            "corpus": {
+                "description": "prose",
+                "shape": { "nodes": "integer", "commit": "string|null" }
+            }
+        },
         "tools": [
             {
                 "name": "find",
                 "tier": "core",
                 "description": "prose",
                 "inputSchema": {
-                    "properties": { "query": { "type": "string" }, "k": { "type": "integer" } },
+                    "properties": {
+                        "query": { "type": "string" },
+                        "k": { "type": "integer" },
+                        "text": { "type": "string", "enum": ["snippet", "passage"] },
+                        "among": {
+                            "type": ["array", "null"],
+                            "items": {
+                                "type": "object",
+                                "properties": { "id": { "type": "string" }, "at": {} },
+                                "required": ["id"]
+                            }
+                        }
+                    },
                     "required": ["query"]
                 },
                 "outputSchema": {
@@ -382,12 +676,25 @@ fn sample() -> Value {
                     "properties": {
                         "results": {
                             "type": "array",
-                            "items": { "required": ["id"], "properties": { "id": {} } }
-                        }
+                            "items": {
+                                "required": ["id"],
+                                "properties": {
+                                    "id": { "type": "string" },
+                                    "date": { "type": ["string", "null"] },
+                                    "tags": { "type": "array", "items": { "type": "string" } }
+                                }
+                            }
+                        },
+                        "scope": { "enum": ["local", "across"] },
+                        "per": { "const": "corpus" }
                     }
                 }
             },
-            { "name": "walk", "tier": "graph", "inputSchema": { "properties": { "id": {} } } }
+            {
+                "name": "walk",
+                "tier": "graph",
+                "inputSchema": { "additionalProperties": false, "properties": { "id": {} } }
+            }
         ],
         "profiles": {
             "vendor": {
@@ -419,6 +726,20 @@ fn edited(edit: impl Fn(&mut Value)) -> Change {
 
 type Edit = (&'static str, fn(&mut Value));
 
+/// The properties of `find`'s arguments, and of its answer.
+fn takes(d: &mut Value) -> &mut Value {
+    &mut d["tools"][0]["inputSchema"]["properties"]
+}
+
+fn answers(d: &mut Value) -> &mut Value {
+    &mut d["tools"][0]["outputSchema"]["properties"]
+}
+
+/// The properties of one entry in `find`'s `results`.
+fn entry(d: &mut Value) -> &mut Value {
+    &mut answers(d)["results"]["items"]["properties"]
+}
+
 fn remove(from: &mut Value, key: &str) {
     let gone = from.as_object_mut().expect("an object").remove(key);
     assert!(gone.is_some(), "no `{key}` to remove");
@@ -442,9 +763,100 @@ const BREAKS: &[Edit] = &[
     ("gone: tool find, result key total", |d| {
         d["tools"][0]["outputSchema"]["required"] = json!(["results"])
     }),
-    ("gone: tool find, result key results, result key id", |d| {
-        d["tools"][0]["outputSchema"]["properties"]["results"]["items"]["required"] = json!([])
+    (
+        "no longer always sent: tool find, result key results, result key id",
+        |d| answers(d)["results"]["items"]["required"] = json!([]),
+    ),
+    // Declared and never required, so only `properties` names it.
+    ("gone: tool find, result key scope", |d| {
+        remove(answers(d), "scope")
     }),
+    (
+        "argument type changed: tool find, argument k, `integer` became `string`",
+        |d| takes(d)["k"]["type"] = json!("string"),
+    ),
+    (
+        "argument type changed: tool find, argument among, `array` or `null` became `array`",
+        |d| takes(d)["among"]["type"] = json!("array"),
+    ),
+    (
+        "argument type changed: tool find, argument among, items, `object` became `string`",
+        |d| takes(d)["among"]["items"]["type"] = json!("string"),
+    ),
+    (
+        "argument type changed: tool find, argument among, argument at, anything became `string`",
+        |d| takes(d)["among"]["items"]["properties"]["at"]["type"] = json!("string"),
+    ),
+    (
+        "newly required: tool find, argument among, argument at",
+        |d| takes(d)["among"]["items"]["required"] = json!(["id", "at"]),
+    ),
+    (
+        "argument enum value removed: tool find, argument text, `passage`",
+        |d| takes(d)["text"]["enum"] = json!(["snippet"]),
+    ),
+    (
+        "argument enum changed: tool find, argument query, anything became `a` or `b`",
+        |d| takes(d)["query"]["enum"] = json!(["a", "b"]),
+    ),
+    (
+        "undeclared arguments: tool find, accepted became refused",
+        |d| d["tools"][0]["inputSchema"]["additionalProperties"] = json!(false),
+    ),
+    (
+        "undeclared arguments: tool find, accepted became held to a schema",
+        |d| d["tools"][0]["inputSchema"]["additionalProperties"] = json!({ "type": "string" }),
+    ),
+    (
+        "undeclared arguments: tool find, argument among, items, accepted became refused",
+        |d| takes(d)["among"]["items"]["additionalProperties"] = json!(false),
+    ),
+    (
+        "undeclared arguments: resources, prompt, accepted became refused",
+        |d| d["resources"]["prompt"]["arguments"]["additionalProperties"] = json!(false),
+    ),
+    (
+        "result type changed: tool find, result key results, result key id, \
+         `string` became `integer`",
+        |d| entry(d)["id"]["type"] = json!("integer"),
+    ),
+    (
+        "result type changed: tool find, result key results, result key id, \
+         `string` became `null` or `string`",
+        |d| entry(d)["id"]["type"] = json!(["string", "null"]),
+    ),
+    (
+        "result type changed: tool find, result key results, result key id, \
+         `string` became anything",
+        |d| remove(&mut entry(d)["id"], "type"),
+    ),
+    (
+        "result type changed: tool find, result key results, result key tags, items, \
+         `string` became `object`",
+        |d| entry(d)["tags"]["items"]["type"] = json!("object"),
+    ),
+    (
+        "result enum value added: tool find, result key scope, `both`",
+        |d| answers(d)["scope"]["enum"] = json!(["local", "across", "both"]),
+    ),
+    (
+        "result enum value added: tool find, result key per, `class`",
+        |d| answers(d)["per"] = json!({ "enum": ["corpus", "class"] }),
+    ),
+    (
+        "result enum changed: tool find, result key scope, `across` or `local` became anything",
+        |d| remove(&mut answers(d)["scope"], "enum"),
+    ),
+    ("gone: capability graph", |d| {
+        remove(&mut d["capabilities"], "graph")
+    }),
+    ("gone: capability corpus, key nodes", |d| {
+        remove(&mut d["capabilities"]["corpus"]["shape"], "nodes")
+    }),
+    (
+        "result type changed: capability corpus, key nodes, `integer` became `integer` or `null`",
+        |d| d["capabilities"]["corpus"]["shape"]["nodes"] = json!("integer|null"),
+    ),
     ("gone: refusal code unknown-node", |d| {
         remove(&mut d["refusals"], "unknown-node")
     }),
@@ -496,8 +908,53 @@ const ADDS: &[Edit] = &[
     ("no longer required: tool find, argument query", |d| {
         d["tools"][0]["inputSchema"]["required"] = json!([])
     }),
-    ("new: tool find, result key scope", |d| {
+    ("new: tool find, result key cost", |d| {
+        d["tools"][0]["outputSchema"]["required"] = json!(["results", "total", "cost"])
+    }),
+    ("new: tool find, result key cost", |d| {
+        answers(d)["cost"] = json!({ "type": "integer" })
+    }),
+    ("now always sent: tool find, result key scope", |d| {
         d["tools"][0]["outputSchema"]["required"] = json!(["results", "total", "scope"])
+    }),
+    (
+        "argument type changed: tool find, argument k, `integer` became `integer` or `null`",
+        |d| takes(d)["k"]["type"] = json!(["integer", "null"]),
+    ),
+    (
+        "argument type changed: tool find, argument k, `integer` became anything",
+        |d| remove(&mut takes(d)["k"], "type"),
+    ),
+    (
+        "argument enum value added: tool find, argument text, `whole`",
+        |d| takes(d)["text"]["enum"] = json!(["snippet", "passage", "whole"]),
+    ),
+    (
+        "argument enum changed: tool find, argument text, `passage` or `snippet` became anything",
+        |d| remove(&mut takes(d)["text"], "enum"),
+    ),
+    (
+        "undeclared arguments: tool walk, refused became accepted",
+        |d| remove(&mut d["tools"][1]["inputSchema"], "additionalProperties"),
+    ),
+    (
+        "result type changed: tool find, result key results, result key date, \
+         `null` or `string` became `string`",
+        |d| entry(d)["date"]["type"] = json!("string"),
+    ),
+    (
+        "result type changed: tool find, result key total, anything became `integer`",
+        |d| answers(d)["total"] = json!({ "type": "integer" }),
+    ),
+    (
+        "result enum value removed: tool find, result key scope, `across`",
+        |d| answers(d)["scope"]["enum"] = json!(["local"]),
+    ),
+    ("new: capability sources", |d| {
+        d["capabilities"]["sources"] = json!("prose")
+    }),
+    ("new: capability corpus, key stale", |d| {
+        d["capabilities"]["corpus"]["shape"]["stale"] = json!("boolean|null")
     }),
     ("new: refusal code internal-error", |d| {
         d["refusals"]["internal-error"] = json!("prose")
@@ -577,6 +1034,8 @@ fn prose_needs_no_more_than_the_ledger_asks() {
         d["description"] = json!("reworded");
         d["tools"][0]["description"] = json!("reworded");
         d["refusals"]["unknown-tool"] = json!("reworded");
+        d["capabilities"]["graph"] = json!("reworded");
+        d["capabilities"]["corpus"]["description"] = json!("reworded");
         d["transport"]["description"] = json!("reworded");
         d["transport"]["paths"]["/healthz"]["statuses"]["200"]["why"] = json!("reworded");
     });
@@ -641,11 +1100,90 @@ fn the_shipped_contract_is_read_rather_than_missed() {
         &["resources", "prompt", "fields", "description"],
     );
 
+    has(&read.offered, &["capability corpus", "key stale"]);
+    has(&read.promised, &["tool retrieve", "result key results"]);
+
+    let allowed = |side: Side, parts: &[&str]| {
+        let name: Name = parts.iter().map(|p| p.to_string()).collect();
+        let found = read.limits.get(&(side, name));
+        found.unwrap_or_else(|| panic!("{parts:?} has no limits"))
+    };
+    let set = |words: &[&str]| Some(words.iter().map(|w| w.to_string()).collect());
+    let text = allowed(Side::Argument, &["tool retrieve", "argument text"]);
+    assert_eq!(text.values, set(&["snippet", "passage"]));
+    assert_eq!(text.types, set(&["string"]));
+    let every_tool = allowed(Side::Argument, &["tool retrieve"]);
+    assert!(every_tool.undeclared == Undeclared::Refused);
+    let ids = ["tool retrieve", "result key results", "items"];
+    assert_eq!(allowed(Side::Result, &ids).types, set(&["object"]));
+    let stale = allowed(Side::Result, &["capability corpus", "key stale"]);
+    assert_eq!(stale.types, set(&["boolean", "null"]));
+
     let tools = read
         .offered
         .iter()
         .filter(|n| n.len() == 1 && n[0].starts_with("tool "));
     assert_eq!(tools.count(), doc["tools"].as_array().unwrap().len());
+}
+
+/// What the rules say of the contract's own history: every pair of consecutive releases to
+/// `cli/v0.37.0`. One pair holds a break, and it is the closing of every tool's arguments at
+/// contract 0.41.0.
+///
+/// The parity README names 0.15.0 and 0.39.0 beside 0.41.0. The first moved codes that only
+/// `query`'s notes list. The second gave every tool an `outputSchema` and took nothing away. The
+/// releases that carried them therefore show additions or nothing.
+#[test]
+fn one_past_release_broke_a_client_in_a_way_the_document_shows() {
+    let root = canonical_repo_root();
+    let tags = Git::new(&root)
+        .args(["tag", "--list", "cli/v*", "--sort=v:refname"])
+        .run()
+        .expect("git lists tags");
+    let through = tags.lines().position(|tag| tag == "cli/v0.37.0");
+    let first = tags.lines().position(|tag| tag == "cli/v0.2.0");
+    let (Some(first), Some(through)) = (first, through) else {
+        ci_report::skipped_unless_ci(
+            "run `git fetch --tags --unshallow` first: the MCP contract's rules are replayed over \
+             the `cli/v*` releases, and they are not all reachable here",
+        );
+        return;
+    };
+    let tags: Vec<&str> = tags.lines().skip(first).take(through - first + 1).collect();
+    assert_eq!(tags.len(), 38, "{tags:?}");
+    let released: Vec<Value> = tags.iter().map(|tag| contract_at(&root, tag)).collect();
+
+    let mut breaking = Vec::new();
+    for (tags, pair) in tags.windows(2).zip(released.windows(2)) {
+        let change = change(&pair[0], &pair[1]);
+        let (was, is) = (declared_version(&pair[0]), declared_version(&pair[1]));
+        assert_eq!(refusal(&change, &was, &is), None, "{tags:?}");
+        if !change.breaks.is_empty() {
+            breaking.push((tags[1], change.breaks));
+        }
+    }
+    let [("cli/v0.28.0", breaks)] = &breaking[..] else {
+        panic!("{breaking:#?}");
+    };
+    assert_eq!(breaks.len(), 18, "{breaks:#?}");
+    for line in breaks {
+        assert!(line.starts_with("undeclared arguments: tool "), "{line}");
+        assert!(line.ends_with(", accepted became refused"), "{line}");
+    }
+}
+
+/// `tools.json` as a release carried it, from wherever it lived then.
+fn contract_at(root: &Path, tag: &str) -> Value {
+    let text = std::iter::once(&CONTRACT)
+        .chain(FORMERLY)
+        .find_map(|path| {
+            Git::new(root)
+                .arg("show")
+                .rev(format!("{tag}:{path}"))
+                .try_run()
+        })
+        .unwrap_or_else(|| panic!("{tag} has no {CONTRACT}, where it is or where it was"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{tag}'s contract is not JSON: {e}"))
 }
 
 // ── finding the release ───────────────────────────────────────────────────────

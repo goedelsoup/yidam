@@ -610,10 +610,16 @@ minor there. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0.
 contract major needs a CLI major, because `serve` broke. A CLI major needs no contract major.
 
 `yidam/cli/tests/gates/mcp_contract_bump.rs` compares `tools.json` with its copy at the last
-`cli/v*` tag. It refuses a removed tool, argument, result key or refusal code, a changed tier,
-and a newly required argument, unless the version moved in the breaking position. From 1.0.0 it
-also refuses an addition under a patch. It reads names and not meanings: a change of type, or of
-what an answer means, is for whoever makes the bump to place in the table.
+`cli/v*` tag. It refuses each of these unless the version moved in the breaking position:
+
+- a removed tool, argument, result key, refusal code or capability key, and a changed tier
+- a newly required argument, and a result key that is no longer always sent
+- a replaced `type`, an argument that accepts less, and a result that may hold more
+- an undeclared argument that was accepted and is now refused
+
+From 1.0.0 it also refuses an addition under a patch. It reads structure and not meanings. A
+refusal added for a call that used to work, or a change in what an answer means, is for whoever
+makes the bump to place in the table.
 
 ---
 

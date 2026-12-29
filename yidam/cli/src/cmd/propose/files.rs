@@ -24,8 +24,8 @@ pub(super) const NO_FILE: &str = "it names no file committed under `.yidam/`, an
 
 /// Why a finding on some other file of `.yidam/` has no draft. Nothing closes a question there,
 /// and it would hold back every later one of its check on the file (#2963).
-pub(super) const NO_KIND: &str = "it is on a file that is not a node, a class or a catalog entry, \
-                                  and nothing would close a question there";
+pub(super) const NO_KIND: &str = "it is on a file that is not a node, a class, a catalog entry or \
+                                  a decision record, and nothing would close a question there";
 
 /// The files a finding's name may mean: those `HEAD` holds under `.yidam/`.
 ///
