@@ -5464,6 +5464,89 @@ export interface YidamReportEnvelope {
       bundle: string | null;
     }[];
   }[];
+  /**
+   * The commit of yidam this repository is pinned to, against what its origin has.
+   */
+  vendor?: {
+    /**
+     * The pin as `.yidam.toml` records it.
+     */
+    pin: {
+      /**
+       * The repository yidam was vendored from.
+       */
+      origin: string | null;
+      /**
+       * The pinned commit.
+       */
+      commit: string | null;
+      /**
+       * The date of the pinned commit.
+       */
+      committed: string | null;
+      /**
+       * The release at the pinned commit, or null where the pin names none.
+       */
+      release: string | null;
+    };
+    /**
+     * What the pin was compared with. Null where the origin did not answer.
+     */
+    against: {
+      /**
+       * The `--ref` given, else the newest `cli/v*` release, else `HEAD` where the origin has no release.
+       */
+      ref: string;
+      /**
+       * The commit it names. Null where only a clone could resolve it and there was none.
+       */
+      commit: string | null;
+    } | null;
+    /**
+     * Where the ref stands. `up-to-date`: it is the pin. `newer`: it contains the pin. `ahead`: the pin contains it. `diverged`: neither contains the other. `pin-not-held`: the origin lacks the pinned commit. `not-fetched`: the origin answered and could not be cloned. `unreachable`: it did not answer.
+     */
+    state:
+      | "up-to-date"
+      | "newer"
+      | "ahead"
+      | "diverged"
+      | "pin-not-held"
+      | "not-fetched"
+      | "unreachable";
+    /**
+     * Commits the ref has that the pin does not. Null unless `newer` or `diverged`.
+     */
+    behind: number | null;
+    /**
+     * Commits the pin has that the ref does not. Null unless `diverged`.
+     */
+    left_behind: number | null;
+    /**
+     * How many days old the pinned commit is. Null unless `newer` or `diverged`.
+     */
+    pin_days: number | null;
+    /**
+     * Prelude files that differ between the two. Null unless `newer` or `diverged`.
+     */
+    prelude_files: number | null;
+    /**
+     * What the move does to the closed commit vocabulary. Null where it does nothing, or was not compared.
+     */
+    verbs: {
+      /**
+       * Verbs the ref has and the pin does not.
+       */
+      added: string[];
+      /**
+       * Verbs the pin has and the ref does not.
+       */
+      removed: string[];
+    } | null;
+    /**
+     * The command that adopts the ref. Null where there is nothing to adopt.
+     */
+    adopt: string | null;
+  };
 }
 export interface ALintCheck {
   id: CheckId;
