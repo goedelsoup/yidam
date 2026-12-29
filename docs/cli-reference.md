@@ -1296,7 +1296,8 @@ dependency. A dependency's node, such as `pkg::class/name`, is refused as a star
 
 `covers` takes a question in plain language. It drops the stopwords, then looks each remaining
 word up in the names the corpus has written down. Those are its classes, properties,
-relationships, node labels and slugs. It is the same call `serve --mcp` answers, dispatched by
+relationships, node labels and slugs. A class goes by its slug, its label and the names it declares
+with `aliases:`. The `aliases:` of a node are not read. It is the same call `serve --mcp` answers, dispatched by
 tool name. So `--format json` is the tool's own answer. No model and no index are involved.
 
 ```sh
@@ -1341,7 +1342,8 @@ them. This corpus is kept where it is one of the two.
 - **A dependency's class files count.** So do the other names a class declares with `aliases:`.
 - **With no dependency installed it answers for this corpus.** The first line says that only
   this corpus was read. It is not an error.
-- **Without the flag nothing changes.** The output is what it was before the flag existed.
+- **Without the flag, no line names a corpus.** This corpus and its installed nodes are one list of
+  words. A dependency's class files are not read, so its class labels and `aliases:` do not count.
 
 ### The query language
 
@@ -3525,7 +3527,7 @@ the report to one class, and the totals with it.
 
 | List | A row is |
 |---|---|
-| `words` | A word `covers` could not place, with every form asked |
+| `words` | A word `covers` could not place, with every form asked. It leaves once a class, a node or a relationship goes by it, or a class declares it with `aliases:` |
 | `undeclared` | A class or relationship a query named that the corpus does not have |
 | `gaps` | An absence or rejection code, with the class and relationship it is about |
 | `empty` | One question that keeps coming back empty, for a reason naming no declaration |
