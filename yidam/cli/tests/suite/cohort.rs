@@ -310,6 +310,10 @@ fn the_report_carries_what_the_contract_declares() {
     let mut args = vec!["cohort".to_string(), "/definitely/not/here".to_string()];
     args.push(e.path().display().to_string());
     args.extend(members.iter().map(|m| m.path().display().to_string()));
+    // One member with a norm git cannot be asked about, so that a reading says so.
+    let unread = lapsed();
+    lose(unread.path(), "HEAD^{tree}");
+    args.push(unread.path().display().to_string());
     let report = |more: &[&str]| -> serde_json::Value {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (out, err, code) = e.run(&[&args, more, &["--format", "json"][..]].concat());
@@ -319,6 +323,183 @@ fn the_report_carries_what_the_contract_declares() {
     let docs = [report(&[]), report(&["--paths"])];
     common::assert_emits("cohort", &docs, &[]);
     common::assert_shape("cohort", &docs, &[]);
+}
+
+/// Delete the loose object `rev` names.
+fn lose(root: &Path, rev: &str) {
+    let oid = common::git::out(root, &["rev-parse", rev]);
+    let object = format!(".git/objects/{}/{}", &oid[..2], &oid[2..]);
+    std::fs::remove_file(root.join(object)).unwrap();
+}
+
+/// A derived repository that ran a phase and merged its branch, left the branch standing, and
+/// edited its vendored prelude: it loses both norms that ask git a question of their own.
+fn lapsed() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    common::git::init(root, "cohort@example.invalid", "Cohort");
+    let git = |args: &[&str]| common::git::git(root, args);
+    let put = |file: &str, text: &str, subject: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", subject]);
+    };
+    let graph = repo_root().join("yidam/prelude/GRAPH.md");
+    let graph = std::fs::read_to_string(graph).unwrap();
+    let vendored = ".yidam/.vendor/prelude/GRAPH.md";
+    put(
+        ".yidam/corpus/topic.ont.yml",
+        "class: topic\n",
+        "genesis: a",
+    );
+    put(vendored, &graph, "vendor: the prelude");
+    git(&["switch", "-q", "-c", "phase/one"]);
+    put("one.md", "one\n", "phase: one");
+    git(&["switch", "-q", "main"]);
+    put(
+        vendored,
+        &format!("{graph}\nMine.\n"),
+        "revise: the vendored copy",
+    );
+    git(&["merge", "-q", "--no-ff", "--no-edit", "phase/one"]);
+    dir
+}
+
+/// `cohort` over `member`, as JSON and as text, with any more arguments and environment.
+fn survey(member: &Path, more: &[&str], env: &[(&str, &str)]) -> (serde_json::Value, String) {
+    let reader = tempfile::tempdir().unwrap();
+    let run = |format: &[&str]| {
+        let run = common::Run::of(
+            common::yidam()
+                .current_dir(reader.path())
+                .arg("cohort")
+                .arg(member)
+                .args(more)
+                .args(format)
+                .envs(env.iter().copied()),
+        );
+        run.ok();
+        run
+    };
+    let text = run(&[]).said();
+    (run(&["--format", "json"]).json(), text)
+}
+
+/// The member's reading of `norm`, and how the norm stands across the cohort.
+fn norm<'a>(
+    report: &'a serde_json::Value,
+    norm: &str,
+) -> (&'a serde_json::Value, &'a serde_json::Value) {
+    let of = |rows: &'a serde_json::Value| {
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.find(|r| r["norm"] == norm).unwrap()
+    };
+    (of(&report["members"][0]["readings"]), of(&report["norms"]))
+}
+
+/// That `id` went unread for the one member, with git's reason, and is in no other count.
+#[track_caller]
+fn assert_unread(report: &serde_json::Value, text: &str, id: &str, why: &str) {
+    let (reading, standing) = norm(report, id);
+    assert_eq!(reading["verdict"], "unmeasurable", "{reading}");
+    let said = reading["unread"].as_str().unwrap_or_default();
+    assert!(said.contains(why), "{reading}");
+    assert_eq!(standing["unread"], 1, "{standing}");
+    for other in ["held", "lost", "vintage", "unmeasurable"] {
+        assert_eq!(standing[other], 0, "{standing}");
+    }
+    assert!(text.contains(&format!("A — not read: {said}")), "{text}");
+    assert!(text.contains("1 not read, because git failed"), "{text}");
+}
+
+/// **#3107.** What each norm says of a [`lapsed`] repository while git answers.
+#[test]
+fn a_repository_git_reads_loses_what_it_lost() {
+    let member = lapsed();
+    let (report, text) = survey(member.path(), &[], &[]);
+    for id in ["phase-branch-deleted", "vendored-prelude-unedited"] {
+        let (reading, standing) = norm(&report, id);
+        assert_eq!(reading["verdict"], "divergent", "{reading}");
+        assert!(reading.get("unread").is_none(), "{reading}");
+        assert_eq!(
+            (&standing["lost"], &standing["unread"]),
+            (&1.into(), &0.into())
+        );
+    }
+    assert!(!text.contains("not read"), "{text}");
+}
+
+/// The merge's own tree is lost. `log` names every commit without it and cannot follow a path
+/// through it, and that read as a history that never vendored a prelude.
+#[test]
+fn a_vendored_prelude_git_cannot_follow_is_not_one_that_was_never_vendored() {
+    let member = lapsed();
+    lose(member.path(), "HEAD^{tree}");
+    let (report, text) = survey(member.path(), &[], &[]);
+    assert_unread(
+        &report,
+        &text,
+        "vendored-prelude-unedited",
+        "`git log` failed: fatal:",
+    );
+}
+
+/// Git leaves a branch it cannot read out of the listing, warns, and exits zero.
+#[test]
+fn a_phase_branch_git_cannot_read_is_not_one_that_was_deleted() {
+    let member = lapsed();
+    std::fs::write(member.path().join(".git/refs/heads/phase/one"), "junk\n").unwrap();
+    let (report, text) = survey(member.path(), &[], &[]);
+    assert_unread(
+        &report,
+        &text,
+        "phase-branch-deleted",
+        "`git for-each-ref` failed: ",
+    );
+    assert!(!report.to_string().contains("phase/one"), "{report}");
+    let (named, _) = survey(member.path(), &["--paths"], &[]);
+    assert!(named.to_string().contains("phase/one"), "{named}");
+}
+
+/// A root is counted on its whole history. One git cannot read is left out with git's reason,
+/// where it used to be a repository of no commits: skipped as one, or counted as one.
+#[test]
+fn a_history_git_cannot_read_is_not_one_with_no_commits() {
+    let skipped = |member: &Path, more: &[&str], env: &[(&str, &str)]| {
+        let (report, text) = survey(member, more, env);
+        assert_eq!(report["read"], 0, "{report}");
+        let reason = report["skipped"][0]["reason"].as_str().unwrap().to_string();
+        assert!(text.contains(&reason), "{text}");
+        reason
+    };
+    let refused = [("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")];
+    let member = lapsed();
+    let root = member.path();
+    let name = root.file_name().unwrap().to_str().unwrap();
+
+    let why = skipped(root, &[], &refused);
+    assert!(why.contains("history was not read"), "{why}");
+    assert!(why.contains("dubious ownership"), "{why}");
+    assert!(
+        !why.contains(name),
+        "the reason names the repository: {why}"
+    );
+    assert!(skipped(root, &["--paths"], &refused).contains(name));
+
+    // A commit under the head is gone, and the head still resolves.
+    lose(root, "HEAD~");
+    let why = skipped(root, &[], &[]);
+    assert!(why.contains("`git log` failed: fatal:"), "{why}");
+
+    // The answers that are answers.
+    std::fs::remove_dir_all(root.join(".git")).unwrap();
+    let why = skipped(root, &[], &[]);
+    assert!(why.contains("not a git repository"), "{why}");
+    common::git::init(root, "cohort@example.invalid", "Cohort");
+    let why = skipped(root, &[], &[]);
+    assert_eq!(why, "no commits, so there is no history to read");
 }
 
 /// #1303's candidates for `inquiry`'s retired `classes` slot, carried by the report.

@@ -2527,7 +2527,8 @@
         "held",
         "lost",
         "vintage",
-        "unmeasurable"
+        "unmeasurable",
+        "unread"
       ],
       "properties": {
         "norm": {
@@ -2558,6 +2559,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Members the question could not be asked of."
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members git could not be asked about. Counted in no other field here."
         }
       }
     },
@@ -11729,6 +11735,10 @@
                 "evidence": {
                   "type": "string",
                   "description": "The count behind the verdict, in the norm's own units."
+                },
+                "unread": {
+                  "type": "string",
+                  "description": "Why git could not be asked. Present only where it failed, and the verdict is then `unmeasurable`."
                 }
               }
             },

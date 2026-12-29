@@ -93,8 +93,19 @@ pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
     read_subjects_of(root, range.as_slice())
 }
 
+/// [`read_subjects`] over all of history, or why git could not read it (#3107).
+pub(crate) fn try_read_subjects(root: &Path) -> anyhow::Result<Vec<Subject>> {
+    subjects_of(root, &[])
+}
+
 /// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
+///
+/// A log git could not read is no commits here.
 pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
+    subjects_of(root, revs).unwrap_or_default()
+}
+
+fn subjects_of(root: &Path, revs: &[&str]) -> anyhow::Result<Vec<Subject>> {
     let mut args = vec![
         "log".to_string(),
         "--format=%x00%H%x00%P%x00%s%x00%b".to_string(),
@@ -117,7 +128,6 @@ pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
         .args(&args)
         .nul_fields()
         .map(parse_records)
-        .unwrap_or_default()
 }
 
 /// Read one [`Subject`] from each record of `git log`'s output.

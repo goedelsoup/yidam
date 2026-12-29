@@ -2348,6 +2348,7 @@ fn hold_intersect_reports() {
         "norms[].lost".to_string(),
         "norms[].vintage".to_string(),
         "norms[].unmeasurable".to_string(),
+        "norms[].unread".to_string(),
         "violations[].detail".to_string(),
         "landed.branch".to_string(),
         "landed.commits".to_string(),
