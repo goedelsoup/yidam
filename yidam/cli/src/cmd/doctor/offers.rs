@@ -138,9 +138,8 @@ pub(super) struct Declines {
 impl Declines {
     pub(super) fn read(root: &Path, config: &crate::config::Config) -> Self {
         let declined = config.lenient().doctor.declined.clone();
-        let pin = std::fs::read_to_string(root.join(crate::provenance::MANIFEST))
-            .ok()
-            .and_then(|t| ManifestPin::parse(&t).release)
+        let pin = crate::provenance::Pin::at(root)
+            .and_then(|pin| pin.release)
             .map(|r| crate::provenance::base_release(&r).to_string());
         Self {
             declined,

@@ -38,7 +38,7 @@ The classifier is built and certified. `classify_commit` is one of the six parit
 
 **But nothing exposes it as a view.** Its sole consumer is `yidam backfill`, which classifies commits
 only to write decision records from epistemic ones and skip operational ones
-([`backfill.rs:81-122`](../../yidam/cli/src/cmd/backfill.rs#L81-L122)). There is no `log`-style
+([`backfill_history`](../../yidam/cli/src/cmd/backfill.rs#L96-L203)). There is no `log`-style
 surface. So the moment a corpus does real pipeline work — all of it legitimately operational:
 *"data extraction, connector refreshes, bundle generation, catalog reconciliation"*
 ([`GRAPH.md:691-692`](../../yidam/prelude/GRAPH.md#L691-L692)) — the testimony is buried under

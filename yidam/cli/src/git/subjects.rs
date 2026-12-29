@@ -40,7 +40,7 @@ impl Subject {
     ///
     /// Text before the first heading belongs to no section and is dropped. A heading that
     /// repeats keeps its first section, so a later quotation of a heading cannot replace
-    /// the section it quotes. Lines inside a ``` fence are never headings.
+    /// the section it quotes. Lines inside a code fence are never headings.
     // Nothing outside the tests calls this until the check lands. `expect`, not `allow`: once
     // it does, the marker is an error and must go — and `body`, read only here, needs none.
     #[cfg_attr(
@@ -50,7 +50,7 @@ impl Subject {
     pub fn sections(&self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         let mut current: Option<(String, Vec<&str>)> = None;
-        let mut fenced = false;
+        let mut fences = crate::markdown::Fences::default();
         let mut close = |current: Option<(String, Vec<&str>)>| {
             if let Some((heading, lines)) = current {
                 out.entry(heading)
@@ -58,11 +58,9 @@ impl Subject {
             }
         };
         for line in self.body.lines() {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-            }
+            let shown = fences.shows(line);
             match line.strip_prefix("## ") {
-                Some(heading) if !fenced => {
+                Some(heading) if !shown => {
                     close(current.take());
                     current = Some((heading.trim().to_string(), vec![]));
                 }
@@ -409,6 +407,9 @@ mod tests {
         let sections = s.sections();
         assert_eq!(sections.len(), 1);
         assert!(sections["What changed"].contains("## What remains open"));
+
+        let s = with_body("## What changed\n\n````\n```\n```\n## What remains open\n````\n");
+        assert_eq!(s.sections().len(), 1, "a longer fence shows a shorter one");
     }
 
     #[test]

@@ -17,6 +17,5 @@ class. A dependency may do so by slug, by label, or by a name declared with `ali
 class under another name is listed, and the message gives that name.
 
 **What to do.** Nothing. A client that read `absence.elsewhere` may now see a dependency it did
-not see before. `--across` does not reach a class under another name, so query that dependency
-for the name the message gives. [Asking whether the corpus has words for a
+not see before. [Asking whether the corpus has words for a
 question](cli-reference.md#asking-whether-the-corpus-has-words-for-a-question) has the rest.

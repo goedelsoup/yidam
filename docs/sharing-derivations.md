@@ -475,9 +475,11 @@ installed dependency that names the class and holds an instance of it. A depende
 class by its slug, by its label, or by a name the class declares with `aliases:`. So a
 dependency that files your `organization` as `company` is still found.
 
-Where the names differ, the message gives the dependency's own name for the class. `--across`
-runs the query as written in each corpus, and a dependency that does not know the word is
-excluded. Query that dependency for its own name.
+`query --across` asks each dependency by the same names. Where the names differ, the rows show the
+dependency's own class, and a `class-resolved` line says which word matched it. A shared name is
+not proof that two corpora mean one thing. Read that line before you count the rows together.
+A word that names two of a dependency's classes chooses neither. That corpus is left out, with the
+reason.
 
 **Use the full node ID.** Pass `pkg::class/name` to `get_node` exactly as it appears in the result.
 The package prefix identifies the dependency.

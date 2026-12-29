@@ -68,6 +68,60 @@ pub fn mask_code_spans(line: &str) -> String {
     out
 }
 
+/// Which lines of a document belong to a fenced block. Give it every line in order.
+///
+/// CommonMark's rule for the fence itself (#3085). A block opens at three or more backticks or
+/// tildes, and closes at a run of the same character at least as long, with nothing after it.
+/// So a block of four backticks can show one of three. A backtick fence with another backtick
+/// after it on its line is a code span, and opens nothing.
+///
+/// Two things here are not CommonMark's:
+///
+/// - **Any indentation will do**, on either fence. The text is often a YAML block scalar inside
+///   a node, and nothing here knows how far the scalar is indented. CommonMark's limit of three
+///   spaces would find no fence in one.
+/// - **A fence on the same line as a list marker is not read.** Nor does a block end where the
+///   list item holding it does. A fence on a line of its own inside an item is read.
+///
+/// A block nothing closes runs to the end of the text.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Fences {
+    /// The character and length of the fence that opened the block this is inside.
+    open: Option<(char, usize)>,
+}
+
+impl Fences {
+    /// Whether `line` is shown rather than said: a line of a fenced block, or either fence.
+    pub fn shows(&mut self, line: &str) -> bool {
+        let line = line.trim();
+        let Some(mark) = line.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+            return self.is_open();
+        };
+        let rest = line.trim_start_matches(mark);
+        let run = line.len() - rest.len();
+        match self.open {
+            Some((open, least)) => {
+                if mark == open && run >= least && rest.is_empty() {
+                    self.open = None;
+                }
+                true
+            }
+            None => {
+                if run >= 3 && !(mark == '`' && rest.contains('`')) {
+                    self.open = Some((mark, run));
+                }
+                self.is_open()
+            }
+        }
+    }
+
+    /// Whether the last line given left a block open.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+}
+
 /// Replace the contents of fenced blocks and inline code spans with spaces.
 ///
 /// Fenced lines are blanked whole, delimiters included: a fence's content is shown, not
@@ -91,29 +145,18 @@ pub fn mask_fenced(text: &str) -> String {
 
 fn mask(text: &str, spans: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut fence: Option<String> = None;
+    let mut fences = Fences::default();
     for raw in text.split_inclusive('\n') {
         let (line, nl) = match raw.strip_suffix('\n') {
             Some(l) => (l, "\n"),
             None => (raw, ""),
         };
-        let trimmed = line.trim_start();
-        let is_fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
-        match &fence {
-            // Inside a block: blank everything, and close on a matching marker. The marker
-            // is compared rather than assumed so a ``` inside a ~~~ block does not end it.
-            Some(open) => {
-                if trimmed.starts_with(open.as_str()) {
-                    fence = None;
-                }
-                blank_into(line, &mut out);
-            }
-            None if is_fence => {
-                fence = Some(trimmed.chars().take(3).collect());
-                blank_into(line, &mut out);
-            }
-            None if spans => out.push_str(&mask_code_spans(line)),
-            None => out.push_str(line),
+        if fences.shows(line) {
+            blank_into(line, &mut out);
+        } else if spans {
+            out.push_str(&mask_code_spans(line));
+        } else {
+            out.push_str(line);
         }
         out.push_str(nl);
     }
@@ -169,6 +212,47 @@ mod tests {
             1,
             "only the last is prose"
         );
+    }
+
+    /// The reported defect: the inner fence ended the block, and what it showed was counted.
+    #[test]
+    fn a_fence_does_not_close_on_a_shorter_one() {
+        for (long, short) in [("````", "```"), ("~~~~~", "~~~~")] {
+            let text = format!("{long}md\n{short}\n[open]\n{short}\n[open]\n{long}\nSaid.\n");
+            let masked = mask_fenced(&text);
+            assert!(!masked.contains("[open]"), "{masked}");
+            assert!(masked.contains("Said."), "{masked}");
+            assert_eq!(masked, mask_code(&text));
+        }
+    }
+
+    #[test]
+    fn a_fence_closes_on_a_longer_one() {
+        let masked = mask_code("```\n[open]\n`````  \n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+    }
+
+    /// `\r` is not something after it: a CRLF file's fences close like any other's.
+    #[test]
+    fn a_fence_does_not_close_on_one_with_something_after_it() {
+        let masked = mask_code("```\n```rust\n[open]\n```\n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+        let crlf = mask_code("```\r\n[open]\r\n```\r\n[open]\r\n");
+        assert_eq!(crlf.matches("[open]").count(), 1);
+    }
+
+    /// With a closing fence that must stand alone, a line like this one would open a block
+    /// that nothing closes, and hide the rest of the document.
+    #[test]
+    fn a_code_span_of_three_backticks_opens_nothing() {
+        let masked = mask_code("```x``` is a span.\n[open]\n~~~ a `b`\n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+    }
+
+    #[test]
+    fn a_fence_inside_a_list_item_opens_and_closes() {
+        let masked = mask_code("- An item:\n\n  ````\n  ```\n  [open]\n  ````\n- [open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
     }
 
     /// Indented fences are the common case in a corpus node: the block lives inside a YAML

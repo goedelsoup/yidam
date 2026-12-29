@@ -1,0 +1,3 @@
+class: zone
+label: Zone
+description: An area. Two classes of the dependency declare this word as another name.

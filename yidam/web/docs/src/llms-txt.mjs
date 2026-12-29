@@ -11,8 +11,8 @@
 // literal it lifts out of astro.config.mjs, and a gate that needed `npm ci` first would not run
 // in the Rust suite at all.
 //
-// Each build writes its own copy at its own `base`, so `/yidam/main/llms.txt` lists main's
-// pages and `/yidam/v0.29/llms.txt` lists 0.29's. The site root serves the latest release's
+// Each build writes its own copy at its own `base`, so `/docs/main/llms.txt` lists main's
+// pages and `/docs/v0.29/llms.txt` lists 0.29's. The site root serves the latest release's
 // build, which is built from that release's tag: the root copy appears with the first release
 // cut after this file, and not before.
 

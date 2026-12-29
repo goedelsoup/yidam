@@ -8,7 +8,7 @@
     "source": "github",
     "subfolder": "yidam/cli"
   },
-  "websiteUrl": "https://goedelsoup.github.io/yidam/mcp-server/",
+  "websiteUrl": "https://yidam.goedelsoup.io/docs/mcp-server/",
   "version": "0.37.0",
   "packages": [
     {

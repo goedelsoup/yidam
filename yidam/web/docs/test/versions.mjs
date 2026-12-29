@@ -73,7 +73,7 @@ console.log('a URL is a series, so a patch release does not orphan a link…');
   );
   const latest = withPatch.find((v) => v.latest);
   check('the series is built from its newest patch', latest.ref === 'cli/v0.7.1', latest.ref);
-  check('and its URL did not move', latest.base === '/yidam/v0.7', latest.base);
+  check('and its URL did not move', latest.base === `${ROOT}/v0.7`, latest.base);
 }
 
 console.log('the window keeps three series, and main is not one of them…');

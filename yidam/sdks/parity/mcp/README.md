@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.68.0",
+    "contract": "0.70.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1100,12 +1100,40 @@ dependency keep a vocabulary each. Every matched row lists the corpora that name
   marked `unpinned`.
 - **A server with no dependency installed answers for its own corpus.** `across.corpora` then has
   one entry.
-- **A call without the argument is answered as before.** It carries neither `across` nor a row's
-  `corpora`.
+- **A call without the argument carries neither `across` nor a row's `corpora`.** Its vocabulary
+  gained a class's declared other names in 0.70.0, below.
 - **It is not `query`'s spanning.** It returns no node of any corpus. `pack` and `estimate` still
   take no `across`.
 
 A new optional argument and new keys on one tool's answer, so this is a minor.
+
+### A dependency is asked in its own words (contract 0.69.0)
+
+A spanning `query` asked each dependency for a class by the slug the caller wrote. One that files the
+same class under another slug was left out, even where it declares the caller's word (#3097).
+
+- **Each step's class is looked up in the dependency first.** By slug, then label, then a name the
+  class declares with `aliases:`. It is the reading `absence.elsewhere` and `covers` with `across`
+  make, so the three agree about which dependency names a class.
+- **A match by label or other name is said.** The new diagnostic code `class-resolved` carries it.
+  The row shows the class its own corpus files it under.
+- **A name two classes share chooses neither.** That dependency is `corpus-excluded`, and the
+  message names both.
+
+`corpus-renamed/` is the corpus for it. Its `partner` dependency files `organization` as `company`,
+and has two classes that answer to `zone`.
+
+A new code in a frozen vocabulary, and rows where there were none, so this is a minor.
+
+### A class's declared other names (contract 0.70.0)
+
+The names a class declares with `aliases:` are class names to `covers`, with `across` and without it
+(#3098). A call with `across` already read them. A call without it did not, so the two disagreed
+about one corpus. `cases/covers/a-class-is-named-by-a-declared-other-name.json` asks without it.
+
+A node's own `aliases:` are in neither vocabulary. Whether they should be is not decided.
+
+A word that was unmatched can now be matched, so this is a minor.
 
 ## A reader's question (contract 0.50.0)
 

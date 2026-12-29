@@ -6,6 +6,8 @@ use super::*;
 use crate::git::fixture::{commit_at, git, init};
 use serde_json::{json, Value};
 
+use crate::cmd::cycle::round::Half;
+
 const CC: Harness = Harness::ClaudeCode;
 const AG: Harness = Harness::Antigravity;
 
@@ -35,6 +37,11 @@ fn repo() -> tempfile::TempDir {
 /// 2027-01-15, in unix seconds: the ledger's clock, passed rather than read.
 const T0: u64 = 1_800_000_000;
 
+/// Longer than any test runs, so only a test about the limit meets it.
+fn no_limit() -> Limit {
+    Limit::of(std::time::Duration::from_secs(3600))
+}
+
 /// A fresh session start, run by hand, with no budget set.
 fn start(root: &Path) -> Option<String> {
     session_start(
@@ -44,6 +51,7 @@ fn start(root: &Path) -> Option<String> {
         &crate::env::Env::default(),
         today(),
         T0,
+        &no_limit(),
     )
 }
 
@@ -62,10 +70,16 @@ fn message(out: &str) -> String {
 fn outside_a_corpus_both_hooks_are_silent() {
     let tmp = tempfile::TempDir::new().unwrap();
     assert_eq!(start(tmp.path()), None);
-    assert_eq!(stop(tmp.path(), CC, &Value::Null, today()), None);
+    assert_eq!(
+        stop(tmp.path(), CC, &Value::Null, today(), &no_limit()),
+        None
+    );
     init(tmp.path());
     assert_eq!(start(tmp.path()), None);
-    assert_eq!(stop(tmp.path(), CC, &Value::Null, today()), None);
+    assert_eq!(
+        stop(tmp.path(), CC, &Value::Null, today(), &no_limit()),
+        None
+    );
     assert!(!tmp.path().join(round::LOOP_DIR).exists());
 }
 
@@ -96,7 +110,14 @@ fn a_stop_says_what_moved_and_then_nothing() {
     start(root).unwrap();
 
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let out = stop(root, CC, &json!({"stop_hook_active": false}), today()).unwrap();
+    let out = stop(
+        root,
+        CC,
+        &json!({"stop_hook_active": false}),
+        today(),
+        &no_limit(),
+    )
+    .unwrap();
     let msg = message(&out);
     assert!(msg.starts_with("yidam: since the round at"), "{msg}");
     assert!(
@@ -104,7 +125,7 @@ fn a_stop_says_what_moved_and_then_nothing() {
         "{msg}"
     );
 
-    assert_eq!(stop(root, CC, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today(), &no_limit()), None);
 }
 
 /// A fingerprint that matches skips the read. Shown by a record whose findings are a lie: a
@@ -119,12 +140,12 @@ fn a_matching_fingerprint_reads_nothing() {
     lie.due.push("invented".to_string());
     round::store(root, &lie).unwrap();
 
-    assert_eq!(stop(root, CC, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today(), &no_limit()), None);
 
     // And with the fingerprint gone, the same record is read against, and the lie reported.
     lie.fingerprint = None;
     round::store(root, &lie).unwrap();
-    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today(), &no_limit()).unwrap());
     assert!(msg.contains("- due invented"), "{msg}");
 }
 
@@ -137,7 +158,13 @@ fn a_stop_already_continuing_does_nothing() {
     let before = record(root);
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
     assert_eq!(
-        stop(root, CC, &json!({"stop_hook_active": true}), today()),
+        stop(
+            root,
+            CC,
+            &json!({"stop_hook_active": true}),
+            today(),
+            &no_limit()
+        ),
         None
     );
     assert_eq!(record(root), before);
@@ -149,8 +176,138 @@ fn a_stop_already_continuing_does_nothing() {
 fn a_first_stop_records_quietly() {
     let tmp = repo();
     let root = tmp.path();
-    assert_eq!(stop(root, CC, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today(), &no_limit()), None);
     assert!(record(root).fingerprint.is_some());
+}
+
+/// The halves a round did not read, by the names the record gives them.
+fn unread(round: &Round) -> Vec<Half> {
+    round.unread.iter().map(|u| u.half).collect()
+}
+
+/// The time runs out while the clocks are being read (#2724). The stop says what the turn did to
+/// the findings, which it had read, and names what it had not. The record holds the same.
+#[test]
+fn a_stop_out_of_time_records_what_it_has_and_names_the_rest() {
+    let tmp = repo();
+    let root = tmp.path();
+    start(root).unwrap();
+    let mut before = record(root);
+    before.due = vec!["invented".to_string()];
+    round::store(root, &before).unwrap();
+
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+    let out = stop(root, CC, &Value::Null, today(), &Limit::out_at(Half::Due)).unwrap();
+    let msg = message(&out);
+    assert!(msg.contains("+ finding"), "{msg}");
+    assert!(
+        msg.contains(
+            "not read: the due clocks (still being read after 20 s); \
+             the manifest's steps (not started after 20 s)"
+        ),
+        "{msg}"
+    );
+    assert!(!msg.contains("- due"), "unread is not discharged: {msg}");
+
+    let now = record(root);
+    assert_eq!(unread(&now), [Half::Due, Half::StaleSteps]);
+    assert_eq!(now.due, ["invented"], "the last reading of them stands");
+    assert_eq!(now.unread[0].last_read.as_deref(), Some(&*before.head));
+    assert!(now.gates.is_some(), "the gates were read");
+    assert!(!round::started_path(root, Some("main")).exists());
+
+    // Nothing has moved since, so the next stop spends none of it again.
+    assert_eq!(stop(root, CC, &Value::Null, today(), &no_limit()), None);
+}
+
+/// A finding that arrived in a turn whose findings were not read is reported by the next round
+/// that reads them, against the last round that had. The one between is neither clean nor lost.
+#[test]
+fn a_finding_missed_by_a_partial_round_is_told_by_the_next_full_one() {
+    let tmp = repo();
+    let root = tmp.path();
+    start(root).unwrap();
+    let first = record(root);
+
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+    commit_at(root, "establish: stray", "2026-01-02T00:00:00Z");
+    let limit = Limit::out_at(Half::Findings);
+    let msg = message(&stop(root, CC, &Value::Null, today(), &limit).unwrap());
+    assert!(msg.starts_with("yidam: not read: the lint and"), "{msg}");
+    let partial = record(root);
+    assert_eq!(partial.findings, first.findings);
+    assert_eq!(partial.gates, None, "an act is not settled against these");
+    assert_ne!(partial.head, first.head);
+
+    // A second partial round still points at the round that read them.
+    node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
+    stop(root, CC, &Value::Null, today(), &limit).unwrap();
+    let again = record(root);
+    assert_eq!(again.unread[0].last_read.as_deref(), Some(&*first.head));
+
+    node(root, "concept/third.yml", "class: concept\nlabel: Third\n");
+    let msg = message(&stop(root, CC, &Value::Null, today(), &no_limit()).unwrap());
+    let since = format!("findings since {}", first.short_head());
+    assert!(
+        msg.contains("stray.yml") && msg.contains(&since) && !msg.contains("not read"),
+        "{msg}"
+    );
+    assert!(record(root).unread.is_empty());
+}
+
+/// With no round before it, a half that was not read has nothing to stand for it. The next round
+/// says it has nothing to compare with, and does not report the whole half as having arrived.
+#[test]
+fn a_first_round_that_is_partial_is_no_baseline() {
+    let tmp = repo();
+    let root = tmp.path();
+    let limit = Limit::out_at(Half::Findings);
+    let msg = message(&stop(root, CC, &Value::Null, today(), &limit).unwrap());
+    assert!(msg.starts_with("yidam: not read:"), "{msg}");
+    let first = record(root);
+    assert!(first.findings.is_empty() && first.unread[0].last_read.is_none());
+
+    node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
+    let out = start(root).unwrap();
+    assert!(out.contains("nothing to compare against"), "{out}");
+    assert!(!out.contains("+ finding"), "{out}");
+}
+
+/// The brief a session opens with says a part was not read, and never that it is clear.
+#[test]
+fn a_brief_out_of_time_calls_nothing_clean_that_it_did_not_read() {
+    let tmp = repo();
+    let root = tmp.path();
+    let limit = Limit::out_at(Half::Findings);
+    let env = crate::env::Env::default();
+    let out = session_start(root, CC, &Value::Null, &env, today(), T0, &limit).unwrap();
+    for said in [
+        "not read: the lint and graph-check findings (still being read after 20 s)",
+        "blocking: not read",
+        "owed: not read in full",
+        "in flight: nothing",
+    ] {
+        assert!(out.contains(said), "{said:?} is missing from:\n{out}");
+    }
+    for clean in ["blocking: nothing", "nothing is due", "the loop is quiet"] {
+        assert!(!out.contains(clean), "{clean:?} is said by:\n{out}");
+    }
+}
+
+/// A read that never returns does not hold the hook: it answers when its time is out, by the
+/// real clock. The baseline is a pipe nobody writes to, so `lint` waits on it for good.
+#[cfg(unix)]
+#[test]
+fn a_read_that_never_ends_is_left_behind() {
+    let tmp = repo();
+    let root = tmp.path();
+    let pipe = crate::cmd::lint::baseline::path(root);
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let limit = Limit::of(std::time::Duration::from_millis(200));
+    let msg = message(&stop(root, CC, &Value::Null, today(), &limit).unwrap());
+    assert!(msg.contains("the lint and graph-check findings"), "{msg}");
+    assert!(unread(&record(root)).contains(&Half::Findings));
 }
 
 /// A stop that finishes leaves no marker, and clears one a killed stop left behind (#2217).
@@ -160,10 +317,10 @@ fn a_finished_stop_clears_the_started_marker() {
     let root = tmp.path();
     round::mark_started(root, Some("main"));
     assert!(round::started_path(root, Some("main")).exists());
-    stop(root, CC, &Value::Null, today());
+    stop(root, CC, &Value::Null, today(), &no_limit());
     assert!(!round::started_path(root, Some("main")).exists());
     // The cheap path reads nothing and so marks nothing.
-    stop(root, CC, &Value::Null, today());
+    stop(root, CC, &Value::Null, today(), &no_limit());
     assert!(!round::started_path(root, Some("main")).exists());
 }
 
@@ -180,7 +337,7 @@ fn a_long_delta_is_cut() {
             "class: concept\nlabel: Stray\n",
         );
     }
-    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today(), &no_limit()).unwrap());
     assert!(msg.contains("more — `yidam cycle --since-last`"), "{msg}");
     assert_eq!(
         msg.lines().filter(|l| l.starts_with("  + ")).count(),
@@ -234,20 +391,20 @@ fn the_brief_carries_the_budget_and_a_compaction_keeps_the_count() {
     let root = tmp.path();
     let env = crate::env::Env::of(&[("YIDAM_BUDGET_ROUNDS", "3"), ("YIDAM_BUDGET_MINUTES", "20")]);
     let fresh = json!({ "source": "startup" });
-    let out = session_start(root, CC, &fresh, &env, today(), T0).unwrap();
+    let out = session_start(root, CC, &fresh, &env, today(), T0, &no_limit()).unwrap();
     assert!(out.contains("budget: 3 round(s) and 20 minute(s)"), "{out}");
     assert!(!out.contains("used so far"), "{out}");
 
     session::count_round(root, &env, T0 + 60).unwrap();
     let compact = json!({ "source": "compact" });
-    let out = session_start(root, CC, &compact, &env, today(), T0 + 300).unwrap();
+    let out = session_start(root, CC, &compact, &env, today(), T0 + 300, &no_limit()).unwrap();
     assert!(
         out.contains("used so far: 1 round(s), 5 minute(s)"),
         "{out}"
     );
 
     // A recorded ledger does not move the fingerprint, so a quiet stop stays quiet.
-    assert_eq!(stop(root, CC, &Value::Null, today()), None);
+    assert_eq!(stop(root, CC, &Value::Null, today(), &no_limit()), None);
 }
 
 /// With no budget set the brief says so, rather than saying nothing about one.
@@ -352,12 +509,12 @@ fn a_stalled_template_origin_costs_a_hook_its_bound_once_a_day() {
     origin.was_cut_off(root);
 
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today(), &no_limit()).unwrap());
     assert!(msg.contains("stray.yml"), "{msg}");
     // Every ask is kept with its time, so an unchanged file is an origin not asked.
     assert_eq!(load_kept(root), Some(kept), "asked twice in a day");
     assert_eq!(
-        stop(root, CC, &Value::Null, today()),
+        stop(root, CC, &Value::Null, today(), &no_limit()),
         None,
         "the kept file moved nothing"
     );
@@ -394,7 +551,7 @@ fn a_stalled_template_origin_is_asked_again_a_day_later() {
 
     keep(now - KEPT_SECS);
     node(root, "concept/other.yml", "class: concept\nlabel: Other\n");
-    let msg = message(&stop(root, CC, &Value::Null, today()).unwrap());
+    let msg = message(&stop(root, CC, &Value::Null, today(), &no_limit()).unwrap());
     assert!(msg.contains("other.yml"), "{msg}");
     let asked_at = load_kept(root).unwrap().asked_at;
     assert!(asked_at >= now, "a stale listing was not refreshed");
@@ -421,7 +578,7 @@ fn claude_codes_output_is_the_bytes_it_always_was() {
     let root = tmp.path();
     start(root).unwrap();
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
-    let out = stop(root, CC, &Value::Null, today()).unwrap();
+    let out = stop(root, CC, &Value::Null, today(), &no_limit()).unwrap();
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v.as_object().unwrap().len(), 1, "{out}");
     assert_eq!(out, json!({ "systemMessage": message(&out) }).to_string());
@@ -500,7 +657,7 @@ fn antigravity_is_handed_the_same_brief_as_an_injected_step() {
     let (one, two) = (repo(), repo());
     let env = crate::env::Env::default();
     let input = ag_input("", &[]);
-    let out = session_start(one.path(), AG, &input, &env, today(), T0).unwrap();
+    let out = session_start(one.path(), AG, &input, &env, today(), T0, &no_limit()).unwrap();
     let v: Value = serde_json::from_str(&out).unwrap();
     let brief = v["injectSteps"][0]["systemMessage"]["systemMessage"]
         .as_str()
@@ -518,7 +675,7 @@ fn antigravitys_delta_waits_for_the_next_session_start() {
     let root = tmp.path();
     let env = crate::env::Env::default();
     let input = ag_input("", &[]);
-    session_start(root, AG, &input, &env, today(), T0).unwrap();
+    session_start(root, AG, &input, &env, today(), T0, &no_limit()).unwrap();
     let before = record(root);
     node(root, "concept/stray.yml", "class: concept\nlabel: Stray\n");
 
@@ -527,12 +684,16 @@ fn antigravitys_delta_waits_for_the_next_session_start() {
         json!({ "conversationId": "a", "continuationActive": true }),
         Value::Null,
     ] {
-        assert_eq!(stop(root, AG, &input, today()), None, "{input}");
+        assert_eq!(
+            stop(root, AG, &input, today(), &no_limit()),
+            None,
+            "{input}"
+        );
     }
     assert_eq!(record(root), before);
     assert_eq!(AG.silence().as_deref(), Some("{}"));
 
-    let out = session_start(root, AG, &input, &env, today(), T0).unwrap();
+    let out = session_start(root, AG, &input, &env, today(), T0, &no_limit()).unwrap();
     assert!(out.contains("stray.yml"), "{out}");
 }
 

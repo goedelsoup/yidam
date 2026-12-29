@@ -13457,6 +13457,164 @@
           }
         }
       }
+    },
+    "vendor": {
+      "x-commands": [
+        "vendor status"
+      ],
+      "type": "object",
+      "description": "The commit of yidam this repository is pinned to, against what its origin has.",
+      "required": [
+        "pin",
+        "against",
+        "state",
+        "behind",
+        "left_behind",
+        "pin_days",
+        "prelude_files",
+        "verbs",
+        "adopt"
+      ],
+      "properties": {
+        "pin": {
+          "type": "object",
+          "description": "The pin as `.yidam.toml` records it.",
+          "required": [
+            "origin",
+            "commit",
+            "committed",
+            "release"
+          ],
+          "properties": {
+            "origin": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The repository yidam was vendored from."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The pinned commit."
+            },
+            "committed": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The date of the pinned commit."
+            },
+            "release": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The release at the pinned commit, or null where the pin names none."
+            }
+          }
+        },
+        "against": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "What the pin was compared with. Null where the origin did not answer.",
+          "required": [
+            "ref",
+            "commit"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The `--ref` given, else the newest `cli/v*` release, else `HEAD` where the origin has no release."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The commit it names. Null where only a clone could resolve it and there was none."
+            }
+          }
+        },
+        "state": {
+          "enum": [
+            "up-to-date",
+            "newer",
+            "ahead",
+            "diverged",
+            "pin-not-held",
+            "not-fetched",
+            "unreachable"
+          ],
+          "description": "Where the ref stands. `up-to-date`: it is the pin. `newer`: it contains the pin. `ahead`: the pin contains it. `diverged`: neither contains the other. `pin-not-held`: the origin lacks the pinned commit. `not-fetched`: the origin answered and could not be cloned. `unreachable`: it did not answer."
+        },
+        "behind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Commits the ref has that the pin does not. Null unless `newer` or `diverged`."
+        },
+        "left_behind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Commits the pin has that the ref does not. Null unless `diverged`."
+        },
+        "pin_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "How many days old the pinned commit is. Null unless `newer` or `diverged`."
+        },
+        "prelude_files": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Prelude files that differ between the two. Null unless `newer` or `diverged`."
+        },
+        "verbs": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "What the move does to the closed commit vocabulary. Null where it does nothing, or was not compared.",
+          "required": [
+            "added",
+            "removed"
+          ],
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Verbs the ref has and the pin does not."
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Verbs the pin has and the ref does not."
+            }
+          }
+        },
+        "adopt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The command that adopts the ref. Null where there is nothing to adopt."
+        }
+      }
     }
   }
 }

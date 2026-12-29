@@ -251,7 +251,7 @@ fn clone_delivers_none_of_it() {
 
     let out = yidam()
         .current_dir(&root)
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .unwrap();
     assert!(
@@ -294,21 +294,21 @@ fn clone_delivers_none_of_it() {
 
 // ── #912: the copy is the tracked set, and nothing else ──────────────────────────────────
 
-/// Every tracked path at `root` that is a regular file, with its git mode.
+/// Every path the commit at `root` holds that is a regular file, with its git mode.
 ///
-/// Derived from `git ls-files -s` rather than from the filesystem, so the symlinks are
+/// Derived from `git ls-tree` rather than from the filesystem, so the symlinks are
 /// identified by what git recorded rather than by the same `symlink_metadata` call production
 /// makes. Two derivations of one set can disagree; one computation compared against itself
 /// cannot.
 fn tracked_regular_files(root: &Path) -> BTreeSet<String> {
     // `common::git`, which is the integration suite's one fixture helper (#929) — a `-z`
     // list survives its trim, because NUL is not whitespace.
-    let listing = common::git::out(root, &["ls-files", "-s", "-z"]);
+    let listing = common::git::out(root, &["ls-tree", "-r", "-z", "HEAD"]);
     listing
         .split('\0')
         .filter(|s| !s.is_empty())
         .filter_map(|row| {
-            // `<mode> <sha> <stage>\t<path>`
+            // `<mode> <type> <sha>\t<path>`
             let (meta, path) = row.split_once('\t')?;
             let mode = meta.split_whitespace().next()?;
             // 120000 is a symlink and 160000 a submodule gitlink; the copy skips both, as
@@ -365,7 +365,7 @@ fn clone_delivers_exactly_the_tracked_set() {
 
     let out = yidam()
         .current_dir(&root)
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .unwrap();
     assert!(
@@ -383,7 +383,7 @@ fn clone_delivers_exactly_the_tracked_set() {
         .collect();
     assert!(
         expected.len() > 1000,
-        "only {} path(s) expected — the ls-files derivation is broken, and an empty \
+        "only {} path(s) expected — the ls-tree derivation is broken, and an empty \
          expectation is satisfied by an empty clone",
         expected.len()
     );

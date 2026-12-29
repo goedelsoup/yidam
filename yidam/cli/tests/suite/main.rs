@@ -151,6 +151,9 @@ mod projection;
 mod propose;
 mod query_goldens;
 mod query_history;
+// Runs the re-vendor task, a POSIX shell script, over a stub `yidam`.
+#[cfg(unix)]
+mod re_vendor_pin;
 mod reading_surface;
 mod receipt_compat;
 mod recovery_journeys;
@@ -204,6 +207,7 @@ mod vault;
 mod vault_materialize_root;
 mod vault_s3;
 mod vault_web_identity;
+mod vendor_status;
 mod vocabulary_check;
 mod walkthrough_transcripts;
 mod warehouse_duckdb;
