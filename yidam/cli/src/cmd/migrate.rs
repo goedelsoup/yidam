@@ -73,6 +73,7 @@ use std::path::{Path, PathBuf};
 use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
+use super::migrate_blocks::Unaliased;
 use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
@@ -373,6 +374,10 @@ pub struct MigrateReport {
     /// with the plan; `edits` and `removed` carry the same facts for a reader of the report.
     #[serde(skip)]
     pub mirror: Vec<String>,
+    /// That a class rename drops an alias, because it is the class's name now. A sentence,
+    /// printed with the plan; `edits` and `removed` carry the same fact, as for `mirror`.
+    #[serde(skip)]
+    pub unaliased: Option<String>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Markdown references to a renamed path, and each goal whose query this affects and does not
@@ -451,6 +456,7 @@ impl MigrateReport {
             created: vec![],
             removed: BTreeMap::new(),
             mirror: vec![],
+            unaliased: None,
             kept: vec![],
             decision: None,
             changes: vec![],
@@ -646,9 +652,24 @@ fn mapping_key_on(line: &str, key: &str) -> Option<(usize, usize)> {
 /// parse, for the reason [`raw_scalar_on`] is not: every other byte of the line stays.
 fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
     let (start, _, list) = raw_scalar_on(line, "values")?;
-    let inner = list.strip_prefix('[')?.strip_suffix(']')?;
+    let (s, t) = flow_items(&list)
+        .into_iter()
+        .find(|&(s, t)| spells(&list[s..t], value))?;
+    Some((start + s, start + t))
+}
+
+/// Each item of a flow list written `[a, b, c]`, as the byte range it is written on. None where
+/// `list` is not one. A comma in a quoted item, or in a mapping or a list that is itself an
+/// item, does not end one.
+pub(super) fn flow_items(list: &str) -> Vec<(usize, usize)> {
+    let inner = list.strip_prefix('[').and_then(|l| l.strip_suffix(']'));
+    let Some(inner) = inner else {
+        return vec![];
+    };
+    let mut items = vec![];
     let mut quote: Option<char> = None;
     let mut escaped = false;
+    let mut depth = 0usize;
     let mut item_start = 0;
     for (i, c) in inner
         .char_indices()
@@ -660,21 +681,31 @@ fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
             Some('"') if c == '\\' => escaped = true,
             Some(q) if c == q => quote = None,
             Some(_) => {}
-            None if matches!(c, '"' | '\'') => quote = Some(c),
-            None if c == ',' => {
+            // A quote opens a scalar only where one can start: `[the director's post]` has none.
+            None if matches!(c, '"' | '\'')
+                && inner[..i]
+                    .trim_end()
+                    .chars()
+                    .next_back()
+                    .is_none_or(|before| matches!(before, ',' | ':' | '[' | '{')) =>
+            {
+                quote = Some(c)
+            }
+            None if matches!(c, '[' | '{') => depth += 1,
+            None if matches!(c, ']' | '}') => depth = depth.saturating_sub(1),
+            None if c == ',' && depth == 0 => {
                 let raw = &inner[item_start..i];
-                let lead = raw.len() - raw.trim_start().len();
                 let item = raw.trim();
-                if !item.is_empty() && spells(item, value) {
-                    let s = start + 1 + item_start + lead;
-                    return Some((s, s + item.len()));
+                if !item.is_empty() {
+                    let s = 1 + item_start + raw.len() - raw.trim_start().len();
+                    items.push((s, s + item.len()));
                 }
                 item_start = i + 1;
             }
             None => {}
         }
     }
-    None
+    items
 }
 
 /// A block-form list item — `  - <value>` — reading `value`, with the item's byte range.
@@ -1194,6 +1225,29 @@ fn edges_at(text: &str, class: &str) -> usize {
         .count()
 }
 
+/// The class file `text` without the aliases that are `new`, the name the class is taking
+/// (#3166). `None` where it declares none.
+///
+/// An alias equal to the class's own name adds no name, and `alias-declaration-invalid` is an
+/// error on it, so the rename that makes the two equal takes the alias out. Which entries those
+/// are is that check's own judgement.
+fn without_own_name(
+    file: &str,
+    text: &str,
+    new: &str,
+) -> std::result::Result<Option<Unaliased>, String> {
+    let class = crate::corpus::Class::parse(file.to_string(), text.to_string());
+    let gone: Vec<usize> = class
+        .aliases_that_are(new)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
+    match gone.is_empty() {
+        true => Ok(None),
+        false => super::migrate_blocks::without_aliases(file, text, &gone).map(Some),
+    }
+}
+
 fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &mut MigrateReport) {
     if !check_class(corpus, old, report) {
         return;
@@ -1207,6 +1261,21 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         ));
     }
     check_new_name("class", new, report);
+    // Another class's other name. Taking it would leave a class argument that names two classes,
+    // and which of them should keep it is a decision about the ontology (#3166).
+    let this = format!("{old}.ont.yml");
+    for class in crate::corpus::read_classes(corpus) {
+        if class.rel == this {
+            continue;
+        }
+        for (at, written) in class.aliases_that_are(new) {
+            report.blocked.push(format!(
+                "`{new}` is an alias of class `{}`: {}/{} declares `{written}` at `aliases[{at}]` \
+                 — remove it there first, or choose another name",
+                class.name, report.corpus_dir, class.rel
+            ));
+        }
+    }
     if !report.blocked.is_empty() {
         return;
     }
@@ -1221,6 +1290,17 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
                 push_edit(&mut report.edits, &ont_rel, i + 1, old, new);
             }
         }
+    }
+    match without_own_name(&ont_rel, &text, new) {
+        Ok(None) => {}
+        Ok(Some(dropped)) => {
+            report.unaliased = Some(format!(
+                "`{new}` was an alias of this class and is now its name, so the alias is dropped."
+            ));
+            report.edits.extend(dropped.edits);
+            report.removed.insert(ont_rel.clone(), dropped.removed);
+        }
+        Err(why) => report.blocked.push(why),
     }
     // Moves carry REPOSITORY-relative paths, both sides. They used to be corpus-relative
     // for instances and repo-relative for the class file, and `apply` re-appended `.yml` to
@@ -1339,6 +1419,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         report.edits.clear();
         report.moves.clear();
         report.moved_from.clear();
+        report.removed.clear();
         return;
     }
 
@@ -2341,8 +2422,14 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         return Ok(());
     }
     let mut by_file: BTreeMap<&str, Vec<&Edit>> = Default::default();
+    // An alias a class rename drops is a deletion, which a one-for-one line edit cannot express.
+    // It is made below, on the file's text once every other edit is in it.
+    let drops = |e: &Edit| matches!(op, Operation::ClassRename { .. }) && e.to.is_empty();
     for e in &report.edits {
-        by_file.entry(&e.file).or_default().push(e);
+        let edits = by_file.entry(&e.file).or_default();
+        if !drops(e) {
+            edits.push(e);
+        }
     }
     // Every file's new text first, and the writes only once each edit has been placed: an edit
     // that cannot be is a refusal with nothing touched, not a count that includes it (#1614).
@@ -2359,7 +2446,7 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         }
         // Re-locate rather than trusting a recorded span: the plan and the apply are two
         // reads of the same file, and rewriting a range that has moved would corrupt it.
-        let (out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
+        let (mut out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
             [
                 "target",
                 "class",
@@ -2419,6 +2506,15 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
             .or_else(|| mapping_key_on(line, &e.from))
         });
         skipped.extend(missed.into_iter().map(super::rename::unplaced));
+        if let Operation::ClassRename { old, new } = op {
+            if path == ont_path(corpus, old) {
+                match without_own_name(file, &out, new) {
+                    Ok(None) => {}
+                    Ok(Some(dropped)) => out = dropped.text,
+                    Err(why) => skipped.push(why),
+                }
+            }
+        }
         written.push((path, out));
     }
     if !skipped.is_empty() {
@@ -2594,6 +2690,9 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
     out.push_str(&super::migrate_remove::render(r));
+    if let Some(line) = &r.unaliased {
+        let _ = writeln!(out, "\n{line}");
+    }
     if !r.mirror.is_empty() {
         let _ = writeln!(out, "\nThe declaration at the other end:");
         for line in &r.mirror {
@@ -3183,6 +3282,9 @@ pub fn migrate(
 #[derive(clap::Subcommand, Debug, Clone, PartialEq, Eq)]
 pub enum MigrateCommand {
     /// Rename a class: its definition, its directory, and every edge that named it
+    ///
+    /// An alias of the class that is its new name is dropped. A name that another class declares
+    /// as an alias is refused.
     Class {
         /// The class as it is now, e.g. `gage`
         old: String,
