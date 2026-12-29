@@ -413,12 +413,37 @@ pub(crate) fn read_phase_refs(root: &Path) -> Result<Vec<PhaseRef>> {
         })
     });
     if let Some(line) = broken {
-        anyhow::bail!("git for-each-ref failed: {}", line.trim());
+        anyhow::bail!("git for-each-ref failed: {}", with_remedy(line.trim()));
     }
     Ok(parse_phase_refs(
         &String::from_utf8_lossy(&out.stdout),
         &remotes,
     ))
+}
+
+/// Git's warning about a ref it cannot read, and how to clear it.
+///
+/// `git update-ref -d`, `git branch -d` and `git fetch --prune` all fail on a ref file that is
+/// empty, so the file is what to delete. It is named under the git common directory and not in
+/// full, for the reason [`said`] leaves the corpus's path out. A local branch's own reflog
+/// cannot be shown either while its ref is broken, so the message names the log's file.
+fn with_remedy(warning: &str) -> String {
+    let Some((_, name)) = warning.rsplit_once(" refs/") else {
+        return warning.to_string();
+    };
+    let delete = format!("delete the file `refs/{name}`");
+    let at = "in the directory `git rev-parse --git-common-dir` prints";
+    if name.starts_with("remotes/") {
+        return format!(
+            "{warning}. To clear it, {delete} {at}. The next `git fetch` restores the branch if \
+             the remote still has it"
+        );
+    }
+    // The commit first: deleting the file is what loses the last pointer to it.
+    format!(
+        "{warning}. This is a local branch, so first look its commit up in the reflog: the last \
+         line of `logs/refs/{name}` {at}, or `git reflog`. Then {delete} there to clear it"
+    )
 }
 
 /// The branch bounded work settles onto: `main` if it exists, else `master`.

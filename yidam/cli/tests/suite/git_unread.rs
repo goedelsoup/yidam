@@ -432,6 +432,53 @@ fn a_broken_inquiry_branch_is_not_one_that_was_never_there() {
     );
 }
 
+/// Git's own commands cannot delete such a ref, so each command that reports one names the file
+/// to delete, and what to do about the branch it held.
+#[test]
+fn a_broken_inquiry_branch_is_reported_with_the_file_to_delete() {
+    for (name, about) in [
+        ("refs/remotes/origin/phase/two", "git fetch"),
+        (
+            "refs/heads/phase/two",
+            "reflog: the last line of `logs/refs/heads/phase/two`",
+        ),
+    ] {
+        let dir = corpus();
+        let root = dir.path();
+        git(
+            root,
+            &["remote", "add", "origin", "https://example.invalid/r"],
+        );
+        write(root, &format!(".git/{name}"), "");
+        for args in [
+            &["phases"][..],
+            &["due"],
+            &["cycle"],
+            &["sangha"],
+            &["doctor"],
+            &["lint"],
+            &["status", "--format", "json"],
+            &["dispatch", "why", "--seat", "auditor"],
+        ] {
+            let said = yidam(root, ANSWERS, args).said();
+            for part in [
+                &format!("delete the file `{name}`"),
+                "--git-common-dir",
+                about,
+            ] {
+                assert!(said.contains(part), "{args:?}, {part}: {said}");
+            }
+            // A finding goes into the baseline, so no path that differs by machine.
+            let line = said.lines().find(|l| l.contains("delete the file"));
+            let here = root.file_name().unwrap().to_str().unwrap();
+            assert!(!line.unwrap().contains(here), "{said}");
+        }
+        // The advice works.
+        std::fs::remove_file(root.join(".git").join(name)).unwrap();
+        yidam(root, ANSWERS, &["phases"]).ok();
+    }
+}
+
 /// Governance counts resolutions and commits. Unread, it said it was too early to tell.
 #[test]
 fn doctor_says_it_could_not_ask_about_the_sangha() {

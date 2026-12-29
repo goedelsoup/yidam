@@ -32,5 +32,7 @@ The reports that hold more than git's answer still exit 0:
 - `fit`, `graph`, `sangha`, `status` and `cycle --format json` print a warning on stderr.
 
 A branch under `ma/`, `rigpa/` or `phase/` whose ref file is broken counts as a failure too.
-Git leaves it out of the listing and exits 0. A directory that is no repository, a repository
-with no commit and a shallow clone read as before.
+Git leaves it out of the listing and exits 0. The message names the file to delete, and says to
+look a local branch's commit up in the reflog first.
+
+A directory that is no repository, a repository with no commit and a shallow clone read as before.
