@@ -310,9 +310,11 @@ const sidebar = [
         label: 'Catching up a new corpus',
         items: [
           { slug: 'research/rfc-0101-review', label: 'Review of RFC-0101' },
+          { slug: 'research/objectives/README', label: 'Objectives field study' },
           { slug: 'research/unattended-rounds/README', label: 'Pilot: unattended rounds' },
           { slug: 'research/unattended-rounds/PROMPT', label: 'The prompt' },
           { slug: 'research/unattended-rounds/AUDIT', label: 'The audit' },
+          { slug: 'research/unattended-rounds/corpus-c', label: 'Corpus C worksheet' },
         ],
       },
     ],
