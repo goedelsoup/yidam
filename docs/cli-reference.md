@@ -3604,6 +3604,17 @@ directory when it cannot read a tracked set.
 `backfill`'s classification is **heuristic** — it reads leading verbs. It does not extract
 corpus nodes, and the records it writes are a starting point for a person, not testimony.
 
+It writes no record for four kinds of commit, and prints each one it skips:
+
+- **An operational verb**, with or without a scope. `fix(cli):` is skipped as `fix:` is.
+- **A merge whose subject git wrote**, such as `Merge pull request #7 from …`. A merge a
+  person named is read.
+- **A bot's commit under a verb outside the vocabulary**, such as a dependency bump. A bot is
+  an author whose name ends in `[bot]`. One that writes `establish:` is recorded.
+- **The `genesis:` or `overlay:` commit.** Bootstrap writes that commit's records itself.
+
+Every other commit is recorded, including one written before the repository had a vocabulary.
+
 ### `import notes`
 
 `import notes <dir> --class <class>` reads a folder of Markdown notes, such as an Obsidian
