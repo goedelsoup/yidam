@@ -437,6 +437,26 @@ enters a query by similarity, and under `--across` it is resolved once for each 
 A remote index holds no dependency's rows, so it refuses the query `anchor-across`. So does a
 local index built before the dependency was installed.
 
+**`covers --across` says which corpus has names for a question.** Plain `covers` reads one
+vocabulary, this corpus and its installed nodes together. It does not say where a word was
+found. With `--across`, each corpus keeps a vocabulary of its own. Every matched line then names
+the corpora that matched it, with this corpus as `.`. The `spans` line lists the fewest corpora
+that name every matched word. More than one corpus there means `query --across` is the next
+call.
+
+It reads the dependencies `query --across` reads, a live path dependency included. That one is
+marked `(unpinned)`, because its words came from a working tree. With nothing installed it
+answers for this corpus and says so. The MCP `covers` tool takes the same `across`.
+
+**An empty query says which dependency holds the class.** `absence.elsewhere` lists each
+installed dependency that names the class and holds an instance of it. A dependency names a
+class by its slug, by its label, or by a name the class declares with `aliases:`. So a
+dependency that files your `organization` as `company` is still found.
+
+Where the names differ, the message gives the dependency's own name for the class. `--across`
+runs the query as written in each corpus, and a dependency that does not know the word is
+excluded. Query that dependency for its own name.
+
 **Foreign ids are qualified.** A dependency's node is `pkg::class/name`, and `get_node`
 accepts that form. An id a client is shown and cannot then fetch is a worse affordance than
 not surfacing the node at all.

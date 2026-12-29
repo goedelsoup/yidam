@@ -1,0 +1,29 @@
+{
+  "tool": "covers",
+  "corpus": "corpus-unschematised",
+  "why": "This corpus installs no dependency. `across: true` is not refused and is not silently the plain answer either: `across.corpora` lists the corpus being served and nothing else, so a caller can tell that no dependency was read from a dependency set that had no name for the word. It is what `query` does with `across` on the same corpus, where `scope` reads `local`.",
+  "call": {
+    "question": "gage hospitals",
+    "across": true
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "across"
+    ],
+    "equalsAt": {
+      "matched": 1,
+      "unmatched": 1,
+      "words.0.corpora.0.corpus": ".",
+      "words.0.corpora.0.unpinned": false,
+      "across.corpora.0.corpus": ".",
+      "across.spans": [
+        "."
+      ]
+    },
+    "count": {
+      "words": 2,
+      "across.corpora": 1
+    }
+  }
+}

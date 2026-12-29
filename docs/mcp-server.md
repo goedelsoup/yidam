@@ -694,7 +694,7 @@ it is told to stop.
   "port": 8787,
   "auth": "none",
   "version": "0.37.0",
-  "contract": "0.67.0",
+  "contract": "0.68.0",
   "corpora": [
     { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
   ]
@@ -1009,7 +1009,7 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 | `list_nodes` | Nodes a page at a time (`limit`, `offset`), optionally in one class, each description cut to its first paragraph, with `total` and `next_offset` | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
 | `claims` | Assertions with the standing each is made at, filterable by standing | You want what the corpus *holds*, not the documents holding it |
-| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words |
+| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. With `across`, which installed dependency names each word. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words, or which corpus does |
 | `check_subject` | Whether a commit subject is in the closed vocabulary | Before you write the commit |
 | `check_citation` | Whether a `cites:` into a dependency would hold, and which of the four checks would fire | Before you write the citation |
 | `claim_tags` | The three tags, their meanings, and how each may be written | Before you tag a claim |
@@ -1073,6 +1073,12 @@ here are the values it does have. The relationship is declared and no instance a
 edges exist and go somewhere else. **An empty result is where an agent invents**, and this is the
 field that stops it. `absence.elsewhere` names installed packages holding what this corpus does
 not. It is a pointer, and whatever it names is that corpus's claim, not this one's.
+
+**`elsewhere` finds a class by any of its names.** Each dependency is asked whether it names the
+class. It may do so by its slug, by its label, or by a name it declares with `aliases:`. It is listed only
+where it also holds an instance. Where the dependency uses another slug, the message gives it.
+`across: true` runs the query as written in each corpus, so it does not reach that class. Ask
+for the class by the dependency's own name.
 
 **Every read tool answers from the corpus the server loaded at startup, or from its own last
 write.** `retrieve`, `get_node`, `neighbors` and `query` all read the corpus and index built on
@@ -1145,6 +1151,16 @@ corpus, so the anchor can open on more entries than `anchor_k`, and `anchor.k_pe
 `corpus`. Each entry carries `origin`, like a result. Without an index, every corpus is entered
 by keyword and `degraded` says so once. A remote index holds no dependency's rows, so it refuses
 the call `anchor-across`. So does a local index built before the dependency was installed.
+
+**`covers` takes `across` too** (contract 0.68.0). Each word is then looked up in this corpus and
+in each installed dependency, one vocabulary per corpus. A row gains `corpora`, the corpora that
+name the word, each with the word and kinds it has there. This corpus is `.`. The answer gains
+`across.corpora`, every corpus that was read, and `across.spans`. `spans` is the fewest corpora
+that between them name every matched word. One entry means one corpus has names for all of them.
+
+A live path dependency is read, and carries `unpinned: true` wherever it is named. A server with
+no dependency installed answers for its own corpus, and `across.corpora` then has one entry. A
+call without `across` is answered exactly as before, with neither key.
 
 `pack` and `estimate` have no `across`, deliberately. A pack is what you write *from*. One mixing
 two corpora would put a dependency's prose under this repository's class names. The
@@ -1553,7 +1569,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.67.0",
+{"contract": "0.68.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

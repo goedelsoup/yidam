@@ -1641,6 +1641,10 @@ fn documented_handshake(doc: &str) -> Value {
 
 /// Spanning is `query`-only, and that is a decision rather than an omission (#333).
 ///
+/// `covers` takes an `across` too since contract 0.68.0 (RFC-0100 §3.1, #2800), and it is the
+/// one other tool that may. It returns no node of any corpus: it says which corpus has a name
+/// for each word, which is how a caller learns whether to ask `query` to span.
+///
 /// `pack` and `estimate` take no `across`, for the reason `cmd::pack::run` states: a pack is
 /// context an agent writes *from*, and one mixing two corpora would put a dependency's prose
 /// in a context window under this repository's class names — where `omitted_by_class` would
@@ -1663,10 +1667,11 @@ fn only_query_spans_the_dependency_set() {
         .collect();
     assert_eq!(
         spanning,
-        vec!["query"],
-        "`across` belongs to `query` alone. A pack or a quote that spanned would be a receipt \
-         over a category nobody declared — if that changed, it changed in the contract's notes \
-         first, and this test with it"
+        vec!["covers", "query"],
+        "`across` belongs to `query`, which spans, and to `covers`, which says where a word is \
+         named and returns no node. A pack or a quote that spanned would be a receipt over a \
+         category nobody declared — if that changed, it changed in the contract's notes first, \
+         and this test with it"
     );
 
     let notes = tools
@@ -1675,7 +1680,8 @@ fn only_query_spans_the_dependency_set() {
         .and_then(|t| t["response"]["notes"].as_str())
         .expect("query documents its response");
     assert!(
-        notes.contains("SPANNING IS `query`-ONLY"),
+        notes.contains("SPANNING IS `query`-ONLY")
+            && notes.contains("`covers` takes an `across` of its own"),
         "the contract must say why `pack` and `estimate` have no `across`; an omission nobody \
          wrote down is indistinguishable from one nobody thought of, which is what #333 found"
     );

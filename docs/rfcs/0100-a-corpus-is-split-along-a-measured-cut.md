@@ -22,8 +22,9 @@
     is changed.
 - **Versioning layers touched:**
   - **The bump.** Phase 0 adds one subcommand, `tonpa split --dry-run`, marked experimental
-    (#2799). It adds no key, check or file. Phases 1 to 4 are not built, and each is still a reason to
-    stop.
+    (#2799). It adds no key, check or file. Phase 1 adds `covers --across` and one argument on the
+    MCP `covers` tool, under contract 0.68.0 (#2800). Phases 2 to 4 are not built, and each is
+    still a reason to stop.
   - **CLI, when built.** Minor. One subcommand, `tonpa split`. `covers` and `query --across`
     change what they report.
   - **Node model, when built.** Minor. One optional key on an instance, `seams:`, and one
@@ -402,7 +403,8 @@ Each phase ships alone, and each is a reason to stop.
 0. **The cut report.** `tonpa split --dry-run`, run over the six composed corpora and the
    two largest derived ones. No writes. Built in #2799, and "Phase 0: what the report found"
    has the results.
-1. **Routing.** `covers --across`, and the hint by name (§3.1, §3.2).
+1. **Routing.** `covers --across`, and the hint by name (§3.1, §3.2). Built in #2800, and
+   "Phase 1: what routing found" has the decisions and the measurement.
 2. **Seams as a field.** The key, `package:` on an edge declaration, and the four checks.
 3. **Seams under `--across`.** The joined run (§2.5), and §3.3.
 4. **The split.** `tonpa split` writes.
@@ -523,6 +525,91 @@ rule of §1.4 is the common case, not the exception.
 "Whether that side can" hold the seams (§1.1) is not in the report. On a dry run both sides are
 corpora the command would write, so the answer is always yes. The refusal in §1.6 belongs to
 phase 4.
+
+## Phase 1: what routing found
+
+Phase 1 is built (#2800): `covers --across`, `across` on the MCP `covers` tool, and the
+`elsewhere` hint by name. This section is a note dated 2026-12-28.
+
+### Three decisions §3.1 left open
+
+- **`across` and `corpus` are refused together on `covers`, as on `query`.** RFC-0092 §2.1
+  proposes `corpus` for this tool, and §2.2 refuses it with `across` on `query`. `covers` follows
+  that. `corpus` reads one dependency in place of the host and merges nothing. `across` reads
+  the host and what the host declares, and names each. Under `corpus`, the dependencies to read
+  would be that dependency's own, which the host has not declared and which need not be
+  installed (§3.4, and §2.5's one corpus deep). The alternative rejected was to let `corpus`
+  narrow `across` to the host and one dependency. Each row's `corpora` already says that.
+  `corpus` is not built, so nothing refuses the pair yet: the tool refuses any argument its
+  schema does not list. The refusal lands with RFC-0092.
+- **A live path dependency is read, and every row that names it is marked `unpinned`.** It is
+  in the set `query --across` reads, and `covers --across` reads that set from the same
+  snapshot. Leaving it out would report a word unmatched that the next call finds. The mark is
+  `unpinned: true` on the row's entry and in `across.corpora`, and `(unpinned)` in the text,
+  the word `intersect run` and RFC-0092 §2.1 use. The alternative rejected was to read pinned
+  dependencies only. `examples/journalism` holds `property` as a live path, and would then
+  name nothing.
+- **With no dependency installed, `covers --across` answers for the host alone.** It is not
+  refused. `across.corpora` has one entry, and the text says that only this corpus was read.
+  `query --across` does the same and reports `scope: local`. The alternative rejected was a
+  refusal. The command is advisory and exits 0 on a miss, so a script that always passes the
+  flag should not fail on a corpus with nothing installed.
+
+### What else phase 1 decided
+
+- **The host is named `.`.** `intersect` and `gather` already spell it so, and `tonpa.toml`
+  refuses a dependency of that name.
+- **`spans` is the fewest corpora that name every matched word.** Among sets of one size the
+  one holding the host is taken, then the earliest by name. A word two corpora name needs one
+  of them. Listing every corpus that matched anything would fire on nearly every question, and
+  the third falsifier is about exactly that. `spans` says nothing of an unmatched word.
+- **A hyphenated term is matched only where one corpus names every part.**
+- **A dependency's class files are its vocabulary, with each class's declared other names.**
+  `corpus::Class::names` is the one list. `covers --across` takes its class words from it, and
+  the hint resolves against it through `corpus::classes_named`. Plain `covers` is unchanged and
+  reads no alias, which #3098 tracks.
+- **A dependency that is declared and not installed is not read and not listed.**
+- **The hint asks for the slug the query wrote, and requires an instance.** A dependency that
+  names the class and holds nothing in it is not listed. One with no class file is still found
+  by a directory of the name, as before.
+
+### The hint finds a class `--across` does not reach
+
+§3.2 is built as written, and it found a limit. A dependency that calls the class something
+else is checked against its own ontology under `--across`, by the word the query wrote. It is
+excluded as `corpus-excluded`. So for that dependency the hint does not offer `--across`. Its
+message gives the dependency's own slug and says to query that corpus for it. Where the slug
+is the same, the offer is the one it was. A test holds both halves. #3097 tracks the spanning
+run, which no phase here covers: §3.3 is about a class the host knows through `package:`.
+
+### The third falsifier is not met where it could be measured
+
+`city-engine` at `ea2e3112` has no bench set, and none in its history. So the falsifier is not
+measured on the corpus this RFC names. #3099 tracks that.
+
+Three composed corpora on the machine that ran this have a question set, and all three are
+examples in this repository. **Run**, at the commit that added `covers --across`, on 2026-12-28:
+`yidam covers --across --format json` once for each `question:` in
+`.yidam/bench/questions.yml`.
+
+| Corpus | Dependencies read | Questions | `spans` of one corpus | `spans` of two | `spans` names a dependency |
+|---|---|---|---|---|---|
+| `examples/journalism` | `property`, a live path | 19 | 19 | 0 | 0 |
+| `examples/cloud-inventory` | `fleet-controls` and `site-controls`, live paths | 13 | 10 | 3 | 4 |
+| `examples/incidents` | `cloud-inventory`, a live path | 22 | 21 | 1 | 1 |
+
+`spans` named more than one corpus for 4 of 54 questions, which is 7%. It named a dependency at
+all for 5. The falsifier asked for "most", so on these corpora it is not met.
+
+Two things limit what that says. Each of these corpora holds about a dozen nodes. And their
+question sets were written to ask only about the host's own nodes, which rule 6 at the head of
+`examples/journalism/.yidam/bench/questions.yml` states. A low count was the likely result.
+The measurement shows the signal does not always fire. It does not show how often it fires on
+questions written without that rule.
+
+`covers --across` was also run once on `city-engine`, on a question made up for the purpose. It
+read all seven corpora and gave `spans: ., traffic-design`. That is a check that the command
+runs there, and no part of the measurement.
 
 ## Open questions
 

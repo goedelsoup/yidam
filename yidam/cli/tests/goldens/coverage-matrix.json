@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 242,
+    "covered": 245,
     "of": 803,
     "rows": [
       {
@@ -70,7 +70,7 @@
       },
       {
         "name": "covers",
-        "cells": "----------x"
+        "cells": "----x--x--x"
       },
       {
         "name": "crates-index",
@@ -270,7 +270,7 @@
       },
       {
         "name": "serve",
-        "cells": "---x------x"
+        "cells": "---xx-----x"
       },
       {
         "name": "show",

@@ -59,11 +59,101 @@ fn a_question_of_only_stopwords_says_there_was_nothing_to_compare() {
     );
 }
 
+/// A plain run prints exactly what it printed before `--across` existed (#2800): these are
+/// the bytes of a binary built before the flag, for the same question.
+#[test]
+fn a_plain_run_prints_exactly_what_it_did_before_across() {
+    let e = Example::materialize("journalism");
+    let (stdout, stderr, code) = e.run(&["covers", "which parcel did the council budget for"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "covers \"which parcel did the council budget for\"\n  matched    parcel (as parcel; \
+         class)\n  unmatched  council\n  unmatched  budget\n1 of 3 words matched (33%) — not \
+         covered\nA pass does not mean the question is answerable.\n"
+    );
+    let (json, stderr, code) = e.run(&["covers", "parcel council", "--format", "json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let plain = payload(&json);
+    assert!(plain.get("across").is_none(), "{json}");
+    assert!(plain["words"][0].get("corpora").is_none(), "{json}");
+}
+
+/// `journalism` declares `property` as a live path dependency. `parcel` is a class there and
+/// a name of nothing in `journalism`; `document` is a class here. Each line says where.
+#[test]
+fn across_names_the_dependency_a_word_is_in() {
+    let e = Example::materialize("journalism");
+    let (stdout, stderr, code) = e.run(&["covers", "--across", "parcel document xylophone"]);
+    assert_eq!(code, 0, "advisory, so 0 under `--across` too: {stderr}");
+    assert!(
+        stdout.contains("across 2 corpora: ., property (unpinned)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("matched    parcel (as parcel; class, property) in property (unpinned)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("matched    document (as document; class, property) in .\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("unmatched  xylophone"), "{stdout}");
+    assert!(
+        stdout.contains("\nspans: ., property (unpinned)\n"),
+        "{stdout}"
+    );
+
+    let (json, stderr, code) = e.run(&[
+        "covers",
+        "--across",
+        "parcel document xylophone",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    let a = payload(&json);
+    assert_eq!(a["words"][0]["corpora"][0]["corpus"], "property", "{json}");
+    assert_eq!(a["words"][0]["corpora"][0]["unpinned"], true, "{json}");
+    assert_eq!(a["words"][1]["corpora"][0]["corpus"], ".", "{json}");
+    assert_eq!(a["words"][2]["corpora"], json!([]), "{json}");
+    assert_eq!(a["across"]["spans"], json!([".", "property"]), "{json}");
+    assert_eq!((&a["matched"], &a["unmatched"]), (&json!(2), &json!(1)));
+}
+
+/// An example with nothing installed answers for itself and says no dependency was read.
+#[test]
+fn across_with_no_dependency_installed_answers_for_this_corpus() {
+    let e = Example::materialize("streamflow");
+    let (stdout, stderr, code) = e.run(&["covers", "--across", "hydropeaking xylophone"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("across 1 corpus: . (no dependency is installed"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("matched    hydropeaking") && stdout.contains(" in .\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\nspans: .\n"), "{stdout}");
+}
+
 /// The CLI's JSON carries the tool's own fields, equal in value to what `serve --mcp` answers
 /// for the same question against the same corpus.
 #[test]
 fn the_cli_and_the_mcp_tool_answer_the_same_question() {
-    let e = Example::materialize("streamflow");
+    served_and_cli_agree("streamflow", false);
+}
+
+/// The same under `across`, on a corpus with a dependency: the tool's `across` and the
+/// command's `--across` are one answer.
+#[test]
+fn the_cli_and_the_mcp_tool_answer_the_same_question_across() {
+    served_and_cli_agree("journalism", true);
+}
+
+fn served_and_cli_agree(example: &str, across: bool) {
+    let e = Example::materialize(example);
     let corpus = e.path();
 
     let mut child = common::yidam()
@@ -95,21 +185,30 @@ fn the_cli_and_the_mcp_tool_answer_the_same_question() {
         "hydropeaking xylophone",
         "what is the",
         "How does low-flow change downstream?",
+        "which parcel is in a document",
     ]
     .into_iter()
     .enumerate()
     {
+        let mut arguments = json!({"question": question});
+        let mut args = vec!["covers", question, "--format", "json"];
+        if across {
+            arguments["across"] = json!(true);
+            args.push("--across");
+        }
         let result = ask(
             10 + n as u64,
             "tools/call",
-            json!({"name": "covers", "arguments": {"question": question}}),
+            json!({"name": "covers", "arguments": arguments}),
         );
         let served: Value =
             serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-        let (out, stderr, code) = e.run(&["covers", question, "--format", "json"]);
+        let (out, stderr, code) = e.run(&args);
         assert_eq!(code, 0, "{stderr}");
         let cli = payload(&out);
+        assert_eq!(served.get("across").is_some(), across, "{served}");
         for field in [
+            "across",
             "words",
             "matched",
             "unmatched",

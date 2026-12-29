@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.67.0",
+    "contract": "0.68.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1089,6 +1089,23 @@ It reads names only, never a description, and makes no retrieval call. It is adv
 the words are present and not that the question is answerable (RFC-0077, #1906). The call record
 gains an `unmatched` key on every line, the count of a `covers` question's unmatched words and
 null for every other tool.
+
+### Across the dependency set (contract 0.68.0)
+
+`covers` takes `across` (RFC-0100 §3.1, #2800). With it, the corpus being served and each installed
+dependency keep a vocabulary each. Every matched row lists the corpora that name the word, and
+`across.spans` is the fewest corpora that between them name every matched word.
+
+- **The set read is the set `query`'s `across` reads.** A live path dependency is in it and is
+  marked `unpinned`.
+- **A server with no dependency installed answers for its own corpus.** `across.corpora` then has
+  one entry.
+- **A call without the argument is answered as before.** It carries neither `across` nor a row's
+  `corpora`.
+- **It is not `query`'s spanning.** It returns no node of any corpus. `pack` and `estimate` still
+  take no `across`.
+
+A new optional argument and new keys on one tool's answer, so this is a minor.
 
 ## A reader's question (contract 0.50.0)
 
