@@ -218,7 +218,13 @@ fn a_commit_is_followed_under_reftable() {
     ) {
         return; // a git from before the format
     }
-    committed(&repo);
+    // Not `committed`: it runs `git init` again, and under git 2.56.1 the commit that
+    // followed looked for a `files` ref and found the stub at `refs/heads`.
+    git::git(&repo, &["config", "user.email", "gate@example.com"]);
+    git::git(&repo, &["config", "user.name", "gate"]);
+    git::git(&repo, &["config", "gc.auto", "0"]);
+    git::git(&repo, &["config", "maintenance.auto", "false"]);
+    git::git(&repo, &["commit", "-q", "--allow-empty", "-m", "root"]);
     git::git(&repo, &["worktree", "add", "-q", "-b", "topic", "../tree"]);
     assert_commits_are_followed("reftable", &repo);
     assert_commits_are_followed("reftable worktree", &tree);
