@@ -326,14 +326,12 @@ impl Git {
         for k in GIT_LOCATION_VARS.iter().chain(PATHSPEC_VARS) {
             cmd.env_remove(k);
         }
-        // A test build only (#1841). The released binary lets an exported identity win — a
-        // deployment names its committer that way — but a unit test runs this in its own
-        // process, so a shell's identity would outrank the fixture's config in the commit
-        // an assertion reads. Before `self.env`, so a deliberate author still lands.
+        // A test build only (#1841). The released binary lets an exported identity win, and
+        // injected config with it (#3133): a deployment names its committer that way. A unit
+        // test runs this in its own process, so a shell's would outrank the fixture's in the
+        // commit an assertion reads. Before `self.env`, so a deliberate author still lands.
         #[cfg(test)]
-        for k in super::fixture::INHERITED_IDENTITY {
-            cmd.env_remove(k);
-        }
+        super::fixture::shield(&mut cmd);
         // Belt-and-braces rather than a fix: no reader in this crate parses localized
         // output — `--format` placeholders, `--porcelain` and `--name-status` are all
         // locale-independent by construction. It is here so that the stderr we bubble up
