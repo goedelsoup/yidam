@@ -1969,9 +1969,20 @@ fn plan_edge_retarget(
     };
     let Some(old_target) = declared_edge_target(&contract, relationship) else {
         if report.blocked.is_empty() {
-            report.blocked.push(format!(
-                "`{class}` declares no relationship `{relationship}`"
-            ));
+            let named = contract
+                .edges
+                .iter()
+                .filter(|e| e.relationship == relationship);
+            let authors: Vec<String> = named.map(|e| format!("`{}`", e.target)).collect();
+            report.blocked.push(if authors.is_empty() {
+                format!("`{class}` declares no relationship `{relationship}`")
+            } else {
+                format!(
+                    "`{class}` declares `{relationship}` `direction: in`: {} authors it — \
+                     re-target it from there",
+                    authors.join(" and ")
+                )
+            });
         }
         return;
     };
@@ -1986,19 +1997,38 @@ fn plan_edge_retarget(
 
     // The declaration on this class, and the mirror on the class at the other end. An edge
     // is documented from both ends; rewriting one leaves the ontology contradicting itself.
-    for (path, want) in [
-        (ont_path(corpus, class), old_target.as_str()),
-        (ont_path(corpus, &old_target), class),
+    // Each is read for its direction: a class may author a relationship and be the other end of
+    // one of the same name (#3024).
+    let there = match ont_path(corpus, &old_target).is_file() {
+        true => read_declaration(corpus, &old_target, report),
+        false => None,
+    };
+    if !report.blocked.is_empty() {
+        return;
+    }
+    for (path, declared, want, mirror) in [
+        (
+            ont_path(corpus, class),
+            Some(contract),
+            old_target.as_str(),
+            false,
+        ),
+        (ont_path(corpus, &old_target), there, class, true),
     ] {
-        if !path.is_file() {
+        let Some(declared) = declared else {
             continue;
-        }
+        };
+        let mut directions = declared
+            .edges
+            .iter()
+            .filter(|e| e.relationship == relationship)
+            .map(|e| e.direction == "in");
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut in_edge = false;
         for (i, line) in text.lines().enumerate() {
             if let Some((_, _, value)) = scalar_on(line, "relationship") {
-                in_edge = value == relationship;
+                in_edge = value == relationship && directions.next() == Some(mirror);
             }
             if !in_edge {
                 continue;
@@ -2089,7 +2119,7 @@ fn declared_values(declared: &yidam_core::ontology::OntologyClass, property: &st
         .unwrap_or_default()
 }
 
-/// The class a relationship declares as its other end.
+/// The class that a relationship the declaring class authors lands on.
 fn declared_edge_target(
     declared: &yidam_core::ontology::OntologyClass,
     relationship: &str,
@@ -2097,7 +2127,7 @@ fn declared_edge_target(
     declared
         .edges
         .iter()
-        .find(|e| e.relationship == relationship)
+        .find(|e| e.relationship == relationship && e.direction != "in")
         .map(|e| e.target.clone())
 }
 
