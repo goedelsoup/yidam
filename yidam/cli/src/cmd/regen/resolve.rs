@@ -410,8 +410,9 @@ pub(super) fn resolve(
     {
         let _quiet = crate::regen::begin_quiet();
         let run = || -> Result<()> {
+            let mut batch = super::Batch::new(root);
             for (name, run) in &generators {
-                run(root).with_context(|| format!("running {name}"))?;
+                run(&mut batch).with_context(|| format!("running {name}"))?;
             }
             Ok(())
         };

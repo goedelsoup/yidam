@@ -36,7 +36,6 @@ use crate::corpus::Corpus;
 use crate::parse::parse_frontmatter;
 use crate::paths::{yidam_catalog_dir, yidam_corpus_dir};
 use crate::regen::update_file_regen;
-use crate::walk::walk_md_files;
 
 /// Who draws on one catalog entry, by repo-relative path.
 ///
@@ -238,8 +237,13 @@ const LEGEND: &str = "\n\n**Nodes** counts corpus instances that cite this entry
 
 pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let catalog = yidam_catalog_dir(&root);
-    let entries = walk_md_files(&catalog);
+    catalog_audit_from(&Corpus::open(&root), format)
+}
+
+pub(crate) fn catalog_audit_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
+    let root = read.root();
+    let catalog = yidam_catalog_dir(root);
+    let entries = read.catalog_paths();
 
     // Gathered in the same pass as the markdown rows so the two cannot disagree about
     // what the catalog holds.
@@ -248,9 +252,9 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
     let content = if entries.is_empty() {
         "_No catalog entries yet._".to_string()
     } else {
-        let corpus = yidam_corpus_dir(&root);
+        let corpus = yidam_corpus_dir(root);
         let draws = if corpus.exists() {
-            draws_on(&Corpus::open(&root))
+            draws_on(read)
         } else {
             HashMap::new()
         };
@@ -261,9 +265,10 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
             "| Entry | Type | Description | Obtained | Artifacts | Nodes | Elsewhere |".to_string(),
             "|---|---|---|---|---|---|---|".to_string(),
         ];
-        for path in &entries {
-            let text = std::fs::read_to_string(path).unwrap_or_default();
-            let fm = parse_frontmatter(&text);
+        for source in read.sources() {
+            let path = &source.path;
+            let text = &source.text;
+            let fm = parse_frontmatter(text);
             let desc = fm.description.unwrap_or_else(|| "—".to_string());
             let kind = fm.r#type.unwrap_or_else(|| "—".to_string());
             // Absent means obtained; only an explicit `false` claims otherwise.
@@ -307,7 +312,7 @@ pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Form
 
     if format.is_json() {
         return crate::report::emit(
-            &root,
+            root,
             CatalogReport {
                 sources: source_rows,
             },

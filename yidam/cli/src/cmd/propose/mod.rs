@@ -35,6 +35,7 @@
 //! [`decline`] keeps a refused one from being drafted again (#2537).
 
 pub mod accept;
+mod by_hand;
 mod class_files;
 pub mod decline;
 pub mod draft;
@@ -53,10 +54,11 @@ use anyhow::Result;
 
 use crate::cmd::lint::{self, baseline};
 use crate::corpus::{Corpus, DecisionRecord};
-use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir};
+use crate::paths::{require_yidam_repo, yidam_catalog_dir, yidam_corpus_dir, yidam_decisions_dir};
 use decline::{Declines, Withheld};
 use draft::{Change, Closed, Live, Proposal};
 use files::{Files, Found};
+use verify::Kind;
 
 pub struct Options {
     /// Draft everything and write nothing.
@@ -395,6 +397,16 @@ fn checks(root: &Path) -> Result<Vec<lint::model::Check>> {
     ))
 }
 
+/// The questions an earlier release wrote into `text` as paragraphs. They went into a node's
+/// `description:` or an entry's body. A decision record has neither, so what reads as one there
+/// is a person's words about this command.
+fn paragraphs(kind: Kind, text: &str) -> Vec<draft::Marked> {
+    match kind {
+        Kind::Decision => Vec::new(),
+        _ => draft::marked(text),
+    }
+}
+
 /// Draft every proposal this run has, in commit order.
 ///
 /// Withdrawals first: a node being proposed for deletion must not also be asked a question,
@@ -426,6 +438,7 @@ fn plan<'a>(
     let closable: BTreeSet<String> = crate::walk::walk_corpus_instances(&yidam_corpus_dir(root))
         .into_iter()
         .chain(crate::walk::walk_md_files(&yidam_catalog_dir(root)))
+        .chain(crate::walk::walk_decision_files(&yidam_decisions_dir(root)))
         .map(|path| rel(root, &path))
         .filter(|path| files.holds(path))
         .collect();
@@ -469,10 +482,10 @@ fn plan<'a>(
             drafts.skip(&e.check, &e.node, files::NO_FILE);
             continue;
         }
-        if verify::Kind::of(&e.node).is_none() {
+        let Some(kind) = Kind::of(&e.node) else {
             drafts.skip(&e.check, &e.node, files::NO_KIND);
             continue;
-        }
+        };
         let text = drafts.text(&e.node);
         // Records first, legacy paragraphs beside them: a corpus mid-migration carries both,
         // and a question already asked in either form must not be asked again.
@@ -490,7 +503,7 @@ fn plan<'a>(
         if crate::findings::parse(&text)
             .iter()
             .any(|f| f.check == e.check && (!retired || live.holds_record(&e.node, f)))
-            || draft::marked(&text)
+            || paragraphs(kind, &text)
                 .iter()
                 .any(|m| m.check == e.check && (!retired || live.holds_paragraph(&e.node, m)))
         {
@@ -509,7 +522,17 @@ fn plan<'a>(
             );
             continue;
         }
-        let (drafted, refusal) = if e.check == EXPIRED_SOURCE {
+        let asked = || crate::findings::Finding::open(&e.check, &e.detail, head);
+        let (drafted, refusal) = if kind == Kind::Decision
+            && by_hand::add(&text, &asked()).is_none()
+        {
+            (
+                None,
+                "a question written into this decision record would change something else in it, or \
+                 would not be read back. A person wrote in its `yidam:` block, or it has no YAML \
+                 the record could be written into",
+            )
+        } else if e.check == EXPIRED_SOURCE {
             (
                 draft::open_source_proposal(head, &e, &text),
                 "it has no closing frontmatter fence, so the record cannot be written where a \
@@ -541,6 +564,9 @@ fn plan<'a>(
         if withdrawn.contains(&node) {
             continue;
         }
+        let Some(kind) = Kind::of(&node) else {
+            continue;
+        };
         // Records, by id. A question whose prose an author rewrote is still closable, which
         // is the failure the marker could not survive.
         //
@@ -552,7 +578,15 @@ fn plan<'a>(
             if !asked.contains(f.check.as_str()) || live.holds_record(&node, &f) {
                 continue;
             }
+            // In a decision record a standing other than `open` is one a person gave it.
+            if kind == Kind::Decision && !f.is_open() {
+                continue;
+            }
             if drafts.declined(&f.check, &node) {
+                continue;
+            }
+            if kind == Kind::Decision && by_hand::remove(&drafts.text(&node), &f).is_none() {
+                drafts.skip(&f.check, &node, by_hand::is_a_persons(&f.id));
                 continue;
             }
             let why = Closed::of_record(checks, &live, &node, &f);
@@ -565,7 +599,7 @@ fn plan<'a>(
         // first one goes.
         loop {
             let text = drafts.text(&node);
-            let Some(m) = draft::marked(&text).into_iter().find(|m| {
+            let Some(m) = paragraphs(kind, &text).into_iter().find(|m| {
                 asked.contains(m.check.as_str())
                     && !live.holds_paragraph(&node, m)
                     && !drafts.declined(&m.check, &node)

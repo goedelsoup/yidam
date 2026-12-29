@@ -16,7 +16,7 @@
 //! reads them, and nowhere else.
 
 use super::draft::{self, Verb};
-use super::{ontology, usage};
+use super::{by_hand, ontology, usage};
 use crate::config::ProposeConfig;
 use crate::findings::{self, READER_DOUBT};
 
@@ -38,6 +38,9 @@ pub(super) enum Kind {
     Instance,
     Class,
     Entry,
+    /// A decision record. A draft there adds one question or removes one, and the rest of the
+    /// file is a person's ([`by_hand`], #2963).
+    Decision,
 }
 
 impl Kind {
@@ -50,6 +53,10 @@ impl Kind {
                 p if p.ends_with(".yml") => Some(Self::Instance),
                 _ => None,
             };
+        }
+        if let Some(name) = path.strip_prefix(".yidam/decisions/") {
+            // What [`crate::walk::walk_decision_files`] reads: the generated log is Markdown.
+            return (name.ends_with(".yml") && !name.contains('/')).then_some(Self::Decision);
         }
         (path.starts_with(".yidam/catalog/") && path.ends_with(".md")).then_some(Self::Entry)
     }
@@ -64,7 +71,8 @@ pub(crate) fn check(commit: &Commit, licences: &ProposeConfig) -> Result<(), Str
     let path = commit.path;
     let Some(kind) = Kind::of(path) else {
         return Err(format!(
-            "`{}:` touches {path:?}, which is not a node, a class or a catalog entry",
+            "`{}:` touches {path:?}, which is not a node, a class, a catalog entry or a decision \
+             record",
             verb.as_str()
         ));
     };
@@ -84,9 +92,9 @@ pub(crate) fn check(commit: &Commit, licences: &ProposeConfig) -> Result<(), Str
             if check.starts_with(usage::PREFIX) {
                 licensed(licences.open_gap_after, "open_gap_after")?;
             }
-            opens(commit, check, after)
+            opens(commit, check, after, kind)
         }
-        (Verb::Close, Some(after)) => closes(commit, check, after, class_file),
+        (Verb::Close, Some(after)) => closes(commit, check, after, kind),
         (Verb::Revise, Some(after)) => {
             licensed(licences.revise_class_after, "revise_class_after")?;
             if class_file && ontology::only_declares(check, commit.before, after) {
@@ -159,7 +167,7 @@ fn said<'a>(commit: &Commit<'a>) -> Result<(Verb, &'a str), String> {
 }
 
 /// Exactly one record added, in this tool's own bytes, and nothing else.
-fn opens(commit: &Commit, check: &str, after: &str) -> Result<(), String> {
+fn opens(commit: &Commit, check: &str, after: &str, kind: Kind) -> Result<(), String> {
     if check == READER_DOUBT {
         return Err("it records a reader's doubt, which is not drafted off loopback".to_string());
     }
@@ -180,7 +188,11 @@ fn opens(commit: &Commit, check: &str, after: &str) -> Result<(), String> {
     let (Some(record), None) = (new.next(), new.next()) else {
         return Err(not_one());
     };
-    if findings::add(commit.before, &record).as_deref() != Some(after) {
+    let added = match kind {
+        Kind::Decision => by_hand::add(commit.before, &record),
+        _ => findings::add(commit.before, &record),
+    };
+    if added.as_deref() != Some(after) {
         return Err(not_one());
     }
     let ours = record.check == check
@@ -198,7 +210,7 @@ fn opens(commit: &Commit, check: &str, after: &str) -> Result<(), String> {
 }
 
 /// Exactly one record or paragraph this tool wrote removed, and nothing else.
-fn closes(commit: &Commit, check: &str, after: &str, class_file: bool) -> Result<(), String> {
+fn closes(commit: &Commit, check: &str, after: &str, kind: Kind) -> Result<(), String> {
     if check == READER_DOUBT {
         return Err(
             "it removes a reader's doubt, which only a person closes (RFC-0088)".to_string(),
@@ -208,12 +220,18 @@ fn closes(commit: &Commit, check: &str, after: &str, class_file: bool) -> Result
         .into_iter()
         .filter(|f| f.check == check)
         // A class file is a person's by hand, so only a record as this tool wrote it goes.
-        .filter(|f| !class_file || (f.is_open() && f.id_is_ours()))
-        .find(|f| findings::remove(commit.before, &f.id).as_deref() == Some(after));
+        .filter(|f| kind != Kind::Class || (f.is_open() && f.id_is_ours()))
+        .find(|f| {
+            let removed = match kind {
+                Kind::Decision => by_hand::remove(commit.before, f),
+                _ => findings::remove(commit.before, &f.id),
+            };
+            removed.as_deref() == Some(after)
+        });
     if let Some(record) = record {
         return carries(commit, &record.detail);
     }
-    let paragraph = draft::marked(commit.before)
+    let paragraph = super::paragraphs(kind, commit.before)
         .into_iter()
         .find(|m| m.check == check && draft::strip(commit.before, m) == after);
     match paragraph {

@@ -2690,7 +2690,114 @@ fn a_finding_on_a_file_no_lander_takes_is_listed() {
     let rows = skipped(root);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].0, record);
-    assert!(rows[0].1.contains("catalog entry"), "{rows:?}");
+    assert!(rows[0].1.contains("decision record"), "{rows:?}");
+}
+
+// ── a question in a decision record (#2963) ───────────────────────────────────
+
+const RECORD: &str = ".yidam/decisions/d.yml";
+
+/// A decision record whose summary links to each of `targets`, and what a rewrite of the whole
+/// file would lose.
+fn deciding(targets: &[&str]) -> String {
+    let links: String = targets
+        .iter()
+        .map(|t| format!("  See [it]({t}).\n"))
+        .collect();
+    format!("id: d\nsummary: |   # as it was said\n  A choice.\n{links}\n# Who asked.\nby: me\n")
+}
+
+/// Take every draft of a run, and return the record as they leave it.
+fn taken(root: &Path) -> String {
+    assert!(propose(root, &[]).success());
+    let all = drafts(root);
+    let args: Vec<&str> = std::iter::once("accept")
+        .chain(all.iter().map(String::as_str))
+        .collect();
+    let run = propose(root, &args);
+    assert!(run.success(), "{}\n{}", run.stdout, run.stderr);
+    std::fs::read_to_string(root.join(RECORD)).unwrap()
+}
+
+/// The question goes in, stands, is retired once its finding is fixed, and leaves the record as
+/// it was. The other finding of its check there is then asked about.
+#[test]
+fn a_question_in_a_decision_record_is_closed_once_its_finding_is_fixed() {
+    let dir = quiet();
+    let root = dir.path();
+    put(root, RECORD, &deciding(&["./gone-a.md", "./gone-b.md"]));
+    commit(root, "decide: a choice");
+    assert_quoted(root, &[("open", "gone-a")]);
+    let held = taken(root);
+    assert!(
+        held.starts_with(&deciding(&["./gone-a.md", "./gone-b.md"])),
+        "{held}"
+    );
+    assert_quoted(root, &[]);
+
+    put(
+        root,
+        RECORD,
+        &held.replace("  See [it](./gone-a.md).\n", ""),
+    );
+    commit(root, "decide: one link goes");
+    assert_quoted(root, &[("open", "gone-b"), ("close", "gone-a")]);
+    let held = taken(root);
+    assert_eq!(
+        held.matches("check: broken-prose-link").count(),
+        1,
+        "{held}"
+    );
+
+    put(
+        root,
+        RECORD,
+        &held.replace("  See [it](./gone-b.md).\n", ""),
+    );
+    commit(root, "decide: the other link goes");
+    assert_quoted(root, &[("close", "gone-b")]);
+    assert_eq!(taken(root), deciding(&[]));
+    assert!(common::run(root, &["lint"]).success());
+}
+
+/// A question an earlier release wrote, whose finding was fixed before this one could close it.
+#[test]
+fn a_question_already_in_a_decision_record_is_closed() {
+    let dir = quiet();
+    let root = dir.path();
+    let id = "1c7300201a48";
+    let block = |id: &str, more: &str| {
+        format!(
+            "yidam:\n{more}  findings:\n    - id: {id}\n      check: broken-prose-link\n      \
+             opened_at: abc1234\n      detail: 'a fixed finding'\n      standing: open\n"
+        )
+    };
+    put(root, RECORD, &(deciding(&[]) + &block(id, "")));
+    commit(root, "decide: a choice");
+    assert_quoted(root, &[("close", "a fixed finding")]);
+
+    // What a person wrote in the block, or reworded, is left and listed.
+    for theirs in [block(id, "  # Mine.\n"), block("0123456789ab", "")] {
+        put(root, RECORD, &(deciding(&[]) + &theirs));
+        commit(root, "decide: a note");
+        assert_quoted(root, &[]);
+        let rows = skipped(root);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].0, RECORD);
+        assert!(rows[0].1.contains("is a person's"), "{rows:?}");
+    }
+
+    // Nor is a question written into such a block, and the finding is listed.
+    put(
+        root,
+        RECORD,
+        &(deciding(&["./gone-a.md"]) + "yidam:\n  # Mine.\n  findings: []\n"),
+    );
+    commit(root, "decide: a link");
+    assert_quoted(root, &[]);
+    let rows = skipped(root);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].1.contains("something else in it"), "{rows:?}");
 }
 
 /// A baselined finding is held to the baseline's limit by counting commits. With one of them

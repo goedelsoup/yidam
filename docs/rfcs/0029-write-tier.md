@@ -423,10 +423,11 @@ each draft alone, in a clone of its own. A draft ends one of three ways:
 that leaves the branch at the base. Each is authored by `yidam propose` and committed by the
 person `[serve.oauth.authors]` maps the subject to. Each is `open:`, `close:`, `withdraw:` or
 `revise:`, changes one file, and does to it exactly what that act does. `open:` adds one finding
-record. `close:` removes one. `withdraw:` deletes a node. `revise:` adds one declaration to a
-class. An act the corpus never licensed under `[propose]` is refused. So is a reader's doubt,
-which stays local. The record is compared with the commits and never read in their place. All
-configuration is the branch's own, at its tip.
+record. `close:` removes one. In a decision record nothing else in the file may differ, a
+comment in the block of records included (#2963). `withdraw:` deletes a node. `revise:` adds one
+declaration to a class. An act the corpus never licensed under `[propose]` is refused. So is a
+reader's doubt, which stays local. The record is compared with the commits and never read in their
+place. All configuration is the branch's own, at its tip.
 
 **Every draft gets its turn.** One sweep tries at most 200 drafts. It writes the id it is about
 to try to `drafts/settled/cursor`, and the next sweep goes on from the id after it. So drafts that

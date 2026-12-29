@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::cmd::phases::phase_tally;
 use crate::corpus::Corpus;
 use crate::git::genesis_date;
-use crate::paths::{yidam_catalog_dir, yidam_corpus_dir, yidam_index_dir};
+use crate::paths::{yidam_corpus_dir, yidam_index_dir};
 use crate::regen::update_file_regen;
 
 #[derive(serde::Serialize)]
@@ -117,73 +117,103 @@ struct StatusReport {
 /// [`crate::cmd::regen`] is where the gate refuses rather than gating a value it cannot compute.
 pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let corpus = yidam_corpus_dir(&root);
-    let catalog = yidam_catalog_dir(&root);
+    status_from(&Corpus::open(&root), format, false)
+}
 
-    // One reading of the tree for all four figures. Each of the two loops below used to
-    // open every instance file and parse it again — the same bytes, twice, for one line of
-    // output. See [`crate::corpus::Corpus`].
-    let read = Corpus::open(&root);
-    let node_count = read.nodes().len();
-    let fields = crate::claims::ClaimFields::load(&corpus);
+pub(crate) fn status_from(
+    read: &Corpus,
+    format: crate::report::Format,
+    retain: bool,
+) -> Result<()> {
+    let root = read.root();
+    let catalog = read.catalog_dir();
+    let fields = crate::claims::ClaimFields::from_classes(read.classes());
+    let tally = |node: &crate::corpus::Node| {
+        let text = &node.text;
+        let fields = fields.for_class(node.inst.class.as_deref().unwrap_or_default());
+        let label = node.inst.label.as_deref().unwrap_or_default();
+        let (open, counts) = crate::claims::status_counts(node, fields);
+        let terminal = open
+            && crate::claims::Terminal::of_node(label, text, fields)
+                .unanswerable
+                .is_some();
+        // Edge counts historically read raw bytes, including inline markers.
+        let edges = if node.stripped.is_some() {
+            crate::claims::count_in_edges(text)
+        } else {
+            crate::claims::count_edges_of(&node.inst)
+        };
+        (open, terminal, counts, edges)
+    };
+    // Keep Git and configuration on the caller thread. The node workers
+    // only read instances, so the catalog and history can proceed independently.
+    let (totals, catalog_entries, catalog_expired, mode, genesis, phases) =
+        std::thread::scope(|scope| -> Result<_> {
+            let nodes = scope.spawn(|| {
+                if retain {
+                    crate::corpus::load::ordered_map(read.nodes(), tally)
+                } else {
+                    read.map_instances(tally)
+                }
+            });
+            let catalog_entries = read.catalog_paths().len();
+            // Expired source records, shown only when there are any. A corpus that declared no TTL
+            // is asking nothing here, and a permanent `· 0 expired` is a number nobody can act on.
+            let ages = crate::cmd::lint::ttl::ages(
+                read.sources(),
+                &crate::cmd::lint::ttl::committed_dates(root, catalog),
+                // Strictly (#2318): the projection mode below reads the same file and stops on it, so
+                // a warning here would only print above the error.
+                crate::config::Config::at(root).strict()?.catalog.ttl_days,
+                crate::cmd::export::unix_to_iso(crate::dates::today_days() as u64 * 86_400)
+                    .split('T')
+                    .next()
+                    .unwrap_or_default(),
+            );
+            // Said beside the count and not in it: the line below is a block `regen` compares.
+            if let Some(why) = ages
+                .iter()
+                .filter(|a| a.undatable())
+                .find_map(|a| a.unread.as_ref())
+            {
+                crate::stderr::log_line!(
+                    "warning: git could not be asked when the catalog was committed, so an entry \
+                     that has expired may not be counted: {why}"
+                );
+            }
+            let catalog_expired = ages.iter().filter(|a| a.overdue_days().is_some()).count();
 
+            let mode = crate::projection::mode(root)?;
+            let genesis = match mode.generated_by() {
+                None => Some(genesis_date(root)),
+                Some(_) => None,
+            };
+            // Text blocks must not depend on which refs this checkout holds.
+            let phases = format.is_json().then(|| phase_tally(root));
+            let totals = nodes
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            Ok((
+                totals,
+                catalog_entries,
+                catalog_expired,
+                mode,
+                genesis,
+                phases,
+            ))
+        })?;
+    let node_count = totals.len();
     let mut open_count = 0usize;
-    // Of those, the nodes whose every open claim is terminal (RFC-0061). Still counted in
-    // `open_count`: *open* is the total on every surface, and this is the part not owed.
     let mut unanswerable_count = 0usize;
-    // How much of the corpus is measured against how much is supposed. This is the
-    // template's most-adopted convention by a wide margin and nothing reported on it.
     let mut claims = crate::claims::ClaimCounts::default();
     let mut edge_claims = crate::claims::ClaimCounts::default();
-    for node in read.nodes() {
-        let (text, inst) = (&node.text, &node.inst);
-        let class = inst.class.clone().unwrap_or_default();
-        let label = inst.label.as_deref().unwrap_or_default();
-        if crate::claims::has_open_claim(label, text, fields.for_class(&class)) {
-            open_count += 1;
-            if crate::claims::Terminal::of_node(label, text, fields.for_class(&class))
-                .unanswerable
-                .is_some()
-            {
-                unanswerable_count += 1;
-            }
-        }
-        claims.add(crate::claims::count_in_node(text, fields.for_class(&class)));
-        edge_claims.add(crate::claims::count_in_edges(text));
+    for (open, terminal, node, edges) in totals {
+        open_count += usize::from(open);
+        unanswerable_count += usize::from(terminal);
+        claims.add(node);
+        edge_claims.add(edges);
     }
 
-    let catalog_entries = read.catalog_paths().len();
-    // Expired source records, shown only when there are any. A corpus that declared no TTL
-    // is asking nothing here, and a permanent `· 0 expired` is a number nobody can act on.
-    let ages = crate::cmd::lint::ttl::ages(
-        read.sources(),
-        &crate::cmd::lint::ttl::committed_dates(&root, &catalog),
-        // Strictly (#2318): the projection mode below reads the same file and stops on it, so
-        // a warning here would only print above the error.
-        crate::config::Config::at(&root).strict()?.catalog.ttl_days,
-        crate::cmd::export::unix_to_iso(crate::dates::today_days() as u64 * 86_400)
-            .split('T')
-            .next()
-            .unwrap_or_default(),
-    );
-    // Said beside the count and not in it: the line below is a block `regen` compares.
-    if let Some(why) = ages
-        .iter()
-        .filter(|a| a.undatable())
-        .find_map(|a| a.unread.as_ref())
-    {
-        crate::stderr::log_line!(
-            "warning: git could not be asked when the catalog was committed, so an entry that \
-             has expired may not be counted: {why}"
-        );
-    }
-    let catalog_expired = ages.iter().filter(|a| a.overdue_days().is_some()).count();
-
-    let mode = crate::projection::mode(&root)?;
-    let genesis = match mode.generated_by() {
-        None => Some(genesis_date(&root)),
-        Some(_) => None,
-    };
     // In a projection the line says who wrote it, where an authored corpus says when it began.
     let origin_cell = match (&genesis, mode.generated_by()) {
         (Some(date), _) => format!("genesis {date}"),
@@ -214,12 +244,8 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
         claims.cell()
     );
 
-    if format.is_json() {
-        // Read only here. The refs are not merely unrendered above — they are not *looked at*,
-        // which is the property [`the_gate_survives_a_phase_ref_appearing`] asserts. A tally
-        // computed and discarded would still make the text path's behaviour depend on which
-        // refs a checkout happens to hold, the moment anyone renders it again.
-        let phases = phase_tally(&root).unwrap_or_else(|why| {
+    if let Some(phases) = phases {
+        let phases = phases.unwrap_or_else(|why| {
             crate::stderr::log_line!(
                 "warning: git could not be asked for the inquiry branches, so each count of them \
                  is 0: {why}"
@@ -228,12 +254,12 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
         });
         // Read only here, for the same reason as `phases` above: a stat of `.yidam/index/`
         // answers about one machine, and the block is committed. See [`status`].
-        let index_present = yidam_index_dir(&root).exists();
+        let index_present = yidam_index_dir(root).exists();
         // Read only here, for the reason `phases` and `index_present` are: the text path must
         // not look at it. See the field docs on `computed_files`.
-        let computed = crate::computed::Signals::load(&root);
+        let computed = crate::computed::Signals::load(root);
         return crate::report::emit(
-            &root,
+            root,
             StatusReport {
                 nodes: node_count,
                 open_questions: open_count,

@@ -213,18 +213,18 @@ writes the line, and so does a class rename under `yidam migrate`. A node at pat
 4. `q` is not a node at `base`;
 5. no other node at `head` claims `p`.
 
-These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L1185),
+These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L1188),
 already applies to the same line. Rule 3 is its copy rule:
 *"If the declared node is still in the tree when the new path arrives, the new path is a
 second node"*
-([`history.rs:1173-1174`](../../yidam/cli/src/cmd/lint/history.rs#L1173-L1174)). Rule 4 is its
+([`history.rs:1176-1177`](../../yidam/cli/src/cmd/lint/history.rs#L1176-L1177)). Rule 4 is its
 arrival rule:
 *"The declaration is read in the frame where a path first appears."*
-([`history.rs:1177`](../../yidam/cli/src/cmd/lint/history.rs#L1177)) A line left in a file from
+([`history.rs:1180`](../../yidam/cli/src/cmd/lint/history.rs#L1180)) A line left in a file from
 an older move names a path that was already gone at `base`, so it fails rule 2 and pairs
 nothing. The fold gives the same reason:
 *"so a later node that reuses the old path is not mistaken for it"*
-([`history.rs:1179`](../../yidam/cli/src/cmd/lint/history.rs#L1179)).
+([`history.rs:1182`](../../yidam/cli/src/cmd/lint/history.rs#L1182)).
 
 **Two endpoints, not a walk.** The age fold reads every commit between two frames. This
 reading has two states and nothing between them. A node renamed twice inside the range
@@ -270,7 +270,9 @@ states.
 
 **Failures.** A norm that fails at either state, by breaking the law or by error, has its
 transitions withheld, and its own gap with them
-([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)).
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)). So may a
+`missing-property` gap it found at the other state be
+([amended](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)).
 The failure is reported as RFC-0079 reports it, with the state it happened at. A norm that exists
 at one state only is not a failure. Its rows have no value on the other side, with the reason
 `not-evaluated` (§6).
@@ -357,7 +359,9 @@ known by its name, as in `norms`, so one renamed between the states closes a gap
 another. For the other kinds `norms` is what the gap costs, and a gap whose `norms` differ is
 carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`. The
 `empty-norm` or `unaligned-norm` gap of a norm that failed at either state is in none of the three
-([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)).
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)). Nor is a
+`missing-property` gap that only a failure keeps from being compared
+([amended](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)).
 
 A class and a relationship of one name are two terms (#2829). Where `base` leaves the class unbound
 and `head` the relationship, one gap closes and one opens. Both rows have the same `term`, and the
@@ -721,6 +725,42 @@ here.
 - **The other three kinds are unchanged.** `unbound-term` and `unbound-subject-class` are read from
   the binding and the classes, and no norm has to be evaluated for them. `missing-property` is
   found on the nodes the norms select, so a failed norm can hide one. It names a node, and other
-  norms may select that node, so this rule does not settle it. #3022 asks what should.
+  norms may select that node, so this rule does not settle it.
+  [The next amendment](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)
+  does (#3022).
 
 The shape of the report does not change.
+
+## Amendment — a missing property a failed norm found is withheld (2026-12-29)
+
+The amendment above left `missing-property` open. That gap is found on the nodes a norm selects. A
+norm that found one at `base` and is refused at `head` selects nothing at `head`, and the gap was
+listed as closed with nothing in the subject changed (#3022). In the other direction it was listed
+as opened.
+
+**The decision.** A `missing-property` gap found at one state only is withheld where a norm in its
+`norms` failed at the other state. It is not in `opened` or `closed`, and it is not counted in
+`carried`. The failure names it, under `withheld`. A gap found at both states is `carried`,
+whichever norm found it at each.
+
+- **A norm that did not fail may answer for the node.** Where one selects the gap's node at the
+  other state, that state was asked whether the node has the property. The gap is absent because the
+  property is there or is not bound, so the gap is listed as opened or closed. It need not be a norm
+  in the gap's `norms`. One that is in `norms` and no longer selects the node answers nothing.
+- **`norms` is read as the row prints it.** `intersect run` groups the nodes that lack one property,
+  and `norms` is every norm that found any of them. A norm in it may not have selected this node.
+  The gap is still withheld, since that norm might have selected the node at the state it failed at.
+- **A node that is not at the other state** has no norm to answer for it, and its gap is withheld
+  too. The layer's `nodes` say that it entered or left.
+- **Any failure counts**, as above: a norm whose `judges` or `measures` rule failed has failed, and
+  does not answer for a node.
+- **The failure must be at the other state.** A norm refused at both states found no gap at either,
+  so it is in no gap's `norms` and withholds none. A norm whose rule failed only at the state the
+  gap was found at withholds nothing: the other state was asked.
+- **A gap two failed norms found** is under both failures. A norm with two failures at one state
+  lists it under the first.
+- **The other two kinds**, `unbound-term` and `unbound-subject-class`, are unchanged.
+
+`failures[]` gains `withheld`, a list of `missing-property` gaps written as `gaps.opened` writes
+them. It is absent where there are none. The exit status does not change: a failure already fails
+the command.

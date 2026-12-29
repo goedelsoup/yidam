@@ -1,6 +1,8 @@
 //! The claims a node writes as data: which properties a class declares `type: claim`, and the
 //! values a node holds in them.
 
+use yidam_core::yaml::{Mapping, Value};
+
 use super::tags::{parse_tag, tag_of};
 use super::{ClaimCounts, INFERENCE, OPEN, VERIFIED};
 
@@ -147,88 +149,135 @@ pub(super) struct Declared {
 /// A list of tags is one claim each — a node carrying two is making two statements about
 /// itself — and so is a list of entries: each is its own statement.
 pub(super) fn declared_values(doc: &yidam_core::yaml::Value, fields: &[String]) -> Vec<Declared> {
-    let tags = |v: &yidam_core::yaml::Value| -> Vec<String> {
-        match v {
-            yidam_core::yaml::Value::String(s) => vec![s.clone()],
-            yidam_core::yaml::Value::Sequence(items) => items
-                .iter()
-                .filter_map(|i| i.as_str().map(str::to_string))
-                .collect(),
-            _ => Vec::new(),
-        }
-    };
-    // The two levels a node's own fields are written at. `properties:` is a field nobody
-    // would declare `type: claim`, so the root never shadows it.
-    let levels = [doc.get(PROPERTIES_KEY), Some(doc)];
     let mut out = Vec::new();
-    for path in fields {
-        match entry_field(path) {
-            None => out.extend(
-                levels
-                    .iter()
-                    .flatten()
-                    .filter_map(|level| level.get(path.as_str()))
-                    .flat_map(tags)
-                    .map(|value| Declared {
-                        property: path.clone(),
-                        entry: None,
-                        value,
-                    }),
-            ),
-            Some((list, field)) => {
-                let Some(yidam_core::yaml::Value::Sequence(entries)) =
-                    doc.get(PROPERTIES_KEY).and_then(|p| p.get(list))
-                else {
-                    continue;
-                };
-                for (i, entry) in entries.iter().enumerate() {
-                    out.extend(
-                        entry
-                            .get(field)
-                            .into_iter()
-                            .flat_map(tags)
-                            .map(|value| Declared {
-                                property: list.to_string(),
-                                entry: Some(i + 1),
-                                value,
-                            }),
-                    );
-                }
-            }
-        }
+    if let Some(root) = doc.as_mapping() {
+        visit_declared(
+            root,
+            root.get(PROPERTIES_KEY).and_then(Value::as_mapping),
+            fields,
+            |property, entry, value| {
+                out.push(Declared {
+                    property: property.to_owned(),
+                    entry,
+                    value: value.to_owned(),
+                });
+            },
+        );
     }
     out
 }
 
-/// The values alone, for the tallies.
-pub(super) fn structural_values(
-    doc: &yidam_core::yaml::Value,
+/// Raw documents and parsed instances expose the same two levels. Visit borrowed
+/// tags so a counter need not allocate the records that a claim listing returns.
+fn visit_declared(
+    root: &Mapping,
+    properties: Option<&Mapping>,
     fields: &[String],
-    out: &mut Vec<String>,
+    mut visit: impl FnMut(&str, Option<usize>, &str),
 ) {
-    out.extend(declared_values(doc, fields).into_iter().map(|d| d.value));
+    let mut tags = |name: &str, index: Option<usize>, value: &Value| match value {
+        Value::String(s) => visit(name, index, s),
+        Value::Sequence(items) => {
+            for tag in items.iter().filter_map(Value::as_str) {
+                visit(name, index, tag);
+            }
+        }
+        _ => {}
+    };
+    for path in fields {
+        match entry_field(path) {
+            None => {
+                for level in [properties, Some(root)].into_iter().flatten() {
+                    if let Some(value) = level.get(path.as_str()) {
+                        tags(path, None, value);
+                    }
+                }
+            }
+            Some((list, field)) => {
+                if let Some(Value::Sequence(entries)) = properties.and_then(|p| p.get(list)) {
+                    for (i, entry) in entries.iter().enumerate() {
+                        if let Some(value) = entry.get(field) {
+                            tags(list, Some(i + 1), value);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Markers a node declares structurally, in fields its class named.
 pub fn count_structural(text: &str, fields: &[String]) -> ClaimCounts {
-    let mut counts = ClaimCounts::default();
+    structural_counts(text, fields).0
+}
+
+pub(super) fn structural_counts(text: &str, fields: &[String]) -> (ClaimCounts, ClaimCounts) {
     if fields.is_empty() {
-        return counts;
+        return Default::default();
     }
-    let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
-        return counts;
+    let Ok(Value::Mapping(root)) = yidam_core::yaml::from_str::<Value>(text) else {
+        return Default::default();
     };
-    let mut values = Vec::new();
-    structural_values(&doc, fields, &mut values);
-    for v in values {
-        match tag_of(&v) {
-            Some(VERIFIED) => counts.verified += 1,
-            Some(INFERENCE) => counts.inference += 1,
-            Some(OPEN) => counts.open += 1,
-            _ => {}
-        }
+    counts_from(
+        &root,
+        root.get(PROPERTIES_KEY).and_then(Value::as_mapping),
+        fields,
+    )
+}
+
+/// Status counts the written tags. Inline regeneration can change their
+/// spelling, and a typed parse can fail even when the YAML tree is readable.
+/// A claim named after a typed field also needs the raw root, since serde
+/// collects only the remaining keys in `extra`.
+pub(super) fn node_counts(
+    node: &crate::corpus::Node,
+    fields: &[String],
+) -> (ClaimCounts, ClaimCounts) {
+    if node.stripped.is_some()
+        || node.malformed.is_some()
+        || fields.iter().any(|field| {
+            matches!(
+                field.as_str(),
+                "class"
+                    | "label"
+                    | "description"
+                    | "properties"
+                    | "links"
+                    | "cites"
+                    | "references"
+                    | "refuses"
+                    | "not_refusals"
+                    | "withholds"
+            )
+        })
+    {
+        return structural_counts(&node.text, fields);
     }
-    counts
+    counts_from(&node.inst.extra, node.inst.properties.as_ref(), fields)
+}
+
+fn counts_from(
+    root: &Mapping,
+    properties: Option<&Mapping>,
+    fields: &[String],
+) -> (ClaimCounts, ClaimCounts) {
+    let mut counts = ClaimCounts::default();
+    let mut bracketed = ClaimCounts::default();
+    visit_declared(root, properties, fields, |_, _, value| {
+        let value = value.trim();
+        let tag = tag_of(value);
+        let add = |tally: &mut ClaimCounts| match tag {
+            Some(VERIFIED) => tally.verified += 1,
+            Some(INFERENCE) => tally.inference += 1,
+            Some(OPEN) => tally.open += 1,
+            _ => {}
+        };
+        add(&mut counts);
+        if value.starts_with('[') {
+            add(&mut bracketed);
+        }
+    });
+    (counts, bracketed)
 }
 
 /// Keys holding a value that spells a standing, in fields the class did **not** declare
@@ -241,7 +290,7 @@ pub fn count_structural(text: &str, fields: &[String]) -> ClaimCounts {
 ///
 /// **One walk, inverted, rather than a second reading.** Writing this as its own traversal is
 /// how a finding and a count come to disagree about which fields a declaration reaches — and the
-/// reach is not obvious: [`structural_values`] recurses to any depth and skips
+/// reach is not obvious: [`declared_values`] recurses to any depth and skips
 /// [`LINKS_KEY`], because a link's standing belongs to an edge and
 /// [`crate::cmd::lint::edge_claims`] grades it there.
 ///

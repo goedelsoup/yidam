@@ -224,6 +224,12 @@ fn run_entries(
     }
 
     suppress_unparsed(&mut all, &corpus, input.universal());
+    // Replay committed history only after releasing the working graph and its views.
+    drop(input);
+    drop(corpus);
+    if let Some(check) = all.iter_mut().find(|c| c.id == checks::ORPHAN_IN.id) {
+        date_orphans(root, check);
+    }
     attribute_projected(&mut all, root);
     fix::withhold(&mut all, root, &authorship, overlay);
     all
@@ -770,7 +776,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::ORPHAN_IN,
         asked: Asked::Always,
-        run: orphan_in_dated,
+        run: |i| checks::orphan_in(i.nodes(), i.edges(), i.classes()).dated(),
     },
     Entry {
         spec: &checks::ONLY_INSTANCE_OF,
@@ -786,6 +792,11 @@ const ROSTER: &[Entry] = &[
         spec: &uncited::DECISION_UNCITED,
         asked: Asked::Always,
         run: |i| {
+            // Nothing can be uncited. Avoid collecting every tracked file
+            // just to search for an empty set of decision names.
+            if i.decisions().is_empty() {
+                return Check::new(&uncited::DECISION_UNCITED, Vec::new());
+            }
             let text = i.authored_text();
             let mut check =
                 uncited::decision_uncited(i.decisions(), i.nodes(), i.prose_links(), &text.files);
@@ -1180,20 +1191,16 @@ fn file_of(node: &str) -> &str {
 /// distinction is actually drawn in: a node uncited for five commits is a sweep in
 /// progress, one uncited for two hundred is over-collection, and a percentage cannot tell
 /// them apart. That count is what [`Check::severity_of`] escalates on.
-fn orphan_in_dated(i: &input::Input) -> Check {
-    // Declared before the early return, because eligibility is a property of the check and
-    // not of what this run happened to find. A corpus with no orphans still wants to be told
-    // that arming `escalate_after` would reach this check and nothing else (#774).
-    let mut check = checks::orphan_in(i.nodes(), i.edges(), i.classes()).dated();
+fn date_orphans(root: &Path, check: &mut Check) {
     if check.violations.is_empty() {
-        return check;
+        return;
     }
-    let ages = match history::uncited_age_over(i.root(), i.classes()) {
+    let ages = match history::uncited_age_over(root) {
         Ok(ages) => ages,
         // An orphan nobody could date is one `escalate_after` cannot reach, so it says why
         // (#3106).
         Err(why) => {
-            if let Some(why) = unread::reason(i.root(), &why) {
+            if let Some(why) = unread::reason(root, &why) {
                 for v in &mut check.violations {
                     v.detail = format!(
                         "{} — git could not be asked how long it has been uncited: {why}",
@@ -1201,7 +1208,7 @@ fn orphan_in_dated(i: &input::Input) -> Check {
                     );
                 }
             }
-            return check;
+            return;
         }
     };
     for v in &mut check.violations {
@@ -1220,7 +1227,6 @@ fn orphan_in_dated(i: &input::Input) -> Check {
         );
         v.age = Some(age.clone());
     }
-    check
 }
 
 /// Today as `YYYY-MM-DD`.
