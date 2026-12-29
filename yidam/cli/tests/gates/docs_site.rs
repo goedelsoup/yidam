@@ -1257,7 +1257,7 @@ fn every_example_is_published_and_linked_from_the_quickstart() {
         .iter()
         .filter(|name| {
             !section.contains(&format!(
-                "](https://goedelsoup.github.io/yidam/main/corpora/{name}/)"
+                "](https://yidam.goedelsoup.io/docs/main/corpora/{name}/)"
             ))
         })
         .collect();

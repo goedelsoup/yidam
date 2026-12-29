@@ -73,6 +73,6 @@ is stranded.
 
 ## Where the reasoning is
 
-[Artifact vaults](https://goedelsoup.github.io/yidam/artifact-vaults/) for the design, the
+[Artifact vaults](https://yidam.goedelsoup.io/docs/artifact-vaults/) for the design, the
 two-store setup and the refusal rules, and
-[the CLI reference](https://goedelsoup.github.io/yidam/cli-reference/) for each subcommand.
+[the CLI reference](https://yidam.goedelsoup.io/docs/cli-reference/) for each subcommand.

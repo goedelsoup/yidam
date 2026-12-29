@@ -33,7 +33,7 @@ export const SOURCE_ID = '__yidamDocId';
  * page doing the linking is deployed; here it is pointed at this build's own copy, so a
  * reader stays in the version they are reading.
  */
-export const CORPORA_URL = 'https://goedelsoup.github.io/yidam/main/corpora/';
+export const CORPORA_URL = 'https://yidam.goedelsoup.io/docs/main/corpora/';
 
 /**
  * GitHub's line anchors (`#L27`, `#L107-L120`) address lines of a source file.
@@ -60,7 +60,7 @@ export interface RewriteOptions {
   docsDir: string;
   /** Page ids this site builds — see docs-source.ts. */
   published: Set<string>;
-  /** Astro's `base`, e.g. `/yidam`. */
+  /** Astro's `base`, e.g. `/docs`. */
   base: string;
   /** e.g. `https://github.com/goedelsoup/yidam` */
   repoUrl: string;
