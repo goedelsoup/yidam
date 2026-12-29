@@ -73,6 +73,10 @@ export type IntersectDiffFailure = IntersectFailure & {
    * The commit the failure happened at.
    */
   state: "base" | "head";
+  /**
+   * The `missing-property` gaps this norm found at the other commit, which are not known to be open or closed at this one because the norm failed. Each is as it was at the other commit, and is in none of `gaps`. Absent where there are none. Where a norm has two failures at one commit, the first lists them.
+   */
+  withheld?: IntersectDiffWithheldGap[];
 };
 /**
  * A failure of a role's own check. It has no layer, since a role is checked against no subject.
@@ -6545,7 +6549,7 @@ export interface IntersectCollateGap {
   nodes?: string[];
 }
 /**
- * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`.
+ * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`. Nor is a `missing-property` gap found at one commit only, where a norm in its `norms` failed at the other and no norm that did not fail there selects the node: that failure's `withheld` lists it.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_gaps".
@@ -6621,6 +6625,36 @@ export interface IntersectNormFailure {
    * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did.
    */
   row?: string;
+}
+/**
+ * One `missing-property` gap in a failure's `withheld`, for one node. The shape is `intersect_diff_gap`'s, and no other kind is listed here.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_withheld_gap".
+ */
+export interface IntersectDiffWithheldGap {
+  kind: "missing-property";
+  layer: string;
+  /**
+   * `class.property`, in the role's names.
+   */
+  term: string;
+  /**
+   * At `head`'s name where the class was renamed between the commits.
+   */
+  subject_class: string;
+  /**
+   * The node, at `head`, or at `base` if it left.
+   */
+  node: string;
+  /**
+   * `class/name` at `base`, for a node that moved. Absent otherwise.
+   */
+  was?: string;
+  /**
+   * The norms that found a gap of this term and class, at the commit it was found at.
+   */
+  norms: string[];
 }
 /**
  * `intersect collate` only. A seat that could not be read, code `seat-not-read`, whose every cell is withheld; or a norm that could not be evaluated for one seat, as `intersect run` reports it, whose one cell is withheld. Either fails the command.
