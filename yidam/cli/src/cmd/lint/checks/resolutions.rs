@@ -317,9 +317,12 @@ pub const RESOLUTION_DELIBERATION_UNRECORDED: CheckSpec = CheckSpec {
 /// `independence:` looks newer than these two fields, but both can be added to an old record
 /// afterward — `resolution-independence-mismatch` asks for exactly that. A tell a repair can
 /// produce would turn an Info repair into an Error.
+///
+/// Where git could not say which records those are, the finding warns and says so (#3106). It
+/// is not shown to be one that gates, and it is not shown to be one that need not.
 pub fn resolution_deliberation_unrecorded(
     records: &[crate::cmd::sangha::Resolution],
-    asked: &std::collections::BTreeSet<String>,
+    asked: &super::super::deliberation::Asked,
 ) -> Check {
     let violations = records
         .iter()
@@ -339,11 +342,20 @@ pub fn resolution_deliberation_unrecorded(
             if gaps.is_empty() {
                 return None;
             }
-            let knew = asked.contains(&r.file);
-            let why = if knew {
-                " — the record was added after this repository's PROTOCOL.md asked for them"
-            } else {
-                " — the record names which tips were read and not how the deliberation went"
+            let knew = asked.records.contains(&r.file);
+            let why = match &asked.unread {
+                Some(why) => format!(
+                    " — git could not be asked whether the record was added after this \
+                     repository's PROTOCOL.md asked for them, which would make this an error: {why}"
+                ),
+                None if knew => {
+                    " — the record was added after this repository's PROTOCOL.md asked for them"
+                        .to_string()
+                }
+                None => {
+                    " — the record names which tips were read and not how the deliberation went"
+                        .to_string()
+                }
             };
             let v = Violation::new(r.file.clone(), format!("{}{why}", gaps.join(" and ")));
             Some(if knew { v.at(Severity::Error) } else { v })
@@ -381,8 +393,8 @@ mod resolution_record_tests {
         }
     }
 
-    fn none() -> std::collections::BTreeSet<String> {
-        std::collections::BTreeSet::new()
+    fn none() -> crate::cmd::lint::deliberation::Asked {
+        Default::default()
     }
 
     fn registered() -> Vec<String> {
@@ -546,7 +558,10 @@ mod resolution_record_tests {
     /// before warns. The check stays Warn, so a consumer must read the finding's own level.
     #[test]
     fn a_record_added_after_the_protocol_asked_gates() {
-        let asked: std::collections::BTreeSet<String> = ["resolutions/new.md".to_string()].into();
+        let asked = crate::cmd::lint::deliberation::Asked {
+            records: ["resolutions/new.md".to_string()].into(),
+            unread: None,
+        };
         let c = resolution_deliberation_unrecorded(
             &[
                 predating("resolutions/new.md"),
