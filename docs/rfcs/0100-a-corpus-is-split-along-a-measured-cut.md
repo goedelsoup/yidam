@@ -21,7 +21,8 @@
   - #476 (`gather`) and RFC-0079 (`intersect`), the two reads that already span corpora. Neither
     is changed.
 - **Versioning layers touched:**
-  - **The bump.** None while this is a Draft. It adds no command, key, check or file yet.
+  - **The bump.** Phase 0 adds one subcommand, `tonpa split --dry-run`, marked experimental
+    (#2799). It adds no key, check or file. The later phases add nothing while this is a Draft.
   - **CLI, when built.** Minor. One subcommand, `tonpa split`. `covers` and `query --across`
     change what they report.
   - **Node model, when built.** Minor. One optional key on an instance, `seams:`, and one
@@ -138,7 +139,7 @@ where the rest is.
 #### 1.1 The report comes first
 
 ```sh
-yidam tonpa split --dry-run parameter profile-point --into ../land-use-parameters
+yidam tonpa split --dry-run parameter profile-point --into ../land-use-parameters --as dependent
 ```
 
 The report is the first deliverable, and it is useful with nothing else built. It gives:
@@ -398,7 +399,8 @@ A corpus that already composes others by hand, as `city-engine` does, is not mig
 Each phase ships alone, and each is a reason to stop.
 
 0. **The cut report.** `tonpa split --dry-run`, run over the six composed corpora and the
-   two largest derived ones. No writes.
+   two largest derived ones. No writes. Built in #2799, and "Phase 0: what the report found"
+   has the results.
 1. **Routing.** `covers --across`, and the hint by name (§3.1, §3.2).
 2. **Seams as a field.** The key, `package:` on an edge declaration, and the four checks.
 3. **Seams under `--across`.** The joined run (§2.5), and §3.3.
@@ -415,6 +417,111 @@ The split is last on purpose. Built before seams, it could only destroy edges.
   the one corpus with the need measured.
 - **Routing is wrong** if `spans` names more than one corpus for most questions in a composed
   corpus's bench set. A signal that always fires routes nothing.
+
+## Phase 0: what the report found
+
+Phase 0 is built (#2799). Evidence here is of two kinds. **Run** is the output of
+`yidam tonpa split --dry-run`, at the commit that added it, on 2026-12-28. **Read only** is a
+figure this phase did not measure again.
+
+### The Problem section's counts reproduce
+
+The Problem section counted with a script that reads `links:` by regular expression. The
+command counts through `corpus::Edges`, the reader `query` and `graph-check` use. **Run**, at
+the commits the Problem section names:
+
+| Figure | The script | `tonpa split --dry-run` |
+|---|---|---|
+| `land-use-activity` at `4f2110f`: nodes, classes, edges | 1,062, 17, 1,658 | 1,062, 17, 1,658 |
+| Edges that join two nodes of one class | 31 | 31 |
+| `parameter` alone: nodes, leaving, arriving | 686, 883, 0 | 686, 883, 0 |
+| `profile-point` alone | 208, 208, 0 | 208, 208, 0 |
+| `model` alone | 9, 83, 687 | 9, 83, 687 |
+| `finding` alone | 25, 109, 212 | 25, 109, 212 |
+| Catalog entries `parameter` cites, and those another class cites too | 21, 21 | 21, 21 |
+| `traffic-design` at `7c568cb6`: nodes, classes, edges | 744, 22, 2,152 | 744, 22, 2,152 |
+| Edges within a class there | 234 | 234 |
+| Classes there with edges one way only | `parameter`: 218 out, 0 in | `parameter`: 218 out, 0 in |
+| `city-engine` at `ea2e3112`: nodes, classes | 368, 7 | 368, 7 |
+
+No figure differs, so there is no disagreement to settle. The two readers can differ on a
+link written in flow style, on a target with a backslash, and on a target that names no node.
+On these two corpora at these commits, none of those moved a count.
+
+The six dependencies hold 2,577 nodes at the commits `city-engine` pins. That count is of
+tracked instance files at each pin, read with `git ls-tree`, and it matches. **Read only:** the
+other `city-engine` figures. The report does not count prose mentions of a dependency, `cites:`
+keys or asks.
+
+The counts also agree with `query`. **Run**, on `land-use-activity`, moving `parameter`: the
+report gives 686 `parameter-of` edges, 172 `estimated-by` and 25 `related-to`. The queries
+`model <-parameter-of- parameter`, `finding <-estimated-by- parameter` and
+`trip-generation-rate <-related-to- parameter` match 686, 172 and 25 nodes. A query counts
+nodes and the report counts edges. They are equal here because each `parameter` authors one
+edge of each kind. `graph --format json` lists every link, and gives the same three counts.
+
+### The first falsifier is not met
+
+**Run**, at each corpus's `HEAD`. Each class was moved alone, once per class. A cut is "within a
+tenth" where one choice of `--as` rewrites at most a tenth of its crossing edges. It is "one
+way" where one choice rewrites none.
+
+| Corpus | Commit | Nodes | Classes | Edges | Within a class | Cuts that cross | Within a tenth | One way |
+|---|---|---|---|---|---|---|---|---|
+| `civic-infrastructure` | `3dbe0599` | 253 | 14 | 354 | 14 | 14 | 6 | 4 |
+| `land-use-activity` | `4f2110f6` | 1,062 | 17 | 1,658 | 31 | 17 | 8 | 6 |
+| `traffic-design` | `578332bd` | 783 | 22 | 2,305 | 238 | 22 | 2 | 1 |
+| `travel-demand` | `e3815a15` | 190 | 14 | 428 | 16 | 14 | 6 | 4 |
+| `urban-environment-health` | `a5657484` | 106 | 13 | 149 | 3 | 13 | 4 | 3 |
+| `urban-land-markets` | `478cb8ba` | 222 | 12 | 491 | 6 | 12 | 4 | 2 |
+| `ohio-legislation-tracker` | `630e1a8a` | 2,546 | 15 | 24,728 | 65 | 15 | 9 | 5 |
+| `google-data-centers-and-defense` | `e0163cbe` | 1,752 | 10 | 4,024 | 242 | 10 | 3 | 3 |
+
+The first six are the corpora `city-engine` composes, at `HEAD` and not at its pins. The last
+two are the two corpora with the most nodes among the derived corpora on the machine that ran
+this.
+
+Of 117 single-class cuts, 42 are within a tenth and 28 run one way. Every corpus has one. The
+falsifier asked for a corpus with none, so §1.3 stands: a cut can run one way.
+
+The largest such cut in each corpus:
+
+| Corpus | Class | Nodes | Leaving | Arriving | `--as` | Rewritten |
+|---|---|---|---|---|---|---|
+| `civic-infrastructure` | `parameter` | 130 | 132 | 0 | `dependent` | 0 |
+| `land-use-activity` | `parameter` | 686 | 883 | 0 | `dependent` | 0 |
+| `traffic-design` | `parameter` | 196 | 218 | 0 | `dependent` | 0 |
+| `travel-demand` | `finding` | 56 | 171 | 17 | `dependent` | 17 (9.0%) |
+| `urban-environment-health` | `parameter` | 70 | 70 | 0 | `dependent` | 0 |
+| `urban-land-markets` | `parameter` | 53 | 105 | 0 | `dependent` | 0 |
+| `ohio-legislation-tracker` | `bill` | 1,570 | 21,993 | 224 | `dependent` | 224 (1.0%) |
+| `google-data-centers-and-defense` | `event` | 603 | 1,858 | 0 | `dependent` | 0 |
+
+Two things the tables do not show. First, `traffic-design` is the weak case: 20 of its 22
+classes exchange edges both ways, and the best of those rewrites 16.3%. A corpus shaped like it
+has one clean cut and no second. Second, the cut in §1.1, `parameter` with `profile-point`
+out of `land-use-activity`, crosses 1,091 edges and rewrites none under `--as dependent`.
+
+A moved class shares most of its sources. Moving `parameter` out of `land-use-activity` leaves
+21 catalog entries cited from both sides and none cited from the moved part alone. So the copy
+rule of §1.4 is the common case, not the exception.
+
+### What phase 0 decided
+
+- **Edges are read through `corpus::Edges`.** An edge is a `links:` entry that lands on an
+  instance. A link to a class file, to the catalog, or to a file that is absent is not one.
+- **`--into` is optional on a dry run.** Nothing is written there. Given, the report says
+  whether the directory exists.
+- **A missing `--as` is refused, and the report gives both.** The cost of the other choice is
+  in `seams.other`, so one run answers which side should depend.
+- **The report is one object, `cut`,** declared in `report.schema.json`. Phase 4 reads it back.
+- **Four kinds of file are read as text.** A decision record, a skill, a bench set and a
+  binding have no field that holds a node. A mention is a whole `<class>/<name>`.
+- **The command is experimental.** Open question 4 is its name.
+
+"Whether that side can" hold the seams (§1.1) is not in the report. On a dry run both sides are
+corpora the command would write, so the answer is always yes. The refusal in §1.6 belongs to
+phase 4.
 
 ## Open questions
 

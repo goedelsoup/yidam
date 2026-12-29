@@ -1059,6 +1059,13 @@ const NO_REPORT: &[Exemption] = &[
          server, and `tests/suite/retrieve_cli.rs` holds this command's own rendering of them",
     ),
     (
+        "tonpa split",
+        Declared::Schema,
+        "reports what a cut along class lines would cross, and this fixture's edges run one \
+         way with no source cited from two classes. `tonpa_split.rs` builds a corpus with \
+         edges crossing both ways and holds every emitted path to this schema",
+    ),
+    (
         "cluster pin",
         Declared::Schema,
         "reads a remote and writes a bundle to a vault: the pin of a cluster run, which has \
@@ -2169,6 +2176,7 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("source add", &[], "source_add.rs"),
     ("source import", &[], "source_import.rs"),
     ("source search", &[], "source_add.rs"),
+    ("tonpa split", &[], "tonpa_split.rs"),
     ("bench", &[], "bench.rs"),
     ("cluster admit", &[], "cluster_run/report.rs"),
     ("cluster ask", &[], "cluster_run/report.rs"),

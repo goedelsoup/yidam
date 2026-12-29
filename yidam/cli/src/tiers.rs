@@ -241,6 +241,9 @@ pub static SURFACES: &[Surface] = &[
     experimental(Kind::Dispatch, "reads"),
     experimental(Kind::Dispatch, "run"),
     experimental(Kind::Dispatch, "version"),
+    // RFC-0100 is a draft, its open question 4 is this command's name, and phase 4 reads the
+    // report back, so its fields may move with that phase.
+    experimental(Kind::Command, "tonpa split"),
 ];
 
 const fn experimental(kind: Kind, name: &'static str) -> Surface {
