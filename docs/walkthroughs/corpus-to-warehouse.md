@@ -10,6 +10,23 @@ transcript is output from a run against it. The design is
 
 [Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/cloud-inventory/), with nothing installed.
 
+<details>
+<summary>Runnable example · Set up cloud-inventory locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main cloud-inventory && cd cloud-inventory
+yidam init --example cloud-inventory
+(cd .. && git init -q -b main fleet-controls && cd fleet-controls && yidam init --example fleet-controls)
+(cd .. && git init -q -b main site-controls && cd site-controls && yidam init --example site-controls)
+```
+
+The final two commands put the group and site policies beside the inventory.
+The export commands write local files. The placement calculator also needs a shell and creates a commit. Run the walkthrough commands from `cloud-inventory`.
+
+</details>
+
 ## The work, before a corpus
 
 A team running on GCP and AWS has two inventories. Cloud Asset Inventory can export every

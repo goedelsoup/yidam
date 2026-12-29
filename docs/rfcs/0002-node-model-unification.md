@@ -2,7 +2,10 @@
 
 - **Status:** Implemented
 - **Track:** I2
-- **Relates to:** RFC-0001 (report contract), RFC-0005 (MCP tool contract), RFC-0006 (correctness reconciliation)
+- **Relates to:**
+  - RFC-0001 (report contract)
+  - RFC-0005 (MCP tool contract)
+  - RFC-0006 (correctness reconciliation)
 - **Versioning layers touched:** template / SDK+parity / bootstrap protocol
 - **Downstream reference case:** Project BOSC (watermark-directory)
 - **Amended 2026-09-07 (#714):** recorded `Implemented` from the day it landed, while

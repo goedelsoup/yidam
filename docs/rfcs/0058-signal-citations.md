@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I41
 - **Relates to:**
-  - #1503 (computed figures pasted into prose go stale unchecked; the evidence this answers), parent epic #1513
+  - #1503 (computed figures pasted into prose go stale unchecked; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0043 (the inline REGEN block and the `count` generator, whose shape this reuses)
   - RFC-0054 §2.2 (`yidam run` folds its REGEN refresh into the `compute:` commit)
   - #1028 (`.yidam/computed/` read back as signal tables, the reader this cites through)

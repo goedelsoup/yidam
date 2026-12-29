@@ -2,10 +2,15 @@
 
 Explore a working example or build your first knowledge graph.
 
-- [**See how yidam works** See which links break when you rename a file.](visual-guide.md)
+- [**How yidam works** Predict which links break when you rename a file.](visual-guide.md)
 - [**Explore without installing** Follow links from Canyon Outlet in your browser.](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
-- [**Start with an agent** Use the quickstart to set up a corpus together.](quickstart.md)
+- [**Try the quickstart** Repair broken links in a sample graph.](quickstart.md)
 - [**Build it by hand** Create a corpus with six files, an editor and the CLI.](first-corpus-by-hand.md)
+
+## Work with an agent
+
+- **Starting a project?** [Design a graph together](quickstart.md#design-a-graph-with-an-agent). Bring a question you want your graph to answer.
+- **Already have a graph?** [Connect your agent](connect-an-agent.md) and check its first answer against a file.
 
 Already know what you need? [Find a command, setting or rule in Reference](reference.md).
 
@@ -25,7 +30,8 @@ Already know what you need? [Find a command, setting or rule in Reference](refer
 
 ## Try a walkthrough in your field
 
-Each example starts with a question. Choose one that resembles your own.
+**Runnable examples** include setup instructions near the top. Use a fresh directory for each exercise.
+Open the browser link on a walkthrough to explore its graph without installing anything.
 
 - [Which incidents share a contributing factor?](walkthroughs/incident-retrospectives.md)
 - [Where does a chain of ownership break?](walkthroughs/property-research.md)
@@ -34,4 +40,10 @@ Each example starts with a question. Choose one that resembles your own.
 - [Which rule was in force on a given date?](walkthroughs/rulebook-under-amendment.md)
 - [How did an inventory change affect compliance?](walkthroughs/a-change-to-an-inventory.md)
 
-Open **Guides → Walkthroughs** in the sidebar for more domains. Entries marked **sketch** illustrate a design without a full runnable corpus.
+**Recorded demonstration** · [Compare decisions across three venues](walkthroughs/one-role-over-many-corpora.md).
+The tests create the repositories for this example. The CLI does not include them.
+
+**Design sketches** show how you might model a domain. They include seed files for bootstrap.
+Try [museum provenance](walkthroughs/museum-provenance.md) or [a support knowledge base](walkthroughs/agent-facing-knowledge-base.md).
+
+Find more fields under **Guides → Walkthroughs**.

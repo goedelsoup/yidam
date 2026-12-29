@@ -3,10 +3,12 @@
 - **Status:** Implemented
 - **Track:** I49
 - **Relates to:**
-  - #1512 (upgrades are cheap and their features go unadopted), parent epic #1513
+  - #1512 (upgrades are cheap and their features go unadopted)
+  - #1513 (parent epic)
   - #1057 (repo-owned schemas, whose upgrade note this corrects)
-  - #1054 (scaffold regions), #1135 (`migrate routes`) and #1444 (the loop's hooks), which
-    are three of the offers §1 names
+  - #1054 (scaffold regions)
+  - #1135 (`migrate routes`)
+  - #1444 (the loop’s hooks). These are three of the offers §1 names.
   - RFC-0065 §1 (`.yidam.toml`'s `release`, which §3 reads to date an offer)
   - `[due.declined]` (`config.rs`, `cmd/due.rs`), whose rule §2 copies: a decline names a
     record, and one naming nothing is not honoured

@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Commands:** `log`
 - **Track:** I10
-- **Relates to:** `classify_commit` (parity surface), RFC-0001 (report/JSON conventions), RFC-0003
-  (light binary), `prelude/GRAPH.md`, `prelude/SCRIPTURE.md`
+- **Relates to:**
+  - `classify_commit` (parity surface)
+  - RFC-0001 (report/JSON conventions)
+  - RFC-0003 (light binary)
+  - `prelude/GRAPH.md`
+  - `prelude/SCRIPTURE.md`
 - **Versioning layers touched:** tooling (`yidam` CLI) — no parity or protocol change
 - **Downstream reference case:** Project BOSC (watermark-directory)
 

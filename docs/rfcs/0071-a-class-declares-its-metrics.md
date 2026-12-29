@@ -8,8 +8,8 @@
   - RFC-0049 (the warehouse contract), whose open question Q3 this answers
   - RFC-0072 (an edge declares how many), drafted beside this one. The two share a parity
     bump and a build order (§9).
-  - RFC-0040 (the `number` property type) and RFC-0044 (a declared value set), whose
-    lenient reading a metric entry follows
+  - RFC-0040 (the `number` property type)
+  - RFC-0044 (a declared value set), whose lenient reading a metric entry follows
 - **Versioning layers touched:**
   - **SDKs and parity.** Each SDK reads a class's `metrics:` list and publishes it in the
     compiled schema as `x-yidam-metrics` (§2, §4). The parity suite goes from 0.25.0 to

@@ -2,7 +2,11 @@
 
 - **Status:** Implemented
 - **Track:** I5
-- **Relates to:** RFC-0002 (node-model unification), RFC-0001 (report contract), RFC-0006 (correctness reconciliation), RFC-0003 (feature-gated builds)
+- **Relates to:**
+  - RFC-0002 (node-model unification)
+  - RFC-0001 (report contract)
+  - RFC-0006 (correctness reconciliation)
+  - RFC-0003 (feature-gated builds)
 - **Versioning layers touched:** SDK+parity (the contract) / template (the Rust CLI implements it)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 

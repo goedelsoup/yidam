@@ -7,8 +7,8 @@
   - RFC-0023 (remote vaults). Its dependency argument turned down `aws-lc-sys` for needing
     CMake, and its open questions leave encryption at rest to the operator. This RFC re-reads
     the first (§5) and leaves the second standing (§6).
-  - RFC-0029 (the write tier) and #427, the OAuth resource server. Its JWKS fetch is one of
-    the seven clients in §2; its signature algorithms are out of scope (§7).
+  - RFC-0029 (the write tier)
+  - #427, the OAuth resource server. Its JWKS fetch is one of the seven clients in §2. Its signature algorithms are out of scope (§7).
   - RFC-0048 (source packs), for the rule that no configuration can turn TLS verification
     off. Nothing here adds a switch that weakens a connection.
 - **Versioning layers touched:**

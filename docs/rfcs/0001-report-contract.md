@@ -5,8 +5,10 @@
 - **Amended 2026-12-24 (#2596):** no `exit.toml` was ever written. The exit codes are one table for
   every command, in [the CLI reference](../cli-reference.md#exit-codes), and a test reads it. See
   *Exit codes are part of the contract*, below.
-- **Relates to:** RFC-0002 (node model the reports run on), RFC-0003 (a light binary to
-  generate goldens from), RFC-0005 (the MCP `open_questions` tool shares this predicate)
+- **Relates to:**
+  - RFC-0002 (node model the reports run on)
+  - RFC-0003 (a light binary to generate goldens from)
+  - RFC-0005 (the MCP `open_questions` tool shares this predicate)
 - **Versioning layers touched:** SDK + parity (`yidam/sdks/parity/VERSION`)
 - **Downstream reference case:** Project BOSC (`watermark-directory`)
 

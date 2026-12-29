@@ -6,13 +6,13 @@
 - **Track:** I69
 - **Relates to:**
   - RFC-0079 (the role, the binding's three maps, the reduct and the law. This RFC evaluates
-    them once per subject and adds nothing to any of them)
+    them once per subject and adds nothing to any of them).
   - RFC-0026 §8 (`gather`, which asks many peers one question through a correspondence. §9
-    puts that correspondence and the binding's maps on one type)
+    puts that correspondence and the binding's maps on one type).
   - RFC-0084 (the degree predicate, `#rel`, which the worked example's question is written
     with)
   - RFC-0085 (the other follow-up to RFC-0079. It reads one binding at two revisions, and
-    this one reads one role over many subjects. Neither needs the other)
+    this one reads one role over many subjects. Neither needs the other).
   - RFC-0018 (the query language a `selects` and a gather's `query` are written in)
   - RFC-0001 (the report contract `intersect collate --format json` emits on)
 - **Versioning layers touched:**

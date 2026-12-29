@@ -5,12 +5,14 @@
 - **Track:** I84
 - **Relates to:**
   - RFC-0102 (mandates). It says who may land the work this RFC names. Each is useful alone.
-  - #1438 and its children #1442, #1443 and #1444, which gave the loop its acts, its memory and
-    its hooks. The Problem section says what they left out.
+  - #1438 (the loop). The Problem section says what its three children left out.
+  - #1442 (the loop’s acts)
+  - #1443 (its memory)
+  - #1444 (its hooks)
   - RFC-0035 (class extent, a Draft) and `[[due.coverage]]`. Both ask whether a node that should
     exist does. §6 draws the line between them and this.
-  - RFC-0018 and RFC-0084 (typed traversal and degree predicates). They are the whole
-    measuring instrument here. No query syntax is added.
+  - RFC-0018 (typed traversal)
+  - RFC-0084 (degree predicates). They are the whole measuring instrument here. No query syntax is added.
   - #2718, which made `rename` and `migrate class` rewrite the queries in `goals.yml`. §1 needs
     the same for a new file.
   - RFC-0099, decision D3. A published value set may grow in a minor. §4 relies on it.

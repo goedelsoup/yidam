@@ -3,8 +3,13 @@
 - **Status:** Implemented
 - **Surface:** `check elector-baseline-unmet`, `check elector-baseline-undeclared`
 - **Track:** G3 (governance)
-- **Relates to:** RFC-0009 (resolution record schema), RFC-0011 (partial-sangha binding),
-  `CONSTITUTION.md` Article III, `sangha/PROTOCOL.md`, `prelude/GRAPH.md`, `sangha/README.md`
+- **Relates to:**
+  - RFC-0009 (resolution record schema)
+  - RFC-0011 (partial-sangha binding)
+  - `CONSTITUTION.md` Article III
+  - `sangha/PROTOCOL.md`
+  - `prelude/GRAPH.md`
+  - `sangha/README.md`
 - **Versioning layers touched:** template (protocol) + bootstrap protocol (branch convention)
 - **Downstream reference case:** one derived repository, 29 resolutions — measured, see below.
 

@@ -153,10 +153,10 @@ PDF can use any amount of memory while it is read, in a process that ends with t
 
 ## What yidam does not protect against
 
-- **Instructions in text an agent reads.** A dependency's node or a fetched document can hold text
-  written to steer a model. yidam returns it as written, and does not filter or mark it. Treat it
-  as data, and review what an agent commits after reading it.
-  [An agent in your checkout](#an-agent-in-your-checkout) says what a steered one can do.
+- **Instructions in text an agent reads.** A dependency’s node or a fetched document may contain instructions designed to steer a model.
+  The CLI returns that text without filtering or marking it. Treat the text as data.
+  Review any changes the agent commits after reading it.
+  [An agent in your checkout](#an-agent-in-your-checkout) explains what the agent can do.
 - **A false claim.** The gates check that a claim is cited and tagged. They do not check that it
   is true.
 - **Another user of your account.** Anything that runs as you can read the corpus, the cache and

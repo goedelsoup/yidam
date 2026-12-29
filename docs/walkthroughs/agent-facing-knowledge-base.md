@@ -4,7 +4,7 @@
 once suggested it. Nobody tried it. The person asking cannot know that, and the article that
 says it reads like every other article.*
 
-**This is a sketch.** There is no `examples/knowledge-base/` corpus and **no command output on
+**Design sketch.** There is no `examples/knowledge-base/` corpus and **no command output on
 this page** — every block below is illustrative. What is runnable is the seed set at
 [`samudaya/examples/knowledge-base/`](../../samudaya/examples/knowledge-base/).
 

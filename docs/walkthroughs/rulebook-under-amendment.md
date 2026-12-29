@@ -11,6 +11,20 @@ transcript is output from a run against it.
 
 [Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/rulebook/), with nothing installed.
 
+<details>
+<summary>Runnable example · Set up rulebook locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main rulebook && cd rulebook
+yidam init --example rulebook
+```
+
+The CLI restores the branches and meeting history used by the voting and date queries. Run the walkthrough commands from `rulebook`.
+
+</details>
+
 ## The work, before a corpus
 
 A tool library has fifty-eight members, a page of numbered rules and a minute book. Once or twice

@@ -11,7 +11,7 @@
 - **Versioning layers touched:** template (`guidelines/directories.md` and `docs/domain-computer.md`
   gain the second arm's field) / tooling (`yidam` CLI, behind a cargo feature **outside** the
   default set) — no parity-surface change, no MCP contract change. The bootstrap protocol was
-  untouched until #1184; see *Amended: a calculator declared before it is built*
+  untouched until #1184; see *Amended: a calculator declared before it is built*.
 - **Downstream reference case:** `examples/streamflow`'s calculators — 170 lines of `sh` and `awk`
   in `travel-tier.sh` and 110 in `disclosure-envelope.sh`, most of which is not the rule either one
   computes. **Landed in #1102 as `travel-tier-typed.glu`**, a third capability declaring
@@ -23,9 +23,9 @@
   `a_second_stage_computes_from_a_previous_step_s_signal` in `tests/gates/gluon_arm.rs` is that rule in
   the typed arm. It is not declared beside the shell one, for the same reason the tier is not:
   the whole of its output is `reaches`, and unlike the chain rule it has no intermediate fact left
-  to commit under another name
+  to commit under another name.
 - **Specifies:** #1079. Depends on nothing; #1080 is the gluon-independent half of the same
-  finding and lands first if it lands at all
+  finding and lands first if it lands at all.
 
 ## Summary
 

@@ -3,8 +3,8 @@
 - **Status:** Implemented
 - **Track:** I43
 - **Relates to:**
-  - #1505 (a node grew to 209,000 characters and nothing warned; the evidence this answers),
-    parent epic #1513
+  - #1505 (a node grew to 209,000 characters and nothing warned; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0007 (the index layer, and the one-vector-per-node shape this replaces)
   - RFC-0033 (the remote vector index, whose key scheme and 40 KB metadata ceiling §2.4 changes)
   - RFC-0030 (the embed config witness, which gains the splitter's parameters)

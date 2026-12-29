@@ -5,21 +5,24 @@
 - **Surface:** `check seam-unresolved`, `check seam-unlicensed`, `check seam-pin-moved`, `check seam-unpinned`
 - **Track:** I83
 - **Relates to:**
-  - #2689, which this answers in part, and its parent epic #2690. "What this does not touch"
-    says which of its questions are left.
+  - #2689, which this answers in part. "What this does not touch" says which of its questions are left.
+  - #2690 (parent epic).
   - RFC-0019 (`cites:`). It rejected a foreign node as an edge target, with three reasons. §2
     keeps the rule for `links:` and answers each reason for a new key.
-  - RFC-0018 (the query surface) and #268 (`--across`). A query runs once per corpus, so no
-    hop can cross. §2.5 keeps that and joins two runs.
+  - RFC-0018 (the query surface)
+  - #268 (`--across`). A query runs once per corpus, so no hop can cross. §2.5 keeps that and joins two runs.
   - RFC-0063 (a pinned path dependency). §1.4 pins the new dependency the way it does.
   - RFC-0093 (`migrate`). §1.2 composes with `migrate split`, and §1.5 uses its rule for
     drafting a decision record.
-  - RFC-0077 (`covers`) and RFC-0076 (other names). §3 reads both across the dependency set.
-  - RFC-0092 (a session names the corpus it holds) and RFC-0083. Both declined a registry of
-    corpora. §3.4 keeps that answer.
+  - RFC-0077 (`covers`)
+  - RFC-0076 (other names). §3 reads both across the dependency set.
+  - The RFC-0092 draft leaves the choice of corpora to the session host. §3.4 keeps that answer.
+  - The [RFC-0083 draft](https://github.com/goedelsoup/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
+    argued against a registry for dependency names. [PR #2331](https://github.com/goedelsoup/yidam/pull/2331)
+    closed without merging.
   - RFC-0098 (`answer`). Its router reads what §3.1 reports. Nothing there is changed.
-  - #476 (`gather`) and RFC-0079 (`intersect`), the two reads that already span corpora. Neither
-    is changed.
+  - #476 (`gather`)
+  - RFC-0079 (`intersect`). These two reads already span corpora. Neither is changed.
 - **Versioning layers touched:**
   - **The bump.** Phase 0 adds one subcommand, `tonpa split --dry-run`, marked experimental
     (#2799). It adds no key, check or file. Phase 1 adds `covers --across` and one argument on the
@@ -350,9 +353,10 @@ and the `--across` form of the same query.
 
 #### 3.4 Only declared corpora are routed to
 
-Nothing here lists the corpora on a machine. RFC-0083 and RFC-0092 §2.4 declined that, and a
-split does not need it. Every split leaves a declaration on the side that depends, so the
-question "does this span the part we carved out" is answerable from `tonpa.toml`.
+Nothing here lists the corpora on a machine. [RFC-0092 §2.4](0092-a-session-names-the-corpus-it-holds.md#24-what-stays-with-the-host)
+leaves that list out of the session protocol. A split does not need it either.
+Every split leaves a declaration on the side that depends, so the question
+"does this span the part we carved out" is answerable from `tonpa.toml`.
 
 The other side is not told who depends on it. A person asking there holds both roots in one
 session, which RFC-0092 §3 provides.
@@ -391,7 +395,8 @@ A corpus that already composes others by hand, as `city-engine` does, is not mig
 - **Rewrite history into the new repository.** Rejected in §1.4.
 - **Split by a query, or by a subgraph.** More precise than classes. Rejected because the
   result has no rule a later node can be placed by. A class is that rule.
-- **A registry of corpora, so routing reaches undeclared ones.** Declined twice already.
+- **A registry of corpora, so routing reaches undeclared ones.** A split already records
+  the dependency in `tonpa.toml` (§3.4).
 - **Do nothing, and wait for a corpus to outgrow one repository.** #2689 measured 64,000
   nodes with nothing failing, so size is not yet the reason. The reasons present today are
   a different sangha, a part to publish alone, and a composing corpus with no edges.

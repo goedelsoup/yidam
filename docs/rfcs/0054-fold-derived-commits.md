@@ -3,10 +3,13 @@
 - **Status:** Implemented
 - **Track:** I38
 - **Relates to:**
-  - #1499 (derived updates are their own commits; the evidence this answers), parent epic #1513
-  - #1498 / RFC-0053 (removed `reconcile:` instead of folding it, which settles one of #1499's three kinds)
+  - #1499 (derived updates are their own commits; the evidence this answers)
+  - #1513 (parent epic)
+  - #1498 (the `reconcile:` commit)
+  - RFC-0053 (removed `reconcile:` instead of folding it, which settles one of #1499's three kinds)
   - #1452 (`phase settle --merge`, whose licence §2.1 rewords)
-  - #1465 and #1392 (the practice document's checkpoints, and why a merge is never one)
+  - #1465 (the practice document’s checkpoints)
+  - #1392 (why a merge is never one)
   - #1215 (`regen --commit`, beside which `--fold` sits)
 - **Versioning layers touched:** tooling (`phase settle --merge` writes one commit instead of two; `regen` gains `--fold`; local `yidam run` folds its refresh; the practice generator's population moves to strict ancestry). Template: `prelude/PHASES.md`'s settle sequence. Report contract stays at 1: `settle`'s `merged.regen` field is kept and is always null after this. No MCP contract change. No SDK change.
 - **Downstream reference cases:** city-engine, measured read-only on 2026-11-21 at `origin/main` (c5236c66). ohio-education-funding was measured at ab0cdb32 the same day. allen-county-ohio-democratic-party's counts are quoted from #1499, because no clone of it is on the measuring machine.

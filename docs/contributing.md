@@ -74,7 +74,7 @@ prints a lot of green.
 
 Five jobs are left out because mise does not install what they need. `verify` needs Lean and
 Dafny, `semver` needs the published crate, `receipt-compat` needs the last release,
-`cross` needs a cross-linker and `quality` needs the other jobs' artifacts. `mark-guard` is
+`cross` needs a cross-linker and `quality` needs the other jobs' CI artifacts. `mark-guard` is
 left out of the design job because it needs `rsvg-convert`. The npm-backed tasks install their
 packages on first run, so nothing has to be installed by hand.
 
@@ -271,6 +271,20 @@ names the file and tells you which side is wrong.
 `docs/README.md` is deliberately not published — the sidebar is the site's contents table, and
 publishing the file would ship a second copy that goes stale the first time the two disagree.
 
+### Prepare an upgrade note
+
+Write a note when a working setup will behave differently after an upgrade.
+Name the affected version or configuration, describe the symptom and give the repair.
+A new feature needs a note only if it changes existing behavior.
+
+Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/goedelsoup/yidam/tree/main/.changes/upgrading).
+Start with a `###` heading. Leave the release number out until the maintainer chooses the tag.
+
+At release time, run `mise run file-upgrade-notes <tag>` and review the diff.
+The task files pending notes under the tag in [Upgrade notes](upgrading.md), newest issue first.
+It archives older sections by version range. Commit the result before running `release.sh`, which refuses unfiled notes.
+The release workflow includes the new section in the published release.
+
 ## Secrets and variables the workflows read
 
 A fork or a fresh clone needs these set under *Settings → Secrets and variables → Actions* before
@@ -294,14 +308,9 @@ every run has and nothing to configure.
 
 ## Reporting a problem
 
-[Issues](https://github.com/goedelsoup/yidam/issues). For anything about a specific repository's
-behaviour, `yidam doctor` and `yidam --version` between them answer most of the first round of
-questions — see [Troubleshooting](troubleshooting.md).
-
-A first run that did not work has its own issue template, which asks for the install channel
-and the output of `yidam --version` and `yidam doctor`. A vulnerability goes through GitHub's
-private vulnerability reporting, as [SECURITY.md](https://github.com/goedelsoup/yidam/blob/main/.github/SECURITY.md)
-says, not the tracker.
+Use [Troubleshooting](troubleshooting.md#still-stuck) to choose the issue template for a first run or a derived repository.
+Include the CLI version and relevant diagnostic rows. Remove private paths, credentials and corpus content.
+For security problems, follow the [private reporting instructions](https://github.com/goedelsoup/yidam/security/policy).
 
 Discussions are off. Issues and their templates are the one support surface a single
 maintainer can keep, so there is no second place to watch. A code of conduct and a support

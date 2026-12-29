@@ -11,23 +11,18 @@
 
 ### `serve` refuses a directory that is not a corpus
 
-`yidam serve --mcp` and `serve --mcp --http` now fail at the command when started somewhere
-with no `.yidam/` directory, instead of starting and serving an empty corpus.
+Both `yidam serve --mcp` and `yidam serve --mcp --http` now check for a `.yidam/` directory at startup.
 
-**Who this affects.** Anyone whose MCP client launches the server from a directory other than
-the corpus. That configuration was always wrong and never said so, which is why this is worth
-reading rather than merely noting: **the symptom changes from a server that answers every
-question with nothing into a server that does not come up.**
+**Who this affects.** Check where your MCP client starts the server.
+If that directory lacks `.yidam/`, the server now exits immediately.
 
-The old behaviour was worse than "serves nothing". The handshake for a directory that was not
-a corpus was identical in shape to one for a repository bootstrapped an hour ago — `nodes: 0`,
-`skills: 0`, `decisions: 0` in both — and the only field that differed, `domain`, was derived
-from the directory's own name. An agent had no way to tell "this corpus is empty" from "this
-is not a corpus", and the warning that would have said so went to stderr, which an HTTP client
-cannot read.
+Previously, the server started there and returned empty results.
+The handshake reported `nodes: 0`, `skills: 0` and `decisions: 0`, just as it did for an empty corpus.
+Only `domain` differed, and the server took that value from the directory name.
+The warning went to stderr, so HTTP clients missed it.
 
-**The repair.** Point the client at the corpus. For a client that starts its servers somewhere
-else, pin it:
+**The repair.** Configure your client to start the server in the corpus root.
+If the client starts elsewhere, change directories in the launch command.
 
 ```json
 {
@@ -43,9 +38,7 @@ else, pin it:
 The [Claude Code plugin](mcp-server.md#claude-code-as-a-plugin) does this for you and checks
 before it spawns.
 
-**What is not affected.** A repository that has been bootstrapped and has nothing written into
-it yet is still served. The test is `.yidam/`, not corpus content — an empty corpus is a
-legitimate corpus, and saying otherwise to its author is the one thing this change must not
-do.
+**Empty corpora still work.** The server can start as soon as the repository has a `.yidam/` directory.
+You can connect before writing your first node.
 
 See [#549](https://github.com/goedelsoup/yidam/issues/549).

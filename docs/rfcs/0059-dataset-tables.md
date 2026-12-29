@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I42
 - **Relates to:**
-  - #1504 (tabular evidence has no home; the evidence this answers), parent epic #1513
+  - #1504 (tabular evidence has no home; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0050 (the list property type, whose `fields:` grammar this reuses for columns)
   - RFC-0049 (the warehouse contract, weighed as the declaration and declined in §4.1)
   - RFC-0058 (the `signal` REGEN block, which is how prose quotes an aggregate of a table)

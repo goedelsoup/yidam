@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Surface:** `check resolution-elector-unregistered`, `check resolution-executor-unrecorded`
 - **Track:** G2 (governance)
-- **Relates to:** RFC-0008 (emergent claims), RFC-0012 (elector attestation), `CONSTITUTION.md`
-  Articles II / III / VI, `sangha/PROTOCOL.md`, `docs/information-architecture.md`
+- **Relates to:**
+  - RFC-0008 (emergent claims)
+  - RFC-0012 (elector attestation)
+  - `CONSTITUTION.md` Articles II / III / VI
+  - `sangha/PROTOCOL.md`
+  - `docs/information-architecture.md`
 - **Versioning layers touched:** template (protocol commentary) + bootstrap protocol (resolution
   record schema)
 - **Downstream reference case:** none — sangha-layer, applies to every derived repo.
@@ -14,7 +18,7 @@
 > protocol now answers the execution question in a section of its own, "Who may execute one":
 > "Any recognized elector, whether or not they called it" ([`PROTOCOL.md:164`](../../sadhana/sangha/PROTOCOL.md#L164)).
 > The record format carries the field, [`synthesized-by`](../../sadhana/sangha/PROTOCOL.md#L329),
-> mirrored in the information architecture's [`synthesized-by`](../information-architecture.md#L147), with the
+> mirrored in the information architecture's [`synthesized-by`](../information-architecture.md#L148), with the
 > Article II / III reconciliation stated beside it as this RFC argued it:
 > "It is a record, not a rank" ([`PROTOCOL.md:354`](../../sadhana/sangha/PROTOCOL.md#L354)).
 >
@@ -89,7 +93,7 @@ of its author. Two gaps follow:
 2. **Is the executor recorded?** No. The record format captures `evolution`, `date`, and `tips:` —
    the `ma/*` tips that were *read* — but never the author who did the reading
    ([`Resolution record format`](../../sadhana/sangha/PROTOCOL.md#L323),
-   mirrored in [`Resolution records`](../information-architecture.md#L139)). The
+   mirrored in [`Resolution records`](../information-architecture.md#L140)). The
    highest-authority actor in the system is the one actor the provenance record omits.
 
 ## Proposal
@@ -133,7 +137,7 @@ target.
 
 Template patch (protocol commentary) plus a bootstrap-protocol touch (the record schema gains a
 field). Update the format block in [`Resolution record format`](../../sadhana/sangha/PROTOCOL.md#L323) and
-the mirror in [`Resolution records`](../information-architecture.md#L139); add
+the mirror in [`Resolution records`](../information-architecture.md#L140); add
 `synthesized-by` to any bootstrap rubric check on resolution records. The field is additive and
 required going forward; existing resolutions are unaffected (none exist — `electors.md` is empty).
 

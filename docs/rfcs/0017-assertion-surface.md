@@ -2,9 +2,11 @@
 
 - **Status:** Implemented
 - **Track:** I12
-- **Relates to:** RFC-0005 (the MCP contract this extends), RFC-0001 (the report contract),
-  RFC-0002 (node-model unification — the two claim readers this reconciles), RFC-0003 (the
-  light binary these must run in)
+- **Relates to:**
+  - RFC-0005 (the MCP contract this extends)
+  - RFC-0001 (the report contract)
+  - RFC-0002 (node-model unification — the two claim readers this reconciles)
+  - RFC-0003 (the light binary these must run in)
 - **Versioning layers touched:** SDK+parity (the MCP contract, `mcp/VERSION` 0.4.0 → 0.5.0) /
   template (the Rust CLI implements it)
 - **Parent epic:** #279 (E6)

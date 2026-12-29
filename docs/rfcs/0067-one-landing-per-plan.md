@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I50
 - **Relates to:**
-  - #1536 (a whole-manifest `yidam run` commits once per capability), parent epic #1513
+  - #1536 (a whole-manifest `yidam run` commits once per capability)
+  - #1513 (parent epic)
   - #1497, which this was split from. It is now about receipt-only commits, and RFC-0052
     answered it with notes.
   - RFC-0026 §1, §2 and §5 (a run is a commit somebody can refuse, and how it writes)

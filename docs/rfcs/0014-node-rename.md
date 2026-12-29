@@ -3,8 +3,11 @@
 - **Status:** Implemented
 - **Commands:** `rename`
 - **Track:** I9
-- **Relates to:** RFC-0013 (node model; immutable IDs deferred), RFC-0001 (report contract — the
-  gate's home), RFC-0003 (light binary — so a pre-commit hook can run it), RFC-0004 (CI enforcement)
+- **Relates to:**
+  - RFC-0013 (node model; immutable IDs deferred)
+  - RFC-0001 (report contract — the gate's home)
+  - RFC-0003 (light binary — so a pre-commit hook can run it)
+  - RFC-0004 (CI enforcement)
 - **Versioning layers touched:** tooling (`yidam` CLI) + template (graph-check rule) + bootstrap
   protocol (rubric S-check)
 - **Downstream reference case:** Project BOSC (watermark-directory)
@@ -21,10 +24,10 @@ free because the detection it enforces already exists.
 
 ## Problem
 
-The hazard is documented with no operational remedy:
+At the time of this proposal, the prelude warned about the hazard.
 [`directories.md:372-373`](../../yidam/prelude/guidelines/directories.md#L372-L373) — "renaming a node
-severs edges, so choose well"; [`information-architecture.md:27`](../information-architecture.md#L27) —
-"renaming severs edges." Edges are path-based (`links[].target` on an instance; `[label](path)` in
+severs edges, so choose well". The current guide adds ([`information-architecture.md:26`](../information-architecture.md#L26)) —
+"Moving the file alone breaks incoming edges." Edges are path-based (`links[].target` on an instance; `[label](path)` in
 Markdown), so renaming `a/old.yml` → `a/new.yml` silently invalidates every inbound
 `target: ../a/old.yml`.
 

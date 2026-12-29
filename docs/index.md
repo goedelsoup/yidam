@@ -1,19 +1,20 @@
 # Knowledge graphs in Git
 
-People and agents build a graph together. Files are nodes, links are edges and Git records every change.
-The yidam CLI checks the links before you commit.
+People and agents record claims, sources and relationships in files. Git keeps the history.
+Run `yidam graph-check` before committing to find broken links.
 
-- [**Try the quickstart** Install the CLI and repair a broken link in a sample graph.](quickstart.md)
+- [**Try the quickstart** Repair three broken links in a sample graph with Git and the CLI.](quickstart.md)
 - [**Explore in your browser** Follow the links in a river flow study without installing anything.](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
 - [**Guides** Build a graph by hand or follow an agent’s work.](guides.md)
 - [**Reference** Find a command, setting or error message.](reference.md)
 
-## The gate, once
+## See what happens when you rename a file
 
-[See the three incoming links in a diagram](visual-guide.md#the-neighborhood-of-low-flow).
+In the [streamflow study](../examples/streamflow/), [three files link to Low flow](visual-guide.md#the-neighborhood-of-low-flow).
+Moving the file with `mv` leaves those links pointing to its old name.
 
-This runs against [`examples/streamflow/`](../examples/streamflow/), a worked corpus of eight
-instances on streamflow below dams. First, rename a node the obvious way:
+<details>
+<summary>See the three errors from <code>yidam graph-check</code></summary>
 
 <!-- transcript-setup -->
 ```sh
@@ -33,9 +34,14 @@ Checked 8 instances across 3 classes — 5 clean, 3 with issues:
 Error: 3 instance(s) have issues
 ```
 
-The gate refuses it. Three other files had edges into that node, and none of them was touched.
+</details>
 
-Put the file back and rename it with the command that rewrites edges:
+If you used `mv`, restore the original filename first.
+Use `yidam rename concept/low-flow concept/low-flow-statistics` to move the file and update its references together.
+The command also updates two question citations and two expected answers. All eight nodes pass the next check.
+
+<details>
+<summary>See the repair and the successful check</summary>
 
 <!-- transcript-setup -->
 ```sh
@@ -64,16 +70,13 @@ $ yidam graph-check
 Checked 8 instances across 3 classes — all clean.
 ```
 
-The same edit now passes. That loop is what yidam is for: an edge is a commitment the gate
-holds you to.
+</details>
 
-## Where to go next
+[Try the rename in your own copy](quickstart.md). You can complete the exercise without an agent.
 
-**With an agent.** The [quickstart](quickstart.md) installs the CLI and walks this loop in a
-copy you own. Its last step bootstraps a corpus of your own in an agent dialogue.
+## Choose your next step
 
-**By hand.** [Your first corpus, by hand](first-corpus-by-hand.md) builds one in an editor. It
-takes six files and no agent session.
-
-**Reading only.** [What yidam is](what-yidam-is.md) sets out the model: files as nodes, links
-as edges, commits as knowledge events.
+- [Build a graph by hand](first-corpus-by-hand.md) with six files and an editor.
+- [Design a graph with an agent](quickstart.md#design-a-graph-with-an-agent) to choose classes and relationships together.
+- [Connect an agent](connect-an-agent.md) to a graph you already have.
+- [Read about the model](what-yidam-is.md) to see how files, links and commits form a knowledge graph.
