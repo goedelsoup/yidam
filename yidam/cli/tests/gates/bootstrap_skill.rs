@@ -172,3 +172,94 @@ fn the_alignment_is_offered_with_its_default() {
         "the alignment prompt states no default: {prompt}"
     );
 }
+
+/// The first fenced block after the line starting with `lead`, as its text.
+fn fence_after(region: &str, lead: &str) -> String {
+    let mut lines = region.lines().skip_while(|l| !l.starts_with(lead));
+    assert!(lines.next().is_some(), "no line starts with {lead:?}");
+    lines
+        .skip_while(|l| !l.starts_with("```"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("```"))
+        .fold(String::new(), |acc, l| acc + l + "\n")
+}
+
+/// After `yidam overlay`, step 3 replaces and deletes nothing the target held (#3112).
+///
+/// The step gave both modes one instruction, so in a repository that already had workflows it
+/// said `rm -rf .github/workflows/`. Two things are held. The rule that the target's files stay
+/// is stated before the first path the step installs, so a reader meets it first. And the
+/// commands the step gives for an existing repository are run here against one: its own
+/// workflows come through byte for byte, one of them under a name the scaffold also uses, and
+/// so do its README and its ignore file. Those two are appended to by a rule in prose, which
+/// no command here can run; what is held is that the commands leave them alone.
+#[test]
+fn an_overlaid_repository_keeps_its_own_workflows() {
+    let text = skill();
+    let step = |n: &str| {
+        text.find(&format!("\n### {n}. "))
+            .unwrap_or_else(|| panic!("no `### {n}.` heading in bootstrap.md"))
+    };
+    let three = &text[step("3")..step("4")];
+
+    let rule = three
+        .find("(bootstrap.evidence.md#the-targets-files-stay)")
+        .expect("step 3 no longer states that an overlaid repository's files stay");
+    let first_install = three
+        .find("**Then create the derived-repo structure:**")
+        .map(|at| at + three[at..].find("```").expect("step 3 installs nothing"))
+        .expect("step 3 no longer has its `Then create` half");
+    assert!(
+        rule < first_install,
+        "step 3 names a path to install before it says the target's own files stay"
+    );
+
+    let commands = fence_after(
+        three,
+        "**In existing-repo mode the directory is the target's.**",
+    );
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let put = |rel: &str, body: &str| {
+        let path = tmp.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    };
+    put("sadhana/github/workflows/ci.yml", "the scaffold's ci\n");
+    put(
+        "sadhana/github/workflows/release.yml",
+        "the scaffold's release\n",
+    );
+    put(".github/workflows/ci.yml", "the target's ci\n");
+    put(".github/workflows/deploy.yaml", "the target's deploy\n");
+    put("README.md", "the target's readme\n");
+    put(".gitignore", "the target's ignores\n");
+    put("sadhana/root/README.md", "the scaffold's readme\n");
+    put("sadhana/root/gitignore", "the scaffold's ignores\n");
+
+    let out = std::process::Command::new("sh")
+        .arg("-ec")
+        .arg(&commands)
+        .current_dir(tmp.path())
+        .output()
+        .expect("sh");
+    assert!(
+        out.status.success(),
+        "step 3's existing-repo commands failed:\n{commands}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let root = |rel: &str| std::fs::read_to_string(tmp.path().join(rel)).unwrap();
+    assert_eq!(root("README.md"), "the target's readme\n");
+    assert_eq!(root(".gitignore"), "the target's ignores\n");
+    let read = |rel: &str| {
+        std::fs::read_to_string(tmp.path().join(".github/workflows").join(rel))
+            .unwrap_or_else(|e| panic!("{rel} is gone after step 3's commands: {e}\n{commands}"))
+    };
+    assert_eq!(read("deploy.yaml"), "the target's deploy\n");
+    assert_eq!(
+        read("ci.yml"),
+        "the target's ci\n",
+        "step 3 replaced a workflow of the target's whose name the scaffold shares"
+    );
+    assert_eq!(read("release.yml"), "the scaffold's release\n");
+}

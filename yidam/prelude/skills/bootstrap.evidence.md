@@ -114,6 +114,19 @@ merged they are half wrong, which is harder to notice. `PRACTICE.md` is the exce
 the template's history is a CLI's, not a corpus's: there is nothing of yidam's in that file worth
 overwriting, so it installs new.
 
+## the-targets-files-stay
+
+The argument for overwriting is about yidam's copies of these files, and an overlaid repository
+never held them: its README, its ignore file and its workflows are the work the corpus is there
+to describe. This step once gave both modes one instruction, so after `yidam overlay` it said to
+overwrite the first two and `rm -rf` the third, and the one sentence that forbade it applied only
+when `sadhana/` was absent, which `overlay` does not allow. Two overlays in December 2026 were
+safe because the agent declined the step and wrote its own installer; one of those repositories
+publishes a live site from a workflow in that directory (#3112). `git ls-files` is the test
+because nothing `overlay` copies is staged: what git tracks is what was there first. A taken
+workflow name is left alone for the same reason, and reported, since two files cannot be merged
+by appending.
+
 ## replace-the-workflows-directory
 
 The instruction is a replacement rather than a merge because yidam's own workflows each name a
