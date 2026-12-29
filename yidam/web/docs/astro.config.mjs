@@ -18,7 +18,7 @@ const sidebar = [
   // into this group. It is `docs/index.md`, listed by `link` rather than `slug` because a slug
   // of `index` would be published at `/index/`, and `sidebarSlugs` counts the link as the page.
   {
-    label: 'Start here',
+    label: 'YIDAM',
     items: [
       { label: 'Overview', link: '/' },
       { slug: 'quickstart', label: 'Quickstart' },
@@ -383,7 +383,7 @@ export default defineConfig({
       logo: {
         light: './src/assets/logo-mark.svg',
         dark: './src/assets/logo-mark-dark.svg',
-        replacesTitle: false,
+        replacesTitle: true,
       },
       customCss: ['./src/styles/custom.css'],
       social: [

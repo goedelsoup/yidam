@@ -948,14 +948,14 @@ fn rendered_llms_txt() -> String {
 }
 
 /// `llms.txt` lists every page the sidebar does, at the URL the site serves it from, with
-/// "Start here" first.
+/// "YIDAM" first.
 ///
 /// The file exists so that an agent gets the reading order a person gets from the navigation.
 /// A page the sidebar names and the file omits is a page the agent is never told about, and
 /// nothing about the build would show it: the site renders, the file is written, and it is
 /// short by one line.
 #[test]
-fn llms_txt_lists_every_sidebar_page_start_here_first() {
+fn llms_txt_lists_every_sidebar_page_yidam_first() {
     let text = rendered_llms_txt();
     let root = published_url();
     let entries = sidebar_entries(&sidebar_literal());
@@ -991,8 +991,8 @@ fn llms_txt_lists_every_sidebar_page_start_here_first() {
     let first = text.lines().find(|l| l.starts_with("## "));
     assert_eq!(
         first,
-        Some("## Start here"),
-        "llms.txt should open on the sidebar's \"Start here\" group, which is the order a reader \
+        Some("## YIDAM"),
+        "llms.txt should open on the sidebar's \"YIDAM\" group, which is the order a reader \
          of the site is given"
     );
 }
