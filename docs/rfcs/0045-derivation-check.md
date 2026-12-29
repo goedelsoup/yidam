@@ -10,7 +10,7 @@
   - RFC-0032 (the precedent for promoting a key that survived in `extra` to a named field, and the reason it was done)
   - RFC-0037 (the precedent for declaring a marker rather than inferring one, and for measuring the population before choosing its shape)
 - **Versioning layers touched:** template (`agent-conduct.md`'s third outbound rule gains its grammar; `GRAPH.md` documents `refuses:`) / tooling (one `derive check` command, one `yidam lint` check) / SDK (`refuses:` becomes a named field on the node in all three SDKs — a yidam-core minor bump and a parity fixture). **No MCP contract bump:** no tool reads either field in this RFC.
-- **Downstream reference case:** five artifact layers in four derived repositories — 937 artifacts and 1,552 citations — and the tracked corpora of seven repositories, 4,630 nodes, measured read-only on 2026-09-29 at the commits in §2.
+- **Downstream reference case:** five artifact layers in four derived repositories — 937 derived artifacts and 1,552 citations — and the tracked corpora of seven repositories, 4,630 nodes, measured read-only on 2026-09-29 at the commits in §2.
 
 ## Summary
 
@@ -31,7 +31,7 @@ This RFC does two things.
 - **It declares the refusal.** A node lists the refusal sentences it carries under a `refuses:`
   key, each quoted verbatim from its own prose. A detector may propose one; only a declaration
   gates.
-- **It runs the derivation.** `yidam derive check` reads artifacts from declared paths and
+- **It runs the derivation.** `yidam derive check` reads derived artifacts from declared paths and
   checks their `cites:` entries against the corpus. A span must be verbatim in one paragraph.
   The artifact's tier is computed as the weakest standing beneath its spans and held to the reach
   it declares. A declared refusal in a cited paragraph must be answered.
@@ -203,7 +203,7 @@ write.
 paths = ["dossier/**", "ledger/entries/**"]
 ```
 
-An artifact is a `.yml` file, or a `.md` file with YAML frontmatter, under a `[derive] paths`
+A derived artifact is a `.yml` file, or a `.md` file with YAML frontmatter, under a `[derive] paths`
 glob. The globs take `[object] paths`' grammar. The fields are:
 
 ```yaml

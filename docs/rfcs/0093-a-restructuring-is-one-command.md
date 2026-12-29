@@ -4,7 +4,8 @@
 - **Commands:** `migrate promote`, `migrate move-property`, `migrate move-edge`, `migrate remove-property`, `migrate remove-edge`, `migrate split`, `migrate merge`, `migrate retire`
 - **Track:** I76
 - **Relates to:**
-  - #2133, which this answers, and its parent #2130 (ontology evolution).
+  - #2133, which this answers.
+  - #2130 (parent epic, ontology evolution).
   - #2134, the class-revision skill and `propose` drafting. Neither is designed here.
   - RFC-0053 §2.2 (`migrate used-by`), the first migration that deletes lines. §2 keeps its
     rule: what a deletion loses is written into the record.

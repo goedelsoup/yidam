@@ -4,7 +4,10 @@
 - **Superseded by:** RFC-0065, for the pin and the lag report only. See the note under the header.
 - **Commands:** `sync`, `check-drift`, `upgrade`
 - **Track:** I4
-- **Relates to:** RFC-0001 (report contract), RFC-0003 (light reports-only binary), RFC-0006 (embed drift)
+- **Relates to:**
+  - RFC-0001 (report contract)
+  - RFC-0003 (light reports-only binary)
+  - RFC-0006 (embed drift)
 - **Versioning layers touched:** template (the `.yidam.toml` schema + the bootstrap scaffold); tooling (the `yidam` CLI — [Layer 4](../../VERSIONING.md), which this RFC predates)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 

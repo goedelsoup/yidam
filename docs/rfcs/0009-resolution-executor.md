@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Surface:** `check resolution-elector-unregistered`, `check resolution-executor-unrecorded`
 - **Track:** G2 (governance)
-- **Relates to:** RFC-0008 (emergent claims), RFC-0012 (elector attestation), `CONSTITUTION.md`
-  Articles II / III / VI, `sangha/PROTOCOL.md`, `docs/information-architecture.md`
+- **Relates to:**
+  - RFC-0008 (emergent claims)
+  - RFC-0012 (elector attestation)
+  - `CONSTITUTION.md` Articles II / III / VI
+  - `sangha/PROTOCOL.md`
+  - `docs/information-architecture.md`
 - **Versioning layers touched:** template (protocol commentary) + bootstrap protocol (resolution
   record schema)
 - **Downstream reference case:** none — sangha-layer, applies to every derived repo.

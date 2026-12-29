@@ -2,9 +2,13 @@
 
 - **Status:** Implemented
 - **Track:** I11
-- **Relates to:** RFC-0001 (the report contract this consumes), RFC-0003 (the light binary it
-  depends on), RFC-0004 (drift detection it surfaces), RFC-0005 (the sibling agent surface),
-  RFC-0014 (`yidam rename`, which becomes F2), RFC-0015 (`--format json` convention)
+- **Relates to:**
+  - RFC-0001 (the report contract this consumes)
+  - RFC-0003 (the light binary it depends on)
+  - RFC-0004 (drift detection it surfaces)
+  - RFC-0005 (the sibling agent surface)
+  - RFC-0014 (`yidam rename`, which becomes F2)
+  - RFC-0015 (`--format json` convention)
 - **Versioning layers touched:** tooling (`yidam` CLI + a new editor client) —
   [Layer 4](../../VERSIONING.md#layer-4--tooling), declared in answer to this RFC
 - **Downstream reference case:** Project BOSC (watermark-directory)

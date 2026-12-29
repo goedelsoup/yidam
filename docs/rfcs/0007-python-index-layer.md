@@ -2,7 +2,11 @@
 
 - **Status:** Implemented
 - **Track:** I7
-- **Relates to:** RFC-0002 (node-model unification), RFC-0005 (MCP tool contract), RFC-0006 (correctness reconciliation), RFC-0003 (feature-gated builds)
+- **Relates to:**
+  - RFC-0002 (node-model unification)
+  - RFC-0005 (MCP tool contract)
+  - RFC-0006 (correctness reconciliation)
+  - RFC-0003 (feature-gated builds)
 - **Versioning layers touched:** SDK + parity (`yidam-core` minor bump; the `embed_config` and `compose_embed_text` parity runners)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 

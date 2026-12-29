@@ -9,7 +9,8 @@
   - #1438 and its decisions of 2026-11-04. The first let `phase settle` write a merge once a person
     has decided. §3 lets the person decide earlier.
   - #1452 (`phase settle --merge`), whose checks and author this keeps.
-  - #2406 (run budgets) and #2421 (the ledger of acts). §6 reads both.
+  - #2406 (run budgets)
+  - #2421 (the ledger of acts). §6 reads both.
   - RFC-0078 §8, proposed for #2923 (the agents a commit names). §2 reads the same line.
   - RFC-0091 (a claim may rest on a decision record). It is why §4 keeps an undecided record
     out of that directory.

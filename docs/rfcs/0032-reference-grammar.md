@@ -12,7 +12,7 @@
 - **Versioning layers touched:** SDK+parity (one parser, three languages) / tooling (every surface that builds or splits an id) / **MCP contract** (§4.1 adds a slot to the resource namespace — a minor bump, in all three copies). No on-disk format change: `links:` and `cites:` keep their shapes.
 - **Amended 2026-09-09 (#777):** the precondition below is weaker than this RFC first claimed, and §4.1 and §4.6 move with it. Two of sixteen measured corpora do not satisfy it, so the parser reports conformance instead of assuming it.
 - **Precondition, landed:** `name-not-a-slug` (#775). A grammar over names cannot be specified while a name may contain a space; that check makes the character set an invariant **of a corpus that passes lint** — which is not every corpus. See the amendment in §4.1.
-- **Downstream reference case:** `goedelsoup/ohio-education-funding` (129 nodes, 168 crate references folded into evidence-tag details). The tag measurements below are over thirteen corpora, on maturity grounds; §4.1's conformance measurement is over all sixteen with tracked nodes, because that question is about adoption rather than practice
+- **Downstream reference case:** `goedelsoup/ohio-education-funding` (129 nodes, 168 crate references folded into evidence-tag details). The tag measurements below are over thirteen corpora, on maturity grounds; §4.1's conformance measurement is over all sixteen with tracked nodes, because that question is about adoption rather than practice.
 
 ## Summary
 

@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Surface:** `check elector-signature-unverified`, `check resolution-independence-mismatch`, `path yidam/cli/src/cmd/lint/attest.rs`
 - **Track:** G5 (governance)
-- **Relates to:** RFC-0009 (`synthesized-by` points at the attested elector), `CONSTITUTION.md`
-  Articles II / III, `sangha/electors.md`, `sangha/PROTOCOL.md`, `VERSIONING.md`
+- **Relates to:**
+  - RFC-0009 (`synthesized-by` points at the attested elector)
+  - `CONSTITUTION.md` Articles II / III
+  - `sangha/electors.md`
+  - `sangha/PROTOCOL.md`
+  - `VERSIONING.md`
 - **Versioning layers touched:** template (`electors.md` schema + protocol) + bootstrap protocol
   (registration check)
 - **Downstream reference case:** one derived repository, 126 elector commits — measured, see the

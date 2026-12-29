@@ -5,7 +5,8 @@
 - **Track:** I36
 - **Relates to:**
   - RFC-0018 (the ontology as the bound on a typed traversal, which this extends to the bound on a table)
-  - RFC-0040, RFC-0044 (the `number` type and the declared value set, the two declarations a column type and a check constraint are read from)
+  - RFC-0040 (the `number` type a column type is read from)
+  - RFC-0044 (the declared value set a check constraint is read from)
   - RFC-0032 (the reference grammar, whose reference is the `id` a corpus row carries)
   - RFC-0026 (a fetch writes bytes and never a node, the boundary §3 keeps: yidam generates the SQL a pipeline runs and runs none of it)
   - RFC-0014 (node rename, the operation a class or property rename does not yet have, and why §6 refuses one)

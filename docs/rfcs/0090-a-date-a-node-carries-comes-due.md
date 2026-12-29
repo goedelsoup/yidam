@@ -4,7 +4,8 @@
 - **Surface:** `path yidam/cli/src/cmd/due/dates.rs`
 - **Track:** I73
 - **Relates to:**
-  - #2297, which this answers, and its epic #2313 (uses outside research).
+  - #2297, which this answers.
+  - #2313 (parent epic, uses outside research).
   - RFC-0018 (the query surface). Its date comparison is the one this clock uses, unchanged.
     Its grammar is left as it is, and §Alternatives says why.
   - RFC-0065 (the template clock). The last clock added, and the precedent for a clock that

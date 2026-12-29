@@ -37,7 +37,7 @@ Full section-by-section structure with key claims: [outline.md](outline.md)
 
 ## What this paper is not
 
-- Not a systems paper proposing a new retrieval algorithm
+- Not a systems paper proposing a new retrieval algorithm.
 - Not a benchmark paper — though it now carries one.
   [`yidam bench`](../../cli-reference.md) measures the §5 claim
   against a committed goal set, and `yidam bench --scaling` measures it over generated
@@ -48,12 +48,12 @@ Full section-by-section structure with key claims: [outline.md](outline.md)
   needs is specified in [RFC-0018](../../rfcs/0018-query-surface.md), which takes the thesis
   below as its premise.
 - Not an argument against embedding-based retrieval — retrieval is the right fallback;
-  the paper argues it should be a fallback, not the default
+  the paper argues it should be a fallback, not the default.
 
 ## Key terms
 
 **Path traversal** — the process by which an agent moves from a user's stated goal to a set
-of relevant knowledge artifacts. Encompasses retrieval, search, graph walk, and long-context
+of relevant nodes and documents. Encompasses retrieval, search, graph walk, and long-context
 reasoning over candidate material.
 
 **Ontological anchor** — a mapping from a user's goal (expressed in natural language) to a

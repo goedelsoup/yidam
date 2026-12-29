@@ -12,19 +12,19 @@ Open — needs literature research.
 
 ## What to research
 
-- Published token/cost measurements for RAG pipelines on structured-domain queries
-- Papers comparing long-context vs. structured-retrieval cost on matched tasks
+- Published token/cost measurements for RAG pipelines on structured-domain queries.
+- Papers comparing long-context vs. structured-retrieval cost on matched tasks.
 - Empirical work on how many documents RAG systems evaluate before converging on an answer
-  ("retrieval depth" studies if such exist)
-- Cost breakdowns for frontier model API usage by goal type
+  ("retrieval depth" studies if such exist).
+- Cost breakdowns for frontier model API usage by goal type.
 
 ## Candidate sources
 
-- RAGAS, ARES, RECALL benchmarks — may have per-query retrieval statistics
-- LlamaIndex, LangChain documentation and benchmark reports
+- RAGAS, ARES, RECALL benchmarks — may have per-query retrieval statistics.
+- LlamaIndex, LangChain documentation and benchmark reports.
 - Papers on "retrieval-augmented generation" efficiency (search: "RAG efficiency" "RAG cost"
-  "token consumption retrieval")
-- GPT-4 / Claude cost calculator papers / analyses from practitioners
+  "token consumption retrieval").
+- GPT-4 / Claude cost calculator papers / analyses from practitioners.
 
 ## Framing note
 

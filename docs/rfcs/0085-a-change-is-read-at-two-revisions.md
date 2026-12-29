@@ -6,7 +6,7 @@
 - **Track:** I68
 - **Relates to:**
   - RFC-0079 (the role, the binding, the reduct and the law. This RFC evaluates them twice
-    and adds nothing to any of them)
+    and adds nothing to any of them).
   - RFC-0014 (`yidam rename`, which writes the `moved-from:` line §3 reads)
   - RFC-0018 (`query --at` and `--between`, which read a corpus at a past commit by its tree,
     and the `a..b` form the range is written in)
@@ -150,7 +150,7 @@ the lock and the host's roles are read from the same tree. The listing is taken 
 host's own prefix in the repository. RFC-0070 states the rule for a tree that is not the
 working tree:
 *"the root is the same subdirectory of the scratch tree"*
-([`RFC-0070:105`](0070-a-gate-reads-the-staged-tree.md#L105)). The past-tree reader does not
+([`RFC-0070:107`](0070-a-gate-reads-the-staged-tree.md#L107)). The past-tree reader does not
 follow that rule today, so a host below the git top level reads an empty corpus at a past
 commit (#2338). Phase 2 depends on that being fixed.
 

@@ -360,7 +360,7 @@ appends one synthetic result:
   to `get_node` rather than relying on no node being named that.
 - `title`: the reason in a sentence, one per frozen `degraded_reason` — e.g. for `no_index`,
   *"Results are keyword matches, not semantic: this corpus has no vector index."*
-- `url`: the locator of the base itself (§5)
+- `url`: the locator of the base itself (§5).
 
 `fetch` on that id returns the frozen `degraded_reason` and its repair as `text`, with
 `metadata.kind = "notice"`. It is appended rather than prepended so it never displaces a real hit.

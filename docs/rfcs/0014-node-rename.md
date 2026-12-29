@@ -3,8 +3,11 @@
 - **Status:** Implemented
 - **Commands:** `rename`
 - **Track:** I9
-- **Relates to:** RFC-0013 (node model; immutable IDs deferred), RFC-0001 (report contract — the
-  gate's home), RFC-0003 (light binary — so a pre-commit hook can run it), RFC-0004 (CI enforcement)
+- **Relates to:**
+  - RFC-0013 (node model; immutable IDs deferred)
+  - RFC-0001 (report contract — the gate's home)
+  - RFC-0003 (light binary — so a pre-commit hook can run it)
+  - RFC-0004 (CI enforcement)
 - **Versioning layers touched:** tooling (`yidam` CLI) + template (graph-check rule) + bootstrap
   protocol (rubric S-check)
 - **Downstream reference case:** Project BOSC (watermark-directory)

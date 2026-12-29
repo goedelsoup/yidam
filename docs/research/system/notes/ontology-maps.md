@@ -13,23 +13,23 @@ Open — needs literature research.
 
 ## What to research
 
-- Wikidata and DBpedia shortest-path statistics for domain-relevant concept pairs
+- Wikidata and DBpedia shortest-path statistics for domain-relevant concept pairs.
 - BFO adoption and coverage surveys: how many concepts in representative domains (causal
-  inference, hydrology, economics) are represented in BFO-aligned ontologies
+  inference, hydrology, economics) are represented in BFO-aligned ontologies?
 - Entity linking and ontological grounding literature: how well do NL goal expressions
-  map to ontology nodes (precision, recall, confidence)
-- SPARQL-based structured retrieval vs. embedding retrieval on KGQA benchmarks
+  map to ontology nodes (precision, recall, confidence)?
+- SPARQL-based structured retrieval vs. embedding retrieval on KGQA benchmarks.
 - OWL / SKOS / RDF ecosystem overview — what public structured knowledge is actually
-  available and how complete is it
+  available and how complete is it?
 
 ## Candidate sources
 
-- Wikidata Statistics (wikistats.wmcloud.org) — concept counts, edge counts by type
-- "Knowledge Graph Question Answering" (KGQA) survey papers
-- SPARQL over Wikidata: published query complexity and result quality studies
-- BFO documentation and adoption papers (Arp, Smith et al.)
-- Entity linking papers: BLINK, GENRE, ELMo-EL, ReFinED
-- Papers on ontology-augmented RAG (a growing area — search "ontology RAG" "KG-RAG")
+- Wikidata Statistics (wikistats.wmcloud.org) — concept counts, edge counts by type.
+- "Knowledge Graph Question Answering" (KGQA) survey papers.
+- SPARQL over Wikidata: published query complexity and result quality studies.
+- BFO documentation and adoption papers (Arp, Smith et al.).
+- Entity linking papers: BLINK, GENRE, ELMo-EL, ReFinED.
+- Papers on ontology-augmented RAG (a growing area — search "ontology RAG" "KG-RAG").
 
 ## Key distinction to establish
 
