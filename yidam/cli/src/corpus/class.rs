@@ -961,6 +961,7 @@ impl Class {
     /// The claim [`Reading::of`] rests on, asked of one text. The tests ask it of every class
     /// file this repository tracks and of a battery of odd ones, and the fuzz target asks it
     /// of whatever it is given.
+    #[cfg(any(test, fuzzing))]
     pub(crate) fn reads_as_twice(text: &str) -> Result<(), String> {
         let now = Reading::of("class", text);
         let (fields, malformed) = Reading::twice("class", text);

@@ -788,6 +788,7 @@ pub struct Age {
 /// A node that has never been cited dates from the commit that added it. A node cited and
 /// later orphaned dates from the commit that removed the last edge into it, which is the
 /// distinction node age cannot draw.
+#[cfg(test)]
 pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
     uncited_age_over(root, &[])
 }
