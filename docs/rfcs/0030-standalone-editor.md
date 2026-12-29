@@ -276,7 +276,7 @@ the original design put all three in the CLI.
   right about `serve` and wrong about the five report commands this design spawns — `lint`,
   `graph`, `graph-check`, `status`, `open-questions` — which resolved by
   `git rev-parse --show-toplevel` from the working directory
-  ([`git/mod.rs:885-890`](../../yidam/cli/src/git/mod.rs#L885-L890): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
+  ([`git/mod.rs:915-920`](../../yidam/cli/src/git/mod.rs#L915-L920): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
   (cli/v0.16.0), and the surface passes it since #1012; a pinned binary older than that is
   asked again without the flag. See [§ A corpus inside a corpus](#a-corpus-inside-a-corpus).
 - **Loopback only, and not configurable.** The original offered `--bind` for a container; this
@@ -375,7 +375,7 @@ most expensive thing in the document. The original said so, about this design, a
 
 That bridge is now the plan. [`Overlay`](../../yidam/cli/src/corpus/overlay.rs#L15) is a
 `pub struct` in the lint module, and
-[`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L176) is the entry point the language
+[`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L177) is the entry point the language
 server calls on every change ([`lsp.rs:442`](../../yidam/cli/src/cmd/lsp.rs#L442): *"run_checks_with"*) — but it is
 reachable only through `serve --lsp`. `yidam lint` has no overlay flag, and the extension is no
 prior art here: it carries no LSP client and no dependencies at all, running `lint --format json`

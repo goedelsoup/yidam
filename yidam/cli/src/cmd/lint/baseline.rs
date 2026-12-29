@@ -527,9 +527,25 @@ pub struct Diff {
     pub expired: Vec<Expired>,
     /// What `expire_record` says about `expire_after`, read by [`gate`].
     pub argument: Argument,
+    /// Why git could not say how long the entries have stood, where the baseline declares an
+    /// `expire_after` and it could not (#3106). [`Self::expired`] is then empty and says
+    /// nothing.
+    pub unaged: Option<String>,
 }
 
 impl Diff {
+    /// One line saying that no entry was aged, or nothing.
+    ///
+    /// It does not fail the gate: no entry is shown to be past its time. An entry that is would
+    /// have failed it, so the run says that it did not look.
+    pub fn unaged_line(&self) -> Option<String> {
+        let why = self.unaged.as_ref()?;
+        Some(format!(
+            "lint: warning: git could not be asked how long the baseline's entries have stood, \
+             so none was held to expire_after — {why}"
+        ))
+    }
+
     pub fn is_clean(&self) -> bool {
         self.introduced.is_empty()
             && self.resolved.is_empty()
@@ -696,9 +712,13 @@ pub fn gate_or_empty(root: &Path, checks: &[Check]) -> (Gated, Option<String>) {
 ///
 /// `propose accept` asks it what would fail under the baseline that stood before its drafts.
 pub fn judge(root: &Path, checks: &[Check], baseline: Baseline) -> Gated {
-    let corpus_commits = super::history::corpus_commits(root);
+    let (corpus_commits, unaged) = match super::history::read_corpus_commits(root) {
+        Ok(commits) => (commits, None),
+        Err(why) => (Vec::new(), super::unread::reason(root, &why)),
+    };
     let mut diff = compare(checks, &baseline, &corpus_commits, &super::unasked(checks));
     diff.argument = argument(root, &baseline);
+    diff.unaged = unaged.filter(|_| baseline.expire_after.is_some());
     Gated { baseline, diff }
 }
 

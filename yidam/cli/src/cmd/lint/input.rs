@@ -64,7 +64,7 @@ pub(crate) struct Input<'a> {
     scope_audits: OnceLock<Vec<scope::ScopeAudit>>,
     independence_audits: OnceLock<Vec<independence::IndependenceAudit>>,
     receipt_audits: OnceLock<Vec<elector_receipt::ReceiptAudit>>,
-    deliberation_asked: OnceLock<std::collections::BTreeSet<String>>,
+    deliberation_asked: OnceLock<deliberation::Asked>,
     standings: OnceLock<Vec<lineage::Standing>>,
     commitments: OnceLock<Vec<commitments::Commitments>>,
     prose_paths: OnceLock<Vec<PathBuf>>,
@@ -503,7 +503,7 @@ impl<'a> Input<'a> {
     /// The resolution records added after this repository's PROTOCOL.md asked for `rounds:`
     /// and `positions:` (#592). Decided by ancestry, here where there is a repository, so
     /// `resolution-deliberation-unrecorded` stays pure. Empty in a shallow clone.
-    pub(crate) fn deliberation_asked(&self) -> &std::collections::BTreeSet<String> {
+    pub(crate) fn deliberation_asked(&self) -> &deliberation::Asked {
         self.deliberation_asked
             .get_or_init(|| deliberation::asked(self.root, &self.sangha().resolutions))
     }

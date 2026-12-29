@@ -13,6 +13,8 @@ pub(crate) mod subjects;
 
 use std::path::Path;
 
+use anyhow::Result;
+
 pub(crate) use listing::{named_changes, object_header, patch_path, raw_changes, RawChange};
 pub use run::Git;
 pub(crate) use run::GIT_LOCATION_VARS;
@@ -365,6 +367,11 @@ pub(crate) fn parse_phase_refs(out: &str, remotes: &[String]) -> Vec<PhaseRef> {
 /// still counted here but will not be counted in CI — push it, or accept the disagreement.
 /// And a developer whose remote-tracking refs are stale sees what their last fetch saw.
 pub fn phase_refs(root: &Path) -> Vec<PhaseRef> {
+    read_phase_refs(root).unwrap_or_default()
+}
+
+/// [`phase_refs`], or why git could not list them (#3106).
+pub(crate) fn read_phase_refs(root: &Path) -> Result<Vec<PhaseRef>> {
     Git::new(root)
         .args([
             "for-each-ref",
@@ -372,20 +379,43 @@ pub fn phase_refs(root: &Path) -> Vec<PhaseRef> {
             "refs/heads",
             "refs/remotes",
         ])
-        .try_run()
+        .run()
         .map(|s| parse_phase_refs(&s, &remotes(root)))
-        .unwrap_or_default()
 }
 
 /// The branch bounded work settles onto: `main` if it exists, else `master`.
 pub(crate) fn base_branch(root: &Path) -> Option<String> {
-    ["main", "master"].into_iter().find_map(|name| {
-        Git::new(root)
-            .args(["rev-parse", "--verify", "--quiet"])
-            .rev(name)
-            .succeeded()
-            .then(|| name.to_string())
-    })
+    ["main", "master"]
+        .into_iter()
+        .find(|name| names_commit(root, name).unwrap_or(false))
+        .map(str::to_string)
+}
+
+/// [`base_branch`], or why git could not say which there is (#3106).
+pub(crate) fn read_base_branch(root: &Path) -> Result<Option<String>> {
+    for name in ["main", "master"] {
+        if names_commit(root, name)? {
+            return Ok(Some(name.to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `rev` names an object here. `rev-parse --quiet` exits 1 where it names none, which
+/// is an answer; any other failure is not one.
+pub(crate) fn names_commit(root: &Path, rev: &str) -> Result<bool> {
+    let out = Git::new(root)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .rev(rev)
+        .output()?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => anyhow::bail!(
+            "git rev-parse failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
 }
 
 /// The baseline, and every ref already an ancestor of it, read in one `for-each-ref`.
