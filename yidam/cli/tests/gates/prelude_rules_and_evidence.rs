@@ -815,7 +815,12 @@ const READ_CEILING: &[(&str, &str, usize)] = &[
 ///
 /// **Lowered to 22,580 when the pin lost its `template` field (#2593).** 13 words left
 /// `directories.md` and 4 left `bootstrap.md`. 22,597 - 17 is this figure exactly.
-const BOOTSTRAP_CEILING: usize = 22_580;
+///
+/// **Raised to 22,659 when step 3 stopped replacing an overlaid repository's files (#3112).** The
+/// delta is **79 words in `bootstrap.md`**: the rule that a path `git ls-files` names is kept and
+/// appended to, and the commands that add workflows beside the target's own. 22,580 + 79 is this
+/// figure exactly.
+const BOOTSTRAP_CEILING: usize = 22_659;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
@@ -1014,11 +1019,15 @@ const ENTRY: &[&str] = &[".claude/CLAUDE.md", "BOOTSTRAP.md"];
 /// **`bootstrap.md` lowered to 12,256 for #2593.** Four words were retired, not moved: the
 /// `template` line of the hand-written pin, whose field is gone, and a count of the release
 /// layers that had been wrong since the fourth.
+///
+/// **`bootstrap.md` raised to 12,487 for #3112.** 231 words arrived: 79 in the rules half, the
+/// figure [`BOOTSTRAP_CEILING`] moved by, and 152 in the evidence half, the
+/// `the-targets-files-stay` section.
 const PAIR_FLOOR: &[(&str, usize)] = &[
     ("yidam/prelude/guidelines/agent-conduct.md", 5_686),
     ("yidam/prelude/GRAPH.md", 11_001),
     ("yidam/prelude/guidelines/directories.md", 13_113),
-    ("yidam/prelude/skills/bootstrap.md", 12_256),
+    ("yidam/prelude/skills/bootstrap.md", 12_487),
 ];
 
 /// The `##` sections of the seven step-1 files that no read reaches, as `file#slug` under

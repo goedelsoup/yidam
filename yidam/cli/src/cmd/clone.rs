@@ -39,8 +39,8 @@ use super::tracked;
 /// wholesale — which left `.github/actions/`, `.github/scripts/`, `.github/dependabot.yml`
 /// and an ISSUE_TEMPLATE that files findings against **this** repository in every derived
 /// repository. Not one of them is a workflow, so the fix that named workflows did not reach
-/// them. Step 3 still replaces the directory: in existing-repo mode there was never a clone
-/// to exclude from, and the workflows being replaced there are the target's own.
+/// them. Step 3 still replaces the directory in empty-repo mode. In existing-repo mode the
+/// workflows are the target's own, and step 3 adds beside them and deletes nothing (#3112).
 ///
 /// `.oxlintrc.json` is the linter contract for three npm packages, all of which live under
 /// `yidam/` — which the bootstrap skill deletes. Excluding it leaves no dangling `extends`
