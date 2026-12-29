@@ -409,12 +409,6 @@ mod tests {
     use super::super::tools::tests::{aliased_state, call_ok};
     use super::*;
 
-    /// A class filter naming no declared class is refused before anything is searched.
-    ///
-    /// The bug this closes is not that the answer was empty — it is that the answer was empty
-    /// and said nothing was wrong, which reads to a caller as a true negative. Searching first
-    /// and diagnosing after would have produced `class-unpopulated`, i.e. a sentence about the
-    /// corpus in answer to a typo.
     /// Asking to span a repository with no dependencies is not an error.
     ///
     /// It answers locally and says `local`, which is what `yidam query --across` already does

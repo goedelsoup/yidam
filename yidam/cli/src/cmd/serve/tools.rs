@@ -1589,9 +1589,6 @@ pub(super) mod tests {
 
     // ── other names (contract 0.45.0, RFC-0076 §5) ────────────────────────────
 
-    /// The test state with names to resolve: `concept` goes by `Notion` and, formerly, `idea`;
-    /// `silent` goes by `quiet` and `IDEA`, so `idea` names two classes. The knowledge graph
-    /// node goes by `KG` and, formerly, `semantic network`.
     /// #2455: each refusal that was free text now begins with a code the contract's
     /// `refusals` map freezes, and the code is the one its kind of mistake names.
     #[test]
@@ -1632,6 +1629,9 @@ pub(super) mod tests {
         );
     }
 
+    /// The test state with names to resolve: `concept` goes by `Notion` and, formerly, `idea`;
+    /// `silent` goes by `quiet` and `IDEA`, so `idea` names two classes. The knowledge graph
+    /// node goes by `KG` and, formerly, `semantic network`.
     pub(in super::super) fn aliased_state() -> ServerState {
         let mut state = test_state();
         state.ontology = vec![
