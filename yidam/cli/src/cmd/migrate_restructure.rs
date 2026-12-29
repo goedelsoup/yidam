@@ -84,6 +84,7 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
     perform(root, &report.changes, draft.as_ref(), &record, step)?;
     // A class that is gone leaves no directory: an empty one reads as a class with no
     // instances. Anything still in it stays, and the directory with it.
+    remove_emptied(root, report);
     for c in report.changes.iter().filter(|c| c.now.is_none()) {
         if let Some(class) = c.file.strip_suffix(".ont.yml") {
             let _ = std::fs::remove_dir(root.join(class));
@@ -92,6 +93,20 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
     let files: Vec<String> = report.changes.iter().map(|c| c.file.clone()).collect();
     report.finish(root, files);
     Ok(())
+}
+
+/// Remove each directory below the corpus that the moves left empty, and no other.
+pub(super) fn remove_emptied(root: &Path, report: &MigrateReport) {
+    let corpus = Path::new(&report.corpus_dir);
+    for m in &report.moves {
+        let above = Path::new(&m.from).ancestors().skip(1);
+        for dir in above.take_while(|d| *d != corpus && d.starts_with(corpus)) {
+            // Refused for one that holds anything, and then so is each above it.
+            if std::fs::remove_dir(root.join(dir)).is_err() {
+                break;
+            }
+        }
+    }
 }
 
 /// A file's text, or `None` where there is no file. Any other failure is an error: read as

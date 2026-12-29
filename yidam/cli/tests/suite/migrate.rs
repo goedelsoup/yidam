@@ -8,6 +8,7 @@
 //! and the `instance-of` edge every instance carries pointing at a file that had moved.
 
 use crate::common::yidam;
+use crate::migrate_reclass::{both_nested_nodes_are_at, with_nested_nodes};
 use std::path::Path;
 
 use crate::common;
@@ -973,6 +974,16 @@ fn a_class_rename_leaves_the_corpus_passing_its_own_gate() {
     // The empty directory left behind reads as a class with no instances.
     assert!(!c.path().join(".yidam/corpus/gage").exists());
     assert!(c.gate_is_clean(), "{out}");
+}
+
+/// #3046: each went to `place/weir.yml`, and the first was lost.
+#[test]
+fn a_class_rename_keeps_a_nested_nodes_path_below_the_class() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    let (ok, out) = c.run(&["migrate", "class", "site", "place"]);
+    assert!(ok, "{out}");
+    both_nested_nodes_are_at(&c, "place");
 }
 
 /// A question cites a node by id, and a class rename changes the id (#2670). Each citation
