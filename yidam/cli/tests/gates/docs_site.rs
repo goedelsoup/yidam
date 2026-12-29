@@ -46,8 +46,8 @@ fn published_url() -> String {
 /// The README advertises the address the site is actually built for.
 ///
 /// `base` is not cosmetic. Every route Starlight emits and every repository link the loader
-/// rewrites is prefixed with it, so a `base` of `/yidam` and a README promising
-/// `goedelsoup.github.io/docs` are not two spellings of one address — they are a working
+/// rewrites is prefixed with it, so a `base` of `/docs` and a README promising
+/// `yidam.goedelsoup.io/manual` are not two spellings of one address — they are a working
 /// site and a dead link, and only the second is visible in a diff.
 #[test]
 fn the_readme_advertises_the_url_the_site_is_built_for() {
@@ -193,6 +193,103 @@ fn the_site_root_is_spelled_once() {
         base, root,
         "astro.config.mjs builds for `{base}` and versions.mjs publishes under `{root}`. \
          Every version would be served from a prefix the site was not built for."
+    );
+    let (site, published) = (astro_const("SITE"), js_const("src/versions.mjs", "SITE"));
+    assert_eq!(
+        site, published,
+        "astro.config.mjs builds for `{site}` and versions.mjs publishes at `{published}`. \
+         Canonical links would name one host and the deploy would wait for the other."
+    );
+}
+
+/// A named step of a job in `docs.yml`, and its place in that job.
+fn step_named(job: &str, name: &str) -> (usize, yidam_core::yaml::Value) {
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
+    let (at, step) = workflow["jobs"][job]["steps"]
+        .as_sequence()
+        .unwrap_or_else(|| panic!("docs.yml has a {job} job with steps"))
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s["name"].as_str() == Some(name))
+        .unwrap_or_else(|| panic!("docs.yml's {job} job has no step named `{name}`"));
+    (at, step.clone())
+}
+
+/// Every version is built for the address it will be served from.
+///
+/// A released tag's config names the origin it was cut under and cannot be edited, so both
+/// halves of the address are passed. Without `--site`, `/docs/v0.35/` publishes canonical links
+/// and a sitemap for `goedelsoup.github.io`, and every page still renders.
+#[test]
+fn each_version_is_told_the_whole_address_it_is_served_from() {
+    let build = script_of(&step_named("build", "Build").1);
+    for flag in [
+        r#"--site "${{ matrix.site }}""#,
+        r#"--base "${{ matrix.base }}""#,
+    ] {
+        assert!(
+            build.contains(flag),
+            "docs.yml's build does not pass `{flag}`, so a released tag is built for the \
+             address in its own config: {build}"
+        );
+    }
+
+    let assemble = script_of(&step_named("assemble", "Assemble one site").1);
+    let out = format!("--out site{} ", astro_const("BASE"));
+    assert!(
+        assemble.contains(&out),
+        "docs.yml does not assemble into `{out}`. Pages serves the artifact from the root of \
+         the domain, so the site has to sit in it at the path it is built for."
+    );
+}
+
+/// The addresses the site had before it moved are published with it.
+///
+/// What each one serves is graded by `yidam/web/docs/test/old-paths.mjs`. This is the half
+/// that file cannot see: that the workflow runs the script, over the finished site, before the
+/// upload.
+#[test]
+fn the_old_addresses_are_written_into_the_site_that_is_uploaded() {
+    let (written, step) = step_named("assemble", "Keep the old addresses working");
+    assert!(
+        script_of(&step).contains("scripts/old-paths.mjs --site site"),
+        "the step does not run `old-paths.mjs` over `site`. Every address printed by a \
+         released binary would be a 404."
+    );
+    let (assembled, _) = step_named("assemble", "Assemble one site");
+    let (uploaded, _) = step_named("assemble", "Upload the site");
+    assert!(
+        assembled < written && written < uploaded,
+        "the old addresses are written at step {written}, and have to come after the assembly \
+         ({assembled}) and before the upload ({uploaded})."
+    );
+}
+
+/// Nothing is deployed to a host the site was not built for.
+///
+/// The custom domain is a repository setting, so no file here can hold it in step with
+/// `SITE`. A site deployed without it is served at `goedelsoup.github.io/yidam/` with every
+/// link pointing at `/docs/…` there, which is all 404s from a green run.
+#[test]
+fn the_deploy_refuses_a_domain_the_site_was_not_built_for() {
+    let (guard, step) = step_named("deploy", "Pages serves the address this site was built for");
+    let script = script_of(&step);
+    for fragment in [".cname", r#"[ "$got" = "$want" ]"#, "exit 1"] {
+        assert!(
+            script.contains(fragment),
+            "the domain check does not contain `{fragment}`, so it does not compare the Pages \
+             setting with the address this site was built for, or does not stop on a mismatch."
+        );
+    }
+    assert!(
+        step["if"].is_null() && step["continue-on-error"].is_null(),
+        "the domain check can be skipped or ignored, and then the deploy goes ahead."
+    );
+    let (deploy, _) = step_named("deploy", "Deploy to GitHub Pages");
+    assert!(
+        guard < deploy,
+        "the domain is checked at step {guard}, after the deploy at step {deploy}."
     );
 }
 
@@ -948,14 +1045,14 @@ fn rendered_llms_txt() -> String {
 }
 
 /// `llms.txt` lists every page the sidebar does, at the URL the site serves it from, with
-/// "Start here" first.
+/// "YIDAM" first.
 ///
 /// The file exists so that an agent gets the reading order a person gets from the navigation.
 /// A page the sidebar names and the file omits is a page the agent is never told about, and
 /// nothing about the build would show it: the site renders, the file is written, and it is
 /// short by one line.
 #[test]
-fn llms_txt_lists_every_sidebar_page_start_here_first() {
+fn llms_txt_lists_every_sidebar_page_yidam_first() {
     let text = rendered_llms_txt();
     let root = published_url();
     let entries = sidebar_entries(&sidebar_literal());
@@ -991,8 +1088,8 @@ fn llms_txt_lists_every_sidebar_page_start_here_first() {
     let first = text.lines().find(|l| l.starts_with("## "));
     assert_eq!(
         first,
-        Some("## Start here"),
-        "llms.txt should open on the sidebar's \"Start here\" group, which is the order a reader \
+        Some("## YIDAM"),
+        "llms.txt should open on the sidebar's \"YIDAM\" group, which is the order a reader \
          of the site is given"
     );
 }
@@ -1160,7 +1257,7 @@ fn every_example_is_published_and_linked_from_the_quickstart() {
         .iter()
         .filter(|name| {
             !section.contains(&format!(
-                "](https://goedelsoup.github.io/yidam/main/corpora/{name}/)"
+                "](https://yidam.goedelsoup.io/docs/main/corpora/{name}/)"
             ))
         })
         .collect();

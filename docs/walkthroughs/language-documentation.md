@@ -12,7 +12,7 @@ article sealed at genesis. It is the seed set at
 after a bootstrap, and every `console` block on this page is re-run against it by the test
 suite.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/language-documentation/), with nothing installed.
 
 <details>
 <summary>Runnable example · Set up language-documentation locally</summary>
