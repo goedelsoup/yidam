@@ -1,8 +1,7 @@
 use anyhow::{bail, Result};
 use std::path::Path;
 
-use crate::provenance::Provenance;
-
+use super::template_source::TemplateSource;
 use super::tracked;
 
 /// Top-level paths a derived repository does not inherit.
@@ -128,7 +127,7 @@ pub(super) fn require_template_root(root: &Path, command: &str, remedy: &str) ->
 /// they already had, whose target is a directory that does not exist yet either way.
 const CLONE_REMEDY: &str = "      git clone https://github.com/goedelsoup/yidam && cd yidam";
 
-pub fn clone(target: &Path) -> Result<()> {
+pub fn clone(target: &Path, git_ref: Option<&str>) -> Result<()> {
     if target.exists() {
         bail!("target already exists: {}", target.display());
     }
@@ -136,15 +135,12 @@ pub fn clone(target: &Path) -> Result<()> {
     let root = crate::paths::working_root()?;
     crate::projection::refuse_if_projection(&root, "clone")?;
     require_template_root(&root, "clone", CLONE_REMEDY)?;
-    let tracked = tracked::paths(&root)?;
-
-    // Read before copying: the copy never carries `.git`, so once the copy is the only
-    // thing left there is nothing to read the origin commit from.
-    let provenance = Provenance::read(&root);
+    let template = TemplateSource::open(&root, git_ref)?;
 
     println!("Copying template → {} …", target.display());
-    let copied = tracked::copy_into(&root, target, &tracked, NOT_INHERITED)?;
+    let copied = tracked::copy_into(template.root(), target, &template.tracked, NOT_INHERITED)?;
 
+    let provenance = &template.provenance;
     provenance.write(target)?;
     println!(
         "Pinned to yidam {} ({})",
@@ -414,12 +410,16 @@ mod tests {
 pub struct CloneArgs {
     /// Directory to create (must not already exist)
     target: std::path::PathBuf,
+    /// Copy the template at this tag, branch or commit of the checkout, not at its newest
+    /// release. `HEAD` is the commit the checkout is on; uncommitted changes are left out
+    #[arg(long = "ref", value_name = "REF")]
+    git_ref: Option<String>,
 }
 
 impl CloneArgs {
     /// Run `yidam clone` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        clone(&self.target)
+        clone(&self.target, self.git_ref.as_deref())
     }
 }
 
@@ -442,17 +442,23 @@ mod args_tests {
     }
 
     #[test]
-    fn clone_declares_its_target_alone() {
+    fn clone_declares_its_target_and_a_ref() {
+        let declared = crate::cmd::args::declared::<CloneArgsHarness>();
+        assert_eq!(declared.len(), 2, "{declared:?}");
         assert_eq!(
-            crate::cmd::args::declared::<CloneArgsHarness>(),
-            ["<TARGET> required — Directory to create (must not already exist)"]
+            declared[0],
+            "<TARGET> required — Directory to create (must not already exist)"
         );
+        assert!(declared[1].starts_with("--ref"), "{declared:?}");
     }
 
     #[test]
     fn clone_target_lands_in_its_field() {
         let a = clone_args(&["there"]).unwrap();
         assert_eq!(a.target, Path::new("there"));
+        assert!(a.git_ref.is_none());
+        let a = clone_args(&["there", "--ref", "HEAD"]).unwrap();
+        assert_eq!(a.git_ref.as_deref(), Some("HEAD"));
     }
 
     #[test]

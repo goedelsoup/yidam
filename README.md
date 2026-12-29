@@ -189,6 +189,9 @@ yidam clone ../my-corpus       # new repository
 yidam overlay ../existing-repo # existing project
 ```
 
+Both copy the newest release, so the new repository downloads its `yidam` and compiles nothing.
+Add `--ref HEAD` to copy the commit your checkout is on.
+
 Open the destination in your agent. Describe the questions you want the graph to answer.
 The [bootstrap dialogue](https://goedelsoup.github.io/yidam/bootstrap-flow/) helps you choose classes
 and relationships before the first knowledge commit. You can [supply seed files](samudaya/README.md) beforehand.

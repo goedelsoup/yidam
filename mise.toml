@@ -69,9 +69,9 @@ CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-gra
 
 # ── yidam CLI — build ─────────────────────────────────────────────────
 # The `yidam` binary lives in yidam/cli/. In a derived repo it is installed by
-# that repo's own `yidam-build`, which clones this origin at the commit its
-# .yidam.toml pins and compiles it — there is no registry and no published
-# artifact to install from. In this repo, build it first with:
+# that repo's own `yidam-build`, which downloads the release its .yidam.toml
+# pins, and compiles only a commit that was never released. Here it is always
+# compiled, because the binary wanted is this tree's. Build it first with:
 #   mise run yidam-build
 
 [tasks.yidam-build]

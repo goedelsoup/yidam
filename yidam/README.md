@@ -90,8 +90,10 @@ The harness is experimental and is not a gate. See [HARNESS.md](tests/HARNESS.md
 ## Lifecycle
 
 1. `yidam clone <dir>` copies the template into a new repo and inits a fresh git repo. What it
-   copies is the tracked set of the checkout it is run from, minus `docs/`, `examples/` and the
-   rest of `NOT_INHERITED`; it refuses a source that is not the template.
+   copies is the tracked set of the newest `cli/v*` release the checkout holds, minus `docs/`,
+   `examples/` and the rest of `NOT_INHERITED`; it refuses a source that is not the template.
+   `--ref` names another commit, and `--ref HEAD` the one the checkout is on. Seed files under
+   `samudaya/` come from the checkout either way. `yidam overlay` chooses the same.
 2. `yidam overlay <dir>` adds the infrastructure — `yidam/`, `sadhana/`, `BOOTSTRAP.md`,
    `mise.yidam.toml`, and the `.yidam.toml` pin — to an existing git repo, leaving its own
    content untouched.
