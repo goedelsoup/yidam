@@ -1631,4 +1631,36 @@ mod tests {
         assert!(!named_in_a_position(root, "HEAD", "concept/a").unwrap());
         assert!(named_in_a_position(root, "nowhere", "concept/a").is_err());
     }
+
+    /// `lint` runs in the thin clones a CI runner makes. No git call fails in one, so none
+    /// is reported as a failure: the record is unverifiable for the reason it always was.
+    #[test]
+    fn a_thin_clone_is_not_a_failed_call() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        let url = format!("file://{}", root.display());
+
+        for shape in [
+            &["--depth", "1"][..],
+            &["--depth", "1", "--no-single-branch"],
+            &["--single-branch"],
+        ] {
+            let thin = tempfile::TempDir::new().unwrap();
+            let mut args = vec!["clone", "-q", "--branch", "main"];
+            args.extend_from_slice(shape);
+            args.extend_from_slice(&[&url, "."]);
+            git(thin.path(), &args);
+            let records = crate::cmd::sangha::sangha_data(thin.path()).resolutions;
+            let audits = audit_repo(thin.path(), &records);
+            assert_eq!(audits.len(), 1, "{shape:?}");
+            assert_eq!(audits[0].unread, None, "{shape:?}");
+        }
+    }
 }

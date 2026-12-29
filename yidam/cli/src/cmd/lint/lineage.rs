@@ -105,9 +105,9 @@ pub const ELECTOR_BASELINE_UNMET: CheckSpec = CheckSpec {
 pub(crate) fn baseline_unmet(standings: &[Standing]) -> Check {
     let violations = standings
         .iter()
-        // A branch git could not be asked about is not one shown to break its claim, and this
-        // check gates. `elector-baseline-undeclared` says that it was not read.
-        .filter(|s| s.unread.is_none())
+        // A branch git could not be asked about carries no declaration, so it is passed over
+        // here: it is not one shown to break its claim, and this check gates.
+        // `elector-baseline-undeclared` says that it was not read.
         .filter_map(|s| {
             let declared = s.declared.as_ref()?;
             let why = match (s.known, s.held) {
@@ -1096,5 +1096,57 @@ mod tests {
         let tmp = repo();
         assert!(super::git(tmp.path(), &["rev-list", "refs/heads/nowhere"]).is_err());
         assert!(super::git(tmp.path(), &["rev-list", "ma/one"]).is_ok());
+    }
+
+    /// `lint` runs in the thin clones a CI runner makes. No git call fails in one, so no
+    /// branch is reported as unread. A clone that fetched only `main` has no elector branch.
+    #[test]
+    fn a_thin_clone_is_not_a_failed_call() {
+        let tmp = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        commit(root, "revise: my position\n\nBaseline: rigpa/first@0000000");
+        git(root, &["switch", "-q", "main"]);
+        let url = format!("file://{}", root.display());
+
+        for (shape, branches) in [
+            (&["--depth", "1"][..], 0),
+            (&["--depth", "1", "--no-single-branch"], 1),
+            (&["--single-branch"], 0),
+            (&["--no-single-branch"], 1),
+        ] {
+            let thin = tempfile::TempDir::new().unwrap();
+            let mut args = vec!["clone", "-q", "--branch", "main"];
+            args.extend_from_slice(shape);
+            args.extend_from_slice(&[&url, "."]);
+            git(thin.path(), &args);
+            let records = crate::cmd::sangha::sangha_data(thin.path()).resolutions;
+            let found = standings(thin.path(), &records);
+            assert_eq!(found.len(), branches, "{shape:?}");
+            for s in &found {
+                assert_eq!(s.unread, None, "{shape:?}");
+            }
+        }
+    }
+
+    /// Records on disk with no repository under them, or none committed: no branch, so
+    /// nothing is asked and nothing is reported.
+    #[test]
+    fn a_directory_with_no_history_is_silent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let p = root.join(".yidam/sangha/resolutions/first.md");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(
+            &p,
+            "---\nevolution: first\ntips:\n  - ma/one@0000000\n---\n",
+        )
+        .unwrap();
+        let records = crate::cmd::sangha::sangha_data(root).resolutions;
+        assert_eq!(records.len(), 1);
+        assert!(standings(root, &records).is_empty(), "no repository");
+
+        git(root, &["init", "-q", "-b", "main"]);
+        assert!(standings(root, &records).is_empty(), "no commit yet");
     }
 }
