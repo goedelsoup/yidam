@@ -1552,7 +1552,7 @@ depends = ["ci-harness", "ci-cli", "ci-domains"]
 # root; restart dev when docs/ files change (hot-reload is not wired for
 # out-of-project paths).
 #
-# Published by .github/workflows/docs.yml at https://goedelsoup.github.io/yidam/.
+# Published by .github/workflows/docs.yml at https://yidam.goedelsoup.io/docs/.
 # That subpath is `base` in astro.config.mjs, so it is in the local URLs below
 # too: serving the site at a different prefix than it ships at would hide every
 # link the base affects until it was live.
@@ -1566,7 +1566,7 @@ description = "Ensure the docs site's dependencies are installed."
 run = "scripts/npm-ensure.sh yidam/web/docs"
 
 [tasks.docs-dev]
-description = "Start the docs dev server on http://localhost:4321/yidam/."
+description = "Start the docs dev server on http://localhost:4321/docs/."
 depends = ["docs-install"]
 run = "npm run --prefix yidam/web/docs dev -- --port 4321"
 

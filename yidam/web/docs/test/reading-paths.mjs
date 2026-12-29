@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ROOT } from '../src/versions.mjs';
 
-export function checkReadingPaths(dir, base = '/yidam') {
+export function checkReadingPaths(dir, base = ROOT) {
   const index = readFileSync(join(dir, 'llms.txt'), 'utf8');
   const page = id => readFileSync(join(dir, id, 'index.html'), 'utf8');
   function group(title) {

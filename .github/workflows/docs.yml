@@ -4,7 +4,7 @@
 # written, and it has never had a URL. It was reachable by cloning the repository,
 # installing mise, and running `mise run docs-dev` — which is to say, by someone who
 # had already read the docs from the source tree and did not need the site. This
-# workflow is the missing half: https://goedelsoup.github.io/yidam/.
+# workflow is the missing half: https://yidam.goedelsoup.io/docs/.
 #
 # ── it builds on every push, and the path filter is deliberately absent ───────
 #
@@ -93,6 +93,7 @@ jobs:
     outputs:
       matrix: ${{ steps.resolve.outputs.matrix }}
       list: ${{ steps.resolve.outputs.list }}
+      site: ${{ steps.resolve.outputs.site }}
     steps:
       # `fetch-tags` and full depth: the default checkout has no tags, and a version list
       # built from no tags would publish `main` alone and report success.
@@ -177,6 +178,7 @@ jobs:
           node yidam/web/docs/scripts/versions.mjs --matrix $pr > matrix.json
           node yidam/web/docs/scripts/versions.mjs $pr > versions.json
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "site=$(jq -er '.include[0].site' matrix.json)" >> "$GITHUB_OUTPUT"
           {
             echo "list<<YIDAM_EOF"
             cat versions.json
@@ -292,13 +294,14 @@ jobs:
           echo "path=${RUNNER_TEMP}/series.jsonl" >> "$GITHUB_OUTPUT"
 
       # `npx astro build` rather than `npm run build`: the base has to be passed, and an old
-      # tag's `build` script does not forward arguments.
+      # tag's `build` script does not forward arguments. `--site` for the same reason: a tag cut
+      # before the site moved names `goedelsoup.github.io` in its config.
       - name: Build
         env:
           YIDAM_QUALITY_REPORT: ${{ steps.quality.outputs.path }}
           YIDAM_FULL_LCOV: ${{ steps.quality.outputs.lcov }}
           YIDAM_QUALITY_SERIES: ${{ steps.series.outputs.path }}
-        run: npx astro build --base "${{ matrix.base }}"
+        run: npx astro build --site "${{ matrix.site }}" --base "${{ matrix.base }}"
         working-directory: yidam/web/docs
 
       - name: Verify the favicon and both header marks in the built site
@@ -436,8 +439,15 @@ jobs:
           YIDAM_EOF
           node yidam/web/docs/scripts/assemble.mjs \
             --staging staging \
-            --out site \
+            --out site/docs \
             --versions versions.json
+
+      # The site was at `goedelsoup.github.io/yidam/` until it had a domain. Pages sends those
+      # addresses to the domain with the path unchanged, so `/yidam/quickstart/` arrives here as
+      # `/quickstart/`, outside `/docs`. Released binaries and plugins print the old addresses
+      # and cannot be edited, so this step is permanent.
+      - name: Keep the old addresses working
+        run: node yidam/web/docs/scripts/old-paths.mjs --site site
 
       # What this assembly is, written into the tree it describes.
       #
@@ -460,7 +470,7 @@ jobs:
   deploy:
     name: deploy
     if: github.event_name != 'pull_request'
-    needs: assemble
+    needs: [versions, assemble]
     runs-on: ubuntu-latest
     # Not twice a run: above the two polls below, which sleep 10 + 13.3 minutes before their own errors.
     timeout-minutes: 35
@@ -481,6 +491,29 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # ── the build and the Pages setting name one address ─────────────────────
+      #
+      # The domain is a repository setting that no file here can set, and every link in the
+      # artifact is written for it. Published without the domain, the site is one page of
+      # `/docs/…` links on a host where all of them 404. So this refuses, and the last deployed
+      # site stays up. Set the domain, then re-run this job: the artifact is kept for a day.
+      - name: Pages serves the address this site was built for
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ needs.versions.outputs.site }}
+        run: |
+          set -euo pipefail
+          want="${SITE#https://}"
+          got=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.cname // ""')
+          echo "built for '${want}'; the Pages custom domain is '${got}'"
+          [ -n "$want" ] && [ "$got" = "$want" ] || {
+            echo "::error::This site is built for ${want} and Pages has the custom domain"
+            echo "::error::'${got}'. Nothing was deployed. An administrator sets it with:"
+            echo "::error::gh api -X PUT repos/${GITHUB_REPOSITORY}/pages -f cname=${want}"
+            echo "::error::Then re-run this job."
+            exit 1
+          }
+
       # ── the deployment's identity is not the commit ──────────────────────────
       #
       # A Pages deployment is identified by `pages_build_version` and nothing else. Pages
