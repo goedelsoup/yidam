@@ -20,7 +20,7 @@ pub(crate) fn write(root: &Path, rel: &str, body: &str) {
 }
 
 /// A norm node in the rule corpus.
-fn norm(rules: &Path, name: &str, selects: &str) {
+pub(crate) fn norm(rules: &Path, name: &str, selects: &str) {
     write(
         rules,
         &format!(".yidam/corpus/norm/{name}.yml"),
