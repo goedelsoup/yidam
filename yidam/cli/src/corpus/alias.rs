@@ -128,6 +128,29 @@ impl Class {
     pub fn own_alias_verdicts(&self) -> Vec<AliasVerdict> {
         alias_verdicts(self.aliases.as_ref(), None, &[])
     }
+
+    /// The entries of the class's own `aliases:` that are `name`, each with its position and
+    /// its spelling: what `alias-declaration-invalid` would report were the class called that.
+    ///
+    /// Judged by [`judge_aliases`], one entry at a time, so an earlier entry of the same name
+    /// does not hide a later one.
+    pub fn aliases_that_are(&self, name: &str) -> Vec<(usize, String)> {
+        let beside = [(name.to_string(), AliasClash::EqualsName(name.to_string()))];
+        let entries = self.own_alias_verdicts().into_iter();
+        entries
+            .filter_map(|v| {
+                let at = v.index?;
+                match judge_aliases(vec![v], &beside).pop()? {
+                    Judged::Found(_, Some(written), AliasFinding::Clash(clash))
+                        if clash == beside[0].1 =>
+                    {
+                        Some((at, written))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
 }
 
 impl Node {
