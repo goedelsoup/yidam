@@ -125,6 +125,8 @@ pub mod score;
 /// How much a finding matters (#1635). Private: [`LINT_SEVERITIES`] reaches the API through the
 /// `cmd` re-export below, and `lint`'s model re-exports both items to its checks.
 mod severity;
+/// A name made from text, for every command that names a file or a branch (#2703).
+mod slug;
 pub mod universal;
 /// What a derived repository has said to the template it came from (#1469): citations of
 /// the template's tracker, and the paths `directories.md` does not lay out.

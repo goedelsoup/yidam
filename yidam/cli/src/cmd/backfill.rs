@@ -141,7 +141,7 @@ pub fn backfill(since_ref: Option<&str>) -> Result<()> {
     backfill_history(&root, since_ref)
 }
 
-fn slugify(subject: &str) -> String {
+pub(crate) fn slugify(subject: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = true; // suppress leading dashes
     for ch in subject.chars() {

@@ -108,6 +108,8 @@ pub(crate) mod score;
 pub(crate) mod serve;
 mod show;
 pub(crate) mod signal;
+#[cfg(test)]
+mod slug_equality;
 pub(crate) mod source;
 pub(crate) mod status;
 mod to_stage;

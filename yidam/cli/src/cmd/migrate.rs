@@ -2283,7 +2283,7 @@ fn free_stem(root: &Path, op: &Operation) -> String {
 }
 
 /// A filename-safe form of the thing being migrated.
-pub(super) fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         match c {

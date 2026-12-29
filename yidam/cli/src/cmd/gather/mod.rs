@@ -1280,7 +1280,7 @@ struct QuestionNode<'a> {
     cites: &'a [Cite],
 }
 
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         match c.is_ascii_alphanumeric() {
