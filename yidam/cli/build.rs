@@ -9,6 +9,8 @@
 //! has no commit to report, and `unknown` is the honest answer — the field is never
 //! guessed and never omitted, so a consumer can distinguish "not recorded" from "absent".
 
+mod head_watch;
+
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -350,26 +352,21 @@ fn walk_files(base: &std::path::Path, dir: &std::path::Path) -> Vec<String> {
 
 /// Re-run when the checked-out commit changes, in a clone and in a worktree alike.
 ///
-/// Git is asked where the files are because `../../.git/HEAD` is not a path in a worktree: its
-/// `.git` is a file naming a directory elsewhere. Cargo reads a watched path that is missing as
-/// changed, so naming that one recompiled the crate on every build in a worktree.
-///
-/// Two files, because `HEAD` holds a branch's name and a commit on that branch leaves it alone.
-/// The log beside it gains a line on every commit, checkout and reset. One that is missing is not
-/// named, for the reason above: a clone can keep no log, and a tarball has neither.
+/// Which paths say so is [`head_watch::watched`]'s. None of them may be missing: cargo reads a
+/// watched path that is missing as changed, and recompiles the crate on every build.
 fn watch_head() {
-    for file in ["HEAD", "logs/HEAD"] {
-        let path = Command::new("git")
-            .args(["rev-parse", "--git-path", file])
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
             .output()
             .ok()
             .filter(|o| o.status.success())
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().to_string())
-            .filter(|s| std::path::Path::new(s).is_file());
-        if let Some(path) = path {
-            println!("cargo:rerun-if-changed={path}");
-        }
+    };
+    println!("cargo:rerun-if-changed=head_watch.rs");
+    for path in head_watch::watched(std::path::Path::new("."), git) {
+        println!("cargo:rerun-if-changed={path}");
     }
 }
 
