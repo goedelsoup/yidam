@@ -20,6 +20,7 @@ use std::path::Path;
 
 use super::model::{Check, CheckSpec, Severity, Violation};
 use super::pins::{resolve_commits, Lookup};
+use super::unread;
 use crate::corpus::{Node, Source};
 
 pub(crate) const ID: CheckSpec = CheckSpec {
@@ -52,17 +53,26 @@ pub(crate) fn check(root: &Path, nodes: &[Node], sources: &[Source]) -> Check {
             }
         }
     }
-    let violations = foreign(root, &sightings)
-        .map(|owners| {
-            sightings
+    let violations = match foreign(root, &sightings) {
+        Ok(found) => sightings
+            .iter()
+            .filter_map(|(rel, hex)| {
+                let owned = found.owners.get(hex)?;
+                Some(Violation::new(*rel, detail(hex, owned, &found.unasked)))
+            })
+            .collect(),
+        Err(why) => match unread::reason(root, &why) {
+            // Outside a repository there is nothing to look a commit up in.
+            None => Vec::new(),
+            Some(why) => sightings
                 .iter()
-                .filter_map(|(rel, hex)| {
-                    let owned = owners.get(hex)?;
-                    Some(Violation::new(*rel, detail(hex, owned)))
+                .map(|(rel, hex)| {
+                    let said = format!("git could not be asked for the commit `at {hex}` names");
+                    Violation::new(*rel, format!("{said}: {why}"))
                 })
-                .collect()
-        })
-        .unwrap_or_default();
+                .collect(),
+        },
+    };
     Check::new(&ID, violations)
 }
 
@@ -72,8 +82,25 @@ fn read_here(rel: &str) -> bool {
     rel.starts_with(".yidam/") && !rel.starts_with(".yidam/tonpa/")
 }
 
-/// The finding's detail for `hex`, given the dependencies it resolves in.
-fn detail(hex: &str, owners: &[String]) -> String {
+/// The commits this repository does not have.
+#[derive(Default)]
+struct Foreign {
+    /// Each of them, with the `path` dependencies it resolves in.
+    owners: BTreeMap<String, Vec<String>>,
+    /// Each `path` dependency git could not look in, and why (#3138).
+    unasked: Vec<String>,
+}
+
+/// The finding's detail for `hex`, given the dependencies it resolves in and the ones git could
+/// not look in.
+fn detail(hex: &str, owners: &[String], unasked: &[String]) -> String {
+    if owners.is_empty() && !unasked.is_empty() {
+        return format!(
+            "`at {hex}` names a commit this repository does not have, and git could not be asked \
+             whether a `path` dependency has it: {}",
+            unasked.join("; ")
+        );
+    }
     if owners.is_empty() {
         return format!(
             "`at {hex}` names a commit that is in neither this repository nor any `path` \
@@ -92,10 +119,10 @@ fn detail(hex: &str, owners: &[String]) -> String {
 /// Every commit named in `sightings` that this repository does not have, with the `path`
 /// dependencies it resolves in.
 ///
-/// `None` when git cannot run here, which reports nothing rather than every commit foreign.
+/// An error when git could not answer here, rather than every commit foreign.
 /// In a shallow clone a commit found nowhere has not shown it is missing, so only the ones a
 /// dependency has are kept. A token of decimal digits found nowhere is dropped in any clone.
-fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String, Vec<String>>> {
+fn foreign(root: &Path, sightings: &[(&str, String)]) -> anyhow::Result<Foreign> {
     let mut hexes: Vec<String> = sightings.iter().map(|(_, h)| h.clone()).collect();
     hexes.sort();
     hexes.dedup();
@@ -106,10 +133,11 @@ fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String,
         .filter(|(_, l)| *l == Lookup::Missing)
         .map(|(h, _)| h)
         .collect();
+    let mut unasked = Vec::new();
     let mut owners: BTreeMap<String, Vec<String>> =
         missing.iter().map(|h| (h.clone(), Vec::new())).collect();
     if missing.is_empty() {
-        return Some(owners);
+        return Ok(Foreign::default());
     }
     // Degrades inside `run_checks`, which the editor reads mid-edit; `lint` refuses an
     // unparseable file before any check runs (#1616).
@@ -117,8 +145,15 @@ fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String,
         crate::deps::load_config(&crate::paths::tonpa_config_path(root)).unwrap_or_default();
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve_commits(&crate::worktree::sibling(root, path), &missing) else {
-            continue;
+        let dir = crate::worktree::sibling(root, path);
+        let there = match resolve_commits(&dir, &missing) {
+            Ok(there) => there,
+            Err(why) => {
+                // One that is not on this machine is `tonpa`'s to report.
+                let why = dir.is_dir().then(|| unread::reason(&dir, &why)).flatten();
+                unasked.extend(why.map(|why| format!("`{name}` ({why})")));
+                continue;
+            }
         };
         for (hex, lookup) in missing.iter().zip(there) {
             if lookup != Lookup::Missing {
@@ -132,7 +167,7 @@ fn foreign(root: &Path, sightings: &[(&str, String)]) -> Option<BTreeMap<String,
     // A number found nowhere has not shown it is a commit: "at 04187100" is a stream gauge's
     // site number as readily (#2050). One a dependency has is still kept, with its owner.
     owners.retain(|hex, o| !o.is_empty() || hex.bytes().any(|b| b.is_ascii_alphabetic()));
-    Some(owners)
+    Ok(Foreign { owners, unasked })
 }
 
 /// Every commit `text` names as "at <hex>": 7 to 40 hex digits, at least one of them a digit

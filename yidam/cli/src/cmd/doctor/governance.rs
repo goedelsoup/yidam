@@ -1,4 +1,5 @@
 use super::*;
+use crate::cmd::lint::unread;
 
 /// Do this repository's rules compile, and which of them are its own?
 ///
@@ -70,15 +71,15 @@ pub(super) fn check_policy(root: &Path) -> Answer {
     ))
 }
 
-/// How many commits `HEAD` carries. `0` on anything that cannot be counted, which reads the
-/// same as "too early to tell" everywhere it is used.
-fn commit_count(root: &Path) -> usize {
-    crate::git::Git::new(root)
+/// How many commits `HEAD` carries, or why git could not count them. `0` where there is no
+/// history to count, which reads the same as "too early to tell" everywhere it is used.
+fn commit_count(root: &Path) -> anyhow::Result<usize> {
+    let counted = crate::git::Git::new(root)
         .args(["rev-list", "--count"])
         .rev("HEAD")
-        .try_run()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
+        .run()
+        .map_err(|why| unread::said("rev-list", &why));
+    Ok(unread::asked(root, counted)?.parse().unwrap_or(0))
 }
 
 /// How much history has to pass before "the sangha has never run a resolution" is worth
@@ -109,7 +110,23 @@ pub(super) fn check_governance(root: &Path) -> Answer {
     if electors.is_empty() {
         return Answer::ok("electors.md present, but no ma/* elector is registered yet");
     }
-    let has_resolution = crate::git::phase_refs(root)
+    // Read as no branches or no commits, this says a sangha never resolved anything, or that it
+    // is too early to tell, of one nobody looked at (#3138).
+    let not_read = |why: anyhow::Error| {
+        Answer::warn(
+            format!(
+                "{} elector(s) registered; git could not be asked whether the sangha has \
+                 resolved anything: {why}",
+                electors.len()
+            ),
+            None,
+        )
+    };
+    let refs = match unread::phase_refs(root) {
+        Ok(refs) => refs,
+        Err(why) => return not_read(why),
+    };
+    let has_resolution = refs
         .iter()
         .any(|r| r.kind == crate::git::RefKind::Evolution);
     if has_resolution {
@@ -118,7 +135,10 @@ pub(super) fn check_governance(root: &Path) -> Answer {
             electors.len()
         ));
     }
-    let commits = commit_count(root);
+    let commits = match commit_count(root) {
+        Ok(commits) => commits,
+        Err(why) => return not_read(why),
+    };
     if commits < GOVERNANCE_HISTORY_THRESHOLD {
         return Answer::ok(format!(
             "{} elector(s) registered, no resolution yet, {commits} commit(s) in — too early \

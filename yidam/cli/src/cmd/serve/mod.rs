@@ -382,7 +382,7 @@ impl ServerState {
     /// per call and never asks. Empty outside a repository or where history is partial.
     pub(crate) fn reviews(&self) -> &crate::cmd::review::Reviews {
         self.reviews
-            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology))
+            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology).warned())
     }
 
     /// Rebuild this snapshot from disk — RFC-0029, and a change to a published promise.

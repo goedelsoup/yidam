@@ -2692,3 +2692,22 @@ fn a_finding_on_a_file_no_lander_takes_is_listed() {
     assert_eq!(rows[0].0, record);
     assert!(rows[0].1.contains("catalog entry"), "{rows:?}");
 }
+
+/// A baselined finding is held to the baseline's limit by counting commits. With one of them
+/// unread nothing had an age, and `accept` moved the branch (#3138).
+#[test]
+fn accept_refuses_where_git_cannot_count_the_commits_a_limit_counts() {
+    let dir = one_dangling(true);
+    let root = dir.path();
+    let draft = hand_drafted(root, "good", |root| {
+        node(root, "concept", "another", "One more. [verified]", &[]);
+    });
+    let lost = git(root, &["rev-parse", "HEAD~2:.yidam/corpus/concept"]);
+    std::fs::remove_file(root.join(format!(".git/objects/{}/{}", &lost[..2], &lost[2..]))).unwrap();
+    let before = git(root, &["rev-parse", "HEAD"]);
+    let run = propose(root, &["accept", &draft]);
+    run.failed();
+    let said = "git could not be asked for the corpus's commits";
+    assert!(run.stderr.contains(said), "{}", run.said());
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+}

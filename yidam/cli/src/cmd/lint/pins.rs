@@ -14,7 +14,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context;
+
+use super::history::files_at;
 use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
+use super::unread::said;
 use crate::corpus::Source;
 use crate::parse::CatalogLocation;
 
@@ -77,9 +81,14 @@ pub(crate) struct Query {
 /// What git said about one object name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Lookup {
-    Found { oid: String, kind: String },
+    Found {
+        oid: String,
+        kind: String,
+    },
     Missing,
     Ambiguous,
+    /// The commit holds something there, and git could not return it: why (#3138).
+    Unread(String),
 }
 
 /// One [`Query`] answered: the commit peeled, the path at it, and the text when asked for.
@@ -92,13 +101,13 @@ pub(crate) struct Answer {
 
 /// Look every query up in the repository containing `dir`, with one git process.
 ///
-/// `None` when git could not run there at all (no git, not a repository), which a caller
-/// reports as unchecked rather than as every pin missing. A path is read from the
-/// repository's top level, whichever directory inside it `dir` is.
-pub(crate) fn resolve(dir: &Path, queries: &[Query]) -> Option<Vec<Answer>> {
-    if queries.is_empty() {
-        return Some(Vec::new());
-    }
+/// An error when git could not answer there (no git, not a repository, an object it could not
+/// fetch), which a caller reports as unchecked rather than as every pin missing. A path is read
+/// from the repository's top level, whichever directory inside it `dir` is.
+///
+/// `cat-file` says `missing` of a path the commit does not hold and of one whose blob or tree is
+/// lost, so a commit that is here and a path that is not are asked about once more.
+pub(crate) fn resolve(dir: &Path, queries: &[Query]) -> anyhow::Result<Vec<Answer>> {
     let input: String = queries
         .iter()
         .map(|q| {
@@ -106,15 +115,47 @@ pub(crate) fn resolve(dir: &Path, queries: &[Query]) -> Option<Vec<Answer>> {
             format!("info {c}^{{commit}}\n{verb} {c}:{}\n", q.path, c = q.commit)
         })
         .collect();
+    let mut answers = parse(&batch(dir, input)?, queries).context(CUT_SHORT)?;
+    let absent = |a: &Answer| {
+        matches!(
+            (&a.commit, &a.object),
+            (Lookup::Found { .. }, Lookup::Missing)
+        )
+    };
+    let name = |q: &Query| [format!("{}:{}", q.commit, q.path)];
+    let lost: Vec<String> = queries
+        .iter()
+        .zip(&answers)
+        .filter(|(_, a)| absent(a))
+        .flat_map(|(q, _)| name(q))
+        .collect();
+    // One question about all of them, and one each only where that one failed.
+    if !lost.is_empty() && files_at(dir, &lost).is_err() {
+        for (q, a) in queries.iter().zip(&mut answers).filter(|(_, a)| absent(a)) {
+            if let Err(why) = files_at(dir, &name(q)) {
+                a.object = Lookup::Unread(crate::yaml_text::one_line(&why.to_string()));
+            }
+        }
+    }
+    Ok(answers)
+}
+
+const CUT_SHORT: &str = "`git cat-file` failed: its answer was cut short";
+
+/// What one `git cat-file --batch-command` in `dir` answers to `input`.
+fn batch(dir: &Path, input: String) -> anyhow::Result<Vec<u8>> {
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
     let out = crate::git::Git::new(dir)
         .args(["cat-file", "--batch-command"])
         .stdin(input)
-        .output()
-        .ok()?;
+        .output()?;
     if !out.status.success() {
-        return None;
+        let heard = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(said("cat-file", &anyhow::anyhow!(heard)));
     }
-    parse(&out.stdout, queries)
+    Ok(out.stdout)
 }
 
 /// Read `--batch-command` output back into one [`Answer`] per query, in order.
@@ -163,28 +204,19 @@ fn header(out: &mut &[u8]) -> Option<(Lookup, usize)> {
 /// Look every commit up in the repository containing `dir`, with one git process and no
 /// path: the lookup `prose-commit-unpinned` needs, where prose names a commit and no file.
 ///
-/// `None` when git could not run there at all, as for [`resolve`].
-pub(crate) fn resolve_commits(dir: &Path, commits: &[String]) -> Option<Vec<Lookup>> {
-    if commits.is_empty() {
-        return Some(Vec::new());
-    }
+/// An error when git could not answer there, as for [`resolve`].
+pub(crate) fn resolve_commits(dir: &Path, commits: &[String]) -> anyhow::Result<Vec<Lookup>> {
     let input: String = commits
         .iter()
         .map(|c| format!("info {c}^{{commit}}\n"))
         .collect();
-    let out = crate::git::Git::new(dir)
-        .args(["cat-file", "--batch-command"])
-        .stdin(input)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let mut rest = out.stdout.as_slice();
+    let out = batch(dir, input)?;
+    let mut rest = out.as_slice();
     commits
         .iter()
         .map(|_| header(&mut rest).map(|(lookup, _)| lookup))
-        .collect()
+        .collect::<Option<_>>()
+        .context(CUT_SHORT)
 }
 
 // ── the checks ──────────────────────────────────────────────────────────────────
@@ -277,14 +309,18 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
                 contents: p.symbol.is_some(),
             })
             .collect();
-        let Some(answers) = resolve(&dir, &queries) else {
-            for p in &pins {
-                unchecked.push(Violation::new(
-                    p.rel,
-                    format!("{}: git could not read {named} at {}", p.at, dir.display()),
-                ));
+        let answers = match resolve(&dir, &queries) {
+            Ok(answers) => answers,
+            Err(why) => {
+                let why = crate::yaml_text::one_line(&why.to_string());
+                for p in &pins {
+                    unchecked.push(Violation::new(
+                        p.rel,
+                        format!("{}: git could not be asked about {named}: {why}", p.at),
+                    ));
+                }
+                continue;
             }
-            continue;
         };
         let mut shallow = None;
         for (p, a) in pins.iter().zip(answers) {
@@ -295,6 +331,10 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
                         "commit `{}` matches more than one commit in {named}; write all 40 digits",
                         p.commit
                     )));
+                    continue;
+                }
+                Lookup::Unread(why) => {
+                    unchecked.push(say(format!("git could not be asked about {named}: {why}")));
                     continue;
                 }
                 Lookup::Missing => {
@@ -325,6 +365,13 @@ pub(crate) fn checks(root: &Path, sources: &[Source]) -> Checks {
             }
             let kind = match a.object {
                 Lookup::Found { kind, .. } => kind,
+                Lookup::Unread(why) => {
+                    unchecked.push(say(format!(
+                        "git could not be asked for `{}` at commit `{}` in {named}: {why}",
+                        p.path, p.commit
+                    )));
+                    continue;
+                }
                 _ => {
                     unresolved.push(say(format!(
                         "`{}` does not exist at commit `{}` in {named}",
@@ -524,7 +571,7 @@ pub(crate) fn staleness(
                 })
             })
             .collect();
-        let Some(answers) = resolve(&dir, &queries) else {
+        let Ok(answers) = resolve(&dir, &queries) else {
             out.unread += pins.len();
             continue;
         };
@@ -539,8 +586,10 @@ pub(crate) fn staleness(
                 out.unread += 1;
                 continue;
             };
-            let (Lookup::Found { oid: was, .. }, Lookup::Found { oid: now, .. }) =
-                (&read.object, &current.commit)
+            // A file git could not return now is not one that is gone.
+            let lost = matches!(current.object, Lookup::Unread(_));
+            let (Lookup::Found { oid: was, .. }, Lookup::Found { oid: now, .. }, false) =
+                (&read.object, &current.commit, lost)
             else {
                 out.unread += 1;
                 continue;

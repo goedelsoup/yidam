@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use crate::cmd::lint::tables::{held, resolves, tracked};
+use crate::cmd::lint::tables::{held, resolves};
+use crate::cmd::lint::unread::tracked;
 use crate::corpus::{parse_source, Corpus, Source};
 use crate::table::{self, Column, Declaration, Format, Rows};
 use crate::yaml_text::{one_line, quoted, reads_bare};
@@ -168,7 +169,9 @@ fn table_file(root: &Path, source: &Source) -> Result<(String, Format)> {
     if !root.join(&file).is_file() {
         bail!("`{file}` does not exist, and {rule}");
     }
-    if tracked(root).is_some_and(|t| !t.contains(&file)) {
+    // Drafted all the same where git cannot say: the draft is a person's to check, and `lint`
+    // reports the listing it could not read (#3138).
+    if tracked(root).is_ok_and(|t| !t.contains(&file)) {
         bail!("`{file}` is not tracked by git, and {rule}");
     }
     Ok((file, format))

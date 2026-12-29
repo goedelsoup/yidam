@@ -769,12 +769,23 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
     let mut out_of_vintage = Vec::new();
     for (i, (root, m)) in measured.into_iter().enumerate() {
         let vintage = Vintage::of_repo(&root);
-        let rows = crate::cmd::replay::collect(&root);
+        // The log was read above, and a tree or a node under it may still be lost. The member
+        // keeps every count that does not rest on the replay (#3138).
+        let (rows, unread) = match crate::cmd::replay::collect(&root) {
+            Ok(rows) => (rows, None),
+            Err(why) if show_paths => (Vec::new(), Some(why.to_string())),
+            Err(why) => (Vec::new(), Some(unnamed(&root, &why.to_string()))),
+        };
         // The vintage control, applied to the population rather than per metric. Accretion
         // has no vintage-gated verb, but `inquiry` was fitted over repositories whose vendored
         // prelude has the `phase` verb and a closed vocabulary, and a band fitted over the
         // template's earlier derivations would be fitted over a different population.
-        if vintage.has_phase_verb && vintage.vocabulary_is_closed {
+        if let Some(why) = unread {
+            out_of_vintage.push(accretion::Excluded {
+                letter: letter(i),
+                reason: format!("its corpus was not replayed, so it has no series: {why}"),
+            });
+        } else if vintage.has_phase_verb && vintage.vocabulary_is_closed {
             trajectories.push(accretion::Trajectory {
                 letter: letter(i),
                 points: trajectory(&root, &rows, m.commits),

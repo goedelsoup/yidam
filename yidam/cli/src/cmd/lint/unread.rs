@@ -18,7 +18,7 @@ use crate::cmd::sangha::Resolution;
 /// corpus. A finding's text is written into the baseline, where that path would differ on
 /// every machine. Where git died of an earlier failure, as a partial clone does when it cannot
 /// fetch, the last thing it said is the one about this call.
-pub(super) fn said(call: &str, why: &Error) -> Error {
+pub(crate) fn said(call: &str, why: &Error) -> Error {
     let root = why.root_cause().to_string();
     let words = root
         .split_once(" failed: ")
@@ -34,11 +34,45 @@ pub(super) fn said(call: &str, why: &Error) -> Error {
 /// Outside a repository, and in one with no commit yet, git fails at everything and every
 /// record is a draft. That is not a failure to report. It is asked only once a call has failed,
 /// so a repository git reads pays nothing for it.
-pub(super) fn reason(root: &Path, why: &Error) -> Option<String> {
+pub(crate) fn reason(root: &Path, why: &Error) -> Option<String> {
     match has_history(root) {
         Ok(false) => None,
         Ok(true) | Err(_) => Some(crate::yaml_text::one_line(&format!("{why:#}"))),
     }
+}
+
+/// What a call read, for a caller that has nowhere but an error to say why it could not.
+///
+/// Where there was nothing to ask about the answer is the empty one, as [`reason`] has it.
+pub(crate) fn asked<T: Default>(root: &Path, read: Result<T>) -> Result<T> {
+    read.or_else(|why| match reason(root, &why) {
+        Some(why) => Err(anyhow::anyhow!(why)),
+        None => Ok(T::default()),
+    })
+}
+
+/// The inquiry branches, or why git could not list them.
+pub(crate) fn phase_refs(root: &Path) -> Result<Vec<crate::git::PhaseRef>> {
+    let read = crate::git::read_phase_refs(root).map_err(|why| said("for-each-ref", &why));
+    asked(root, read)
+}
+
+/// [`crate::git::history_is_whole`], or why git could not say.
+///
+/// A repository git refuses reads there as one with no whole history, which is what a thin
+/// clone is. Asked only where it did, so a whole clone pays nothing for the difference.
+pub(crate) fn history_is_whole(root: &Path) -> Result<bool> {
+    if crate::git::history_is_whole(root) {
+        return Ok(true);
+    }
+    let head = crate::git::names_commit(root, "HEAD").map_err(|why| said("rev-parse", &why));
+    asked(root, head).map(|_| false)
+}
+
+/// Every tracked path under `root`, or why git could not list them.
+pub(crate) fn tracked(root: &Path) -> Result<Vec<String>> {
+    let listed = crate::git::Git::new(root).arg("ls-files").nul_fields();
+    listed.map_err(|why| said("ls-files", &why))
 }
 
 /// Whether there is a history to ask about: a repository whose `HEAD` names a commit.

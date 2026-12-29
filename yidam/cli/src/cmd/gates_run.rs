@@ -203,7 +203,8 @@ impl GatesRunArgs {
 
 /// The range `lint` is given, said aloud where it is not the one the caller would expect.
 ///
-/// `lint` reads a range git cannot resolve as no commits, which looks like a clean log.
+/// `lint` refuses a range that names nothing here. A forge's job may not have the branch the
+/// range names, so this says so and hands `lint` a range of no commits.
 fn commits(root: &Path, asked: Option<String>) -> Option<String> {
     let resolves = |rev: &str| {
         crate::git::Git::new(root)
@@ -213,8 +214,9 @@ fn commits(root: &Path, asked: Option<String>) -> Option<String> {
             .is_some()
     };
     if let Some(range) = asked {
-        if !resolves(&range) {
+        if crate::git::subjects::unknown_range(root, &range).is_some() {
             println!("`{range}` does not resolve here, so no commit's verb is checked.");
+            return resolves("HEAD").then(|| "HEAD..HEAD".to_string());
         }
         return Some(range);
     }

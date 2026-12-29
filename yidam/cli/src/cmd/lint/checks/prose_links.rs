@@ -107,6 +107,7 @@ fn row_unresolved(
     let found = tables.iter().find(|t| match t {
         Table::Invalid { entry_rel, .. } => entry_of(entry_rel),
         Table::Read { decl, .. } => entry_of(&decl.entry_rel),
+        Table::Unlisted { .. } => false,
     });
     let (decl, rows) = match found {
         None => {
@@ -115,7 +116,7 @@ fn row_unresolved(
                 link.target
             ))
         }
-        Some(Table::Invalid { .. }) => return None,
+        Some(Table::Invalid { .. } | Table::Unlisted { .. }) => return None,
         Some(Table::Read { decl, rows, .. }) => (decl, rows),
     };
     if decl.key.is_empty() {

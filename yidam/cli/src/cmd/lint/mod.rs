@@ -786,7 +786,20 @@ const ROSTER: &[Entry] = &[
         spec: &uncited::DECISION_UNCITED,
         asked: Asked::Always,
         run: |i| {
-            uncited::decision_uncited(i.decisions(), i.nodes(), i.prose_links(), i.authored_text())
+            let text = i.authored_text();
+            let mut check =
+                uncited::decision_uncited(i.decisions(), i.nodes(), i.prose_links(), &text.files);
+            // The files git would have named are where most records are cited from (#3138).
+            if let Some(why) = &text.unread {
+                for v in &mut check.violations {
+                    v.detail = format!(
+                        "{} — but git could not be asked which files this repository tracks, so \
+                         only `.yidam/`, `docs/` and the README were read for it: {why}",
+                        v.detail
+                    );
+                }
+            }
+            check
         },
     },
     Entry {
@@ -1031,7 +1044,12 @@ const ROSTER: &[Entry] = &[
         spec: &commits::UNRECOGNIZED_VERB,
         asked: Asked::WithCommits,
         run: |i| {
-            let subjects = crate::git::subjects::read_subjects(i.root(), i.opts().range.as_deref());
+            let range = i.opts().range.as_deref();
+            let read = crate::git::subjects::try_read_range(i.root(), range);
+            let subjects = match unread::asked(i.root(), read) {
+                Ok(subjects) => subjects,
+                Err(why) => return commits::unread(range, &why),
+            };
             // `[object] paths`, or one register if the repository declares no object — which
             // is every repository that has not written the key, and every one that ran this
             // before the key existed.
@@ -1344,6 +1362,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
     refuse_unloadable(&root, &crate::config::Config::at(&root))?;
+    crate::git::subjects::refuse_unknown_range(&root, opts.range.as_deref())?;
     let sides = match opts.resolve {
         false => None,
         // Read before the checks run, so a merge that cannot be made is refused first.

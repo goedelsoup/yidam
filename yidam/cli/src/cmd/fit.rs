@@ -182,10 +182,11 @@ fn policy_word(policy: &EdgePolicy) -> &'static str {
 /// relationship that was authored, dropped and authored again dates from the second
 /// authoring. A pair that holds only in uncommitted edits has no entry.
 ///
-/// Empty where history cannot say: see [`crate::git::history_is_whole`].
-pub(crate) fn undeclared_since(root: &Path) -> HashMap<(String, String), history::Age> {
-    if !crate::git::history_is_whole(root) {
-        return HashMap::new();
+/// Empty where history cannot say: see [`crate::git::history_is_whole`]. An error where git
+/// could not read it.
+pub(crate) fn undeclared_since(root: &Path) -> Result<HashMap<(String, String), history::Age>> {
+    if !crate::cmd::lint::unread::history_is_whole(root)? {
+        return Ok(HashMap::new());
     }
     // Value is (sha, ts, index of the frame the condition began at); the index becomes a
     // count once the walk is over, as in `history::age_while`.
@@ -216,8 +217,8 @@ pub(crate) fn undeclared_since(root: &Path) -> HashMap<(String, String), history
                 .or_insert_with(|| (f.sha.to_string(), f.ts, frames));
         }
         frames += 1;
-    });
-    since
+    })?;
+    Ok(since
         .into_iter()
         .map(|(pair, (sha, ts, first))| {
             (
@@ -230,7 +231,7 @@ pub(crate) fn undeclared_since(root: &Path) -> HashMap<(String, String), history
                 },
             )
         })
-        .collect()
+        .collect())
 }
 
 fn since_of(age: &history::Age) -> Since {
@@ -627,11 +628,18 @@ pub(crate) fn fit(
         bare
     } else {
         let ages = if bare.totals.undeclared_relationships > 0 {
-            undeclared_since(&root)
+            // Left out as in a thin clone, and said: every other reading is of the working tree.
+            undeclared_since(&root).unwrap_or_else(|why| {
+                crate::stderr::log_line!(
+                    "warning: git could not be asked how long each relationship has been \
+                     undeclared: {why}"
+                );
+                none
+            })
         } else {
             none
         };
-        let reviews = crate::cmd::review::reviews(read.root(), read.classes());
+        let reviews = crate::cmd::review::reviews(read.root(), read.classes()).warned();
         fit_data(&read, class, &ages, &reviews)
     };
     if class.is_none() {
@@ -1068,14 +1076,14 @@ mod tests {
         node(root, "gage", "a", &[("feeds", "gage/b.yml")], &[]);
         node(root, "gage", "b", &[], &[]);
         commit(root, "declared and authored");
-        assert!(undeclared_since(root).is_empty());
+        assert!(undeclared_since(root).unwrap().is_empty());
 
         write(root, GAGE, &class_file("gage", ""));
         let removed = commit(root, "the declaration goes");
         node(root, "gage", "c", &[], &[]);
         commit(root, "an unrelated node");
 
-        let ages = undeclared_since(root);
+        let ages = undeclared_since(root).unwrap();
         let age = &ages[&pair("gage", "feeds")];
         assert_eq!(age.sha, removed);
         assert_eq!(age.commits, 2, "the removing commit and the one at HEAD");
@@ -1095,7 +1103,7 @@ mod tests {
         node(root, "gage", "a", &[("feeds", "gage/b.yml")], &[]);
         let second = commit(root, "second authoring");
 
-        let ages = undeclared_since(root);
+        let ages = undeclared_since(root).unwrap();
         let age = &ages[&pair("gage", "feeds")];
         assert_eq!(age.sha, second);
         assert_eq!(age.commits, 1);
@@ -1113,7 +1121,7 @@ mod tests {
         write(root, "README.md", "x\n");
         commit(root, "elsewhere");
 
-        let ages = undeclared_since(root);
+        let ages = undeclared_since(root).unwrap();
         let age = &ages[&pair("gage", "feeds")];
         assert_eq!((age.sha.as_str(), age.commits), (first.as_str(), 1));
     }
@@ -1130,7 +1138,7 @@ mod tests {
         commit(root, "authored");
         node(root, "gage", "b", &[("near", "gage/a.yml")], &[]);
 
-        let ages = undeclared_since(root);
+        let ages = undeclared_since(root).unwrap();
         let r = fit_data(&Corpus::open(root), None, &ages, &Reviews::default());
         let gage = class(&r, "gage");
         let since = |name: &str| {
@@ -1154,7 +1162,7 @@ mod tests {
         write(root, GAGE, &class_file("gage", ""));
         node(root, "gage", "a", &[("feeds", "gage/b.yml")], &[]);
         node(root, "gage", "b", &[], &[]);
-        assert!(undeclared_since(root).is_empty());
+        assert!(undeclared_since(root).unwrap().is_empty());
     }
 
     /// A boundary commit looks like a root, and would date everything to itself.
@@ -1168,7 +1176,7 @@ mod tests {
         commit(root, "authored");
         node(root, "gage", "c", &[], &[]);
         commit(root, "more");
-        assert_eq!(undeclared_since(root).len(), 1);
+        assert_eq!(undeclared_since(root).unwrap().len(), 1);
 
         let clones = tempfile::tempdir().unwrap();
         git(
@@ -1182,7 +1190,9 @@ mod tests {
                 "shallow",
             ],
         );
-        assert!(undeclared_since(&clones.path().join("shallow")).is_empty());
+        assert!(undeclared_since(&clones.path().join("shallow"))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1206,7 +1216,9 @@ mod tests {
                 "partial",
             ],
         );
-        assert!(undeclared_since(&clones.path().join("partial")).is_empty());
+        assert!(undeclared_since(&clones.path().join("partial"))
+            .unwrap()
+            .is_empty());
     }
 
     // ── review ────────────────────────────────────────────────────────────────

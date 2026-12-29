@@ -94,6 +94,7 @@ mod fleet_check;
 mod gather;
 mod git_hygiene;
 mod git_spawns;
+mod git_unread;
 mod graph_and_count_readers_args;
 mod graph_declarations;
 mod graph_dotted_root;

@@ -155,7 +155,7 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
     let catalog_entries = read.catalog_paths().len();
     // Expired source records, shown only when there are any. A corpus that declared no TTL
     // is asking nothing here, and a permanent `· 0 expired` is a number nobody can act on.
-    let catalog_expired = crate::cmd::lint::ttl::ages(
+    let ages = crate::cmd::lint::ttl::ages(
         read.sources(),
         &crate::cmd::lint::ttl::committed_dates(&root, &catalog),
         // Strictly (#2318): the projection mode below reads the same file and stops on it, so
@@ -165,10 +165,19 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
             .split('T')
             .next()
             .unwrap_or_default(),
-    )
-    .iter()
-    .filter(|a| a.overdue_days().is_some())
-    .count();
+    );
+    // Said beside the count and not in it: the line below is a block `regen` compares.
+    if let Some(why) = ages
+        .iter()
+        .filter(|a| a.undatable())
+        .find_map(|a| a.unread.as_ref())
+    {
+        crate::stderr::log_line!(
+            "warning: git could not be asked when the catalog was committed, so an entry that \
+             has expired may not be counted: {why}"
+        );
+    }
+    let catalog_expired = ages.iter().filter(|a| a.overdue_days().is_some()).count();
 
     let mode = crate::projection::mode(&root)?;
     let genesis = match mode.generated_by() {
@@ -210,7 +219,13 @@ pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> 
         // which is the property [`the_gate_survives_a_phase_ref_appearing`] asserts. A tally
         // computed and discarded would still make the text path's behaviour depend on which
         // refs a checkout happens to hold, the moment anyone renders it again.
-        let phases = phase_tally(&root);
+        let phases = phase_tally(&root).unwrap_or_else(|why| {
+            crate::stderr::log_line!(
+                "warning: git could not be asked for the inquiry branches, so each count of them \
+                 is 0: {why}"
+            );
+            Default::default()
+        });
         // Read only here, for the same reason as `phases` above: a stat of `.yidam/index/`
         // answers about one machine, and the block is committed. See [`status`].
         let index_present = yidam_index_dir(&root).exists();
