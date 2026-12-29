@@ -363,10 +363,8 @@ fn undeclared_tags_in(
 #[cfg(test)]
 mod tests {
     use super::super::edges::node_standing;
-    use super::super::{
-        claims_in_node, count_in_node, count_in_source, has_open_claim, is_question_node,
-        ClaimScope,
-    };
+    use super::super::serve::{claims_in_node, ClaimScope};
+    use super::super::{count_in_node, count_in_source, has_open_claim, is_question_node};
     use super::*;
     use tempfile::TempDir;
 

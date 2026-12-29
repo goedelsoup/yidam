@@ -407,7 +407,8 @@ pub(super) fn has_word(hay: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{claims_in_node, count_in_source};
+    use super::super::count_in_source;
+    use super::super::serve::claims_in_node;
     use super::*;
 
     // ── unanswerable open claims (RFC-0061) ───────────────────────────────────

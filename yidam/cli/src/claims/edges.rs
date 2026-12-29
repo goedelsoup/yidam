@@ -13,9 +13,10 @@
 //! corpus that tags none reads exactly as it did before this existed.
 
 use super::fields::LINKS_KEY;
+use super::serve::{claims_in_node, ClaimScope, ServedClaim};
 use super::statement::indent_of;
 use super::tags::{parse_tag, terminal_reason};
-use super::{claims_in_node, ClaimCounts, ClaimScope, ServedClaim, INFERENCE, OPEN, VERIFIED};
+use super::{ClaimCounts, INFERENCE, OPEN, VERIFIED};
 
 /// The spellings a link's `claim_tag` holds — one, or one per list entry.
 ///

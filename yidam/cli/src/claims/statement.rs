@@ -411,7 +411,7 @@ pub(super) fn statement_around(
 
 #[cfg(test)]
 mod tests {
-    use super::super::claims_in_node;
+    use super::super::serve::claims_in_node;
     use super::*;
 
     /// A tag written mid-sentence carries the whole sentence, not the half before it.
