@@ -18,8 +18,12 @@
 //! on: a **symlink at the crate root** (git mode `120000`), which cargo dereferences when
 //! packaging, so the crate carries the bytes and the repository keeps one copy.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+
 use walkdir::WalkDir;
+
+use crate::common;
 
 /// `yidam/cli/`, the crate root — the boundary `cargo package` will not reach past.
 fn crate_root() -> PathBuf {
@@ -139,6 +143,31 @@ fn every_compiled_in_file_is_inside_the_crate_root() {
     }
 }
 
+/// Every path under `yidam/cli` that git holds as a link, relative to it.
+fn committed_links() -> BTreeSet<String> {
+    common::git::out(&crate_root(), &["ls-files", "-s", "-z", "--", "."])
+        .split('\0')
+        .filter_map(|row| {
+            // `<mode> <sha> <stage>\t<path>`
+            let (meta, path) = row.split_once('\t')?;
+            meta.starts_with("120000 ").then(|| path.to_string())
+        })
+        .collect()
+}
+
+/// The links `docs/contributing.md` tells a clone without `core.symlinks` to check out again.
+fn documented_links() -> BTreeSet<String> {
+    let page = common::repo_root().join("docs/contributing.md");
+    let text = std::fs::read_to_string(&page)
+        .unwrap_or_else(|e| panic!("{} unreadable: {e}", page.display()));
+    text.lines()
+        .find_map(|l| l.strip_prefix("git checkout -- "))
+        .expect("docs/contributing.md no longer has the `git checkout --` line naming the links")
+        .split_whitespace()
+        .map(|p| p.strip_prefix("yidam/cli/").unwrap_or(p).to_string())
+        .collect()
+}
+
 /// The crate-root symlinks are committed AS symlinks, not as copies of their targets.
 ///
 /// A symlink replaced by a real file is invisible in every build and in this test's other
@@ -146,13 +175,23 @@ fn every_compiled_in_file_is_inside_the_crate_root() {
 /// lost is the single copy: the file at the crate root and the one under `yidam/prelude/` or
 /// `yidam/sdks/` become two files free to drift, and the drift shows up as a binary enforcing a
 /// rule that no longer matches the one a reader inspects after bootstrap.
+///
+/// The set is read from git, so a sixth link is covered when it is added (#3018). That alone
+/// would miss a copy once it is committed, because git then holds no link there to check. So the
+/// set must also be the one `docs/contributing.md` names, which a replaced link leaves behind.
 #[test]
 fn the_crate_root_indirections_are_symlinks() {
-    let root = crate_root();
-    let mut checked = 0;
+    let committed = committed_links();
+    assert_eq!(
+        committed,
+        documented_links(),
+        "the links git holds under yidam/cli (left) are not the ones docs/contributing.md names \
+         (right). If one was replaced by a copy, restore it: a copy is free to drift from its \
+         original. If one was added or removed on purpose, update that page."
+    );
 
-    for name in ["policy", "mcp-contract.json", "example-corpora"] {
-        let path = root.join(name);
+    for name in &committed {
+        let path = crate_root().join(name);
         let meta = std::fs::symlink_metadata(&path)
             .unwrap_or_else(|e| panic!("yidam/cli/{name} is not present ({e})"));
         assert!(
@@ -161,10 +200,7 @@ fn the_crate_root_indirections_are_symlinks() {
              package bytes that live outside it while the repository keeps one \
              copy of them; a copy here is a second copy, and the two are free to drift."
         );
-        checked += 1;
     }
-
-    assert_eq!(checked, 3, "the symlink roster was not walked");
 }
 
 /// Anything compiled in from `OUT_DIR` is something a build script actually writes.
