@@ -20,8 +20,9 @@
 //! `mise.yidam.toml` and execute them under `sh` against fixtures. Restating the logic in
 //! Rust would grade a second implementation and let the real one drift — and the real one is
 //! three escaping layers deep (a TOML multi-line string, read back by a test, run through
-//! sh), which is where the two bugs this file found actually lived: a stray double space that
-//! made the write-back emit `["a", "", "b"]`.
+//! sh), which is where the bugs this file found actually lived.
+//!
+//! That a re-vendor keeps the declaration is `re_vendor_pin.rs`'s.
 
 use crate::common::repo_root;
 use std::process::Command;
@@ -162,38 +163,6 @@ fn the_source_build_passes_the_declared_features_to_cargo() {
         &format!("{read}\n{flag}\nprintf '%s' \"$features\""),
     );
     assert_eq!(got, "--features export-sqlite,index");
-}
-
-/// The write-back round-trips: what `yidam-vendor-update` re-emits parses, and parses back to
-/// the list it was given.
-///
-/// This is the assertion that caught the real bug. With a double space in `required`, the
-/// `sed` that quotes it produced `["export-sqlite", "", "index"]` — valid TOML naming a
-/// feature that is the empty string, which no release will ever carry, so the repository
-/// would have compiled forever and never been told why.
-#[test]
-fn the_declaration_survives_a_re_vendor() {
-    let dir = scratch(DECLARED);
-    let read = line_of("yidam-vendor-update", "required=$(sed -n");
-    let quote = line_of("yidam-vendor-update", "quoted=$(echo $required");
-    let got = sh(
-        dir.path(),
-        &format!("{read}\n{quote}\nprintf 'features = [\"%s\"]' \"$quoted\""),
-    );
-    let back: toml::Table = got
-        .parse()
-        .unwrap_or_else(|e| panic!("{got:?} is not TOML: {e}"));
-    let list: Vec<String> = back["features"]
-        .as_array()
-        .expect("an array")
-        .iter()
-        .map(|v| v.as_str().expect("a string").to_string())
-        .collect();
-    assert_eq!(
-        list,
-        vec!["export-sqlite", "index"],
-        "round-tripped as {got:?}"
-    );
 }
 
 /// The comparison a refusal runs on: what the release carries, against what is required.

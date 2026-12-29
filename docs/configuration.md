@@ -52,7 +52,7 @@ features = ["export-sqlite"]
 |---|---|
 | `features` | Features this repository's `yidam` binary must have beyond the released default set |
 
-The only part of this file you write. Every path that can produce a binary reads it:
+Every path that can produce a binary reads it:
 
 | Path | What it does |
 |---|---|
@@ -64,8 +64,10 @@ On a Linux host below glibc 2.39, `yidam-build-source` compiles the default set 
 `vector-read` and adds these features to it. If a declared feature asks for `vector-read`, it
 warns and compiles what you asked for.
 
-Declare features here. A template update preserves `[build]` but replaces `mise.yidam.toml`.
-Keep the array on one line so the build scripts can read it.
+Declare features here. A template update replaces `mise.yidam.toml`. In `.yidam.toml` it moves the
+five `[yidam]` fields above and keeps every other byte, your own tables and comments included.
+It stops before changing anything if it cannot edit the file.
+Keep the array on one line so the build scripts can read it. The update warns when they cannot.
 The updater can still use a release that includes every requested feature.
 
 A template pin written before `cli/v0.37.0` also has a `template` field. It named the nearest tag

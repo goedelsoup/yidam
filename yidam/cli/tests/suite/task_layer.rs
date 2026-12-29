@@ -1952,7 +1952,7 @@ fn a_re_vendor_takes_a_branch_given_in_full() {
         let (ok, stderr, pinned) = vendor(name);
         assert!(ok, "{name}: {stderr}");
         assert!(
-            pinned.contains(&format!("commit    = \"{expected}\"")),
+            pinned.contains(&format!("commit = \"{expected}\"")),
             "{name}: {pinned}"
         );
     }
