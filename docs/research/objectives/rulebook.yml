@@ -1,0 +1,7 @@
+objectives:
+  - id: which-wording-governs
+    question: Which wording of each rule is in force?
+    cohort: rule
+    requires:
+      - name: a recorded wording
+        met: provision -words-> rule

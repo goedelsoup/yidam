@@ -82,6 +82,8 @@ is clicked. Contents top-to-bottom:
 - class badge + `[verified]`/`[inference]`/`[open]` markers found in the body
 - the description as prose in serif, 16px/1.7, each claim marker drawn where it
   is written, so it reads against its own sentence
+- a relative link in prose opens the entry it names. One to a file the page does
+  not hold shows its words alone, and never its path
 - properties as a definition list; unknown fields shown, not hidden. A file the
   CLI cannot parse says so
 - the file as written, in a closed disclosure group
