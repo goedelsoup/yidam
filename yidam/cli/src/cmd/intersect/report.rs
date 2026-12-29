@@ -236,6 +236,13 @@ pub struct Failure {
     pub row: Option<String>,
 }
 
+impl Failure {
+    /// Whether this is a failure of `norm` in `layer`. One with no layer is of every layer's.
+    pub(crate) fn is_of(&self, layer: &str, norm: &str) -> bool {
+        self.norm == norm && self.layer.as_deref().is_none_or(|l| l == layer)
+    }
+}
+
 /// A closed report word. Spelled through this alias where a row is read back, since serde
 /// would borrow a field it sees written as `&str` from the input.
 pub(crate) type Word = &'static str;
