@@ -16,7 +16,7 @@ use yidam_core::yaml::Value;
 
 use super::migrate::{record_file, record_text, MigrateReport, Operation, Unfinished};
 use super::migrate_write::{perform, Record, Step, Text};
-use super::yaml_text::{needs_escape, quoted};
+use crate::yaml_text::{needs_escape, quoted};
 
 /// One file as a plan read it and as it leaves it. `None` is a file that does not exist.
 #[derive(Debug, Clone)]
@@ -195,7 +195,7 @@ fn draft(id: &str, record: &str, report: &MigrateReport) -> String {
 
 /// `value` as a YAML scalar on one line that reads back as exactly that text.
 pub(super) fn token(value: &str) -> String {
-    super::migrate::yaml_token(value)
+    crate::yaml_text::scalar(value)
 }
 
 /// Whether `text` reads as `want`: the check every rewritten file passes before it is planned.

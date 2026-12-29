@@ -42,11 +42,12 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
-use super::migrate::{file_eol, raw_scalar_on, rel, settle_ends, unquoted, MigrateReport};
+use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
 use super::rename::{join_lines, split_lines, Edit, Unhandled};
 use crate::parse::parse_frontmatter;
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
+use crate::yaml_text::{raw_scalar_on, unquoted};
 
 const COMMIT: &str = "commit";
 const REPO: &str = "repo";
@@ -206,15 +207,7 @@ fn key_column(line: &str) -> usize {
 /// Read one entry: its unpinned `file` locations, and the reads its body dates.
 fn scan(file: &str, text: &str) -> Scan {
     let lines: Vec<&str> = text.lines().collect();
-    if lines.first().map(|l| l.trim_end()) != Some("---") {
-        return Scan::Nothing;
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| l.trim_end() == "---")
-        .map(|i| i + 1)
-    else {
+    let Some(close) = crate::parse::closing_fence_line(text) else {
         return Scan::Nothing;
     };
     let skip = |line: usize, why: String| Unhandled {

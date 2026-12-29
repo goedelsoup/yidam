@@ -4,9 +4,9 @@ use flate2::Compression;
 use std::io::Write;
 use tar::Builder;
 
-use super::yaml_text::quoted;
 use crate::model::{load_domain_model, DomainModel};
 use crate::paths::resolve_root;
+use crate::yaml_text::quoted;
 
 fn add_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Result<()> {
     let mut header = tar::Header::new_gnu();

@@ -538,8 +538,8 @@ fn name_text(field: &Field) -> Option<String> {
 /// The one line a field's scalar is on, and the scalar as written.
 fn written(field: &Field) -> Option<(usize, String)> {
     let at = field.lines.iter().position(|l| !l.starts_with('#'))?;
-    let key = key_token(&field.lines[at])?;
-    super::migrate::raw_scalar_on(&field.lines[at], key).map(|(_, _, w)| (at, w))
+    let key = key_of(&field.lines[at])?;
+    crate::yaml_text::raw_scalar_on(&field.lines[at], key).map(|(_, _, w)| (at, w))
 }
 
 fn node(
@@ -821,7 +821,7 @@ fn admit(p: &ClassProperty, f: &mut Field) -> Result<(), String> {
                 return Err(still);
             }
             if let Some((s, e, _)) =
-                key_token(&f.lines[at]).and_then(|k| super::migrate::raw_scalar_on(&f.lines[at], k))
+                key_of(&f.lines[at]).and_then(|k| crate::yaml_text::raw_scalar_on(&f.lines[at], k))
             {
                 f.lines[at].replace_range(s..e, &to);
             }

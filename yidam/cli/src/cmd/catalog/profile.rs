@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use crate::cmd::lint::tables::{held, resolves, tracked};
-use crate::cmd::yaml_text::{one_line, quoted, reads_bare};
 use crate::corpus::{parse_source, Corpus, Source};
 use crate::table::{self, Column, Declaration, Format, Rows};
+use crate::yaml_text::{one_line, quoted, reads_bare};
 
 /// A `key:` is drafted only on a table of at least this many rows.
 const KEY_MIN_ROWS: usize = 10;
@@ -1113,7 +1113,7 @@ mod tests {
             assert_eq!(v[0].as_str(), Some(s), "{yaml}");
         }
         let mut wrong = vec![];
-        for s in crate::cmd::yaml_text::AWKWARD {
+        for s in crate::yaml_text::AWKWARD {
             let yaml = format!("[{}]", scalar(s));
             let v = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(&yaml);
             if !v.is_ok_and(|v| v[0].as_str() == Some(s)) || yaml.lines().count() != 1 {

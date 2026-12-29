@@ -23,10 +23,10 @@
 
 use anyhow::{bail, Result};
 
-use crate::cmd::yaml_text::{quoted, reads_bare};
 use crate::parse::{
     ArtifactOrigin, ArtifactReading, CatalogArtifact, CatalogLocation, TextReading,
 };
+use crate::yaml_text::scalar;
 
 /// A document split at the frontmatter, losslessly.
 ///
@@ -139,24 +139,24 @@ fn render(a: &CatalogArtifact) -> Vec<String> {
         push("bytes", b.to_string());
     }
     if let Some(m) = &a.media_type {
-        push("media_type", quote_if_needed(m));
+        push("media_type", scalar(m));
     }
     if let Some(r) = &a.retrieved {
         push("retrieved", r.clone());
     }
     match &a.from {
         Some(ArtifactOrigin::Location(i)) => push("from", i.to_string()),
-        Some(ArtifactOrigin::Url(u)) => push("from", quote_if_needed(u)),
+        Some(ArtifactOrigin::Url(u)) => push("from", scalar(u)),
         None => {}
     }
     if let Some(r) = &a.resource {
-        push("resource", quote_if_needed(r));
+        push("resource", scalar(r));
     }
     if let Some(h) = &a.same_text_as {
         push("same_text_as", h.clone());
     }
     if let Some(v) = &a.vault {
-        push("vault", quote_if_needed(v));
+        push("vault", scalar(v));
     }
     if let Some(r) = a.redistributable {
         push("redistributable", r.to_string());
@@ -180,7 +180,7 @@ fn render_text(t: &TextReading, indent: &str) -> Vec<String> {
         out.push(format!("{indent}  sha256: {h}"));
     }
     if let Some(e) = &t.extractor {
-        out.push(format!("{indent}  extractor: {}", quote_if_needed(e)));
+        out.push(format!("{indent}  extractor: {}", scalar(e)));
     }
     out
 }
@@ -192,13 +192,13 @@ fn render_reading(r: &ArtifactReading, indent: &str) -> Vec<String> {
         fields.push(format!("sha256: {h}"));
     }
     if let Some(m) = &r.media_type {
-        fields.push(format!("media_type: {}", quote_if_needed(m)));
+        fields.push(format!("media_type: {}", scalar(m)));
     }
     if let Some(m) = &r.member {
-        fields.push(format!("member: {}", quote_if_needed(m)));
+        fields.push(format!("member: {}", scalar(m)));
     }
     if let Some(b) = &r.by {
-        fields.push(format!("by: {}", quote_if_needed(b)));
+        fields.push(format!("by: {}", scalar(b)));
     }
     fields
         .into_iter()
@@ -208,23 +208,6 @@ fn render_reading(r: &ArtifactReading, indent: &str) -> Vec<String> {
             format!("{indent}{lead}{f}")
         })
         .collect()
-}
-
-/// Quote a scalar YAML would otherwise read as something else.
-///
-/// A media type contains `/` and a URL contains `:` — the second is the one that matters,
-/// because `from: https://x` is a YAML mapping key error rather than a string. Conservative
-/// on purpose: quoting a value that did not need it is invisible, and failing to quote one
-/// that did makes the entry unparseable, which takes its citations and its TTL down with it.
-/// Past the characters named here, [`reads_bare`] asks the parser.
-fn quote_if_needed(v: &str) -> String {
-    let plain = !v.contains([':', '#', '{', '}', '[', ']', ',', '&', '*', '\'', '"'])
-        && v.parse::<f64>().is_err()
-        && reads_bare(v);
-    match plain {
-        true => v.to_string(),
-        false => quoted(v),
-    }
 }
 
 /// Append artifact records to an entry's `artifacts:` list, creating it if absent.
@@ -344,7 +327,7 @@ pub fn append_locations(text: &str, new: &[CatalogLocation]) -> Result<String> {
         }
         for (i, (k, v)) in fields.into_iter().enumerate() {
             let lead = if i == 0 { "- " } else { "  " };
-            rendered.push(format!("{indent}{lead}{k}: {}", quote_if_needed(v)));
+            rendered.push(format!("{indent}{lead}{k}: {}", scalar(v)));
         }
     }
     let mut out: Vec<String> = lines.iter().map(|s| (*s).to_string()).collect();
@@ -509,7 +492,7 @@ pub fn used_by_lines(text: &str) -> Result<Option<std::ops::Range<usize>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::yaml_text::AWKWARD;
+    use crate::yaml_text::AWKWARD;
 
     const ENTRY: &str = "\
 ---
@@ -568,7 +551,7 @@ The system of record. **Parameter 00060** is discharge.
         use yidam_core::yaml::{from_str, Value};
         let mut wrong = vec![];
         for v in AWKWARD {
-            let written = quote_if_needed(v);
+            let written = scalar(v);
             for yaml in [format!("k: {written}\n"), format!("{{ k: {written} }}\n")] {
                 let read = from_str::<Value>(&yaml).ok();
                 let held = read
@@ -582,7 +565,7 @@ The system of record. **Parameter 00060** is discharge.
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
         for plain in ["text/csv", "a b.txt", "yidam/0.37.0", "raw-1"] {
-            assert_eq!(quote_if_needed(plain), plain);
+            assert_eq!(scalar(plain), plain);
         }
     }
 

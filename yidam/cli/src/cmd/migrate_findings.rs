@@ -138,7 +138,8 @@ pub(crate) fn reconstruct(m: &Marked) -> Option<Finding> {
 /// changes nothing else, so a catalog entry with no frontmatter costs a misplaced block. This
 /// *removes the prose in the same breath*, so the same case would cost the question itself.
 fn writable(file: &str, text: &str) -> bool {
-    if file.ends_with(".md") && !text.trim_start_matches('\n').starts_with("---\n") {
+    let header = || crate::parse::split_frontmatter(text.trim_start_matches('\n'));
+    if file.ends_with(".md") && !matches!(header(), Ok(Some(_))) {
         return false;
     }
     findings::write(text, &findings::parse(text)).is_some()
@@ -275,6 +276,26 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2703: the opening fence was tested as the bytes `---\n`, so a CRLF entry, or one with a
+    /// blank after the dashes, was called unwritable while `propose` wrote a record into it.
+    #[test]
+    fn an_entry_is_writable_wherever_the_parser_reads_its_header() {
+        for text in [
+            "---\nname: a\n---\n\nBody.\n",
+            "---\r\nname: a\r\n---\r\n\r\nBody.\r\n",
+            "--- \nname: a\n---\n\nBody.\n",
+            "\n---\nname: a\n---\n\nBody.\n",
+        ] {
+            assert!(
+                crate::parse::parse_frontmatter(text).name.is_some(),
+                "{text:?}"
+            );
+            assert!(writable("catalog/a.md", text), "{text:?}");
+        }
+        assert!(!writable("catalog/a.md", "No header.\n"));
+        assert!(!writable("catalog/a.md", "---\nname: a\n"));
+    }
 
     const NODE: &str = "class: gage\nlabel: Canyon\ndescription: |\n  It measures flow.\nproperties:\n  claim_tag: verified\n";
 

@@ -25,11 +25,12 @@
 
 use std::path::Path;
 
-use super::migrate::{raw_scalar_on, rel, unquoted, MigrateReport};
+use super::migrate::{rel, MigrateReport};
 use super::rename::{Edit, Unhandled};
 use crate::parse::{parse_frontmatter, CATALOG_LOCATION_KINDS_RETIRED};
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
+use crate::yaml_text::{raw_scalar_on, unquoted};
 
 /// The kind every retired one becomes.
 const IDENTIFIER: &str = "identifier";
@@ -74,15 +75,7 @@ fn plan_entry(file: &str, text: &str) -> (Vec<Edit>, Vec<Unhandled>) {
     let lines: Vec<&str> = text.lines().collect();
     let mut edits = Vec::new();
     let mut skipped = Vec::new();
-    if lines.first().map(|l| l.trim_end()) != Some("---") {
-        return (edits, skipped);
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| l.trim_end() == "---")
-        .map(|i| i + 1)
-    else {
+    let Some(close) = crate::parse::closing_fence_line(text) else {
         return (edits, skipped);
     };
     let skip = |line: usize, why: String| Unhandled {
