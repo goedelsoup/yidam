@@ -703,6 +703,25 @@ pub struct DueConfig {
     /// superseded_after = 14
     /// ```
     pub superseded_after: Option<u32>,
+    /// The relationships by which a node rests on what it links to, for the `superseded` clock
+    /// (#2874).
+    ///
+    /// **The corpus names them, because nothing else says.** A class declares a relationship's
+    /// name and its two ends, and not whether the one supports the other. Each name is one the
+    /// classes already license, read in the direction a link is written: the node that writes
+    /// `depends-on` rests on its target.
+    ///
+    /// Named, the clock also lists each node resting on one that cites a changed source, until a
+    /// commit touches it at or after the one that touched the citing node. Absent, the clock looks
+    /// one link out from the source, as it always has.
+    ///
+    /// ```toml
+    /// [due]
+    /// superseded_after = 14
+    /// rests_on = ["depends-on"]
+    /// ```
+    #[serde(default)]
+    pub rests_on: Vec<String>,
     /// Days an open ask may stand against a pin its corpus has since moved from before it is
     /// due a re-read (#1467).
     ///

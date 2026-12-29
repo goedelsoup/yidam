@@ -124,6 +124,10 @@ and uses a later commit touching the node as evidence of review. Even a
 wording edit can clear it. At `gage-revised` the gage has changed, but Low flow
 still tells the reader to compare two periods. No automatic cascade rewrites it.
 
+A corpus can ask for the next link by naming relationships in
+[`[due] rests_on`](configuration.md#due-rests_on). This lab names none. Low flow would
+not be listed either way, because the gage links to it and not the reverse.
+
 ```sh
 git show gage-revised:.yidam/corpus/gage/canyon-outlet.yml
 git show gage-revised:.yidam/corpus/concept/low-flow.yml

@@ -623,7 +623,12 @@ s3-vectors = ["_outbound", "dep:tokio"]
 # verifying a JWT against it. All three are already in the default build through other
 # features, so the default build resolves no new package; only a build that asks for
 # `serve-http` alone gains any.
-serve-http = ["_outbound", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "tokio/sync", "tokio/time", "dep:base64"]
+#
+# `tokio/signal` is the one exception, and it is #2780: a served corpus told to stop finishes
+# the calls it has before it goes. It resolves one package the build did not have,
+# `signal-hook-registry`. The standard library has no way to catch a signal, and the other
+# route is a hand-written `sigaction` under `unsafe`, which this crate denies.
+serve-http = ["_outbound", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "tokio/net", "tokio/signal", "tokio/sync", "tokio/time", "dep:base64"]
 # `yidam catalog fetch` against a `url` or `url_template` location. **In the default set,
 # deliberately**, and for the reason `vault-s3`, `export-graph` and `serve-http` each give
 # rather than a new one: anything outside `default` ships code no pull request has compiled.

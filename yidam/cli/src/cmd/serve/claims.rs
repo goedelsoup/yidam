@@ -5,8 +5,9 @@ use serde_json::{json, Value};
 
 use super::graph::class_argument;
 use super::refusal::{Code, Refusal};
+use super::resolve::{aliases_json, find_node};
 use super::resources::has_open_claim;
-use super::tools::{aliases_json, find_node, internal};
+use super::tools::internal;
 use super::ServerState;
 
 /// Every open question the corpus holds — the node ones, and the edges (#857).

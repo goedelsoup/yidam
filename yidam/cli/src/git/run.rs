@@ -100,6 +100,13 @@ const SCRATCH_CONFIG: &[(&str, &str)] = &[
     ("submodule.recurse", "false"),
 ];
 
+/// Configuration for every `fetch`.
+///
+/// `git fetch` starts `git maintenance run --auto` and does not wait for it. Every fetch in this
+/// crate is into a scratch clone, and the process was still writing there while the clone was
+/// removed (#3010, #3068). A git before 2.29 does not know the key, and runs `gc --auto` as it did.
+const FETCH_CONFIG: &[(&str, &str)] = &[("maintenance.auto", "false")];
+
 /// The separator after which git reads no more options.
 ///
 /// A revision is a string from outside the program — a `--range` argument, a ref name out of
@@ -281,6 +288,13 @@ impl Git {
         // (#2893).
         if self.cwd.as_deref().is_some_and(crate::staged::in_scratch) {
             for (k, val) in SCRATCH_CONFIG {
+                v.push("-c".into());
+                v.push(format!("{k}={val}").into());
+            }
+        }
+        // Asked here and not of each caller, so a new fetch cannot leave it out.
+        if self.args.first().is_some_and(|a| a == "fetch") {
+            for (k, val) in FETCH_CONFIG {
                 v.push("-c".into());
                 v.push(format!("{k}={val}").into());
             }

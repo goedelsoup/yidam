@@ -3,9 +3,9 @@
 use serde_json::{json, Value};
 
 use super::refusal::{Code, Refusal};
+use super::resolve::{find_any_node, find_node, node_aliases};
 #[cfg(feature = "vector-read")]
 use super::tools::internal;
-use super::tools::{find_any_node, find_node, node_aliases};
 #[cfg(feature = "vector-read")]
 use super::Retrieval;
 use super::ServerState;
@@ -1217,6 +1217,12 @@ mod tests {
         assert_eq!(scores, bm25, "a degraded score is BM25's, not a fused one");
     }
 
+    /// A class filter naming no declared class is refused before anything is searched.
+    ///
+    /// The bug this closes is not that the answer was empty — it is that the answer was empty
+    /// and said nothing was wrong, which reads to a caller as a true negative. Searching first
+    /// and diagnosing after would have produced `class-unpopulated`, i.e. a sentence about the
+    /// corpus in answer to a typo.
     #[test]
     fn an_unknown_class_filter_is_rejected_before_the_search() {
         let mut state = test_state();

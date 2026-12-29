@@ -385,6 +385,7 @@ never comes due.
 | `phases_after` | A bounded inquiry ref not yet on the baseline | days |
 | `index_after` | Corpus files changed since the index was built | files |
 | `superseded_after` | A node citing a source that gained a new version since the node's last commit | days |
+| `rests_on` | Not an interval: the relationships [the `superseded` clock follows](#due-rests_on) past a citing node | names |
 | `asks_after` | An open ask in `.yidam/asks/<package>/` whose `pin:` the dependency has since moved from | days |
 | `template_after` | A release the template's origin has cut past the one `.yidam.toml`'s `release` names | releases |
 
@@ -554,6 +555,42 @@ without the property is not a subject.
 
 The clock reads this repository's nodes only. Its remedy is a person's. It is never a reason
 for [a cluster run](cluster-runs.md), because no step of a run moves a date.
+
+### `[due] rests_on`
+
+The relationships by which a node rests on what it links to, for `due`'s `superseded` clock.
+
+```toml
+[due]
+superseded_after = 14
+rests_on = ["depends-on"]
+```
+
+A class declares a relationship's name and its two ends. It does not say whether one supports the
+other, so the corpus says it here. Use the names your classes declare. The node that writes the
+link rests on its target. A relationship written from the evidence to the conclusion, such as
+`supports`, cannot be named.
+
+With the key set, the clock follows those links back from each node citing a changed source. It
+lists every node it reaches, with the path. There is no depth limit, and each node is listed once,
+so a cycle ends. A node that cites the source itself is listed for that and not again here. The
+walk stays in this corpus.
+
+**What discharges a listed node.** A commit touches it with, or after, one that touched the citing
+node its path starts from. Both must come after the source's new version. A node resting on two
+citing nodes needs that for each. Any edit counts, as it does for a citing node. An empty commit
+does not, so a conclusion that still holds needs an edit that says so.
+
+`superseded_after` sets the interval for both lists. It counts from the new version, so a long
+one can pass before the citing node is reviewed. The conclusion is then due at once.
+
+**Name few.** Measured on eight corpora, one to five support relationships listed 0 to 138 nodes
+for a source. Nine sources in ten listed 9 or fewer in seven of the eight. Following every
+relationship reached tens to hundreds.
+
+A name that no class declares and no link carries is reported on the row. The clock then reads
+`unmeasurable` where it would have read `ok`. Without the key the clock reads one link out. A
+release before this key refuses a config that holds it.
 
 ### `[due] ontology_after`
 

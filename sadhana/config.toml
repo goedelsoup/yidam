@@ -55,6 +55,12 @@
 # discharges it.
 # superseded_after = 14
 
+# The relationships by which a node rests on what it links to, as this corpus's classes name
+# them. With any named, the clock above also lists each node resting on one that cites a
+# changed source, until a commit touches it with or after the one that touched the citing node.
+# Name the few that carry support: every one named lengthens the list.
+# rests_on = ["depends-on"]
+
 # Days an open question in .yidam/asks/<package>/ may stand against a pin that corpus has
 # since moved from before it is due a re-read. The clock starts at the commit that moved the
 # pin in .yidam/tonpa/tonpa.lock; marking the ask answered, or moving its `pin:`, discharges it.

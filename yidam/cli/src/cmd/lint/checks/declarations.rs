@@ -1338,4 +1338,84 @@ mod tests {
         )
         .is_empty());
     }
+
+    /// **Where the two class models read a target apart, this check is the finding** (#2707).
+    /// `lint` reads a class through `ClassEdge`, which keeps a scalar as written, and `schema`
+    /// reads it through the SDK, which holds a target that is not a string as absent. The
+    /// source classes of one ontology then differ, here over a class whose name is the scalar:
+    /// `lint` reads it as pointed at and the SDK does not. Each spelling is either read alike,
+    /// or refused with the file by both, or reported here as an error.
+    #[test]
+    fn a_target_the_two_class_models_read_apart_is_one_this_check_reports() {
+        use crate::corpus::{edge_views, source_classes};
+        use std::collections::HashSet;
+        for (written, name, apart) in [
+            ("gage", "gage", false),
+            ("\"42\"", "42", false),
+            ("'true'", "true", false),
+            ("42", "42", true),
+            ("true", "true", true),
+            ("4.5", "4.5", true),
+            ("0x10", "0x10", true),
+            ("!class gage", "gage", false),
+        ] {
+            let files = [
+                (
+                    ".yidam/corpus/author.ont.yml".to_string(),
+                    format!(
+                        "edges:\n  - relationship: r\n    target: {written}\n    direction: out\n"
+                    ),
+                ),
+                (
+                    format!(".yidam/corpus/{name}.ont.yml"),
+                    "edges:\n  - relationship: q\n    target: elsewhere\n    direction: out\n"
+                        .to_string(),
+                ),
+            ];
+            let classes: Vec<Class> = files
+                .iter()
+                .map(|(rel, text)| Class::parse(rel.clone(), text.clone()))
+                .collect();
+            assert!(classes.iter().all(|c| c.malformed.is_none()), "{written}");
+            let by_lint = source_classes(&edge_views(&classes));
+            let contracts: Vec<_> = classes.iter().map(|c| c.contract().unwrap()).collect();
+            let by_schema: HashSet<String> = yidam_core::ontology::source_classes(&contracts)
+                .into_iter()
+                .collect();
+            assert_eq!(by_lint != by_schema, apart, "`target: {written}`");
+            assert_eq!(
+                edge_target_not_a_string(&classes).violations.len(),
+                usize::from(apart),
+                "`target: {written}`"
+            );
+        }
+
+        // A null target is absent to both, however it is spelled, and nothing is reported:
+        // `lint` once read `~` and `null` here as class names.
+        for written in ["~", "null", ""] {
+            let text =
+                format!("edges:\n  - relationship: r\n    target: {written}\n    direction: out\n");
+            let c = Class::parse(".yidam/corpus/author.ont.yml", text);
+            assert!(c.malformed.is_none(), "`target: {written}`");
+            assert_eq!(c.edges[0].target, "", "`target: {written}`");
+            assert_eq!(c.contract().unwrap().edges[0].target, "");
+            assert!(edge_target_not_a_string(std::slice::from_ref(&c))
+                .violations
+                .is_empty());
+        }
+
+        // A list or a mapping is refused with the file by both, in the words it always was:
+        // `malformed-yaml` names it, and neither model reads an edge from it.
+        for written in ["[gage]", "{class: gage}"] {
+            let text =
+                format!("edges:\n  - relationship: r\n    target: {written}\n    direction: out\n");
+            let c = Class::parse(".yidam/corpus/author.ont.yml", text);
+            assert_eq!(
+                c.malformed.as_deref(),
+                Some("expected string scalar at line 3, column 13"),
+                "`target: {written}`"
+            );
+            assert!(c.edges.is_empty() && c.contract().is_err());
+        }
+    }
 }

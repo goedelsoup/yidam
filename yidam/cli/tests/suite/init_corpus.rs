@@ -559,3 +559,44 @@ fn an_example_a_rule_ignores_is_refused_before_anything_is_written() {
     let r = run(d.path(), &["init", "--example", "rulebook"]);
     assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
 }
+
+/// #3027: `init` leaves the commit to the person, and `git add -A` leaves an ignored file out
+/// without a word, so a clone of the genesis commit held no corpus.
+#[test]
+fn a_corpus_a_rule_ignores_is_refused_before_anything_is_written() {
+    let d = empty_repo();
+    let rules = tempfile::tempdir().unwrap();
+    let excludes = rules.path().join("excl");
+    std::fs::write(&excludes, "*.yml\n").unwrap();
+    let excludes = excludes.to_str().unwrap();
+    common::git::git(d.path(), &["config", "core.excludesFile", excludes]);
+
+    let r = run(d.path(), &["init"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("git ignores 4 file(s) `init` writes")
+            && r.stderr
+                .contains(".yidam/corpus/concept.ont.yml  by `*.yml` at"),
+        "the refusal does not name the files and the rule:\n{}",
+        r.stderr
+    );
+    assert!(!d.path().join(".yidam").exists(), "something was written");
+    assert!(!d.path().join("AGENTS.md").exists());
+
+    // The remedy the refusal prints for a global rule, after which the same directory works.
+    assert!(r.stderr.contains("git config core.excludesFile /dev/null"));
+    common::git::git(d.path(), &["config", "core.excludesFile", "/dev/null"]);
+    let r = run(d.path(), &["init"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}
+
+/// Only a file `init` would write is asked about: a project's own `AGENTS.md` is left alone,
+/// so a rule covering that name takes nothing out of the commit `init` asks for.
+#[test]
+fn a_rule_over_a_file_init_leaves_alone_is_not_refused() {
+    let d = empty_repo();
+    std::fs::write(d.path().join("AGENTS.md"), "# Ours\n").unwrap();
+    std::fs::write(d.path().join(".git/info/exclude"), "AGENTS.md\n").unwrap();
+    let r = run(d.path(), &["init"]);
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+}

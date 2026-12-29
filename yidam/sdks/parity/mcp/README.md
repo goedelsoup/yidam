@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.66.0",
+    "contract": "0.67.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1135,6 +1135,16 @@ it accepts, the statuses it answers, and the codes it refuses with. They were in
 The Rust server's `http.rs` can answer no path or refusal that `transport.rs` does not list. Its
 unit tests compare that list with this section, then send every kind of request and compare what
 comes back.
+
+### A server told to stop (contract 0.67.0)
+
+A server that is told to stop answers the calls in progress and takes no other (#2780). From
+that moment `/readyz` and a new request to `/mcp` are refused `stopping`, a 503. `/healthz` still
+answers 200, and a request already being answered is answered before its connection closes.
+
+`stopping` is new on two paths that were already declared, so a request that worked may now be
+refused. That is why this is a minor and not a patch. How long the calls in progress are given is
+the server's to choose, and the refusal's words name it.
 
 ## Resources and prompts (contract 0.66.0)
 

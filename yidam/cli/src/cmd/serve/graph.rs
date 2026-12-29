@@ -3,10 +3,11 @@
 use serde_json::{json, Value};
 
 use super::refusal::{Code, Refusal};
-use super::tools::{
-    aliases_json, aliases_under, find_any_node, find_node, internal, node_aliases, unknown_node,
+use super::resolve::{
+    aliases_json, aliases_under, find_any_node, find_node, node_aliases, unknown_node,
     CANONICAL_IDS,
 };
+use super::tools::internal;
 use super::ServerState;
 
 /// A typed path over the graph — #263's half of hybrid anchoring that an agent can reach.
@@ -409,12 +410,6 @@ mod tests {
     use super::super::tools::tests::{aliased_state, call_ok};
     use super::*;
 
-    /// A class filter naming no declared class is refused before anything is searched.
-    ///
-    /// The bug this closes is not that the answer was empty — it is that the answer was empty
-    /// and said nothing was wrong, which reads to a caller as a true negative. Searching first
-    /// and diagnosing after would have produced `class-unpopulated`, i.e. a sentence about the
-    /// corpus in answer to a typo.
     /// Asking to span a repository with no dependencies is not an error.
     ///
     /// It answers locally and says `local`, which is what `yidam query --across` already does

@@ -996,6 +996,265 @@ fn a_touch_merged_in_after_the_version_discharges_it_whatever_its_date() {
     assert!(c.subjects.is_empty(), "{c:?}");
 }
 
+// ── what rests on a node that cites a changed source ─────────────────────────
+
+fn claim(root: &Path, stem: &str, label: &str, links: &[(&str, &str)]) {
+    let links: String = links
+        .iter()
+        .map(|(target, rel)| format!("  - target: {target}\n    relationship: {rel}\n"))
+        .collect();
+    node(
+        root,
+        &format!("concept/{stem}.yml"),
+        &format!("class: concept\nlabel: {label}\nlinks:\n{links}"),
+    );
+}
+
+const GAUGE: (&str, &str) = ("../../catalog/gauge.md", "sourced-from");
+const RESTS: &str = "[due]\nsuperseded_after = 14\nrests_on = [\"depends-on\"]\n";
+
+/// #2874's corpus. `b` and `c` cite the gauge and `d` rests on both; `f` rests on `d`; `near`
+/// links to `b` by a relationship nobody named. The gauge then gains a version.
+fn a_conclusion_two_links_out() -> tempfile::TempDir {
+    let tmp = repo();
+    let root = tmp.path();
+    gauge(root, &["aaaaaaaaaaaaaaaa"]);
+    claim(root, "b", "B", &[GAUGE]);
+    claim(root, "c", "C", &[GAUGE]);
+    claim(
+        root,
+        "d",
+        "D",
+        &[("b.yml", "depends-on"), ("c.yml", "depends-on")],
+    );
+    claim(root, "f", "F", &[("d.yml", "depends-on")]);
+    claim(root, "near", "Near", &[("b.yml", "related-to")]);
+    commit(root, "2026-01-10", "establish: the chain");
+    gauge(root, &["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]);
+    commit(root, "2026-02-01", "fetch: gauge changed");
+    config(root, RESTS);
+    tmp
+}
+
+fn superseded(root: &Path) -> Clock {
+    find(&clocks(root), "superseded").clone()
+}
+
+/// The path of each owed dependent, by file stem.
+fn paths(c: &Clock) -> Vec<String> {
+    c.dependents
+        .iter()
+        .map(|d| {
+            let stems: Vec<&str> = d
+                .path
+                .iter()
+                .map(|p| p.rsplit('/').next().unwrap().trim_end_matches(".yml"))
+                .collect();
+            assert!(d.node.ends_with(&format!("/{}.yml", stems.last().unwrap())));
+            stems.join(">")
+        })
+        .collect()
+}
+
+fn revise(root: &Path, day: &str, stems: &[&str]) {
+    for stem in stems {
+        let p = root.join(format!(".yidam/corpus/concept/{stem}.yml"));
+        let text = std::fs::read_to_string(&p).unwrap();
+        std::fs::write(&p, format!("{text}# read again {day}\n")).unwrap();
+    }
+    commit(root, day, "revise: read again");
+}
+
+#[test]
+fn what_rests_on_a_citing_node_is_listed_beside_it_with_its_path() {
+    let tmp = a_conclusion_two_links_out();
+    let c = superseded(tmp.path());
+    assert_eq!(c.state, State::Due, "{c:?}");
+    assert_eq!(c.subjects.len(), 2, "{c:?}");
+    assert_eq!(paths(&c), ["b>d", "b>d>f"], "{c:?}");
+    assert_eq!(c.overdue, 4, "{c:?}");
+    assert_eq!(c.dependents[0].entry, "gauge");
+    assert_eq!(c.dependents[0].changed_days, 28);
+    assert_eq!(c.targets().len(), 4, "{c:?}");
+}
+
+/// The gap the issue found: every citing node reviewed, and the conclusion not looked at.
+#[test]
+fn a_conclusion_stays_owed_after_the_nodes_it_rests_on_are_reviewed() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    revise(root, "2026-02-05", &["b", "c"]);
+    let c = superseded(root);
+    assert_eq!(c.state, State::Due, "{c:?}");
+    assert!(c.subjects.is_empty(), "{c:?}");
+    assert_eq!(paths(&c), ["b>d", "b>d>f"], "{c:?}");
+    assert!(!DueReport::new(vec![c.clone()], true).passed);
+
+    revise(root, "2026-02-06", &["d"]);
+    assert_eq!(paths(&superseded(root)), ["b>d>f"]);
+    revise(root, "2026-02-07", &["f"]);
+    let c = superseded(root);
+    assert_eq!(c.state, State::Ok, "{c:?}");
+    assert!(c.dependents.is_empty(), "{c:?}");
+}
+
+/// Read before the node it rests on was reviewed, a conclusion is owed again; it is measured
+/// against each citing node on its own.
+#[test]
+fn a_touch_counts_only_at_or_after_each_citing_nodes_own() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    revise(root, "2026-02-05", &["b"]);
+    revise(root, "2026-02-06", &["d", "f"]);
+    // `c` is still to be read, so `d` rests on one unread node.
+    assert_eq!(paths(&superseded(root)), ["c>d", "c>d>f"]);
+    revise(root, "2026-02-07", &["c"]);
+    let c = superseded(root);
+    assert!(c.subjects.is_empty(), "{c:?}");
+    assert_eq!(paths(&c), ["c>d", "c>d>f"], "{c:?}");
+    revise(root, "2026-02-08", &["d", "f"]);
+    assert_eq!(superseded(root).state, State::Ok);
+    // A later edit to a node already reviewed asks for nothing again.
+    revise(root, "2026-02-09", &["b"]);
+    assert_eq!(superseded(root).state, State::Ok);
+}
+
+#[test]
+fn a_conclusion_revised_in_the_same_commit_is_discharged() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    revise(root, "2026-02-05", &["b", "c", "d", "f"]);
+    assert_eq!(superseded(root).state, State::Ok);
+}
+
+#[test]
+fn a_cycle_of_dependencies_ends_and_lists_each_node_once() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    // d rests on f and f on d, d on itself, and c, which cites the gauge, on f.
+    let d = [
+        ("b.yml", "depends-on"),
+        ("f.yml", "depends-on"),
+        ("d.yml", "depends-on"),
+    ];
+    claim(root, "d", "D", &d);
+    claim(root, "c", "C", &[GAUGE, ("f.yml", "depends-on")]);
+    commit(root, "2026-02-04", "revise: a loop");
+    revise(root, "2026-02-05", &["b"]);
+    let c = superseded(root);
+    assert!(c.subjects.is_empty(), "{c:?}");
+    assert_eq!(
+        paths(&c),
+        ["b>d", "b>d>f"],
+        "a citing node is not a dependent: {c:?}"
+    );
+    revise(root, "2026-02-06", &["f"]);
+    assert_eq!(paths(&superseded(root)), ["b>d"]);
+    revise(root, "2026-02-07", &["d"]);
+    assert_eq!(superseded(root).state, State::Ok);
+}
+
+/// Without the key the row is what it was before there was one, in every state.
+#[test]
+fn a_corpus_that_names_no_relationship_reads_one_link_out() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    config(root, "[due]\nsuperseded_after = 14\n");
+    let c = superseded(root);
+    assert_eq!(
+        c.detail,
+        "2 node(s) past 14 day(s), longest 28 (gauge); 2 node(s) cite 1 of 1 source(s) from \
+         before its latest version"
+    );
+    assert!(c.dependents.is_empty(), "{c:?}");
+    revise(root, "2026-02-05", &["b", "c"]);
+    let c = superseded(root);
+    assert_eq!(c.state, State::Ok, "{c:?}");
+    assert_eq!(
+        c.detail,
+        "0 node(s) cite 0 of 1 source(s) from before its latest version"
+    );
+}
+
+/// With no corrected source the whole report is the one a corpus without the key prints.
+#[test]
+fn no_corrected_source_prints_what_it_printed_before() {
+    let tmp = repo();
+    let root = tmp.path();
+    gauge(root, &["aaaaaaaaaaaaaaaa"]);
+    claim(root, "b", "B", &[GAUGE]);
+    claim(root, "d", "D", &[("b.yml", "depends-on")]);
+    commit(root, "2026-01-10", "establish: the chain");
+    let said = |body: &str| {
+        config(root, body);
+        let report = DueReport::new(clocks(root), false);
+        (
+            render(&report, root),
+            serde_json::to_value(&report).unwrap(),
+        )
+    };
+    let named = said(RESTS);
+    assert_eq!(named, said("[due]\nsuperseded_after = 14\n"));
+    assert!(
+        named
+            .0
+            .contains("  ok    superseded no source holds a second version\n"),
+        "{}",
+        named.0
+    );
+}
+
+/// A misspelt name walks nothing, and a clean row over it would say nothing rests there.
+#[test]
+fn a_relationship_nothing_declares_is_named_and_reads_unmeasurable() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    revise(root, "2026-02-05", &["b", "c"]);
+    config(
+        root,
+        "[due]\nsuperseded_after = 14\nrests_on = [\"depend-on\"]\n",
+    );
+    let c = superseded(root);
+    assert_eq!(c.state, State::Unmeasurable, "{c:?}");
+    assert!(
+        c.detail
+            .contains("`rests_on` names `depend-on`, which no class declares"),
+        "{c:?}"
+    );
+    // Declared by a class and carried by no link, it is a relationship nobody has used yet.
+    node(
+        root,
+        "../corpus/concept.ont.yml",
+        "class: concept\nlabel: Concept\nedges:\n  - relationship: depend-on\n    target: concept\n",
+    );
+    assert_eq!(superseded(root).state, State::Ok);
+}
+
+#[test]
+fn the_text_report_caps_the_dependents_it_lists() {
+    let mut clock = Clock::new("superseded", "Q", State::Due, "many");
+    let row = |n: usize| Dependent {
+        node: format!(".yidam/corpus/concept/n{n}.yml"),
+        entry: "gauge".into(),
+        changed_days: 3,
+        path: ["b", "d", &format!("n{n}")]
+            .iter()
+            .map(|s| format!(".yidam/corpus/concept/{s}.yml"))
+            .collect(),
+    };
+    clock.dependents = (0..SUBJECTS_SHOWN + 2).map(row).collect();
+    let text = render(&DueReport::new(vec![clock], false), Path::new("/r"));
+    assert!(
+        text.contains(
+            ".yidam/corpus/concept/n0.yml — rests on concept/d, on concept/b, which cites gauge, \
+             changed 3 day(s) ago"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("… and 2 more resting on those"), "{text}");
+    assert!(!text.contains("n20.yml"), "{text}");
+}
+
 // ── the verdict, and the sentence about it ────────────────────────────────────
 
 /// Being owed is not a failure. `--strict` is the only thing that makes it one.

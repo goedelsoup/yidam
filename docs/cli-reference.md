@@ -973,6 +973,18 @@ game — Cargo.toml `package`: file changed (no parser for .toml), in 1 commit s
 
 The `superseded` clock compares a symbol pin's move the same way.
 
+**A conclusion can rest on a corrected source without citing it** (#2874). Name the relationships
+that carry support in [`[due] rests_on`](configuration.md#due-rests_on). The `superseded` clock then
+lists each node resting on one that cites the source. Each line gives the path back to it:
+
+```
+.yidam/corpus/claim/d.yml — rests on claim/a, which cites capacity, changed 3 day(s) ago
+```
+
+`--format json` carries the rows under `dependents`, with the whole `path`. A row stays until the
+node is touched with or after the node it rests on. `--strict` fails until then. The clock
+reads `ok` only once both have been looked at. Being listed does not make a node wrong.
+
 **A date a node carries is read against a window** (RFC-0090). A renewal or a filing date is a
 property, not an age the repository keeps. [`[[due.dates]]`](configuration.md#duedates) names a
 class, a `date` property and `within`, a count of days. A node is owed when its date is on or
@@ -1014,7 +1026,7 @@ The world does not stop moving because nobody committed.
 | `catalog` | `yidam propose`, which already drafts an `open:` against each expired source. A changed pinned read needs a person to re-read the file and move its `commit:` |
 | `questions` | A person. Deciding a question is answered is a resolution event, and Article V confines those to a sangha |
 | `phases` | A person. Settling a phase or abandoning it is not a mechanical consequence of a finding |
-| `superseded` | A person re-reading the source, and a commit to each node it lists. Any commit touching the node counts |
+| `superseded` | A person re-reading the source, and a commit to each node it lists. Any commit touching the node counts. A node listed for resting on another needs its commit with or after that one's |
 | `asks` | A person reading the far side at its new pin, then marking the ask `answered` (with `answered_at:`) or moving its `pin:` to the new commit |
 | `coverage` | A person adding an instance for each missing member, or narrowing the universe that lists it |
 | `template` | A person reading the release notes since the pin, then running `mise run yidam-vendor-update` |
@@ -3522,6 +3534,10 @@ with a gate over it. Creating one where you are standing is a larger thing to do
 `init` refuses and names the one line instead. It does not commit either. The first commit's
 subject is a `genesis:` naming your domain. `export` and `bundle` read it back later, and only
 you know the domain.
+
+It also refuses, before writing anything, where git ignores a file it would write. `git add -A`
+would leave that file out of the genesis commit without saying so. The message names each file and
+the rule (#3027).
 
 It refuses a tree that already holds a `.yidam/`, the way `clone` and `overlay` do. To add a
 class to a corpus that exists, write its `.ont.yml` beside the others.

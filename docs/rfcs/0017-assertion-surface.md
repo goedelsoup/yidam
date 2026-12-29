@@ -159,7 +159,7 @@ different answers:
 
 | Tool | Calls |
 |---|---|
-| `claims` | `claims.rs` extraction + `ClaimFields`, already loaded into `ServerState` |
+| `claims` | `claims/serve.rs` extraction + `ClaimFields`, already loaded into `ServerState` |
 | `licensed_edges` | `yidam_core::ontology::parse_class` for the edges, **keyed by the filename stem** — see below |
 | `check_subject` | `cmd::vocabulary::check_subject` — the same function `yidam vocabulary --check` returns, violations and all |
 | `claim_tags` | `claims::{VERIFIED, INFERENCE, OPEN}` |

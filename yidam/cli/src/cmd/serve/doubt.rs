@@ -119,7 +119,7 @@ pub(super) fn doubt(
             "`id` is required: the node the doubt is about, as `get_node` takes it.".into(),
         ));
     };
-    let Some(node) = super::tools::find_node(state, id) else {
+    let Some(node) = super::resolve::find_node(state, id) else {
         return Err(refused(format!(
             "`{id}` is not a node of this corpus. A doubt is recorded against one of this \
              corpus's own nodes, by the id `get_node` takes; a catalog entry or a dependency's \

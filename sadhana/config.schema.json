@@ -706,6 +706,14 @@
             "null"
           ]
         },
+        "rests_on": {
+          "default": [],
+          "description": "The relationships by which a node rests on what it links to, for the `superseded` clock\n(#2874).\n\n**The corpus names them, because nothing else says.** A class declares a relationship's\nname and its two ends, and not whether the one supports the other. Each name is one the\nclasses already license, read in the direction a link is written: the node that writes\n`depends-on` rests on its target.\n\nNamed, the clock also lists each node resting on one that cites a changed source, until a\ncommit touches it at or after the one that touched the citing node. Absent, the clock looks\none link out from the source, as it always has.\n\n```toml\n[due]\nsuperseded_after = 14\nrests_on = [\"depends-on\"]\n```",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "superseded_after": {
           "description": "Days a node may go on citing a source from before its latest version before it is due\na re-read (#1200).\n\n**Days, counted from the commit that recorded the version**, for the TTL's reason: a\nsource changed in the world, and a node resting on the old bytes does not rest on them\nany less for nobody having committed. `0` makes every such node due the day the version\narrives, which is what a corpus that means to re-read on every change will want.\n\n```toml\n[due]\nsuperseded_after = 14\n```",
           "format": "uint32",

@@ -127,6 +127,91 @@ fn a_source_with_two_versions_costs_no_second_read() {
     assert_eq!(catalog_log_spawns(root, &["cycle"]), 1);
 }
 
+/// What rests on a citing node, end to end (#2874): both reports carry the rows, `cycle` hands
+/// them to the act as targets, `--strict` fails on them, and they add no git process.
+#[test]
+fn a_conclusion_resting_on_a_reviewed_citation_is_owed() {
+    let tmp = versioned();
+    let root = tmp.path();
+    let config = |body: &str| std::fs::write(root.join(".yidam/config.toml"), body).unwrap();
+    let corpus = root.join(".yidam/corpus/concept");
+    std::fs::write(
+        corpus.join("rests.yml"),
+        "class: concept\nlabel: Rests\nlinks:\n  - target: cites.yml\n    relationship: depends-on\n",
+    )
+    .unwrap();
+    git(root, &["add", "."]);
+    git_at(
+        root,
+        &["commit", "-q", "-m", "add: a conclusion"],
+        "2026-01-04T00:00:00Z",
+    );
+    let cites = corpus.join("cites.yml");
+    let read = std::fs::read_to_string(&cites).unwrap();
+    std::fs::write(&cites, format!("{read}# read again\n")).unwrap();
+    git(root, &["add", "."]);
+    git_at(
+        root,
+        &["commit", "-q", "-m", "revise: the citation"],
+        "2026-01-05T00:00:00Z",
+    );
+
+    config("[due]\nsuperseded_after = 0\n");
+    assert_eq!(clock(root, "superseded")["state"], "ok");
+    let without = spawned(root, &["due"]).len();
+    config("[due]\nsuperseded_after = 0\nrests_on = [\"depends-on\"]\n");
+    assert_eq!(spawned(root, &["due"]).len(), without);
+
+    let due = common::run(root, &["due", "--format", "json"]).stdout;
+    let due: serde_json::Value = serde_json::from_str(&due).unwrap();
+    let row = clock(root, "superseded");
+    assert_eq!(row["state"], "due", "{row}");
+    assert!(row.get("subjects").is_none(), "{row}");
+    let rests = ".yidam/corpus/concept/rests.yml";
+    assert_eq!(row["dependents"][0]["node"], rests, "{row}");
+    assert_eq!(
+        row["dependents"][0]["path"],
+        serde_json::json!([".yidam/corpus/concept/cites.yml", rests]),
+        "{row}"
+    );
+    common::assert_prints(
+        "due",
+        [&due],
+        &[
+            "clocks[].dependents",
+            "clocks[].dependents[].changed_days",
+            "clocks[].dependents[].entry",
+            "clocks[].dependents[].node",
+            "clocks[].dependents[].path",
+        ],
+    );
+
+    let cycle = common::run(root, &["cycle", "--format", "json"]).stdout;
+    let cycle: serde_json::Value = serde_json::from_str(&cycle).unwrap();
+    common::assert_prints(
+        "cycle",
+        [&cycle],
+        &[
+            "owed[].dependents",
+            "owed[].dependents[].changed_days",
+            "owed[].dependents[].entry",
+            "owed[].dependents[].node",
+            "owed[].dependents[].path",
+        ],
+    );
+    let next = cycle["next"].as_array().unwrap();
+    assert!(
+        next.iter()
+            .flat_map(|a| a["targets"].as_array().into_iter().flatten())
+            .any(|t| t
+                .as_str()
+                .is_some_and(|t| t.starts_with(rests) && t.contains("rests on concept/cites"))),
+        "{cycle}"
+    );
+    assert_eq!(common::run(root, &["due"]).code, 0);
+    assert_eq!(common::run(root, &["due", "--strict"]).code, 1);
+}
+
 /// While a merge is open the ages are those of the commit about to be made, and the versions
 /// are still `HEAD`'s. The two logs differ, so each is read.
 #[test]

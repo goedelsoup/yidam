@@ -61,8 +61,16 @@ impl Scratch {
 }
 
 impl Drop for Scratch {
+    /// Said and not returned: what the command answered is decided by now, and does not depend on
+    /// a directory it is done with.
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        match std::fs::remove_dir_all(&self.0) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => crate::stderr::log_line!(
+                "warning: the scratch directory {} was not removed: {e}",
+                self.0.display()
+            ),
+            _ => {}
+        }
     }
 }
 
