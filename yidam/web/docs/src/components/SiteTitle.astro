@@ -46,7 +46,7 @@ const sections = sidebar.flatMap(group => {
      moving the menu button out of the first row. */
   @media (max-width: 36rem) {
     :global(:root) { --sl-nav-height: 6.25rem; }
-    :global(header.header) { padding-block-end: calc(var(--sl-nav-pad-y) + 2.75rem); }
+    :global(header.header > .header) { height: calc(100% - 2.75rem); }
     :global(.title-wrapper .site-title), :global(.sl-menu-button) { --sl-nav-height: 3.5rem; }
     .sections {
       position: absolute;
