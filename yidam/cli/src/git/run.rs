@@ -458,11 +458,21 @@ impl Git {
     /// stderr is discarded — the batch protocol reports a missing object in its own stdout
     /// framing, so git's stderr here is noise on a path that handles absence itself.
     pub fn spawn_piped(self) -> Result<Child> {
+        self.piped(Stdio::null())
+    }
+
+    /// [`Git::spawn_piped`] with stderr piped too, for the caller that says why git stopped
+    /// (#3106). It has to be drained while stdout is read, or git blocks on it.
+    pub fn spawn_heard(self) -> Result<Child> {
+        self.piped(Stdio::piped())
+    }
+
+    fn piped(self, stderr: Stdio) -> Result<Child> {
         let shown = self.display();
         self.command()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .with_context(|| format!("running git {shown}"))
     }

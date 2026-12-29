@@ -68,8 +68,9 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::history::{is_instance, read_blobs};
+use super::history::{blobs, files_at, is_instance};
 use super::model::{Check, CheckSpec, Severity, Violation};
+use super::unread::said;
 use crate::cmd::sangha::Resolution;
 use crate::corpus::resolve_target;
 
@@ -362,19 +363,6 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
         .map_err(|why| said(args.first().copied().unwrap_or_default(), &why))
 }
 
-/// A failure as a finding can carry it: the subcommand and git's own words.
-///
-/// The runner's error names the whole invocation, which holds the absolute path of the
-/// corpus. A finding's text is written into the baseline, where that path would differ on
-/// every machine.
-pub(super) fn said(call: &str, why: &anyhow::Error) -> anyhow::Error {
-    let root = why.root_cause().to_string();
-    let words = root
-        .split_once(" failed: ")
-        .map_or(root.as_str(), |(_, w)| w);
-    anyhow::anyhow!("`git {call}` failed: {}", words.trim())
-}
-
 /// Feed `input` to `git <args>` and read stdout, or why git did not answer.
 ///
 /// Nothing is trimmed: each line answers one line of `input`, in order.
@@ -396,17 +384,6 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
         );
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Whether there is a history to ask about: a repository whose `HEAD` names a commit.
-///
-/// Outside a repository, and in one with no commit yet, every record is a draft and git has
-/// nothing to say about it. That is not a failure, and it is told apart from one here so that
-/// a call failing in a repository that does have a history is not read as the same silence.
-pub(super) fn has_history(root: &Path) -> bool {
-    crate::git::Git::new(root)
-        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
-        .succeeded()
 }
 
 /// The commit that first added each path under `.yidam/sangha/resolutions`.
@@ -471,7 +448,7 @@ pub(super) fn adding_commits(root: &Path) -> Result<HashMap<String, String>> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let blobs = read_blobs(root, &wanted);
+    let blobs = blobs(root, &wanted)?;
     let evolution = |path: &str, blob: &str| {
         crate::cmd::sangha::evolution_of(path, blobs.get(blob).map_or("", String::as_str))
     };
@@ -652,14 +629,16 @@ fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
 /// empty when git failed, and empty is what an uncommitted draft gives, so a repository git
 /// could not read had every record passed over and both checks clean. Now the failure reaches
 /// here, and each record is returned as one that was not read, with git's reason:
-/// `resolution-scope-unverifiable` reports it. A directory with no history at all
-/// ([`has_history`]) is still silent, because there every record is a draft.
+/// `resolution-scope-unverifiable` reports it. A directory with no history at all is still
+/// silent, because there every record is a draft: [`super::unread::reason`].
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
-    if records.is_empty() || !has_history(root) {
+    if records.is_empty() {
         return Vec::new();
     }
     audit_history(root, records).unwrap_or_else(|why| {
-        let why = crate::yaml_text::one_line(&format!("{why:#}"));
+        let Some(why) = super::unread::reason(root, &why) else {
+            return Vec::new();
+        };
         records
             .iter()
             .map(|r| ScopeAudit {
@@ -736,14 +715,8 @@ fn audit_history(root: &Path, records: &[Resolution]) -> Result<Vec<ScopeAudit>>
         .iter()
         .map(|(r, p)| format!("{r}:{prefix}{p}"))
         .collect();
-    let blobs = read_blobs(
-        root,
-        &want_blobs
-            .iter()
-            .cloned()
-            .chain(tip_blobs)
-            .collect::<Vec<_>>(),
-    );
+    let mut blobs = blobs(root, &want_blobs.into_iter().collect::<Vec<_>>())?;
+    blobs.extend(files_at(root, &tip_blobs)?);
 
     let mut out = Vec::new();
     for r in records {
@@ -1605,11 +1578,9 @@ mod tests {
         );
         let records = crate::cmd::sangha::sangha_data(root).resolutions;
         assert_eq!(records.len(), 1);
-        assert!(!has_history(root));
         assert!(audit_repo(root, &records).is_empty(), "no repository");
 
         crate::git::fixture::init(root);
-        assert!(!has_history(root));
         assert!(audit_repo(root, &records).is_empty(), "no commit yet");
     }
 

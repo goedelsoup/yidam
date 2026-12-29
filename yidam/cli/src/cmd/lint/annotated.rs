@@ -76,6 +76,7 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
     if !opts.warn_only {
         notes.extend(super::carried_line(&d));
         notes.extend(d.argument.line());
+        notes.extend(d.unaged_line());
     }
     let passed = opts.warn_only || d.is_clean();
     Ok(Run {

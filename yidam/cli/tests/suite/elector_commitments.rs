@@ -264,3 +264,38 @@ fn rewording_an_item_is_not_a_vanished_ground() {
         "the item's identity is the position it links, and both links stand"
     );
 }
+
+/// A checkout another user owns, which a job in a container meets. Git refuses every read of
+/// it, and `lint` took that for a repository with no history and said nothing (#3106).
+#[test]
+fn a_repository_git_refuses_to_open_is_not_one_with_no_history() {
+    let dir = fixture();
+    let root = dir.path();
+    history(root, &[Some(commitments(&["advocate-a"], &[]))]);
+    std::fs::write(
+        root.join(".yidam/sangha/electors.md"),
+        "| Name | Branch |\n|---|---|\n| `advocate` | `ma/advocate` |\n",
+    )
+    .unwrap();
+    let lint = |env: &[(&str, &str)]| {
+        let run = common::Run::of(
+            yidam()
+                .current_dir(root)
+                .args(["lint", "--format", "json", "--warn"])
+                .envs(env.iter().copied()),
+        );
+        run.json()["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["id"] == "elector-commitments-absent")
+            .flat_map(|c| c["violations"].as_array().unwrap().clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(lint(&[]).is_empty());
+    let refused = lint(&[("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")]);
+    assert_eq!(refused.len(), 1, "{refused:#?}");
+    assert_eq!(refused[0]["node"], "ma/advocate");
+    let said = refused[0]["detail"].as_str().unwrap();
+    assert!(said.contains("dubious ownership"), "{said}");
+}
