@@ -125,6 +125,17 @@ header.header {
   line-height: 1.15;
 }
 
+/* Keep the title visible below the header and leave room for related pages
+   above it when Overview returns from a section further down the page. */
+.sl-markdown-content h1 > #_top {
+  display: block;
+  scroll-margin-block-start: 100vh;
+}
+.sl-markdown-content h1 > #_top:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: .25rem;
+}
+
 /* h2 — Cormorant Garamond, section-weight */
 .sl-markdown-content h2 {
   font-family: 'Cormorant Garamond', Georgia, serif;

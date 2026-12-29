@@ -32,7 +32,7 @@ function run(dir, ...args) {
   return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
 }
 
-function tree(base, { deadLink = false, deadAnchor = false } = {}) {
+function tree(base, { deadLink = false, deadAnchor = false, missingTop = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'yidam-anchors-'));
   const write = (p, body) => {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
@@ -41,6 +41,7 @@ function tree(base, { deadLink = false, deadAnchor = false } = {}) {
   write(
     'a/index.html',
     `<!doctype html><html><body>
+      ${missingTop ? '' : '<h1 id="_top" tabindex="-1">Title</h1>'}
       <h2 id="a-heading">A</h2>
       <a href="${base}/b/">to b</a>
       <a href="${base}/b/#b-heading">to b's heading</a>
@@ -100,15 +101,11 @@ console.log('a real dead link and a real dead anchor are both caught…');
   rmSync(dir2, { recursive: true, force: true });
 }
 
-console.log("and the framework's own fragment is not this repository's problem…");
+console.log('a missing Starlight skip target fails the same check as any other fragment…');
 {
-  const dir = tree('/yidam');
+  const dir = tree('/yidam', { missingTop: true });
   const r = run(dir, '--base', '/yidam');
-  check(
-    '#_top is excluded by name',
-    r.code === 0 && !r.out.includes('_top'),
-    'Starlight emits it on every page and no page defines it',
-  );
+  check('a missing #_top is reported', r.code !== 0 && r.out.includes('#_top'), r.out);
   rmSync(dir, { recursive: true, force: true });
 }
 

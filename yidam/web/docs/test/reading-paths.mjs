@@ -28,6 +28,18 @@ export function checkReadingPaths(dir, base = '/yidam') {
   assert.equal(rfcs[0], 'rfcs/README');
   assert.equal(research[0], 'research/README');
 
+  // Both Starlight links must reach a focusable target inside main,
+  // on the title text. Keep the Markdown heading's own permalink.
+  for (const id of ['', 'quickstart', 'guides', 'visual-guide', 'reference', ...rfcs, ...research]) {
+    const html = page(id);
+    const main = html.split('<main ')[1]?.split('</main>')[0];
+    assert.equal(html.match(/\sid="_top"/g)?.length, 1, id);
+    assert.match(html, /<a [^>]*href="#_top"[^>]*>Skip to content<\/a>/, id);
+    assert.match(main, /<h1 [^>]*><span id="_top" tabindex="-1">.+?<\/span><\/h1>/s, id);
+  }
+  assert.match(page('quickstart'), /<h1 id="quickstart">/);
+  assert.match(page('quickstart'), /href="#_top"[^>]*><span[^>]*>Overview<\/span>/);
+
   // Section links must work without expanding the sidebar, including on a
   // deep page. A section is current by location, its landing page by page.
   function header(id, active) {
