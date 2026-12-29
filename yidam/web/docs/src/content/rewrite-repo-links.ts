@@ -115,8 +115,19 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
       const sourceId: string | undefined = file?.data?.astro?.frontmatter?.[SOURCE_ID];
       if (!sourceId) return;
 
+      // Our Markdown supplies the page title in place of Starlight's H1.
+      // Give Skip to content and Overview a visible keyboard target while
+      // preserving Astro's generated permalink on the heading itself.
+      const title = tree.children?.find(child => child.tagName === 'h1');
+      if (title) {
+        title.children = [{
+          type: 'element', tagName: 'span', properties: { id: '_top', tabIndex: -1 },
+          children: title.children,
+        }];
+      }
+
       // Landing pages start with a short list of tasks, also readable in plain Markdown.
-      if (['index', 'guides', 'reference'].includes(sourceId)) {
+      if (['index', 'guides', 'reference', 'rfcs/README', 'research/README'].includes(sourceId)) {
         const choices = tree.children?.find(child => child.tagName === 'ul');
         if (choices) choices.properties = { className: ['starting-points'] };
       }
