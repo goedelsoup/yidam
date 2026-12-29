@@ -1,75 +1,70 @@
-# Section 5 notes: efficiency analysis and implications
+# Section 5 — Efficiency at matched quality
 
-Open — needs cost model development and empirical grounding.
+## What grows with the corpus?
 
-## Key claims to support
+For a question, sum the token lengths of every body presented, including
+repeats. Add instructions, query planning, tool responses and retries once
+each. Record generated tokens separately. An exhaustive pass over N equally
+sized bodies of length L presents NL body tokens. A class scan presents CL
+for C retained bodies. Their ratio C/N applies only to this component under
+the equal-length assumption. With unequal lengths use the sums directly.
 
-1. Traversal cost under blind scan = O(k) in candidates evaluated, where k ≫ 1 for
-   non-trivial corpora. Under anchored traversal, cost = O(depth × branching factor),
-   where depth is bounded by ontology structure.
-2. As corpus size N grows, blind scan cost grows; anchored traversal cost does not.
-3. Focused candidate sets improve answer quality by reducing noise in the context window.
-4. At aggregate scale (millions of AI interactions), the reduction in tokens per goal
-   translates to meaningful energy reduction.
+Top-k limits the number returned. It leaves ranking quality, index work and
+body lengths free to vary. At a fixed class share p, a class scan still reads
+pN bodies. Even a large constant reduction can coexist with linear growth.
 
-## Cost model to develop
+With an in-memory adjacency index, following one uniquely selected neighbor
+per step takes d lookups for d hops. Expanding every eligible neighbor with
+fan-out b can instead visit 1 + b + … + b^d nodes in a tree. At b = 5 and
+d = 3 that is 156 nodes. On a graph, count distinct nodes, repeated visits
+and edges inspected, including rejected edges. Charge separately for graph
+loading and resolving the anchor. Even a single hop can reach the whole corpus.
 
-```
-blind_scan_cost(N, k, t_per_candidate)     = k × t_per_candidate
-anchored_lookup_cost(depth, branch, t_hop) = depth × branch × t_hop
-focused_scan_cost(N, C, k, t_per_candidate) = min(C, k) × t_per_candidate
-```
+## A reproducible synthetic baseline
 
-Where:
-- N = corpus size (nodes).
-- k = top-k retrieval parameter (RAG default: 5–20).
-- C = class-constrained candidate count.
-- depth = hops from anchor to relevant node (empirically ≤ 4 for structured domains).
-- branch = branching factor of relevant path (≤ 5–10 for typed edges).
-- t_per_candidate = tokens to evaluate one candidate (embed + read + reason over).
+Run `yidam bench --scaling`. The local binary was yidam 0.5.0 (4d18cdf),
+seed 20260823, mean out-degree parameter 4.18 and 5,900 characters per node.
+These are estimates from the installed binary, independent of the checkout's
+build. The [generator](../../../../yidam/cli/src/cmd/bench/scaling.rs) takes
+the union of classes **from the expected endpoints** and counts all their
+members. It estimates one token per four characters and assigns perfect
+filter recall by construction.
 
-For the sustainability argument: token cost → FLOPs → energy. Published estimates from
-model providers (cost-per-million-tokens) and energy-per-FLOP estimates can bridge these.
+| Nodes | Exhaustive tokens | Focused tokens | Reduction factor | Focused precision |
+|---:|---:|---:|---:|---:|
+| 8 | 11,800 | 2,519 | 4.7× | 79.17% |
+| 64 | 94,400 | 9,218 | 10.2× | 52.11% |
+| 512 | 755,200 | 87,332 | 8.6× | 9.78% |
+| 4,096 | 6,041,600 | 378,521 | 16.0× | 1.34% |
 
-## What to research
+At 4,096 nodes the ideal class filter still leaves about 257 bodies per
+goal on average. The reduction factor dips between 64 and 512 nodes.
+This single seed establishes neither a monotone trend nor the accuracy of
+a learned filter. The run executes neither anchoring nor ranked retrieval.
+The generated eight-node graph has five classes, unlike the three in the
+[authored fixture](../outline.md#earlier-streamflow-run).
 
-- Published energy estimates for LLM inference (tokens → Wh/MWh):
-  - AI energy consumption papers (Patterson et al., Lottick et al., Strubell et al.).
-  - Anthropic, OpenAI, Google published efficiency reports if any.
-- RAG pipeline token consumption measurements at scale:
-  - Any published studies of production RAG cost.
-- Scaling law literature: does retrieval cost scale differently than generation cost?
-- KGQA benchmarks with efficiency measurements (not just accuracy).
+## Proposed held-out comparison
 
-## The quality argument
+- Freeze corpus revisions, model, tokenizer, index, query templates and
+  answer sets before scoring. Split by corpus and keep related questions
+  together. Include ambiguous siblings, missing edges and cross-class goals.
+- Give each route the same natural-language question and reader. Compare
+  ranked, predicted-class, anchored and [adaptive](focused-scan.md) routes
+  at 1,024, 2,048 and 4,096 evidence tokens. Keep hand-authored paths and
+  known classes as diagnostic controls. Log the cost of predicting either.
+- At each budget report the paired difference in complete evidence recovery
+  against ranked retrieval. Show per-corpus results and 95% intervals from
+  resampling corpora, then intent groups within them. With too few independent
+  corpora, publish the paired counts and leave generalization open.
+- Report precision, recall and independently judged answer correctness.
+  Score unanswerable questions separately for correct abstention. Include
+  failed attempts in total tokens divided by correct answers. If none
+  succeed, report zero successes and leave the ratio undefined.
+- Compare median and 95th percentile latency with cold and warm graphs.
+  Record index construction and ontology upkeep separately. A claim of
+  lower energy use requires measured energy over matched workloads.
 
-Reducing candidate set size is not only about cost — it is also about quality. A focused
-candidate set drawn from semantically appropriate, ontologically typed nodes contains less
-irrelevant material. In a long-context window, irrelevant material is a source of
-distraction (attention dilution) and hallucination risk (confounders that superficially
-resemble the target). Anchored traversal reduces this risk structurally.
-
-This is an argument that the efficiency gain is not purchased at a quality cost — it may
-actually improve quality. If empirical evidence exists (KGQA with type filtering vs.
-without), cite it.
-
-## The sustainability frame
-
-This paper was motivated in part by the observation that resource consumption driven by AI
-is a growing systemic concern. The efficiency argument should not be buried in section 5 —
-it should be named in the abstract and introduction. The framing: structural approaches to
-reducing per-goal cost are underexplored relative to hardware efficiency gains. Ontological
-anchoring is one such structural approach, and it operates at a layer that hardware
-improvements do not reach.
-
-Relevant prior framing: the Green AI movement (Schwartz et al. 2020), "efficiency" as a
-first-class ML metric.
-
-## Open questions
-
-- Is there empirical work directly comparing token costs of SPARQL / graph traversal vs.
-  embedding-based retrieval on matched goal sets?
-- How does the cost model change for multi-agent systems where multiple agents traverse
-  the same corpus? (Graph traversal allows shared state; scan does not.)
-- What are the maintenance costs of the ontology layer? (If maintaining ontological
-  alignment is expensive, the efficiency gains must be weighed against that cost.)
+If ranked retrieval recovers as many complete sets at every budget, the
+proposed advantage has failed on that workload, even if exhaustive reading
+costs much more.

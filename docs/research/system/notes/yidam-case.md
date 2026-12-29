@@ -1,67 +1,39 @@
 # Section 4 notes: yidam as case study
 
-Material drawn directly from the repository. This is the most grounded section — no
-external literature required. Every claim here is traceable to a design document or source
-file in this repo.
+## Two questions share one mistake
 
----
+The first two [committed goals](../../../../examples/streamflow/.yidam/bench/goals.yml)
+ask for the gage below the dam and the concepts computed from its record.
+Both use the same description of the starting reach. Follow measured-by
+once, then sources-from once more for the second question.
 
-## Design choice → traversal reduction mapping
+| Entry | Gage after one hop | Concepts after two hops |
+|---|---|---|
+| [tailwater](../../../../examples/streamflow/.yidam/corpus/reach/tailwater.yml) | [canyon-outlet](../../../../examples/streamflow/.yidam/corpus/gage/canyon-outlet.yml) | hydropeaking, low-flow |
+| [lower-canyon](../../../../examples/streamflow/.yidam/corpus/reach/lower-canyon.yml) | [valley-bridge](../../../../examples/streamflow/.yidam/corpus/gage/valley-bridge.yml) | base-flow-separation |
 
-### 1. Corpus as navigable graph
+The first row matches both expected sets. The [earlier ranking](../outline.md#earlier-streamflow-run)
+selected the second row. Both paths are valid and neither wrong result is empty.
+Returning the union of both rows gives full recall but precision of 1/2 for
+gages and 2/3 for concepts. This is a hand trace of the fixture with no
+reranking or truncation. It does not reproduce the original embedding scores.
 
-Source: `yidam/prelude/GRAPH.md`, `docs/what-yidam-is.md`
+## What the walk costs
 
-> Every **file** is a knowledge node.
-> Every **markdown link** (`[label](path)`) is a directional edge.
+The [graph contract](../../../../yidam/prelude/GRAPH.md#edges) defines typed
+edges in `links:`. Prose citations alone do not populate that adjacency.
+A catalog link can locate a source record, though checking the underlying
+claim still requires reading the source.
 
-In a conventional RAG corpus, the agent issues a query and receives top-k documents by
-embedding similarity. The agent does not know what a retrieved document is connected to; it
-reads what is returned and infers structure from content.
+The [query engine](../../../inside-a-query.md) can load a working tree or
+use a server snapshot. Record which one supplied the graph. Counting two
+hops alone hides the cost of loading files on a fresh invocation. Semantic
+retrieval can also precede the first hop when the goal supplies a paraphrase.
 
-In a yidam corpus, an agent reading a concept node sees its outgoing edges inline. To find
-related knowledge, the agent follows the link — it does not issue a new retrieval query. The
-traversal is structural, not statistical. The path from a starting concept to a related
-source is: load node → read outgoing edges → load neighbor. No embedding comparison; no
-candidate ranking.
+## Other design hypotheses
 
-This is full lookup mode when the relevant neighbor is one or two hops away. It degrades to
-focused scan only when the agent needs to explore beyond the locally linked neighborhood.
-
-### 2. Catalog nodes: source lookup by concept
-
-Source: `docs/information-architecture.md`
-
-> An edge from a corpus node to a catalog node reads as "this concept draws on this source."
-> Catalog nodes do not contain derived knowledge — only enough to locate and characterize
-> the source.
-
-In a scan-based system, finding the primary source for a concept requires either knowing
-the source in advance (lookup) or searching for it (scan). In the yidam corpus, the edge
-from concept node to catalog node *is* the lookup. The agent does not search for sources —
-it follows the provenance edge.
-
-This design decision also prevents provenance drift: in a flat retrieval corpus, the
-connection between a claim and its source is implicit (embedded in the document text or
-inferred). In yidam, it is structural. The cost of provenance retrieval is one edge
-traversal, not a separate retrieval operation.
-
-### 3. The semantic index as acknowledged fallback
-
-Source: `docs/domain-computer.md`
-
-> A vector index over corpus embeddings enables semantic retrieval. The index is not the
-> corpus — it is a derived representation. Maintaining a fresh index reduces token consumption
-> by letting agents retrieve only relevant nodes rather than loading the full corpus.
-
-This is the paper's traversal-cost argument stated directly by the system's design
-documentation. The index exists because loading the full corpus is expensive. The index
-reduces that expense by enabling focused retrieval rather than full-corpus scan. It is
-explicitly described as a fallback derived representation, not the primary navigation mode.
-
-The semantic index is the "focused scan" regime in this system. The primary navigation mode
-is edge traversal (full lookup); the index is invoked when a goal has no direct edge path
-to relevant nodes.
+The following design notes concern reuse and governance. The streamflow
+comparison measures neither effect.
 
 ### 4. Prelude domain functions as pure lookup
 
@@ -128,14 +100,3 @@ under multi-agent contribution. Coherence is a precondition for the traversal mo
 graph where the same concept is represented at multiple incompatible nodes requires scan
 to reconcile, defeating the lookup advantage. The rigpa mechanism prevents this by making
 collective synthesis a first-class operation.
-
----
-
-## What this section needs from outside the repo
-
-- A concrete worked example: take a user goal (e.g., "what is the causal effect of
-  intervention X in this domain?"), trace the path an agent would follow using yidam's
-  edge structure, and count the traversal steps. Contrast with a RAG baseline over the
-  same corpus (count embedding queries + documents returned + tokens consumed).
-- If a bootstrapped derived repo exists, use it. If not, a synthetic example using the
-  fixture corpus is sufficient for illustrative purposes.
