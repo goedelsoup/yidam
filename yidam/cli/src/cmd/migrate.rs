@@ -672,20 +672,14 @@ fn values_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 
 /// A block-form list item — `  - <value>` — reading `value`, with the item's byte range.
 ///
-/// The block spelling of [`values_item_on`]. A trailing ` #` comment is left where it is.
+/// The block spelling of [`values_item_on`]. A trailing comment is left where it is, and a `#`
+/// inside the item's quotes is not one (#3094): the item is read as a key's value is.
 fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
     let trimmed = line.trim_start();
     let indent = line.len() - trimmed.len();
     let rest = trimmed.strip_prefix("- ")?;
     let lead = rest.len() - rest.trim_start().len();
-    let mut item = rest.trim_start();
-    if let Some(hash) = item.find(" #") {
-        item = &item[..hash];
-    }
-    let item = item.trim_end();
-    if item.is_empty() || !spells(item, value) {
-        return None;
-    }
+    let item = crate::yaml_text::written_value(rest).filter(|item| spells(item, value))?;
     let s = indent + 2 + lead;
     Some((s, s + item.len()))
 }
@@ -693,8 +687,8 @@ fn list_item_on(line: &str, value: &str) -> Option<(usize, usize)> {
 /// Whether a scalar as written is `value`: the same bytes, or one quoted scalar that reads as it.
 /// Read and not only unquoted, because [`scalar`] writes escapes.
 ///
-/// Nothing else is read. An anchor, a tag or a comment after a tab is part of what is written, and
-/// a token that matched would be replaced with it.
+/// Nothing else is read. An anchor or a tag is part of what is written, and a token that
+/// matched would be replaced with it.
 fn spells(written: &str, value: &str) -> bool {
     use yidam_core::yaml::Value;
     let quoted = written.starts_with(['"', '\''])
@@ -4235,15 +4229,7 @@ mod tests {
         for written in ["old", "\"old\"", "'old'", "\"\\x6fld\""] {
             assert!(spells(written, "old"), "{written}");
         }
-        for written in [
-            "&a old",
-            "&a \"old\"",
-            "!!str old",
-            "old\t# note",
-            "\"old\"\t# note",
-            "\"old\"\t# \"note\"",
-            "'old'\t# 'note'",
-        ] {
+        for written in ["&a old", "&a \"old\"", "!!str old"] {
             assert!(!spells(written, "old"), "{written}");
             assert_eq!(
                 list_item_on(&format!("  - {written}"), "old"),
@@ -4256,6 +4242,24 @@ mod tests {
                 "{written}"
             );
         }
+        // #3094: a comment is not in the item, after a blank or a tab, and a `#` in quotes is
+        // not a comment. The range is the value's own, so the comment stays where it was.
+        for (written, value, len) in [
+            ("old\t# note", "old", 3),
+            ("\"old\"\t# \"note\"", "old", 5),
+            ("'old' # 'note'", "old", 5),
+            ("\"ft #3\" # the old unit", "ft #3", 7),
+            ("'ft #3'", "ft #3", 7),
+        ] {
+            assert!(!spells(written, value) || written.len() == len, "{written}");
+            assert_eq!(
+                list_item_on(&format!("  - {written}"), value),
+                Some((4, 4 + len)),
+                "{written}"
+            );
+        }
+        assert_eq!(list_item_on("  - # old", "old"), None);
+        assert_eq!(list_item_on("  - \"old", "\"old"), None);
     }
 
     /// A lone quote both opens and closes.
