@@ -162,7 +162,7 @@ pub fn bare_standing(standing: &str) -> Option<&'static str> {
 /// # A node's standing is not the weakest tag in it
 ///
 /// This is the definition #858 had to settle before an edge's standing could be contradicted,
-/// and the obvious reading is wrong. [`count_in_node`] returns counts, not a verdict, and the
+/// and the obvious reading is wrong. [`count_in_node`](super::count_in_node) returns counts, not a verdict, and the
 /// weakest marker anywhere in a node's prose is not that node's grade: a synthesis node carries
 /// all three tags by design and is *meant* to, so reading its weakest would say every well-made
 /// node in the corpus is `[open]`. A rule like that reports a contradiction against the corpora
@@ -191,7 +191,7 @@ pub fn node_standing(text: &str, fields: &[String]) -> Option<&'static str> {
 ///
 /// **The node's prose scan must not read the graph.** A link writing `claim_tag: "[open]"` —
 /// the bracketed spelling a corpus adopts after being told the scan needs brackets — was
-/// counted by [`count_in_source`] as an `[open]` in the node's own prose, because the scan
+/// counted by [`count_in_source`](super::count_in_source) as an `[open]` in the node's own prose, because the scan
 /// reads the file's bytes and the link's bytes are in the file. So the edge's standing was
 /// already being reported, under the wrong subject and with nothing able to say which edge it
 /// belonged to. Masking here is what lets [`edge_claims`] own it without counting it twice.
@@ -208,8 +208,8 @@ pub(crate) fn mask_links(text: &str) -> String {
 /// record's `detail` is the gate's sentence about the node, or a reader's doubt about it, and
 /// an evidence tag written in one is nobody's claim at all. Both sit in the node's bytes, and a
 /// byte scan cannot tell either from the node's prose, so both are blanked before it runs.
-/// The record still counts as the one open question it is: [`has_open_claim`] and
-/// [`open_claims`] read that from the parsed block, not from here.
+/// The record still counts as the one open question it is: [`has_open_claim`](super::open::has_open_claim) and
+/// [`open_claims`](super::open::open_claims) read that from the parsed block, not from here.
 pub(crate) fn mask_links_and_records(text: &str) -> String {
     mask_links(&crate::findings::mask(text))
 }

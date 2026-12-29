@@ -114,7 +114,7 @@ impl ClaimFields {
 ///
 /// A class may name its claim-typed property `claim_tag`, which is also the key a link writes
 /// its standing under — so a walk that reads a declared field "at any depth" reads the edges'
-/// tags as the node's, and reports one standing under two subjects. [`edge_claims`] owns what
+/// tags as the node's, and reports one standing under two subjects. [`edge_claims`](super::edges::edge_claims) owns what
 /// is under here (#857).
 pub(super) const LINKS_KEY: &str = "links";
 

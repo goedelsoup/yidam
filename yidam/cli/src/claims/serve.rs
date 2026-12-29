@@ -40,7 +40,7 @@ pub struct ServedClaim {
     /// The declared `type: claim` property this came from, when it came from one.
     pub property: Option<String>,
     /// The scope the tag carries, as free text — `as proposed`, `for the snapshot`. `None` for a
-    /// bare tag, which is the large majority. See [`Tag::qualifier`].
+    /// bare tag, which is the large majority. See [`Tag::qualifier`](super::tags::Tag::qualifier).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub qualifier: Option<String>,
     /// For an open claim marked `unanswerable` with one of the three reasons, that reason
@@ -151,7 +151,7 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
 ///
 /// **An entry's standing is a statement, not the node's** (RFC-0050). It is served
 /// [`ClaimScope::Statement`] — a tagged statement "in a property value", which is what an
-/// entry is — so [`node_standing`], which reads [`ClaimScope::Node`] alone, does not take an
+/// entry is — so [`node_standing`](super::edges::node_standing), which reads [`ClaimScope::Node`] alone, does not take an
 /// `[open]` entry as the standing of a node that may itself be `[verified]`. That is the
 /// half of #1382 the narrowed reach in [`declared_values`] does not cover: a corpus that
 /// *declared* the field still has it counted, as one claim per entry.
@@ -204,7 +204,7 @@ fn structural_claims(text: &str, fields: &[String]) -> Vec<ServedClaim> {
 
 /// Every claim a node makes, prose and structure both.
 ///
-/// The list form of [`count_in_node`], and held to it: the two must agree tag for tag, or
+/// The list form of [`count_in_node`](super::count_in_node), and held to it: the two must agree tag for tag, or
 /// the corpus is described one way by `status` and another way by the agent surface.
 pub fn claims_in_node(text: &str, fields: &[String]) -> Vec<ServedClaim> {
     // The links block is masked out of the prose pass and not out of the structural one: a

@@ -337,7 +337,7 @@ fn strip_lead_in(out: &str) -> &str {
 /// See [`ends_statement`] for what a sentence is bounded by, which is not the line it is
 /// written on.
 ///
-/// Also returns where that sentence's words sit in `text` — see [`ServedClaim::wording`].
+/// Also returns where that sentence's words sit in `text` — see [`ServedClaim::wording`](super::serve::ServedClaim::wording).
 pub(super) fn statement_around(
     text: &str,
     start: usize,

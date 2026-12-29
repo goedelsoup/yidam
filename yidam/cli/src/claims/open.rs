@@ -60,7 +60,7 @@ use super::{count_tag, is_narrated, OPEN};
 /// question in its own right, listed beside the node ones rather than promoting the node that
 /// authors it (#857). So the `links:` block is masked out of the prose arm below, where a
 /// bracketed `claim_tag: "[open]"` used to be read as an `[open]` in the node's own sentences.
-/// [`edge_claims`] is where that standing is answered for, and the surfaces call both.
+/// [`edge_claims`](super::edges::edge_claims) is where that standing is answered for, and the surfaces call both.
 pub fn has_open_claim(label: &str, text: &str, fields: &[String]) -> bool {
     // Delegated, not respelled. Splitting the name must not split the rule: two copies of
     // `starts_with('?')` is what RFC-0006 removed, and re-creating one inside the function
@@ -253,7 +253,7 @@ pub fn owes(
 /// - **A `?` label.** [`is_question_node`], the one arm that reads no standing.
 /// - **The word `open`.** Every standing is matched as written and in lower case: a prose
 ///   tag by [`OPEN`] and [`detail_tags`], a declared value or an edge's `claim_tag` by
-///   [`parse_tag`], which tests [`STANDING_WORDS`] by prefix, and a finding by its
+///   [`parse_tag`](super::tags::parse_tag), which tests [`STANDING_WORDS`](super::tags::STANDING_WORDS) by prefix, and a finding by its
 ///   `standing:`. YAML folds a line break into a space, so a plain or block scalar cannot
 ///   join `op` and `en` into the word.
 /// - **The word `yidam`.** A finding with no `standing:` is open by default, so a `yidam:`

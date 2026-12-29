@@ -470,7 +470,7 @@ pub(crate) fn answered(
 
 /// Whether a call to `name` may write, and so takes its turn behind every other that may.
 ///
-/// [`act`] reaches a function that can leave a snapshot only for a name this admits.
+/// [`act`](super::act::act) reaches a function that can leave a snapshot only for a name this admits.
 pub(crate) fn writes(name: &str) -> bool {
     matches!(name, "propose" | "doubt")
 }

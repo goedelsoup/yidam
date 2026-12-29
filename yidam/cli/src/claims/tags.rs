@@ -19,8 +19,8 @@ pub fn tag_of(value: &str) -> Option<&'static str> {
 /// `[verified — for the snapshot]` six, so the bracket is already where scope lives. What was
 /// missing is not somewhere to put it — it is that a tag carrying one was read as no tag at all.
 ///
-/// **`qualifier` is deliberately not called `scope`.** [`ClaimScope`] already means *statement
-/// or property* on [`ServedClaim`], and two fields called scope meaning two things is how a
+/// **`qualifier` is deliberately not called `scope`.** [`ClaimScope`](super::serve::ClaimScope) already means *statement
+/// or property* on [`ServedClaim`](super::serve::ServedClaim), and two fields called scope meaning two things is how a
 /// reader ends up reporting one for the other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tag {
