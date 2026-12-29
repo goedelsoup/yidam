@@ -160,7 +160,7 @@ So absent capabilities announce themselves and name the fix, instead of disappea
 plain function, [`main.rs:669-670`](../../yidam/cli/src/main.rs#L669-L670): *"fn main() { … if let Err(e) = run() {"*),
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
-([`cmd/tonpa/mod.rs:75`](../../yidam/cli/src/cmd/tonpa/mod.rs#L75): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
+([`cmd/tonpa/mod.rs:79`](../../yidam/cli/src/cmd/tonpa/mod.rs#L79): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
 [`cmd/tonpa/install.rs:46-47`](../../yidam/cli/src/cmd/tonpa/install.rs#L46-L47): *"let client = client(idle, … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the

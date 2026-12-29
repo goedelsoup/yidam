@@ -192,8 +192,8 @@ The cost falls on a pinned path. A fetched bundle is rebuilt anywhere from its U
 hash. A pinned path is rebuilt from the sibling's object store, and a fresh clone on a runner has
 no sibling: the lock names a commit that nothing there can read. The local gate passes on the
 ignored copy and the same gate in CI reports each citation into the dependency as unresolved.
-Until `tonpa install` can reach a pinned commit without the sibling, the workflow has to check
-the sibling out beside the repository before it lints.
+A `remote` beside `rev` closes that: `tonpa install` fetches the locked commit from it where there
+is no sibling, holds it to the lock's digest, and the scaffolded workflow installs before it lints.
 
 ## refs-hold-the-corpus-not-the-argument
 

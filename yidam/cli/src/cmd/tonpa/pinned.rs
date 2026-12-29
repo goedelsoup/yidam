@@ -15,7 +15,7 @@
 //! would have to exist once per reader, and each would need the sibling on disk at read time.
 
 use anyhow::{bail, Context, Result};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use super::config::LockedPackage;
 use crate::git::Git;
@@ -654,6 +654,145 @@ fn genesis_of(sibling: &Path, sha: &str) -> (Option<String>, Option<String>) {
             .filter(|s| !s.is_empty())
     });
     (hash, date)
+}
+
+/// Where tonpa keeps a commit it fetched, under `.yidam/tonpa/`: one repository per name with
+/// nothing checked out, removed when the install that made it returns. The dot keeps it from
+/// being a dependency's own directory.
+///
+/// Not a bare repository. Every reader here names a path as `<sha>:./<path>`, from the
+/// sibling's own root, and git refuses that form where there is no working tree.
+const FETCH_DIR: &str = ".fetch";
+
+/// The transports a `remote` may name. git also reads `ext::<command>` as a remote and runs
+/// the command, and a `tonpa.toml` arrives by clone.
+const REMOTE_SCHEMES: &[&str] = &["https://", "ssh://", "file://"];
+
+/// Why `remote` cannot be fetched from, or `None` when it can.
+pub fn remote_refusal(remote: &str) -> Option<String> {
+    if REMOTE_SCHEMES.iter().any(|s| remote.starts_with(s)) {
+        return None;
+    }
+    Some(format!(
+        "remote `{remote}` is not fetched from\n  a remote is a git URL starting with one of: {}",
+        REMOTE_SCHEMES.join(", ")
+    ))
+}
+
+/// Why `remote` is refused on a dependency that is not a pinned path. One message for `add`
+/// and `install`.
+pub fn remote_needs_a_pin(remote: &str) -> String {
+    format!(
+        "remote `{remote}` needs a pinned path dependency\n  a remote is where a pinned commit          is fetched from when the sibling is absent; pin the path with `<path>@<commit>`"
+    )
+}
+
+/// The repository a pin is read out of: the sibling, or a commit fetched from the declared
+/// remote because no sibling is on this machine (#3088).
+///
+/// Holds the fetched repository until dropped, then removes it.
+pub struct Objects {
+    path: PathBuf,
+    fetched: Option<PathBuf>,
+}
+
+impl Objects {
+    /// The repository to read, as every reader in this module takes one.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether the commit came from the remote and not from a sibling.
+    pub fn fetched(&self) -> bool {
+        self.fetched.is_some()
+    }
+}
+
+impl Drop for Objects {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.fetched {
+            let _ = std::fs::remove_dir_all(dir);
+            // `.fetch` itself, when this was the last one in it.
+            if let Some(parent) = dir.parent() {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+}
+
+/// Where `rev` of the dependency `name` is read from.
+///
+/// The sibling whenever it is on disk: it is what `add` and `update` read, and a development
+/// loop must not reach for the network. With no sibling and a `remote`, the commit is fetched
+/// into a repository under [`FETCH_DIR`] with its history, which the genesis and an export's
+/// last write are read from. With neither there is nothing to read, and the
+/// error names the key that would have given it somewhere to fetch from.
+///
+/// `rev` must be a full object name to be fetched: a remote serves a commit by its name, and
+/// an abbreviation or a branch is not a pin.
+pub fn objects(
+    name: &str,
+    sibling: &Path,
+    remote: Option<&str>,
+    rev: &str,
+    tonpa_dir: &Path,
+) -> Result<Objects> {
+    if sibling.is_dir() {
+        return Ok(Objects {
+            path: sibling.to_path_buf(),
+            fetched: None,
+        });
+    }
+    let Some(remote) = remote else {
+        bail!(
+            "no repository at {}\n  a pinned path is read from its sibling; to install it \
+             where there is none, such as in CI, declare `remote = \"<git url>\"` beside \
+             `rev` in .yidam/tonpa.toml",
+            sibling.display()
+        );
+    };
+    if let Some(why) = remote_refusal(remote) {
+        bail!("{why}");
+    }
+    if !is_full_object_name(rev) {
+        bail!(
+            "`{rev}` is not a full commit name, so it cannot be fetched from {remote}\n               {} is not on this machine; pin the full sha in .yidam/tonpa.toml",
+            sibling.display()
+        );
+    }
+    let rel = format!("{FETCH_DIR}/{name}");
+    crate::deps::refuse_linked(tonpa_dir, &rel)?;
+    let dir = tonpa_dir.join(&rel);
+    if dir.exists() {
+        // What a killed run left.
+        std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    // Made before the fetch, so a failure below removes the directory too.
+    let objects = Objects {
+        path: dir.clone(),
+        fetched: Some(dir.clone()),
+    };
+    Git::new(&dir)
+        .for_scratch()
+        .args(["init", "-q"])
+        .run()
+        .with_context(|| format!("making a repository at {}", dir.display()))?;
+    Git::new(&dir)
+        .for_scratch()
+        // A runner has nobody to answer a prompt; a missing credential is an error at once.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["fetch", "-q", "--no-tags"])
+        .arg(remote)
+        .rev(rev)
+        .run()
+        .with_context(|| format!("fetching {rev} from {remote}"))?;
+    Ok(objects)
+}
+
+/// A whole SHA-1 or SHA-256 object name in hex.
+fn is_full_object_name(rev: &str) -> bool {
+    matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[cfg(test)]

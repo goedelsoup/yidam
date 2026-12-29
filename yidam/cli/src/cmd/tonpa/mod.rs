@@ -28,6 +28,10 @@ pub enum TonpaCommand {
         /// .yidam/tonpa/<name>/export/ and lock
         #[arg(long)]
         export: Option<String>,
+        /// A git URL that holds a pinned path dependency's commit, for `tonpa install` to
+        /// fetch it from on a machine with no sibling at the path, such as a CI runner
+        #[arg(long)]
+        remote: Option<String>,
     },
     /// Install all dependencies declared in .yidam/tonpa.toml
     Install,
@@ -83,11 +87,13 @@ pub async fn run(sub: TonpaCommand, root: Option<&std::path::Path>) -> Result<()
             source,
             name,
             export,
+            remote,
         } => {
             add::cmd_add(
                 &source,
                 name.as_deref(),
                 export.as_deref(),
+                remote.as_deref(),
                 &dir,
                 &config_path,
                 &lock_path,
@@ -192,6 +198,7 @@ mod args_tests {
                 source,
                 name,
                 export,
+                ..
             } => {
                 assert_eq!(source, "../sibling");
                 assert_eq!(name.as_deref(), Some("s"));
