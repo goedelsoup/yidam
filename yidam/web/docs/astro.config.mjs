@@ -4,12 +4,12 @@ import starlight from '@astrojs/starlight';
 import { DOCS_BASE, publishedIds, resolveFrom } from './src/content/docs-source.ts';
 import { llmsTxt } from './src/llms-txt.mjs';
 
-// GitHub Pages serves this repository's site from a subpath, so `base` is part of
+// The site is served from `/docs` on the project's own domain, so `base` is part of
 // every URL Starlight generates and part of every link the loader rewrites. `site`
 // is what makes the sitemap and the canonical URLs absolute; without it Astro
 // skips the sitemap entirely, which it did for as long as this site had no host.
-const SITE = 'https://goedelsoup.github.io';
-const BASE = '/yidam';
+const SITE = 'https://yidam.goedelsoup.io';
+const BASE = '/docs';
 const TITLE = 'yidam';
 const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';
 

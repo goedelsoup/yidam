@@ -133,10 +133,10 @@ difference (`establish:`, `revise:`, `open:`, `close:` against `extract:`, `refr
 
 ## Read the documentation
 
-**[goedelsoup.github.io/yidam](https://goedelsoup.github.io/yidam/)** renders everything under
+**[yidam.goedelsoup.io/docs](https://yidam.goedelsoup.io/docs/)** renders everything under
 [`docs/`](docs/README.md) with a sidebar, search and working cross-links. It documents the
 current release. Earlier releases keep their own paths, and
-[`/yidam/main/`](https://goedelsoup.github.io/yidam/main/) documents unreleased tooling.
+[`/docs/main/`](https://yidam.goedelsoup.io/docs/main/) documents unreleased tooling.
 
 Start at [What yidam is](https://goedelsoup.github.io/yidam/what-yidam-is/) for the model,
 the [CLI reference](https://goedelsoup.github.io/yidam/cli-reference/) for a command or a flag,
