@@ -2560,6 +2560,37 @@ fn task_fragment(task: &str, name: &str) -> String {
     run[start..start + end].to_string()
 }
 
+/// Every task that reads `[build] features` reads it with one program, and none with a `sed`.
+///
+/// A task cannot source another, so each carries a copy. Four that differed would be four answers
+/// to what a repository declared, and the build tasks' own was wrong until #3132.
+#[test]
+fn every_task_reads_the_pin_file_with_one_program() {
+    let first = vendor_fragment("PIN-FILE");
+    for (task, body) in parse("mise.yidam.toml") {
+        let Some(run) = body.get("run").and_then(|r| r.as_str()) else {
+            continue;
+        };
+        assert!(
+            !run.contains("s/^ *features"),
+            "{task} reads `[build] features` with a `sed`, one line at a time"
+        );
+        if run.contains("pin_value ") {
+            assert_eq!(
+                task_fragment(&task, "PIN-FILE"),
+                first,
+                "{task} and yidam-vendor-update carry different PIN-FILE fragments"
+            );
+        }
+    }
+    for task in ["yidam-build", "yidam-build-source", "worktree-setup"] {
+        assert!(
+            task_run(task).contains("$(pin_value features)"),
+            "{task} no longer asks for the declared features"
+        );
+    }
+}
+
 /// The tasks that clone with `--filter=blob:none`, each carrying its own copy of the guard.
 const CLONING_TASKS: [&str; 3] = [
     "yidam-build-source",
