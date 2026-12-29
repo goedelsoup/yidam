@@ -571,8 +571,8 @@ Phase 1 is built (#2800): `covers --across`, `across` on the MCP `covers` tool, 
 - **A hyphenated term is matched only where one corpus names every part.**
 - **A dependency's class files are its vocabulary, with each class's declared other names.**
   `corpus::Class::names` is the one list. `covers --across` takes its class words from it, and
-  the hint resolves against it through `corpus::classes_named`. Plain `covers` is unchanged and
-  reads no alias, which #3098 tracks.
+  the hint resolves against it through `corpus::classes_named`. Plain `covers` read no alias when
+  this landed. Since 2026-12-29 it reads the same list (#3098, contract 0.70.0).
 - **A dependency that is declared and not installed is not read and not listed.**
 - **The hint asks for the slug the query wrote, and requires an instance.** A dependency that
   names the class and holds nothing in it is not listed. One with no class file is still found

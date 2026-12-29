@@ -672,7 +672,7 @@ it is told to stop.
   "port": 8787,
   "auth": "none",
   "version": "0.37.0",
-  "contract": "0.69.0",
+  "contract": "0.70.0",
   "corpora": [
     { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
   ]
@@ -1144,7 +1144,10 @@ that between them name every matched word. One entry means one corpus has names 
 
 A live path dependency is read, and carries `unpinned: true` wherever it is named. A server with
 no dependency installed answers for its own corpus, and `across.corpora` then has one entry. A
-call without `across` is answered exactly as before, with neither key.
+call without `across` carries neither key.
+
+**A class's declared other names count** (contract 0.70.0). `covers` reads the names a class gives
+in `aliases:`, with `across` or without it. It does not read the `aliases:` of a node.
 
 `pack` and `estimate` have no `across`, deliberately. A pack is what you write *from*. One mixing
 two corpora would put a dependency's prose under this repository's class names. The
@@ -1553,7 +1556,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.69.0",
+{"contract": "0.70.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
