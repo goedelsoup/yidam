@@ -760,7 +760,7 @@ const ROSTER: &[Question] = &[
     },
     Question {
         id: Check::WORKFLOWS,
-        text: "Does this binary have every command the workflows call?",
+        text: "Do the workflows call what this binary has, and declare their token's permissions?",
         asked: Asked::OfARepository,
         answer: |s| check_workflows(&s.root, &s.tree),
     },

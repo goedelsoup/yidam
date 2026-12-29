@@ -46,7 +46,7 @@ yidam doctor — /home/you/my-domain
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
                                        → yidam migrate scaffold, then mise run yidam-vendor-update
   ok    ci                             runs yidam gates run (graph-check), yidam gates run (lint), yidam gates run (regen)
-  ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks
+  ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks, and each declares its token's permissions
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
   fail  corpora                        not installed: hydrology
                                        → mise run tonpa-install
@@ -93,7 +93,7 @@ An undecided offer produces a warning. To decline one, record its ID and decisio
 | `routes` | Does `AGENTS.md` carry the reading routes a re-vendor updates? |
 | `scaffold` | Do `ci.yml` and `CLAUDE.md` mark the part a re-vendor updates? |
 | `ci` | Does this repository's CI run a corpus gate? |
-| `workflows` | Does this binary have every command the workflows call? |
+| `workflows` | Do the workflows call what this binary has, and declare their token's permissions? |
 | `catalog` | Have any source records aged out? |
 | `corpora` | Did the corpora this repository depends on arrive? |
 | `corpus` | Can every corpus file be read? |
@@ -300,6 +300,27 @@ The check compares each call with the binary you ran it with. Your workflow inst
 steps of `.github/workflows/` and reports commands and flags, never values. A call it cannot
 read, such as a subcommand held in a variable, is named as not judged. A script the workflow
 calls, and CI elsewhere, are not read.
+
+## `workflows` names a workflow with no `permissions:`
+
+```
+  warn  workflows                      no `permissions:` in `.github/workflows/ci.yml`, so each job there runs with the repository's default token, which may write
+```
+
+A workflow that declares no permissions gets the repository's default token. Where that default
+is read and write, a pull request's code can push. The scaffold's `ci.yml` had no such block
+before cli/v0.38.0. The line sits above `jobs:`, where a re-vendor does not write.
+
+Add it by hand, above `jobs:`:
+
+```yaml
+permissions:
+  contents: read
+```
+
+Declaring one permission sets every other to none. A job of your own that needs more gets its
+own `permissions:` block. A workflow passes when the block is at the top or on every job. The
+check reads every file in `.github/workflows/`, yours as well as the scaffold's.
 
 ## The editor shows nothing, or disagrees with CI
 
