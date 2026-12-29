@@ -196,9 +196,17 @@ pub struct Class {
     /// class nobody could read, and the two are opposite: the first is an ontology that has
     /// not been filled in, the second is a gate that has been switched off.
     pub malformed: Option<String>,
+    /// Each `edges:` entry whose `target` is written and is not a string, as its
+    /// relationship and the target: what `edge-target-not-a-string` reports.
+    ///
+    /// Kept from the one parse of the file (#2743), because [`ClassEdge::target`] cannot say it:
+    /// `42` and `"42"` both reach it as text. The check used to parse every class file again
+    /// to ask. `None` where the file was not read that way, and there the check reads
+    /// [`Self::text`], as it did.
+    pub targets_not_strings: Option<Vec<(String, yidam_core::yaml::Value)>>,
 }
 /// One typed field a class declares.
-#[derive(Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub struct ClassProperty {
     #[serde(default)]
     pub name: String,
@@ -383,7 +391,7 @@ pub struct Interval {
 }
 
 /// One relationship a class declares.
-#[derive(Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub struct ClassEdge {
     #[serde(default)]
     pub relationship: String,
@@ -674,7 +682,7 @@ fn declared_edges<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ClassEdg
     let entries = <Vec<Option<ClassEdge>> as serde::Deserialize>::deserialize(d)?;
     Ok(entries.into_iter().flatten().collect())
 }
-#[derive(Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 struct ClassFields {
     #[serde(default)]
     label: Option<String>,
@@ -728,7 +736,7 @@ struct ClassFields {
 /// it. When it is present `export-rdf` emits `skos:exactMatch`; when it is absent the
 /// ontology and type still reach RDF as literals, which is what `bfo_anchor:` never did for
 /// a UFO-aligned corpus.
-#[derive(Default, Clone, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct FoundationalType {
     #[serde(default)]
     pub ontology: String,
@@ -737,6 +745,130 @@ pub struct FoundationalType {
     #[serde(default)]
     pub iri: Option<String>,
 }
+/// What one class file says, as [`Class::parse`] builds a [`Class`] from it.
+struct Reading {
+    fields: ClassFields,
+    malformed: Option<String>,
+    targets_not_strings: Option<Vec<(String, yidam_core::yaml::Value)>>,
+}
+
+impl Reading {
+    /// The file's text, in as few parses as say what two parses said (#2743).
+    ///
+    /// Two readings are owed. The SDK's is a verdict: [`yidam_core::ontology::parse_class`]
+    /// parses the text into a tree, and refuses exactly a text that is not YAML and a tree
+    /// that is neither a mapping nor null. The CLI's is [`ClassFields`]. So the text is parsed
+    /// into a tree here, once, and then:
+    ///
+    /// - **A mapping** is a text the SDK reads. The fields are read out of the tree where
+    ///   [`Self::from_tree`] vouches for that, which is one parse in all. Where it does not,
+    ///   the CLI's reading parses the text as it always did, which is two, and its message is
+    ///   the one reported, as it always was.
+    /// - **Anything else** goes to [`Self::twice`], the reading as it was, untouched: a text
+    ///   that is not YAML, a tree that is not a mapping, and the empty document.
+    fn of(name: &str, text: &str) -> Self {
+        let doc = match yidam_core::yaml::from_str(text) {
+            Ok(doc @ yidam_core::yaml::Value::Mapping(_)) => doc,
+            _ => {
+                let (fields, malformed) = Self::twice(name, text);
+                return Self {
+                    fields,
+                    malformed,
+                    targets_not_strings: None,
+                };
+            }
+        };
+        let targets = targets_not_strings(&doc);
+        let (fields, malformed) = match Self::from_tree(doc) {
+            Some(fields) => (fields, None),
+            None => super::parse_or_default(text),
+        };
+        Self {
+            fields,
+            targets_not_strings: malformed.is_none().then_some(targets),
+            malformed,
+        }
+    }
+
+    /// The reading [`Class::parse`] made before #2743, in two parses of the text: the CLI's
+    /// own, into [`ClassFields`], and then the SDK's, for its verdict alone. The CLI's message
+    /// comes first when both readings fail.
+    fn twice(name: &str, text: &str) -> (ClassFields, Option<String>) {
+        let (mut fields, mut malformed): (ClassFields, _) = super::parse_or_default(text);
+        if malformed.is_none() {
+            // Refused by the SDK alone, it is read as empty, as `parse_or_default` reads a
+            // document it could not read itself.
+            if let Err(e) = yidam_core::ontology::parse_class(name, text) {
+                fields = ClassFields::default();
+                malformed = Some(e.reason().to_string());
+            }
+        }
+        (fields, malformed)
+    }
+
+    /// The fields of a class document read out of its tree, or `None` where the tree cannot
+    /// vouch that the text reads to the same fields.
+    ///
+    /// **Reading a tree is the stricter of the two, and that is what makes this safe.** Read
+    /// from text, `label: 5` is the string `5`: the parser hands a scalar over as whatever is
+    /// asked for. Read from the tree it is a number where a string is asked for, and refused.
+    /// A string comes only from a string, a boolean from a boolean and a field name from a
+    /// string key. So wherever the tree reads, each scalar had the type its field asks for
+    /// and the text reads to the same fields. Wherever it does not, the text is read.
+    ///
+    /// **A number is the exception, so a tree that holds one is not read.** A number in a
+    /// tree has lost how it was written: `max_lines: -0` is `0` there, and read from text it
+    /// is refused, because `-0` is no unsigned number. Few class files hold a number at all.
+    ///
+    /// [`Class::reads_as_twice`] compares this with [`Self::twice`], and the tests and the
+    /// fuzz target for class files hold every input they have to it.
+    fn from_tree(doc: yidam_core::yaml::Value) -> Option<ClassFields> {
+        if holds_a_number(&doc) {
+            return None;
+        }
+        yidam_core::yaml::from_value(doc).ok()
+    }
+}
+
+/// Whether a number is anywhere in the tree, as a value or as a key.
+fn holds_a_number(value: &yidam_core::yaml::Value) -> bool {
+    use yidam_core::yaml::Value;
+    match value {
+        Value::Number(_) => true,
+        Value::Null | Value::Bool(_) | Value::String(_) => false,
+        Value::Sequence(items) => items.iter().any(holds_a_number),
+        Value::Mapping(map) => map
+            .iter()
+            .any(|(k, v)| holds_a_number(k) || holds_a_number(v)),
+        Value::Tagged(tagged) => holds_a_number(&tagged.value),
+    }
+}
+
+/// Each `edges:` entry of a class document whose `target` is written and is not a string, as
+/// its relationship and the target. A null target is absent, and is not one.
+pub(crate) fn targets_not_strings(
+    doc: &yidam_core::yaml::Value,
+) -> Vec<(String, yidam_core::yaml::Value)> {
+    use yidam_core::yaml::Value;
+    let Some(Value::Sequence(entries)) = doc.get("edges") else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|e| {
+            let target = e.get("target")?;
+            if matches!(target, Value::Null | Value::String(_)) {
+                return None;
+            }
+            let relationship = e
+                .get("relationship")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Some((relationship.to_string(), target.clone()))
+        })
+        .collect()
+}
+
 impl Class {
     /// The class a `<class>.ont.yml` path names: its file stem.
     ///
@@ -767,19 +899,17 @@ impl Class {
     /// document that is not one YAML mapping. `lint`'s `malformed-yaml`, `schema`, the MCP
     /// server and `migrate` all read this field, so no route treats as an empty class a file
     /// another route reports as unreadable. The CLI's message comes first when both fail.
+    ///
+    /// **One parse of the text, where one can say both (#2743).** See [`Reading::of`].
     pub(crate) fn parse(rel: impl Into<String>, text: impl Into<String>) -> Self {
         let rel = rel.into();
         let text = text.into();
         let name = Self::name_of(&rel);
-        let (mut fields, mut malformed): (ClassFields, _) = super::parse_or_default(&text);
-        if malformed.is_none() {
-            // Refused by the SDK alone, it is read as empty, as `parse_or_default` reads a
-            // document it could not read itself.
-            if let Err(e) = yidam_core::ontology::parse_class(&name, &text) {
-                fields = ClassFields::default();
-                malformed = Some(e.reason().to_string());
-            }
-        }
+        let Reading {
+            fields,
+            malformed,
+            targets_not_strings,
+        } = Reading::of(&name, &text);
         Self {
             name,
             rel,
@@ -821,6 +951,28 @@ impl Class {
             aliases: fields.aliases,
             alias_properties: fields.alias_properties,
             malformed,
+            targets_not_strings,
+        }
+    }
+
+    /// Whether `text` reads through [`Class::parse`] as it read in two parses before #2743:
+    /// `Err` with both readings where it does not.
+    ///
+    /// The claim [`Reading::of`] rests on, asked of one text. The tests ask it of every class
+    /// file this repository tracks and of a battery of odd ones, and the fuzz target asks it
+    /// of whatever it is given.
+    #[cfg(any(test, fuzzing))]
+    pub(crate) fn reads_as_twice(text: &str) -> Result<(), String> {
+        let now = Reading::of("class", text);
+        let (fields, malformed) = Reading::twice("class", text);
+        let now = format!("{:?}, malformed: {:?}", now.fields, now.malformed);
+        let was = format!("{fields:?}, malformed: {malformed:?}");
+        if now == was {
+            Ok(())
+        } else {
+            Err(format!(
+                "it reads as\n{now}\nand in two parses read as\n{was}"
+            ))
         }
     }
 
@@ -973,6 +1125,207 @@ mod tests {
             ],
             "the files written to show `edge-target-not-a-string`, and no other"
         );
+    }
+
+    /// **One parse reads what two parses read, over every class file this repository tracks**
+    /// (#2743), and it is the one parse that reads nearly all of them: a count of the files
+    /// that fell back to two is held, so that a change which sent every file there, and made
+    /// this comparison of nothing, fails here.
+    #[test]
+    fn one_parse_reads_every_shipped_class_file_as_two_parses_do() {
+        let (mut files, mut once) = (0, 0);
+        for (_, ontology) in shipped_ontologies() {
+            for (rel, text) in ontology {
+                if let Err(apart) = Class::reads_as_twice(&text) {
+                    panic!("{rel}: {apart}");
+                }
+                files += 1;
+                let tree: Option<yidam_core::yaml::Value> = yidam_core::yaml::from_str(&text).ok();
+                once += usize::from(tree.and_then(Reading::from_tree).is_some());
+                let read = Class::parse(rel.clone(), text.clone());
+                assert_eq!(
+                    read.targets_not_strings.is_some(),
+                    read.malformed.is_none() && !text.trim().is_empty(),
+                    "{rel}"
+                );
+            }
+        }
+        assert!(files >= 120, "{files} class files found");
+        assert!(
+            files - once <= 12,
+            "{} of {files} class files were read in two parses",
+            files - once
+        );
+    }
+
+    /// The spellings where reading a tree and reading text could come apart, each through
+    /// both. Reading the tree must either agree with the text or decline, and which of the
+    /// two it does is not asserted here: only that it never reads something else.
+    ///
+    /// The scalars are the hazard. Read from text a scalar is whatever its field asks for;
+    /// read from the tree it already has a type. So each typed leaf of a class file is
+    /// written here as every kind of scalar: a string field as a number, a boolean, a null
+    /// and a tagged value, a number field in each radix and sign, a boolean in each case.
+    #[test]
+    fn one_parse_never_reads_a_class_file_differently_from_two() {
+        let scalars = [
+            "plain",
+            "\"quoted\"",
+            "'single'",
+            "5",
+            "05",
+            "0x10",
+            "0X10",
+            "0o17",
+            "0b11",
+            "+5",
+            "-5",
+            "5.0",
+            "1e3",
+            "1_000",
+            ".inf",
+            ".nan",
+            "true",
+            "True",
+            "TRUE",
+            "false",
+            "yes",
+            "no",
+            "on",
+            "off",
+            "y",
+            "n",
+            "~",
+            "null",
+            "Null",
+            "NULL",
+            "",
+            "\"\"",
+            "\"null\"",
+            "'~'",
+            "\"true\"",
+            "\"5\"",
+            "!!str 5",
+            "!!int \"5\"",
+            "!!bool \"true\"",
+            "!!binary aGVsbG8=",
+            "!custom tagged",
+            "!!null ''",
+            "!!float 5",
+            "[a, b]",
+            "[]",
+            "{a: b}",
+            "{}",
+            "&anchor value",
+            "2024-01-01",
+            "12:30",
+            "|\n    block\n",
+            ">\n    folded\n    text\n",
+            "99999999999999999999999999",
+            "-0",
+            "0.0",
+            "1.",
+            "'multi\n    line'",
+            "\"esc\\tape\"",
+            "\"\\u00e9\"",
+            "é",
+            "- item",
+        ];
+        let places = [
+            "label: {}\n",
+            "description: {}\n",
+            "edge_policy: {}\n",
+            "outgoing: {}\n",
+            "max_lines: {}\n",
+            "implemented_by: {}\n",
+            "bfo_type: {}\n",
+            "bfo_anchor: {}\n",
+            "metrics: {}\n",
+            "aliases: {}\n",
+            "alias_properties: {}\n",
+            "prose: {}\n",
+            "prose:\n  - {}\n",
+            "properties: {}\n",
+            "edges: {}\n",
+            "interval: {}\n",
+            "foundational_type: {}\n",
+            "unknown_key: {}\n",
+            "{}: value\n",
+            "interval:\n  start: {}\n  end: until\n",
+            "interval:\n  start: from\n  end: until\n  capacity: {}\n",
+            "interval:\n  start: from\n  end: until\n  unknown: {}\n",
+            "foundational_type:\n  ontology: {}\n  type: t\n  iri: {}\n",
+            "properties:\n  - {}\n",
+            "properties:\n  - name: {}\n    type: {}\n",
+            "properties:\n  - name: p\n    required: {}\n    prose: {}\n",
+            "properties:\n  - name: p\n    retrievable: {}\n    unit: {}\n",
+            "properties:\n  - name: p\n    values: {}\n    items: {}\n",
+            "properties:\n  - name: p\n    values:\n      - {}\n",
+            "properties:\n  - name: p\n    fields:\n      - name: {}\n        type: string\n",
+            "properties:\n  - name: p\n    {}: value\n",
+            "edges:\n  - {}\n",
+            "edges:\n  - relationship: {}\n    target: {}\n",
+            "edges:\n  - relationship: r\n    direction: {}\n    description: {}\n",
+            "edges:\n  - relationship: r\n    cardinality: {}\n    acyclic: {}\n",
+            "edges:\n  - relationship: r\n    qualifiers: {}\n",
+            "edges:\n  - relationship: r\n    {}: value\n",
+        ];
+        let (mut texts, mut once) = (0, 0);
+        let mut apart = Vec::new();
+        let mut ask = |text: &str| {
+            if let Err(how) = Class::reads_as_twice(text) {
+                apart.push(format!("{text:?}: {how}"));
+            }
+            texts += 1;
+            let tree: Option<yidam_core::yaml::Value> = yidam_core::yaml::from_str(text).ok();
+            once += usize::from(
+                tree.filter(|t| t.is_mapping())
+                    .and_then(Reading::from_tree)
+                    .is_some(),
+            );
+        };
+        for place in places {
+            for scalar in scalars {
+                ask(&place.replace("{}", scalar));
+            }
+        }
+        // Whole documents: the shapes a class file is refused for, and the ones YAML has that
+        // a class file has no use for.
+        for text in [
+            "",
+            "---\n",
+            "# only a comment\n",
+            "~\n",
+            "just words\n",
+            "- a\n- b\n",
+            "label: one\n---\nlabel: two\n",
+            "label: one\nlabel: two\n",
+            "unknown: 1\nunknown: 2\n",
+            "edges:\n  - relationship: r\n    nested: {a: 1, a: 2}\n",
+            "label: \"unclosed\n",
+            "label: [unclosed\n",
+            "\tlabel: tab\n",
+            "label: &a shared\ndescription: *a\n",
+            "label: *missing\n",
+            "base: &b\n  relationship: r\n  target: t\nedges:\n  - *b\n  - <<: *b\n    direction: out\n",
+            "!tagged\nlabel: l\n",
+            "? [a, b]\n: complex\nlabel: l\n",
+            "2024: year\ntrue: flag\n~: nothing\nlabel: l\n",
+            "0: zero\n1: one\nlabel: l\n",
+            "label: l\n...\n",
+            "%YAML 1.2\n---\nlabel: l\n",
+            "{label: l, edges: [{relationship: r, target: t, direction: out}]}\n",
+            "edges:\n  - [r, t, out]\n",
+            "interval: [from, until]\n",
+            "properties:\n  - [p, string]\n",
+        ] {
+            ask(text);
+        }
+        assert!(apart.is_empty(), "{}", apart.join("\n\n"));
+        assert!(texts > 2000, "{texts} texts asked");
+        // Most of the battery is odd on purpose, and is declined. Some of it must be read by
+        // the one parse, or nothing here compares two readings.
+        assert!(once > 300, "the one parse read {once} of {texts} texts");
     }
 
     /// Every class the SDK's derivation reads as pointed at, asked of it the only way it

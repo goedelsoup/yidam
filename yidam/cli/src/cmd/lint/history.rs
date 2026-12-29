@@ -312,6 +312,29 @@ fn expectations_of(view: &[crate::corpus::EdgeView<'_>]) -> HashMap<String, Expe
         .collect()
 }
 
+/// A class as the replay holds it at one commit.
+///
+/// **The corpus's own, where the commit wrote the bytes the corpus was read from** (#2743).
+/// [`crate::corpus::Class::parse`] is a function of a path and a text and of nothing else, so
+/// a blob that is byte for byte the file `lint` has already read, at the same path, parses to
+/// the class `lint` already holds. The replay used to parse it again: every class file once
+/// more for the commit that last wrote it, which in a corpus nobody has edited since is every
+/// class file. An earlier revision of a file is still parsed from its blob.
+pub(crate) enum HeldClass<'a> {
+    Live(&'a crate::corpus::Class),
+    Past(Box<crate::corpus::Class>),
+}
+
+impl std::ops::Deref for HeldClass<'_> {
+    type Target = crate::corpus::Class;
+    fn deref(&self) -> &crate::corpus::Class {
+        match self {
+            Self::Live(class) => class,
+            Self::Past(class) => class,
+        }
+    }
+}
+
 /// The corpus as it stood at one commit.
 pub(crate) struct Frame<'a> {
     pub sha: &'a str,
@@ -324,7 +347,7 @@ pub(crate) struct Frame<'a> {
     /// by it (RFC-0080 §3), which a set of targets cannot answer.
     pub links: &'a HashMap<String, Vec<(String, String)>>,
     /// Every class file present, parsed as it stood at this commit, by class name.
-    pub classes: &'a BTreeMap<String, crate::corpus::Class>,
+    pub classes: &'a BTreeMap<String, HeldClass<'a>>,
     /// Every instance node present, and its content at this commit.
     ///
     /// Borrowed from the one `cat-file --batch` the walk already ran, so carrying it costs a
@@ -389,7 +412,25 @@ impl Frame<'_> {
 /// The single walk. Both consumers here — the dates `orphan-in` reports and the series
 /// `yidam replay` prints — are folds over it, so they cannot come to disagree about what the
 /// graph looked like on a given day.
-pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
+pub(crate) fn replay(root: &Path, frame: impl FnMut(Frame<'_>)) {
+    replay_over(root, &[], frame);
+}
+
+/// [`replay`], given the classes the caller has already read from the working tree, so that a
+/// commit that wrote one of them as it stands is not a reason to parse it again. See [`HeldClass`].
+///
+/// A class the caller read as malformed is never taken: its reason may have been rewritten
+/// for the reader since ([`crate::corpus::Class::explained`]), and the replay reads no reason.
+pub(crate) fn replay_over(
+    root: &Path,
+    live: &[crate::corpus::Class],
+    mut frame: impl FnMut(Frame<'_>),
+) {
+    let live: HashMap<&str, &crate::corpus::Class> = live
+        .iter()
+        .filter(|c| c.malformed.is_none())
+        .map(|c| (c.rel.as_str(), c))
+        .collect();
     let commits = change_stream(root);
     if commits.is_empty() {
         return;
@@ -446,7 +487,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
     // through `claims::declared_claim_fields` — so a past revision of the ontology was
     // described by two readers that the live corpus had replaced with one. `Class::parse` is
     // the live parse, given a blob instead of a file.
-    let mut classes: BTreeMap<String, crate::corpus::Class> = BTreeMap::new();
+    let mut classes: BTreeMap<String, HeldClass<'_>> = BTreeMap::new();
     // What the frames read off `classes`, derived again only in a frame that changed it.
     let mut ontology: Option<(
         HashSet<String>,
@@ -495,10 +536,14 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
                         classes.remove(&name);
                     }
                     _ => {
-                        classes.insert(
-                            name,
-                            crate::corpus::Class::parse(ch.path.clone(), content()),
-                        );
+                        let held = match live.get(ch.path.as_str()) {
+                            Some(class) if class.text == content() => HeldClass::Live(class),
+                            _ => HeldClass::Past(Box::new(crate::corpus::Class::parse(
+                                ch.path.clone(),
+                                content(),
+                            ))),
+                        };
+                        classes.insert(name, held);
                     }
                 }
             }
@@ -520,7 +565,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             ontology = Some((
                 crate::corpus::source_classes(&view),
                 expectations_of(&view),
-                crate::claims::ClaimFields::from_classes(classes.values()),
+                crate::claims::ClaimFields::from_classes(classes.values().map(|c| &**c)),
             ));
         }
         let Some((source_classes, expectations, claim_fields)) = &ontology else {
@@ -743,8 +788,19 @@ pub struct Age {
 /// A node that has never been cited dates from the commit that added it. A node cited and
 /// later orphaned dates from the commit that removed the last edge into it, which is the
 /// distinction node age cannot draw.
+#[cfg(test)]
 pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
-    age_while(root, |f, node, _| !f.cited.contains_key(node), |_| true)
+    uncited_age_over(root, &[])
+}
+
+/// [`uncited_age`], given the classes already read from the working tree: [`replay_over`].
+pub(crate) fn uncited_age_over(root: &Path, live: &[crate::corpus::Class]) -> HashMap<String, Age> {
+    age_while(
+        root,
+        live,
+        |f, node, _| !f.cited.contains_key(node),
+        |_| true,
+    )
 }
 
 /// Whether a node's content at one commit owes an open question.
@@ -848,6 +904,7 @@ pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
     let mut standing: HashMap<String, Standing> = HashMap::new();
     age_while(
         root,
+        &[],
         |f, node, content| {
             if !f.changed.contains(node) {
                 if let Some(s) = standing.get(node) {
@@ -974,6 +1031,7 @@ fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String>
 /// for a node no commit touched, as a citation can, passes `|_| true` (#2255).
 fn age_while(
     root: &Path,
+    live: &[crate::corpus::Class],
     mut holds: impl FnMut(&Frame<'_>, &str, &str) -> bool,
     mut ask_all: impl FnMut(&Frame<'_>) -> bool,
 ) -> HashMap<String, Age> {
@@ -985,7 +1043,7 @@ fn age_while(
     let mut departed: HashMap<String, (String, i64, usize)> = HashMap::new();
     let mut present: HashSet<String> = HashSet::new();
     let mut frames = 0usize;
-    replay(root, |f| {
+    replay_over(root, live, |f| {
         // Departures first, so an arrival in the same commit finds the entry it continues.
         for gone in f.removed {
             if present.remove(*gone) {
@@ -1490,6 +1548,89 @@ mod tests {
     fn a_declaration_with_no_direction_names_both_ends() {
         let e = expectations_of(&views(&named_from_the_gauge(None)));
         assert_eq!(e.get("concept"), Some(&Expectation::Cited), "{e:?}");
+    }
+
+    /// **A class file that a commit wrote as it now stands is not parsed again** (#2743): the
+    /// frame holds the class the corpus already read. An earlier revision of the file is
+    /// parsed from its blob, and so is a file the corpus read as malformed. The frames say the
+    /// same thing either way.
+    #[test]
+    fn the_replay_holds_a_class_the_corpus_already_read_and_parses_an_earlier_one() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        let earlier = "class: gauge\nedges:\n  - relationship: measured-by\n    target: concept\n    direction: in\n";
+        let now = "class: gauge\nedges:\n  - relationship: measures\n    target: concept\n    direction: out\n";
+        let (concept, broken) = ("class: concept\n", "label: \"unclosed\n");
+        node(root, "gauge.ont.yml", earlier);
+        node(root, "concept.ont.yml", concept);
+        node(root, "broken.ont.yml", broken);
+        node(root, "concept/a.yml", "class: concept\nlinks: []\n");
+        node(root, "gauge/g.yml", "class: gauge\nlinks: []\n");
+        commit(root, "2026-01-01", "establish: a gauge and a concept");
+        node(root, "gauge.ont.yml", now);
+        commit(
+            root,
+            "2026-01-02",
+            "refine: the gauge points at the concept",
+        );
+
+        let live: Vec<crate::corpus::Class> =
+            [("gauge", now), ("concept", concept), ("broken", broken)]
+                .into_iter()
+                .map(|(name, text)| {
+                    crate::corpus::Class::parse(format!(".yidam/corpus/{name}.ont.yml"), text)
+                })
+                .collect();
+        assert!(live[2].malformed.is_some());
+
+        type Seen = (Vec<(String, bool)>, Vec<String>, String);
+        let seen = |live: &[crate::corpus::Class]| {
+            let mut frames: Vec<Seen> = Vec::new();
+            replay_over(root, live, |f| {
+                let held = f
+                    .classes
+                    .iter()
+                    .map(|(name, class)| (name.clone(), matches!(class, HeldClass::Live(_))))
+                    .collect();
+                let mut sources: Vec<String> = f.source_classes.iter().cloned().collect();
+                sources.sort();
+                let mut expected: Vec<_> = f.expectations.iter().collect();
+                expected.sort_by_key(|(name, _)| (*name).clone());
+                frames.push((held, sources, format!("{expected:?}")));
+            });
+            frames
+        };
+        let (with, without) = (seen(&live), seen(&[]));
+        let held = |frame: &Seen| -> Vec<(String, bool)> { frame.0.clone() };
+        let named = |a: bool, b: bool, c: bool| {
+            vec![
+                ("broken".to_string(), a),
+                ("concept".to_string(), b),
+                ("gauge".to_string(), c),
+            ]
+        };
+        assert_eq!(held(&with[0]), named(false, true, false));
+        assert_eq!(held(&with[1]), named(false, true, true));
+        assert_eq!(held(&without[1]), named(false, false, false));
+        assert_eq!(with.len(), 2);
+        for (a, b) in with.iter().zip(&without) {
+            assert_eq!((&a.1, &a.2), (&b.1, &b.2));
+        }
+        assert!(with[0].1.is_empty(), "the gauge said `in` at first");
+        assert_eq!(with[1].1, ["gauge"]);
+        assert_eq!(
+            format!(
+                "{:?}",
+                uncited_age_over(root, &live)
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>()
+            ),
+            format!(
+                "{:?}",
+                uncited_age(root).into_iter().collect::<BTreeMap<_, _>>()
+            ),
+        );
     }
 
     /// The same case through the walk that computes it, on class blobs read out of git —

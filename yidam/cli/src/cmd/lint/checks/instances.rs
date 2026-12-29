@@ -1224,6 +1224,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let instance = |class: &str, file: &str| {
             node(
@@ -1274,6 +1275,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let concept = Class {
             rel: ".yidam/corpus/concept.ont.yml".into(),
@@ -1295,6 +1297,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let classes = [gage, concept];
         let sources = source_classes(&edge_views(&classes));
@@ -1336,6 +1339,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let classes = [reach];
         assert!(source_classes(&edge_views(&classes)).contains("reach"));
@@ -1373,6 +1377,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let b = Class {
             rel: ".yidam/corpus/b.ont.yml".into(),
@@ -1394,6 +1399,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         let classes = [a, b];
         assert!(source_classes(&edge_views(&classes)).is_empty());
@@ -1425,6 +1431,7 @@ mod tests {
             aliases: None,
             alias_properties: None,
             malformed: None,
+            targets_not_strings: None,
         };
         assert!(
             source_classes(&edge_views(std::slice::from_ref(&silent))).is_empty(),

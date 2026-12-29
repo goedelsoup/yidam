@@ -492,43 +492,42 @@ pub const EDGE_TARGET_NOT_A_STRING: CheckSpec = CheckSpec {
 
 /// One finding per `edges:` entry whose `target` is written and is not a YAML string.
 ///
-/// Read from the class's text, because [`crate::corpus::ClassEdge::target`] is a `String`
-/// that `42` and `"42"` both reach: the reader keeps the scalar as written and cannot say
-/// afterwards which it was. A file that does not parse is `malformed-yaml`'s finding.
+/// Not read from [`crate::corpus::ClassEdge::target`], a `String` that `42` and `"42"` both
+/// reach: the reader keeps the scalar as written and cannot say afterwards which it was. The
+/// class's one parse kept the answer, as [`Class::targets_not_strings`]. A class that was not
+/// read that way has its text parsed here, as every class once was (#2743). A file that does
+/// not parse is `malformed-yaml`'s finding.
 pub fn edge_target_not_a_string(classes: &[Class]) -> Check {
     use yidam_core::yaml::Value;
     let violations = classes
         .iter()
         .filter(|c| c.malformed.is_none())
         .flat_map(|c| {
-            let doc: Value = yidam_core::yaml::from_str(&c.text).unwrap_or_default();
-            let entries = match doc.get("edges") {
-                Some(Value::Sequence(entries)) => entries.clone(),
-                _ => Vec::new(),
+            let found = match &c.targets_not_strings {
+                Some(found) => found.clone(),
+                None => {
+                    let doc: Value = yidam_core::yaml::from_str(&c.text).unwrap_or_default();
+                    crate::corpus::targets_not_strings(&doc)
+                }
             };
-            entries.into_iter().filter_map(move |e| {
-                let kind = match e.get("target")? {
-                    Value::Null | Value::String(_) => return None,
+            found.into_iter().map(move |(relationship, target)| {
+                let kind = match target {
                     Value::Bool(_) => "a boolean",
                     Value::Number(_) => "a number",
                     Value::Sequence(_) => "a list",
-                    Value::Mapping(_) | Value::Tagged(_) => "a mapping",
+                    _ => "a mapping",
                 };
-                let written = yidam_core::yaml::to_string(e.get("target")?)
+                let written = yidam_core::yaml::to_string(&target)
                     .map(|s| s.trim_end().replace('\n', " "))
                     .unwrap_or_default();
-                let relationship = e
-                    .get("relationship")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                Some(Violation::new(
+                Violation::new(
                     &c.rel,
                     format!(
                         "`{relationship}` declares `target: {written}`, which is {kind} and \
                          names no class — write the class's name, in quotes if it is spelled \
                          like one"
                     ),
-                ))
+                )
             })
         })
         .collect();
