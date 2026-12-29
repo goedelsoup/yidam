@@ -54,6 +54,14 @@ pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
 /// an outbound fetch.
 const REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 
+/// The longest a key set is used before the server asks for it again (#3016), so the longest a key
+/// the issuer withdrew stays accepted while the issuer answers. It is the age of a set whose
+/// `Cache-Control` states none, and the ceiling for one that states a longer one.
+///
+/// An hour is what GitHub Actions and Buildkite publish. Of the other key sets read on 2026-12-28,
+/// some state between 5 hours and 7 days, which is a long time to accept a withdrawn key.
+const MAX_AGE: Duration = Duration::from_secs(60 * 60);
+
 /// The vendor's budget for a discovery or token endpoint is ten seconds; a key-set fetch that
 /// takes longer is an outage, and the request that caused it should hear 401, not hang.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -326,10 +334,16 @@ pub(crate) fn kid(token: &str) -> Option<String> {
     header(token)?["kid"].as_str().map(str::to_string)
 }
 
-/// The issuer's keys and when they were last fetched. One per server, behind an `Rc`.
+/// The issuer's keys, how old they are, and when they were last asked for. One per server, behind
+/// an `Rc`.
 pub(crate) struct Verifier {
     settings: Settings,
     keys: RefCell<HashMap<String, Key>>,
+    /// When the keys held were fetched. A fetch that failed leaves it.
+    since: Cell<Instant>,
+    /// How old the keys held may get, from [`max_age`].
+    max_age: Cell<Duration>,
+    /// When a fetch last started, whether or not it brought keys.
     fetched: Cell<Instant>,
     client: reqwest::Client,
 }
@@ -357,7 +371,33 @@ fn client() -> Result<reqwest::Client> {
     .context("building HTTP client")
 }
 
-async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Key>> {
+/// How long the issuer lets its key set be used, from the `Cache-Control` it came with.
+///
+/// Never over [`MAX_AGE`], which is also the answer where nothing is stated. Never under
+/// [`REFETCH_INTERVAL`]: `no-store` and `max-age=0` are common on a key set, and taken at their
+/// word every request would cost a fetch. A cache's `Age` is not subtracted.
+fn max_age(headers: &reqwest::header::HeaderMap) -> Duration {
+    let mut stated = None;
+    for directive in headers
+        .get_all(reqwest::header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+    {
+        let (name, value) = directive.split_once('=').unwrap_or((directive, ""));
+        match name.trim().to_ascii_lowercase().as_str() {
+            "no-store" | "no-cache" => return REFETCH_INTERVAL,
+            "max-age" => stated = stated.or(value.trim().trim_matches('"').parse().ok()),
+            _ => {}
+        }
+    }
+    stated.map_or(MAX_AGE, |secs| {
+        Duration::from_secs(secs).clamp(REFETCH_INTERVAL, MAX_AGE)
+    })
+}
+
+/// The keys at `uri`, and how old they may get.
+async fn fetch(client: &reqwest::Client, uri: &str) -> Result<(HashMap<String, Key>, Duration)> {
     let resp = client
         .get(uri)
         .send()
@@ -366,13 +406,15 @@ async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Ke
     if let Some(said) = crate::outbound::unfollowed(&resp) {
         bail!("fetching the key set at {uri}: {said}");
     }
-    let doc: Value = resp
+    let resp = resp
         .error_for_status()
-        .with_context(|| format!("fetching the key set at {uri}"))?
+        .with_context(|| format!("fetching the key set at {uri}"))?;
+    let age = max_age(resp.headers());
+    let doc: Value = resp
         .json()
         .await
         .with_context(|| format!("the key set at {uri} is not JSON"))?;
-    Ok(parse_jwks(&doc))
+    Ok((parse_jwks(&doc), age))
 }
 
 /// Refuse a key set that no token could verify against: the rule for the first set and for each
@@ -396,20 +438,24 @@ impl Verifier {
     /// would answer every caller 401, and look exactly like a server whose callers are wrong.
     pub(crate) fn start(settings: Settings) -> Result<Self> {
         let client = client()?;
-        let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
-        Self::with_keys(settings, keys, client)
+        let (keys, age) = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
+        Self::with_keys(settings, keys, age, client)
     }
 
     fn with_keys(
         settings: Settings,
         keys: HashMap<String, Key>,
+        max_age: Duration,
         client: reqwest::Client,
     ) -> Result<Self> {
         usable(&settings, &keys)?;
+        let now = Instant::now();
         Ok(Self {
             settings,
             keys: RefCell::new(keys),
-            fetched: Cell::new(Instant::now()),
+            since: Cell::new(now),
+            max_age: Cell::new(max_age),
+            fetched: Cell::new(now),
             client,
         })
     }
@@ -422,11 +468,20 @@ impl Verifier {
         self.keys.borrow().len()
     }
 
-    /// Whether this token names a key not in hand, and the last fetch is old enough that
-    /// asking again is allowed. An issuer rotates by publishing the new key before signing
-    /// with it, so an unknown `kid` is how rotation looks from here.
+    /// Whether the keys held are older than the issuer, or [`MAX_AGE`], lets them get.
+    fn stale(&self) -> bool {
+        self.since.get().elapsed() >= self.max_age.get()
+    }
+
+    /// Whether this token is a reason to fetch the key set again, and the last fetch is old enough
+    /// that asking again is allowed.
+    ///
+    /// There are two reasons. The token names a key not in hand: an issuer rotates by publishing
+    /// the new key before signing with it, so an unknown `kid` is how rotation looks from here. Or
+    /// the set is [`stale`](Self::stale): a key taken out of the issuer's set is still in hand, so
+    /// no token that names it would ever be the first reason (#3016).
     pub(crate) fn wants_refresh(&self, token: &str) -> bool {
-        kid(token).is_some_and(|kid| !self.keys.borrow().contains_key(&kid))
+        kid(token).is_some_and(|kid| self.stale() || !self.keys.borrow().contains_key(&kid))
             && self.fetched.get().elapsed() >= REFETCH_INTERVAL
     }
 
@@ -434,17 +489,34 @@ impl Verifier {
     /// nothing, and stderr says why.
     pub(crate) async fn refresh(&self) {
         if let Err(e) = self.replace_keys().await {
-            log_line!("oauth: {e:#}; keeping the keys already held");
+            log_line!("oauth: {e:#}; {}", self.keeping());
         }
     }
 
-    /// The time is stamped before the fetch, so concurrent requests naming unknown keys cause one
-    /// fetch and not one each.
+    /// What stderr says of the keys held after a fetch that brought none. A stale set is used all
+    /// the same: refusing every caller while the issuer is down would make its outage this
+    /// server's.
+    fn keeping(&self) -> String {
+        if !self.stale() {
+            return "keeping the keys already held".to_string();
+        }
+        format!(
+            "serving on a stale key set, fetched {} seconds ago and due again after {}. A key the \
+             issuer has withdrawn since is still accepted",
+            self.since.get().elapsed().as_secs(),
+            self.max_age.get().as_secs()
+        )
+    }
+
+    /// The time is stamped before the fetch, so concurrent requests with a reason to fetch cause
+    /// one fetch and not one each. The others are answered from the keys held meanwhile.
     async fn replace_keys(&self) -> Result<()> {
         self.fetched.set(Instant::now());
-        let keys = fetch(&self.client, &self.settings.jwks_uri).await?;
+        let (keys, age) = fetch(&self.client, &self.settings.jwks_uri).await?;
         usable(&self.settings, &keys)?;
         *self.keys.borrow_mut() = keys;
+        self.since.set(Instant::now());
+        self.max_age.set(age);
         Ok(())
     }
 
@@ -645,7 +717,7 @@ pub(crate) mod tests {
 
     pub(crate) fn verifier(signer: &Signer) -> Verifier {
         let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
-        Verifier::with_keys(settings(), keys, client().unwrap()).unwrap()
+        Verifier::with_keys(settings(), keys, MAX_AGE, client().unwrap()).unwrap()
     }
 
     /// A verifier that panics when it is asked about a token, because its keys are borrowed for
@@ -972,9 +1044,105 @@ pub(crate) mod tests {
         }
     }
 
+    /// [`key_set`], with a `Cache-Control` of `cache`.
+    fn key_set_cached(signer: &Signer, cache: &str) -> String {
+        let head = format!("HTTP/1.1 200 OK\r\ncache-control: {cache}\r\n");
+        key_set(signer).replacen("HTTP/1.1 200 OK\r\n", &head, 1)
+    }
+
+    /// Make the key set held, and the last fetch, as old as the shortest age a set may have. No
+    /// more than that: an `Instant` before the machine started is a panic on some platforms.
+    fn grow_old(v: &Verifier) {
+        let then = Instant::now() - REFETCH_INTERVAL;
+        v.fetched.set(then);
+        v.since.set(then);
+    }
+
+    /// A key the issuer withdrew is refused once the set is past its age, though every token names
+    /// a key the server holds (#3016).
+    #[test]
+    fn a_withdrawn_key_is_refused_once_the_set_is_past_its_age() {
+        let (old, new) = (Signer::new("k1"), Signer::new("k2"));
+        let first = Cell::new(Some(key_set_cached(&old, "max-age=60")));
+        let next = key_set_cached(&new, "max-age=60");
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| next.clone()));
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        let token = old.sign(&good_claims());
+        assert!(!v.wants_refresh(&token), "just fetched");
+
+        grow_old(&v);
+        assert!(v.wants_refresh(&token), "past its age");
+        // What names no key verifies against none, so it causes no fetch.
+        assert!(!v.wants_refresh("not a token"));
+        crate::runtime::block_on_local(v.refresh());
+        assert!(v.verify(&token, NOW).is_err());
+        assert_eq!(v.verify(&new.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert!(!v.wants_refresh(&token), "just fetched again");
+    }
+
+    /// A fetch that fails at the age limit drops nothing, stderr says the set is stale, and the
+    /// next try waits its minute (#3016).
+    #[test]
+    fn a_stale_set_the_issuer_does_not_renew_is_still_used_and_stderr_says_so() {
+        let held = Signer::new("k1");
+        let first = Cell::new(Some(key_set_cached(&held, "max-age=60")));
+        let down = "HTTP/1.1 503 Down\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| down.to_string()));
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.keeping(), "keeping the keys already held");
+
+        let token = held.sign(&good_claims());
+        for asked in [2, 3] {
+            grow_old(&v);
+            assert!(v.wants_refresh(&token));
+            crate::runtime::block_on_local(v.refresh());
+            assert_eq!(issuer.seen().len(), asked);
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
+            let said = v.keeping();
+            assert!(said.starts_with("serving on a stale key set"), "{said}");
+            assert!(said.contains("due again after 60."), "{said}");
+            assert!(!v.wants_refresh(&token), "asked within the minute");
+        }
+    }
+
+    /// The issuer's `Cache-Control` says how old its set may get, between a minute and an hour.
+    #[test]
+    fn a_key_set_may_get_as_old_as_its_cache_control_says_within_limits() {
+        let age = |values: &[&str]| {
+            let mut headers = reqwest::header::HeaderMap::new();
+            for v in values {
+                headers.append(reqwest::header::CACHE_CONTROL, v.parse().unwrap());
+            }
+            max_age(&headers).as_secs()
+        };
+        let hour = MAX_AGE.as_secs();
+        for (values, expected) in [
+            (&[][..], hour),
+            (&["public"], hour),
+            (&["max-age=600"], 600),
+            (&["public, Max-Age = \"600\", must-revalidate"], 600),
+            (&["public", "max-age=600"], 600),
+            (&["max-age=86400, private"], hour),
+            (&["s-maxage=600"], hour),
+            (&["max-age=99999999999999999999999"], hour),
+            (&["max-age=soon"], hour),
+            (&["public, max-age=15, stale-if-error=86400"], 60),
+            (&["max-age=0"], 60),
+            (&["no-store"], 60),
+            (&["max-age=3600, no-cache"], 60),
+        ] {
+            assert_eq!(age(values), expected, "{values:?}");
+        }
+        // And it is read from the answer the keys came in.
+        let answer = key_set_cached(&Signer::new("k1"), "max-age=600");
+        let issuer = listen(move |_| answer.clone());
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.max_age.get().as_secs(), 600);
+    }
+
     #[test]
     fn a_key_set_with_no_usable_key_refuses_to_start() {
-        let err = Verifier::with_keys(settings(), HashMap::new(), client().unwrap())
+        let err = Verifier::with_keys(settings(), HashMap::new(), MAX_AGE, client().unwrap())
             .unwrap_err()
             .to_string();
         assert!(err.contains("no signing key"), "{err}");
