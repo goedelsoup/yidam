@@ -541,7 +541,7 @@ drafted again. Declare a relationship before migrating it.
 | `migrate property <class> <old> <new>` | the declaration, and the key on every instance carrying it |
 | `migrate retype <class> <prop> <type>` | the declaration, plus any instance value it can requote — and **refuses** the rest |
 | `migrate value <class> <prop> <from> <to>` | one item of the declaration's `values:` list, and the value on every instance holding it |
-| `migrate edge <class> <rel> <target>` | the declaration at both ends, plus a report of the instances now in violation |
+| `migrate edge <class> <rel> <target>` | the declaration, the old target's mirror (removed), plus a report of instances in violation |
 | `migrate promote <class> <prop> <new>` | each entry of a list property becomes a `<new>` node linked to its owner, and the list goes |
 | `migrate move-property <class> <prop> <to>`, `migrate move-edge <class> <rel> <to>` | the declaration moves to `<to>`, and each value or link to the `<to>` instance its owner is linked with |
 | `migrate remove-property <class> <prop>`, `migrate remove-edge <class> <rel>` | the declaration, and every value or link under it, each kept in the migration record |

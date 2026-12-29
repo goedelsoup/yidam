@@ -1513,7 +1513,7 @@ record of what they touched.
 | `property` | Rename a declared property on a class and on every instance carrying it |
 | `retype` | Change a declared property's type; requotes an instance value where only the quoting differs, refuses the rest |
 | `value` | Rename one value of a declared `values:` set, on the declaration and on every instance holding it |
-| `edge` | Point a declared relationship at a different class, at both ends |
+| `edge` | Point a declared relationship at a different class, and drop the mirror its old target held |
 | `promote` | Turn each entry of a list property into a node of its own class, linked back to its owner |
 | `move-property` | Move a property's declaration and its values to another class |
 | `move-edge` | Move a relationship's declaration and its links to another class |
