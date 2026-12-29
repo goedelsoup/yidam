@@ -235,6 +235,43 @@ fn a_file_location_is_followed_cached_recorded_and_committed() {
     assert!(body.contains("from location 0"), "{body}");
 }
 
+/// An entry whose name git reads as a pattern is refreshed on its own: an edit to an entry the
+/// pattern matches neither stops the run nor lands in its commit (#2952). The variables that
+/// change how git reads a path change none of it.
+#[test]
+fn an_entry_named_with_a_wildcard_is_committed_without_its_neighbour() {
+    for var in [
+        None,
+        Some("GIT_LITERAL_PATHSPECS"),
+        Some("GIT_GLOB_PATHSPECS"),
+        Some("GIT_NOGLOB_PATHSPECS"),
+        Some("GIT_ICASE_PATHSPECS"),
+    ] {
+        let s = stage();
+        let odd = ".yidam/catalog/local-registr[y].md";
+        let text = s.entry_text();
+        std::fs::write(
+            s.root().join(odd),
+            text.replacen("name: local-registry", "name: local-registr[y]", 1),
+        )
+        .unwrap();
+        git(s.root(), &["add", "-A"]);
+        git(s.root(), &["commit", "-qm", "catalog: a second name"]);
+        std::fs::write(s.entry(), format!("{text}\nBy hand.\n")).unwrap();
+
+        let env: Vec<(&str, &str)> = var.iter().map(|v| (*v, "1")).collect();
+        s.run_env(
+            &["catalog", "fetch", "local-registr[y]", "--location", "0"],
+            &env,
+        )
+        .ok();
+        let committed = git(s.root(), &["show", "--name-only", "--format=", "HEAD"]);
+        assert_eq!(committed, odd, "{var:?}");
+        let left = git(s.root(), &["status", "--porcelain"]);
+        assert_eq!(left, "M .yidam/catalog/local-registry.md", "{var:?}");
+    }
+}
+
 /// The commit a run writes must be one the vocabulary calls operational — RFC-0026's
 /// invariant, checked against the parity function on the commit that actually landed.
 #[test]

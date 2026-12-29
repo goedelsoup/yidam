@@ -1152,21 +1152,10 @@ impl Basis {
 /// is the real one; a second date written into the file would be the same fact recorded twice
 /// and the only copy anyone could forge."*
 fn receipt_age(root: &Path, parent: &str, receipt_path: &str, today: i64) -> Option<i64> {
-    let out = git(
-        root,
-        None,
-        &[
-            "log",
-            "-1",
-            "--date=short",
-            "--format=%ad",
-            parent,
-            "--",
-            receipt_path,
-        ],
-        None,
-    )
-    .ok()?;
+    let out = crate::git::Git::new(root)
+        .args(["log", "-1", "--date=short", "--format=%ad", parent])
+        .paths([receipt_path])
+        .try_run()?;
     Some(today - crate::dates::days_from_civil_str(out.trim())?)
 }
 

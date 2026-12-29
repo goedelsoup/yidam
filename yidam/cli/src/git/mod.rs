@@ -176,17 +176,10 @@ pub fn history_is_whole(root: &Path) -> bool {
 ///
 /// `false` when there is no repository at all: nothing to be the top of.
 pub(crate) fn is_repository_root(root: &Path) -> bool {
-    let Some(top) = Git::new(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .try_run()
-        .filter(|s| !s.is_empty())
-    else {
+    let Some(top) = toplevel(Git::new(root)) else {
         return false;
     };
-    match (
-        std::fs::canonicalize(root),
-        std::fs::canonicalize(Path::new(&top)),
-    ) {
+    match (std::fs::canonicalize(root), std::fs::canonicalize(top)) {
         (Ok(a), Ok(b)) => a == b,
         // A path that cannot be resolved is not one we can claim is the repository root.
         _ => false,
@@ -883,6 +876,17 @@ pub(crate) fn phase_tally(root: &Path, refs: &[PhaseRef], base: &Baselines) -> P
         }
     }
     tally
+}
+
+/// The top of the repository `git` asks about, or `None` outside one.
+///
+/// Only the newline git ends its answer with is taken off: a directory name may end in a space
+/// (#2952).
+pub(crate) fn toplevel(git: Git) -> Option<std::path::PathBuf> {
+    let out = git.args(["rev-parse", "--show-toplevel"]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let top = text.strip_suffix('\n').unwrap_or(&text);
+    (out.status.success() && !top.is_empty()).then(|| top.into())
 }
 
 /// Where `root` sits in its git repository: `sub/`, and empty at the top.

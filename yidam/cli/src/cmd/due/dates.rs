@@ -173,8 +173,8 @@ fn read(decl: &DatesConfig, corpus: &Corpus, universal: &Universal, today: i64) 
             ended += 1;
             continue;
         }
-        let at = crate::paths::slash_str(&node.rel);
-        let at = at.strip_prefix(".yidam/corpus/").unwrap_or(&at).to_string();
+        let at = node.rel.strip_prefix(".yidam/corpus/");
+        let at = at.unwrap_or(&node.rel).to_string();
         let mut line = format!("{at} — `{property}` {value}");
         if let Some(distance) = distance(value, today) {
             let _ = write!(line, ", {distance}");

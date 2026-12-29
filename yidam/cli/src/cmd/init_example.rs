@@ -185,7 +185,7 @@ fn require_no_commits(root: &Path, name: &str) -> Result<()> {
 fn require_empty_index(root: &Path, name: &str) -> Result<()> {
     let listed = crate::git::Git::new(root)
         .args(["ls-files", "--cached", "--full-name", "-z"])
-        .paths([":/"])
+        .patterns([":/"])
         .run()?;
     let mut staged: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
     // An unmerged path is listed once per stage.

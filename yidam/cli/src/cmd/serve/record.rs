@@ -420,7 +420,7 @@ pub(crate) fn refuse_unless_ignored(
 ) -> Result<()> {
     let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
-        .paths([file])
+        .names([file])
         .output()
     {
         Ok(o) => o,

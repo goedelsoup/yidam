@@ -313,21 +313,14 @@ pub(crate) fn standings(root: &Path, records: &[Resolution]) -> Vec<Standing> {
             //
             // A seat whose registration cannot be located reports everything, which fails
             // toward saying too much rather than too little.
-            let seated_at = git(
-                root,
-                &[
-                    "log",
-                    "--reverse",
-                    "--format=%H",
-                    &format!("-S{}", e.name),
-                    "--",
-                    &electors_md,
-                ],
-            )
-            .lines()
-            .next()
-            .and_then(|sha| rank.get(sha))
-            .copied();
+            let seated_at = crate::git::Git::new(root)
+                .args(["log", "--reverse", "--format=%H"])
+                .arg(format!("-S{}", e.name))
+                .paths([&electors_md])
+                .lines()
+                .and_then(|shas| shas.into_iter().next())
+                .and_then(|sha| rank.get(&sha))
+                .copied();
 
             // Where the declaration reaches. A declaration binds its holder to the line up to
             // and including that evolution; anything later is held and not adopted.

@@ -490,7 +490,7 @@ fn ensure_ignored(root: &Path, dest: &Path) -> Result<()> {
     let probe = rel.join("probe");
     let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
-        .paths([&probe])
+        .names([&probe])
         .output()
     {
         Ok(o) => o,
@@ -506,7 +506,7 @@ fn ensure_ignored(root: &Path, dest: &Path) -> Result<()> {
             "{} is not ignored by git, and materialized artifacts must never be committable.\n  \
              Add `.yidam/vault/` to `.gitignore`. A licensed document in a tracked path is the \
              leak `vault push` refuses, arriving through `git add -A` instead.",
-            crate::paths::on_disk(rel)
+            crate::paths::slash(rel)
         ),
         // Anything else means git could not answer, and an unanswered question about whether
         // these bytes would be committed is not a yes.
