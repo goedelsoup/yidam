@@ -133,10 +133,12 @@ function proseBlocks(text) {
   return out;
 }
 
-// A line of prose as runs: `{kind: 'text' | 'claim' | 'strong' | 'em' | 'code' | 'link', text}`.
+// A line of prose as runs: `{kind: 'text' | 'claim' | 'strong' | 'em' | 'code' | 'link' | 'file', text}`.
+// A `link` leads to another host. A `file` is a relative link, and `entryAt` says what it names.
+// A target with any other scheme is not a link here, and stays as it was written.
 function proseRuns(text) {
   const out = [];
-  const RUN = /\[((?:verified|inference|open)(?:\s*[—–:-][^\]]*)?)\](?!\()|`([^`]+)`|\*\*(.+?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  const RUN = /\[((?:verified|inference|open)(?:\s*[—–:-][^\]]*)?)\](?!\()|`([^`]+)`|\*\*(.+?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|!?\[([^\]]+)\]\((?!<?(?:[A-Za-z][\w+.-]*:|\/\/))(?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g;
   let from = 0;
   for (const m of text.matchAll(RUN)) {
     if (m.index > from) out.push({ kind: 'text', text: text.slice(from, m.index) });
@@ -144,11 +146,25 @@ function proseRuns(text) {
     else if (m[2]) out.push({ kind: 'code', text: m[2] });
     else if (m[3]) out.push({ kind: 'strong', text: m[3] });
     else if (m[4]) out.push({ kind: 'em', text: m[4] });
-    else out.push({ kind: 'link', text: m[5], href: m[6] });
+    else if (m[5]) out.push({ kind: 'link', text: m[5], href: m[6] });
+    else out.push({ kind: 'file', text: m[7], path: m[8] ?? m[9] });
     from = m.index + m[0].length;
   }
   if (from < text.length) out.push({ kind: 'text', text: text.slice(from) });
   return out;
+}
+
+// The id of the entry a relative link names, read from the file of the entry `from`, or null where
+// the path names no file an entry could be. The fragment is dropped: an entry opens whole.
+function entryAt(from, path) {
+  const file = /^catalog\/.+\.md$/.test(from) ? `.yidam/${from}` : `.yidam/corpus/${from}.yml`;
+  const at = file.split('/').slice(0, -1);
+  for (const part of path.split('#')[0].split('/')) {
+    if (part === '..') { if (!at.length) return null; at.pop(); }
+    else if (part && part !== '.') at.push(part);
+  }
+  const m = /^\.yidam\/(?:corpus\/(.+)\.yml|(catalog\/.+\.md))$/.exec(path.startsWith('/') ? '' : at.join('/'));
+  return m ? m[1] ?? m[2] : null;
 }
 
 // ── end of the pure reading ─────────────────────────────────────────
@@ -370,9 +386,13 @@ async function runSearch() {
     top.append(el('span', 'label', r.label), el('span', 'score', r.score.toFixed(3)));
     card.append(top);
     const desc = el('div', 'desc');
-    // The card is a link, so a link inside its text is shown as words.
+    // The card is a link, so a link inside its text is shown as words, at any depth.
+    const words = (run) => {
+      if (run.kind === 'link') return document.createTextNode(run.text);
+      return run.kind === 'file' ? wrap(el('span'), run.text, words) : renderRun(run, words);
+    };
     const first = proseBlocks(node?.description || r.text)[0]?.text ?? '';
-    desc.append(...proseRuns(first).map((run) => (run.kind === 'link' ? document.createTextNode(run.text) : renderRun(run))));
+    wrap(desc, first, words);
     card.append(desc);
     const meta = el('div', 'meta');
     meta.append(el('span', 'badge', r.class));
@@ -471,16 +491,25 @@ function showDetail(id) {
   }
 }
 
-const RUN_TAGS = { strong: 'strong', em: 'em', code: 'code' };
+// Put a line of prose into `node`, drawing each run with `draw`.
+function wrap(node, text, draw = renderRun) {
+  node.append(...proseRuns(text).map((run) => draw(run)));
+  return node;
+}
 
-function renderRun(run) {
+// A run in the open panel. Everything the panel shows was written in the selected entry's file, so
+// a relative link is read from there. `draw` draws the runs inside this one.
+function renderRun(run, draw = renderRun) {
   if (run.kind === 'claim') return el('span', `marker ${run.text.split(/[^a-z]/)[0]}`, `[${run.text}]`);
   if (run.kind === 'link') return external(run.href, run.text);
+  if (run.kind === 'file') {
+    const id = entryAt(state.selected.id, run.path);
+    const onPage = state.nodes.has(id) || state.sources.has(id);
+    return wrap(onPage ? linkTo(id) : el('span'), run.text, draw);
+  }
   if (run.kind === 'text') return document.createTextNode(run.text);
-  const node = el(RUN_TAGS[run.kind]);
-  if (run.kind === 'code') node.textContent = run.text;
-  else node.append(...proseRuns(run.text).map(renderRun));
-  return node;
+  if (run.kind === 'code') return el('code', null, run.text);
+  return wrap(el(run.kind), run.text, draw);
 }
 
 function external(href, text) {
@@ -498,15 +527,13 @@ function renderProse(text) {
   for (const block of proseBlocks(text)) {
     if (block.kind === 'li') {
       if (!list) box.append(list = el('ul'));
-      const item = el('li');
-      item.append(...proseRuns(block.text).map(renderRun));
-      list.append(item);
+      list.append(wrap(el('li'), block.text));
       continue;
     }
     list = null;
     const node = el(BLOCK_TAGS[block.kind]);
     if (block.kind === 'pre') node.textContent = block.text;
-    else node.append(...proseRuns(block.text).map(renderRun));
+    else wrap(node, block.text);
     box.append(node);
   }
   return box;
@@ -559,9 +586,7 @@ function renderValue(value) {
   if (typeof value !== 'string') return document.createTextNode(String(value));
   if (/^https?:\/\/[^\s{}]+$/.test(value)) return external(value, value);
   if (value.trim().includes('\n')) return renderProse(value);
-  const line = el('span');
-  line.append(...proseRuns(value).map(renderRun));
-  return line;
+  return wrap(el('span'), value);
 }
 
 // A node's edges as rows, each naming its relationship and what is at the other end.

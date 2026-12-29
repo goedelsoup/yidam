@@ -61,14 +61,17 @@ fn the_readme_advertises_the_url_the_site_is_built_for() {
     );
 }
 
-/// The repository's homepage is the address the site is built for.
+/// The repository's homepage is the host the site is built for.
 ///
 /// GitHub's About box is the one link a reader finds without already having one, and it was
 /// empty on a repository with a published site (#949). `.github/repository.json` holds it so a
 /// change is reviewed; `mise run repo-metadata` applies it. This keeps it from naming a site
 /// that moved, which nothing applying it would notice.
+///
+/// The host and not `/docs/`: the About box uses the GitHub Pages address, which is the root of the
+/// domain. `old-paths.mjs` puts a redirect to the docs there.
 #[test]
-fn the_repository_homepage_is_the_url_the_site_is_built_for() {
+fn the_repository_homepage_is_the_host_the_site_is_built_for() {
     let declared: serde_json::Value = serde_json::from_str(&read(".github/repository.json"))
         .unwrap_or_else(|e| panic!(".github/repository.json is not JSON ({e})"));
     let homepage = declared["homepage"]
@@ -77,9 +80,9 @@ fn the_repository_homepage_is_the_url_the_site_is_built_for() {
 
     assert_eq!(
         homepage,
-        published_url(),
-        ".github/repository.json's homepage is not where astro.config.mjs's `site` + `base` \
-         put the docs site."
+        format!("{}/", astro_const("SITE")),
+        ".github/repository.json's homepage is not the root of astro.config.mjs's `site`, which is \
+         the GitHub Pages address."
     );
 }
 

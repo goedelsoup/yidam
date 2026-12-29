@@ -13,6 +13,11 @@ whether that happens again in three other corpora, and what it costs.**
 | [`turns.py`](turns.py) | Counts messages by kind. Prints no text |
 | [`draw.py`](draw.py) | Draws the audit sample, and scores it |
 | [`review.py`](review.py) | Opens a page to rule on the audited claims. Its page is `review.html` |
+| [`corpus-c.md`](corpus-c.md) | Private worksheet for the remaining run |
+| [`pooled.py`](pooled.py) | Recalculate the one-sided Fisher test from aggregate counts |
+
+Keep the [objectives study](../objectives/README.md) separate so that the worklist
+does not change between periods.
 
 ## Choose three corpora
 
@@ -130,6 +135,12 @@ and 1 of 39, and p = 0.95. The other rulings were set before the key was opened.
 agreed a list of ten at the start and then sent about one message for each, which is the floor. That may be the
 corpus maturing, or the list. Its phases were also larger: about 50 new claims each, against 22 under the prompt
 and 17 in period 1. Of the 40 claims drawn for `usual`, 31 come from period 3.
+
+Run `python3 docs/research/unattended-rounds/pooled.py` to reproduce the table.
+The pooled prompt error rate is 3.9% versus 11.4% under usual work. The one-sided
+test looks for an increase under the prompt (p = 0.9813). It cannot establish
+equivalent quality. Claims from one phase may share a source or an error, and
+pooling gives more weight to corpora with more readable claims.
 
 Two corpora decide nothing. The table under "Decide" needs three.
 
