@@ -1173,6 +1173,20 @@ pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport)
     }
 }
 
+/// How many of the edges a class file declares name `class` as their target, as the parser
+/// reads the file. None where it does not parse: `lint` reports that file, and the scan of its
+/// lines stands alone.
+fn edges_at(text: &str, class: &str) -> usize {
+    use yidam_core::yaml::Value;
+    let read = yidam_core::yaml::from_str::<Value>(text).ok();
+    let edges = read.as_ref().and_then(|v| v.get("edges")?.as_sequence());
+    edges
+        .into_iter()
+        .flatten()
+        .filter(|e| e.get("target").and_then(Value::as_str) == Some(class))
+        .count()
+}
+
 fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &mut MigrateReport) {
     if !check_class(corpus, old, report) {
         return;
@@ -1212,22 +1226,35 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         to: format!("{}/{new}.ont.yml", report.corpus_dir),
     });
 
-    // Every OTHER class that names this one as an edge target. An edge is declared from
-    // both ends, so a class rename that fixed only its own side would leave the mirror
-    // pointing at a class that no longer exists — and `edge-target-class` would report the
-    // instances rather than the declaration, which is the finding a reader cannot act on.
+    // Every class that names this one as an edge target, the renamed class included. An edge
+    // is declared from both ends, so a class rename that fixed only its own side would leave the
+    // mirror pointing at a class that no longer exists — and `edge-target-class` would report
+    // the instances rather than the declaration, which is the finding a reader cannot act on.
+    // A class may also declare an edge at itself, and that edge's mirror: its own file was
+    // passed over here, and kept the old name in both (#3050).
     for path in walk_ont_files(corpus) {
-        if path == ont {
-            continue;
-        }
         let file = rel(root, &path);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut found = 0;
         for (i, line) in text.lines().enumerate() {
-            if let Some((_, _, value)) = scalar_on(line, "target") {
+            // `rename`'s reader, which `apply` places these by: it finds a target in a flow
+            // mapping too, `- {relationship: feeds, target: gage}`.
+            for (_, _, value) in super::rename::targets_on(line) {
                 if value == old {
                     push_edit(&mut report.edits, &file, i + 1, old, new);
+                    found += 1;
                 }
             }
+        }
+        // What the file declares is what the parse reads. An edge the scan did not find would
+        // be left on the old name with nothing said, so the rename is refused instead.
+        let declared = edges_at(&text, old);
+        if found < declared {
+            report.blocked.push(format!(
+                "{file}: declares {declared} edge(s) at `{old}`, and {found} of them on a line \
+                 this can rewrite — write each edge's `target:` on a line of its own, and \
+                 migrate again"
+            ));
         }
     }
 
