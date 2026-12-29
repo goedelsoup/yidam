@@ -554,6 +554,7 @@ scheme, host and port. If the fetch fails, it refuses to start. The banner says 
 
 **On every request** the token must be a JWT signed by a key in that set. Its `iss` must match
 `issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
+A token with a `crit` header is refused, because the server understands no JWS extension.
 A token minted for another server is refused, even from the same provider. An unknown `kid`
 re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
 the keys it holds.

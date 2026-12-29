@@ -321,6 +321,28 @@ fn header(token: &str) -> Option<Value> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(head).ok()?).ok()
 }
 
+/// Refuse a header with a `crit` in it, whatever the `crit` holds (#3017).
+///
+/// `crit` lists the extensions a recipient has to understand before it accepts the token (RFC 7515
+/// section 4.1.11). This server understands none, so a name in the list is always one it does not.
+/// The RFC lets no token carry an empty list, or anything but a list of names.
+fn no_crit(header: &Value) -> Result<(), Rejected> {
+    let Some(crit) = header.get("crit") else {
+        return Ok(());
+    };
+    let names: Option<Vec<&str>> = crit
+        .as_array()
+        .and_then(|list| list.iter().map(Value::as_str).collect());
+    match names.as_deref() {
+        None => reject("`crit` is not a list of header names"),
+        Some([]) => reject("`crit` is an empty list, which RFC 7515 forbids"),
+        Some([name, ..]) => reject(format!(
+            "`crit` names {}, and this server understands no extension",
+            quoted(name)
+        )),
+    }
+}
+
 /// The `kid` a token names, if its header can be read at all.
 pub(crate) fn kid(token: &str) -> Option<String> {
     header(token)?["kid"].as_str().map(str::to_string)
@@ -473,6 +495,7 @@ fn verify(
     let Some(alg) = Alg::from_header(alg_name).filter(|a| settings.algorithms.contains(a)) else {
         return reject(format!("`alg` {} is not accepted", quoted(alg_name)));
     };
+    no_crit(&header)?;
     let Some(kid) = header["kid"].as_str() else {
         return reject("the header names no `kid`");
     };
@@ -771,6 +794,47 @@ pub(crate) mod tests {
         rs_only.algorithms = vec![Alg::RS256];
         let keys = parse_jwks(&json!({"keys": [s.jwk()]}));
         assert!(verify(&rs_only, &keys, &s.sign(&good_claims()), NOW).is_err());
+    }
+
+    /// RFC 7515 section 4.1.11 (#3017): a recipient refuses a `crit` that names an extension it does
+    /// not understand, and this server understands none. The RFC forbids an empty list and anything
+    /// but a list of names, so a token with one of those is refused too.
+    #[test]
+    fn a_token_with_a_crit_header_is_refused() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let with_crit = |crit: Value| {
+            let header = json!({"alg": "ES256", "kid": "k1", "b64": false, "crit": crit});
+            v.verify(&s.sign_with(&header, &good_claims()), NOW)
+        };
+        for (crit, why) in [
+            (json!(["b64"]), "`crit` names \"b64\""),
+            (
+                json!(["https://ext.example/x", "b64"]),
+                "https://ext.example/x",
+            ),
+            (json!(["exp"]), "`crit` names \"exp\""),
+            (json!([]), "`crit` is an empty list"),
+            (json!("b64"), "`crit` is not a list"),
+            (json!({"b64": true}), "`crit` is not a list"),
+            (json!([1]), "`crit` is not a list"),
+            (json!(["b64", null]), "`crit` is not a list"),
+            (Value::Null, "`crit` is not a list"),
+        ] {
+            let said = with_crit(crit.clone()).map_err(|e| e.0);
+            assert!(
+                said.as_ref().is_err_and(|e| e.contains(why)),
+                "{crit}: {said:?}"
+            );
+        }
+        // The operator is told the start of a long name, as for `alg` and `kid`.
+        let long = with_crit(json!(["x".repeat(400_000)])).unwrap_err().0;
+        assert!(long.contains("400000 bytes in all") && long.len() < 300);
+
+        // The same header without `crit` verifies: an extension nobody marked critical is ignored.
+        let header = json!({"alg": "ES256", "kid": "k1", "b64": false});
+        let token = s.sign_with(&header, &good_claims());
+        assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
     }
 
     /// The RSA path, against the lander's fixture key: RS256 is what most providers sign with.
