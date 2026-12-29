@@ -121,6 +121,7 @@ pub(crate) mod tracked;
 // build every derived repository installs is the one that most needs to read a vault it
 // cannot push to.
 mod vault;
+mod vendor;
 mod vocabulary;
 mod web;
 
@@ -224,6 +225,7 @@ pub(crate) use status::{index_status_data, index_status_from};
 #[cfg(feature = "tonpa")]
 pub use tonpa::TonpaArgs;
 pub use vault::{vault_status, VaultArgs, VaultStatusArgs};
+pub use vendor::VendorArgs;
 pub use vocabulary::{VocabularyArgs, COMMIT_KINDS};
 pub use web::{bundle_status, BundleStatusArgs};
 

@@ -1,0 +1,26 @@
+{
+  "tool": "covers",
+  "why": "`concept` declares `idea` as another name (RFC-0076), and no node, label or relationship here uses the word. A server that reads only a class's name and label reports it unmatched, while the same call with `across: true` matches it in this corpus: two answers about one corpus. The kind is `class`, because the word names one. `as` is the word as declared, and not the class it leads to.",
+  "call": {
+    "question": "idea"
+  },
+  "expect": {
+    "equalsAt": {
+      "covered": true,
+      "matched": 1,
+      "words.0.word": "idea",
+      "words.0.matched": true,
+      "words.0.kinds": [
+        "class"
+      ],
+      "words.0.as": "idea"
+    },
+    "count": {
+      "words": 1
+    },
+    "absentAt": [
+      "across",
+      "words.0.corpora"
+    ]
+  }
+}

@@ -434,7 +434,7 @@ fn spans(text: &str) -> Vec<Span> {
 fn fence_info(line: &str) -> Option<&str> {
     let t = line.trim();
     let rest = t.strip_prefix("```").or_else(|| t.strip_prefix("~~~"))?;
-    Some(rest.trim())
+    Some(rest.trim_start_matches(['`', '~']).trim())
 }
 
 /// Whether a fence's info string says its body is a transcription of `target`.
@@ -476,13 +476,14 @@ fn fence_names(info: &str, target: &Path) -> bool {
 
 /// The body of the fence opened at `open_idx`, or `None` when nothing closes it.
 fn fence_body(lines: &[String], open_idx: usize) -> Option<String> {
-    let marker = match lines[open_idx].trim().starts_with("~~~") {
-        true => "~~~",
-        false => "```",
-    };
+    let mut fences = crate::markdown::Fences::default();
+    if !fences.shows(&lines[open_idx]) {
+        return None;
+    }
     let mut body = Vec::new();
     for line in &lines[open_idx + 1..] {
-        if line.trim().starts_with(marker) {
+        fences.shows(line);
+        if !fences.is_open() {
             return Some(body.join("\n"));
         }
         body.push(line.as_str());
@@ -1498,6 +1499,16 @@ if class.edges.is_empty() { continue; }
 ";
         let (_tmp, c) = cite(TARGET, doc);
         assert!(c[0].quotes.is_empty(), "{:?}", c[0].quotes);
+    }
+
+    /// The body runs to the fence that closes it, past a shorter one it shows (#3085).
+    #[test]
+    fn a_longer_fence_is_read_to_its_own_end() {
+        let lines: Vec<String> = ["````md", "a", "```", "b", "```", "````", "c"]
+            .map(String::from)
+            .into();
+        assert_eq!(fence_info(&lines[0]), Some("md"));
+        assert_eq!(fence_body(&lines, 0).as_deref(), Some("a\n```\nb\n```"));
     }
 
     /// An unterminated fence has no body to hold anything to, and guessing where it ends

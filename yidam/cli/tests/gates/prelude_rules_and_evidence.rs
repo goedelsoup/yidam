@@ -1546,17 +1546,9 @@ fn fragment_links(text: &str) -> Vec<(usize, String, String)> {
 /// Lines outside fenced code, numbered from 1.
 fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
-    let mut fence: Option<String> = None;
+    let mut fences = yidam_core::markdown::Fences::default();
     for (n, raw) in text.lines().enumerate() {
-        let trimmed = raw.trim_start();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed.chars().take(3).collect());
+        if fences.shows(raw) {
             continue;
         }
         out.push((n + 1, raw));

@@ -351,6 +351,9 @@ pub const GROUPS: &[Group] = &[
             // corpus, and both write it where a person reviews it before it is merged (#1675).
             w("import"),
             w("tonpa"),
+            // `r`: `vendor status` is the only subcommand. The update that writes is still a
+            // mise task (#2711).
+            r("vendor"),
         ],
     },
 ];

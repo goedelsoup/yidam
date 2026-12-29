@@ -14,7 +14,7 @@
   ],
   "commands": {
     "covered": 245,
-    "of": 803,
+    "of": 814,
     "rows": [
       {
         "name": "agents-index",
@@ -303,6 +303,10 @@
       {
         "name": "vault-status",
         "cells": "----------x"
+      },
+      {
+        "name": "vendor",
+        "cells": "-----------"
       },
       {
         "name": "vocabulary",

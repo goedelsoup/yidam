@@ -47,7 +47,8 @@ pub struct Range {
 
 impl Range {
     /// `None` for anything outside the grammar in the module note, including the comparators
-    /// (`>=`, `<`) and wildcards (`*`, `0.x`) cargo would accept.
+    /// (`>=`, `<`) and wildcards (`*`, `0.x`) cargo would accept. `None` too for a bound no
+    /// `u64` holds: the part after the largest one.
     pub fn parse(raw: &str) -> Option<Self> {
         let (op, rest) = match raw.chars().next()? {
             '^' | '~' | '=' => (raw.chars().next(), &raw[1..]),
@@ -56,17 +57,18 @@ impl Range {
         let parts = numbers(rest)?;
         let at = |i: usize| parts.get(i).copied().unwrap_or(0);
         let low = Version(at(0), at(1), at(2));
+        let next = |n: u64| n.checked_add(1);
         let high = match (op, parts.len()) {
             // `=1.2.3` and `~1.2.3` differ only at full precision.
-            (Some('='), 3) => Version(low.0, low.1, low.2 + 1),
-            (Some('=' | '~'), 1) => Version(low.0 + 1, 0, 0),
-            (Some('=' | '~'), _) => Version(low.0, low.1 + 1, 0),
+            (Some('='), 3) => Version(low.0, low.1, next(low.2)?),
+            (Some('=' | '~'), 1) => Version(next(low.0)?, 0, 0),
+            (Some('=' | '~'), _) => Version(low.0, next(low.1)?, 0),
             // Caret, spelled or bare: the leftmost non-zero part is the one that may not change.
-            (_, 1) => Version(low.0 + 1, 0, 0),
-            _ if low.0 > 0 => Version(low.0 + 1, 0, 0),
-            (_, 2) => Version(0, low.1 + 1, 0),
-            _ if low.1 > 0 => Version(0, low.1 + 1, 0),
-            _ => Version(0, 0, low.2 + 1),
+            (_, 1) => Version(next(low.0)?, 0, 0),
+            _ if low.0 > 0 => Version(next(low.0)?, 0, 0),
+            (_, 2) => Version(0, next(low.1)?, 0),
+            _ if low.1 > 0 => Version(0, next(low.1)?, 0),
+            _ => Version(0, 0, next(low.2)?),
         };
         Some(Self {
             raw: raw.to_string(),

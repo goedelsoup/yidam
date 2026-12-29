@@ -38,6 +38,7 @@ use super::exec::Outcome;
 use super::lang::{Dir, Query};
 use super::{Context, Graph};
 use crate::cmd::lint::checks::class_of;
+use crate::corpus::{Meant, NamedBy};
 
 /// The empty answer, explained.
 ///
@@ -387,14 +388,15 @@ fn values_seen(graph: &Graph, classes: &[String], step: &super::lang::Step) -> S
     )
 }
 
-/// A dependency that holds what this corpus does not: which one, what it calls the class,
-/// and which of that class's names the query's word matched.
+/// A dependency that holds what this corpus does not: which one, and what the query's word
+/// means there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Holder {
     package: String,
-    /// The dependency's own slug for the class.
-    class: String,
-    by: crate::corpus::NamedBy,
+    /// The word the query wrote.
+    word: String,
+    /// The dependency's class or classes by that word. Never [`Meant::Nothing`].
+    meant: Meant,
 }
 
 /// Installed packages holding instances of any of these classes: [`holders`], by name.
@@ -417,11 +419,11 @@ fn packages(holders: &[Holder]) -> Vec<String> {
 /// (RFC-0100 §3.2).
 ///
 /// **Asked by name, not by directory.** A dependency names a class by its slug, by its label,
-/// or by another name it declares (RFC-0076), and [`crate::corpus::classes_named`] is the one
-/// reading of that: the list `covers --across` takes its class words from. A dependency with
-/// no class file is still asked for a directory of the name, so one that declares nothing
-/// keeps the answer it had. Either way an instance has to be there. A dependency that
-/// declares the class and holds nothing in it is as quiet as this corpus is.
+/// or by another name it declares (RFC-0076), and [`crate::corpus::class_meant`] is the one
+/// reading of that: `query --across` runs by it, so what this finds is what that run asks
+/// (#3097). A dependency with no class file at all is asked for a directory of the name.
+/// Either way an instance has to be there. A dependency that declares the class and holds
+/// nothing in it is as quiet as this corpus is.
 ///
 /// A class file read per package and a directory read per match. Run only on an empty answer.
 /// The packages are the context's [`installed`](Context::installed), read with the corpus, so
@@ -435,7 +437,6 @@ fn packages(holders: &[Holder]) -> Vec<String> {
 /// dependency set gets none either: it looked, and "re-run with `--across`" to a caller who
 /// did is advice to repeat the query that just came back empty.
 fn holders(ctx: &Context, classes: &[String]) -> Vec<Holder> {
-    use crate::corpus::NamedBy;
     let graph = ctx.graph;
     if classes.is_empty() || ctx.at().is_some() || !graph.across.is_empty() {
         return Vec::new();
@@ -443,24 +444,23 @@ fn holders(ctx: &Context, classes: &[String]) -> Vec<Holder> {
     let mut out = Vec::new();
     for dep in &ctx.installed {
         let declared = crate::corpus::read_classes(&dep.corpus_dir);
-        for class in classes {
-            let mut named: Vec<(String, NamedBy)> = crate::corpus::classes_named(&declared, class)
-                .into_iter()
-                .map(|(c, by)| (c.name.clone(), by))
-                .collect();
-            // No class file says so, and a directory of the name is still a class the
-            // dependency files nodes under.
-            if named.is_empty() {
-                named.push((class.clone(), NamedBy::Slug));
-            }
-            for (slug, by) in named {
-                if has_instance(&dep.corpus_dir.join(&slug)) {
-                    out.push(Holder {
-                        package: dep.name.clone(),
-                        class: slug,
-                        by,
-                    });
-                }
+        for word in classes {
+            let meant = match declared.is_empty() {
+                true => Meant::One(word.clone(), NamedBy::Slug),
+                false => crate::corpus::class_meant(&declared, word),
+            };
+            let holds = |slug: &String| has_instance(&dep.corpus_dir.join(slug));
+            let held = match &meant {
+                Meant::Nothing => false,
+                Meant::One(slug, _) => holds(slug),
+                Meant::Several(slugs, _) => slugs.iter().any(holds),
+            };
+            if held {
+                out.push(Holder {
+                    package: dep.name.clone(),
+                    word: word.clone(),
+                    meant,
+                });
             }
         }
     }
@@ -481,36 +481,48 @@ fn has_instance(dir: &std::path::Path) -> bool {
 
 /// The offer to look next door, when there is one.
 ///
-/// Two sentences, because two different things are true. A dependency that files the class
-/// under the name the query wrote is reached by `--across`, which runs the same query in each
-/// corpus. One that calls it something else is not: its own check does not know the query's
-/// word, so the run would exclude it. That one is named with the word it does use.
+/// `--across` reaches a dependency that files the class under the query's own word, and one
+/// that files it under another slug and declares the word as a name for it. The second is told
+/// what that corpus calls it, because the rows come back under that class. A dependency where
+/// the word means several classes is not offered a spanning run: that run chooses none of them.
 fn offer(holders: &[Holder]) -> String {
-    use crate::corpus::NamedBy;
     use std::fmt::Write as _;
-    let (same, other): (Vec<&Holder>, Vec<&Holder>) =
-        holders.iter().partition(|h| h.by == NamedBy::Slug);
     let mut out = String::new();
-    if !same.is_empty() {
-        let names = packages(&same.into_iter().cloned().collect::<Vec<_>>());
+    let mut spanned: Vec<Holder> = Vec::new();
+    for holder in holders {
+        match &holder.meant {
+            Meant::Nothing => {}
+            Meant::One(_, NamedBy::Slug) => spanned.push(holder.clone()),
+            Meant::One(slug, by) => {
+                let _ = write!(
+                    out,
+                    " `{}` calls it `{slug}`, matched by {}.",
+                    holder.package,
+                    by.phrase()
+                );
+                spanned.push(holder.clone());
+            }
+            Meant::Several(slugs, by) => {
+                let _ = write!(
+                    out,
+                    " In `{}`, `{}` is {} of {} classes, `{}`, and `--across` chooses none of \
+                     them, so query that corpus for one, and read the result as its claim rather \
+                     than this one's.",
+                    holder.package,
+                    holder.word,
+                    by.noun(),
+                    slugs.len(),
+                    slugs.join("`, `")
+                );
+            }
+        }
+    }
+    if !spanned.is_empty() {
         let _ = write!(
             out,
             " `{}` holds instances of it — re-run with `--across` to query the dependency \
              set, and read the result as that corpus's claim rather than this one's.",
-            names.join("`, `")
-        );
-    }
-    for holder in other {
-        let _ = write!(
-            out,
-            " `{}` calls it `{}`, matched by {}, and holds instances under that name — \
-             `--across` asks each corpus for the class as the query spelled it and does not \
-             reach them, so query that corpus for `{}`, and read the result as its claim \
-             rather than this one's.",
-            holder.package,
-            holder.class,
-            holder.by.phrase(),
-            holder.class
+            packages(&spanned).join("`, `")
         );
     }
     out
@@ -825,20 +837,121 @@ mod tests {
             "{}",
             a.message
         );
-        // The same query under `--across` is excluded by that corpus's own check, so the
-        // offer must not promise it: it names the word to ask that corpus with.
         assert!(
-            a.message.contains("query that corpus for `memo`"),
+            a.message.contains("re-run with `--across`"),
             "{}",
             a.message
         );
-        assert!(
-            !a.message.contains("re-run with `--across`"),
-            "{}",
-            a.message
-        );
+        // What the hint offers is what the run does, and the row is that corpus's own class.
         let spanned = run_across(dir.path(), "note", &Options::default()).unwrap();
-        assert_eq!(spanned.matched, 0, "the spanning run does not reach `memo`");
+        assert_eq!(spanned.matched, 1, "{:?}", spanned.diagnostics);
+        assert_eq!(spanned.results[0]["node"], "upstream::memo/first.yml");
+        assert_eq!(spanned.results[0]["class"], "memo");
+        assert_eq!(spanned.results[0]["origin"], "upstream");
+        assert_eq!(spanned.diagnostics.len(), 1);
+        assert_eq!(spanned.diagnostics[0].level, "info");
+        assert_eq!(spanned.diagnostics[0].code, "class-resolved");
+        assert_eq!(
+            spanned.diagnostics[0].message,
+            "`upstream` calls `note` `memo`, matched by a declared other name, and was asked \
+             for `memo`"
+        );
+    }
+
+    /// Two of the dependency's classes share the name, so neither the run nor the hint picks
+    /// one, and both say which they are.
+    #[test]
+    fn a_name_two_classes_of_a_dependency_share_is_chosen_by_neither() {
+        let dir = with_dependency_calling_it("memo", "aliases:\n  - Note\n", true);
+        std::fs::write(
+            dir.path()
+                .join(".yidam/tonpa/upstream/corpus/minute.ont.yml"),
+            "class: minute\naliases:\n  - note\n",
+        )
+        .unwrap();
+        let a = absent(&dir, "note");
+        assert_eq!(a.elsewhere, vec!["upstream".to_string()]);
+        assert!(
+            a.message.contains(
+                "`note` is a declared other name of 2 classes, `memo`, `minute`, and \
+                 `--across` chooses none of them"
+            ),
+            "{}",
+            a.message
+        );
+        assert!(!a.message.contains("re-run with"), "{}", a.message);
+
+        let spanned = run_across(dir.path(), "note", &Options::default()).unwrap();
+        assert_eq!(spanned.matched, 0);
+        assert_eq!(spanned.diagnostics.len(), 1);
+        assert_eq!(spanned.diagnostics[0].code, "corpus-excluded");
+        assert_eq!(
+            spanned.diagnostics[0].message,
+            "`upstream` was not queried: `note` is a declared other name of 2 of its classes, \
+             `memo`, `minute`, and none is chosen"
+        );
+    }
+
+    /// A class of the dependency filed as the query wrote it wins over one that only declares
+    /// the word, so what `--across` returned before is what it returns.
+    #[test]
+    fn the_dependencys_own_slug_wins_over_a_declared_name() {
+        let dir = with_dependency_calling_it("memo", "aliases:\n  - note\n", true);
+        let corpus = dir.path().join(".yidam/tonpa/upstream/corpus");
+        std::fs::write(corpus.join("note.ont.yml"), "class: note\n").unwrap();
+        std::fs::create_dir_all(corpus.join("note")).unwrap();
+        std::fs::write(corpus.join("note/own.yml"), "class: note\nlabel: Own\n").unwrap();
+        let spanned = run_across(dir.path(), "note", &Options::default()).unwrap();
+        assert_eq!(spanned.matched, 1, "{:?}", spanned.results);
+        assert_eq!(spanned.results[0]["node"], "upstream::note/own.yml");
+        assert!(spanned.diagnostics.is_empty(), "{:?}", spanned.diagnostics);
+    }
+
+    /// The far end of a hop is renamed as the entry is, and a predicate is judged against the
+    /// class the dependency files it under.
+    #[test]
+    fn every_step_of_a_path_is_asked_in_the_dependencys_words() {
+        let dir = with_dependency_calling_it(
+            "memo",
+            "aliases:\n  - note\nproperties:\n  - name: kind\n    type: string\n",
+            false,
+        );
+        let corpus = dir.path().join(".yidam/tonpa/upstream/corpus");
+        std::fs::write(
+            corpus.join("station.ont.yml"),
+            "class: station\nlabel: Gage\nedges:\n  - relationship: described-in\n    \
+             target: memo\n    direction: out\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(corpus.join("station")).unwrap();
+        std::fs::create_dir_all(corpus.join("memo")).unwrap();
+        std::fs::write(
+            corpus.join("station/a.yml"),
+            "class: station\nlabel: A\nlinks:\n  - target: ../memo/first.yml\n    \
+             relationship: described-in\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("memo/first.yml"),
+            "class: memo\nlabel: First\nproperties:\n  kind: field\n",
+        )
+        .unwrap();
+        let spanned = run_across(
+            dir.path(),
+            "gage -described-in-> note[kind=field]",
+            &Options::default(),
+        )
+        .unwrap();
+        assert!(spanned.rejected.is_none(), "{:?}", spanned.rejected);
+        assert_eq!(spanned.matched, 1, "{:?}", spanned.diagnostics);
+        assert_eq!(spanned.results[0]["node"], "upstream::memo/first.yml");
+        let resolved: Vec<usize> = spanned
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "class-resolved")
+            .map(|d| d.step)
+            .collect();
+        assert_eq!(resolved, [0, 1]);
     }
 
     #[test]

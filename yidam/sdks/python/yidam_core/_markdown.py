@@ -39,24 +39,37 @@ def mask_code_spans(line: str) -> str:
     return "".join(out)
 
 
+def _fence_run(line: str) -> tuple[str, int, str]:
+    """The run of backticks or tildes `line` starts with: its character, length and the rest."""
+    line = line.strip(_WS)
+    mark = line[:1]
+    if mark not in ("`", "~"):
+        return "", 0, line
+    rest = line.lstrip(mark)
+    return mark, len(line) - len(rest), rest
+
+
 def mask_code(text: str) -> str:
-    """Blank fenced blocks whole, delimiters included, and inline code spans' contents."""
+    """Blank fenced blocks whole, delimiters included, and inline code spans' contents.
+
+    A block closes at a fence of its own character, at least as long, with nothing after it: the
+    Rust SDK's ``Fences``, which says what it leaves out (#3085).
+    """
     out: list[str] = []
-    fence: str | None = None
+    # The character and length of the fence that opened the block this is inside.
+    fence: tuple[str, int] | None = None
     for raw in split_inclusive(text):
         if raw.endswith("\n"):
             line, nl = raw[:-1], "\n"
         else:
             line, nl = raw, ""
-        trimmed = line.lstrip(_WS)
-        is_fence = trimmed.startswith("```") or trimmed.startswith("~~~")
+        mark, run, rest = _fence_run(line)
         if fence is not None:
-            # A ``` inside a ~~~ block does not end it.
-            if trimmed.startswith(fence):
+            if mark == fence[0] and run >= fence[1] and not rest:
                 fence = None
             out.append(" " * len(line))
-        elif is_fence:
-            fence = trimmed[:3]
+        elif run >= 3 and not (mark == "`" and "`" in rest):
+            fence = (mark, run)
             out.append(" " * len(line))
         else:
             out.append(mask_code_spans(line))

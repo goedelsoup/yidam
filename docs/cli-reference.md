@@ -599,6 +599,14 @@ The command finds the root with git, so a subdirectory works. A linked worktree 
 **A quiet turn costs one `git status`.** The round records a fingerprint of the checkout. A stop
 that matches it reads nothing else.
 
+**A hook stops reading after 20 seconds.** The scaffold gives it 30, and a hook killed there loses
+its round. At 20 it records what it has and names each part it did not read. The parts are read in
+this order: the phases in flight, the findings, the due clocks, the manifest's steps.
+
+A part that was not read is never recorded as clean. The record lists it under `unread`. It keeps
+what the last round to read that part saw, so nothing that moved is lost. `yidam doctor` warns
+until a full round replaces it. `yidam cycle --record` reads every part, with no limit.
+
 **A hook reads the network at most once a day.** The `template` clock's
 [listing is kept](#template-how-far-behind-the-origin) in `.yidam/loop/`. A refresh gets two seconds.
 
@@ -1288,7 +1296,8 @@ dependency. A dependency's node, such as `pkg::class/name`, is refused as a star
 
 `covers` takes a question in plain language. It drops the stopwords, then looks each remaining
 word up in the names the corpus has written down. Those are its classes, properties,
-relationships, node labels and slugs. It is the same call `serve --mcp` answers, dispatched by
+relationships, node labels and slugs. A class goes by its slug, its label and the names it declares
+with `aliases:`. The `aliases:` of a node are not read. It is the same call `serve --mcp` answers, dispatched by
 tool name. So `--format json` is the tool's own answer. No model and no index are involved.
 
 ```sh
@@ -1333,7 +1342,8 @@ them. This corpus is kept where it is one of the two.
 - **A dependency's class files count.** So do the other names a class declares with `aliases:`.
 - **With no dependency installed it answers for this corpus.** The first line says that only
   this corpus was read. It is not an error.
-- **Without the flag nothing changes.** The output is what it was before the flag existed.
+- **Without the flag, no line names a corpus.** This corpus and its installed nodes are one list of
+  words. A dependency's class files are not read, so its class labels and `aliases:` do not count.
 
 ### The query language
 
@@ -1485,10 +1495,11 @@ dependency is asked whether it names the class. It may do so by its slug, by its
 another name the class declares with `aliases:`. A dependency is listed only if it also holds an
 instance.
 
-The message says which case it is. Where the dependency uses the same slug, it offers `--across`.
-Where the dependency calls the class something else, it gives that name instead. `--across` asks
-each corpus for the class as the query spelled it. It does not reach a class under another
-name. Query that corpus for the name the message gives.
+The message offers `--across`, which asks each dependency by the same names. Where the dependency
+calls the class something else, the message gives that name, and the rows show it. A
+`class-resolved` line under the answer says which word matched. Where the word names two of the
+dependency's classes, `--across` chooses neither. The message names both, so query that corpus for
+one of them.
 
 ### `migrate` subcommands
 
@@ -3516,7 +3527,7 @@ the report to one class, and the totals with it.
 
 | List | A row is |
 |---|---|
-| `words` | A word `covers` could not place, with every form asked |
+| `words` | A word `covers` could not place, with every form asked. It leaves once a class, a node or a relationship goes by it, or a class declares it with `aliases:` |
 | `undeclared` | A class or relationship a query named that the corpus does not have |
 | `gaps` | An absence or rejection code, with the class and relationship it is about |
 | `empty` | One question that keeps coming back empty, for a reason naming no declaration |
@@ -3546,6 +3557,7 @@ Calls from an older yidam kept no reason, and are counted apart. The section is 
 | `backfill` * | Write a decision record for each epistemic commit in history. `--since` |
 | `import notes <dir>` * | Draft a node of `--class` per Markdown note in a folder, on a `propose/import/…` branch. The checkout is not touched. `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a note was refused |
 | `tonpa <sub>` * | Manage bundle dependencies in `.yidam/tonpa/`. **Needs `tonpa`** (a default) |
+| `vendor status` | The yidam commit this repository is pinned to, and whether its origin has a newer release. `--ref <ref>`, `--root`, `--format json` |
 
 `init` is the one of these that runs anywhere. `clone` and `overlay` copy the template out of
 the yidam checkout the shell is standing in. In your own project neither of them does anything.
@@ -3603,6 +3615,17 @@ directory when it cannot read a tracked set.
 
 `backfill`'s classification is **heuristic** — it reads leading verbs. It does not extract
 corpus nodes, and the records it writes are a starting point for a person, not testimony.
+
+It writes no record for four kinds of commit, and prints each one it skips:
+
+- **An operational verb**, with or without a scope. `fix(cli):` is skipped as `fix:` is.
+- **A merge whose subject git wrote**, such as `Merge pull request #7 from …`. A merge a
+  person named is read.
+- **A bot's commit under a verb outside the vocabulary**, such as a dependency bump. A bot is
+  an author whose name ends in `[bot]`. One that writes `establish:` is recorded.
+- **The `genesis:` or `overlay:` commit.** Bootstrap writes that commit's records itself.
+
+Every other commit is recorded, including one written before the repository had a vocabulary.
 
 ### `import notes`
 
@@ -3698,3 +3721,27 @@ The command is refused, with exit 2, where:
 - `--dry-run` is missing.
 
 `--format json` puts the same fields under `cut`.
+
+### `vendor status`
+
+`vendor status` reads the pin in `.yidam.toml` and asks the pin's origin what is there now. It
+compares the pin with the newest `cli/v*` release. `--ref` names a tag, branch or commit to
+compare with instead. `mise run yidam-vendor-status` runs this command, and passes it `YIDAM_REF`.
+
+It writes nothing in the repository. It exits zero whether the pin is current, old or ahead, and
+also when the origin does not answer. It exits 2 when there is no `.yidam.toml` to read, or when
+the origin has no such ref.
+
+With `--format json`, `vendor.state` is one of these:
+
+| State | Meaning |
+|---|---|
+| `up-to-date` | The ref is the pin |
+| `newer` | The ref contains the pin |
+| `ahead` | The pin contains the ref, as a pin on unreleased `main` does |
+| `diverged` | Neither contains the other |
+| `pin-not-held` | The origin does not have the pinned commit |
+| `not-fetched` | The origin answered, and could not be cloned |
+| `unreachable` | The origin did not answer |
+
+To move the pin, run [`mise run yidam-vendor-update`](versioning.md#how-a-derived-repo-adopts-a-newer-one).

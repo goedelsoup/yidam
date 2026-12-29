@@ -2,7 +2,9 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use std::path::Path;
 
-use yidam_core::git::{classify_commit, CommitKind};
+use yidam_core::git::{classify_commit, is_recognized_verb, CommitKind, OPERATIONAL_VERBS};
+
+use crate::git::subjects::{is_merge, split_scope};
 
 /// A decision record extracted from an epistemic commit, serialized to
 /// `.yidam/decisions/<shorthash>-<slug>.yml`. Matches the decision record
@@ -20,8 +22,67 @@ struct BackfilledDecision {
     context: Option<String>,
 }
 
+/// Why a commit gets no record.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Skip {
+    /// The verb is operational, with or without a scope.
+    Operational,
+    /// Git wrote the subject, so it names no verb anybody chose.
+    Merge,
+    /// A bot wrote it under a verb outside the vocabulary.
+    Bot,
+    /// The `genesis:` or `overlay:` commit, whose records bootstrap writes itself.
+    Beginning,
+}
+
+impl Skip {
+    /// The tag printed for the commit, padded to the width of `[Operational]`.
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Operational => "[Operational]",
+            Self::Merge => "[Merge]      ",
+            Self::Bot => "[Bot]        ",
+            Self::Beginning => "[Beginning]  ",
+        }
+    }
+}
+
+/// Whether `c` is left out, and why (#3113).
+///
+/// `classify_commit` is total and reads the verb as written, so on a history that never used
+/// the vocabulary it calls nearly every commit epistemic. That is the right answer to *what
+/// kind of commit is this*, and the wrong one to *is this a decision worth a record*. Four
+/// kinds are not:
+///
+/// - **A merge git named.** [`is_merge`] is the test `lint --commits` and `practice` use. A
+///   merge somebody gave a subject is still read.
+/// - **The corpus's own beginning.** Bootstrap writes `ontology.yml` and its siblings for that
+///   commit, and a record of the commit beside them says nothing they do not.
+/// - **An operational verb wearing a scope.** `fix(cli):` did what `fix:` did. The scope is
+///   dropped here to ask what the commit did, as `practice` drops it to count a `regen(x):`.
+///   It is not dropped to recognise a verb: `lint --commits` still reports the spelling.
+/// - **A bot's commit under a verb outside the vocabulary**, which is a dependency bump or a
+///   release chore. A bot that writes `establish:` is an agent doing the corpus's work, and
+///   is recorded like anyone else.
+fn skip(c: &CommitRecord) -> Option<Skip> {
+    if is_merge(&c.subject, c.parents) {
+        return Some(Skip::Merge);
+    }
+    let verb = crate::git::subjects::verb_of(&c.subject);
+    let base = split_scope(&verb).map_or(verb.as_str(), |(base, _)| base);
+    if matches!(base, "genesis" | "overlay") {
+        Some(Skip::Beginning)
+    } else if OPERATIONAL_VERBS.contains(&base) {
+        Some(Skip::Operational)
+    } else if c.author.ends_with("[bot]") && !is_recognized_verb(base) {
+        Some(Skip::Bot)
+    } else {
+        None
+    }
+}
+
 /// Scan the git history of `target` and write a decision record into
-/// `.yidam/decisions/` for every epistemic commit.
+/// `.yidam/decisions/` for every epistemic commit [`skip`] does not leave out.
 ///
 /// `since_ref` bounds the walk: when present, only commits reachable from HEAD
 /// but not from `since_ref` are visited (i.e. `<since_ref>..HEAD`). When
@@ -44,7 +105,7 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
         .args([
             "log",
             "--reverse",
-            "--format=%H\x1f%s\x1f%b\x1f%an\x1f%aI\x1e",
+            "--format=%H\x1f%s\x1f%b\x1f%an\x1f%aI\x1f%P\x1e",
         ])
         .rev(&range)
         .run()?;
@@ -68,18 +129,24 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
 
     let mut written = 0usize;
     let mut existing = 0usize;
-    let mut operational = 0usize;
+    let mut skipped = [0usize; 4];
 
     for c in &commits {
         let event = classify_commit(&c.hash, &c.subject);
         let short = &c.hash[..c.hash.len().min(8)];
+        // `classify_commit` still has the first word on an unscoped operational verb, so the
+        // two cannot disagree about one.
+        let left_out = match event.kind {
+            CommitKind::Operational => Some(Skip::Operational),
+            CommitKind::Epistemic => skip(c),
+        };
 
-        match event.kind {
-            CommitKind::Operational => {
-                operational += 1;
-                println!("  {short} [Operational] {} — skipped", c.subject);
+        match left_out {
+            Some(why) => {
+                skipped[why as usize] += 1;
+                println!("  {short} {} {} — skipped", why.tag(), c.subject);
             }
-            CommitKind::Epistemic => {
+            None => {
                 let filename = format!("{short}-{}.yml", slugify(&c.subject));
                 let path = decisions_dir.join(&filename);
                 if path.exists() {
@@ -112,9 +179,22 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
     println!();
     println!(
         "Backfill complete: {written} decision record(s) written to {}, \
-         {existing} already present, {operational} operational commit(s) skipped.",
-        decisions_dir.display()
+         {existing} already present, {} operational commit(s) skipped.",
+        decisions_dir.display(),
+        skipped[Skip::Operational as usize],
     );
+    let also = [
+        (Skip::Merge, "merge(s) git named"),
+        (Skip::Bot, "bot commit(s) outside the vocabulary"),
+        (Skip::Beginning, "commit(s) that began the corpus"),
+    ]
+    .iter()
+    .filter(|(why, _)| skipped[*why as usize] > 0)
+    .map(|(why, what)| format!("{} {what}", skipped[*why as usize]))
+    .collect::<Vec<_>>();
+    if !also.is_empty() {
+        println!("Also skipped: {}.", also.join(", "));
+    }
     println!(
         "Corpus node extraction is not derived from commit metadata — curate the \
          backfilled decisions into corpus nodes via agent workflows."
@@ -154,18 +234,21 @@ struct CommitRecord {
     body: String,
     author: String,
     date: String,
+    /// How many parents the commit has, which [`is_merge`] needs.
+    parents: usize,
 }
 
 impl CommitRecord {
     fn parse(block: &str) -> Option<Self> {
         // git log --format uses \x1f as field separator
-        let mut fields = block.splitn(5, '\x1f');
+        let mut fields = block.splitn(6, '\x1f');
         Some(Self {
             hash: fields.next()?.trim().to_string(),
             subject: fields.next()?.trim().to_string(),
             body: fields.next()?.trim().to_string(),
             author: fields.next()?.trim().to_string(),
             date: fields.next()?.trim().to_string(),
+            parents: fields.next()?.split_whitespace().count(),
         })
     }
 }
@@ -228,6 +311,138 @@ mod tests {
             Some("establish: confounding as a corpus concept")
         );
         assert!(d.id.is_some());
+    }
+
+    /// The subjects of the records backfill wrote, oldest commit first.
+    fn recorded(root: &Path) -> Vec<String> {
+        let dir = root.join(".yidam").join("decisions");
+        let mut out: Vec<(String, String)> = decision_files(root)
+            .iter()
+            .map(|f| {
+                let text = std::fs::read_to_string(dir.join(f)).unwrap();
+                let d: crate::parse::Decision = yidam_core::yaml::from_str(&text).unwrap();
+                let date = text
+                    .lines()
+                    .find(|l| l.starts_with("date:"))
+                    .unwrap()
+                    .to_string();
+                (date, d.summary.unwrap())
+            })
+            .collect();
+        out.sort();
+        out.into_iter().map(|(_, s)| s).collect()
+    }
+
+    fn commit_as(dir: &Path, author: &str, message: &str) {
+        let name = format!("user.name={author}");
+        git(
+            dir,
+            &[
+                "-c",
+                &name,
+                "commit",
+                "-q",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "-m",
+                message,
+            ],
+        );
+    }
+
+    /// A scope does not change what a commit did (#3113).
+    ///
+    /// `fix: x` was skipped and `fix(cli): x` recorded, because the verb was compared as
+    /// written. A scoped verb that is not operational is still recorded.
+    #[test]
+    fn a_scoped_operational_verb_is_skipped_like_the_bare_one() {
+        let (_tmp, root) = init_repo();
+        commit(&root, "a.txt", "fix: a typo");
+        commit(&root, "b.txt", "fix(cli): another typo");
+        commit(&root, "c.txt", "regen(blocks): the index");
+        commit(&root, "d.txt", "feat(cli): a new command");
+
+        backfill_history(&root, None).unwrap();
+
+        assert_eq!(recorded(&root), ["feat(cli): a new command"]);
+    }
+
+    /// A merge git named is left out, and one a person named is read (#3113).
+    #[test]
+    fn a_merge_git_named_is_skipped_and_an_authored_one_is_not() {
+        let (_tmp, root) = init_repo();
+        commit(&root, "a.txt", "establish: the trunk");
+        for (branch, message) in [("one", None), ("two", Some("synthesize: two threads join"))] {
+            git(&root, &["switch", "-q", "-c", branch]);
+            commit(
+                &root,
+                &format!("{branch}.txt"),
+                &format!("fix: on {branch}"),
+            );
+            git(&root, &["switch", "-q", "main"]);
+            let mut args = vec!["merge", "-q", "--no-ff", "--no-gpg-sign"];
+            match message {
+                Some(m) => args.extend(["-m", m]),
+                None => args.push("--no-edit"),
+            }
+            args.push(branch);
+            git(&root, &args);
+        }
+
+        backfill_history(&root, None).unwrap();
+
+        let mut got = recorded(&root);
+        got.sort();
+        assert_eq!(
+            got,
+            ["establish: the trunk", "synthesize: two threads join"]
+        );
+    }
+
+    /// A bot's dependency bump is left out, and a bot doing the corpus's work is not (#3113).
+    #[test]
+    fn a_bot_is_skipped_only_outside_the_vocabulary() {
+        let (_tmp, root) = init_repo();
+        commit(&root, "a.txt", "feat: by a person, before the vocabulary");
+        commit_as(
+            &root,
+            "dependabot[bot]",
+            "chore(deps-dev): bump a from 1 to 2",
+        );
+        commit_as(&root, "dependabot[bot]", "Bump b from 1 to 2");
+        commit_as(&root, "scribe[bot]", "establish: a claim an agent settled");
+
+        backfill_history(&root, None).unwrap();
+
+        let mut got = recorded(&root);
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                "establish: a claim an agent settled",
+                "feat: by a person, before the vocabulary",
+            ]
+        );
+    }
+
+    /// The commit that began the corpus gets no record of itself (#3113).
+    ///
+    /// A standalone run after an overlay wrote one, beside the records bootstrap had already
+    /// written for the same commit.
+    #[test]
+    fn the_overlay_and_genesis_commits_are_skipped() {
+        for beginning in [
+            "overlay: a site — yidam applied to 2-commit repository",
+            "genesis: a home lab",
+        ] {
+            let (_tmp, root) = init_repo();
+            commit(&root, "a.txt", "Initial commit");
+            commit(&root, "b.txt", beginning);
+
+            backfill_history(&root, None).unwrap();
+
+            assert_eq!(recorded(&root), ["Initial commit"], "{beginning}");
+        }
     }
 
     #[test]

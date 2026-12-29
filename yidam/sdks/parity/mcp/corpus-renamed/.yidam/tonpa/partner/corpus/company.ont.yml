@@ -1,0 +1,4 @@
+class: company
+label: Company
+aliases: [Organization]
+description: The word the other corpus uses is declared, in another case, and is not the slug.

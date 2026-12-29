@@ -132,17 +132,9 @@ fn installed_tree(root: &Path, conditions: &BTreeSet<&str>) -> BTreeSet<String> 
 /// Markdown link targets worth resolving, skipping fenced and inline code.
 fn targets(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut fence: Option<String> = None;
+    let mut fences = yidam_core::markdown::Fences::default();
     for (n, raw) in text.lines().enumerate() {
-        let trimmed = raw.trim_start();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed.chars().take(3).collect());
+        if fences.shows(raw) {
             continue;
         }
         // Blank inline code so `[label](path)` shown AS an example is not read as a link.

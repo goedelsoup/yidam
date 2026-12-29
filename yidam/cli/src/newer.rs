@@ -30,7 +30,7 @@
 //! An installed dependency carries no pin, and the pin of the corpus that installed it says nothing
 //! of it. A refusal there opens with [`NoRelease`], which says the question has no answer.
 
-use crate::provenance::{base_release, release_version, MANIFEST};
+use crate::provenance::{base_release, release_version, Pin, MANIFEST};
 use std::path::{Path, PathBuf};
 
 /// What `.yidam.toml` says about the running binary's age. Each holds the field as written.
@@ -149,8 +149,8 @@ pub(crate) fn pinned(manifest: Option<&str>) -> Pinned {
 
 fn compare(manifest: Option<&str>, running: &str) -> Pinned {
     let field = manifest
-        .and_then(|text| toml::from_str::<toml::Value>(text).ok())
-        .and_then(|v| Some(v.get("yidam")?.get("release")?.as_str()?.trim().to_string()));
+        .and_then(|text| Pin::parse(text).ok())
+        .and_then(|pin| pin.release);
     let named = field.as_deref().map(base_release);
     let (Some(release), Some(pin), Some(running_at)) = (
         named,

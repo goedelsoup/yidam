@@ -86,8 +86,7 @@ binary replaced by the released one, and `export --format rdf` would start answe
 the capability is absent goes on passing while asserting nothing. It was caught by a derived
 repository reading the change before adopting it, not by anything here (#532).
 
-`yidam-vendor-update` preserves this table across the re-vendor that rewrites everything else
-in the file.
+`yidam-vendor-update` moves the `[yidam]` fields in place and leaves the rest of the file as it is.
 
 [Configuration](configuration.md#yidamtoml) has the field-by-field detail.
 
@@ -111,7 +110,7 @@ there.
 
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
-This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. Domain content is
+This re-vendors `.yidam/.vendor/prelude/` and moves the pin in `.yidam.toml`. Domain content is
 untouched.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release

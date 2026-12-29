@@ -25,7 +25,8 @@
 //! not tasks. Neither needs the checker to know what went wrong.
 
 use crate::common;
-use crate::common::repo_root;
+use crate::common::{repo_root, Run};
+use crate::vendor_status::{run_task, Installed};
 
 use std::collections::BTreeSet;
 
@@ -1214,8 +1215,15 @@ fn the_scaffolded_config_anchors_the_block_and_carries_no_compiler() {
     );
 }
 
+/// The shell `<task>` runs.
+pub(crate) fn task_run(task: &str) -> String {
+    let tasks = parse("mise.yidam.toml");
+    let run = tasks[task]["run"].as_str();
+    run.unwrap_or_else(|| panic!("{task}.run")).to_string()
+}
+
 /// The fragment between `# <name> BEGIN` and `# <name> END` in the re-vendor task.
-fn vendor_fragment(name: &str) -> String {
+pub(crate) fn vendor_fragment(name: &str) -> String {
     let run = parse("mise.yidam.toml")["yidam-vendor-update"]["run"]
         .as_str()
         .expect("yidam-vendor-update.run")
@@ -1481,13 +1489,16 @@ fn a_re_vendor_names_the_cited_issues_its_pin_fixes() {
 }
 
 /// Stdout of git in `dir`, through the one spawning helper tests may use (#929).
+/// The two ways a vendoring task runs: over a `yidam` older than `vendor status`, and this one.
+const BOTH: [Installed; 2] = [Installed::Older, Installed::Built];
+
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
     common::git::out(dir, args)
 }
 
 /// A fresh repository whose own config pins identity and turns signing off, so a global
 /// `tag.gpgSign` or `commit.gpgSign` cannot make `git tag -a` prompt for a key.
-fn init_fixture_repo(dir: &std::path::Path) {
+pub(crate) fn init_fixture_repo(dir: &std::path::Path) {
     git(dir, &["init", "--quiet", "--initial-branch=main"]);
     for (key, value) in [
         ("user.name", "t"),
@@ -1952,7 +1963,7 @@ fn a_re_vendor_takes_a_branch_given_in_full() {
         let (ok, stderr, pinned) = vendor(name);
         assert!(ok, "{name}: {stderr}");
         assert!(
-            pinned.contains(&format!("commit    = \"{expected}\"")),
+            pinned.contains(&format!("commit = \"{expected}\"")),
             "{name}: {pinned}"
         );
     }
@@ -1988,32 +1999,17 @@ fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
     // The default branch's name, as a tag too.
     tag("main", &c1);
 
-    let run = parse("mise.yidam.toml")["yidam-vendor-status"]["run"]
-        .as_str()
-        .expect("yidam-vendor-status.run")
-        .to_string();
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
-    let status = |from: &std::path::Path, pin: &str, yidam_ref: &str| -> (bool, String, String) {
+    // The answer both ways: the task's own shell, and the command it calls (#2711).
+    let status = |from: &std::path::Path, pin: &str, yidam_ref: &str| -> [Run; 2] {
         let url = from.display().to_string().replace('\\', "/");
         std::fs::write(
             repo.join(".yidam.toml"),
             format!("[yidam]\norigin = \"{url}\"\ncommit = \"{pin}\"\n"),
         )
         .unwrap();
-        let out = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(&run)
-            .current_dir(&repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("YIDAM_REF", yidam_ref)
-            .output()
-            .expect("sh");
-        (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout).to_string(),
-            String::from_utf8_lossy(&out.stderr).to_string(),
-        )
+        BOTH.map(|yidam| run_task("yidam-vendor-status", &repo, yidam, Some(yidam_ref)))
     };
 
     let checked_out = |name: &str| -> String {
@@ -2046,41 +2042,48 @@ fn vendor_status_resolves_a_named_ref_as_the_update_task_checks_it_out() {
         (short, &c2),
     ] {
         assert_eq!(&checked_out(name), expected, "{name}: git checkout");
-        let (ok, stdout, stderr) = status(&origin, expected, name);
-        assert!(ok, "{name}: {stderr}");
-        assert!(
-            stdout.contains(&format!("\n{name}  {expected}\n")) && stdout.ends_with("up to date\n"),
-            "{name} at its own commit must read up to date:\n{stdout}"
-        );
+        for run in status(&origin, expected, name) {
+            let stdout = &run.ok().stdout;
+            assert!(
+                stdout.contains(&format!("\n{name}  {expected}\n"))
+                    && stdout.ends_with("up to date\n"),
+                "{name} at its own commit must read up to date:\n{stdout}"
+            );
+        }
     }
     // A branch given in full is not local to a fresh clone, so the update task maps it (#2832).
     for name in ["refs/heads/work", "heads/work", "refs/heads/both"] {
-        let (_, stdout, _) = status(&origin, &c2, name);
-        assert!(stdout.ends_with("up to date\n"), "{name}: {stdout}");
+        for Run { stdout, .. } in status(&origin, &c2, name) {
+            assert!(stdout.ends_with("up to date\n"), "{name}: {stdout}");
+        }
     }
 
-    let (_, stdout, _) = status(&origin, &c1, "cli/v0.9.0");
-    assert!(
-        stdout.contains("cli/v0.9.0 is newer than the pin"),
-        "{stdout}"
-    );
+    for Run { stdout, .. } in status(&origin, &c1, "cli/v0.9.0") {
+        assert!(
+            stdout.contains("cli/v0.9.0 is newer than the pin"),
+            "{stdout}"
+        );
+    }
 
     let absent = "0123456789abcdef0123456789abcdef01234567";
     for name in ["nope", "only", "v0.9.0", "refs/tags/nope", absent] {
-        let (ok, stdout, stderr) = status(&origin, &c3, name);
-        assert!(!ok, "{name} names nothing and must fail:\n{stdout}");
-        assert!(
-            stderr.contains(&format!("has no branch, tag or commit named {name}.")),
-            "{name}: {stderr}"
-        );
-        assert!(!stdout.contains("than the pin"), "{name}:\n{stdout}");
+        for run in status(&origin, &c3, name) {
+            let Run { stdout, stderr, .. } = run.failed();
+            assert!(
+                stderr.contains(&format!("has no branch, tag or commit named {name}.")),
+                "{name}: {stderr}"
+            );
+            assert!(!stdout.contains("than the pin"), "{name}:\n{stdout}");
+        }
     }
 
-    let (ok, stdout, _) = status(&dir.path().join("gone"), &c3, "light");
-    assert!(
-        ok && stdout.ends_with("unreachable — cannot compare\n"),
-        "{stdout}"
-    );
+    for run in status(&dir.path().join("gone"), &c3, "light") {
+        let stdout = &run.ok().stdout;
+        assert!(
+            stdout.ends_with("unreachable — cannot compare\n"),
+            "{stdout}"
+        );
+    }
 }
 
 /// `yidam-vendor-status` says a ref is newer only when it contains the pin (#2857).
@@ -2119,25 +2122,13 @@ fn vendor_status_tells_newer_from_diverged_from_a_pin_the_origin_lacks() {
             format!("[yidam]\norigin = \"{origin_url}\"\ncommit = \"{pin}\"\n"),
         )
         .unwrap();
-        let tasks = parse("mise.yidam.toml");
-        let mut cmd = std::process::Command::new("sh");
-        cmd.arg("-c")
-            .arg(tasks[task]["run"].as_str().expect("run"))
-            .current_dir(&repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env_remove("YIDAM_REF");
-        if let Some(r) = yidam_ref {
-            cmd.env("YIDAM_REF", r);
+        let shell = run_task(task, &repo, Installed::Older, yidam_ref);
+        // The report writes nothing, so the command can be asked over the same repository (#2711).
+        if task == "yidam-vendor-status" {
+            let command = run_task(task, &repo, Installed::Built, yidam_ref);
+            assert_eq!(shell.said(), command.said(), "{pin} against {yidam_ref:?}");
         }
-        let out = cmd.output().expect("sh");
-        (
-            out.status.success(),
-            format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            ),
-        )
+        (shell.success(), shell.said())
     };
     // What status says, then what the update task says when its advice is followed.
     let follow = |pin: &str, yidam_ref: Option<&str>| -> (String, String) {

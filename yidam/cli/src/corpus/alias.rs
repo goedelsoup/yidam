@@ -380,6 +380,15 @@ impl NamedBy {
             Self::Alias => "a declared other name",
         }
     }
+
+    /// The same without an owner: "`note` is … of two classes".
+    pub fn noun(self) -> &'static str {
+        match self {
+            Self::Slug => "the name",
+            Self::Label => "the label",
+            Self::Alias => "a declared other name",
+        }
+    }
 }
 
 impl Class {
@@ -443,6 +452,30 @@ pub fn classes_named<'a>(classes: &'a [Class], name: &str) -> Vec<(&'a Class, Na
         .into_iter()
         .map(|c| (c, NamedBy::Alias))
         .collect()
+}
+
+/// What a name means in a corpus that did not write it: [`classes_named`], decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Meant {
+    /// No class here goes by it.
+    Nothing,
+    /// The one class that does, by its slug, and which of its names matched.
+    One(String, NamedBy),
+    /// Every class that does, by slug, when more than one shares the label or alias.
+    Several(Vec<String>, NamedBy),
+}
+
+/// The class `name` means among `classes`.
+///
+/// **What `query --across` runs by and what the `elsewhere` hint offers by** (#3097). One
+/// function, so the hint cannot offer a run that then leaves the corpus out.
+pub fn class_meant(classes: &[Class], name: &str) -> Meant {
+    let named = classes_named(classes, name);
+    match named.as_slice() {
+        [] => Meant::Nothing,
+        [(class, by)] => Meant::One(class.name.clone(), *by),
+        [(_, by), ..] => Meant::Several(named.iter().map(|(c, _)| c.name.clone()).collect(), *by),
+    }
 }
 
 #[cfg(test)]

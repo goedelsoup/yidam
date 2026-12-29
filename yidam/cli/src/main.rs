@@ -656,6 +656,11 @@ enum Command {
     /// that gated would be a gate decided by one. The single refusal is a range spanning a
     /// kuten revision, where there is no one set of criteria to answer with.
     Score(yidam::ScoreArgs),
+    /// Report what this repository is pinned to, and what its origin has since
+    ///
+    /// `status` is what `mise run yidam-vendor-status` runs. Moving the pin is still
+    /// `mise run yidam-vendor-update`.
+    Vendor(yidam::VendorArgs),
 }
 
 /// The binary's exit code, and the only place this program calls [`std::process::exit`]
@@ -816,6 +821,7 @@ fn run() -> Result<()> {
         Command::Kuten(args) => args.run(),
         Command::Practice(args) => args.run(),
         Command::Score(args) => args.run(),
+        Command::Vendor(args) => args.run(),
     };
     yidam::note_absent_corpus();
     ran

@@ -571,8 +571,8 @@ Phase 1 is built (#2800): `covers --across`, `across` on the MCP `covers` tool, 
 - **A hyphenated term is matched only where one corpus names every part.**
 - **A dependency's class files are its vocabulary, with each class's declared other names.**
   `corpus::Class::names` is the one list. `covers --across` takes its class words from it, and
-  the hint resolves against it through `corpus::classes_named`. Plain `covers` is unchanged and
-  reads no alias, which #3098 tracks.
+  the hint resolves against it through `corpus::classes_named`. Plain `covers` read no alias when
+  this landed. Since 2026-12-29 it reads the same list (#3098, contract 0.70.0).
 - **A dependency that is declared and not installed is not read and not listed.**
 - **The hint asks for the slug the query wrote, and requires an instance.** A dependency that
   names the class and holds nothing in it is not listed. One with no class file is still found
@@ -586,6 +586,11 @@ excluded as `corpus-excluded`. So for that dependency the hint does not offer `-
 message gives the dependency's own slug and says to query that corpus for it. Where the slug
 is the same, the offer is the one it was. A test holds both halves. #3097 tracks the spanning
 run, which no phase here covers: §3.3 is about a class the host knows through `package:`.
+
+**Closed 2026-12-29 (#3097, contract 0.69.0).** `query --across` now asks each dependency for a
+class by the names the hint reads, so the hint offers `--across` for it again. A match by label or
+alias is said in a `class-resolved` diagnostic, and the rows keep the dependency's own class. A
+name two of its classes share chooses neither.
 
 ### The third falsifier is not met where it could be measured
 
