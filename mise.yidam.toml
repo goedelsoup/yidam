@@ -343,7 +343,13 @@ fi
 # the compile path is the one that has always worked.
 installed=""
 if [ -n "$tag" ] && [ -n "$os" ] && [ -n "$arch" ]; then
-  repo=$(echo "$origin" | sed -e 's|^git@github.com:|https://github.com/|' -e 's|\\.git$||')
+  # The assets are at the address the origin is served from. An origin that is a checkout on
+  # this machine has no such address, and it says where it came from.
+  web="$origin"
+  if [ -d "${origin#file://}" ]; then
+    web=$(git -C "${origin#file://}" remote get-url origin 2>/dev/null) || web="$origin"
+  fi
+  repo=$(echo "$web" | sed -e 's|^git@github.com:|https://github.com/|' -e 's|\\.git$||')
   name="yidam-${tag#cli/v}-${arch}-${os}${variant:+-$variant}"
   url="$repo/releases/download/$tag/$name.tar.gz"
   dl=$(mktemp -d)

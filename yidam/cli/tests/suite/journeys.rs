@@ -776,7 +776,7 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
     // ── a new repository, by `clone` ─────────────────────────────────────────────────────
     let fresh = j.root().join("fresh");
     let target = fresh.to_str().unwrap().to_string();
-    let r = j.yidam_in(&template, &["clone", &target]);
+    let r = j.yidam_in(&template, &["clone", &target, "--ref", "HEAD"]);
     j.expect(r.code == 0, "clone copies the template");
     j.expect(
         r.said().contains("tracked file(s)"),
@@ -803,7 +803,7 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
         !fresh.join(".yidam").exists(),
         "a clone holds no corpus yet",
     );
-    let again = j.yidam_in(&template, &["clone", &target]);
+    let again = j.yidam_in(&template, &["clone", &target, "--ref", "HEAD"]);
     j.expect(
         again.code != 0 && again.said().contains("already exists"),
         "a second clone into the same place is refused",
@@ -875,7 +875,10 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
     }
 
     let target = own.to_str().unwrap().to_string();
-    let r = j.yidam_in(&template, &["overlay", "--backfill", &target]);
+    let r = j.yidam_in(
+        &template,
+        &["overlay", "--backfill", &target, "--ref", "HEAD"],
+    );
     j.expect(
         r.said().contains("3 decision record(s) written"),
         "overlay --backfill wrote a record for each of the three commits",
@@ -889,7 +892,10 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
         status.contains(".yidam/") && status.contains("BOOTSTRAP.md"),
         "what it added is the corpus directory and the entry prompt",
     );
-    let again = j.yidam_in(&template, &["overlay", "--backfill", &target]);
+    let again = j.yidam_in(
+        &template,
+        &["overlay", "--backfill", &target, "--ref", "HEAD"],
+    );
     j.expect(
         again.code != 0 && again.said().contains("already bootstrapped"),
         "a second overlay is refused, and nothing it would have written is rewritten",

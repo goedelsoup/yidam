@@ -4,7 +4,7 @@
 //! its own shell where it does not. Three things are held here:
 //!
 //! - **The readers.** `.yidam.toml`, `prelude_sources`, a pack's version and a version range are
-//!   each read by shell in `mise.yidam.toml` and by Rust. Each table below runs the shipped shell
+//!   each read by shell in `mise.yidam.toml` and by Rust. The scaffolded workflows read the pin too. Each table below runs the shipped shell
 //!   and the Rust over the same spellings. Where they differ, the row holds what the shell says,
 //!   and a test that finds the shell fixed fails until its row does too.
 //! - **The fallback.** Which of the two answers, for a binary that has the command, one that is
@@ -148,9 +148,60 @@ fn sed_for(key: &str) -> String {
     found[0].clone()
 }
 
+/// A step of a scaffolded workflow that reads `.yidam.toml` into a variable.
+struct WorkflowRead {
+    /// The workflow, its job and the step.
+    place: String,
+    /// The variable, which is the key it is for.
+    key: String,
+    /// The command, without the file it reads.
+    command: String,
+}
+
+/// Every `key=$(<command> .yidam.toml)` in the workflows a repository starts with (#3120).
+fn workflow_reads() -> Vec<WorkflowRead> {
+    let dir = common::repo_root().join("sadhana/github/workflows");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("the scaffolded workflows")
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    let mut reads = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let workflow: yidam_core::yaml::Value =
+            yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (job, body) in workflow["jobs"].as_mapping().expect("jobs") {
+            for step in body["steps"].as_sequence().into_iter().flatten() {
+                let place = format!(
+                    "{name}, {}, {}",
+                    job.as_str().unwrap_or("?"),
+                    step["name"].as_str().unwrap_or("?")
+                );
+                let lines = step["run"].as_str().unwrap_or_default().lines();
+                for line in lines.filter(|l| l.contains("$(") && l.contains(".yidam.toml")) {
+                    let (key, command) = line
+                        .trim()
+                        .strip_suffix(" .yidam.toml)")
+                        .and_then(|l| l.split_once("=$("))
+                        .unwrap_or_else(|| panic!("{place} reads the pin another way: {line}"));
+                    reads.push(WorkflowRead {
+                        place: place.clone(),
+                        key: key.to_string(),
+                        command: command.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    reads
+}
+
 /// The shell reads a scalar of `.yidam.toml` as TOML does, but for the spellings named here.
 ///
-/// The file's two writers emit none of them. A person who edits it by hand may.
+/// The file's two writers emit none of them. A person who edits it by hand may. The task layer
+/// and the scaffolded workflows each read it, so the commands of both are run here.
 #[test]
 fn the_shell_reads_the_pin_as_toml_does() {
     let cases: &[(&str, &str, Shell)] = &[
@@ -195,14 +246,47 @@ fn the_shell_reads_the_pin_as_toml_does() {
         ),
     ];
     let dir = tempfile::tempdir().unwrap();
-    for key in ["origin", "commit", "committed", "release"] {
+    let keys = ["origin", "commit", "committed", "release"];
+    let workflows = workflow_reads();
+    for file in ["ci.yml", "index.yml", "release.yml"] {
+        for key in ["commit", "origin"] {
+            assert!(
+                workflows
+                    .iter()
+                    .any(|r| r.place.starts_with(file) && r.key == key),
+                "{file} no longer reads `{key}` where this test looks"
+            );
+        }
+    }
+    for read in &workflows {
+        assert!(
+            keys.contains(&read.key.as_str()),
+            "{} reads `{}`, which no row covers",
+            read.place,
+            read.key
+        );
+    }
+    for key in keys {
         let texts: Vec<String> = cases.iter().map(|c| c.1.replace("commit", key)).collect();
         numbered(dir.path(), texts.iter().map(String::as_str));
-        let sed = sed_for(key);
-        let script: String = (0..cases.len())
-            .map(|i| format!("v=$({sed} {i}); echo $v\n"))
+        let layer = ("the task layer".to_string(), sed_for(key));
+        let reads: Vec<(String, String)> = std::iter::once(layer)
+            .chain(
+                workflows
+                    .iter()
+                    .filter(|r| r.key == key)
+                    .map(|r| (r.place.clone(), r.command.clone())),
+            )
             .collect();
-        let shell = sh(dir.path(), &script);
+        let shells: Vec<Vec<String>> = reads
+            .iter()
+            .map(|(_, command)| {
+                let script: String = (0..cases.len())
+                    .map(|i| format!("v=$({command} {i}); echo $v\n"))
+                    .collect();
+                sh(dir.path(), &script)
+            })
+            .collect();
         for (i, (spelling, _, expected)) in cases.iter().enumerate() {
             let pin = Pin::parse(&texts[i]).expect(spelling);
             let rust = match key {
@@ -212,7 +296,10 @@ fn the_shell_reads_the_pin_as_toml_does() {
                 _ => pin.release,
             };
             assert_eq!(rust.as_deref(), Some("a1"), "{key}, {spelling}");
-            hold(key, spelling, "a1", &shell[i], expected);
+            for ((place, _), shell) in reads.iter().zip(&shells) {
+                let what = format!("{key} in {place}");
+                hold(&what, spelling, "a1", &shell[i], expected);
+            }
         }
     }
 }

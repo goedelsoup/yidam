@@ -69,9 +69,9 @@ CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-gra
 
 # ── yidam CLI — build ─────────────────────────────────────────────────
 # The `yidam` binary lives in yidam/cli/. In a derived repo it is installed by
-# that repo's own `yidam-build`, which clones this origin at the commit its
-# .yidam.toml pins and compiles it — there is no registry and no published
-# artifact to install from. In this repo, build it first with:
+# that repo's own `yidam-build`, which downloads the release its .yidam.toml
+# pins, and compiles only a commit that was never released. Here it is always
+# compiled, because the binary wanted is this tree's. Build it first with:
 #   mise run yidam-build
 
 [tasks.yidam-build]
@@ -1552,7 +1552,7 @@ depends = ["ci-harness", "ci-cli", "ci-domains"]
 # root; restart dev when docs/ files change (hot-reload is not wired for
 # out-of-project paths).
 #
-# Published by .github/workflows/docs.yml at https://goedelsoup.github.io/yidam/.
+# Published by .github/workflows/docs.yml at https://yidam.goedelsoup.io/docs/.
 # That subpath is `base` in astro.config.mjs, so it is in the local URLs below
 # too: serving the site at a different prefix than it ships at would hide every
 # link the base affects until it was live.
@@ -1566,7 +1566,7 @@ description = "Ensure the docs site's dependencies are installed."
 run = "scripts/npm-ensure.sh yidam/web/docs"
 
 [tasks.docs-dev]
-description = "Start the docs dev server on http://localhost:4321/yidam/."
+description = "Start the docs dev server on http://localhost:4321/docs/."
 depends = ["docs-install"]
 run = "npm run --prefix yidam/web/docs dev -- --port 4321"
 

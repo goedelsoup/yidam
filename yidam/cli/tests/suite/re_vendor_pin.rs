@@ -29,6 +29,8 @@ impl Upstream {
         let origin = dir.path().join("origin");
         std::fs::create_dir_all(origin.join("yidam/prelude")).unwrap();
         std::fs::create_dir_all(origin.join("yidam/cli")).unwrap();
+        std::fs::create_dir_all(origin.join("sadhana")).unwrap();
+        std::fs::write(origin.join("sadhana/README.md"), "the scaffold\n").unwrap();
         std::fs::write(
             origin.join("yidam/cli/Cargo.toml"),
             "[features]\ndefault = [\"index\"]\n",
@@ -258,6 +260,41 @@ fn a_generated_pin_is_re_vendored_to_the_one_clone_would_write() {
     let mut fresh = up.after();
     fresh.origin = DEFAULT_ORIGIN.to_string();
     assert_eq!(pin(&repo), fresh.render());
+}
+
+/// Over a file it does replace, `yidam overlay` leaves what a re-vendor would (#3131). Over any
+/// other it refuses, where the re-vendor edits in place.
+#[test]
+fn an_overlay_over_a_generated_pin_leaves_what_a_re_vendor_does() {
+    let up = Upstream::new();
+    let (run, repo) = up.re_vendor(Some(&up.before().render()));
+    run.ok();
+    let re_vendored = pin(&repo);
+
+    // A template checkout whose `origin` and commit are the re-vendor's.
+    let template = up.dir.path().join("template");
+    let at = template.to_str().unwrap();
+    git::out(up.dir.path(), &["clone", "--quiet", &up.url, at]);
+    git::out(&template, &["checkout", "--quiet", &up.new]);
+    let target = up.dir.path().join("target");
+    let overlay = |text: &str| {
+        let _ = std::fs::remove_dir_all(&target);
+        std::fs::create_dir(&target).unwrap();
+        git::out(&target, &["init", "--quiet"]);
+        std::fs::write(target.join(".yidam.toml"), text).unwrap();
+        common::run(&template, &["overlay", target.to_str().unwrap()])
+    };
+
+    overlay(&up.before().render()).ok();
+    // `cli` names the binary that wrote the file: the stub there, this build here.
+    let overlaid = pin(&target).replace(&yidam::provenance::cli(), CLI);
+    assert_eq!(overlaid, re_vendored);
+
+    let added = format!("{}[build]\nfeatures = [\"a\"]\n", up.before().render());
+    let refused = overlay(&added);
+    refused.failed();
+    assert_eq!(pin(&target), added, "{}", refused.said());
+    assert!(!target.join("yidam").exists(), "something was copied");
 }
 
 const DEFAULT_ORIGIN: &str = "git@github.com:goedelsoup/yidam.git";

@@ -135,8 +135,8 @@ jobs:
         if: steps.declared.outputs.any == 'true'
         run: |
           set -euo pipefail
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit, and this repository has"
             echo "::error::declared private paths that need checking."
@@ -266,8 +266,8 @@ jobs:
             echo "::error::Recreate it with: mise run yidam-vendor-update"
             exit 1
           fi
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit (got '${commit:-empty}')."
             echo "::error::Repair it with: mise run yidam-vendor-update"

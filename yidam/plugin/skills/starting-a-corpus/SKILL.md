@@ -90,7 +90,7 @@ source has a DOI or another identifier and `yidam source list` shows a pack for 
 entry. The draft says nothing was read yet, and `--fetch` records the bytes. A corpus
 `yidam init` wrote has no packs, so `source list` will usually be empty; write the entry by
 hand then, or write a pack in `.yidam/sources/` if the publisher answers by identifier
-([Source packs](https://goedelsoup.github.io/yidam/source-packs/)).
+([Source packs](https://yidam.goedelsoup.io/docs/source-packs/)).
 
 ## Then watch it fail, once
 
@@ -129,8 +129,8 @@ across.
 
 ## Where the reasoning is
 
-[Your first corpus, by hand](https://goedelsoup.github.io/yidam/first-corpus-by-hand/) for
+[Your first corpus, by hand](https://yidam.goedelsoup.io/docs/first-corpus-by-hand/) for
 what each of those files means, written out one key at a time —
-[the quickstart](https://goedelsoup.github.io/yidam/quickstart/) §4 for the dialogue, and
-[bootstrap-flow](https://goedelsoup.github.io/yidam/bootstrap-flow/) for the protocol the
+[the quickstart](https://yidam.goedelsoup.io/docs/quickstart/) §4 for the dialogue, and
+[bootstrap-flow](https://yidam.goedelsoup.io/docs/bootstrap-flow/) for the protocol the
 dialogue follows.

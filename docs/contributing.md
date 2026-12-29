@@ -259,7 +259,7 @@ This site is built from `docs/` at the repository root by an Astro/Starlight pro
 `yidam/web/docs/`.
 
 ```sh
-mise run docs-dev     # http://localhost:4321/yidam/
+mise run docs-dev     # http://localhost:4321/docs/
 mise run docs-build   # what CI runs
 ```
 
