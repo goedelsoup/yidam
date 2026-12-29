@@ -167,7 +167,7 @@ pub fn corpus_node_schema() -> Value {
         // does not look like the closed shape this used to declare.
         //
         // `CorpusInstance` has no `deny_unknown_fields`: unknown keys are ignored by design,
-        // which is what makes a projecting consumer's provenance lossless. `claims.rs` walks
+        // which is what makes a projecting consumer's provenance lossless. `claims/fields.rs` walks
         // the whole document for the fields a class declared, explicitly not requiring them
         // to be nested. And nothing reads a nested `properties:` on an instance at all —
         // `properties` is a conventional home, not the only one.

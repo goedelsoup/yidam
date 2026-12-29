@@ -53,7 +53,7 @@ Ask the client to call `propose` with `dry_run` set to true. Here are the
 { "name": "propose", "arguments": { "dry_run": true } }
 ```
 
-The [MCP handler](../yidam/cli/src/cmd/serve/tools.rs) calls the
+The [MCP handler](../yidam/cli/src/cmd/serve/act.rs) calls the
 [proposal planner](../yidam/cli/src/cmd/propose/mod.rs) against the served repository.
 Unlike a [snapshot query](inside-a-query.md#three-views-of-one-edit), planning runs
 lint against the files on disk. The writer builds commits from `HEAD`.

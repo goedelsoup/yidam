@@ -86,7 +86,7 @@ dropped by every consumer of the parsed node.
 That is not a tidiness complaint, because two families of check disagree as a result.
 [`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170) reads the parsed field — the
 comment in its body ([`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170-L191)) is explicit
-that this is the intent — while [`count_in_node`](../../yidam/cli/src/claims.rs#L1801) takes the
+that this is the intent — while [`count_in_node`](../../yidam/cli/src/claims.rs#L208) takes the
 file's whole text. Two definitions of *the node's prose* inside one binary, and #674 measures the
 gap on a real corpus: median 118 lines read as the file, 21 read as `description`, 34 read as
 `summary` + `description` + `findings`. The band that judges it was fitted on the first and the
@@ -140,17 +140,17 @@ implements it:
 ### 1.3 The claim counter is two parsers
 
 Because prose lives inside YAML and the counter scans the file's bytes, it must be a prose parser
-and a YAML parser at once. [`is_block_scalar_header`](../../yidam/cli/src/claims.rs#L1261) exists
+and a YAML parser at once. [`is_block_scalar_header`](../../yidam/cli/src/claims/statement.rs#L32) exists
 for one reason:
 
 > Without this arm a claim in the first sentence of a `description:` block reaches back over the
 > header and serves `class: gage label: Riffle description: |` as part of what the corpus
 > asserted.
 >
-> — [`claims.rs:1258-1260`](../../yidam/cli/src/claims.rs#L1258-L1260)
+> — [`statement.rs:29-31`](../../yidam/cli/src/claims/statement.rs#L29-L31)
 
 Beside it: `starts_a_block`, telling a YAML key from a wrapped prose line;
-[`stop_is_lexical`](../../yidam/cli/src/claims.rs#L1397), a hand-rolled sentence segmenter with
+[`stop_is_lexical`](../../yidam/cli/src/claims/statement.rs#L168), a hand-rolled sentence segmenter with
 four rules and a pinned 0.09% residue; and `is_narrated`, a grammar heuristic deciding mention
 from use — adopted after the typographic rule it replaced made a corpus publish 26 open questions
 against a true 72, in a generated block on its front page.
@@ -176,7 +176,7 @@ prose. Upstream gives three different answers to those two keys:
 | [`CorpusLink`](../../yidam/sdks/rust/src/corpus.rs#L67) | ~~dropped~~ — **kept since #714**: the struct declares `claim_tag` and `source` beside `target` and `relationship` |
 | the published schema, [`schema.rs`](../../yidam/cli/src/cmd/schema.rs#L100) | ~~rejected~~ — **both keys named since #587**; the link item stays closed and now names what a corpus writes |
 | `yidam lint` | ~~nothing~~ — **`edge-untagged`, `edge-verified-unsourced`, `edge-standing-unheld` and `edge-source-unresolved`**, in [`lint/edge_claims.rs`](../../yidam/cli/src/cmd/lint/edge_claims.rs) |
-| the reporting surfaces | ~~nothing~~ — **`open-questions`, `status`, `corpus-index` and the MCP `claims` and `open_questions`** read a tagged edge since #857, through [`claims::edge_claims`](../../yidam/cli/src/claims.rs) |
+| the reporting surfaces | ~~nothing~~ — **`open-questions`, `status`, `corpus-index` and the MCP `claims` and `open_questions`** read a tagged edge since #857, through [`claims::edge_claims`](../../yidam/cli/src/claims/edges.rs) |
 
 The defect as filed was that the editor underlined 1,270 links as invalid while the runtime
 silently discarded what they said, and no check reported either fact. All three components now
@@ -200,7 +200,7 @@ amendment.)*
 > deliberately not the SDK's `extract_claims`, which is a line-oriented parser for the markdown
 > node model and reads `class: gage` as a claim over a YAML instance.
 >
-> — [`claims.rs:90-92`](../../yidam/cli/src/cmd/serve/claims.rs#L90-L92)
+> — [`claims.rs:91-93`](../../yidam/cli/src/cmd/serve/claims.rs#L91-L93)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
 implementation of `parse_node`" ([`graph.ts:102-103`](../../yidam/editors/vscode/src/graph.ts#L102-L103)),
@@ -301,7 +301,7 @@ links:
 ```
 
 **What it buys** is the boundary the whole of §1.3 is reconstructing. `is_block_scalar_header`,
-`starts_a_block` and most of the YAML-awareness in `claims.rs` become unnecessary rather than
+`starts_a_block` and most of the YAML-awareness in `claims/statement.rs` become unnecessary rather than
 better; prose is what is after the fence. Phase 1's `prose:` declaration collapses into `##`
 sections. `append_to_body` — which already exists and already works, because a catalog entry is
 this shape — replaces the block-scalar surgery. And the parity SDKs get to certify a Markdown
@@ -351,7 +351,7 @@ The measurement ran, read-only, over the eighteen corpora on disk at that day's 
 A0 controls applied. **Phase 3 is declined on the record**, and not for the reason §3.1
 anticipated. Prose does dominate — the half of the rule that pointed toward the format. What
 fails is the benefit: moving prose out of the YAML document does not retire the YAML-awareness
-in `claims.rs` that was Phase 3's principal technical argument, because most of a node's prose
+in `claims/statement.rs` that was Phase 3's principal technical argument, because most of a node's prose
 that is not `description` is not top-level either.
 
 **The population, and what two corpora are excluded from.** Eighteen repositories hold a
@@ -454,7 +454,7 @@ which Phase 1 does not do and which is a cheaper change than a format.
 #### 3.2.1 A soft-wrapped line beginning `word:` truncated a claim — fixed (#736)
 
 Found by the deletion above, and true in the YAML form with no format change in prospect.
-[`starts_a_block`](../../yidam/cli/src/claims.rs#L1365) read any line whose head is a bare token
+[`starts_a_block`](../../yidam/cli/src/claims/statement.rs#L136) read any line whose head is a bare token
 followed by a colon as a new YAML key, and a wrapped prose line is often exactly that shape:
 
 ```text
@@ -464,11 +464,11 @@ decades: there were still 22,498 acres of them in 1954. [verified] — the 1954 
 
 The claim was served as *"there were still 22,498 acres of them in 1954"* — the subject is on
 the line above, and the boundary is a wrap column, which is the same defect
-[`ends_statement`](../../yidam/cli/src/claims.rs#L1477) was rewritten to remove. It cut 125 of
+[`ends_statement`](../../yidam/cli/src/claims/statement.rs#L248) was rewritten to remove. It cut 125 of
 16,297 served claims (0.77%) across the population, the same order as the 179 lexical-stop
 truncations `stop_is_lexical` was given four rules to fix.
 
-The fix is [`continues_prose`](../../yidam/cli/src/claims.rs#L1341): a key-shaped line is a
+The fix is [`continues_prose`](../../yidam/cli/src/claims/statement.rs#L112): a key-shaped line is a
 wrapped sentence when the line above it is prose — not blank, not a key, not a list item, not a
 comment — and it does not stand to the left of that line. Ground truth came from a YAML
 tokenizer rather than from the served claims: of 41,248 key-shaped lines in the population, 404
