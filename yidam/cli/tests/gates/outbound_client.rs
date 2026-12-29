@@ -11,6 +11,9 @@
 //! `outbound.rs`: `Client::builder`, `ClientBuilder`, `reqwest::Client::new` and the one-shot
 //! `reqwest::get`, in code anywhere under `src/`, tests included. A comment may name them.
 //!
+//! It also holds the reading of the operating system's root store to one line, because that line
+//! is the one whose result a run keeps (#2716).
+//!
 //! The one builder also turns off reqwest's automatic `Referer`, which is on by default, and no
 //! other line may set it.
 
@@ -119,5 +122,22 @@ fn the_one_builder_sends_no_referer() {
         [(HOME, "b = b.referer(false);")],
         "src/{HOME} turns reqwest's automatic `Referer` off once, for every client, and nothing \
          else sets it; it reads:\n{seen:?}"
+    );
+}
+
+/// On macOS a reading takes about a tenth of a second, and a vault push once made one for each
+/// request (#2716). A second line that reads it is a reading the run does not share.
+#[test]
+fn one_line_reads_the_native_root_store() {
+    let seen = sightings(&["load_native_certs"]);
+    let read: Vec<_> = seen
+        .iter()
+        .map(|(f, _, l)| (f.as_str(), l.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [(HOME, "NATIVE.get(rustls_native_certs::load_native_certs)")],
+        "src/{HOME} reads the operating system's root store in `native_roots`, once a run; use \
+         that. It is read at:\n{seen:?}"
     );
 }

@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::refusal::{Code, Refusal};
+use super::resolve;
 use super::tools;
 use super::ServerState;
 
@@ -494,8 +495,8 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
     }
     // Refused in this profile's words: `get_node`'s would send the caller to `retrieve` and
     // `list_nodes`, which this profile refuses, and to dependency ids `search` may not list.
-    if tools::find_any_node(state, id).is_none() {
-        return Err(tools::unknown_node(
+    if resolve::find_any_node(state, id).is_none() {
+        return Err(resolve::unknown_node(
             state,
             id,
             false,

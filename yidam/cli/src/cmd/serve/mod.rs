@@ -20,6 +20,7 @@
 mod absence;
 #[cfg(feature = "serve-http")]
 mod accept;
+mod act;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
@@ -38,6 +39,7 @@ mod prompts;
 mod reason;
 pub(crate) mod record;
 mod refusal;
+mod resolve;
 mod resources;
 mod retrieve;
 mod sources;

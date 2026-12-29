@@ -347,10 +347,9 @@ fn translate_norm(query: &lang::Query, reads: &[String], maps: &Maps) -> Transla
     }
 }
 
-/// Load one binding, evaluate its layer's norms against its subject, and report.
-/// Evaluate one binding: the report, and the files it was read from.
-/// Every layer of a binding, each evaluated alone, then the host's precedence and the overlaps
-/// between layers (RFC-0079 §10). The order of `[[layers]]` is the order of the report.
+/// Read one binding and the corpora it names, evaluate every layer (RFC-0079 §10), and print
+/// the binding's warnings to stderr. Returns the report and the files it was read from.
+/// The order of `[[layers]]` is the order of the report.
 pub(super) fn evaluate_binding(root: &Path, name: &str) -> Result<(RunReport, Basis)> {
     let binding = Binding::read(root, name)?;
     let corpora = Corpora::open(root, &binding)?;
