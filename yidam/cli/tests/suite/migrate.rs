@@ -1137,6 +1137,93 @@ fn a_class_rename_updates_the_edge_declared_at_the_other_end() {
     assert!(!reach.contains("target: gage"), "{reach}");
 }
 
+/// Add `entries` to the end of a class file, which in `streamflow` is the end of its `edges:`.
+fn with_edges(c: &Corpus, class: &str, entries: &str) {
+    let ont = format!(".yidam/corpus/{class}.ont.yml");
+    let text = c.read(&ont);
+    assert!(
+        text.trim_end().ends_with('.'),
+        "the fixture drifted:\n{text}"
+    );
+    std::fs::write(c.path().join(&ont), format!("{text}{entries}")).unwrap();
+    c.git(&["commit", "-qam", "migrate: more edges"]);
+}
+
+/// #3050: a class may declare an edge at itself, and its instances link by it. The rename
+/// passed over the class's own file, so the edge kept the old name and every such link failed
+/// `edge-target-class`. `reach` and `concept` each ship with one.
+#[test]
+fn a_class_rename_renames_an_edge_the_class_declares_at_itself() {
+    for class in ["reach", "concept"] {
+        let c = Corpus::new();
+        let own = format!("    target: {class}\n");
+        assert!(c
+            .read(&format!(".yidam/corpus/{class}.ont.yml"))
+            .contains(&own));
+        let (ok, out) = c.run(&["migrate", "class", class, "feature"]);
+        assert!(ok, "{out}");
+        let ont = c.read(".yidam/corpus/feature.ont.yml");
+        assert!(!ont.contains(&own), "{ont}");
+        assert!(ont.contains("    target: feature\n"), "{ont}");
+        assert!(c.gate_is_clean(), "{class}: {out}");
+    }
+}
+
+/// #3050: the same where no instance links by the edge, which is the half `lint` says nothing
+/// about. The edge's mirror, declared by the same class, names the class too; so does a mirror
+/// another class holds, and an edge written as a flow mapping.
+#[test]
+fn a_class_rename_renames_a_self_edge_no_instance_uses_and_each_mirror() {
+    let c = Corpus::new();
+    with_edges(
+        &c,
+        "gage",
+        "  - relationship: upstream-of\n    target: gage\n    direction: out\n    description: d.\n  \
+         - relationship: upstream-of\n    target: gage\n    direction: in\n  \
+         - {relationship: beside, target: gage, direction: out, description: d.}\n",
+    );
+    with_edges(
+        &c,
+        "concept",
+        "  - relationship: sources-from\n    target: gage\n    direction: in\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    let ont = c.read(".yidam/corpus/station.ont.yml");
+    assert!(!ont.contains("gage"), "{ont}");
+    assert_eq!(ont.matches("    target: station\n").count(), 2, "{ont}");
+    assert!(ont.contains("target: station, direction: out"), "{ont}");
+    let concept = c.read(".yidam/corpus/concept.ont.yml");
+    assert!(
+        concept.contains("    target: station\n") && !concept.contains("target: gage"),
+        "{concept}"
+    );
+    // Its own `class:` line and the three edges, each named in the plan.
+    assert_eq!(out.matches("gage.ont.yml:").count(), 4, "{out}");
+    assert!(c.gate_is_clean(), "{out}");
+}
+
+/// An edge at the class that is on no line the rename can rewrite is a refusal with nothing
+/// written. It would otherwise be left on the old name with nothing said (#3050).
+#[test]
+fn a_class_rename_refuses_an_edge_it_cannot_rewrite() {
+    let c = Corpus::new();
+    with_edges(
+        &c,
+        "gage",
+        "  - {relationship: upstream-of,\n     target: gage, direction: out, description: d.}\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("gage.ont.yml: declares 1 edge(s) at `gage`, and 0 of them on a line"),
+        "{out}"
+    );
+    assert!(!c.dirty(), "{out}");
+}
+
 /// The move is not staged (#2847), and git still pairs the two halves of each once it is: `R`, and
 /// not a delete and an add, is what lets `--follow` reach a node's earlier history.
 #[test]
