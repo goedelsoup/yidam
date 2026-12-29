@@ -103,11 +103,23 @@ pub fn init(dir: &Path, email: &str, name: &str) {
 /// (#1841). Removed from every child a test starts through this module, and absent from one
 /// started by [`super::yidam`], which clears the environment (#1638); not from the released
 /// binary, which honours them on purpose.
+///
+/// The last two carry config rather than a name, and git ranks both above a repository's own
+/// (#3133). Without the count, git reads none of the numbered `GIT_CONFIG_KEY_n`.
 pub const INHERITED_IDENTITY: &[&str] = &[
     "GIT_AUTHOR_NAME",
     "GIT_AUTHOR_EMAIL",
     "GIT_COMMITTER_NAME",
     "GIT_COMMITTER_EMAIL",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+];
+
+/// No config file but the repository's own (#3133), as [`super::PINNED`] says for the built
+/// binary: a person's `commit.gpgsign` changes the hash of every commit a fixture makes.
+const NO_CONFIG_FILES: &[(&str, &str)] = &[
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
 /// Git started in the environment [`super::yidam`] gives the built binary, at a fixed date:
@@ -118,8 +130,8 @@ pub const INHERITED_IDENTITY: &[&str] = &[
 /// itself still reaches it, `GIT_INDEX_FILE` above all, which is what a hook test is about.
 ///
 /// Only these commits, not every fixture: the rest start no binary, and [`super::PINNED`]'s
-/// `user.useConfigOnly` and `GIT_CONFIG_GLOBAL` would change what every fixture in the suite
-/// is built with, which is a separate question from what reaches the binary.
+/// `user.useConfigOnly` would change what every fixture in the suite is built with, which is a
+/// separate question from what reaches the binary.
 pub fn hooked_at(dir: &Path, args: &[&str], date: &str) -> Output {
     super::cleared("git")
         .current_dir(dir)
@@ -135,6 +147,7 @@ fn command(dir: &Path, args: &[&str], date: Option<&str>) -> Command {
     for k in INHERITED_IDENTITY {
         cmd.env_remove(k);
     }
+    cmd.envs(NO_CONFIG_FILES.iter().copied());
     cmd.current_dir(dir).args(args);
     if let Some(d) = date {
         cmd.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);

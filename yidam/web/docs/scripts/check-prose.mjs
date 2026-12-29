@@ -94,19 +94,38 @@ export function pages(root) {
 }
 
 // Keep blank lines so prose blocks stay separate and diagnostics retain source line numbers.
-// A shorter fence inside a Markdown example is part of the example.
+// A shorter fence inside a Markdown example is part of the example. A fence may follow a list
+// marker on its line, and its block ends with the list item if nothing closes it first (#3137).
 function visibleLines(md) {
   let fence = null;
+  let items = [];
+  // Where the indented code that five spaces after a marker start is indented to.
+  let code = Infinity;
   let comment = false;
   return md.split(/\r?\n/).map((line) => {
+    let text = line.trimStart();
+    let column = line.length - text.length;
+    if (text && !comment) {
+      const inside = items.length;
+      items = items.filter((item) => column >= item);
+      if (items.length < inside) fence = null;
+    }
     if (fence) {
-      if (fence.test(line)) fence = null;
+      if (column <= fence.deepest && fence.closes.test(text)) fence = null;
       return '';
     }
-    const opener = !comment && line.match(/^\s*(`{3,}|~{3,})/);
+    if (text && column < code) code = Infinity;
+    let deepest = Infinity;
+    for (let m; !comment && code === Infinity && (m = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(text)); text = text.slice(m[0].length)) {
+      if (m[2].length > 4) code = column + m[1].length + 5;
+      column += m[1].length + (code < Infinity || !m[2] ? 1 : m[2].length);
+      items.push(column);
+      deepest = column + 3;
+    }
+    const opener = !comment && code === Infinity && text.match(/^(`{3,}(?!.*`)|~{3,})/);
     if (opener) {
       const marker = opener[1];
-      fence = new RegExp(`^\\s*${marker[0]}{${marker.length},}\\s*$`);
+      fence = { closes: new RegExp(`^${marker[0]}{${marker.length},}\\s*$`), deepest };
       return '';
     }
     if (comment) {
