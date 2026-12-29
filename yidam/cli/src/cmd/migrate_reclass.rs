@@ -8,7 +8,7 @@
 //! does not declare.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use yidam_core::yaml::Value;
 
@@ -16,7 +16,7 @@ use super::migrate::{
     check_class, instances_of, ont_path, read_declaration, rel, slash, MigrateReport, Violation,
 };
 use super::migrate_blocks::Docs;
-use super::migrate_move::{mentions, resolved, stem, text_of};
+use super::migrate_move::{mentions, resolved, text_of};
 use super::migrate_remove::take_items;
 use super::rename::{relative_target, Unhandled};
 use crate::walk::{walk_corpus_instances, walk_ont_files};
@@ -173,21 +173,28 @@ fn move_instances(
     }
 }
 
-/// Files in a class's directory that are not its instances, which stay where they are.
+/// What is in a class's directory and is not one of its instances, which stays where it is. A
+/// directory with no instance below it is one row, and not a row for each file in it.
 fn left_behind(root: &Path, corpus: &Path, class: &str, report: &mut MigrateReport) {
-    let Ok(entries) = std::fs::read_dir(corpus.join(class)) else {
-        return;
-    };
-    let mut files: Vec<String> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_none_or(|x| x != "yml"))
-        .map(|p| rel(root, &p))
-        .collect();
-    files.sort();
+    let held: BTreeSet<PathBuf> = instances_of(corpus, class).into_iter().collect();
+    let mut left = vec![];
+    let mut dirs = vec![corpus.join(class)];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if held.contains(&path) {
+                continue;
+            }
+            match held.iter().any(|h| h.starts_with(&path)) {
+                true => dirs.push(path),
+                false => left.push(rel(root, &path)),
+            }
+        }
+    }
+    left.sort();
     report
         .unhandled
-        .extend(files.into_iter().map(|file| Unhandled {
+        .extend(left.into_iter().map(|file| Unhandled {
             file,
             line: 1,
             text: format!("still in the directory of `{class}`, which is gone"),
@@ -428,10 +435,12 @@ pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut Mi
         .collect();
     let mut moving = BTreeMap::new();
     for (id, file) in &held {
-        let to = format!("{into}/{}.yml", stem(id));
-        if instances.contains_key(&to) {
+        // The whole path below the class directory, which is part of the node's id (#3046).
+        let to = format!("{into}/{}", id.strip_prefix(&own).unwrap_or(id));
+        if let Some(there) = instances.get(&to) {
             report.blocked.push(format!(
-                "{file}: `{into}` already has an instance of that name — rename one of them first"
+                "{file}: `{into}` already has an instance of that name, {there} — rename one of \
+                 them first"
             ));
         }
         moving.insert((*id).clone(), to);

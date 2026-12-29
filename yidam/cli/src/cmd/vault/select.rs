@@ -304,7 +304,7 @@ impl Selection {
 fn entry_key(root: &Path, typed: &str) -> String {
     let p = Path::new(typed);
     let rel = p.strip_prefix(root).unwrap_or(p);
-    let mut s = crate::paths::slash(rel);
+    let mut s = crate::paths::slash_str(&rel.to_string_lossy());
     while let Some(rest) = s.strip_prefix("./") {
         s = rest.to_string();
     }

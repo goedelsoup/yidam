@@ -1489,6 +1489,9 @@ rewrites the item on the declaration and the value on every instance holding it,
 The quoting follows what was written. A value outside the set is refused. So is a rename onto a
 value the set already holds, which would merge two.
 
+`edge` is for the class that authors the relationship. One that the class declares `direction: in`
+is refused, and the report names the class that authors it.
+
 `promote` is for a list that has outgrown its node. Each entry becomes a node, and the list goes
 from every instance and from the class:
 
@@ -1550,14 +1553,15 @@ yidam migrate --dry-run merge canyon reach
 yidam migrate --dry-run retire canyon
 ```
 
-An instance that changes class moves to the new directory. It keeps its age through `moved-from:`,
-and every link to it is respelled.
+An instance that changes class moves to the new directory, and keeps its path below it. So
+`reach/upper/x.yml` becomes `canyon/upper/x.yml`. It keeps its age through `moved-from:`, and every
+link to it is respelled.
 
 - **`split`** copies the class file whole, so nothing an instance holds goes undeclared. Every edge at
   the old class is declared at both. The new label and description are yours to write. `remove-property` and
   `remove-edge` then narrow each class.
 - **`merge`** keeps the declarations of the class that stays. It is refused where the two classes
-  declare one property differently, or where two filenames collide. It is also refused where an
+  declare one property differently, or where both have an instance at one path. It is also refused where an
   instance holds a property that class does not declare. A link that would be left undeclared, at
   either end of the deleted class, stops it too.
 - **`retire`** is refused while the class has an instance, or while a node links to the class file.

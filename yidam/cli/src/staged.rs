@@ -193,10 +193,7 @@ fn refuse_unread_corpus(
 
 /// Whether `dir`, in the working tree of `top`, belongs to a submodule of it.
 fn in_submodule(top: &Path, dir: &Path) -> bool {
-    Git::new(dir)
-        .args(["rev-parse", "--show-toplevel"])
-        .try_run()
-        .is_some_and(|own| canonical(Path::new(own.trim())) != canonical(top))
+    crate::git::toplevel(Git::new(dir)).is_some_and(|own| canonical(&own) != canonical(top))
 }
 
 /// Where `path` is, or would be, once links are followed. A link that leads nowhere is followed
@@ -346,16 +343,13 @@ fn canonical(p: &Path) -> PathBuf {
 
 /// The repository's top level, canonical, with a commit at HEAD to stage against.
 fn toplevel(root: &Path) -> Result<PathBuf> {
-    let Some(top) = Git::new(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .try_run()
-    else {
+    let Some(top) = crate::git::toplevel(Git::new(root)) else {
         bail!(
             "--staged reads the git index, and {} is not inside a git working tree",
             root.display()
         );
     };
-    let top = canonical(Path::new(top.trim()));
+    let top = canonical(&top);
     let born = Git::new(&top)
         .args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
         .succeeded();

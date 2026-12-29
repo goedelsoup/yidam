@@ -1736,6 +1736,7 @@ mod tests {
     #[test]
     fn node_id_is_the_path_under_the_corpus_directory_and_none_outside_it() {
         let server = Server::new(PathBuf::from("/r"));
+        let backslash = if cfg!(windows) { "a/x.yml" } else { r"a\x.yml" };
         for (uri, written) in [
             (
                 "file:///r/.yidam/corpus/gage/canyon-outlet.yml",
@@ -1744,7 +1745,8 @@ mod tests {
             ("file:///r/.yidam/corpus/a/b/x.yml", Some("a/b/x.yml")),
             ("file:///r/.yidam/corpus/gage.ont.yml", Some("gage.ont.yml")),
             ("file:///r/.yidam/corpus/a/x", Some("a/x")),
-            ("file:///r/.yidam/corpus/a%5Cx.yml", Some("a/x.yml")),
+            // A separator on Windows, and elsewhere a character of the file's own name (#2952).
+            ("file:///r/.yidam/corpus/a%5Cx.yml", Some(backslash)),
             ("file:///r/.yidam/corpus", Some("")),
             ("file:///r/.yidam/catalog/c.md", None),
             ("file:///r/.yidam/tonpa/other/corpus/gage/x.yml", None),

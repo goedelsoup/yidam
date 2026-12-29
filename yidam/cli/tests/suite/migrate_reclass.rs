@@ -183,6 +183,126 @@ fn a_split_and_a_merge_follow_their_nodes_into_the_question_set() {
     assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
+/// A class `site` with two nodes of one file name, in two directories, each linked to the other.
+/// A node's id is its whole path under the corpus (#1637), so these are two nodes.
+pub(crate) fn with_nested_nodes(c: &Corpus) {
+    let corpus = c.path().join(".yidam/corpus");
+    // No `target:`, so the edge holds whatever the class at either end becomes.
+    let class =
+        "class: site\nlabel: Site\ndescription: A place.\nedges:\n  - relationship: near\n    \
+                 direction: out\n    description: A place beside this one.\n";
+    std::fs::write(corpus.join("site.ont.yml"), class).expect("writing a class");
+    for (here, there) in [("north", "south"), ("south", "north")] {
+        std::fs::create_dir_all(corpus.join("site").join(here)).expect("a directory");
+        let node = format!(
+            "class: site\nlabel: The {here} weir\ndescription: A weir.\nlinks:\n  - target: \
+             ../../site.ont.yml\n    relationship: instance-of\n  - target: ../{there}/weir.yml\n    \
+             relationship: near\n"
+        );
+        std::fs::write(corpus.join(format!("site/{here}/weir.yml")), node).expect("a node");
+    }
+    commit(c);
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+}
+
+/// Both nodes of [`with_nested_nodes`] are at `class`, each itself, and the gate passes.
+pub(crate) fn both_nested_nodes_are_at(c: &Corpus, class: &str) {
+    for (here, there) in [("north", "south"), ("south", "north")] {
+        let node = c.read(&format!(".yidam/corpus/{class}/{here}/weir.yml"));
+        for held in [
+            format!("class: {class}\nlabel: The {here} weir\n"),
+            format!("target: ../../{class}.ont.yml\n"),
+            format!("{there}/weir.yml\n"),
+            format!("\nmoved-from: ../../site/{here}/weir.yml\n"),
+        ] {
+            assert!(node.contains(&held), "{held} in {node}");
+        }
+    }
+    let old = c.path().join(".yidam/corpus/site");
+    assert!(!old.exists(), "an empty directory is left");
+    assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
+}
+
+/// #3046: a merge put each at `place/weir.yml`, and stopped partway over the second.
+#[test]
+fn a_merge_keeps_a_nested_nodes_path_below_the_class() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    let class = c.read(".yidam/corpus/site.ont.yml");
+    let place = class.replace("site", "place");
+    std::fs::write(c.path().join(".yidam/corpus/place.ont.yml"), place).expect("a class");
+    commit(&c);
+    let out = runs(&c, &["migrate", "merge", "site", "place"]);
+    assert!(out.contains("(2 instance(s) across"), "{out}");
+    assert!(!out.contains("still in the directory"), "{out}");
+    both_nested_nodes_are_at(&c, "place");
+}
+
+/// A path both classes have is refused, with both files named. A node of the same file name in
+/// another directory is no collision.
+#[test]
+fn a_merge_onto_a_nested_path_that_is_taken_is_refused() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    runs(&c, &["migrate", "split", "site", "place", "north/weir"]);
+    std::fs::create_dir(c.path().join(".yidam/corpus/site/north")).expect("a directory");
+    let taken = c.read(".yidam/corpus/site/south/weir.yml");
+    std::fs::write(c.path().join(".yidam/corpus/site/north/weir.yml"), taken).expect("a node");
+    commit(&c);
+    refused(
+        &c,
+        &["migrate", "merge", "site", "place"],
+        ".yidam/corpus/site/north/weir.yml: `place` already has an instance of that name, \
+         .yidam/corpus/place/north/weir.yml",
+    );
+}
+
+/// What stays in a class that goes is named where it is, and a directory that a node moved out of
+/// is not.
+#[test]
+fn a_merge_names_what_it_leaves_beside_a_nested_node() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    let class = c.read(".yidam/corpus/site.ont.yml");
+    let place = class.replace("site", "place");
+    std::fs::write(c.path().join(".yidam/corpus/place.ont.yml"), place).expect("a class");
+    let notes = ".yidam/corpus/site/north/notes.txt";
+    std::fs::write(c.path().join(notes), "Kept.\n").expect("a file");
+    commit(&c);
+    let out = runs(&c, &["migrate", "merge", "site", "place"]);
+    assert_eq!(out.matches("still in the directory").count(), 1, "{out}");
+    assert!(out.contains(&format!("  {notes}:1  still in")), "{out}");
+    assert_eq!(c.read(notes), "Kept.\n");
+    assert!(!c.path().join(".yidam/corpus/site/south").exists());
+}
+
+#[test]
+fn a_split_keeps_a_nested_nodes_path_below_the_class() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    runs(&c, &["migrate", "split", "site", "place", "north/weir"]);
+    let moved = c.read(".yidam/corpus/place/north/weir.yml");
+    for held in [
+        "class: place\nlabel: The north weir\n",
+        "target: ../../place.ont.yml\n",
+        "target: ../../site/south/weir.yml\n",
+        "\nmoved-from: ../../site/north/weir.yml\n",
+    ] {
+        assert!(moved.contains(held), "{held} in {moved}");
+    }
+    let stayed = c.read(".yidam/corpus/site/south/weir.yml");
+    assert!(
+        stayed.contains("target: ../../place/north/weir.yml\n"),
+        "{stayed}"
+    );
+    assert!(!c.path().join(".yidam/corpus/site/north").exists());
+    // The copied label is the author's to rewrite.
+    c.gate_reports_only(&[
+        "`Site` is also the label of `.yidam/corpus/site.ont.yml`",
+        "`Site` is also the label of `.yidam/corpus/place.ont.yml`",
+    ]);
+}
+
 #[test]
 fn a_merge_reports_an_instance_that_lacks_a_required_property() {
     let c = Corpus::new();

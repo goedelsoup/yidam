@@ -130,6 +130,8 @@ re-deriving it.
 | [0098](0098-a-question-is-answered-from-evidence.md) | I81 | A question is answered from evidence the toolchain computes, by a model that only routes and phrases (`yidam answer`) | Draft |
 | [0099](0099-what-1-0-promises.md) | I82 | What 1.0 promises: fourteen decisions about tiers, versions and contracts | Accepted |
 | [0100](0100-a-corpus-is-split-along-a-measured-cut.md) | I83 | A corpus is split along a measured cut, and an edge crosses it as a pinned seam (`tonpa split`, `seams:`) | Draft |
+| [0101](0101-a-corpus-declares-what-it-must-answer.md) | I84 | A corpus declares what it must be able to answer, and the work left is derived (`objectives`) | Draft |
+| [0102](0102-an-elector-authorizes-a-run-in-advance.md) | I85 | An elector authorizes a run in advance: a mandate, a queue of proposed decisions and an audit (`mandate`) | Draft |
 | [0103](0103-a-person-reads-claims-against-their-sources.md) | I86 | A person reads claims against their sources, and one that does not hold becomes a doubt (`yidam-edit`, `claims --between`) | Draft |
 
 ## Reading order

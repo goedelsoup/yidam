@@ -934,15 +934,16 @@ run = [
 # the build where it is the only one, and no leg compiled that build. The list is read from
 # `[features]` rather than written here, so a feature added tomorrow is compiled alone without
 # anyone remembering to. `default` and `full` are sets the legs above build; `reports` is the
-# third leg. Every failure is printed before the task exits, not only the first. It is a task of
-# its own because `tests/gates/feature_tests.rs` reads `check-features-combined`' `cargo clippy` lines as
+# third leg. A leading underscore marks an internal feature, which no build asks for alone.
+# Every failure is printed before the task exits, not only the first. It is a task of its own
+# because `tests/gates/feature_tests.rs` reads `check-features-combined`' `cargo clippy` lines as
 # the legs a pull request tests, and a loop over `$f` is not a leg.
 [tasks.check-features-alone]
 description = "Clippy each CLI feature alone with -D warnings."
 run = '''
 fail=0
 metadata=$(cargo metadata --manifest-path yidam/cli/Cargo.toml --no-deps --format-version 1 --locked) || exit 1
-features=$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports")))') || exit 1
+features=$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports") and not k.startswith("_")))') || exit 1
 [ -n "$features" ] || { echo "no individual CLI features found" >&2; exit 1; }
 for f in $features; do
   echo "== feature $f alone"
@@ -950,6 +951,17 @@ for f in $features; do
 done
 exit $fail
 '''
+
+# The library's unit tests with no feature on (#3019).
+#
+# Clippy above reads no test target, so an item gated `any(feature = "…", test)` that named a
+# feature-gated module broke this build's tests and nothing reported it. The whole library suite
+# runs, not only the compile, and it passes: the tests that fail in this build are outside the
+# library, in the binary's own tests and the suite (#482, the note on `reports` in
+# yidam/cli/Cargo.toml).
+[tasks.test-lib-no-features]
+description = "Run the CLI library's unit tests with no Cargo feature on."
+run = "cargo test --lib --manifest-path yidam/cli/Cargo.toml --no-default-features --locked --no-fail-fast"
 
 # The tests a non-default build adds, run on the pull request (#1639).
 #
@@ -1523,6 +1535,7 @@ depends = [
   "doc",
   "bench-scaling",
   "check-features",
+  "test-lib-no-features",
   "test-features-without-vector-read",
   "test-features-all-features",
 ]

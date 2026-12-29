@@ -738,3 +738,38 @@ fn schema_settings_still_answers_outside_a_repository() {
         r.stdout
     );
 }
+
+/// A repository in a directory whose name ends in a space is found from inside it, by the
+/// commands that ask git where its top is (#2952).
+#[cfg(unix)]
+#[test]
+fn a_repository_whose_name_ends_in_a_space_is_found() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("corpus ");
+    let below = root.join(".yidam/corpus/concept");
+    std::fs::create_dir_all(&below).unwrap();
+    common::git::init(&root, "t@t.co", "T");
+    std::fs::write(
+        root.join(".yidam/corpus/concept.ont.yml"),
+        "class: concept\n",
+    )
+    .unwrap();
+    for (node, other) in [("a", "b"), ("b", "a")] {
+        let text = format!(
+            "class: concept\nlabel: {node}\nlinks:\n  - target: {other}.yml\n    \
+             relationship: near\n"
+        );
+        std::fs::write(below.join(format!("{node}.yml")), text).unwrap();
+    }
+    common::git::git(&root, &["add", "-A"]);
+    common::git::git(&root, &["commit", "-qm", "genesis: seed"]);
+    for dir in [&root, &below] {
+        for args in [&["graph-check"][..], &["graph-check", "--staged"]] {
+            let r = run(dir, args);
+            assert_eq!(r.code, 0, "{args:?} in {}: {}", dir.display(), r.said());
+            assert!(!r.said().contains("not a yidam repository"), "{}", r.said());
+        }
+        let graph = run(dir, &["graph"]).ok().stdout.clone();
+        assert!(graph.contains("concept/a.yml"), "{graph}");
+    }
+}
