@@ -1280,22 +1280,6 @@ struct QuestionNode<'a> {
     cites: &'a [Cite],
 }
 
-fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        match c.is_ascii_alphanumeric() {
-            true => out.push(c.to_ascii_lowercase()),
-            false if !out.ends_with('-') => out.push('-'),
-            false => {}
-        }
-    }
-    let out = out.trim_matches('-').to_string();
-    match out.is_empty() {
-        true => "key".into(),
-        false => out,
-    }
-}
-
 /// The account of who was asked, written into every landed node: absence is part of the
 /// answer, and a reader of the node alone must be able to see it.
 fn roll_call(peers: &[PeerReport]) -> String {
@@ -1445,7 +1429,10 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
             cites: &d.answers,
         };
         nodes.push((
-            format!("{dir}/gather-{name}-{}.yml", slug(&d.key)),
+            format!(
+                "{dir}/gather-{name}-{}.yml",
+                crate::slug::slug(&d.key, crate::slug::Cap::None, "key")
+            ),
             yidam_core::yaml::to_string(&node)?,
             label,
             packages.into_iter().map(str::to_string).collect(),

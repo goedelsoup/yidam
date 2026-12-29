@@ -17,12 +17,13 @@ use yidam_core::yaml::{Mapping, Value};
 
 use super::migrate::{
     check_class, instances_of, ont_path, property_level, property_owners, prose_mentions, rel,
-    requote, slug, MigrateReport, Requote, Violation,
+    requote, MigrateReport, Requote, Violation,
 };
 use super::migrate_blocks::{column, key_of, key_token};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, reads_as, token, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
 use crate::corpus::{Class, ClassProperty};
+use crate::slug::{slug, Cap};
 
 /// `migrate promote`'s operands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -565,7 +566,7 @@ fn node(
         ));
         return None;
     };
-    let stem = slug(&spelled_out(&name));
+    let stem = slug(&spelled_out(&name), Cap::None, "");
     if stem.is_empty() {
         report.blocked.push(format!(
             "{at}: `{name}` leaves nothing to make a filename from — name another key with \
@@ -1114,7 +1115,7 @@ mod tests {
 
     #[test]
     fn a_greek_symbol_is_spelled_out_in_a_filename() {
-        assert_eq!(slug(&spelled_out("θ_H,ref")), "theta-h-ref");
-        assert_eq!(slug(&spelled_out("ΔPSI")), "deltapsi");
+        assert_eq!(slug(&spelled_out("θ_H,ref"), Cap::None, ""), "theta-h-ref");
+        assert_eq!(slug(&spelled_out("ΔPSI"), Cap::None, ""), "deltapsi");
     }
 }

@@ -2194,7 +2194,9 @@ pub(super) fn record_file(stem: &str) -> String {
 /// and a reference lift recomputes its summary from what it found, which would put the corpus's
 /// finding counts in the record's filename and change it on every run.
 fn free_stem(root: &Path, op: &Operation) -> String {
-    let stem = format!("{}-{}", op.kind(), slug(&op.summary()));
+    // A filename-safe form of the thing being migrated.
+    let summary = crate::slug::slug(&op.summary(), crate::slug::Cap::None, "");
+    let stem = format!("{}-{summary}", op.kind());
     let taken = |stem: &str| root.join(record_file(stem)).symlink_metadata().is_ok();
     if !taken(&stem) {
         return stem;
@@ -2203,20 +2205,6 @@ fn free_stem(root: &Path, op: &Operation) -> String {
         .map(|n: usize| format!("{stem}-{n}"))
         .find(|s| !taken(s))
         .unwrap_or(stem)
-}
-
-/// A filename-safe form of the thing being migrated.
-pub(super) fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        match c {
-            'a'..='z' | '0'..='9' => out.push(c),
-            'A'..='Z' => out.extend(c.to_lowercase()),
-            _ if !out.ends_with('-') && !out.is_empty() => out.push('-'),
-            _ => {}
-        }
-    }
-    out.trim_matches('-').to_string()
 }
 
 /// Apply the plan. Content edits land before any move, so nothing observes a half-state.
