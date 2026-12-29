@@ -541,7 +541,7 @@ fn a_longer_fence_is_one_block_on_the_page() {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).replace("\n```", "/```"),
         "pre:```\nshown/```\nstill|p:said\npre:shown/```|p:said\np:```x``` is a span|p:said\n\
-         pre:  shown|p:said\npre:     shown|p:said|li:one\nli:``` a /```|p:said\n",
+         pre:  shown|p:said\npre:     shown|p:said|li:one\nli:``` a ```|p:said\n",
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
