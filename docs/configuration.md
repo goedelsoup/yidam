@@ -1684,6 +1684,8 @@ in `pass_env`.
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | string | — | unset | the `default` vault and the remote index only | The fallback keys when their own variables are unset. Never read for any other vault |
 | `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` | string | — | unset | the `default` vault and the remote index only | The fallback role, on the same terms |
 | `AWS_WEB_IDENTITY_TOKEN_FILE` | path | — | unset | the `default` vault and the remote index only | The fallback token file |
+| `YIDAM_TONPA_TOKEN` | string | — | unset | `tonpa add`, `install`, `update` | A token for private dependencies. Sent as a bearer to the host of a bundle's `url`, to the GitHub API for an `org/repo` release, and to git as the password for a pinned path's `https://` remote. Never sent to a host a request redirects to. See [private dependencies](sharing-derivations.md#private-dependencies) |
+| `YIDAM_TONPA_TOKEN_<NAME>` | string | — | unset | `tonpa add`, `install`, `update` | One dependency's own token, which wins over `YIDAM_TONPA_TOKEN` for it. `<NAME>` is the dependency's name in capitals, every other character an underscore |
 | `AWS_ENDPOINT_URL_STS` | string | — | unset | web identity | The STS endpoint. Unset, the regional one is used |
 | `AWS_REGION`, `AWS_DEFAULT_REGION` | string | — | unset | web identity | The region of that endpoint, `AWS_REGION` first. Neither set means the global endpoint |
 

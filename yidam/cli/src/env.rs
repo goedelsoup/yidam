@@ -143,6 +143,13 @@ pub const AWS_WEB_IDENTITY_TOKEN_FILE: Var =
     var("AWS_WEB_IDENTITY_TOKEN_FILE", Kind::Credential, Type::Path);
 pub const AWS_ROLE_SESSION_NAME: Var = var("AWS_ROLE_SESSION_NAME", Kind::Credential, Type::String);
 
+/// The token `tonpa` sends for a private dependency (#3089): to the host of a bundle's `url`,
+/// to the GitHub API for an `org/repo` release, and to git for a pinned path's `remote`.
+pub const TONPA_TOKEN: Var = var("YIDAM_TONPA_TOKEN", Kind::Credential, Type::String);
+/// The prefix of one dependency's own token, `YIDAM_TONPA_TOKEN_<NAME>`, which wins over
+/// [`TONPA_TOKEN`] for that dependency. For two dependencies on hosts that share no token.
+pub const TONPA_TOKEN_PREFIX: &str = "YIDAM_TONPA_TOKEN_";
+
 /// The prefix of a vault's own credentials: `YIDAM_VAULT_<NAME>_`.
 pub const VAULT_PREFIX: &str = "YIDAM_VAULT_";
 /// The prefix of the remote index's own credentials.
@@ -248,6 +255,7 @@ pub const REGISTRY: &[&Var] = &[
     &AWS_ROLE_ARN,
     &AWS_WEB_IDENTITY_TOKEN_FILE,
     &AWS_ROLE_SESSION_NAME,
+    &TONPA_TOKEN,
     &AWS_ENDPOINT_URL_STS,
     &AWS_REGION,
     &AWS_DEFAULT_REGION,

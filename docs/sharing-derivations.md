@@ -372,8 +372,30 @@ remote. It checks the corpus against the lock's digest, as it does for a sibling
 `ci.yml` runs `yidam tonpa install` before its gates.
 
 A remote is an `https://`, `ssh://` or `file://` git URL. It must be the repository whose top
-level is the sibling. The fetch uses git's own credentials, so a private remote needs one
-configured in the job. Without a remote, a `cites:` into the dependency fails lint in CI.
+level is the sibling. Without a remote, a `cites:` into the dependency fails lint in CI.
+A private remote needs a token, as [private dependencies](#private-dependencies) describes.
+
+### Private dependencies
+
+Set `YIDAM_TONPA_TOKEN` to a token that can read the dependency. `add`, `install` and `update`
+read it. Nothing is written to `tonpa.toml` or the lock, and the token is never printed.
+
+| Declared as | What the token does |
+|---|---|
+| `url` | Sent as a bearer token to that address |
+| `github`, as `org/repo` | The release is read through the GitHub API, and the bundle is downloaded from the asset it names |
+| a pinned path with an `https://` remote | Given to git as the password for that remote's host |
+
+The token goes to the host asked, and never to a host that request redirects to. An `ssh://`
+remote uses your ssh keys and ignores the token.
+
+Two dependencies on hosts that share no token each take their own variable. It is
+`YIDAM_TONPA_TOKEN_<NAME>`, with the name in capitals and every other character an underscore.
+`org/up-stream` reads `YIDAM_TONPA_TOKEN_ORG_UP_STREAM`. It wins over the shared one.
+
+In CI, add a repository secret named `YIDAM_TONPA_TOKEN`. The scaffolded `ci.yml` hands it to
+`yidam tonpa install`. A pull request from a fork is given no secrets, so the step fails there.
+For GitHub, a fine-grained token with read access to the dependency's contents is enough.
 
 `yidam query --dependency <name>` answers from the sibling at its locked commit. It reads as
 `--root <path> --at <rev>` does, both taken from the declaration and the lock.

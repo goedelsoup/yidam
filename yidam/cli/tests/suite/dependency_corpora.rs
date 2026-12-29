@@ -4266,6 +4266,52 @@ fn a_tonpa_toml_that_does_not_load_stops_every_reader_of_the_dependency_set_on_o
 struct FakeGitHub {
     base: String,
     releases: Releases,
+    /// The token that reads `acme/prop` once it is private (#3089).
+    private: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+/// What GitHub answers for a private `acme/prop`: 404 at every release address whatever is
+/// sent, and the API to a request that carries `want` as a bearer. An asset is served from the
+/// API, by the tag in place of GitHub's number.
+fn private_answer(
+    head: &str,
+    path: &str,
+    host: &str,
+    releases: &[(String, Option<Vec<u8>>)],
+    want: &str,
+) -> (&'static str, Option<String>, Vec<u8>) {
+    let Some(api) = path.strip_prefix("/api/v3/repos/acme/prop/releases/") else {
+        return ("404 Not Found", None, Vec::new());
+    };
+    let head = head.to_ascii_lowercase();
+    if !head.contains(&format!("authorization: bearer {want}\r\n")) {
+        return ("401 Unauthorized", None, Vec::new());
+    }
+    let described = |tag: &str, bundle: &Option<Vec<u8>>| {
+        let assets = match bundle {
+            Some(_) => format!(
+                r#"{{"name":"bundle.yiz","url":"{host}/api/v3/repos/acme/prop/releases/assets/{tag}"}}"#
+            ),
+            None => String::new(),
+        };
+        format!(r#"{{"tag_name":"{tag}","assets":[{assets}]}}"#).into_bytes()
+    };
+    let found = if api == "latest" {
+        releases.last().map(|(tag, b)| described(tag, b))
+    } else if let Some(tag) = api.strip_prefix("tags/") {
+        let release = releases.iter().find(|(t, _)| t == tag);
+        release.map(|(tag, b)| described(tag, b))
+    } else if let Some(tag) = api.strip_prefix("assets/") {
+        let octets = head.contains("accept: application/octet-stream\r\n");
+        let release = releases.iter().find(|(t, _)| t == tag);
+        release.and_then(|(_, b)| b.clone()).filter(|_| octets)
+    } else {
+        None
+    };
+    match found {
+        Some(body) => ("200 OK", None, body),
+        None => ("404 Not Found", None, Vec::new()),
+    }
 }
 
 /// Each release's tag and its `bundle.yiz`, oldest first.
@@ -4278,6 +4324,8 @@ impl FakeGitHub {
         let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let releases: Releases = std::sync::Arc::default();
         let (shared, host) = (std::sync::Arc::clone(&releases), base.clone());
+        let private: std::sync::Arc<std::sync::Mutex<Option<String>>> = std::sync::Arc::default();
+        let wanted = std::sync::Arc::clone(&private);
         std::thread::spawn(move || {
             for sock in listener.incoming() {
                 let Ok(mut sock) = sock else { continue };
@@ -4292,29 +4340,31 @@ impl FakeGitHub {
                 let head = String::from_utf8_lossy(&got).into_owned();
                 let path = head.split(' ').nth(1).unwrap_or("").to_string();
                 let releases = shared.lock().unwrap().clone();
-                let (status, location, body) =
-                    if path == "/acme/prop/releases/latest/download/bundle.yiz" {
-                        match releases.last() {
-                            Some((tag, _)) => (
-                                "302 Found",
-                                Some(format!(
-                                    "{host}/acme/prop/releases/download/{tag}/bundle.yiz"
-                                )),
-                                Vec::new(),
-                            ),
-                            None => ("404 Not Found", None, Vec::new()),
-                        }
-                    } else {
-                        let served = path
-                            .strip_prefix("/acme/prop/releases/download/")
-                            .and_then(|r| r.strip_suffix("/bundle.yiz"))
-                            .and_then(|tag| releases.iter().find(|(t, _)| t == tag))
-                            .and_then(|(_, bytes)| bytes.clone());
-                        match served {
-                            Some(bytes) => ("200 OK", None, bytes),
-                            None => ("404 Not Found", None, Vec::new()),
-                        }
-                    };
+                let want = wanted.lock().unwrap().clone();
+                let (status, location, body) = if let Some(want) = want {
+                    private_answer(&head, &path, &host, &releases, &want)
+                } else if path == "/acme/prop/releases/latest/download/bundle.yiz" {
+                    match releases.last() {
+                        Some((tag, _)) => (
+                            "302 Found",
+                            Some(format!(
+                                "{host}/acme/prop/releases/download/{tag}/bundle.yiz"
+                            )),
+                            Vec::new(),
+                        ),
+                        None => ("404 Not Found", None, Vec::new()),
+                    }
+                } else {
+                    let served = path
+                        .strip_prefix("/acme/prop/releases/download/")
+                        .and_then(|r| r.strip_suffix("/bundle.yiz"))
+                        .and_then(|tag| releases.iter().find(|(t, _)| t == tag))
+                        .and_then(|(_, bytes)| bytes.clone());
+                    match served {
+                        Some(bytes) => ("200 OK", None, bytes),
+                        None => ("404 Not Found", None, Vec::new()),
+                    }
+                };
                 let location = location.map_or(String::new(), |l| format!("location: {l}\r\n"));
                 let answer = format!(
                     "HTTP/1.1 {status}\r\n{location}content-length: {}\r\n\
@@ -4326,7 +4376,27 @@ impl FakeGitHub {
                 let _ = sock.write_all(&answer);
             }
         });
-        Self { base, releases }
+        Self {
+            base,
+            releases,
+            private,
+        }
+    }
+
+    /// Make `acme/prop` private, readable with `token`.
+    fn make_private(&self, token: &str) {
+        *self.private.lock().unwrap() = Some(token.to_string());
+    }
+
+    /// [`Self::run`] with `token` in `YIDAM_TONPA_TOKEN`.
+    fn run_with_token(&self, dir: &Path, args: &[&str], token: &str) -> common::Run {
+        common::Run::of(
+            common::yidam()
+                .current_dir(dir)
+                .args(args)
+                .env("YIDAM_GITHUB_URL", &self.base)
+                .env("YIDAM_TONPA_TOKEN", token),
+        )
     }
 
     /// Publish `tag` as the latest release.
@@ -4394,6 +4464,49 @@ fn sha256(bytes: &[u8]) -> String {
 
 fn tonpa_toml(consumer: &Path) -> String {
     std::fs::read_to_string(consumer.join(".yidam/tonpa.toml")).unwrap()
+}
+
+/// A private repository answers 404 at its release addresses whatever is sent. With a token,
+/// `add` reads the latest tag and the bundle through the API, and locks the same tagged
+/// address a public one would; `install` restores it the same way. Without one, each says
+/// which variable to set, and nothing prints the token (#3089).
+#[test]
+fn a_private_org_repo_is_added_and_installed_with_a_token() {
+    let (_tmp, gh, consumer, v1) = github_release_v1();
+    gh.make_private("s3cret");
+
+    let r = gh.run(&consumer, &["tonpa", "add", "acme/prop"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("YIDAM_TONPA_TOKEN"), "{}", r.stderr);
+    assert!(!consumer.join(".yidam/tonpa.toml").exists());
+
+    let r = gh.run_with_token(&consumer, &["tonpa", "add", "acme/prop"], "wrong");
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("a token was sent"), "{}", r.stderr);
+
+    let r = gh.run_with_token(&consumer, &["tonpa", "add", "acme/prop"], "s3cret");
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert!(tonpa_toml(&consumer).contains("tag = \"v1\""));
+    let lock = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+    assert!(
+        lock.contains(&format!(
+            "url = \"{}/acme/prop/releases/download/v1/bundle.yiz\"",
+            gh.base
+        )),
+        "{lock}"
+    );
+    assert!(lock.contains(&sha256(&v1)), "{lock}");
+    assert!(!format!("{}{}{lock}", r.stdout, r.stderr).contains("s3cret"));
+
+    // A fresh clone: the declaration and the lock, and no copy.
+    std::fs::remove_dir_all(consumer.join(".yidam/tonpa/prop")).unwrap();
+    let r = gh.run(&consumer, &["tonpa", "install"]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("YIDAM_TONPA_TOKEN"), "{}", r.stderr);
+    let r = gh.run_with_token(&consumer, &["tonpa", "install"], "s3cret");
+    assert_eq!(r.code, 0, "stdout: {}\nstderr: {}", r.stdout, r.stderr);
+    assert_eq!(gh.run(&consumer, &["tonpa", "verify"]).code, 0);
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
 }
 
 /// `add org/repo` declares the latest release's tag and locks its address, so a fresh clone
