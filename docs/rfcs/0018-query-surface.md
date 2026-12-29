@@ -510,7 +510,7 @@ A rejected query **emits its report and exits 1**. That is the shape four comman
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1095)), `regen`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L1143)), `rename`
-([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1174)) and `index-verify`
+([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1163)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
 fail.
 
