@@ -430,8 +430,8 @@ fn every_declared_command_is_spelled_like_a_command() {
 /// RFCs that read one anyway had shipped commands under them for between two weeks and a month.
 ///
 /// Every command and not any, deliberately. An RFC that specifies three commands and has built
-/// one is mid-implementation, which is exactly what `Accepted` says. RFC-0004 declares three
-/// and has built none, so it stays `Draft`. The status has to move
+/// one is mid-implementation, which is exactly what `Accepted` says. RFC-0098 declares one
+/// and has not built it, so it stays `Draft`. The status has to move
 /// on the day the last one lands, and this is what says so. A group counts the same way when
 /// its line names subcommands: `source check` built and `source add` not is `Accepted` (#1329).
 ///

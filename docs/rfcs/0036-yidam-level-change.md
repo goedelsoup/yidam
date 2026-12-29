@@ -7,7 +7,7 @@
   - RFC-0024 (whose settlement — the repository's own rule decides, and an override is visible as one — is one of the three routes a derivation already has)
   - RFC-0028 (whose binding rule names the other two: a kuten narrows the loop, and a domain extension appended at genesis is where a constitutional departure goes)
   - RFC-0012 (extended by #293 and #295, the sibling E8 designs, whose venue reasoning — *not the constitution* — this RFC follows and then departs from, once, for a reason)
-  - RFC-0004 (the pin, and drift over it; still Draft, and the reason staleness is reported rather than enforced)
+  - RFC-0004 (the pin, and drift over it; superseded unbuilt, and the reason staleness is reported rather than enforced)
 - **Versioning layers touched:** template (one new prelude document, two in-place link edits that change no line count, one section added to `directories.md`, one scaffold reading-list entry, one issue template). **No tooling change, no SDK change, and nothing on disk in any corpus moves.**
 - **Downstream reference case:** fifteen derived repositories with a vendored prelude and at least one commit, measured read-only on 2026-09-22.
 
