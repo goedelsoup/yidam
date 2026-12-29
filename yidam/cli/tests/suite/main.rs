@@ -62,6 +62,8 @@ mod conformance_cases;
 mod count;
 mod coverage_matrix;
 mod covers_cli;
+#[cfg(unix)]
+mod crate_pin;
 mod crates_index;
 mod cycle_acts;
 mod cycle_ledger;
