@@ -940,6 +940,13 @@ const NO_REPORT: &[Exemption] = &[
          vault and holds every emitted path to this schema",
     ),
     (
+        "vendor status",
+        Declared::Schema,
+        "asks the origin of a pin, and this fixture has neither. \
+         `vendor_status.rs` runs it against origins built for it, in every state, and holds \
+         every emitted path to this schema",
+    ),
+    (
         "export",
         Declared::NotAReport,
         "its `--format` names the export format (bundle, rdf, …), not the report contract",
@@ -2185,6 +2192,7 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("source import", &[], "source_import.rs"),
     ("source search", &[], "source_add.rs"),
     ("tonpa split", &[], "tonpa_split.rs"),
+    ("vendor status", &[], "vendor_status.rs"),
     ("bench", &[], "bench.rs"),
     ("cluster admit", &[], "cluster_run/report.rs"),
     ("cluster ask", &[], "cluster_run/report.rs"),

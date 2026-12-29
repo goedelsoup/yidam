@@ -65,7 +65,8 @@ and the next does not. Read `release` instead.
 wrote it and nothing read it. The protocol version a repo's snapshots are valid for is
 recorded by the harness, not by this file — see Layer 3.
 
-`mise run yidam-vendor-status` reads `.yidam.toml` and reports drift against the origin.
+`mise run yidam-vendor-status` reads `.yidam.toml` and reports drift against the origin. It runs
+`yidam vendor status` where the pinned binary has that command, and its own shell where it does not.
 `mise run yidam-vendor-update` re-vendors `.yidam/.vendor/prelude/` at the newest `cli/v*`
 release — a pin `yidam-build` can download rather than compile (#1308) — and re-pins the
 file, leaving domain-owned content (`corpus/`, `agents/`, `crates/`) untouched;

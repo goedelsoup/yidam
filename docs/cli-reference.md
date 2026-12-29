@@ -3573,6 +3573,7 @@ Calls from an older yidam kept no reason, and are counted apart. The section is 
 | `backfill` * | Write a decision record for each epistemic commit in history. `--since` |
 | `import notes <dir>` * | Draft a node of `--class` per Markdown note in a folder, on a `propose/import/…` branch. The checkout is not touched. `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a note was refused |
 | `tonpa <sub>` * | Manage bundle dependencies in `.yidam/tonpa/`. **Needs `tonpa`** (a default) |
+| `vendor status` | The yidam commit this repository is pinned to, and whether its origin has a newer release. `--ref <ref>`, `--root`, `--format json` |
 
 `init` is the one of these that runs anywhere. `clone` and `overlay` copy the template out of
 the yidam checkout the shell is standing in. In your own project neither of them does anything.
@@ -3725,3 +3726,27 @@ The command is refused, with exit 2, where:
 - `--dry-run` is missing.
 
 `--format json` puts the same fields under `cut`.
+
+### `vendor status`
+
+`vendor status` reads the pin in `.yidam.toml` and asks the pin's origin what is there now. It
+compares the pin with the newest `cli/v*` release. `--ref` names a tag, branch or commit to
+compare with instead. `mise run yidam-vendor-status` runs this command, and passes it `YIDAM_REF`.
+
+It writes nothing in the repository. It exits zero whether the pin is current, old or ahead, and
+also when the origin does not answer. It exits 2 when there is no `.yidam.toml` to read, or when
+the origin has no such ref.
+
+With `--format json`, `vendor.state` is one of these:
+
+| State | Meaning |
+|---|---|
+| `up-to-date` | The ref is the pin |
+| `newer` | The ref contains the pin |
+| `ahead` | The pin contains the ref, as a pin on unreleased `main` does |
+| `diverged` | Neither contains the other |
+| `pin-not-held` | The origin does not have the pinned commit |
+| `not-fetched` | The origin answered, and could not be cloned |
+| `unreachable` | The origin did not answer |
+
+To move the pin, run [`mise run yidam-vendor-update`](versioning.md#how-a-derived-repo-adopts-a-newer-one).

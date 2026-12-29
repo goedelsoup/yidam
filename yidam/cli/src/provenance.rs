@@ -88,6 +88,56 @@ fn nearest(tag: &str, n: u64) -> String {
     }
 }
 
+/// What a `.yidam.toml` records, as TOML reads it (#2711).
+///
+/// The reader for every command but `due`, whose `template.rs` still has its own.
+///
+/// Each field is as written, trimmed, and `None` where the key is absent or not a string. A
+/// `commit` of `unknown` is what [`Provenance`] writes for a tree with no git, so it is kept:
+/// whether it is usable is the caller's question. A key this does not name is ignored.
+///
+/// The mise tasks read the same file with `sed`, because `yidam-build` runs where no binary is
+/// installed yet. `tests/suite/vendor_status.rs` holds the two to one table of spellings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pin {
+    pub origin: Option<String>,
+    pub commit: Option<String>,
+    pub committed: Option<String>,
+    /// `None` on a pin written before RFC-0065, which had no such field.
+    pub release: Option<String>,
+    /// `[build] features`: what this repository's binary must have beyond the released set.
+    pub features: Vec<String>,
+}
+
+impl Pin {
+    /// Read the text of a `.yidam.toml`. `Err` where it is not TOML.
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let file: toml::Table = toml::from_str(text)?;
+        let field = |key: &str| {
+            let value = file.get("yidam")?.get(key)?.as_str()?;
+            Some(value.trim().to_string())
+        };
+        let features = file.get("build").and_then(|b| b.get("features"));
+        Ok(Self {
+            origin: field("origin"),
+            commit: field("commit"),
+            committed: field("committed"),
+            release: field("release"),
+            features: features
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f.as_str().map(str::to_string))
+                .collect(),
+        })
+    }
+
+    /// The pin of the repository at `root`, or `None` where there is no file or it is not TOML.
+    pub fn at(root: &Path) -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(root.join(MANIFEST)).ok()?).ok()
+    }
+}
+
 /// Git facts about the yidam tree a derived repo is being created from.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Provenance {

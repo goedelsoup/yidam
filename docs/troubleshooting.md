@@ -449,7 +449,8 @@ takes it and prints a `note:` line, naming the old pin and the new one. A task v
 
 `yidam-vendor-status` compares your pin with the commit that `YIDAM_REF` names. A tag stands for
 its commit. A tag wins over a branch of the same name, except the default branch. A name the
-origin does not have fails the task.
+origin does not have fails the task. The task runs
+[`yidam vendor status`](cli-reference.md#vendor-status) where your pinned binary has it.
 
 It says the ref is newer only when the ref contains your pin. When neither contains the other, it
 says the ref `has diverged from the pin`. When the origin does not hold your pin, it says it cannot
