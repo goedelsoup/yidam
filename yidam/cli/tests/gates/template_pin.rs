@@ -286,7 +286,7 @@ fn the_vendor_task_writes_every_key_clone_writes() {
          would drop or invent a field"
     );
     let mut owned: Vec<&str> = run
-        .split_once("owned = split(\"")
+        .split_once("\npin_keys=\"")
         .and_then(|(_, rest)| rest.split_once('"'))
         .map(|(keys, _)| keys.split(' ').collect())
         .expect("yidam-vendor-update names the keys it owns");
