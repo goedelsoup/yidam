@@ -603,7 +603,7 @@ fn stale_goals(c: &Corpus) -> (Vec<String>, bool) {
 /// `lint` names the goal at the edit, on the line of the id, and passes: it is a warning until
 /// `cli/v0.39.0` (#2902, #3193).
 #[test]
-fn lint_warns_on_a_goal_whose_node_was_deleted() {
+fn lint_warns_on_a_goal_whose_node_is_gone() {
     let c = Corpus::with_questions();
     assert_eq!(stale_goals(&c), (vec![], true));
 
