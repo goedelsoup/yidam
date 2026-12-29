@@ -12,7 +12,9 @@
 #
 # `--check` changes nothing and exits nonzero when the live repository differs from the file.
 # Without it, the file is applied: description and homepage set, missing topics added, and topics
-# the file does not name removed, so the file is the whole list rather than a floor.
+# the file does not name removed, so the file is the whole list rather than a floor. The homepage
+# is sent only when it differs: the About box is set to use the GitHub Pages address, and GitHub
+# may read a homepage sent by hand as a choice not to.
 #
 # It needs `gh` authenticated with admin on the repository to apply, and read access to check.
 
@@ -63,7 +65,8 @@ if [ "$check" = 1 ]; then
   exit 1
 fi
 
-args=(--description "$want_description" --homepage "$want_homepage")
+args=(--description "$want_description")
+[ "$want_homepage" = "$have_homepage" ] || args+=(--homepage "$want_homepage")
 for t in $missing; do args+=(--add-topic "$t"); done
 for t in $extra; do args+=(--remove-topic "$t"); done
 gh repo edit "$repo" "${args[@]}"
