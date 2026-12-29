@@ -163,7 +163,10 @@ const edges = () => $('detail').all((c) => c.classes.has('rel')).map((r) => [r.t
 const shown = (group) => $('detail').children
   .filter((c) => (group ? c.tag === 'details' && c.textContent.startsWith(group) : c.tag !== 'details'))
   .map((c) => c.textContent).join('\n');
-const panel = () => ({ open: $('panel').classes.has('open'), text: shown(''), edges: edges(), links: links($('detail')),
+// Every link drawn inside a stretch of prose: its words, and where it leads.
+const said = () => $('detail').all((c) => c.classes.has('prose'))
+  .flatMap((c) => c.all((a) => a.tag === 'a')).map((a) => [a.textContent, a.href]);
+const panel = () => ({ open: $('panel').classes.has('open'), text: shown(''), edges: edges(), links: links($('detail')), said: said(),
                        claims: $('detail').all((c) => c.parent.tag === 'p' && c.classes.has('marker')).length,
                        fields: $('detail').all((c) => c.tag === 'dt').map((t) => [t.textContent, t.parent.children[t.parent.children.indexOf(t) + 1].textContent]),
                        stated: shown('claims ·'), written: shown('the file as written') });
@@ -188,7 +191,7 @@ const closed = { open: panel().open, hash };
 $('query').value = site.query;
 for (const f of $('query').on.input) f();
 await settle(300);
-const results = { links: links($('results')), text: $('results').textContent, browseHidden: $('browse').classes.has('hidden') };
+const results = { links: links($('results')), anchors: $('results').all((c) => c.tag === 'a').length, text: $('results').textContent, browseHidden: $('browse').classes.has('hidden') };
 const before = { fetched: [...asked.fetched], imported: [...asked.imported] };
 const offer = $('semantic').all((c) => c.tag === 'button')[0];
 const semantic = { offered: !!offer, note: $('semantic').textContent };
@@ -631,6 +634,97 @@ fn corpus_text_is_shown_as_the_text_it_is() {
             "a link leads to {href}"
         );
     }
+}
+
+/// A relative link in prose opens the entry it names. It was shown as raw Markdown, so a corpus
+/// that cites its sources beside its sentences read as a page of paths.
+#[test]
+fn a_relative_link_in_prose_opens_its_entry() {
+    let source = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = source.path().join(".yidam").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("config.toml", "");
+    for class in ["sign", "site"] {
+        write(
+            &format!("corpus/{class}.ont.yml"),
+            &format!("class: {class}\nlabel: {class}\n"),
+        );
+    }
+    let node = |class: &str, name: &str, description: &str| {
+        write(
+            &format!("corpus/{class}/{name}.yml"),
+            &format!(
+                "class: {class}\nlabel: {name}\ndescription: |\n  {}\nlinks:\n  \
+                 - target: ../{class}.ont.yml\n    relationship: instance-of\n",
+                description.replace('\n', "\n  ")
+            ),
+        );
+    };
+    node(
+        "sign",
+        "one",
+        "Cited. [verified] [A source](../../catalog/a.md) and **[in bold](two.yml)**.\n\n\
+         - [`other` class](../site/here.yml#L3-L4)\n\
+         - [titled](<../../catalog/a.md> \"A title\")\n\
+         - [from the root](../../../.yidam/catalog/a.md)\n\
+         - [verified](two.yml)\n\n\
+         Off the page: [a class](../site.ont.yml), [a program](../../computed/x.yml), \
+         [gone](../../catalog/gone.md), [a heading](#part), [rooted](/catalog/a.md), \
+         [outside](../../../../../.yidam/catalog/a.md), ![a picture](p.png).\n\n\
+         [The web](https://example.org/a), [mail](mailto:a@example.org), \
+         `[in code](two.yml)` and it is [open].",
+    );
+    node("sign", "two", "Plain.");
+    node("site", "here", "Plain.");
+    write(
+        "catalog/a.md",
+        "---\nname: A\n---\n[Its sign](../corpus/sign/one.yml), [beside it](b.md)\n",
+    );
+    write("catalog/b.md", "---\nname: B\n---\nPlain.\n");
+    let page = open(source.path(), json!({ "query": "cited" }));
+
+    let one = &page.shown["opened"]["#sign/one"];
+    assert_eq!(
+        one["said"],
+        json!([
+            ["A source", "#catalog/a.md"],
+            ["in bold", "#sign/two"],
+            ["other class", "#site/here"],
+            ["titled", "#catalog/a.md"],
+            ["from the root", "#catalog/a.md"],
+            ["verified", "#sign/two"],
+            ["The web", "https://example.org/a"],
+        ])
+    );
+    let text = one["text"].as_str().unwrap();
+    for shown in [
+        "Cited. [verified] A source and in bold.",
+        "Off the page: a class, a program, gone, a heading, rooted, outside, a picture.",
+        "The web, [mail](mailto:a@example.org), [in code](two.yml) and it is [open].",
+    ] {
+        assert!(text.contains(shown), "{shown:?} is not in {text}");
+    }
+    assert_eq!(
+        one["claims"], 2,
+        "a claim tag beside a link is still marked"
+    );
+    // A link in a source is read from the catalog, not from the corpus.
+    assert_eq!(
+        page.shown["opened"]["#catalog/a.md"]["said"],
+        json!([["Its sign", "#sign/one"], ["beside it", "#catalog/b.md"]])
+    );
+
+    // A result card is itself a link, so it holds none, even inside bold text.
+    let results = &page.shown["results"];
+    assert_eq!(results["anchors"], 1);
+    let card = results["text"].as_str().unwrap();
+    assert!(
+        card.contains("Cited. [verified] A source and in bold."),
+        "{card}"
+    );
 }
 
 #[test]
