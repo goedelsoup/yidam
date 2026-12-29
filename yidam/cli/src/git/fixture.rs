@@ -75,6 +75,15 @@ pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// Take away the tree of `HEAD`, so that git still names the commit and cannot read what it
+/// holds: a repository where git runs and fails, for the readers that used to take a failure
+/// as an empty answer (#2703).
+pub(crate) fn lose_head_tree(dir: &Path) {
+    let tree = git_out(dir, &["rev-parse", "HEAD^{tree}"]);
+    let object = dir.join(".git/objects").join(&tree[..2]).join(&tree[2..]);
+    std::fs::remove_file(&object).unwrap_or_else(|e| panic!("{}: {e}", object.display()));
+}
+
 /// An initialized repository on `main` with an identity configured.
 ///
 /// `-b main` rather than whatever `init.defaultBranch` says: half this suite asks about the
