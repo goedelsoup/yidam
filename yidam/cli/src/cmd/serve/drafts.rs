@@ -181,7 +181,7 @@ fn drafted(
             standing(id, settled, ours)
         }
     };
-    let mut answer = super::tools::proposed(&planned.report)?;
+    let mut answer = super::act::proposed(&planned.report)?;
     answer["draft"] = status;
     Ok(answer)
 }
