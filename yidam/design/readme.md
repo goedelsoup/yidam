@@ -66,7 +66,9 @@ The system encompasses several surfaces:
 
 **Gold** (`--gold-500: #b88a00`) is the primary accent. Used sparingly and deliberately: primary buttons, active states, earned emphasis. It connotes value and permanence.
 
-Not the logo, though it was until the mark was redrawn. `--gold-500` on `--ink-0` measures 2.97:1, and the mark has to hold at 16px in a browser tab, where it cannot spend contrast it does not have. The logo is monochrome ink.
+**Confluence** is the [yidam mark](assets/logo-mark.svg). Two paths meet in a lowercase y, with a commit at each end. The mark uses ink on light backgrounds and paper on dark backgrounds so it stays legible in a 16px tab.
+
+Edit the geometry in [the generator](../../scripts/mark-generate.mjs) and run `mise run mark-generate` to update the lockups, docs, favicon and VS Code icons together. Run `bash scripts/mark-guard.sh` from the repository root to check the results.
 
 **Rigpa blue** (`--rigpa-500: #2d6ac8`) signals settled understanding — resolved states, links, and the `rigpa/*` branch type. Cool, stable, trustworthy.
 

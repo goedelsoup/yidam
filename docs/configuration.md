@@ -1732,6 +1732,7 @@ These matter only inside this repository.
 | `YIDAM_REQUIRE_CONTRACT` | flag | — | unset | the extension tests | `1` or `true` turns a missing or stale binary from a skip into a failure. CI sets it |
 | `YIDAM_PACK_OUT` | path | — | unset | `editors/web/scripts/check-package.mjs` | Keeps the checked tarball at this path, so the publish job ships what was inspected |
 | `YIDAM_QUALITY_REPORT` | path | — | unset | the docs build | The quality report `/quality/` renders. Unset, the page says none was available |
+| `YIDAM_FULL_LCOV` | path | — | unset | the docs build | The all-features LCOV behind the line coverage on `/quality/coverage/` and the README badge. Unset, the badge says unavailable |
 | `YIDAM_QUALITY_SERIES` | path | — | unset | the docs build | The history behind the quality trend. Unset, the series is empty |
 | `YIDAM_EMBED_PARITY` | string | — | unset | the embed parity tests | `1` runs the cross-SDK embedding parity check; anything else skips it |
 | `YIDAM_TEST_S3` | flag | — | unset | `vault_s3` | `1` or `true` runs the vault tests against a local MinIO |

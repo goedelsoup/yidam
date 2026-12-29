@@ -93,17 +93,19 @@
 
 /* ── Header ───────────────────────────────────────────────────────────── */
 header.header {
+  background: var(--surface-base);
   box-shadow: none !important;
   border-bottom: 1px solid var(--sl-color-hairline);
 }
 
-/* Site title — Cormorant Garamond wordmark */
+/* Site title — Spectral wordmark */
 .site-title {
-  font-family: 'Cormorant Garamond', Georgia, serif !important;
+  color: var(--text-primary);
+  font-family: 'Spectral', Georgia, serif !important;
   font-weight: 400 !important;
   font-size: 1.375rem !important;
-  letter-spacing: 0.06em !important;
-  gap: 0.75rem !important;
+  letter-spacing: 0.04em !important;
+  gap: 0.4rem !important;
 }
 
 /* ── Sidebar ──────────────────────────────────────────────────────────── */
@@ -396,12 +398,25 @@ header.header {
 .main-pane .content-panel:has(> .sl-container:empty) + .content-panel { border-block-start: 0; }
 
 .sidebar-content a[aria-current="page"] {
-  background: var(--text-accent);
-  color: var(--surface-base);
+  background: var(--surface-accent);
+  color: var(--text-accent);
+  box-shadow: inset 3px 0 var(--action-bg);
+  font-weight: 600;
 }
 
 /* Task links on the homepage and the two section landings. */
+.sl-markdown-content:has(> .starting-points) > h1 {
+  margin-block-start: 0;
+  color: var(--text-primary);
+}
+.sl-markdown-content:has(> .starting-points) > h1 + p {
+  color: var(--text-secondary);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  max-width: 56ch;
+}
 .sl-markdown-content ul.starting-points {
+  clear: both;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: .875rem;
@@ -415,7 +430,6 @@ header.header {
   height: 100%;
   padding: 1rem 1.125rem;
   border: 1px solid var(--border-ui);
-  border-block-start: 2px solid var(--action-bg);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   color: var(--text-secondary);
@@ -423,12 +437,14 @@ header.header {
   line-height: 1.55;
 }
 .sl-markdown-content .starting-points a strong {
-  display: block;
   margin-bottom: .4rem;
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
   color: var(--text-link);
   font: 500 1rem/1.4 var(--font-ui);
 }
-.sl-markdown-content .starting-points a strong::after { content: ' →' / ''; }
+.sl-markdown-content .starting-points a strong::after { content: '→' / ''; color: var(--text-accent); }
 .sl-markdown-content .starting-points > li > a:not([class]):is(:hover, :focus-visible) {
   background: var(--surface-accent);
   border-color: var(--text-accent);

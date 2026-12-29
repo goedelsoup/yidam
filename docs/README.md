@@ -1,20 +1,21 @@
-# docs
+# yidam documentation
 
-*Documentation for the yidam template itself — how it works, how to use it, and the decisions
-that shaped it.*
+[Read online](https://goedelsoup.github.io/yidam/) · [Quickstart](quickstart.md) · [Guides](guides.md) · [Reference](reference.md) · [Troubleshooting](troubleshooting.md)
+
+[Explore a working graph in your browser](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+or [build your first corpus by hand](first-corpus-by-hand.md).
+
+## Editing these docs
 
 This directory is part of the yidam template and does **not** get copied into derived
 repositories. It describes yidam, not any domain being bootstrapped. For the documentation
 scaffold that derived repos receive, see [sadhana/docs/](../sadhana/docs/README.md).
 
-Everything below is published at **[goedelsoup.github.io/yidam](https://goedelsoup.github.io/yidam/)**,
-rendered from these files on every push to `main`. This page is the exception: the site's
-sidebar is its version of the contents table, so publishing it would ship a second copy.
+Each push to `main` builds the [development docs](https://goedelsoup.github.io/yidam/main/).
+The [site root](https://goedelsoup.github.io/yidam/) serves the latest release.
+This README stays on GitHub.
 
 ## Contents
-
-Start with [Guides](guides.md) to try a workflow or [Reference](reference.md)
-to find a command, setting or rule.
 
 The sidebar in [`yidam/web/docs/astro.config.mjs`](../yidam/web/docs/astro.config.mjs) is the
 contents table, and the [published site](https://goedelsoup.github.io/yidam/) is how to read it.

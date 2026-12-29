@@ -20,7 +20,7 @@ set -euo pipefail
 
 # The gate, per kind. A mark has to survive a browser tab; a lockup is sized by its height in
 # a header and never drawn below 20px tall. The floors are set from what the redraw actually
-# measures, rounded outward: the wordmark bottoms out at 47.2% and the lockup at 52.9%.
+# measures, rounded outward: the wordmark bottoms out at 47.2% and the lockup at 54.4%.
 # Not sacred — change them here and the whole tree is re-judged.
 
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)

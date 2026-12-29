@@ -1,20 +1,32 @@
-# yidam
+<h1><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="yidam/design/assets/logo-dark.svg">
+  <img src="yidam/design/assets/logo.svg" alt="yidam" width="198">
+</picture></h1>
 
-**yidam turns a git repository into a knowledge graph that people and agents write together,
-and ships the CLI that checks every change to it.**
+[![CI on main][ci-badge]][ci-link] [![Docs build on main][docs-build-badge]][docs-build-link] [![Latest CLI release][cli-release-badge]][cli-release-link]
+[![yidam on crates.io][crate-badge]][crate-link] [![CLI line coverage with all features][coverage-badge]][coverage-link] [![MIT license][license-badge]][license-link]
+
+**People and agents build a knowledge graph in Git. The yidam CLI checks the links between files before you commit.**
+
+[Documentation](https://goedelsoup.github.io/yidam/) · [Quickstart](https://goedelsoup.github.io/yidam/quickstart/) · [Explore a graph](https://goedelsoup.github.io/yidam/main/corpora/streamflow/) · [Connect an agent](#an-agent-in-a-corpus) · [Contribute](docs/contributing.md)
 
 ## Getting started
 
-Install the CLI. It ships as a binary, so no toolchain is needed:
+```sh
+brew install goedelsoup/tap/yidam
+```
+
+Or run the macOS or Linux install script, which verifies the release checksum and installs to `~/.local/bin`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
 ```
 
-The script resolves the latest release for your platform, verifies its checksum, and installs
-to `~/.local/bin`. `brew install goedelsoup/tap/yidam` serves the same binary, and
-[Installation](https://goedelsoup.github.io/yidam/installation/) has the line for every other
-channel, the build from source among them. Then make a corpus, in an empty directory:
+See [Installation](https://goedelsoup.github.io/yidam/installation/) for other channels and source builds.
+
+### Create a graph
+
+Start in a new Git repository.
 
 ```sh
 git init -q my-domain && cd my-domain
@@ -123,17 +135,12 @@ the [CLI reference](https://goedelsoup.github.io/yidam/cli-reference/) for a com
 [Configuration](https://goedelsoup.github.io/yidam/configuration/) for a key or an environment
 variable, and [RFCs](https://goedelsoup.github.io/yidam/rfcs/README/) for a design under review.
 
-[Explore yidam in diagrams](docs/visual-guide.md), from the first files in a repository to a merged inquiry.
-
-[Inside a query](docs/inside-a-query.md) follows a read through the CLI, MCP and Git.
-[Inside retrieval](docs/inside-retrieval.md) follows a phrase from search to agent context.
-[Inside a proposal](docs/inside-a-proposal.md) follows a write from preview to merge.
-[From question to answer](docs/agent-walkthrough.md) ties the three paths together in one streamflow example.
-[Two agents, one graph](docs/two-agents.md) follows concurrent drafts through review and a merge conflict.
-[When agents disagree](docs/when-agents-disagree.md) follows a clean merge through evidence review and collective resolution.
-[When evidence changes](docs/new-evidence.md) traces a correction back to a settled claim in a runnable lab.
-[Across repositories](docs/across-repositories.md) follows a disputed citation through three upstream editions.
-[Trace a claim](docs/trace-a-claim.md) follows a memo through three repositories to the original logs.
+| Follow a workflow | Illustrated guides |
+|---|---|
+| Learn the model | [From files to a merged inquiry](docs/visual-guide.md) · [From question to answer](docs/agent-walkthrough.md) |
+| Follow an agent | [Query](docs/inside-a-query.md) · [Retrieval](docs/inside-retrieval.md) · [Proposal](docs/inside-a-proposal.md) |
+| Review changes | [Concurrent drafts](docs/two-agents.md) · [Conflicting claims](docs/when-agents-disagree.md) · [New evidence](docs/new-evidence.md) |
+| Check sources | [Across repositories](docs/across-repositories.md) · [Trace a claim](docs/trace-a-claim.md) |
 
 ## Naming
 
@@ -248,3 +255,16 @@ what they inherited in their own `.yidam.toml`.
 ## License
 
 [MIT](LICENSE).
+
+[ci-badge]: https://github.com/goedelsoup/yidam/actions/workflows/ci.yml/badge.svg?branch=main
+[ci-link]: https://github.com/goedelsoup/yidam/actions/workflows/ci.yml?query=branch%3Amain
+[docs-build-badge]: https://github.com/goedelsoup/yidam/actions/workflows/docs.yml/badge.svg?branch=main
+[docs-build-link]: https://github.com/goedelsoup/yidam/actions/workflows/docs.yml?query=branch%3Amain
+[cli-release-badge]: https://img.shields.io/github/v/release/goedelsoup/yidam?filter=cli%2Fv*&label=CLI&color=2254a4
+[cli-release-link]: https://github.com/goedelsoup/yidam/releases
+[crate-badge]: https://img.shields.io/crates/v/yidam
+[crate-link]: https://crates.io/crates/yidam
+[coverage-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fgoedelsoup.github.io%2Fyidam%2Fmain%2Fquality%2Fcoverage.json
+[coverage-link]: https://goedelsoup.github.io/yidam/main/quality/coverage/
+[license-badge]: https://img.shields.io/badge/license-MIT-7b5d00
+[license-link]: LICENSE

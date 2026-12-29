@@ -1,5 +1,5 @@
 ---
-// Diff coverage first, then the files, then what the build could not see.
+// Whole CLI first, then the lines a change added.
 //
 // The last section is the one that decides whether the number is honest. A file the measured
 // build did not compile is unmeasured, not uncovered — and only `unexplained` among the
@@ -9,6 +9,9 @@ import Quality from '../../layouts/Quality.astro';
 import NoReport from '../../components/NoReport.astro';
 import { loadReport, joinRanges } from '../../quality/report';
 
+import { lineCoverage } from '../../quality/lines';
+
+const lines = lineCoverage();
 const { report, problem } = loadReport();
 const measured = report?.quality.gates.filter((g) => g.coverage) ?? [];
 
@@ -21,12 +24,19 @@ const WHY: Record<string, string> = {
 ---
 
 <Quality title="Coverage" commit={report?.yidam.commit} version={report?.yidam.version}>
+  {lines && (
+    <div class="card">
+      <h2>CLI line coverage · all features</h2>
+      <p><strong>{lines.percent}</strong> · Tests reached {lines.hit.toLocaleString('en-US')} of {lines.total.toLocaleString('en-US')} instrumented lines.</p>
+      <p>The figures below cover only lines added by the measured change.</p>
+    </div>
+  )}
   {problem && <NoReport problem={problem} />}
   {
     report && measured.length === 0 && (
       <div class="absent">
         <p>
-          <strong>No gate in this report measured coverage.</strong> Three of the five produce
+          <strong>No gate in this report measured coverage of added lines.</strong> Three of the five produce
           no LCOV at all, and a run that produced none is not a run whose coverage was zero.
         </p>
       </div>
