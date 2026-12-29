@@ -644,9 +644,12 @@ fn unannounced(
 fn filed_since(page: &str, released: Version) -> String {
     let mut out = String::new();
     let mut later = false;
-    for line in page.lines() {
-        if let Some(heading) = line.strip_prefix("## ") {
-            later = version(heading.trim()).is_some_and(|v| v > released);
+    let mut headings = common::note_headings(page).into_iter().peekable();
+    for (n, line) in page.lines().enumerate() {
+        if let Some((_, heading)) = headings.next_if(|(at, _)| *at == n + 1) {
+            if let Some(tag) = heading.strip_prefix("## ") {
+                later = version(tag).is_some_and(|v| v > released);
+            }
         }
         if later {
             out.push_str(line);
@@ -2345,6 +2348,16 @@ fn only_a_note_for_a_release_not_yet_cut_counts() {
     let found = filed_since(page, RELEASED);
     assert!(found.contains("`b`") && found.contains("`d`"), "{found}");
     assert!(!found.contains("`a`") && !found.contains("`c`"), "{found}");
+}
+
+/// An example of a heading in a code block neither ends a release's notes nor begins another's.
+#[test]
+fn a_heading_in_a_code_block_is_not_a_release() {
+    let page = "## cli/v0.38.0\n\n### New\n\n~~~md\n## An example\n~~~\n\n`b`\n\n\
+                ## cli/v0.37.0\n\n```md\n## cli/v0.99.0\n```\n\n`c`\n";
+    let found = filed_since(page, RELEASED);
+    assert!(found.contains("`b`"), "{found}");
+    assert!(!found.contains("`c`"), "{found}");
 }
 
 /// The real roster, so that the clause is not reading a column that moved.

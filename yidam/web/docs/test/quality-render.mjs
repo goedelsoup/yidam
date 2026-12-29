@@ -17,7 +17,7 @@
 // The report it builds against is `ci-report`'s committed golden, not a fixture of its own. A
 // second fixture would be a second opinion about the contract, and the first thing to drift.
 
-import { checkMovedNotes } from './moved-notes.mjs';
+import { checkFencedHeadings, checkMovedNotes } from './moved-notes.mjs';
 import { checkReadingPaths } from './reading-paths.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -80,6 +80,7 @@ function inline(html) {
 
 // ── with a report ────────────────────────────────────────────────────────────
 
+await checkFencedHeadings();
 console.log('building the quality pages against the committed golden…');
 build('dist-quality-test', { YIDAM_QUALITY_REPORT: golden });
 checkReadingPaths(join(site, 'dist-quality-test'));

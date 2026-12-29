@@ -5,6 +5,7 @@ Each file here is one upgrade note waiting for its release. See
 
 - Name the file `<issue>-<slug>.md`, such as `1172-pdf-quotation.md`.
 - Start it with the note's `### ` heading. Use no `#` or `##` heading inside it.
+  - An example of one in a code block is fine. Close every code block.
 - Keep every sentence within 20 words. `docs/upgrading.md` is a Tier 1 page.
 - List each public name that leaves in a paragraph that starts `Removed:`. Put it in backticks, as
   `yidam/cli/surface/removals.toml` writes it.
