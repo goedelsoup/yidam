@@ -1,6 +1,8 @@
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
+use crate::provenance::Provenance;
+
 use super::clone::require_template_root;
 use super::template_source::{count_seeds, TemplateSource};
 use super::tracked;
@@ -538,7 +540,7 @@ mod tests {
             ("not TOML", format!("{pin}<<<<<<< ours\n")),
         ] {
             std::fs::write(dst.join(".yidam.toml"), &text).unwrap();
-            let err = overlay_from(&root, &dst, false, None)
+            let err = overlay_from(&root, &dst, None, false, None)
                 .expect_err(what)
                 .to_string();
             assert!(
@@ -573,11 +575,11 @@ mod tests {
         std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
         crate::git::fixture::repo(&dst, "init");
 
-        overlay_from(&root, &dst, false, None).expect("the first overlay");
+        overlay_from(&root, &dst, None, false, None).expect("the first overlay");
         let first = Provenance::read(&root);
         std::fs::write(root.join("yidam/prelude/GRAPH.md"), "a newer graph").unwrap();
         crate::git::fixture::commit(&root, "later");
-        overlay_from(&root, &dst, false, None).expect("a second overlay");
+        overlay_from(&root, &dst, None, false, None).expect("a second overlay");
 
         let second = Provenance::read(&root);
         assert_ne!(first.commit, second.commit);
