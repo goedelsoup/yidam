@@ -217,8 +217,9 @@ fn the_shell_reads_the_pin_as_toml_does() {
     }
 }
 
-/// The same, of `[build] features`. Here a misread is not only a wrong word on a screen: the
-/// update rewrites `.yidam.toml` with the features it read, so one it cannot read is dropped.
+/// The same, of `[build] features`, as the build tasks read it. Here a misread is not only a wrong
+/// word on a screen: a build takes a release without a feature it did not read (#3132). The update
+/// reads the file as TOML instead (`re_vendor_pin.rs`).
 #[test]
 fn the_shell_reads_the_declared_features_as_toml_does() {
     let cases: &[(&str, &str, &str, Shell)] = &[
