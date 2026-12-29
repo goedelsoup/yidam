@@ -192,17 +192,9 @@ pub(crate) fn prose_lines(text: &str) -> Vec<(usize, String)> {
 /// [`crate::claims::count_in_node_reading_records`] gives.
 pub(crate) fn prose_lines_reading_records(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut fence: Option<String> = None;
+    let mut fences = crate::markdown::Fences::default();
     for (i, raw) in text.lines().enumerate() {
-        let trimmed = raw.trim_start();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed.chars().take(3).collect());
+        if fences.shows(raw) {
             continue;
         }
         out.push((i + 1, crate::markdown::mask_code_spans(raw)));

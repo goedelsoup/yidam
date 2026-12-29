@@ -240,18 +240,11 @@ pub(crate) fn index(elector: &str, text: &str) -> Indexed {
     let mut out = Indexed::default();
     let (mut saw_holds, mut saw_withdrawn) = (false, false);
     let mut section: Option<bool> = None; // Some(true) = holds, Some(false) = withdrawn
-    let mut fence: Option<String> = None;
+    let mut fences = crate::markdown::Fences::default();
 
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed.chars().take(3).collect());
+        if fences.shows(line) {
             continue;
         }
         // Only `#` and `##` close a section: a seat is free to group its grounds under `###`
@@ -500,6 +493,11 @@ mod tests {
     fn a_fenced_example_is_not_an_index() {
         let text = format!(
             "{HOLDS}\n\n```markdown\n- [x](../positions/advocate-a.md)\n```\n\n{WITHDRAWN}\n"
+        );
+        assert!(index("advocate", &text).holds.is_empty());
+
+        let text = format!(
+            "{HOLDS}\n\n````md\n```\nx\n```\n- [x](../positions/advocate-a.md)\n````\n\n{WITHDRAWN}\n"
         );
         assert!(index("advocate", &text).holds.is_empty());
     }

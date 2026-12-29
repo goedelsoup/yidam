@@ -328,6 +328,11 @@ After [it](there.md).
         let links = scan(tmp.path(), text);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].target, "there.md");
+
+        let text = "````md\n```\n[a](nope.md)\n```\n[b](nope2.md)\n````\n[c](there.md)\n";
+        let links = scan(tmp.path(), text);
+        assert_eq!(links.len(), 1, "a longer fence shows a shorter one");
+        assert_eq!(links[0].target, "there.md");
     }
 
     #[test]

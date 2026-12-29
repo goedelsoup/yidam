@@ -103,9 +103,12 @@ function proseBlocks(text) {
   const out = [];
   let open = null;
   let fence = null;
+  let marker = '';
   for (const line of text.split('\n')) {
-    if (/^\s*```/.test(line)) {
-      if (fence) { out.push(fence); fence = null; } else fence = { kind: 'pre', text: '' };
+    // A block closes at its own character, at least as long, with nothing after it (#3085).
+    const [, run, rest] = /^\s*(`{3,}(?!.*`)|~{3,}|)(.*?)\s*$/s.exec(line);
+    if (fence ? run[0] === marker[0] && run.length >= marker.length && !rest : run) {
+      if (fence) { out.push(fence); fence = null; } else { fence = { kind: 'pre', text: '' }; marker = run; }
       open = null;
       continue;
     }
