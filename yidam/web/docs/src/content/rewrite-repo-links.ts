@@ -116,7 +116,7 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
       if (!sourceId) return;
 
       // Landing pages start with a short list of tasks, also readable in plain Markdown.
-      if (['index', 'guides', 'reference'].includes(sourceId)) {
+      if (['index', 'guides', 'reference', 'rfcs/README', 'research/README'].includes(sourceId)) {
         const choices = tree.children?.find(child => child.tagName === 'ul');
         if (choices) choices.properties = { className: ['starting-points'] };
       }

@@ -172,16 +172,11 @@ const sidebar = [
     ],
   },
   {
-    // Working documents, not user documentation: eighteen files, and by volume
-    // nearly two thirds of everything under docs/. They get their own collapsed
-    // section, near the end, rather than a place in the main flow — a reader arriving to
-    // find out what yidam is should not have to scroll past a design backlog to
-    // reach the answer. Labels are the index table's short titles, not the H1s,
-    // which run to a full sentence each.
+    // Keep the existing RFC index URL as the section landing page.
     label: 'RFCs',
     collapsed: true,
     items: [
-      { slug: 'rfcs/README', label: 'Overview' },
+      { slug: 'rfcs/README', label: 'Browse RFCs' },
       { slug: 'rfcs/0001-report-contract', label: '0001 · The report contract' },
       { slug: 'rfcs/0002-node-model-unification', label: '0002 · Node-model unification' },
       { slug: 'rfcs/0003-feature-gated-reports-binary', label: '0003 · Feature-gated builds' },
@@ -290,11 +285,13 @@ const sidebar = [
   },
   {
     label: 'Research',
+    collapsed: true,
     items: [
+      { slug: 'research/README', label: 'Explore research' },
       {
         label: 'Ontology-anchored path resolution',
         items: [
-          { slug: 'research/system/README', label: 'Overview' },
+          { slug: 'research/system/README', label: 'Paper overview' },
           { slug: 'research/system/outline', label: 'Outline' },
           {
             label: 'Notes',

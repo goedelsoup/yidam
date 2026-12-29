@@ -394,7 +394,7 @@ header.header {
   font-weight: 600;
 }
 
-/* Task links on the homepage and the two section landings. */
+/* Task links on the homepage and the section landings. */
 .sl-markdown-content:has(> .starting-points) > h1 {
   margin-block-start: 0;
   color: var(--text-primary);
