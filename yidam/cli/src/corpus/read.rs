@@ -59,10 +59,35 @@ pub struct Corpus {
     edges: OnceLock<Edges>,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Corpus {
     /// The corpus of the repository at `root`, read from disk.
     pub fn open(root: &Path) -> Self {
         Self::open_with(root, Overlay::default())
+    }
+
+    /// Exports need the exact bytes (even non-UTF8) and must propagate I/O
+    /// errors. Seed the rendered views with the same read, preserving the
+    /// ordinary overlay's empty-text fallback for invalid UTF-8.
+    pub(crate) fn with_instance_bytes(root: &Path) -> std::io::Result<(Self, Vec<Vec<u8>>)> {
+        let read = Self::open(root);
+        let rows = super::load::ordered_map(read.instance_paths(), |path| {
+            let bytes = std::fs::read(path)?;
+            let text = std::str::from_utf8(&bytes).unwrap_or_default();
+            let node = Node::parse(path.clone(), crate::paths::rel_to(root, path), text);
+            Ok::<_, std::io::Error>((node, bytes))
+        });
+        let (nodes, bytes): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
+        read.nodes.get_or_init(|| nodes);
+        Ok((read, bytes))
     }
 
     /// The same, read through `overlay` — the editor's buffers where it has them.
@@ -73,6 +98,8 @@ impl Corpus {
     /// editor would have had to remember to, and a surface that forgot would answer about
     /// files while the editor asked about buffers.
     pub fn open_with(root: &Path, overlay: Overlay) -> Self {
+        #[cfg(test)]
+        OPENS.set(OPENS.get() + 1);
         Self {
             dir: yidam_corpus_dir(root),
             catalog_dir: yidam_catalog_dir(root),
@@ -122,6 +149,17 @@ impl Corpus {
     pub fn catalog_paths(&self) -> &[PathBuf] {
         self.catalog_paths
             .get_or_init(|| walk_md_files(&self.catalog_dir))
+    }
+
+    /// Standalone reports can discard each node as soon as they have its figures.
+    pub(crate) fn map_instances<U: Send>(&self, f: impl Fn(&Node) -> U + Sync) -> Vec<U> {
+        super::load::ordered_map(self.instance_paths(), |path| {
+            f(&Node::parse(
+                path.clone(),
+                crate::paths::rel_to(&self.root, path),
+                self.overlay.read(path),
+            ))
+        })
     }
 
     pub fn nodes(&self) -> &[Node] {
@@ -224,6 +262,32 @@ mod tests {
             "id: d1\nsummary: chose A\n",
         );
         t
+    }
+
+    #[test]
+    fn parallel_reads_preserve_order_buffers_and_parse_failures() {
+        let t = fixture();
+        let root = t.path();
+        let mut overlay = Overlay::default();
+        for i in (0..130).rev() {
+            let rel = format!(".yidam/corpus/concept/sub/{i}.yml");
+            write(root, &rel, "label: disk\n");
+            if i % 2 == 0 {
+                overlay.set(root.join(&rel), "label: [".into());
+            }
+        }
+        let read = Corpus::open_with(root, overlay);
+        let rows = read.map_instances(|node| (node.path.clone(), node.malformed.is_some()));
+        assert!(rows.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(rows.len(), 132);
+        assert_eq!(rows.iter().filter(|row| row.1).count(), 65);
+        assert_eq!(
+            rows,
+            read.nodes()
+                .iter()
+                .map(|node| (node.path.clone(), node.malformed.is_some()))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
