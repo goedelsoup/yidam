@@ -13,7 +13,6 @@ pub(crate) mod subjects;
 
 use std::path::Path;
 
-use crate::cmd::lint::unread::said;
 use anyhow::Result;
 
 pub(crate) use listing::{named_changes, object_header, patch_path, raw_changes, RawChange};
@@ -369,6 +368,22 @@ pub(crate) fn parse_phase_refs(out: &str, remotes: &[String]) -> Vec<PhaseRef> {
 /// And a developer whose remote-tracking refs are stale sees what their last fetch saw.
 pub fn phase_refs(root: &Path) -> Vec<PhaseRef> {
     read_phase_refs(root).unwrap_or_default()
+}
+
+/// A failure as a finding can carry it: the subcommand and git's own words.
+///
+/// The runner's error names the whole invocation, which holds the absolute path of the
+/// corpus. A finding's text is written into the baseline, where that path would differ on
+/// every machine. Where git died of an earlier failure, as a partial clone does when it cannot
+/// fetch, the last thing it said is the one about this call.
+pub(crate) fn said(call: &str, why: &anyhow::Error) -> anyhow::Error {
+    let root = why.root_cause().to_string();
+    let words = root
+        .split_once(" failed: ")
+        .map_or(root.as_str(), |(_, w)| w)
+        .trim();
+    let last = words.rfind("\nfatal: ").map_or(words, |at| &words[at..]);
+    anyhow::anyhow!("`git {call}` failed: {}", last.trim())
 }
 
 /// [`phase_refs`], or why git could not list them (#3106).

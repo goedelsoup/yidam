@@ -603,7 +603,7 @@ makes the architectural call it deferred. The argument for feeding rather than r
 3. **The two sources answer different questions, and the shipped code says so.**
    `ref_state` is documented as *"the single classifier. `yidam status` counts these and
    `yidam phases` prints them, and they must not be able to disagree"*
-   ([`git/mod.rs:866-867`](../../yidam/cli/src/git/mod.rs#L866-L867)). `RefKind` answers *what is
+   ([`git/mod.rs:906-907`](../../yidam/cli/src/git/mod.rs#L906-L907)). `RefKind` answers *what is
    this ref*; the run record answers *what happened in this run*. Collapsing them recreates
    #272's actual defect — two surfaces free to disagree — one level up.
 
@@ -1072,8 +1072,8 @@ And one transcription line, so `due` never grows a precedence rule:
 
 `cmd/due.rs` declares its intervals *"never compiled in"* and reads them from
 `.yidam/config.toml` ([`clock_index`](../../yidam/cli/src/cmd/due.rs#L581),
-[`clock_questions`](../../yidam/cli/src/cmd/due.rs#L850),
-[`clock_phases`](../../yidam/cli/src/cmd/due.rs#L1004)); the kuten's clock slot is a proposal the
+[`clock_questions`](../../yidam/cli/src/cmd/due.rs#L855),
+[`clock_phases`](../../yidam/cli/src/cmd/due.rs#L1021)); the kuten's clock slot is a proposal the
 bootstrap offers and the corpus's config holds or declines. There is exactly one live home for
 an interval, and this RFC adds no second one — the same sentence RFC-0026 wrote about staleness.
 

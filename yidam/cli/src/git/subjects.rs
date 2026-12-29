@@ -100,7 +100,7 @@ pub(crate) fn try_read_subjects(root: &Path) -> anyhow::Result<Vec<Subject>> {
 
 /// [`read_subjects`], or why git could not read `range` (#3138).
 pub(crate) fn try_read_range(root: &Path, range: Option<&str>) -> anyhow::Result<Vec<Subject>> {
-    subjects_of(root, range.as_slice()).map_err(|why| crate::cmd::lint::unread::said("log", &why))
+    subjects_of(root, range.as_slice()).map_err(|why| super::said("log", &why))
 }
 
 /// What git says of a `range` that names nothing here, or `None` where it names something or

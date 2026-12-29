@@ -11,22 +11,7 @@ use std::path::Path;
 use anyhow::{Error, Result};
 
 use crate::cmd::sangha::Resolution;
-
-/// A failure as a finding can carry it: the subcommand and git's own words.
-///
-/// The runner's error names the whole invocation, which holds the absolute path of the
-/// corpus. A finding's text is written into the baseline, where that path would differ on
-/// every machine. Where git died of an earlier failure, as a partial clone does when it cannot
-/// fetch, the last thing it said is the one about this call.
-pub(crate) fn said(call: &str, why: &Error) -> Error {
-    let root = why.root_cause().to_string();
-    let words = root
-        .split_once(" failed: ")
-        .map_or(root.as_str(), |(_, w)| w)
-        .trim();
-    let last = words.rfind("\nfatal: ").map_or(words, |at| &words[at..]);
-    anyhow::anyhow!("`git {call}` failed: {}", last.trim())
-}
+pub(crate) use crate::git::said;
 
 /// Why a check could not read what it asks about, on one line, or `None` where there was nothing
 /// to ask about.
