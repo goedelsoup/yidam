@@ -26,18 +26,37 @@ use std::process::Command;
 /// the code under test wrote, carry their name instead, and eleven assertions read that as a
 /// defect. Removed from every spawn here, and from [`super::run`]'s in a test build only:
 /// the released binary honours them on purpose (`cmd/cluster`'s `COMMITTER_NAME`).
-pub(crate) const INHERITED_IDENTITY: &[&str] = &[
+///
+/// The last two carry config rather than a name, and git ranks both above a repository's own
+/// (#3133). Without the count, git reads none of the numbered `GIT_CONFIG_KEY_n`.
+const INHERITED_IDENTITY: &[&str] = &[
     "GIT_AUTHOR_NAME",
     "GIT_AUTHOR_EMAIL",
     "GIT_COMMITTER_NAME",
     "GIT_COMMITTER_EMAIL",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
 ];
 
-fn command() -> Command {
-    let mut cmd = Command::new("git");
+/// No config file but the repository's own (#3133): a person's `commit.gpgsign` changes the
+/// hash of every commit a fixture makes. `tests/common/mod.rs` pins the same two for the
+/// built binary.
+const NO_CONFIG_FILES: &[(&str, &str)] = &[
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
+/// Keep the shell's identity and config from a git this test build starts.
+pub(crate) fn shield(cmd: &mut Command) {
     for k in INHERITED_IDENTITY {
         cmd.env_remove(k);
     }
+    cmd.envs(NO_CONFIG_FILES.iter().copied());
+}
+
+fn command() -> Command {
+    let mut cmd = Command::new("git");
+    shield(&mut cmd);
     cmd
 }
 
@@ -168,11 +187,39 @@ pub(crate) fn write(dir: &Path, rel: &str, body: &str) {
     std::fs::write(p, body).unwrap();
 }
 
-/// The tests #1841 found, run again in a child of this test binary with an identity exported.
+/// Every setting git reads in a fixture is the repository's own, or one the runner passes it
+/// with `-c`. [`an_exported_identity_does_not_reach_a_unit_test`] runs it where the shell has
+/// more to give.
+#[test]
+fn a_fixture_reads_no_config_but_its_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    init(tmp.path());
+    const LIST: [&str; 3] = ["config", "--list", "--show-scope"];
+    let built = git_out(tmp.path(), &LIST);
+    let read = super::Git::new(tmp.path()).args(LIST).run().unwrap();
+    let foreign = |said: &str, own: &[&str]| -> Vec<String> {
+        said.lines()
+            .filter(|l| !own.iter().any(|o| l.starts_with(o)))
+            .map(str::to_string)
+            .collect()
+    };
+    assert!(built.contains("local\tuser.name=T"), "{built}");
+    assert_eq!(foreign(&built, &["local\t"]), [""; 0], "the fixture");
+    let pinned = [
+        "local\t",
+        "command\tcore.quotepath=false",
+        "command\tlog.showsignature=false",
+    ];
+    assert_eq!(foreign(&read, &pinned), [""; 0], "the runner");
+}
+
+/// The tests #1841 found, run again in a child of this test binary: with an identity exported,
+/// and with one in every kind of config that outranks or joins a fixture's own (#3133).
 ///
 /// A child process, because the condition is the *inherited* environment and setting it on
 /// this process would race every other test thread. Each of these asserts who wrote or
-/// committed a commit, so each fails if either removal of [`INHERITED_IDENTITY`] is undone.
+/// committed a commit, or what config git read, so each fails if either call of [`shield`]
+/// is undone.
 #[test]
 fn an_exported_identity_does_not_reach_a_unit_test() {
     const TESTS: &[&str] = &[
@@ -181,21 +228,42 @@ fn an_exported_identity_does_not_reach_a_unit_test() {
         "cmd::phases::tests::collect_phases_finds_a_remote_only_phase",
         "cmd::phases::tests::collect_phases_reports_unique_commits",
         "cmd::propose::write::tests::the_tool_authors_and_the_person_who_ran_it_commits",
+        "git::fixture::a_fixture_reads_no_config_but_its_own",
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("gitconfig");
+    std::fs::write(&file, "[user]\n\tname = Env Author\n").unwrap();
+    let file = file.to_str().unwrap();
+    let names = [
+        ("GIT_AUTHOR_NAME", "Env Author"),
+        ("GIT_AUTHOR_EMAIL", "author@env.invalid"),
+        ("GIT_COMMITTER_NAME", "Env Committer"),
+        ("GIT_COMMITTER_EMAIL", "committer@env.invalid"),
+    ];
+    let config = [
+        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_KEY_0", "user.name"),
+        ("GIT_CONFIG_VALUE_0", "Env Author"),
+        ("GIT_CONFIG_KEY_1", "include.path"),
+        ("GIT_CONFIG_VALUE_1", file),
+        ("GIT_CONFIG_PARAMETERS", "'user.email'='author@env.invalid'"),
+        ("GIT_CONFIG_GLOBAL", file),
+        ("GIT_CONFIG_NOSYSTEM", "0"),
+        ("GIT_CONFIG_SYSTEM", file),
     ];
     let exe = std::env::current_exe().expect("this test binary");
-    let out = Command::new(exe)
-        .args(TESTS)
-        .arg("--exact")
-        .env("GIT_AUTHOR_NAME", "Env Author")
-        .env("GIT_AUTHOR_EMAIL", "author@env.invalid")
-        .env("GIT_COMMITTER_NAME", "Env Committer")
-        .env("GIT_COMMITTER_EMAIL", "committer@env.invalid")
-        .output()
-        .expect("running this test binary again");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
-        "with an identity exported:\n{stdout}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    for (shell, env) in [("an identity", &names[..]), ("config", &config[..])] {
+        let out = Command::new(&exe)
+            .args(TESTS)
+            .arg("--exact")
+            .envs(env.iter().copied())
+            .output()
+            .expect("running this test binary again");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
+            "with {shell} exported:\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }
