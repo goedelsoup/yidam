@@ -1,6 +1,6 @@
 # RFC-0100 — A corpus is split along a measured cut, and an edge crosses it as a pinned seam
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Commands:** `tonpa split`
 - **Surface:** `check seam-unresolved`, `check seam-unlicensed`, `check seam-pin-moved`, `check seam-unpinned`
 - **Track:** I83
@@ -22,7 +22,8 @@
     is changed.
 - **Versioning layers touched:**
   - **The bump.** Phase 0 adds one subcommand, `tonpa split --dry-run`, marked experimental
-    (#2799). It adds no key, check or file. The later phases add nothing while this is a Draft.
+    (#2799). It adds no key, check or file. Phases 1 to 4 are not built, and each is still a reason to
+    stop.
   - **CLI, when built.** Minor. One subcommand, `tonpa split`. `covers` and `query --across`
     change what they report.
   - **Node model, when built.** Minor. One optional key on an instance, `seams:`, and one

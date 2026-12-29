@@ -5020,6 +5020,306 @@ export interface YidamReportEnvelope {
     | ClusterAdmission
     | ClusterSurvey
     | ClusterAnswer;
+  /**
+   * `tonpa split --dry-run` only. What moving the named classes into a new corpus would cross (RFC-0100 §1.1). An edge is a `links:` entry that lands on an instance, as `query` and `graph-check` read one.
+   */
+  cut?: {
+    /**
+     * Whether anything was written. Always false: only the dry run is built.
+     */
+    applied: boolean;
+    /**
+     * `--as` as given: which side depends on the other.
+     */
+    as: "dependent" | "dependency";
+    /**
+     * `--into` as given. Absent where it was not.
+     */
+    into?: string;
+    /**
+     * Whether `into` exists already, which a split refuses. Absent with `into`.
+     */
+    into_exists?: boolean;
+    /**
+     * The classes named, and their instances.
+     */
+    moved: {
+      /**
+       * Instances on this side.
+       */
+      nodes: number;
+      /**
+       * One entry for each class on this side, by name. A class with no instance is listed.
+       *
+       * Items: One class.
+       */
+      classes: {
+        /**
+         * The class, as its file stem names it.
+         */
+        class: string;
+        /**
+         * Its instances.
+         */
+        nodes: number;
+        /**
+         * Crossing edges its instances author.
+         */
+        leaving: number;
+        /**
+         * Crossing edges that land on its instances.
+         */
+        arriving: number;
+      }[];
+    };
+    /**
+     * Every other class. A directory of instances with no class file is listed here.
+     */
+    stays: {
+      /**
+       * Instances on this side.
+       */
+      nodes: number;
+      /**
+       * One entry for each class on this side, by name. A class with no instance is listed.
+       *
+       * Items: One class.
+       */
+      classes: {
+        /**
+         * The class, as its file stem names it.
+         */
+        class: string;
+        /**
+         * Its instances.
+         */
+        nodes: number;
+        /**
+         * Crossing edges its instances author.
+         */
+        leaving: number;
+        /**
+         * Crossing edges that land on its instances.
+         */
+        arriving: number;
+      }[];
+    };
+    /**
+     * Links that land on an instance.
+     */
+    edges: {
+      /**
+       * Every such link in the corpus.
+       */
+      total: number;
+      /**
+       * Both ends move.
+       */
+      within_moved: number;
+      /**
+       * Both ends stay.
+       */
+      within_stays: number;
+      /**
+       * One end moves and the other stays.
+       */
+      crossing: number;
+      /**
+       * Crossing edges a moved node authors.
+       */
+      out_of_moved: number;
+      /**
+       * Crossing edges a staying node authors.
+       */
+      into_moved: number;
+      /**
+       * The crossing edges by relationship, in name order.
+       *
+       * Items: One relationship.
+       */
+      by_relationship: {
+        /**
+         * As the link writes it. Empty where a link names none.
+         */
+        relationship: string;
+        /**
+         * Authored by a moved node.
+         */
+        out_of_moved: number;
+        /**
+         * Authored by a staying node.
+         */
+        into_moved: number;
+      }[];
+    };
+    /**
+     * Catalog entries by which side cites them. A citation is what `catalog-uncited` counts as one.
+     */
+    sources: {
+      /**
+       * Entries a moved node and a staying node both cite, repository-relative.
+       */
+      both: string[];
+      /**
+       * Entries only moved nodes cite.
+       */
+      moved_only: string[];
+      /**
+       * Entries only staying nodes cite.
+       */
+      stays_only: number;
+      /**
+       * Entries no node cites.
+       */
+      uncited: number;
+    };
+    /**
+     * Each class edge declaration whose `target` is a class on the other side.
+     *
+     * Items: One declaration.
+     */
+    declarations: {
+      /**
+       * The class that declares it.
+       */
+      class: string;
+      /**
+       * The relationship declared.
+       */
+      relationship: string;
+      /**
+       * The class it names.
+       */
+      target: string;
+      /**
+       * `out` or `in`, as written. `out` where the declaration writes none.
+       */
+      direction: string;
+      /**
+       * The side the declaring class is on.
+       */
+      side: "moved" | "stays";
+    }[];
+    /**
+     * Files outside the corpus directory that name a moved node. Read as text: a mention is a moved node's `<class>/<name>` with nothing joined to either end, with or without `.yml`.
+     */
+    names: {
+      /**
+       * Decision records, `.yidam/decisions/`.
+       *
+       * Items: One file.
+       */
+      decisions: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Skills, `.yidam/skills/`.
+       *
+       * Items: One file.
+       */
+      skills: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Bench sets, `.yidam/bench/`.
+       *
+       * Items: One file.
+       */
+      questions: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Bindings and collations, `.yidam/intersections/`.
+       *
+       * Items: One file.
+       */
+      bindings: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+        /**
+         * The moved classes a `classes` table of the binding names. Absent where it names none.
+         */
+        classes?: string[];
+      }[];
+    };
+    /**
+     * Which side would hold the seams under `as`, and what that costs (RFC-0100 §1.3).
+     */
+    seams: {
+      /**
+       * The `--as` this cost is for.
+       */
+      as: "dependent" | "dependency";
+      /**
+       * The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`.
+       */
+      holder: "new" | "origin";
+      /**
+       * Crossing edges the holder already authors. Each becomes a seam as written.
+       */
+      as_written: number;
+      /**
+       * Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link.
+       */
+      rewritten: number;
+      /**
+       * `rewritten` over `edges.crossing`, to four places. 0 where nothing crosses.
+       */
+      rewritten_share: number;
+      /**
+       * The same cut under the other `--as`.
+       */
+      other: {
+        /**
+         * The `--as` this cost is for.
+         */
+        as: "dependent" | "dependency";
+        /**
+         * The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`.
+         */
+        holder: "new" | "origin";
+        /**
+         * Crossing edges the holder already authors. Each becomes a seam as written.
+         */
+        as_written: number;
+        /**
+         * Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link.
+         */
+        rewritten: number;
+        /**
+         * `rewritten` over `edges.crossing`, to four places. 0 where nothing crosses.
+         */
+        rewritten_share: number;
+      };
+    };
+  };
 }
 export interface ALintCheck {
   id: CheckId;

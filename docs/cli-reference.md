@@ -174,7 +174,7 @@ So every key of a dispatch declaration is experimental, and one key of the file 
 names. `yidam dispatch` and the `--oauth` flag are themselves `stable`.
 
 One command is experimental: [`tonpa split`](#tonpa-split), with its flags and its report. The
-design it reports for is a draft, and the report may change with it.
+design it reports for is only partly built, and the report may change with it.
 
 ---
 
