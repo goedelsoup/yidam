@@ -190,7 +190,8 @@ yidam clone ~/my-corpus
 cd ~/my-corpus
 ```
 
-`yidam clone` copies the template and records its revision in `.yidam.toml`.
+`yidam clone` copies the newest release of the template and records its revision in `.yidam.toml`.
+That release has a `yidam` binary to download. For unreleased work, add `--ref HEAD`.
 Your new repository has its own Git history.
 
 Before the dialogue, you can put known facts and constraints in [the seed directory](../samudaya/README.md).

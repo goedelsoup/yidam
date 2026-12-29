@@ -392,6 +392,12 @@ fn released_upstream(dir: &Path) -> String {
 
 /// Runs `[yidam-build]` in a scratch repository whose pin is released as `cli/v9.9.9`.
 fn yidam_build(os: &str, arch: &str, libc: Libc) -> Build {
+    yidam_build_from(os, arch, libc, None)
+}
+
+/// [`yidam_build`], and with `local` the pin's origin is a checkout on this machine whose own
+/// origin is that URL.
+fn yidam_build_from(os: &str, arch: &str, libc: Libc, local: Option<&str>) -> Build {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let root = dir.path();
     let bin = root.join("bin");
@@ -401,6 +407,13 @@ fn yidam_build(os: &str, arch: &str, libc: Libc) -> Build {
     let upstream = root.join("upstream");
     std::fs::create_dir_all(&upstream).expect("a fixture upstream");
     let pinned = released_upstream(&upstream);
+    let origin = match local {
+        Some(url) => {
+            common::git::git(&upstream, &["remote", "add", "origin", url]);
+            upstream.display().to_string()
+        }
+        None => ORIGIN.to_string(),
+    };
     write_exe(
         &bin.join("mise"),
         &format!(
@@ -412,14 +425,15 @@ fn yidam_build(os: &str, arch: &str, libc: Libc) -> Build {
     std::fs::create_dir_all(&repo).expect("a scratch repository");
     std::fs::write(
         repo.join(".yidam.toml"),
-        format!("[upstream]\norigin = \"{ORIGIN}\"\ncommit = \"{pinned}\"\n"),
+        format!("[upstream]\norigin = \"{origin}\"\ncommit = \"{pinned}\"\n"),
     )
     .expect(".yidam.toml writes");
     let task = root.join("yidam-build.sh");
     std::fs::write(&task, yidam_build_run()).expect("the task script writes");
 
     // The origin stays the GitHub URL, so the asset URL the task builds from it is the real
-    // one; git alone is pointed at the fixture, and no system or user config is read.
+    // one; git alone is pointed at the fixture, and no system or user config is read. A local
+    // origin needs no pointing, and `remote get-url` would answer with the rewritten address.
     let out = Command::new("sh")
         .arg(&task)
         .current_dir(&repo)
@@ -427,7 +441,7 @@ fn yidam_build(os: &str, arch: &str, libc: Libc) -> Build {
         .env("HOME", root)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_COUNT", if local.is_some() { "0" } else { "1" })
         .env(
             "GIT_CONFIG_KEY_0",
             format!("url.file://{}.insteadOf", upstream.display()),
@@ -489,6 +503,23 @@ fn yidam_build_asks_for_the_keyword_build_on_glibc_2_35_to_2_38() {
             );
             assert_compiles(&run, &case);
         }
+    }
+}
+
+/// A pin whose origin is a checkout on this machine is downloaded from where that checkout came
+/// from. The directory was put in the asset's address, which no download answers, and a released
+/// pin compiled.
+#[test]
+fn yidam_build_downloads_a_release_when_the_origin_is_a_local_checkout() {
+    for url in [ORIGIN, "git@github.com:goedelsoup/yidam.git"] {
+        let run = yidam_build_from("Darwin", "arm64", Libc::Getconf("2.17"), Some(url));
+        assert_eq!(
+            run.fetched,
+            vec![asset("aarch64-apple-darwin")],
+            "{url}\n{}",
+            run.stderr
+        );
+        assert_compiles(&run, url);
     }
 }
 

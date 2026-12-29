@@ -91,6 +91,12 @@ in the file.
 
 [Configuration](configuration.md#yidamtoml) has the field-by-field detail.
 
+### Which commit a new repository starts on
+
+`yidam clone` and `yidam overlay` pin the newest `cli/v*` release the template checkout holds.
+A release has a binary, so `yidam-build` downloads it. `--ref` names another tag, branch or commit.
+With `--ref HEAD` they take the commit the checkout is on, and `yidam-build` compiles an unreleased one.
+
 ### How a derived repo adopts a newer one
 
 ```sh

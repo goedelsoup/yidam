@@ -59,6 +59,44 @@ pub fn base_release(field: &str) -> &str {
     field.split_once('+').map_or(field, |(base, _)| base)
 }
 
+/// The newest `cli/vX.Y.Z` tag the repository at `root` holds, on any branch.
+///
+/// What `yidam clone` copies when it is not told otherwise. The tags this checkout has, and not
+/// the ones its origin has: a clone fetches them all, and the command works with no network.
+pub fn newest_release(root: &Path) -> Option<String> {
+    git_output(
+        root,
+        &["for-each-ref", "--format=%(refname)", "refs/tags/cli/"],
+    )?
+    .lines()
+    .filter_map(|r| r.strip_prefix("refs/tags/"))
+    .filter_map(|tag| Some((release_version(tag)?, tag)))
+    .max()
+    .map(|(_, tag)| tag.to_string())
+}
+
+/// Where the checkout at `root` came from, followed past any checkout on this machine.
+///
+/// A yidam cloned from another directory has that directory as its origin. Written into a pin it
+/// names a place no other machine has, and no release can be downloaded from it. That checkout
+/// knows where it came from in turn, so it is asked. One that has no origin is the answer.
+fn origin(root: &Path) -> Option<String> {
+    /// A pair of checkouts can name each other.
+    const HOPS: usize = 8;
+    let of = |at: &Path| git_output(at, &["remote", "get-url", "origin"]);
+    let mut at = root.to_path_buf();
+    let mut url = of(&at)?;
+    for _ in 0..HOPS {
+        let dir = at.join(url.strip_prefix("file://").unwrap_or(&url));
+        if !dir.is_dir() {
+            break;
+        }
+        let Some(next) = of(&dir) else { break };
+        (at, url) = (dir, next);
+    }
+    Some(url)
+}
+
 /// The nearest tag matching `glob` at or before HEAD, and how many commits HEAD is past it.
 ///
 /// Asked with `--long`, whose answer is always `<tag>-<n>-g<sha>`. The tag itself may hold
@@ -136,8 +174,7 @@ impl Provenance {
     /// `"unknown"` is upgradable-by-hand; a missing file is not upgradable at all.
     pub fn read(root: &Path) -> Self {
         Self {
-            origin: git_output(root, &["remote", "get-url", "origin"])
-                .unwrap_or_else(|| "unknown".to_string()),
+            origin: origin(root).unwrap_or_else(|| "unknown".to_string()),
             commit: git_output(root, &["rev-parse", "HEAD"])
                 .unwrap_or_else(|| "unknown".to_string()),
             committed: git_output(root, &["log", "-1", "--format=%as", "HEAD"])
@@ -251,6 +288,38 @@ mod tests {
         }
         assert_eq!(base_release("cli/v0.23.0+5"), "cli/v0.23.0");
         assert_eq!(base_release("cli/v0.23.0"), "cli/v0.23.0");
+    }
+
+    /// The pin that compiled a released commit: yidam cloned from a directory, whose own origin
+    /// is where the releases are.
+    #[test]
+    fn an_origin_on_this_machine_is_followed_to_where_it_came_from() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (first, second) = (tmp.path().join("first"), tmp.path().join("second"));
+        for dir in [&first, &second] {
+            std::fs::create_dir_all(dir).unwrap();
+            repo_with_commit(dir);
+        }
+        let local = first.to_str().unwrap();
+        git(&second, &["remote", "add", "origin", local]);
+        assert_eq!(
+            Provenance::read(&second).origin,
+            local,
+            "a checkout with no origin of its own is all there is to name"
+        );
+
+        let web = "https://github.com/goedelsoup/yidam.git";
+        git(&first, &["remote", "add", "origin", web]);
+        assert_eq!(Provenance::read(&first).origin, web);
+        assert_eq!(Provenance::read(&second).origin, web);
+        let url = format!("file://{local}");
+        git(&second, &["remote", "set-url", "origin", &url]);
+        assert_eq!(Provenance::read(&second).origin, web);
+
+        // Two that name each other end rather than turning forever.
+        let back = second.to_str().unwrap();
+        git(&first, &["remote", "set-url", "origin", back]);
+        Provenance::read(&second);
     }
 
     #[test]
