@@ -1212,6 +1212,15 @@ fn filter_changes<'a>(
             }
             out
         }
+        // It had no instance, so a `*` step answers as it did. Only a step at the class is lost,
+        // and a hop that ends at it has one.
+        Operation::Retire(m) => {
+            let gone = |class| Change::Class {
+                class,
+                what: "which was retired".to_string(),
+            };
+            m.classes.iter().map(|c| gone(c.as_str())).collect()
+        }
         _ => vec![],
     }
 }

@@ -3434,7 +3434,7 @@ Some filters are left as they are:
 - A value filter that would then select other values. An example is `~` with part of a value.
 
 The report names each goal it leaves, with the reason, and changes nothing in that goal.
-Nine more migrations rewrite no query. They name each goal whose query uses what changed:
+Ten more migrations rewrite no query. They name each goal whose query uses what changed:
 
 | Migration | The goals it names |
 |---|---|
@@ -3443,6 +3443,7 @@ Nine more migrations rewrite no query. They name each goal whose query uses what
 | `edge` | Those that follow the edge to the old target. A `*` step still reads the links |
 | `split` | Those with a step at the class, which now has fewer instances |
 | `merge` | Those with a step at either class. One is gone, and the other has more instances |
+| `retire` | Those with a step at a retired class, a hop that ends there included |
 
 A named goal can still be right, after a `split` for example. In `--format json` these goals are rows
 of `unhandled`.

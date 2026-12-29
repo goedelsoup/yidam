@@ -785,6 +785,14 @@ const MORE_GOALS: &str = "
      expect: [reach/tailwater], why: w}
   - {id: any-landing, question: q, kind: one-hop, anchored: 'reach -measured-by-> *', flat: q,
      expect: [gage/canyon-outlet], why: w}
+  - {id: at-a-weir, question: q, kind: one-hop, anchored: weir, flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-a-weir, question: q, kind: one-hop, anchored: '* -held-by-> weir', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-anything, question: q, kind: one-hop, anchored: '* -held-by-> *', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: at-a-flume, question: q, kind: one-hop, anchored: flume, flat: q,
+     expect: [reach/tailwater], why: w}
 ";
 
 /// #2931: a hop with no edge, a filter with no property, and a step whose instances are not the
@@ -796,7 +804,7 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
         "concepts-computed-from-the-regulated-record",
         "reaches-behind-the-low-flow-statistic",
     ];
-    let cases: [(&str, &[&str], &str); 7] = [
+    let cases: [(&str, &[&str], &str); 9] = [
         (
             "remove-edge reach measured-by",
             &[&hops[..], &["any-landing"]].concat(),
@@ -839,6 +847,17 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
             ]
             .concat(),
             "a step at `gage`, which now has the 1 instance(s) of `station` too",
+        ),
+        // #3023: a step at it, and a hop that ends at it. A `*` answers as it did.
+        (
+            "retire weir",
+            &["at-a-weir", "to-a-weir"],
+            "a step at `weir`, which was retired",
+        ),
+        (
+            "retire weir flume",
+            &["at-a-flume"],
+            "a step at `flume`, which was retired",
         ),
     ];
     for (args, goals, why) in cases {
@@ -884,15 +903,15 @@ fn a_migration_that_restructures_names_each_goal_it_strands() {
                     "{args}: {goal}: {rows:#?}"
                 );
             }
-            if !args.starts_with("merge") {
+            if !args.starts_with("merge") && args != "retire weir flume" {
                 assert_eq!(rows.len(), goals.len(), "{args}: {rows:#?}");
             }
         }
     }
 }
 
-/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, and the
-/// goals that name them.
+/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, two
+/// classes with no instance to retire, and the goals that name them.
 fn to_strand(c: &Corpus) {
     let corpus = c.path().join(".yidam/corpus");
     let edit = |file: &str, from: &str, to: &str| {
@@ -909,6 +928,15 @@ fn to_strand(c: &Corpus) {
         "reach/tailwater.yml",
         "properties:\n",
         "properties:\n  parameters:\n    - code: x\n",
+    );
+    for class in ["weir", "flume"] {
+        let text = format!("class: {class}\nlabel: A {class}\ndescription: None is known yet.\n");
+        std::fs::write(corpus.join(format!("{class}.ont.yml")), text).unwrap();
+    }
+    edit(
+        "reach.ont.yml",
+        "edges:\n",
+        "edges:\n  - relationship: held-by\n    target: weir\n    direction: out\n",
     );
     let gage = std::fs::read_to_string(corpus.join("gage.ont.yml")).unwrap();
     let station = gage.replacen("class: gage", "class: station", 1);
