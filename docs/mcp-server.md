@@ -743,13 +743,15 @@ a `Yidam-Instance` header that holds its `instance`.
 | `unanswered` | No answer within two seconds | Lists it under `not_running` and leaves the file |
 | `unread` | A file with a newer `format`, or one it cannot parse | Lists its `path` under `not_running` and leaves it |
 
-The JSON has `format`, `directory`, `servers` and `not_running`. Each entry holds the file's keys
-and a `state`. A program that wants running servers reads `servers` and nothing else. The pid is
-reported and never used as proof, since another process can reuse it.
+`--format json` is a report like any other, in the same envelope. It adds `directory`, `servers`
+and `not_running`. Each entry holds the file's keys and a `state`. A program that wants running
+servers reads `servers` and nothing else. The envelope's `root` is where the command stood, and
+is not a served corpus. The pid is reported and never used as proof, since another process can
+reuse it.
 
 Use the command, and not the files, from a program. A program that reads the directory itself has
-to make the same checks. The flags, the key and both variables are `experimental`. The shape
-can change in a minor release, with an upgrade note. [RFC-0104](rfcs/0104-a-running-server-announces-itself.md)
+to make the same checks. The flags, the key and both variables are `experimental`. The
+report's fields are in `report.schema.json` for `serve`, and change as that contract does. [RFC-0104](rfcs/0104-a-running-server-announces-itself.md)
 has the design.
 
 ### Calls at once

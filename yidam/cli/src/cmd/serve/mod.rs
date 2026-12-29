@@ -1744,10 +1744,9 @@ pub struct ServeArgs {
     #[cfg(feature = "serve-http")]
     #[arg(long, conflicts_with_all = ["mcp", "lsp"])]
     list: bool,
-    /// Output format for `--list`.
     #[cfg(feature = "serve-http")]
-    #[arg(long, value_enum, default_value_t = crate::report::Format::Text, requires = "list")]
-    format: crate::report::Format,
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
     /// The S3 region, where `--vault-url` is an S3 one
     #[cfg(feature = "serve-http")]
     #[arg(long = "vault-region", value_name = "REGION", requires = "vault_url")]
@@ -1847,12 +1846,16 @@ impl ServeArgs {
         #[cfg(feature = "serve-http")]
         if self.list {
             let listing = announce::list(&crate::env::Env::process())?;
-            if self.format.is_json() {
-                println!("{}", serde_json::to_string_pretty(&listing)?);
-            } else {
-                print!("{}", announce::render(&listing));
-            }
-            return Ok(());
+            // The envelope's `root` is where a report was computed. This one is about a
+            // machine, so it names where the command stood: a repository, or a directory.
+            let stood = crate::paths::working_root().or_else(|_| std::env::current_dir())?;
+            return crate::report::finish(&stood, self.format.value, listing, |listing| {
+                print!("{}", announce::render(listing));
+            });
+        }
+        #[cfg(feature = "serve-http")]
+        if self.format.value.is_json() {
+            anyhow::bail!("`--format` is for `yidam serve --list`. A server prints no report.")
         }
         let transport = self.transport()?;
         let root = self.root.as_deref();

@@ -75,7 +75,7 @@ fn two_servers_started_by_hand_are_both_listed_with_endpoints_that_answer() {
     let second = start(two.path(), &dir, &[]);
 
     let listing = list(&dir);
-    assert_eq!(listing["format"], 1);
+    assert_eq!(listing["format_version"], "1", "the report envelope");
     assert_eq!(listing["directory"], dir.display().to_string());
     let servers = listing["servers"].as_array().expect("a list of servers");
     assert_eq!(servers.len(), 2, "{listing:#}");
@@ -300,6 +300,121 @@ fn no_token_reaches_any_file_an_announcing_server_writes() {
     assert_eq!(listing["servers"].as_array().unwrap().len(), 2, "{printed}");
 }
 
+/// `--format json` is the report contract: every field the list prints is declared for `serve`
+/// in `report.schema.json`, and every field and state declared there is printed here. One
+/// listing holds a running server and a killed one for a checkout and for a bundle, a file
+/// this reader cannot read, and an address that accepts a connection and never answers.
+#[test]
+fn the_list_is_the_report_the_contract_declares() {
+    let (one, two) = (fixture_repo(), fixture_repo());
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("serve");
+    let _alive = start(one.path(), &dir, &[]);
+    let mut killed = start(two.path(), &dir, &[]);
+    killed.kill();
+
+    // A bundle is served from scratch, so its entry names the bundle and no root.
+    let made = common::yidam()
+        .current_dir(one.path())
+        .arg("bundle")
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "`yidam bundle` failed");
+    let bundle = one.path().join(".yidam/bundle.yiz");
+    let elsewhere = tempfile::TempDir::new().unwrap();
+    let bundled = &["--bundle", bundle.to_str().unwrap()];
+    let from_bundle = start(elsewhere.path(), &dir, bundled);
+    let mut killed_bundle = start(elsewhere.path(), &dir, bundled);
+    killed_bundle.kill();
+
+    std::fs::write(dir.join("newer.json"), r#"{"format": 2}"#).unwrap();
+    // A copy of a real announcement, at an address that is held and silent.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let real = files(&dir)
+        .into_iter()
+        .find_map(|path| {
+            let text = std::fs::read_to_string(path).ok()?;
+            let parsed: Value = serde_json::from_str(&text).ok()?;
+            parsed["endpoint"].is_string().then_some(parsed)
+        })
+        .expect("an announcement");
+    let mut held = real.clone();
+    held["instance"] = "0".repeat(32).into();
+    held["endpoint"] = format!("http://{}/mcp", silent.local_addr().unwrap()).into();
+    std::fs::write(dir.join("silent.json"), held.to_string()).unwrap();
+
+    let listing = list(&dir);
+    let states: Vec<&str> = listing["not_running"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["state"].as_str())
+        .collect();
+    assert_eq!(states.len(), 4, "{listing:#}");
+    let served = listing["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| addr_of(entry) == from_bundle.addr)
+        .expect("the bundle's server is listed");
+    assert_eq!(served["corpora"][0]["root"], Value::Null, "{served:#}");
+    assert_eq!(
+        served["corpora"][0]["bundle"],
+        bundle.to_str().unwrap(),
+        "{served:#}"
+    );
+    assert!(dir.join("newer.json").exists(), "an unread file is left");
+    assert!(dir.join("silent.json").exists(), "an unanswered one too");
+
+    common::assert_emits("serve", [&listing], &[]);
+    common::assert_shape("serve", [&listing], &[]);
+    common::assert_prints(
+        "serve",
+        [&listing],
+        &[
+            "directory",
+            "servers",
+            "servers[].state",
+            "servers[].state = running",
+            "servers[].format",
+            "servers[].instance",
+            "servers[].pid",
+            "servers[].started",
+            "servers[].endpoint",
+            "servers[].bind",
+            "servers[].port",
+            "servers[].auth",
+            "servers[].version",
+            "servers[].contract",
+            "servers[].corpora",
+            "servers[].corpora[].root",
+            "servers[].corpora[].domain",
+            "servers[].corpora[].bundle",
+            "not_running",
+            "not_running[].state",
+            "not_running[].state = stale",
+            "not_running[].state = unanswered",
+            "not_running[].state = unread",
+            "not_running[].removed",
+            "not_running[].path",
+            "not_running[].format",
+            "not_running[].instance",
+            "not_running[].pid",
+            "not_running[].started",
+            "not_running[].endpoint",
+            "not_running[].bind",
+            "not_running[].port",
+            "not_running[].auth",
+            "not_running[].version",
+            "not_running[].contract",
+            "not_running[].corpora",
+            "not_running[].corpora[].root",
+            "not_running[].corpora[].domain",
+            "not_running[].corpora[].bundle",
+        ],
+    );
+}
+
 /// The suite's own servers: with `YIDAM_SERVE_ANNOUNCE=0` pinned, none of them announces.
 #[test]
 fn the_suite_s_own_servers_do_not_announce() {
@@ -315,6 +430,7 @@ fn the_suite_s_own_servers_do_not_announce() {
 fn list_takes_no_transport_and_the_announce_flags_need_http() {
     for (argv, word) in [
         (&["serve", "--list", "--mcp"][..], "--list"),
+        (&["serve", "--mcp", "--format", "json"][..], "serve --list"),
         (&["serve", "--mcp", "--no-announce"][..], "--http"),
         (
             &["serve", "--mcp", "--http", "--announce", "--no-announce"][..],

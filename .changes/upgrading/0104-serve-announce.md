@@ -15,5 +15,5 @@ removed.
 
 **What to do.** Nothing, unless you do not want the file. Pass `--no-announce` for one server.
 Set `[serve] announce = false` for a corpus, or `YIDAM_SERVE_ANNOUNCE=0` for every server you
-start. All of these names are `experimental`.
+start. The flags, the key and the variables are `experimental`.
 [Finding a running server](mcp-server.md#finding-a-running-server) has the rest.

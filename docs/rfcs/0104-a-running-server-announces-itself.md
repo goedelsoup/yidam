@@ -19,7 +19,8 @@
 - **Versioning layers touched:**
   - **CLI.** Minor. Three flags on `serve`, one config key and two environment variables.
   - **MCP contract.** None.
-  - **Reports, bundle format, lock, prelude, SDKs, class schema.** None.
+  - **Reports.** Three fields for `serve`: `directory`, `servers` and `not_running`.
+  - **Bundle format, lock, prelude, SDKs, class schema.** None.
   - **The bump.** A CLI minor at the next release.
 - **Downstream reference case:** the viewer in `goedelsoup/mandala` under `web/`. Its hub
   shows a server it started itself, or one a person typed the URL of, and no other.
@@ -155,16 +156,23 @@ timeout. `/healthz` gains one response header, `Yidam-Instance`, carrying the se
 The pid is reported and never used as proof. A pid can be reused by an unrelated process, and
 a port by another server. The header answers both, and it needs no per-platform process call.
 
-The JSON is the file's keys, plus `state`, under two lists:
+The JSON is a report in the envelope every `--format json` shares. It adds the directory and
+two lists, and each entry is the file's keys plus `state`:
 
 ```json
 {
-  "format": 1,
+  "format_version": "1",
+  "yidam": { "version": "0.37.0", "commit": "…", "features": ["…"] },
+  "root": "/Users/ada",
   "directory": "/run/user/1000/yidam/serve",
   "servers": [{ "state": "running", "instance": "5f0c…", "endpoint": "http://127.0.0.1:8787/mcp", "…": "…" }],
   "not_running": [{ "state": "stale", "removed": true, "instance": "9a1e…", "pid": 40112, "…": "…" }]
 }
 ```
+
+The envelope's `root` is where the command stood, since this report is about a machine and
+not a repository. `report.schema.json` declares every field for `serve`, and
+`serve_announce.rs` holds the command to it.
 
 A program that wants running servers reads `servers` and nothing else. The command is the
 supported reader. The directory and the file are documented, and a program that reads them
@@ -257,15 +265,17 @@ Decided 2026-12-28, when this was accepted:
 1. **The default** is on for loopback and off for any other bind, as §4 has it.
 2. **A switch for the whole machine** is built, as `YIDAM_SERVE_ANNOUNCE`. The test suite needed
    it: every server a test starts would otherwise announce.
+3. **The list's JSON is in `report.schema.json`.** The tree decided it: a gate refuses a
+   `--format json` whose fields no contract declares. One consequence was not intended. A
+   report field takes the tier of its command, and `serve` is stable, so these fields are
+   stable while the flag that prints them is experimental.
 
 Still open:
 
 1. **Whether `--list` removes a stale file**, or only reports it and leaves removal to a
    `--prune`. It removes, because a file proven dead is of no use to anyone.
-2. **Whether the list's JSON belongs in `report.schema.json`.** It describes a machine and not
-   a revision, so no golden can hold its values. It could still hold its shape. It is not there.
-3. **Windows.** Whether to set an access list on the directory, or keep to the profile's.
-4. **`auth: "oauth"`.** Whether to add the resource and issuer, which the banner prints. They
+2. **Windows.** Whether to set an access list on the directory, or keep to the profile's.
+3. **`auth: "oauth"`.** Whether to add the resource and issuer, which the banner prints. They
    would let a client begin the OAuth flow without asking the server first.
-5. **The owner check.** `std` has no `getuid`, so the implementation reads its own uid off a
+4. **The owner check.** `std` has no `getuid`, so the implementation reads its own uid off a
    file it creates in the temporary directory. A dependency that asks the system would be plainer.

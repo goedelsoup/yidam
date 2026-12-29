@@ -905,6 +905,13 @@ type Exemption = (&'static str, Declared, &'static str);
 /// rediscovered.
 const NO_REPORT: &[Exemption] = &[
     (
+        "serve",
+        Declared::Schema,
+        "`serve --list` reports the servers running on this machine, which no fixture holds: \
+         a pid, a port and a start time differ on every run. `serve_announce.rs` starts real \
+         servers and holds every emitted path and state to this schema",
+    ),
+    (
         "source search",
         Declared::Schema,
         "asks a pack's search endpoint, and this fixture holds no pack. `--offline` answers \
@@ -2160,6 +2167,7 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("intersect collate", &[], "intersect_collate.rs"),
     ("intersect diff", &[], "intersect_diff.rs"),
     ("intersect run", &[], "intersect.rs"),
+    ("serve", &[], "serve_announce.rs"),
     (
         "neighbors",
         &["rejected"],

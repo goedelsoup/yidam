@@ -28,8 +28,8 @@ use crate::stderr::log_line;
 
 use super::transport::{ENDPOINT, HEALTHZ};
 
-/// The version of the file and of what `--list --format json` prints. A reader lists a file
-/// with a newer one as [`State::Unread`] and reads nothing else from it.
+/// The version of the file. A reader lists a file with a newer one as [`State::Unread`] and
+/// reads nothing else from it.
 pub(crate) const FORMAT: u32 = 1;
 
 /// The response header `/healthz` carries on a server that announces: its `instance`.
@@ -411,10 +411,10 @@ pub(crate) struct Entry {
     pub announcement: Option<Announcement>,
 }
 
-/// What `serve --list` prints.
+/// What `serve --list` prints, inside the report envelope every `--format json` shares. Its
+/// fields are declared in `report.schema.json` for `serve`.
 #[derive(Debug, Serialize)]
 pub(crate) struct Listing {
-    pub format: u32,
     pub directory: String,
     /// The servers that answered as themselves. A program that wants running servers reads
     /// this list and nothing else.
@@ -479,7 +479,6 @@ fn probe(endpoint: &str, instance: &str, timeout: Duration) -> State {
 pub(crate) fn list(env: &Env) -> Result<Listing> {
     let dir = directory(env)?;
     let mut listing = Listing {
-        format: FORMAT,
         directory: dir.display().to_string(),
         servers: Vec::new(),
         not_running: Vec::new(),
@@ -849,7 +848,6 @@ mod tests {
     #[test]
     fn the_listing_s_json_is_the_file_s_keys_and_a_state() {
         let listing = Listing {
-            format: FORMAT,
             directory: "/d".into(),
             servers: vec![Entry {
                 state: State::Running,
