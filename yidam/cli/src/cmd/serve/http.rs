@@ -39,9 +39,10 @@
 //! `Origin` and holds no token, and what the two answer says nothing about the corpus — not
 //! its domain, its size or its commit — so there is nothing for either check to protect.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
+use std::rc::Rc;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -82,6 +83,19 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(75);
 /// The most connections held at once. One past it is closed unanswered.
 const MAX_CONNECTIONS: usize = 128;
 
+/// How long the calls in progress are given once the server is told to stop (#2780).
+///
+/// 130 s, chosen against the longest a call waits on a remote that never answers: 61 s for a
+/// first `retrieve` over `[index.remote]` and 122 s for a `propose` that leaves a draft in S3,
+/// each of which then ends by itself with an answer. So a call that is cut off here is one
+/// still moving bytes, which nothing else bounds. What runs the server has to wait longer than
+/// this and [`FLUSH`] together before it kills the process: the serve component's
+/// `terminationGracePeriodSeconds` is 150, and a test holds the two apart.
+pub(crate) const DRAIN: Duration = Duration::from_secs(130);
+
+/// How long the last answers are given to be written once no call is in progress.
+pub(crate) const FLUSH: Duration = Duration::from_secs(2);
+
 /// What a refusal says after its code, and what to do about it.
 fn words(refusal: Refusal) -> String {
     match refusal {
@@ -118,6 +132,11 @@ fn words(refusal: Refusal) -> String {
             format!("the corpus is not loaded yet; {READYZ} answers 200 once it is\n")
         }
         Refusal::Unready => "the corpus loaded and a read of it failed\n".to_string(),
+        Refusal::Stopping => format!(
+            "this server was told to stop and takes no new call; a call in progress is given \
+             up to {} s\n",
+            DRAIN.as_secs()
+        ),
     }
 }
 
@@ -763,12 +782,140 @@ async fn dispatch(served: &Arc<Served>, caller: Caller, msg: Value) -> Value {
     })
 }
 
+/// What the accept thread knows about stopping (#2780): whether the server was told to, and
+/// how many calls it has yet to answer.
+#[derive(Default)]
+pub(crate) struct Stop {
+    told: Cell<bool>,
+    calls: Cell<usize>,
+    /// Told when the last call in progress is answered.
+    idle: tokio::sync::Notify,
+}
+
+impl Stop {
+    /// Count a call as in progress until what this returns is dropped.
+    fn call(self: &Rc<Self>) -> InProgress {
+        self.calls.set(self.calls.get() + 1);
+        InProgress(Rc::clone(self))
+    }
+}
+
+/// One call in progress. Dropped when its answer is handed to the connection, or when its
+/// caller has gone and nobody is left to answer.
+struct InProgress(Rc<Stop>);
+
+impl Drop for InProgress {
+    fn drop(&mut self) {
+        let left = self.0.calls.get().saturating_sub(1);
+        self.0.calls.set(left);
+        if left == 0 {
+            self.0.idle.notify_one();
+        }
+    }
+}
+
+/// What the wait for the calls in progress came to.
+#[derive(Debug, PartialEq, Eq)]
+enum Drained {
+    /// Every call was answered.
+    Answered,
+    /// The time ran out, or the server was told a second time, with this many unanswered.
+    CutOff(usize),
+}
+
+/// Wait for every call in progress to be answered, for `calls` at most, and then for the
+/// connections to write the answers and close, for `answers` at most.
+///
+/// The second wait is short and is not for calls: a connection that never sent a request is
+/// still open, and is not waited for.
+async fn drained(stop: &Stop, connections: &Rc<()>, calls: Duration, answers: Duration) -> Drained {
+    let answered = async {
+        while stop.calls.get() > 0 {
+            stop.idle.notified().await;
+        }
+    };
+    if tokio::time::timeout(calls, answered).await.is_err() {
+        return Drained::CutOff(stop.calls.get());
+    }
+    let closed = async {
+        while Rc::strong_count(connections) > 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let _ = tokio::time::timeout(answers, closed).await;
+    Drained::Answered
+}
+
+/// The signals that ask the server to stop: `SIGTERM` and `SIGINT`, or Ctrl-C where there are
+/// no signals.
+///
+/// Listening is also what lets `SIGTERM` reach a server that is process 1 in its container.
+/// The kernel gives process 1 only the signals it has a handler for, so a server that handled
+/// none ran on until it was killed.
+struct Signals {
+    #[cfg(unix)]
+    terminate: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    interrupt: Option<tokio::signal::unix::Signal>,
+}
+
+impl Signals {
+    /// Called inside the runtime, which is what delivers them. A signal that cannot be
+    /// listened for keeps its default action, and the server says so.
+    #[cfg(unix)]
+    fn listen() -> Self {
+        use tokio::signal::unix::{signal, SignalKind};
+        let listen = |kind, name: &str| match signal(kind) {
+            Ok(signal) => Some(signal),
+            Err(e) => {
+                log_line!("yidam: cannot listen for {name} ({e}), so it ends this server at once");
+                None
+            }
+        };
+        Self {
+            terminate: listen(SignalKind::terminate(), "SIGTERM"),
+            interrupt: listen(SignalKind::interrupt(), "SIGINT"),
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn listen() -> Self {
+        Self {}
+    }
+
+    /// The name of the next one to arrive.
+    #[cfg(unix)]
+    async fn next(&mut self) -> &'static str {
+        async fn arrived(signal: &mut Option<tokio::signal::unix::Signal>) {
+            let Some(signal) = signal else {
+                return std::future::pending().await;
+            };
+            if signal.recv().await.is_none() {
+                std::future::pending::<()>().await;
+            }
+        }
+        tokio::select! {
+            () = arrived(&mut self.terminate) => "SIGTERM",
+            () = arrived(&mut self.interrupt) => "SIGINT",
+        }
+    }
+
+    #[cfg(not(unix))]
+    async fn next(&mut self) -> &'static str {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => "Ctrl-C",
+            Err(_) => std::future::pending().await,
+        }
+    }
+}
+
 /// Serve one HTTP request. The only function here that touches hyper types.
 ///
 /// `state` is empty until the load finishes, and is set once. `body_timeout` is
 /// [`BODY_TIMEOUT`], and shorter in a test.
 async fn serve_one<B>(
     state: &OnceCell<Arc<Served>>,
+    stop: &Rc<Stop>,
     policy: &Policy,
     body_timeout: Duration,
     req: Request<B>,
@@ -808,8 +955,15 @@ where
         policy,
     ) {
         Admission::Probe(probe) => {
-            let state = state.get().map(|served| served.snapshot());
-            let answer = probe_answer(probe, state.as_deref());
+            let answer = match (probe, stop.told.get()) {
+                // Before anything about the corpus: whatever balances load takes a server
+                // that says this out of service. It is still live.
+                (Probe::Ready, true) => Err(Refusal::Stopping),
+                _ => {
+                    let state = state.get().map(|served| served.snapshot());
+                    probe_answer(probe, state.as_deref())
+                }
+            };
             return match answer {
                 Ok(body) => respond(Success::Ok, TEXT, Bytes::from(body)),
                 Err(refusal) => refuse(refusal, &words(refusal)),
@@ -839,7 +993,14 @@ where
         Admission::Mcp(caller) => caller,
     };
     // After the policy, so a caller the policy refuses learns nothing — not even that the
-    // server is still loading.
+    // server is stopping, or still loading.
+    if stop.told.get() {
+        drain(req.into_body(), body_timeout).await;
+        return refuse(Refusal::Stopping, &words(Refusal::Stopping));
+    }
+    // Counted from here, before the body is read: a call whose body is on its way when the
+    // server is told to stop is a call in progress.
+    let _call = stop.call();
     let Some(state) = state.get() else {
         drain(req.into_body(), body_timeout).await;
         return refuse(Refusal::Loading, &words(Refusal::Loading));
@@ -873,7 +1034,7 @@ where
     }
 }
 
-/// Serve MCP over HTTP until the process is stopped.
+/// Serve MCP over HTTP until the process is told to stop.
 ///
 /// The socket is bound first and the corpus loaded after, by `load` on a blocking thread, so
 /// [`HEALTHZ`] answers from the moment the port is held. `announce` runs once the load
@@ -892,6 +1053,20 @@ where
 /// Answering a call can take seconds, so [`dispatch`] does it on a blocking thread, and as
 /// many calls are answered at once as there are connections asking: at most
 /// [`MAX_CONNECTIONS`]. They share one [`ServerState`] and none of them holds it: [`Served`].
+///
+/// # Told to stop
+///
+/// On `SIGTERM` or `SIGINT` ([`Signals`]) the server stops taking calls and answers the ones
+/// in progress (#2780). From that moment [`READYZ`] and a new call to [`ENDPOINT`] are
+/// answered [`Refusal::Stopping`], [`HEALTHZ`] still says live, and each connection closes
+/// once the request it is answering is answered. The listener stays bound, so the refusal is
+/// something a caller is told and not a connection it cannot make.
+///
+/// The calls in progress are given [`DRAIN`], and their answers [`FLUSH`] to be written. Then
+/// this returns `Ok` and the process exits 0, whether or not every call was answered: stopping
+/// is what was asked for, and a line on stderr says how many were cut off. A second signal
+/// ends the wait at once, so a person at a terminal is not held by a call they do not care
+/// about. A call that is cut off may have written its branch or left its draft already.
 pub(crate) fn serve(
     ip: IpAddr,
     port: u16,
@@ -899,8 +1074,6 @@ pub(crate) fn serve(
     load: impl FnOnce() -> Result<ServerState> + Send + 'static,
     announce: impl FnOnce(&ServerState),
 ) -> Result<()> {
-    use std::rc::Rc;
-
     let addr = SocketAddr::new(ip, port);
 
     // The crate's one runtime (#930), not a private one. The `LocalSet` runs on this thread
@@ -928,11 +1101,64 @@ pub(crate) fn serve(
         crate::stderr::flush();
 
         let slots = Rc::new(());
+        let stop = Rc::new(Stop::default());
+        // Tells each connection to answer the request it has and take no other.
+        let (closing, _) = tokio::sync::watch::channel(false);
+        let mut signals = Signals::listen();
+        let connect = |stream: tokio::net::TcpStream| {
+            // Counted by the clones the connection tasks hold.
+            if Rc::strong_count(&slots) > MAX_CONNECTIONS {
+                return;
+            }
+            let slot = Rc::clone(&slots);
+            let state = Rc::clone(&state);
+            let stop = Rc::clone(&stop);
+            let policy = Rc::clone(&policy);
+            let mut closing = closing.subscribe();
+            tokio::task::spawn_local(async move {
+                let _slot = slot;
+                let service = service_fn(move |req| {
+                    let state = Rc::clone(&state);
+                    let stop = Rc::clone(&stop);
+                    let policy = Rc::clone(&policy);
+                    async move {
+                        let answer = serve_one(&state, &stop, &policy, BODY_TIMEOUT, req);
+                        Ok::<_, Infallible>(answer.await)
+                    }
+                });
+                // A connection made while the server is stopping is answered once, so that
+                // its probe or its refusal is read, and closed. One made before is told when
+                // the server is: hyper then answers the request it has and takes no other.
+                // It closes a connection that has sent nothing, which is why the first kind
+                // is not told the same way.
+                let stopping = *closing.borrow();
+                let connection = hyper::server::conn::http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(HEAD_TIMEOUT)
+                    .keep_alive(!stopping)
+                    .serve_connection(TokioIo::new(stream), service);
+                let mut connection = std::pin::pin!(connection);
+                let served = tokio::select! {
+                    served = connection.as_mut() => served,
+                    _ = closing.wait_for(|closing| *closing), if !stopping => {
+                        connection.as_mut().graceful_shutdown();
+                        connection.await
+                    }
+                };
+                // A connection that fails is that client's problem, not the server's:
+                // report it and keep serving, or one malformed request ends the
+                // process.
+                if let Err(e) = served {
+                    log_line!("connection error: {e}");
+                }
+            });
+        };
+
         let mut loading = tokio::task::spawn_blocking(load);
         let mut announce = Some(announce);
         let mut accepting = Accepting::default();
         let say = |line: String| log_line!("yidam: {line}");
-        loop {
+        let told = loop {
             tokio::select! {
                 loaded = &mut loading, if state.get().is_none() => {
                     let loaded = loaded.context("loading the corpus panicked")??;
@@ -959,38 +1185,49 @@ pub(crate) fn serve(
                     let (stream, _peer) = accepted.with_context(|| {
                         format!("the listener on {bound} is gone, so no client can connect")
                     })?;
-                    // Counted by the clones the connection tasks hold.
-                    if Rc::strong_count(&slots) > MAX_CONNECTIONS {
-                        continue;
-                    }
-                    let slot = Rc::clone(&slots);
-                    let state = Rc::clone(&state);
-                    let policy = Rc::clone(&policy);
-                    tokio::task::spawn_local(async move {
-                        let _slot = slot;
-                        let service = service_fn(move |req| {
-                            let state = Rc::clone(&state);
-                            let policy = Rc::clone(&policy);
-                            async move {
-                                let answer = serve_one(&state, &policy, BODY_TIMEOUT, req);
-                                Ok::<_, Infallible>(answer.await)
-                            }
-                        });
-                        // A connection that fails is that client's problem, not the server's:
-                        // report it and keep serving, or one malformed request ends the
-                        // process.
-                        if let Err(e) = hyper::server::conn::http1::Builder::new()
-                            .timer(TokioTimer::new())
-                            .header_read_timeout(HEAD_TIMEOUT)
-                            .serve_connection(TokioIo::new(stream), service)
-                            .await
-                        {
-                            log_line!("connection error: {e}");
-                        }
-                    });
+                    connect(stream);
                 }
+                signal = signals.next() => break signal,
             }
+        };
+
+        stop.told.set(true);
+        let _ = closing.send(true);
+        // Kept though the queue is full: it is how an operator learns why calls are refused.
+        log_always(format_args!(
+            "yidam: {told}: taking no new call. {} in progress, given up to {} s; a second \
+             signal ends it now",
+            stop.calls.get(),
+            DRAIN.as_secs()
+        ));
+        crate::stderr::flush();
+        let mut waited = std::pin::pin!(drained(&stop, &slots, DRAIN, FLUSH));
+        let left = loop {
+            tokio::select! {
+                left = &mut waited => break left,
+                // Still accepted, so a probe is answered and a new call is told why not.
+                accepted = accepting.next(|| listener.accept(), say) => {
+                    let (stream, _peer) = accepted.with_context(|| {
+                        format!("the listener on {bound} is gone, so no client can connect")
+                    })?;
+                    connect(stream);
+                }
+                _ = signals.next() => break Drained::CutOff(stop.calls.get()),
+            }
+        };
+        match left {
+            Drained::Answered | Drained::CutOff(0) => {
+                log_always(format_args!(
+                    "yidam: stopped, with every call in progress answered"
+                ));
+            }
+            Drained::CutOff(unanswered) => log_always(format_args!(
+                "yidam: stopped, with {unanswered} call(s) in progress cut off unanswered"
+            )),
         }
+        // The process ends next, and a line still queued would go with it.
+        crate::stderr::flush();
+        Ok(())
     }))
 }
 
@@ -1517,6 +1754,133 @@ mod tests {
         assert_eq!(anonymous, subject);
     }
 
+    // ── told to stop (#2780) ──────────────────────────────────────────────────
+
+    const SOON_ENOUGH: Duration = Duration::from_secs(20);
+
+    /// With no call in progress and no connection open, there is nothing to wait for.
+    #[test]
+    fn a_server_with_nothing_in_progress_stops_at_once() {
+        let (stop, connections) = (Rc::new(Stop::default()), Rc::new(()));
+        let started = std::time::Instant::now();
+        let left =
+            crate::runtime::block_on_local(drained(&stop, &connections, SOON_ENOUGH, SOON_ENOUGH));
+        assert_eq!(left, Drained::Answered);
+        assert!(
+            started.elapsed() < SOON_ENOUGH / 2,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// The wait ends when the last call in progress is answered and its connection has
+    /// closed, and not before either.
+    #[test]
+    fn the_wait_ends_when_the_last_call_is_answered_and_written() {
+        let (stop, connections) = (Rc::new(Stop::default()), Rc::new(()));
+        let (first, second) = (stop.call(), stop.call());
+        let open = Rc::clone(&connections);
+        let local = tokio::task::LocalSet::new();
+        crate::runtime::block_on_local(local.run_until(async {
+            let wait = drained(&stop, &connections, SOON_ENOUGH, SOON_ENOUGH);
+            let mut wait = std::pin::pin!(wait);
+            let brief = Duration::from_millis(100);
+
+            drop(first);
+            let early = tokio::time::timeout(brief, &mut wait).await;
+            assert!(early.is_err(), "it did not wait for the second call");
+            drop(second);
+            let early = tokio::time::timeout(brief, &mut wait).await;
+            assert!(
+                early.is_err(),
+                "it did not wait for the answer to be written"
+            );
+            drop(open);
+            let left = tokio::time::timeout(SOON_ENOUGH / 2, wait).await;
+            assert_eq!(left, Ok(Drained::Answered));
+        }));
+    }
+
+    /// A call that never finishes is given its time and no more, and is counted. A
+    /// connection that never closes is given the shorter time, and is not.
+    #[test]
+    fn a_call_that_never_finishes_is_cut_off_at_the_limit() {
+        let (stop, connections) = (Rc::new(Stop::default()), Rc::new(()));
+        let limit = Duration::from_millis(150);
+        let wait = |stop: Rc<Stop>, connections: Rc<()>| {
+            let started = std::time::Instant::now();
+            let left = crate::runtime::block_on_local(drained(&stop, &connections, limit, limit));
+            (left, started.elapsed())
+        };
+
+        let _open = Rc::clone(&connections);
+        let (left, took) = wait(Rc::clone(&stop), Rc::clone(&connections));
+        assert_eq!(left, Drained::Answered);
+        assert!(took >= limit && took < SOON_ENOUGH / 2, "{took:?}");
+
+        let _never = (stop.call(), stop.call());
+        let (left, took) = wait(stop, connections);
+        assert_eq!(left, Drained::CutOff(2));
+        assert!(took >= limit && took < SOON_ENOUGH / 2, "{took:?}");
+    }
+
+    /// What kills the server waits longer than the server waits for its calls. The serve
+    /// component's grace period is read, and held past [`DRAIN`] and [`FLUSH`] with room
+    /// for the process to end.
+    #[test]
+    fn the_pod_is_given_longer_than_the_calls_are() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../cluster/components/serve/deployment.yml");
+        let manifest = std::fs::read_to_string(manifest).unwrap();
+        let grace: Vec<u64> = manifest
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("terminationGracePeriodSeconds:"))
+            .map(|seconds| seconds.trim().parse().unwrap())
+            .collect();
+        let [grace] = grace[..] else {
+            panic!("the serve deployment states one grace period: {grace:?}");
+        };
+        let ours = (DRAIN + FLUSH).as_secs();
+        assert!(
+            grace >= ours + 10,
+            "{grace} s for the pod, {ours} s for its calls"
+        );
+        assert!(words(Refusal::Stopping).contains(&format!("{} s", DRAIN.as_secs())));
+    }
+
+    /// Once told to stop: the readiness probe says so, liveness does not change, and a new
+    /// call is refused before its body is read, without being counted as in progress.
+    #[test]
+    fn a_server_told_to_stop_says_so_and_takes_no_new_call() {
+        let stop = Rc::new(Stop::default());
+        let cell = OnceCell::new();
+        let _ = cell.set(served());
+        let ask = |method: &str, path: &str| {
+            let request = Request::builder().method(method).uri(path);
+            let request = request.body(Sent::Bytes(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#));
+            let policy = Policy::default();
+            crate::runtime::block_on_local(async {
+                let limit = Duration::from_millis(50);
+                let response = serve_one(&cell, &stop, &policy, limit, request.unwrap()).await;
+                let status = response.status().as_u16();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            })
+        };
+
+        assert_eq!(ask("GET", READYZ).0, 200);
+        assert_eq!(ask("POST", ENDPOINT).0, 200);
+        stop.told.set(true);
+        for path in [READYZ, ENDPOINT] {
+            let method = if path == READYZ { "GET" } else { "POST" };
+            let (status, body) = ask(method, path);
+            assert_eq!(status, 503, "{path}: {body}");
+            assert!(body.starts_with("stopping: "), "{path}: {body}");
+        }
+        assert_eq!(ask("GET", HEALTHZ), (200, "live\n".to_string()));
+        assert_eq!(stop.calls.get(), 0);
+    }
+
     // ── calls at once (#2715) ─────────────────────────────────────────────────
 
     fn served() -> Arc<Served> {
@@ -1865,6 +2229,7 @@ mod tests {
         authorized: bool,
         version_well_formed: bool,
         loaded: bool,
+        stopping: bool,
         body: Sent,
     }
 
@@ -1880,6 +2245,7 @@ mod tests {
                 "no-session-to-delete" => self.method == "DELETE",
                 "method-not-allowed" => true,
                 "loading" => !self.loaded,
+                "stopping" => self.stopping,
                 "body-too-large" => matches!(self.body, Sent::TooLong),
                 "body-timeout" => matches!(self.body, Sent::Silent),
                 "body-unreadable" => matches!(self.body, Sent::Broken),
@@ -1905,7 +2271,14 @@ mod tests {
         // each is answered as it is by an idle server.
         let (idle, busy) = (served(), served());
         let _held = Arc::clone(&busy.writing).try_lock_owned().unwrap();
-        let states = [None, Some(idle), Some(busy)];
+        // Each with whether the server was told to stop: before its load, and after.
+        let states = [
+            (None, false),
+            (Some(Arc::clone(&idle)), false),
+            (Some(busy), false),
+            (None, true),
+            (Some(idle), true),
+        ];
         let policies = [
             (Policy::default(), None, None),
             (
@@ -1965,7 +2338,7 @@ mod tests {
                     for origin in [None, *allowed, Some("http://evil.test")] {
                         for authorization in [None, credential.as_deref(), Some("Bearer wrong")] {
                             for version in [None, Some("2025-06-18"), Some("latest")] {
-                                for (loaded, (body, earns)) in states
+                                for ((loaded, stopping), (body, earns)) in states
                                     .iter()
                                     .flat_map(|s| bodies.iter().map(move |body| (s, *body)))
                                 {
@@ -1977,6 +2350,7 @@ mod tests {
                                             || authorization == credential.as_deref(),
                                         version_well_formed: version != Some("latest"),
                                         loaded: loaded.is_some(),
+                                        stopping: *stopping,
                                         body,
                                     };
                                     let codes = entry["refusals"].as_array().unwrap().iter();
@@ -2005,15 +2379,18 @@ mod tests {
                                     if let Some(state) = loaded {
                                         let _ = cell.set(Arc::clone(state));
                                     }
+                                    let stop = Rc::new(Stop::default());
+                                    stop.told.set(*stopping);
                                     let what = format!(
                                         "{method} {path}, origin {origin:?}, {authorization:?}, \
-                                         version {version:?}, loaded {}",
+                                         version {version:?}, loaded {}, stopping {stopping}",
                                         loaded.is_some()
                                     );
                                     let (status, text) = crate::runtime::block_on_local(async {
                                         let limit = Duration::from_millis(5);
                                         let request = request.body(body).unwrap();
-                                        let answer = serve_one(&cell, policy, limit, request);
+                                        let answer =
+                                            serve_one(&cell, &stop, policy, limit, request);
                                         // A request the contract does not list can reach the
                                         // held corpus, and would wait for it without end.
                                         let response =

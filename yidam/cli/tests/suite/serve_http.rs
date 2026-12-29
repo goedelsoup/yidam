@@ -89,6 +89,45 @@ impl Drop for Server {
     }
 }
 
+#[cfg(unix)]
+impl Server {
+    /// Send the server `signal`, as `kill` names it: `TERM`, `INT`.
+    pub(crate) fn signal(&self, signal: &str) {
+        let sent = Command::new("kill")
+            .arg(format!("-{signal}"))
+            .arg(self.child.id().to_string())
+            .status()
+            .expect("`kill` runs");
+        assert!(sent.success(), "SIG{signal} was not sent");
+    }
+
+    /// The server's exit code once it has ended, waiting `within` at most. `None` where it
+    /// is still running then, or was ended by a signal it did not handle.
+    ///
+    /// Once it has ended, [`Server::said`] holds its last line too: the thread reading its
+    /// stderr is joined here, and can otherwise be a moment behind the exit.
+    pub(crate) fn exit_code(&mut self, within: std::time::Duration) -> Option<i32> {
+        let until = std::time::Instant::now() + within;
+        loop {
+            if let Some(status) = self.child.try_wait().expect("the server can be waited for") {
+                if let Some(reading) = self.stderr.take() {
+                    let _ = reading.join();
+                }
+                return status.code();
+            }
+            if std::time::Instant::now() > until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// What the server has said on stderr since it announced its address.
+    pub(crate) fn said(&self) -> String {
+        self.said.lock().unwrap().clone()
+    }
+}
+
 fn start(repo: &Path, extra: &[&str]) -> Server {
     start_with_token(repo, extra, None)
 }
@@ -1531,6 +1570,31 @@ fn two_writes_at_once_take_turns_and_the_reads_beside_them_are_answered() {
         why.starts_with("propose-refused: ") && why.contains(branch),
         "{why}"
     );
+}
+
+/// `SIGTERM` and `SIGINT` each end a server with nothing in progress at once, with exit code 0
+/// and not by the signal's own action (#2780).
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_an_idle_server_with_exit_code_0() {
+    let repo = fixture_repo();
+    for signal in ["TERM", "INT"] {
+        let mut server = start(repo.path(), &[]);
+        let (status, body) = rpc(
+            &server.addr,
+            json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
+        );
+        assert_eq!(status, 200, "{body}");
+        server.signal(signal);
+        let code = server.exit_code(std::time::Duration::from_secs(20));
+        assert_eq!(code, Some(0), "SIG{signal}: {}", server.said());
+        let said = server.said();
+        assert!(
+            said.contains(&format!("SIG{signal}: taking no new call. 0 in progress"))
+                && said.contains("stopped, with every call in progress answered"),
+            "{said}"
+        );
+    }
 }
 
 /// A megabyte is the most a body may hold, declared or chunked, and the server answers the next
