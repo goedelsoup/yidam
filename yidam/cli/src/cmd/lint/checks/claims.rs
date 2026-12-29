@@ -309,7 +309,7 @@ pub const CLAIM_PROPERTY_UNDECLARED: CheckSpec = CheckSpec {
 /// standing into an undeclared field was told by nothing at all.
 ///
 /// The finding is one declaration away from being counted, and says so:
-/// [`crate::claims::undeclared_structural_tags`] is [`crate::claims::count_structural`]'s own
+/// [`crate::claims::undeclared_structural_tags`] is `count_structural`'s own
 /// walk inverted, so every pair reported here is a claim the counters would pick up the moment
 /// the class declared the field — in `status`, in `open-questions`, in the questions clock, in
 /// the MCP `claims` resource, at once.

@@ -147,8 +147,8 @@ defect in #255's derivation rather than in this RFC's scope, and is filed as **#
 people what good looks like, and that has to be said here.
 
 **(c) `orphan-in` is the only check that carries an age.** `Violation::age` is `None` for every
-finding except those `orphan_in_dated` decorates
-([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1158-L1182),
+finding except those `date_orphans` decorates
+([`date_orphans`](../../yidam/cli/src/cmd/lint/mod.rs#L1183-L1219),
 [`Violation::age`](../../yidam/cli/src/cmd/lint/model.rs#L100)). "Past its residence threshold" is
 therefore well-defined for exactly one check today. That is not a problem to fix here — it is a
 bound on how much of the corpus `propose` can speak about, and the command should say so rather

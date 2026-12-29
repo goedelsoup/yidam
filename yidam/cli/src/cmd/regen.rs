@@ -19,7 +19,26 @@ mod resolve;
 /// mean the same thing as running each of these commands with `--root` (#918). A generator
 /// that resolved its own root would refresh *this* repository's blocks while the reader had
 /// named another — and the nineteen would not even agree with each other about which.
-type Generator = (&'static str, fn(Option<&std::path::Path>) -> Result<()>);
+type Generator = (&'static str, fn(&mut Batch) -> Result<()>);
+
+/// Scoped to one generator pass. Count is the last graph reader and takes
+/// ownership of the loaded vectors for its query graph.
+struct Batch<'a> {
+    root: Option<&'a std::path::Path>,
+    corpus: Option<crate::corpus::Corpus>,
+}
+impl<'a> Batch<'a> {
+    fn new(root: Option<&'a std::path::Path>) -> Self {
+        Self { root, corpus: None }
+    }
+    fn read(&mut self) -> Result<&crate::corpus::Corpus> {
+        if let Some(ref read) = self.corpus {
+            return Ok(read);
+        }
+        let root = crate::paths::resolve_root(self.root)?;
+        Ok(self.corpus.insert(crate::corpus::Corpus::open(&root)))
+    }
+}
 
 /// Every generator that writes a REGEN block.
 ///
@@ -41,58 +60,62 @@ type Generator = (&'static str, fn(Option<&std::path::Path>) -> Result<()>);
 const GENERATORS: &[Generator] = &[
     // Text, always. These write REGEN blocks into markdown; `--format json` is a
     // reporting mode and has nothing to regenerate.
-    ("status", |root| {
-        super::status(root, crate::report::Format::Text)
+    ("status", |batch| {
+        super::status::status_from(batch.read()?, crate::report::Format::Text, true)
     }),
-    ("open-questions", |root| {
-        super::open_questions(root, crate::report::Format::Text)
+    ("open-questions", |batch| {
+        super::corpus::open_questions_from(batch.read()?, crate::report::Format::Text)
     }),
-    ("corpus-index", |root| {
-        super::corpus_index(root, crate::report::Format::Text)
+    ("corpus-index", |batch| {
+        super::corpus::corpus_index_from(batch.read()?, crate::report::Format::Text)
     }),
-    ("index-status", |root| {
-        super::index_status(root, crate::report::Format::Text)
+    ("index-status", |batch| {
+        super::index_status(batch.root, crate::report::Format::Text)
     }),
-    ("catalog-audit", |root| {
-        super::catalog_audit(root, crate::report::Format::Text)
+    ("catalog-audit", |batch| {
+        super::catalog::audit::catalog_audit_from(batch.read()?, crate::report::Format::Text)
     }),
-    ("agents-index", super::agents_index),
-    ("skills-index", super::skills_index),
+    ("agents-index", |batch| super::agents_index(batch.root)),
+    ("skills-index", |batch| super::skills_index(batch.root)),
     // The only one that writes files as well as its block: an entry under `.agents/skills/` for
     // each built skill (#2562). A repository without that block is its own no-op.
-    ("native-skills", super::native_skills),
-    ("crates-index", super::crates_index),
-    ("packages-index", super::packages_index),
-    ("bundle-status", super::bundle_status),
+    ("native-skills", |batch| super::native_skills(batch.root)),
+    ("crates-index", |batch| super::crates_index(batch.root)),
+    ("packages-index", |batch| super::packages_index(batch.root)),
+    ("bundle-status", |batch| super::bundle_status(batch.root)),
     // The gate table, from `.github/workflows/ci.yml` (#1066). The sentence it replaces was
     // hand-maintained in three files of the reporting corpus and wrong in all three.
-    ("gates", super::gates),
+    ("gates", |batch| super::gates(batch.root)),
     // The reading routes, into `AGENTS.md` (RFC-0039, #972). That file is installed once at
     // genesis, and of sixteen route lines the template added later, two reached a derivation.
-    ("routes", super::routes),
+    ("routes", |batch| super::routes(batch.root)),
     // `vault-status` and `decisions-log` were generators that this list did not name (#831),
     // so `yidam regen` did not populate their blocks and `--check` did not report them stale.
     // In the corpus that reported it, the vault block held its "run this to populate"
     // placeholder from genesis through sixty-two phases — it went from empty to *wrong* the
     // day a vault was declared, and no gate had an opinion either way.
-    ("vault-status", super::vault_status),
-    ("decisions-log", super::decisions_log),
+    ("vault-status", |batch| super::vault_status(batch.root)),
+    ("decisions-log", |batch| super::decisions_log(batch.root)),
     // The declaration a corpus makes about its own practice, into the file an agent reads
     // at session start. Regenerated rather than hand-copied: a hand-copied declaration is
     // one re-vendor away from being silently wrong.
-    ("kuten", super::kuten::block),
+    ("kuten", |batch| super::kuten::block(batch.root)),
     // What this corpus has practiced, into `PRACTICE.md` — a document, regenerated rather
     // than authored (#287). A repository keeping no `PRACTICE.md` has opted out, and the
     // generator is its own no-op there, before `update_file_regen`'s.
-    ("practice", super::practice::block),
+    ("practice", |batch| super::practice::block(batch.root)),
     // One of the two generators that are not handed their file. The other seventeen write a
     // block at a path they know; this one reads the tracked markdown set for blocks whose
     // command is `yidam count <query>` and answers each with a number (RFC-0043). A repository
     // with no such block is its own no-op, which is every repository the day this lands.
-    (super::count::NAME, super::count::block),
+    (super::count::NAME, |batch| {
+        super::count::block_from(batch.root, batch.corpus.take())
+    }),
     // The other: blocks whose command is `yidam signal …`, in markdown and in node files,
     // answered from the signal tables in `.yidam/computed/` (RFC-0058).
-    (super::signal::NAME, super::signal::block),
+    (super::signal::NAME, |batch| {
+        super::signal::block(batch.root)
+    }),
 ];
 
 /// The generators whose command carries an argument, and what the argument is called.
@@ -257,8 +280,9 @@ fn stale_in(
         // Dropped on the `?` below as well, which leaves check mode before propagating: the
         // next caller must not inherit a write path that silently records instead of writes.
         let check = crate::regen::begin_check();
+        let mut batch = Batch::new(root);
         for (name, run) in generators {
-            run(root).with_context(|| format!("running {name}"))?;
+            run(&mut batch).with_context(|| format!("running {name}"))?;
         }
         Ok(check.end())
     })
@@ -304,9 +328,10 @@ pub(crate) fn refresh_quietly(root: &std::path::Path) -> Result<()> {
     require_whole_history(root)?;
     let _quiet = crate::regen::begin_quiet();
     crate::regen::with_carrier(crate::regen::Carrier::Next, || {
+        let mut batch = Batch::new(Some(root));
         GENERATORS
             .iter()
-            .try_for_each(|(name, run)| run(Some(root)).with_context(|| format!("running {name}")))
+            .try_for_each(|(name, run)| run(&mut batch).with_context(|| format!("running {name}")))
     })
 }
 
@@ -659,9 +684,10 @@ fn writes(only: Option<&str>, command: &str) -> bool {
 }
 
 fn run_all(generators: &[&'static Generator], root: Option<&std::path::Path>) -> Result<()> {
+    let mut batch = Batch::new(root);
     for (name, run) in generators {
         println!("── {name}");
-        run(root).with_context(|| format!("running {name}"))?;
+        run(&mut batch).with_context(|| format!("running {name}"))?;
     }
     Ok(())
 }
@@ -1556,4 +1582,29 @@ mod tests {
         seen.dedup();
         assert_eq!(seen.len(), names.len(), "duplicate generator in the list");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn regen_and_lint_open_one_corpus_each() {
+    use crate::corpus::read::OPENS;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(".yidam/corpus/example");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("one.yml"), "class: example\nlabel: One\n").unwrap();
+    std::fs::write(dir.with_extension("ont.yml"), "class: example\n").unwrap();
+    std::fs::write(dir.with_file_name("other.ont.yml"), "class: other\n").unwrap();
+    std::fs::write(root.join("README.md"),"A <!-- REGEN: yidam count example -->0<!-- /REGEN --> and B <!-- REGEN: yidam count other -->0<!-- /REGEN -->\n").unwrap();
+    crate::git::Git::new(root)
+        .args(["init", "-q"])
+        .run()
+        .unwrap();
+    crate::git::Git::new(root).args(["add", "."]).run().unwrap();
+    OPENS.set(0);
+    stale_blocks(Some(root), crate::regen::Carrier::Next).unwrap();
+    assert_eq!(OPENS.get(), 1, "regen");
+    OPENS.set(0);
+    super::lint::run_checks(root, &Default::default());
+    assert_eq!(OPENS.get(), 1, "lint");
 }

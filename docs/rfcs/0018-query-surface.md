@@ -235,7 +235,7 @@ for an anchored entry, whose entry nodes are ordered by score.
 
 An edge is traversable when it is authored on an instance, resolves inside the corpus, and
 lands on **another instance** — the same set `instance_links` reads
-([`instance_links`](../../yidam/cli/src/corpus/edges.rs#L164-L171)), and the same rule
+([`instance_links`](../../yidam/cli/src/corpus/edges.rs#L169-L176)), and the same rule
 `unlicensed-edge` states: *a link to the class file or into the catalog is a citation, not a
 relationship.*
 
@@ -509,7 +509,7 @@ unproductive the report says so rather than shrugging:
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1095)), `regen`
-([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L1143)), `rename`
+([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L1169)), `rename`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1163)) and `index-verify`
 ([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
 fail.
@@ -709,8 +709,8 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch holds each class file `is_class` admits as a `Class` per stem, dropped when the file is deleted. The `Class` is parsed from the blob, or is the one the caller already read where the commit wrote the bytes the working tree has (#2743) ([`history.rs:665-680`](../../yidam/cli/src/cmd/lint/history.rs#L665-L680): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
-| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:703-705`](../../yidam/cli/src/cmd/lint/history.rs#L703-L705): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch holds each class file `is_class` admits as a `Class` per stem, dropped when the file is deleted. The `Class` is parsed from the blob, or is the one the caller already read where the commit wrote the bytes the working tree has (#2743) ([`history.rs:680-695`](../../yidam/cli/src/cmd/lint/history.rs#L680-L695): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:718-720`](../../yidam/cli/src/cmd/lint/history.rs#L718-L720): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
 | relationship names on edges | `targets_of` drops them ([`history.rs:78`](../../yidam/cli/src/cmd/lint/history.rs#L78): *".map(\|(_, target)\| target.clone())"*); `links_of` beside it keeps them, for RFC-0080 |
 | a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L137-L157)) — genesis to HEAD, always |
 
