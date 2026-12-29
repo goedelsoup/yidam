@@ -559,6 +559,15 @@ A token minted for another server is refused, even from the same provider. An un
 re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
 the keys it holds. It does the same if the new set has no signing key for `algorithms`.
 
+**A withdrawn key** is accepted until the server next fetches the key set. So a set also has a
+maximum age. The next request with a token fetches it again once it is older. The age is the
+`max-age` in the key set's `Cache-Control`, and never more than an hour. It is an hour where none is
+stated. It is never less than a minute, even for `no-store`.
+
+If that fetch fails, the server keeps using the keys it holds. It tries again a minute later at the
+soonest. Each time, stderr says `serving on a stale key set`, and how old the set is. To drop a key
+at once, restart the server.
+
 **Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
 RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points
 at it:

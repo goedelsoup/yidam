@@ -936,8 +936,8 @@ where
     let method = req.method().clone();
     let path = req.uri().path().to_string();
 
-    // A token naming a key not in hand is how an issuer's key rotation looks from here, so the
-    // key set is fetched again — at most once a minute, whoever asks, and only for a caller
+    // A token naming a key not in hand is how an issuer's key rotation looks from here, so the key
+    // set is fetched again, as it is once too old — at most once a minute, and only for a caller
     // the origin check would let through. The one `.await` in the admission path, and it is
     // here rather than in `vet` so the policy stays a pure function of the request.
     if let (Some(verifier), Some(token)) = (policy.auth.oauth(), bearer(authorization.as_deref())) {
