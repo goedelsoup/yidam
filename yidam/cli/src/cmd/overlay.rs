@@ -256,6 +256,8 @@ fn overlay_from(
 
     require_template_root(root, "overlay", OVERLAY_REMEDY)?;
     refuse_the_template_as_target(root, target)?;
+    // The pin is written last, and the refusal has to come before the first copy.
+    Provenance::require_replaceable(target)?;
 
     // What travels is what git tracks, asked once and sliced per subtree below (#984). The
     // copy used to walk the working tree and subtract a list of names, which is a list of
@@ -507,6 +509,82 @@ mod tests {
             dst.join("README.md").is_file(),
             "the target's own work survives the overlay"
         );
+    }
+
+    /// A `.yidam.toml` that holds anything a person wrote is refused before the first copy
+    /// (#3131). The overlay used to write a new one over it and exit 0.
+    #[test]
+    fn a_pin_file_with_anything_added_is_refused_before_the_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        let dst = tmp.path().join("existing-repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        template(&root, &[]);
+        std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&dst, "init");
+        let pin = Provenance::read(&root).render();
+        let build = "[build]\nfeatures = [\"export-graph\"]\n";
+
+        for (what, text) in [
+            (
+                "the reported case",
+                format!("[yidam]\norigin = \"x\"\ncommit = \"a1\"\n\n{build}"),
+            ),
+            ("a table after a generated pin", format!("{pin}\n{build}")),
+            ("a comment", format!("{pin}# ours\n")),
+            ("a sixth field", format!("{pin}mine = \"x\"\n")),
+            ("another spelling of the pin", pin.replace("    = ", " = ")),
+            ("no pin", build.to_string()),
+            ("nothing", String::new()),
+            ("not TOML", format!("{pin}<<<<<<< ours\n")),
+        ] {
+            std::fs::write(dst.join(".yidam.toml"), &text).unwrap();
+            let err = overlay_from(&root, &dst, false, None)
+                .expect_err(what)
+                .to_string();
+            assert!(
+                err.starts_with(".yidam.toml already exists in ") && err.contains("move"),
+                "{what}: the refusal names the file and the way on: {err}"
+            );
+            let left: BTreeSet<_> = delivered(&dst, &dst)
+                .into_iter()
+                .filter(|p| !p.starts_with(".git/"))
+                .collect();
+            let had = [".yidam.toml", "README.md"].map(str::to_string);
+            assert_eq!(
+                left,
+                had.into(),
+                "{what}: the refused overlay copied something"
+            );
+            let now = std::fs::read_to_string(dst.join(".yidam.toml")).unwrap();
+            assert_eq!(now, text, "{what}");
+        }
+    }
+
+    /// An overlay run twice, or run again from a newer template, still works: the first one's pin
+    /// holds nothing to lose.
+    #[test]
+    fn a_pin_file_nobody_touched_is_moved_to_the_new_pin() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        let dst = tmp.path().join("existing-repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        template(&root, &[]);
+        std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&dst, "init");
+
+        overlay_from(&root, &dst, false, None).expect("the first overlay");
+        let first = Provenance::read(&root);
+        std::fs::write(root.join("yidam/prelude/GRAPH.md"), "a newer graph").unwrap();
+        crate::git::fixture::commit(&root, "later");
+        overlay_from(&root, &dst, false, None).expect("a second overlay");
+
+        let second = Provenance::read(&root);
+        assert_ne!(first.commit, second.commit);
+        let now = std::fs::read_to_string(dst.join(".yidam.toml")).unwrap();
+        assert_eq!(now, second.render());
     }
 
     /// The reported case (#1880): a template checkout named as its own target, by three
