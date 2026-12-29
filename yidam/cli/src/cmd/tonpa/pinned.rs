@@ -736,6 +736,7 @@ pub fn objects(
     remote: Option<&str>,
     rev: &str,
     tonpa_dir: &Path,
+    token: Option<&super::install::Token>,
 ) -> Result<Objects> {
     if sibling.is_dir() {
         return Ok(Objects {
@@ -778,16 +779,46 @@ pub fn objects(
         .args(["init", "-q"])
         .run()
         .with_context(|| format!("making a repository at {}", dir.display()))?;
-    Git::new(&dir)
+    let fetch = Git::new(&dir)
         .for_scratch()
         // A runner has nobody to answer a prompt; a missing credential is an error at once.
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["fetch", "-q", "--no-tags"])
         .arg(remote)
-        .rev(rev)
+        .rev(rev);
+    with_token(fetch, remote, token)
         .run()
         .with_context(|| format!("fetching {rev} from {remote}"))?;
     Ok(objects)
+}
+
+/// What git runs to answer for a credential: the token, read from the variable this process
+/// sets on git alone. The script holds no secret, so it can be an argument.
+const TOKEN_HELPER: &str = "!f() { test \"$1\" = get && printf \
+     'username=x-access-token\\npassword=%s\\n' \"$YIDAM_TONPA_TOKEN\"; }; f";
+
+/// `git`, answering for `remote`'s host with `token` (#3089). Nothing changes without a token,
+/// or for a remote that is not `https://`: `ssh://` has its keys and `file://` asks for nothing.
+///
+/// The helper is set for the remote's scheme, host and port and no other, so a redirect or a
+/// submodule elsewhere is not handed the token. The empty value first drops the person's own
+/// helpers for that host, which would otherwise be asked before this one and could answer
+/// with another account. The user name is the one GitHub documents for a token; a host that
+/// takes a token as a password takes any name with it.
+fn with_token(git: Git, remote: &str, token: Option<&super::install::Token>) -> Git {
+    let (Some(token), Some(origin)) = (token, https_origin(remote)) else {
+        return git;
+    };
+    let key = format!("credential.{origin}.helper");
+    git.config(key.clone(), "")
+        .config(key, TOKEN_HELPER)
+        .env(crate::env::TONPA_TOKEN.name, token.secret())
+}
+
+/// `https://host[:port]` of an `https://` remote, without a user name.
+fn https_origin(remote: &str) -> Option<String> {
+    let url = reqwest::Url::parse(remote).ok()?;
+    (url.scheme() == "https").then(|| url.origin().ascii_serialization())
 }
 
 /// A whole SHA-1 or SHA-256 object name in hex.
@@ -799,6 +830,56 @@ fn is_full_object_name(rev: &str) -> bool {
 mod tests {
     use super::*;
     use crate::git::fixture::{git, git_out};
+
+    /// What git is told for `host` by a fetch of `remote` with a token: the answer of
+    /// `git credential fill`, which asks the helpers a fetch would ask.
+    fn credential_for(remote: &str, host: &str) -> Option<String> {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let token = super::super::install::token_for(
+            &crate::env::Env::of(&[("YIDAM_TONPA_TOKEN", "s3cret")]),
+            "up",
+        );
+        let ask = Git::new(tmp.path())
+            .env("GIT_TERMINAL_PROMPT", "0")
+            // No helper of this machine's, and no prompt program.
+            .config("credential.helper", "")
+            .env("GIT_ASKPASS", "")
+            .args(["credential", "fill"])
+            .stdin(format!("protocol=https\nhost={host}\n\n"));
+        let ask = with_token(ask, remote, token.as_ref());
+        assert!(
+            !ask.argv()
+                .iter()
+                .any(|a| a.to_string_lossy().contains("s3cret")),
+            "the token is an argument: {:?}",
+            ask.argv()
+        );
+        ask.try_run()
+    }
+
+    /// The token answers for the remote's own host, as the password of a fixed user name.
+    #[test]
+    fn a_token_answers_git_for_the_remotes_host() {
+        let said = credential_for("https://git.example.invalid/org/up", "git.example.invalid")
+            .expect("git was given a credential");
+        assert!(said.contains("username=x-access-token"), "{said}");
+        assert!(said.contains("password=s3cret"), "{said}");
+    }
+
+    /// Another host is not answered for, and neither is a remote that is not `https://`.
+    #[test]
+    fn a_token_answers_for_no_other_host_and_no_other_transport() {
+        let remote = "https://git.example.invalid/org/up";
+        assert_eq!(credential_for(remote, "other.example.invalid"), None);
+        assert_eq!(credential_for(remote, "git.example.invalid:8443"), None);
+        for remote in ["ssh://git@git.example.invalid/org/up", "file:///srv/up"] {
+            assert_eq!(
+                credential_for(remote, "git.example.invalid"),
+                None,
+                "{remote}"
+            );
+        }
+    }
 
     /// A sibling corpus with two commits: `alpha` at the first, `beta` added at the second.
     /// Returns (tempdir, sibling, first sha, second sha).

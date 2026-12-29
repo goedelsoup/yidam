@@ -455,6 +455,7 @@ and a `span:` is a claim about text no read-tool checks. `yidam lint` decides it
 **The directories under `.yidam/tonpa/` are ignored; only `tonpa.lock` is committed.** A copy
 exists where `tonpa install` ran. A pinned path installs beside its sibling, or from the
 `remote` its declaration names. On a CI runner one with neither fails every `cites:` into it.
+A private dependency is read with the token in `YIDAM_TONPA_TOKEN`.
 [why](directories.evidence.md#tonpa-copies-are-ignored)
 
 ---

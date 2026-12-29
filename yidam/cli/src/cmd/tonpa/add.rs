@@ -89,8 +89,15 @@ pub async fn cmd_add(
             refuse_links(tonpa_dir, &name)?;
             // With a remote and no sibling, the commit is fetched, and `rev` has to be whole.
             let sibling = crate::worktree::sibling(&root_of(tonpa_dir), &rel);
-            let objects =
-                super::pinned::objects(&name, &sibling, dep.remote.as_deref(), &rev, tonpa_dir)?;
+            let token = super::install::token_for(&crate::env::Env::process(), &name);
+            let objects = super::pinned::objects(
+                &name,
+                &sibling,
+                dep.remote.as_deref(),
+                &rev,
+                tonpa_dir,
+                token.as_ref(),
+            )?;
             let sha = super::pinned::resolve(objects.path(), &rev)?;
             println!("Adding {name} at {sha}");
             let locked = super::pinned::materialize(
@@ -144,7 +151,9 @@ pub async fn cmd_add(
     // naming it could not be installed from again; the tagged address keeps serving these.
     let resolved_latest = match (&dep.github, &dep.tag) {
         (Some(github), None) => {
-            let tag = latest_tag(&github_base(&crate::env::Env::process())?, github).await?;
+            let env = crate::env::Env::process();
+            let token = super::install::token_for(&env, &name);
+            let tag = latest_tag(&github_base(&env)?, github, token.as_ref()).await?;
             dep.tag = Some(tag.clone());
             Some((github.clone(), tag))
         }
