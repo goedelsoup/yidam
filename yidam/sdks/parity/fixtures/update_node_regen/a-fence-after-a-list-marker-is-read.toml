@@ -1,0 +1,52 @@
+function = "update_node_regen"
+description = "A fence opens after a list marker on its line, closes at the item's indentation, and ends with the item (#3137)"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: |
+  - ```md
+    <!-- REGEN: a -->1<!-- /REGEN -->
+    ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  1. - ~~~~
+       <!-- REGEN: a -->1<!-- /REGEN -->
+           ~~~~
+       <!-- REGEN: a -->1<!-- /REGEN -->
+       ~~~~~
+       <!-- REGEN: a -->1<!-- /REGEN -->
+  *   ```
+      <!-- REGEN: a -->1<!-- /REGEN -->
+
+    <!-- REGEN: a -->1<!-- /REGEN -->
+  -     ```
+        <!-- REGEN: a -->1<!-- /REGEN -->
+        ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: |
+  - ```md
+    <!-- REGEN: a -->1<!-- /REGEN -->
+    ```
+  <!-- REGEN: a -->2<!-- /REGEN -->
+  1. - ~~~~
+       <!-- REGEN: a -->1<!-- /REGEN -->
+           ~~~~
+       <!-- REGEN: a -->1<!-- /REGEN -->
+       ~~~~~
+       <!-- REGEN: a -->2<!-- /REGEN -->
+  *   ```
+      <!-- REGEN: a -->1<!-- /REGEN -->
+
+    <!-- REGEN: a -->2<!-- /REGEN -->
+  -     ```
+        <!-- REGEN: a -->2<!-- /REGEN -->
+        ```
+  <!-- REGEN: a -->2<!-- /REGEN -->
+"""

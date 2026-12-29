@@ -523,12 +523,16 @@ fn the_layout_work_is_bounded_at_two_thousand_nodes() {
 #[test]
 fn a_longer_fence_is_one_block_on_the_page() {
     let js = read("main.js");
+    let reader = function_body(&js, "fenceReader");
     let body = function_body(&js, "proseBlocks");
     let script = format!(
-        "{body}\nconst kinds = (t) => proseBlocks(t).map((b) => b.kind + ':' + b.text).join('|');\n\
+        "{reader}\n{body}\nconst kinds = (t) => proseBlocks(t).map((b) => b.kind + ':' + b.text).join('|');\n\
          console.log(kinds('````md\\n```\\nshown\\n```\\nstill\\n````\\nsaid'));\n\
          console.log(kinds('~~~\\nshown\\n```\\n~~~\\nsaid'));\n\
-         console.log(kinds('```x``` is a span\\n\\nsaid'));\n"
+         console.log(kinds('```x``` is a span\\n\\nsaid'));\n\
+         console.log(kinds('- ```md\\n  shown\\n  ```\\nsaid'));\n\
+         console.log(kinds('- 1. ~~~\\n     shown\\nsaid\\n- one'));\n\
+         console.log(kinds('-     ```\\n      a\\n      ```\\n\\nsaid'));\n"
     );
     let out = Command::new("node")
         .args(["-e", &script])
@@ -536,7 +540,8 @@ fn a_longer_fence_is_one_block_on_the_page() {
         .unwrap_or_else(|e| panic!("could not run `node` ({e}); `mise.toml` provisions it"));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).replace("\n```", "/```"),
-        "pre:```\nshown/```\nstill|p:said\npre:shown/```|p:said\np:```x``` is a span|p:said\n",
+        "pre:```\nshown/```\nstill|p:said\npre:shown/```|p:said\np:```x``` is a span|p:said\n\
+         pre:  shown|p:said\npre:     shown|p:said|li:one\nli:``` a ```|p:said\n",
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );

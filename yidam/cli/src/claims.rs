@@ -655,6 +655,15 @@ mod tests {
         assert_eq!(count_in_source(yaml).open, 0);
     }
 
+    /// Nor is one shown after a list marker, and the claims after the item still are (#3137).
+    #[test]
+    fn an_example_after_a_list_marker_hides_only_itself() {
+        let text = "description: |\n  - ```md\n    Shown. [open]\n    ```\n\n  Said. [open]\n  \
+                    1. - ~~~\n       Shown. [verified]\n  Said. [inference]\n";
+        let counts = count_in_source(text);
+        assert_eq!((counts.open, counts.inference, counts.verified), (1, 1, 0));
+    }
+
     /// Nor is one shown inside a fence that is itself shown (#3085).
     #[test]
     fn an_example_inside_a_longer_fence_is_not_counted() {

@@ -13,4 +13,5 @@ It is at least as long, and has nothing after it. A backtick fence with another 
 its line is a code span, and opens no block.
 
 **What to look for.** A count can fall where an example was counted. A block no longer closes at a
-fence with a language name after it. A block that nothing closes still runs to the end of the text.
+fence with a language name after it. Outside a list, a block that nothing closes still runs to the
+end of the text.
