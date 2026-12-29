@@ -28,51 +28,79 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use anyhow::Result;
+
+use super::unread;
 use crate::cmd::sangha::Resolution;
 use crate::git::Git;
 
-/// The records, by repository-relative path, that were added at or after the commit that put
-/// `rounds:` into this repository's PROTOCOL.md record format.
+/// Which records the protocol had asked, as far as git could say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The records, by repository-relative path, that were added at or after the ask.
+    pub records: BTreeSet<String>,
+    /// Why git could not be asked, where it could not. `records` is then empty and says nothing
+    /// (#3106).
+    pub unread: Option<String>,
+}
+
+/// The records that were added at or after the commit that put `rounds:` into this repository's
+/// PROTOCOL.md record format.
 ///
 /// Empty when there are no records (nothing is spawned), when the protocol has never asked,
 /// and in a shallow clone.
-pub(crate) fn asked(root: &Path, records: &[Resolution]) -> BTreeSet<String> {
+pub(crate) fn asked(root: &Path, records: &[Resolution]) -> Asked {
     if records.is_empty() || crate::git::is_shallow(root) {
-        return BTreeSet::new();
+        return Asked::default();
     }
+    match since_the_ask(root) {
+        Ok(records) => Asked {
+            records,
+            unread: None,
+        },
+        Err(why) => Asked {
+            records: BTreeSet::new(),
+            unread: unread::reason(root, &why),
+        },
+    }
+}
+
+fn since_the_ask(root: &Path) -> Result<BTreeSet<String>> {
     let sangha = crate::paths::yidam_sangha_dir(root);
     let rel = |p: &Path| crate::paths::slash(p.strip_prefix(root).unwrap_or(p));
     let protocol = rel(&sangha.join("PROTOCOL.md"));
     let resolutions = rel(&sangha.join("resolutions"));
 
     // Oldest first, so the first line is the commit that introduced the field.
-    let Some(ask) = Git::new(root)
+    let introduced = Git::new(root)
         .args(["log", "--reverse", "--format=%H", "-G^rounds:"])
         .rev("HEAD")
         .paths([&protocol])
-        .lines()
-        .and_then(|l| l.into_iter().find(|h| !h.is_empty()))
-    else {
-        return BTreeSet::new();
+        .run()
+        .map_err(|why| unread::said("log", &why))?;
+    let Some(ask) = introduced.lines().next() else {
+        return Ok(BTreeSet::new());
     };
 
-    let added = |g: Git| -> Vec<String> {
+    let added = |call: &str, g: Git| -> Result<Vec<String>> {
         g.args(["--format=", "--name-only", "--diff-filter=A", "--relative"])
             .paths([&resolutions])
             .nul_fields()
-            .unwrap_or_default()
+            .map_err(|why| unread::said(call, &why))
     };
     // The commit that asked, then everything descending from it.
-    let at = added(Git::new(root).arg("show").rev(&ask));
+    let at = added("show", Git::new(root).arg("show").rev(ask))?;
     let after = added(
+        "log",
         Git::new(root)
             .args(["log", "--ancestry-path"])
             .rev(format!("{ask}..HEAD")),
-    );
-    at.into_iter()
+    )?;
+    Ok(at
+        .into_iter()
         .chain(after)
         .filter(|l| !l.is_empty())
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]
@@ -143,7 +171,7 @@ mod tests {
         );
 
         let all = records(&["before", "stale-branch", "same-commit", "after"]);
-        let got = asked(root, &all);
+        let got = asked(root, &all).records;
         let want: BTreeSet<String> = [rec("same-commit"), rec("after")].into();
         assert_eq!(got, want);
     }
@@ -161,7 +189,7 @@ mod tests {
         record(root, "b");
         commit(root, "resolve: b");
 
-        assert!(asked(root, &records(&["a", "b"])).is_empty());
+        assert_eq!(asked(root, &records(&["a", "b"])), Asked::default());
     }
 
     /// A shallow clone's boundary commit appears to add PROTOCOL.md whole, and every record
@@ -182,7 +210,7 @@ mod tests {
 
         // The full history decides: `new` was asked, `old` was not.
         let all = records(&["old", "new"]);
-        assert_eq!(asked(&origin, &all), BTreeSet::from([rec("new")]));
+        assert_eq!(asked(&origin, &all).records, BTreeSet::from([rec("new")]));
 
         let url = format!("file://{}", origin.display());
         git(
@@ -191,7 +219,7 @@ mod tests {
         );
         let shallow = tmp.path().join("shallow");
         assert!(crate::git::is_shallow(&shallow));
-        assert!(asked(&shallow, &all).is_empty());
+        assert_eq!(asked(&shallow, &all), Asked::default());
     }
 
     #[cfg(unix)]
@@ -206,6 +234,6 @@ mod tests {
         record(root, "back\\slash");
         commit(root, "resolve: another");
         let names = ["with \"a quote\"", "back\\slash"];
-        assert_eq!(asked(root, &records(&names)), names.map(rec).into());
+        assert_eq!(asked(root, &records(&names)).records, names.map(rec).into());
     }
 }

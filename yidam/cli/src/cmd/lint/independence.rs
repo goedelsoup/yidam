@@ -84,7 +84,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::history::read_blobs;
+use super::history::files_at;
 use super::model::{Check, CheckSpec, Severity, Violation};
 use crate::cmd::dispatch::declaration_path;
 use crate::cmd::sangha::{parse_electors, ElectorRow, Resolution};
@@ -161,6 +161,9 @@ pub(crate) struct IndependenceAudit {
     pub stated: String,
     /// The seats the record's `tips:` name, deduplicated, in the order the record names them.
     pub seats: Vec<SeatAtTip>,
+    /// Why git could not be asked for the registry at those tips, where it could not (#3106).
+    /// `seats` is then empty. A failed read used to read as a tip this clone does not have.
+    pub unread: Option<String>,
 }
 
 /// Why a derivation came out the way it did, in the words a finding quotes.
@@ -373,6 +376,16 @@ pub const RESOLUTION_INDEPENDENCE_MISMATCH: CheckSpec = CheckSpec {
 pub(crate) fn independence_mismatch(audits: &[IndependenceAudit]) -> Check {
     let mut violations = Vec::new();
     for a in audits {
+        if let Some(why) = &a.unread {
+            violations.push(Violation::new(
+                a.file.clone(),
+                format!(
+                    "git could not be asked what the registry says at the tips this record \
+                     names, so its `independence:` was not checked — {why}"
+                ),
+            ));
+            continue;
+        }
         let derived = derive(&a.seats);
         let stated = a.stated.trim();
         let ground = if stated.is_empty() {
@@ -434,7 +447,7 @@ fn declaration_spec(prefix: &str, branch: &str, hash: &str) -> String {
 /// Each resolution's stated value and the registry rows at the tips it names.
 ///
 /// One `git cat-file --batch` for every revision any record names, which is the same reason
-/// [`read_blobs`] exists: a subprocess per tip is the difference between milliseconds and
+/// [`files_at`] exists: a subprocess per tip is the difference between milliseconds and
 /// seconds on a corpus with 70 of them. Each blob is parsed once and shared, because several
 /// records naming one tip is the common case, not the exception.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudit> {
@@ -458,7 +471,23 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
         })
         .collect();
     let revspecs: Vec<String> = revspecs.into_iter().collect();
-    let blobs = read_blobs(root, &revspecs);
+    let blobs = match files_at(root, &revspecs) {
+        Ok(blobs) => blobs,
+        Err(why) => {
+            let Some(why) = super::unread::reason(root, &why) else {
+                return Vec::new();
+            };
+            return records
+                .iter()
+                .map(|r| IndependenceAudit {
+                    file: r.file.clone(),
+                    stated: r.independence.clone(),
+                    seats: Vec::new(),
+                    unread: Some(why.clone()),
+                })
+                .collect();
+        }
+    };
 
     // Parsed once per revision, not once per seat.
     let registries: BTreeMap<String, Vec<ElectorRow>> = blobs
@@ -495,6 +524,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<IndependenceAudi
                 file: r.file.clone(),
                 stated: r.independence.clone(),
                 seats,
+                unread: None,
             }
         })
         .collect()
@@ -554,6 +584,7 @@ mod tests {
             file: file.to_string(),
             stated: stated.to_string(),
             seats,
+            unread: None,
         }
     }
 
