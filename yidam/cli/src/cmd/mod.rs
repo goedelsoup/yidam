@@ -110,9 +110,9 @@ mod show;
 pub(crate) mod signal;
 pub(crate) mod source;
 pub(crate) mod status;
-#[cfg(feature = "tonpa")]
 pub(crate) mod template_source;
 mod to_stage;
+#[cfg(feature = "tonpa")]
 pub mod tonpa;
 // The tracked set, shared by the two commands that copy this repository into another one:
 // `clone` and `overlay` (#912, #984).
