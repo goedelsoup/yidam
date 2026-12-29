@@ -2,8 +2,8 @@
   <style>
     @media (prefers-color-scheme: dark) { svg { color: #f5f2eb; } }
   </style>
-  <path d="M4.5 18.25H19.5M4.5 18.25 12 5.75M12 5.75 19.5 18.25" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-  <circle cx="4.5" cy="18.25" r="2.8" fill="currentColor"/>
-  <circle cx="19.5" cy="18.25" r="2.8" fill="currentColor"/>
-  <circle cx="12" cy="5.75" r="2.8" fill="currentColor"/>
+  <path d="M4,4 Q4 12 12,12 Q20 12 20,4 M12 12 V20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="4" cy="4" r="3" fill="currentColor"/>
+  <circle cx="20" cy="4" r="3" fill="currentColor"/>
+  <circle cx="12" cy="20" r="3" fill="currentColor"/>
 </svg>
