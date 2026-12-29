@@ -1,6 +1,7 @@
 # RFC-0027 — A profile is a projection, not a second contract (the `openai` profile)
 
-- **Status:** Draft
+- **Status:** Accepted
+- **Surface:** `path yidam/cli/src/cmd/serve/profile.rs`
 - **Track:** I22
 - **Relates to:**
   - RFC-0005 (the contract this puts a second vocabulary beside — whose one-operation-one-name rule turns out to be the argument *for* a profile rather than against one, and whose 0.11.1 refusal clause this extends)
@@ -15,7 +16,8 @@
   `serve --mcp --profile openai`; `.yidam/config.toml` gains `public_base`) — **no template change,
   no node-model change**
 - **Parent epic:** #420 — this RFC specifies **#426**. ~~Blocked on **#423** for a transport~~
-  (#423 shipped 2026-09-03). Leaves Draft on one live observation (Open questions). It does
+  (#423 shipped 2026-09-03). Reads `Accepted` and not `Implemented` on one live observation
+  (Open questions, #2565). It does
   **not** wait on a deployment: §5 accepts a loopback base.
 - **Downstream reference case:** none yet — `examples/streamflow` under D1 (~~#428~~, closed unbuilt), by
   construction.
@@ -57,8 +59,8 @@
 > The design is unchanged: a projection, one new token, a configured base. The conformance list
 > grows from seven cases to nine, plus one CLI test (§7).
 
-> **Built, 2026-12-05 (#426), at contract 0.47.0.** The RFC stays Draft on its one open
-> observation. Building it corrected four things in place, so a reader of the October draft
+> **Built, 2026-12-05 (#426), at contract 0.47.0.** The RFC reads `Accepted` on its one open
+> observation (#2565): the profile is in the tree, so `Draft` is not available to it. Building it corrected four things in place, so a reader of the October draft
 > knows what to re-read:
 >
 > - **Nineteen tools at 0.46.0, so seventeen go unlisted.** `covers`, `search_sources` and
@@ -662,10 +664,10 @@ It belongs beside `tests/suite/mcp_act_tier.rs`, which already runs servers over
   left is whether ChatGPT parses the result against *its* expected shape and refuses an extra key
   there — in which case the fallback is that the canonical fields survive only in the notice
   result and in `fetch` text, a real loss for structured clients. **This is not knowable from
-  documentation and must be observed before this RFC leaves Draft.** It does not need a deployment: one
+  documentation and must be observed before this RFC reads `Implemented` (#2565).** It does not need a deployment: one
   `search` call through the Responses API's MCP tool, against a server behind a tunnel with
   `--public-base` set to the tunnel's URL, answers it. It is the one thing here a fixture cannot
-  settle, and it does **not** block building the profile — only accepting the RFC.
+  settle, and it does **not** block building the profile — only calling the RFC `Implemented`.
 - **Is the notice-as-result right, or should the absence stay in the extra key alone?** §4 takes a
   side and states its cost. A single observation of deep research citing a notice would be enough to
   reverse it.
