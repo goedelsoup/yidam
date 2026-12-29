@@ -177,9 +177,10 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then pr="--pull-request"; fi
           node yidam/web/docs/scripts/versions.mjs --matrix $pr > matrix.json
           node yidam/web/docs/scripts/versions.mjs $pr > versions.json
-          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
-          echo "site=$(jq -er '.include[0].site' matrix.json)" >> "$GITHUB_OUTPUT"
+          site=$(jq -er '.include[0].site' matrix.json)
           {
+            echo "matrix=$(cat matrix.json)"
+            echo "site=$site"
             echo "list<<YIDAM_EOF"
             cat versions.json
             echo "YIDAM_EOF"
