@@ -58,10 +58,10 @@ const STATUS_4K: Duration = Duration::from_secs(100);
 const STATUS_16K: Duration = Duration::from_secs(330);
 
 // Beside each multiple is what was measured: on an M-series laptop with the five journeys side
-// by side, then on the `cli-full` runner where a run reached the step. Debug builds, December
-// 2026. After it is what the same step cost before #2685, on the runner, multiplied by how far
-// `status` has fallen there since.
-// A bound sits between the two, at about twice the larger measurement.
+// by side, then on the `cli-full` runner in run 52618019409, or in one of the two failed runs
+// before it where that was more. Debug builds, December 2026. After it is what the same step cost
+// before #2685, on the runner, multiplied by how far `status` has fallen there since. A bound sits
+// between the two, at about twice the larger measurement.
 //
 // That issue removed one loop that each of three bounds is there for: nodes × results from `query`
 // in `LARGEST`, nodes × sources from `lint` in `SOURCES`, and links × declared edges from `lint` in
@@ -79,34 +79,34 @@ const STATUS_16K: Duration = Duration::from_secs(330);
 // quarter of the wall time. `status` is the same load, so the runner's four cores and the laptop's
 // twelve no longer give the same multiple: the runner's are up to 1.45 times the laptop's.
 const NODES: Bounds = &[
-    ("graph-check", 2.0), // 0.73, 0.8 to 0.9
-    ("lint", 12.0),       // 4.1; was 18
-    ("query", 2.0),       // 0.76; was 5.8
-    ("show", 0.1),        // 0.03; was 4.2
-    ("regen", 12.0),      // 4.1
-    ("export", 55.0),     // 18.5
+    ("graph-check", 2.0), // 0.73, 0.93
+    ("lint", 12.0),       // 4.1, 6.8; was 18
+    ("query", 2.0),       // 0.76, 0.97; was 5.8
+    ("show", 0.1),        // 0.03, 0.01; was 4.2
+    ("regen", 12.0),      // 4.1, 5.8
+    ("export", 55.0),     // 18.5, 30.6
 ];
 const CLASSES: Bounds = &[
-    ("lint", 7.0),  // 2.6, 3.4; was 10
-    ("query", 3.0), // 0.98; was 1.2, over a relationship that reaches few nodes
-    ("show", 0.1),  // 0.02; was 7.3
-    ("regen", 8.0), // 2.8
+    ("lint", 7.0),  // 2.6, 3.7; was 10
+    ("query", 3.0), // 0.98, 1.1; was 1.2, over a relationship that reaches few nodes
+    ("show", 0.1),  // 0.02, 0.02; was 7.3
+    ("regen", 8.0), // 2.8, 3.7
 ];
 const SOURCES: Bounds = &[
-    ("lint", 10.0),  // 3.6, 5.0 to 5.3; was 19
-    ("query", 2.0),  // 0.66; was 5.0
-    ("show", 0.1),   // 0.02; was 8.1
-    ("regen", 12.0), // 3.8
+    ("lint", 10.0),  // 3.6, 5.3; was 19
+    ("query", 2.0),  // 0.66, 0.68; was 5.0
+    ("show", 0.1),   // 0.02, 0.00; was 8.1
+    ("regen", 12.0), // 3.8, 4.8
 ];
 const LARGEST: Bounds = &[
-    ("lint", 11.0), // 4.4, 5.6 to 6.3; was 16
-    ("query", 3.0), // 0.92; was 17
+    ("lint", 11.0), // 4.4, 6.5; was 16
+    ("query", 3.0), // 0.92, 0.89; was 17
 ];
 // #2743 took four of the five parses of each class file out of `lint`, and moved this step by a
 // seventh. `status` parses each class file too, so the multiple understates what `lint` stopped
 // doing.
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 7.0), // 3.0, 3.3 to 3.7; was 12.6
+    ("lint", 7.0), // 3.0, 3.7; was 12.6
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.
