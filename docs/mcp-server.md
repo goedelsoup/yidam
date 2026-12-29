@@ -554,9 +554,19 @@ scheme, host and port. If the fetch fails, it refuses to start. The banner says 
 
 **On every request** the token must be a JWT signed by a key in that set. Its `iss` must match
 `issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
+A token with a `crit` header is refused, because the server understands no JWS extension.
 A token minted for another server is refused, even from the same provider. An unknown `kid`
 re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
-the keys it holds.
+the keys it holds. It does the same if the new set has no signing key for `algorithms`.
+
+**A withdrawn key** is accepted until the server next fetches the key set. So a set also has a
+maximum age. The next request with a token fetches it again once it is older. The age is the
+`max-age` in the key set's `Cache-Control`, and never more than an hour. It is an hour where none is
+stated. It is never less than a minute, even for `no-store`.
+
+If that fetch fails, the server keeps using the keys it holds. It tries again a minute later at the
+soonest. Each time, stderr says `serving on a stale key set`, and how old the set is. To drop a key
+at once, restart the server.
 
 **Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
 RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points
@@ -649,7 +659,7 @@ orchestrator's probe carries neither. So neither reads anything from the corpus:
 | | |
 |---|---|
 | `/healthz` | `200 live` once the port is bound. That is before the corpus is loaded. |
-| `/readyz` | `503` until the corpus is loaded, then `200 ready`. It is `503` again if the graph stops answering. |
+| `/readyz` | `503` until the corpus is loaded, then `200 ready`. It is `503` again if the graph stops answering, and once the server is [told to stop](#stopping). |
 
 The server binds first and loads second. A large corpus takes a while to load, and `/mcp` answers
 `503` until it is done. A `POST` to either probe path is an ordinary request, checked like `/mcp`.
@@ -692,6 +702,35 @@ Three things still wait:
   ends.
 
 The stdio server reads one line and answers it before it reads the next, as before.
+
+### Stopping
+
+`serve --http` stops on `SIGTERM` or `SIGINT`. It finishes the calls in progress first:
+
+1. It takes no new call. `/readyz` and a new request to `/mcp` answer `503 stopping`.
+2. `/healthz` still answers `200 live`, and the port stays open, so a caller is told why.
+3. Each call in progress is answered, and its connection then closes.
+4. The process exits 0.
+
+| | Limit |
+|---|---|
+| The calls in progress | 130 seconds |
+| Their answers, to be written | 2 seconds more |
+
+A server with nothing in progress exits at once. After 130 seconds it exits anyway, still with 0,
+and says on stderr how many calls it cut off. A second signal ends the wait at once. A call that
+is cut off may already have written its branch or left its draft.
+
+The limit is longer than a call waits on a remote that never answers. A first `retrieve`
+over `[index.remote]` waits 61 seconds. A `propose` that leaves a draft in S3 waits 122. Each of
+those then answers with an error. So a call that is cut off is one still moving bytes, such as a
+large upload.
+
+Whatever runs the server must wait longer than 132 seconds before it kills the process. The
+[cluster component](cluster-runs.md) sets `terminationGracePeriodSeconds: 150`. Kubernetes' default
+is 30, which would cut off most calls that reach a remote. Under `docker stop`, pass `--time 150`.
+
+The stdio server handles no signal. It stops when its client closes stdin, or at once on a signal.
 
 ### Its stderr, and who reads it
 
@@ -1429,7 +1468,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.66.0",
+{"contract": "0.67.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

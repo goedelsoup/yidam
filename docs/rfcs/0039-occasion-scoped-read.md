@@ -262,7 +262,7 @@ records twice.
 - **Splitting the files by occasion instead of anchoring into them.** `GRAPH.md` would become
   `GRAPH.md` + `class-contract.md` + `commit-vocabulary.md`, and so on. It reads the same and
   costs a consumer migration for every file — ten CLI sources name `GRAPH.md` or
-  `directories.md` by path (`cmd/cohort.rs`, `claims.rs`, `paths.rs`, `kuten.rs` among them),
+  `directories.md` by path (`cmd/cohort.rs`, `claims/open.rs`, `paths.rs`, `kuten.rs` among them),
   the docs vocabulary gate quotes them, and every derivation's `AGENTS.md` links them. An
   anchor is a link into a file that does not move. If a section later proves to be read on one
   occasion only and never as reference, moving it then is cheap and this RFC's ceilings say
