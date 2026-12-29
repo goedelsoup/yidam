@@ -31,6 +31,10 @@ pub(crate) struct ToStage {
     /// The whole `git add` command. Empty where git ignores everything that was written.
     #[serde(skip)]
     command: String,
+    /// What the command leaves out because no one quoting of it works in every shell the platform
+    /// has: each argument as git has to read it, unquoted. Always empty but on Windows.
+    #[serde(skip)]
+    by_hand: Vec<String>,
     /// Paths it wrote that git ignores, so that no `git add` of them works.
     #[serde(skip)]
     ignored: Vec<String>,
@@ -79,14 +83,15 @@ pub(crate) fn to_stage(root: &Path, files: impl IntoIterator<Item = String>) -> 
     // Every path is from the top of the repository, and git reads one from where it is run.
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     let here = std::env::current_dir().is_ok_and(|cwd| same(&cwd, root));
-    let words = paths.iter().map(|p| quoted(&pathspec(p, here)));
-    let command = match paths.is_empty() {
-        true => String::new(),
-        false => format!("git add -A {}", words.collect::<Vec<_>>().join(" ")),
+    let platform = match cfg!(windows) {
+        true => Platform::Windows,
+        false => Platform::Posix,
     };
+    let (command, by_hand) = command(paths.iter().map(|p| pathspec(p, here)), platform);
     ToStage {
         paths: paths.into_iter().collect(),
         command,
+        by_hand,
         ignored: ignored.into_iter().collect(),
     }
 }
@@ -116,14 +121,58 @@ fn pathspec(path: &str, at_top: bool) -> String {
     format!("{magic}{path}")
 }
 
-/// `path` as one word of a shell command.
-fn quoted(path: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "._/-@+:,".contains(c);
-    match path.chars().all(plain) {
-        true => path.to_string(),
-        false => format!("'{}'", path.replace('\'', r"'\''")),
+/// Whose shells the command is quoted for. An argument, so that both are tested on either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    Posix,
+    /// `cmd`, PowerShell and Git Bash, any of which may be the one it is pasted into (#2888).
+    Windows,
+}
+
+/// The `git add` that stages `words`, and the words it leaves out because [`quoted`] has no
+/// spelling of them.
+fn command(words: impl Iterator<Item = String>, platform: Platform) -> (String, Vec<String>) {
+    let (mut line, mut by_hand) = (String::new(), vec![]);
+    for word in words {
+        match quoted(&word, platform) {
+            Some(quoted) => {
+                line.push(' ');
+                line.push_str(&quoted);
+            }
+            None => by_hand.push(word),
+        }
+    }
+    if !line.is_empty() {
+        line.insert_str(0, "git add -A");
+    }
+    (line, by_hand)
+}
+
+/// `path` as one word of a shell command, or none where no one spelling is that word in every
+/// shell of the platform.
+///
+/// The three shells of Windows agree only on double quotes. Between them, `cmd` replaces `%x%`,
+/// PowerShell and Git Bash read `$` and a backtick, an interactive Git Bash reads `!`, and
+/// PowerShell ends the string at a typographic double quote as at a plain one. PowerShell also
+/// reads a bare `,` or `@` as syntax, so a name with one is quoted there.
+fn quoted(path: &str, platform: Platform) -> Option<String> {
+    let plain = |c: char| match platform {
+        Platform::Posix => c.is_alphanumeric() || "._/-@+:,".contains(c),
+        Platform::Windows => c.is_alphanumeric() || "._/-+:".contains(c),
+    };
+    if path.chars().all(plain) {
+        return Some(path.to_string());
+    }
+    match platform {
+        Platform::Posix => Some(format!("'{}'", path.replace('\'', r"'\''"))),
+        Platform::Windows if path.contains(READ_IN_DOUBLE_QUOTES) => None,
+        Platform::Windows => Some(format!("\"{path}\"")),
     }
 }
+
+/// What some shell of Windows does not take as itself between double quotes.
+const READ_IN_DOUBLE_QUOTES: [char; 8] =
+    ['%', '$', '`', '!', '"', '\u{201C}', '\u{201D}', '\u{201E}'];
 
 /// The lines a report ends with: what to stage, then the subject to commit it under.
 pub(crate) fn render(to_stage: &ToStage, subject: &str) -> String {
@@ -137,6 +186,15 @@ pub(crate) fn render(to_stage: &ToStage, subject: &str) -> String {
     if !to_stage.command.is_empty() {
         let _ = write!(out, "\nstage: {}", to_stage.command);
     }
+    if !to_stage.by_hand.is_empty() {
+        out.push_str(
+            "\nstage these too, with `git add -A` and each quoted for your own shell: no single \
+             quoting of them works in cmd, PowerShell and Git Bash:",
+        );
+        for word in &to_stage.by_hand {
+            let _ = write!(out, "\n  {word}");
+        }
+    }
     let _ = write!(out, "\ncommit: {subject}");
     out
 }
@@ -147,12 +205,65 @@ mod tests {
 
     #[test]
     fn a_path_is_one_word_of_the_command() {
+        let quoted = |path| quoted(path, Platform::Posix).unwrap();
         assert_eq!(
             quoted(".yidam/corpus/a/é-b_1.yml"),
             ".yidam/corpus/a/é-b_1.yml"
         );
         assert_eq!(quoted("a b$(x).md"), "'a b$(x).md'");
         assert_eq!(quoted("it's.md"), r"'it'\''s.md'");
+        assert_eq!(quoted("a,b@c.md"), "a,b@c.md");
+        assert_eq!(quoted("100% `a`!.md"), "'100% `a`!.md'");
+    }
+
+    /// #2888: `cmd` does not read single quotes as quotes. All three shells read double ones.
+    #[test]
+    fn a_path_is_one_word_in_every_shell_of_windows() {
+        let quoted = |path| quoted(path, Platform::Windows);
+        for (path, word) in [
+            (".yidam/corpus/a/é-b_1.yml", ".yidam/corpus/a/é-b_1.yml"),
+            (":/.yidam/x.yml", ":/.yidam/x.yml"),
+            ("a/low flow.yml", "\"a/low flow.yml\""),
+            ("it's & (b).md", "\"it's & (b).md\""),
+            ("a,b.md", "\"a,b.md\""),
+            (":(literal)a/b[1].yml", "\":(literal)a/b[1].yml\""),
+            (":(top,literal)a b[1].yml", "\":(top,literal)a b[1].yml\""),
+        ] {
+            assert_eq!(quoted(path).as_deref(), Some(word));
+        }
+        for path in ["100%.md", "a$b.md", "a`b.md", "a!.md", "a\"b.md", "“a”.md"] {
+            assert_eq!(quoted(path), None, "{path}");
+        }
+    }
+
+    /// The path is still named, as git has to read it, and the command holds the rest.
+    #[test]
+    fn a_path_with_no_one_quoting_is_printed_on_a_line_of_its_own() {
+        let words = || ["a b.md", ":(literal)100%[1].md", "c.md"].map(String::from);
+        let (line, by_hand) = command(words().into_iter(), Platform::Windows);
+        let mut report = ToStage {
+            command: line,
+            by_hand,
+            ..ToStage::default()
+        };
+        assert_eq!(
+            render(&report, "migrate: a"),
+            "\nstage: git add -A \"a b.md\" c.md\nstage these too, with `git add -A` and each \
+             quoted for your own shell: no single quoting of them works in cmd, PowerShell and Git \
+             Bash:\n  :(literal)100%[1].md\ncommit: migrate: a"
+        );
+        // With nothing else to stage there is no command to run.
+        (report.command, report.by_hand) =
+            command(["a$.md".to_string()].into_iter(), Platform::Windows);
+        let alone = render(&report, "migrate: a");
+        assert!(
+            !alone.contains("\nstage: ") && alone.contains("\n  a$.md\n"),
+            "{alone}"
+        );
+
+        let (line, by_hand) = command(words().into_iter(), Platform::Posix);
+        assert_eq!(line, "git add -A 'a b.md' ':(literal)100%[1].md' c.md");
+        assert!(by_hand.is_empty());
     }
 
     #[test]

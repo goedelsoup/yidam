@@ -71,6 +71,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Declared, not inherited (#3115). Every job checks out and none writes, except the two that
+# carry their own block: `quality` reads the jobs API and `series` pushes its branch. Caches and
+# artifacts use the runner's own token, not this one.
+permissions:
+  contents: read
+
 jobs:
   # Every job carries a `timeout-minutes` (#1641), so a hang costs minutes rather than GitHub's
   # six-hour default. Each is about twice the job's slowest successful run across ~250 runs
