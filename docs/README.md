@@ -13,6 +13,10 @@ scaffold that derived repos receive, see [sadhana/docs/](../sadhana/docs/README.
 
 Each push to `main` builds the [development docs](https://goedelsoup.github.io/yidam/main/).
 The [site root](https://goedelsoup.github.io/yidam/) serves the latest release.
+The [Pages workflow](../.github/workflows/docs.yml) uses the favicon and both header marks
+from `main` for every version. A [logo change](../yidam/design/readme.md) reaches the stable
+site on the next deployment. The pages and navigation still come from each release tag.
+
 This README stays on GitHub.
 
 ## Contents

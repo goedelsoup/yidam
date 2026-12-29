@@ -101,6 +101,27 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # Snapshot only the generated marks. A tag push checks out the tag here,
+      # but the site identity follows main. A PR previews its own proposed art.
+      - name: Collect the shared docs branding
+        run: |
+          set -euo pipefail
+          ref=origin/main
+          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ref=HEAD
+          fi
+          mkdir "$RUNNER_TEMP/branding"
+          git archive "$ref:yidam/web/docs" public/favicon.svg \
+            src/assets/logo-mark.svg src/assets/logo-mark-dark.svg |
+            tar -x -C "$RUNNER_TEMP/branding"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs-branding
+          path: ${{ runner.temp }}/branding
+          if-no-files-found: error
+          retention-days: 1
+
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
@@ -207,6 +228,17 @@ jobs:
         run: npm ci
         working-directory: yidam/web/docs
 
+      # Apply before Astro hashes the header images. The stable root and
+      # version paths keep their own pages, sidebar, styles and dependencies.
+      - name: Download the shared docs branding
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-branding
+          path: ${{ runner.temp }}/branding
+
+      - name: Apply the shared docs branding
+        run: cp -R "$RUNNER_TEMP/branding/." yidam/web/docs/
+
       # ── the quality report (#467) ───────────────────────────────────────────
       #
       # The measurements live in ci.yml and this site is built here. The two workflows fire
@@ -268,6 +300,14 @@ jobs:
           YIDAM_QUALITY_SERIES: ${{ steps.series.outputs.path }}
         run: npx astro build --base "${{ matrix.base }}"
         working-directory: yidam/web/docs
+
+      - name: Verify the favicon and both header marks in the built site
+        working-directory: yidam/web/docs
+        run: |
+          set -euo pipefail
+          cmp "$RUNNER_TEMP/branding/public/favicon.svg" dist/favicon.svg
+          cmp "$RUNNER_TEMP/branding/src/assets/logo-mark.svg" dist/_astro/logo-mark.*.svg
+          cmp "$RUNNER_TEMP/branding/src/assets/logo-mark-dark.svg" dist/_astro/logo-mark-dark.*.svg
 
       # ── the example corpora (#2099) ─────────────────────────────────────────
       #
