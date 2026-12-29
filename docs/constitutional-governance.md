@@ -1,6 +1,7 @@
 # Constitutional governance
 
-The constitution is invariant across all derived repos. It cannot be overridden by resolution.
+These articles govern how multiple electors resolve disagreements. A resolution cannot change the constitution.
+If you work alone, follow the [single-elector branch model](git-branch-model.md) to merge a phase into `main`.
 
 [See Article V in practice](when-agents-disagree.md) when a resolution introduces an open question.
 
