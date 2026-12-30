@@ -501,6 +501,13 @@ binary runs a pack's transforms and a typed calculator. A build made with
 `--no-default-features` can still leave both out, and degrades as the paragraph above says.
 RFC-0042's amendment records what this sets aside there.
 
+**One unmaintained crate comes with it.** The default graph gains `instant`, through `gluon`
+0.18.4, `gluon-salsa` 0.15.2 and `parking_lot` 0.11.2. RUSTSEC-2024-0384 marks it unmaintained,
+and it is not a vulnerability. Nothing in this repository can shed it: `parking_lot` 0.11
+requires it, `gluon-salsa` requires that `parking_lot`, and its last release is from 2020. A
+`[patch]` would not reach an install of the published crate. The owner accepted it on
+2026-12-29, and `deny.toml` carries a dated ignore that says what to check when it expires.
+
 ### 7. The first packs
 
 Chosen by the measurement in §1.1, generic families first:
