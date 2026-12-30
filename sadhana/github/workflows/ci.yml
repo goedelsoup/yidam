@@ -532,17 +532,52 @@ jobs:
       # has no sibling on a runner: it is fetched from the `remote` its declaration names,
       # and one with no `remote` fails here, saying so.
       #
-      # A private dependency needs the repository secret `YIDAM_TONPA_TOKEN`: a token that
-      # can read it (#3089). It is sent to the host of a bundle's `url`, to the GitHub API
-      # for an `org/repo` release, and to git for an `https://` remote, and to nothing
-      # they redirect to. Unset, it is empty here, which yidam reads as no token. A pull
-      # request from a fork is not given secrets, so there a private dependency fails.
+      # A private dependency needs a token that can read it, from one of two places:
       #
-      # Not a gate: it makes what the gates read. Skipped where nothing is declared.
+      #   a GitHub App (#3327). The repository variable `YIDAM_TONPA_APP_CLIENT_ID` names it
+      #     and the secret `YIDAM_TONPA_APP_KEY` holds its private key. The run mints a token
+      #     with `contents: read`, which lasts an hour at most and is revoked when the job
+      #     ends. It reads every repository of this owner that the App is installed on, so
+      #     install the App on the dependencies alone.
+      #   the secret `YIDAM_TONPA_TOKEN`, a token made by hand (#3089). Read where no App
+      #     token was minted.
+      #
+      # Either one is sent to the host of a bundle's `url`, to the GitHub API for an
+      # `org/repo` release, and to git for an `https://` remote, and to nothing they redirect
+      # to. With neither it is empty here, which yidam reads as no token. A pull request from
+      # a fork is not given secrets, so there a private dependency fails.
+      #
+      # An `if:` cannot read a secret, so a step looks for the key. A run given the variable
+      # and not the key, as Dependabot's is, says so and goes on: public dependencies need
+      # no token, and a private one fails at the install below.
+      #
+      # Not gates: they make what the gates read. Skipped where nothing is declared.
+      - name: Look for the App key
+        id: tonpa-key
+        if: hashFiles('.yidam/tonpa.toml') != '' && vars.YIDAM_TONPA_APP_CLIENT_ID != ''
+        env:
+          APP_KEY: ${{ secrets.YIDAM_TONPA_APP_KEY }}
+        run: |
+          if [ -n "$APP_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::YIDAM_TONPA_APP_CLIENT_ID is set and the secret YIDAM_TONPA_APP_KEY is empty in this run, so no App token is minted. Dependabot reads its own secrets, and a fork's pull request reads none."
+          fi
+
+      - name: Mint a token for private dependencies
+        id: tonpa-app
+        if: steps.tonpa-key.outputs.present == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.YIDAM_TONPA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.YIDAM_TONPA_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+
       - name: Install declared dependencies
         if: hashFiles('.yidam/tonpa.toml') != ''
         env:
-          YIDAM_TONPA_TOKEN: ${{ secrets.YIDAM_TONPA_TOKEN }}
+          YIDAM_TONPA_TOKEN: ${{ steps.tonpa-app.outputs.token || secrets.YIDAM_TONPA_TOKEN }}
         run: yidam tonpa install
 
       - name: graph-check

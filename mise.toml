@@ -580,7 +580,14 @@ actionlint
 # resolver in single quotes (SC2016). suite/derived_ci_binary.rs holds the four copies equal,
 # and the resolver equal to mise.yidam.toml's, so a rewrite is of five copies at once, which
 # is its own change.
-actionlint -ignore 'SC2001' -ignore 'SC2016' sadhana/github/workflows/*.yml
+#
+# The last two rules are actionlint's own list of an action's inputs, which is older than the
+# action: 1.7.12 wants `app-id`, which `create-github-app-token@v3` deprecated for `client-id`
+# (#3327). Drop both once a release of actionlint knows `client-id`.
+actionlint -ignore 'SC2001' -ignore 'SC2016' \
+  -ignore 'missing input "app-id" .* "actions/create-github-app-token@v3"' \
+  -ignore 'input "client-id" is not defined in action "actions/create-github-app-token@v3"' \
+  sadhana/github/workflows/*.yml
 echo "sh-lint: actionlint passes over both sets of workflows"
 """
 # ── design system (#465) ──────────────────────────────────────────────────
