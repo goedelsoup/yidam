@@ -9,13 +9,13 @@
     "subfolder": "yidam/cli"
   },
   "websiteUrl": "https://yidam.goedelsoup.io/docs/mcp-server/",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "packages": [
     {
       "registryType": "cargo",
       "registryBaseUrl": "https://crates.io",
       "identifier": "yidam",
-      "version": "0.37.0",
+      "version": "0.38.0",
       "transport": {
         "type": "stdio"
       },

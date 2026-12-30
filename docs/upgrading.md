@@ -23,6 +23,7 @@ This page holds the newest 3 minor releases that have notes. Older ones are here
 
 | Page | Releases |
 |---|---|
+| [0.35 to 0.39](upgrading-0-35-to-0-39.md) | <a id="cliv0350"></a>[0.35.0](upgrading-0-35-to-0-39.md#cliv0350) |
 | [0.30 to 0.34](upgrading-0-30-to-0-34.md) | <a id="cliv0340"></a>[0.34.0](upgrading-0-30-to-0-34.md#cliv0340), <a id="cliv0330"></a>[0.33.0](upgrading-0-30-to-0-34.md#cliv0330), <a id="cliv0320"></a>[0.32.0](upgrading-0-30-to-0-34.md#cliv0320), <a id="cliv0310"></a>[0.31.0](upgrading-0-30-to-0-34.md#cliv0310), <a id="cliv0300"></a>[0.30.0](upgrading-0-30-to-0-34.md#cliv0300) |
 | [0.25 to 0.29](upgrading-0-25-to-0-29.md) | <a id="cliv0290"></a>[0.29.0](upgrading-0-25-to-0-29.md#cliv0290), <a id="cliv0280"></a>[0.28.0](upgrading-0-25-to-0-29.md#cliv0280), <a id="cliv0270"></a>[0.27.0](upgrading-0-25-to-0-29.md#cliv0270), <a id="cliv0260"></a>[0.26.0](upgrading-0-25-to-0-29.md#cliv0260), <a id="cliv0250"></a>[0.25.0](upgrading-0-25-to-0-29.md#cliv0250) |
 | [0.20 to 0.24](upgrading-0-20-to-0-24.md) | <a id="cliv0240"></a>[0.24.0](upgrading-0-20-to-0-24.md#cliv0240), <a id="cliv0231"></a>[0.23.1](upgrading-0-20-to-0-24.md#cliv0231), <a id="cliv0230"></a>[0.23.0](upgrading-0-20-to-0-24.md#cliv0230), <a id="cliv0220"></a>[0.22.0](upgrading-0-20-to-0-24.md#cliv0220), <a id="cliv0210"></a>[0.21.0](upgrading-0-20-to-0-24.md#cliv0210), <a id="cliv0200"></a>[0.20.0](upgrading-0-20-to-0-24.md#cliv0200) |
@@ -39,6 +40,1218 @@ Search all releases with the site search. In a template checkout, use `grep -n '
 Contributors can [prepare an upgrade note](contributing.md#prepare-an-upgrade-note) before the release tag is known.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
+
+## cli/v0.38.0
+
+**Read the notes named here if the line is about you.** The other notes ask nothing of most
+repositories. Each one says what to do where it does.
+
+- **Your repository holds `PRACTICE.md`.** Run `yidam regen practice` once and commit the result
+  (#3111). Run `yidam regen status` too if the README counts expired sources (#3180).
+- **Your `.github/workflows/ci.yml` came from the scaffold.** Add a top-level `permissions:` block by
+  hand. Until then `yidam doctor` warns (#3115).
+- **A script or a hook of yours reads yidam's exit code.** More commands exit 2 when git cannot
+  answer (#3175, #3138). `yidam-vendor-status` can exit 2 where it exited 1 (#2711).
+- **You wrote in `.yidam.toml` by hand.** Check its `features` list, and look for a table a re-vendor
+  dropped (#3132, #3118). `yidam overlay` refuses an edited file (#3131). Two workflows read it by a
+  line you change yourself (#3120).
+- **A step of `yidam run` takes longer than ten minutes.** It is now killed. Declare
+  `deadline_seconds` for it (#2698).
+- **You run `yidam serve --http`.** Give it 150 seconds to stop (#2780). It answers calls beside each
+  other, so wait for a `propose` before you read (#2715). On loopback it writes a file that
+  announces it (RFC-0104).
+- **You run `yidam serve --oauth`.** The server has to reach `jwks_uri` while it runs (#3016). A
+  token with a `crit` header is refused (#3017).
+- **A dependency is a pinned path, or is private.** The scaffolded CI now installs dependencies.
+  Name a `remote` for a pinned path (#3088). Set a token for a private one (#3089).
+- **You built `yidam` from source for transforms or typed calculators.** The released binary now
+  has both. A CI that installs a release starts checking a pack's transforms (#2834).
+- **You have not run every one-time `yidam migrate` lift.** Run each with `--dry-run` before you
+  upgrade past the `0.38` series (#2702).
+- **You keep goals in `.yidam/bench/goals.yml`.** `lint` warns on a goal whose node is gone. The
+  warning is an error from 0.39 (#2902).
+- **You ran `yidam migrate class`, `merge` or `edge` in an earlier release.** Four notes say what it
+  may have left behind (#3046, #3050, #3051, #3024).
+- **A code block of yours sits in a list item, or opens with four backticks.** A claim count can
+  change (#3137, #3085).
+- **Your session hooks are slow.** Each stops reading after 20 seconds and says what it left (#2724).
+- **You make repositories with `yidam clone` or `yidam overlay`.** Both now copy the newest release.
+  Pass `--ref HEAD` for the commit the checkout is on (#1323).
+- **A Rust program of yours reads YAML through `yidam-core`.** Pin 0.27.0 exactly (#2706).
+- **A client of yours reads the MCP contract version.** This release ships 0.71.0. `cli/v0.37.0`
+  shipped 0.66.0.
+
+### The README `status` block no longer counts expired sources
+
+**Run `yidam regen status` once if your README holds `· N expired`, and commit the result
+(#3180).** `yidam regen --check` reports that block stale until you do. A README without the cell
+does not change.
+
+**What was wrong.** The count depends on today's date, so a committed block could go stale on a later
+day. A source with no `retrieved:` is dated by the last commit to touch its file. A squash merge
+gives the same files a new date. So a pull request could pass, and `main` could then fail with
+`README.md (status)`.
+
+**Where the count is now.** `yidam status` still prints it. The report field
+`status: catalog_expired` is unchanged. `yidam doctor`, `yidam due` and `lint`'s `catalog-expired`
+still report expired sources.
+
+### `yidam claims` lists a tagged sentence it left out near the node's own standing
+
+**A node can show one more claim than before (#3177).** A property such as `claim_tag: open` was
+placed at the first `open` in the file. The next `[open]` sentence after that word was then taken
+for the property and left out. Now only the property's own tag is taken for it. The count from
+`yidam claims` agrees with the one from `yidam status`, which did not change.
+
+The MCP tool `claims`, `yidam diff` and the web export read the same list. Where a node holds
+several claims, the property is now listed at its own place in the file.
+
+### `score`, `kuten check` and `practice` stop when git cannot give them the history
+
+**Check any script that reads these three commands (#3175).** Each took a `git log` that failed as
+a history with no commits, and exited 0. Each now exits 2 with git's reason and prints no counts:
+
+- `score` says that git could not be asked for the commits in the range.
+- `kuten check` says so of the repository's commits, in both formats.
+- `practice` and `regen practice` say so of the history `PRACTICE.md` reads. The file is not
+  written.
+
+**A checked-out branch whose ref file is broken now counts as a failure too.** That holds for every
+command that says when git could not be asked. Before, the branch read as one with no commit yet,
+and `replay` exited 0. The message names the ref file to delete and says how to put the branch back.
+
+A directory that is no repository, a repository with no commit and a shallow clone read as before.
+
+### `migrate class` onto an alias drops that alias, or is refused
+
+**Nothing to change (#3166).** It matters only if your classes declare `aliases:`.
+
+`yidam migrate class gage station` did not read `aliases:`. Where `gage` declared `station` as an
+alias, the renamed class then listed its own name, and `alias-declaration-invalid` failed.
+
+The rename now drops that alias. The plan and the report both say so, and the migration record
+keeps the entry. The old name is not added as an alias, because every reference is rewritten.
+
+Where another class declares the new name as an alias, the rename is now refused. The refusal names
+that class. Remove the alias there first, or choose another name.
+
+Names are compared as `yidam lint` compares them, so case and punctuation make no difference. An
+`aliases:` list in brackets over several lines cannot be edited, and is also a refusal.
+
+### More commands say when git could not be asked
+
+**Check any script that reads `yidam phases`, `yidam replay` or `yidam lint --range` (#3138).**
+More readers took a git call that failed as an empty answer. Each now says so, with git's
+reason. These three now fail where they passed:
+
+- `phases` and `replay` exit 2. Before, they printed that there was no branch or no history.
+- `lint --commits --range X` exits 2 where `X` names no commit here. Before, the check passed.
+  `yidam gates run --range X` still says that the range does not resolve and fails nothing.
+
+These writes and refusals change only where a git call fails:
+
+- `propose accept` refuses where git cannot count the commits a baseline's limit counts.
+- `phase start --from`, `phase settle` and `check-diff` give git's reason and stop. Before,
+  `phase settle` could choose `main` while a position could not be listed.
+- `dispatch` refuses the seat with git's reason. Before, it said the seat had no branch.
+
+In `lint`, a check that could not read reports it and the exit code does not change:
+
+- `unrecognized-verb`, `catalog-expired`, `prose-commit-unpinned` and
+  `table-declaration-invalid` report it at Warn. `decision-uncited` adds it to its finding.
+- `domain-article-unverifiable` reports a genesis commit or an article git could not read.
+  Before, a sealed article could read as added or deleted.
+- `catalog-pin-unchecked` reports a file whose commit is here and whose content is lost.
+  Before, `catalog-pin-unresolved` said the commit never held it, and failed the run.
+
+The reports that hold more than git's answer still exit 0:
+
+- `due` shows `?` for the `phases` and `ontology` clocks. `cycle` says `not read` under
+  `in flight`, and a round keeps what the last one saw there.
+- `doctor` warns on its `governance` row. `cohort` says why a repository has no series.
+- `fit`, `graph`, `sangha`, `status` and `cycle --format json` print a warning on stderr.
+
+A branch under `ma/`, `rigpa/` or `phase/` whose ref file is broken counts as a failure too.
+Git leaves it out of the listing and exits 0. The message names the file to delete, and says to
+look a local branch's commit up in the reflog first.
+
+A directory that is no repository, a repository with no commit and a shallow clone read as before.
+
+### A code fence may follow a list marker
+
+**Nothing to do (#3137).** It matters only where a code block sits in a list item.
+
+A fence can open on the line of the list marker, as in `- ` and then three backticks. That line was
+not read as a fence. So the example was read as prose, and a marker in it was counted as a claim.
+The closing line was then read as an opening one. Everything after it was hidden, to the next fence
+or the end of the text.
+
+`claims`, `status`, `regen`, the link checks, `rename` and the published page now read such a block
+as Markdown does. The SDKs for Rust, Python and TypeScript do too.
+
+A block in a list item also ends with the item when nothing closes it. It used to run on.
+
+**What to look for.** A claim count can change in either direction. Claims after such an example
+appear for the first time, so `lint` can report on them. A claim that was only shown goes away.
+Check that a closing fence in a list item is indented as far as the item's text. One that is
+indented less ends the item and opens a new block, on the page and here.
+
+### The build tasks read every spelling of `[build] features`
+
+**Check how `.yidam.toml` declares `features` (#3132).** `yidam-build`, `yidam-build-source` and
+`worktree-setup` read `[build] features` one line at a time. They took these for no declaration:
+
+- an array over several lines
+- `build = { features = ["a"] }`
+- `build.features = ["a"]`
+
+`yidam-build` then downloaded a release without those features and said nothing. The tasks also
+read `['a']` with its quotes, and read a `features` list in any other table as this one.
+
+They now read the file as TOML. A task that cannot read the list stops and names the line. It
+builds and downloads nothing.
+
+**What to do.** After the re-vendor, run `mise run yidam-build`, then `yidam --version`. The
+version line lists the features the binary has.
+
+- If your list was one of the spellings above, `yidam-build` now compiles where the release lacks a
+  feature. That takes longer than a download.
+- If you relied on a `features` list in another table, move it to `[build]`. It is no longer read,
+  so `yidam-build` would download a release without those features and say nothing.
+- If a task stops on the list, write each feature as a plain string: `features = ["a", "b"]`.
+
+### `yidam overlay` refuses a `.yidam.toml` you have edited
+
+**Check a project you overlaid more than once before its bootstrap (#3131).** `yidam overlay`
+wrote `.yidam.toml` over whatever the target had, and exited 0. A `[build]` table or a comment you
+had added was lost.
+
+The command now refuses such a target before it copies anything. It still replaces a
+`.yidam.toml` that yidam wrote and nobody has edited, so an overlay can be run twice.
+
+**What to do.**
+
+- If you had committed the file, `git log -p -- .yidam.toml` shows a table an earlier overlay
+  dropped. Put it back by hand.
+- If the command refuses, move `.yidam.toml` aside and run it again. Then add your own tables to
+  the new file.
+- A pin written by another yidam release can differ in its comment, and is refused too. The same
+  steps apply.
+
+### The CI workflows read `.yidam.toml` with a comment or CRLF line endings
+
+**Nothing to do, unless you edit `.yidam.toml` by hand or check it out with CRLF (#3120).**
+
+`ci.yml`, `index.yml` and `release.yml` read `commit` and `origin` out of that file. They kept what
+followed the closing quote. So `commit = "a1" # note` gave `a1 # note`, and a CRLF file gave a
+carriage return at the end. No checkout finds either commit. The tasks in `mise.yidam.toml` already
+read both forms, and the workflows now read them the same way.
+
+**What to do.** `mise run yidam-vendor-update` rewrites the marked region of `ci.yml`. It does not
+touch the other two files. In `index.yml` and `release.yml`, change each of these reads yourself:
+
+```sh
+commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+```
+
+### A re-vendor keeps what you wrote in `.yidam.toml`
+
+**Check `.yidam.toml` if you ever wrote in it by hand (#3118).** `mise run yidam-vendor-update`
+used to rewrite the whole file. It put back only a `[build] features` array written on one line. It
+dropped an array over several lines, an inline `build = { … }`, and any other table or comment. It
+exited 0 and said nothing. `yidam-build` could then download a release without those features.
+
+The update now changes the pin's own five fields and keeps every other byte. If it cannot edit the
+file, it stops before it changes anything and names the line.
+
+**What to do.**
+
+- Look for a table an earlier update dropped: `git log -p -- .yidam.toml`. Put it back by hand,
+  then run `mise run yidam-build`.
+- A re-vendor runs the task the repository already holds, so the next one can still drop a table.
+  Before it, put `features` on one line. After it, run `git diff .yidam.toml` and restore what is
+  missing. The re-vendor after that one keeps it.
+
+The comment at the top of the file is no longer refreshed either. Edit it as you like.
+
+### The scaffold's `ci.yml` declares a read-only token, and `doctor` names a workflow that declares none
+
+**Add two lines to your `.github/workflows/ci.yml` by hand (#3115).** Put them above `jobs:`.
+
+```yaml
+permissions:
+  contents: read
+```
+
+The scaffold's `ci.yml` declared no `permissions:`. Its jobs ran with the repository's default
+token. Where that default is read and write, a pull request's code could push. Nothing in the
+workflow writes.
+
+**What a new repository gets.** A repository made by `yidam clone` or `yidam overlay` from this
+release has the block at the top of `ci.yml`.
+
+**What an existing repository gets, and when.** A re-vendor rewrites only the `YIDAM:CI` region
+of `ci.yml`. The top of the file is yours, so the block does not arrive there on its own.
+
+- After the next `mise run yidam-vendor-update`, the `privacy` and `corpus` jobs each carry
+  `permissions: contents: read`.
+- The jobs outside the region are unchanged: `detect`, `watch`, `crates`, `packages` and `web`.
+  They keep the default token until you add the top-level block.
+
+**What `yidam doctor` says.** The `workflows` row now warns on any file in `.github/workflows/`
+with no `permissions:`. It names the file. A workflow passes with the block at the top or on
+every job. So an existing repository sees a `warn` after the upgrade, until the two lines are in.
+A warning fails only `yidam doctor --strict`. The row reads your own workflows too.
+
+**If a job of yours needs to write.** Declaring one permission sets every other to none. Give
+that job its own `permissions:` block. The scaffold's other three workflows already declare theirs.
+
+### `backfill` skips merges git named, bot bumps and the commit that began the corpus
+
+**Nothing to do (#3113).** `yidam backfill` and `overlay --backfill` wrote a record for every
+commit whose verb was not operational. On a history with no vocabulary that was nearly every
+commit. Four kinds now get none:
+
+- An operational verb wearing a scope. `fix(cli):` was recorded while `fix:` was skipped.
+- A merge whose subject git wrote. A merge a person named is still read.
+- A commit by an author whose name ends in `[bot]`, under a verb outside the vocabulary.
+- The `genesis:` or `overlay:` commit, which bootstrap already records.
+
+Each skipped commit is printed with its reason, and the closing line counts them. Records
+already written stay. Delete by hand any you do not want.
+
+### Bootstrap after `yidam overlay` keeps the repository's own files
+
+**Nothing to do (#3112).** Step 3 of the bootstrap skill gave an overlaid repository the
+instructions written for a fresh clone. It said to overwrite `README.md` and `.gitignore`, and
+to delete `.github/workflows/`. What changes:
+
+- A path `git ls-files` names is kept. The step appends the scaffold's blocks and lines to it.
+- The scaffold's workflows are added beside the repository's own. A name already taken is left.
+- The overwrite and the directory replacement now say they are for empty-repo mode.
+
+A repository already bootstrapped is not touched. The change reaches the next `yidam overlay`.
+
+### `PRACTICE.md` names the commit it reads through, and no merge button makes it stale
+
+**Run `yidam regen practice` once and commit the result (#3111).** A `PRACTICE.md` written by an
+older yidam names no commit, so `yidam regen --check` reports it stale until you do. Nothing else
+in the repository changes, and no migration is needed.
+
+**What was wrong.** The table samples commits and names each by id. GitHub's *Rebase and merge*
+and *Squash and merge* give a pull request's commits new ids. A rebase also drops an empty commit.
+So a table that sampled a pull request's own commit was stale the moment it landed. The pull
+request was green, and the push to `main` failed with `PRACTICE.md (practice)`.
+
+**What the table reads now.** The block gains one line, `Read through commit …`, under the table.
+
+- On the base branch the table reads through the parents of the commit that carries it, as before.
+- On any other branch it reads through the commit where the branch left the base branch. A pull
+  request's commits become points after they land, when the next `yidam regen` runs.
+- The base branch is `origin/HEAD`. Without one it is the first of `origin/main`, `origin/master`,
+  `main` and `master`. A clone with none of them writes the table as on the base branch.
+
+**What the gate checks now.** Both `yidam regen --check` and `yidam doctor` regenerate the table
+through the commit the block names, and compare. A table that is behind is no longer stale. A table edited
+by hand still is. So is one that names a commit the history no longer holds. The gate then prints
+the cause: a rebase merge, a squash merge or a force-push.
+
+**The table is no longer forced forward.** Nothing fails while `PRACTICE.md` lags the history.
+Every writer still refreshes it with the other blocks: `yidam regen`, with `--commit` or `--fold`,
+and `yidam run`. On the base branch they write the table they always wrote.
+
+**Your merge button.** A pull request whose block was written with the base branch fetched is safe
+under all three buttons. [`PHASES.md`](../yidam/prelude/PHASES.md) still asks for *Create a merge
+commit*, for the reasons it gives about phases.
+
+### `cohort` says when git could not be asked about a repository
+
+**Nothing to do (#3107).** `yidam cohort` read a git call that failed as an empty answer.
+Nothing changes for a repository git reads. What changes where a git call fails:
+
+- A repository whose history git cannot read is listed as skipped, with git's reason. Before,
+  the reason said it had no commits. Or it was surveyed, with an authored count of 0.
+- `phase-branch-deleted` and `vendored-prelude-unedited` report such a member as not read. Before,
+  the rule was held, or never had an occasion.
+- A member that was not read is in no other count of the norm.
+
+The JSON report gains two fields. Each of `norms` has `unread`, a count of the members git could
+not be asked about. A reading has `unread`, git's reason, only where git failed. Its verdict is
+then `unmeasurable`. The report names no path in a reason unless `--paths` is given.
+
+### `lint` says when git could not be asked for the rest of what it reads
+
+**Nothing to do (#3106).** More checks read a git call that failed as an empty answer. An
+empty answer is what a clean corpus gives. A blob that a partial clone cannot fetch is one
+such call. So is a repository git refuses to open. Each check now names what was not read,
+with git's reason. What changes, only where a git call fails:
+
+- `resolution-scope-unverifiable` names a record whose nodes git could not read. Before, both
+  scope checks passed.
+- `resolution-deliberation-unrecorded` says it could not tell whether the protocol had asked
+  for the rounds. Before, it said that nothing had asked. It stays at Warn.
+- `resolution-independence-mismatch` says the registry was not read at a record's tips. Before,
+  it said a tip named no commit in this clone, or said nothing.
+- `elector-receipt-disagrees` names a seat whose receipts were not read. Before, it passed.
+- `elector-commitments-absent` names a seat whose commitments were not read. Before, the
+  commitments checks passed, or said the file was absent.
+- `elector-signature-unverified` says at Warn that branches could not be listed. Before, it
+  passed.
+- `elector-baseline-undeclared` names each seat where branches, the base branch or a
+  settlement could not be read. Before, it passed, or compared with a partial record.
+- `orphan-in` says it could not date an orphan. Before, it gave a wrong date or none.
+- `lint` prints a warning when it could not hold the baseline to `expire_after`. The exit code
+  is as before.
+- `lint --bless` and `lint --init-baseline` write no baseline when git could not date its entries.
+
+A directory that is no repository, or has no commit, is still reported as nothing. A
+repository git reads without error gets the findings it got before.
+
+### `covers` knows a class by the other names it declares
+
+**Nothing to change (#3098).** It matters only if a class in your corpus has `aliases:`.
+
+A class `organization` can declare `company` as another name. For that word, `yidam covers` said
+`unmatched` and `yidam covers --across` said `matched`. Both now say `matched`, with the kind
+`class`. The MCP `covers` tool gives the same answer, from contract 0.70.0.
+
+`yidam fit` lists the words that `covers` could not place. A word that a class declares with
+`aliases:` leaves that list. A recorded call keeps the `unmatched` count it was written with.
+
+The `aliases:` of a node are not read, as before.
+
+**What to look for.** A question can now be covered where it was not.
+
+### `query --across` finds a class a dependency files under another name
+
+**Nothing to change (#3097).** An answer can hold rows it did not hold before.
+
+`yidam query --across` asked each dependency for a class by the slug you wrote. A dependency that
+files the class under another slug was left out, even where it declares your word. It is now asked
+by its own slug, then its label, then the names it declares with `aliases:`.
+
+- The row shows the class its own corpus files it under, such as `company` for your `organization`.
+- A `class-resolved` line says which word matched, and whether it was a label or another name.
+- A word that names two of a dependency's classes chooses neither. That dependency is left out, and
+  the `corpus-excluded` line names both classes.
+
+The hint on an empty answer offers `--across` for such a dependency. It offers a run only where the
+run will ask that dependency.
+
+`class-resolved` is a new diagnostic code, added in MCP contract 0.69.0.
+
+**What to look for.** A script that counts the rows of a `--across` query may count more of them.
+A shared name is not proof that two corpora mean one thing.
+
+### `migrate` and `rename` read a quoted value and a comment as YAML does
+
+**Nothing to change (#3094).** It matters only where a file has one of the three lines below.
+
+`yidam migrate` and `yidam rename` edit a file one line at a time. They read three kinds of line
+differently from the YAML parser. They now read each as the parser does.
+
+- **`class:gage`, with no blank after the colon.** YAML reads one string, as it reads
+  `https://example.test`. The commands read a key and its value. `yidam migrate class gage station`
+  rewrote that string where it stood in a list of declared values. It is now left alone.
+- **`units: "ft #3"`.** The value ends at its closing quote. The commands cut it at the `#`.
+  `yidam migrate value` refused such a value, and now renames it.
+- **`moved-from: # never moved`.** YAML reads no value and a comment. The commands read the comment
+  as the value. `yidam rename --format json` reported it in `moved_from.from`, which is now empty.
+
+A comment may follow a tab as well as a space. `yidam migrate value` refused a value with such a
+comment beside it. It now renames the value and keeps the comment.
+
+A quoted value that does not close on its own line is not read at all. Neither is one with more
+than a comment after it. A command that finds one refuses, as it does for any line it cannot place.
+
+**What to look for.** A `yidam migrate value` or `yidam rename` that was refused may now go through.
+
+### A private dependency is installed with a token
+
+`yidam tonpa add`, `install` and `update` had no way to authenticate. A private dependency could
+not be installed in CI.
+
+Set `YIDAM_TONPA_TOKEN` to a token that can read the dependency. Nothing is written to a file.
+
+- A `url` dependency is asked with the token as a bearer.
+- An `org/repo` dependency is read through the GitHub API when a token is set.
+- A pinned path with an `https://` remote hands the token to git for that host.
+
+The token is never sent to a host a request redirects to. `YIDAM_TONPA_TOKEN_<NAME>` gives one
+dependency its own token. See [private dependencies](sharing-derivations.md#private-dependencies).
+
+In CI, add a repository secret named `YIDAM_TONPA_TOKEN`. The scaffolded `ci.yml` passes it to
+the install step. Take the new workflow with `mise run yidam-vendor-update`.
+
+A failed fetch that answers 401, 403 or 404 now names the variable on a second line.
+
+### A pinned path dependency is installed in CI from a remote
+
+A dependency's copy under `.yidam/tonpa/` is ignored by git. A CI runner therefore had the lock
+and no corpus to read. Every `cites:` into a dependency failed `lint` there, and passed locally.
+
+The scaffolded `ci.yml` now runs `yidam tonpa install` before its gates. Take the new workflow
+with `mise run yidam-vendor-update`. A fetched bundle needs nothing more.
+
+A pinned path has no sibling on a runner. Name a git remote that holds the pinned commit:
+
+```toml
+[dependencies.sibling]
+path = "../sibling"
+rev = "<full sha>"
+remote = "https://github.com/someone/sibling"
+```
+
+`yidam tonpa add <path>@<rev> --remote <git url>` writes the same. `install` reads the sibling
+when it is there. Otherwise it fetches the commit from the remote and checks it against the lock.
+
+A pinned path with no `remote` fails the new step on a runner, and the message names the key.
+A CLI before this release refuses a `tonpa.toml` that holds `remote`, as it does any unknown key.
+
+### A longer code fence shows a shorter one
+
+**Nothing to do (#3085).** It matters only where a code block opens with more than three
+backticks or tildes.
+
+A block of four backticks can show a block of three. The outer block ended at the inner fence, and
+the rest of the example was read as prose. So `claims` and `status` counted a marker that was
+only shown. `regen` could write into a block in the example. The link checks, `rename` and the
+published page read the same text the same way.
+
+A block now closes as it does in Markdown. The closing fence uses the character of the opening one.
+It is at least as long, and has nothing after it. A backtick fence with another backtick later on
+its line is a code span, and opens no block.
+
+**What to look for.** A count can fall where an example was counted. A block no longer closes at a
+fence with a language name after it. Outside a list, a block that nothing closes still runs to the
+end of the text.
+
+### A scratch directory that could not be removed is named on stderr
+
+**Nothing to do (#3068).** `yidam run`, `yidam serve --bundle` and the `yidam cluster` commands
+work in a scratch directory and remove it. When the removal failed, nothing said so.
+
+A warning now names the directory and the reason. The command's answer and exit code are the same.
+Delete the directory by hand.
+
+`cluster land` and `cluster admit` no longer start `git maintenance` in the background. It could
+write into the scratch clone while the clone was being removed.
+
+### `migrate edge` removes the mirror at the old target
+
+**Nothing to change (#3051).** It matters only if a class declares an edge `direction: in`.
+
+A class may say from its own end that another class authors an edge to it. That is a mirror.
+`yidam migrate edge` rewrote the mirror at the old target to name the new target as the author.
+No class declared that, so the mirror was false.
+
+The mirror is now removed, and its text is kept in the migration record. The dry run says so in a
+sentence. It also says where the new target declares no mirror. A mirror is optional, and the
+command writes none.
+
+The instances are treated as before. Each link that still lands on the old target is listed.
+`yidam lint` reports the same links until you re-point or drop them.
+
+A class file whose `edges:` is not in block style is now refused, with nothing written.
+
+**What to look for.** An earlier `yidam migrate edge` may have left a false mirror in a class
+file. It names a class that does not author the edge. Remove it by hand.
+
+### `migrate class` renames an edge that the class declares at itself
+
+**Nothing to change (#3050).** It matters only if a class declares an edge whose `target:` is itself.
+
+`yidam migrate class` left that edge naming the old class. Every instance linked by it then
+failed `edge-target-class`. The `reach` and `concept` classes of the `streamflow` example each
+declare one.
+
+The edge is now renamed with its class, and so is its mirror.
+
+An edge written as a flow mapping on one line is renamed too. One that is on no line the command
+can rewrite is now a refusal, with nothing written. Write its `target:` on a line of its own.
+
+**What to look for.** A class renamed by an earlier release may still declare an edge at its old
+name. Search each class file for `target:` followed by that name, and write the new one.
+
+### `yidam migrate class` and `merge` keep a nested node's path
+
+**A node in a directory below its class keeps that directory (#3046).** Before, `migrate class a e`
+moved `a/b/x.yml` to `e/x.yml`. It now moves it to `e/b/x.yml`. `migrate merge` had the same fault.
+
+- **Two nodes of one file name went to one path.** `class` exited 0 and only the last was left. `merge`
+  stopped partway, with each file kept in its record.
+- **Links to a nested node broke.** `class` rewrote them to the path the node should have had.
+- `split` already kept the path. It no longer leaves an empty directory behind.
+- `merge` now names both files where the two classes have an instance at one path.
+
+**What to do.** Nothing, unless a class you renamed or merged had nodes in directories below it. If one
+did, run `yidam lint`, which reports each broken link. To find a lost node, look in the migration's
+commit for a deleted file that no `moved-from:` line names. Then restore it with `git`.
+
+### `yidam init` refuses where git ignores a file it would write
+
+An exclude rule could cover some of what `init` writes, from `core.excludesFile` or a `.gitignore`.
+`init` wrote the files, and the `git add -A && git commit` it printed left the covered ones out. The
+gates still passed there, and a clone of the commit held no corpus.
+
+It now refuses before writing anything, and names each ignored file and the rule. Take the rule out
+or narrow it, and run the command again. Outside a git repository `init` refuses as it did before.
+
+### `yidam migrate edge` refuses an edge another class authors
+
+**A relationship the class declares `direction: in` is now refused (#3024).** The report names the class
+that authors it. Before, the command changed both class files and left them contradicting each other.
+
+- A class can declare one relationship both ways. Then only the edge it authors moves.
+- The command is also refused where the class file at the old target does not parse.
+
+**What to do.** Name the class that authors the edge. If you ran this before, read both class files the
+migration record names, and correct each `target:`.
+
+### `yidam migrate retire` names the goals it strands
+
+**`retire` now names each goal with a step at a class it deletes (#3023).** The goal is in
+`.yidam/bench/goals.yml`, and its `anchored` query cannot run once the class is gone. A query whose hop
+ends at the class is one of these. Before, the report did not say so.
+
+- **No query is rewritten.** The report names each goal and gives the reason.
+- In `--format json` a named goal is a row of `unhandled`. There is no new field.
+
+**What to do.** Run `yidam bench` once if you retired a class before. It names each query the ontology
+rejects.
+
+### `intersect diff` withholds a missing property that a failed norm found
+
+**A `missing-property` gap is no longer listed as opened or closed because a norm failed (#3022).** A
+norm that found the gap at one commit and failed at the other asked after no node there. The gap was
+listed as closed, or as opened, with nothing in the subject changed.
+
+- That gap is now in neither `gaps.opened` nor `gaps.closed`. The norm's row under `failures` lists it,
+  in a new field `withheld`. The text report prints a `withheld` line under the failure.
+- Where a norm that did not fail selects the node at the other commit, the gap is listed as before.
+- A gap found at both commits is still counted in `gaps.carried`. The exit status does not change.
+
+### `serve --oauth` refuses a token with a `crit` header
+
+**A token whose header has `crit` is now answered `401` (#3017).** `crit` lists extensions a
+recipient has to understand before it accepts the token. This server understands none. It used to
+ignore the header, which RFC 7515 forbids.
+
+The reason goes to stderr, as for any other refused token. It names the first extension listed.
+
+**What to do.** Nothing, unless stderr now shows this refusal. Then have the provider issue access
+tokens without `crit`.
+
+### `serve --oauth` fetches the key set again once it is an hour old
+
+**A key your provider withdraws now stops working on a running server (#3016).** The server fetched
+the key set again only when a token named a key it did not hold. A withdrawn key could stay accepted
+until a restart.
+
+A key set now has a maximum age: the `max-age` in its `Cache-Control`, between a minute and an hour.
+It is an hour where none is stated. The first request with a token after that fetches the set again.
+
+If the fetch fails, the server keeps the keys it holds. It says on stderr that it is `serving on a
+stale key set`, at most once a minute.
+
+**What to do.** Nothing, if the server can reach `jwks_uri` while it runs. If it could reach it only
+at startup, allow that now, or expect the line above.
+
+### `serve --oauth` keeps its keys when a new key set has none it can use
+
+**Nothing to do (#3015).** The server fetches the key set again when a token names a key it does not
+hold. A new set with no signing key for the configured `algorithms` used to replace the keys held.
+Every token was then answered `401` until a later fetch succeeded or the server restarted.
+
+The server now keeps the keys it holds and says why on stderr. An empty set is kept out as before,
+and stderr now gives the same reason for both.
+
+### `cluster land --drafts` goes on when a scratch clone cannot be removed
+
+**Nothing to do (#3010).** The sweep makes a scratch clone for each draft and removes it. When one
+removal failed, that draft and every draft after it were left for the next sweep. The command then
+exited with an error.
+
+Each draft now has a clone at a path of its own. A failed removal prints a warning on stderr and
+changes no outcome. The draft lands or is refused as it would have been, and so do the rest.
+
+The failure seen came from git itself. `git fetch` starts `git maintenance` in the background,
+which could write into the clone during the removal. The sweep now turns that off for its clones.
+
+### `propose` asks about a decision record again, and closes the question
+
+**A finding on a decision record gets a question, and the question is closed (#2963).** The file is a
+`.yml` in `.yidam/decisions/`. In `cli/v0.37.0` the finding was listed as skipped. Before that a
+question was written there, and nothing removed it.
+
+- **An open question from an earlier release is closed.** `propose` drafts a `close:` once its finding
+  no longer fails the gate. Expect one on the first run if a record still holds such a question.
+- **Another finding of that check in the file is asked about** once the first is fixed.
+- **Only the question changes.** A record you edited stays, and so does a `yidam:` block you wrote in.
+  The run lists each with the reason.
+- **`yidam cluster land --drafts` lands such a draft.** It refuses one that changes anything else in the
+  file. Upgrade the lander with the server, since an older one refuses every draft on a decision record.
+
+**What to do.** Nothing. To keep a question out of a record, name the record and the finding under
+`declines:`, as for a node.
+
+### A file name is not read as a pattern, and keeps its backslash
+
+**Nothing to do (#2952).** It matters only if a file name holds `*`, `?`, `[` or `\`. Those are
+a pattern to git, and yidam passed names that way.
+
+- `catalog fetch`, `source add` and `regen --commit` could refuse over an edit to another file. That
+  was a file the name matches as a pattern. They now check and commit the named file alone.
+- `due` counted the commits of every file that a pinned name matches. It counts those of the pinned file.
+
+`GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS` no
+longer change what a command reads or stages. With one set, `init --example` failed.
+
+On macOS and Linux, a `\` in a file name was read as a `/`. A node at `a/b\x.yml` had the id `a/b/x`,
+which is another node's. Its id is now `a/b\x` in `graph`, `pack` and the exports. `rename` and
+`migrate` now edit such a file. They left its links as they were. A link still cannot reach one,
+because a `\` in a link is a separator.
+
+A repository in a directory whose name ends in a space is now found.
+
+### `yidam catalog` escapes a value it writes, and one goal no longer stops the others
+
+**A catalog value that YAML would misread is now quoted and escaped (#2936).** This is a value in
+`artifacts:` or `location:`, or in a drafted table declaration. Before, a control character was written as
+it was. So was a value such as `~`, `True` or `- a`. The entry could then fail to parse, or read back as
+something else. Values with neither keep their bytes.
+
+- **`migrate property` and `migrate value` rewrite more goals.** A query in `goals.yml` over two lines could
+  stop the rewrite of every other goal. Now only that goal is named and left.
+- **`migrate value` prints a line break in a value as `\n`.** Its `Migrated` line stays on one line.
+
+**What to do.** Nothing, unless a catalog entry has such a value. `yidam lint` names an entry that does
+not parse. For the rest, correct the value by hand.
+
+### More migrations name the goals they strand
+
+**Five more `yidam migrate` steps name goals (#2931).** They are `remove-edge`, `edge`, `promote`, `split`
+and `merge`. Each can leave the `anchored` query of a goal in `.yidam/bench/goals.yml` wrong. Before,
+their reports did not say so.
+
+- **No query is rewritten.** The report names each goal and gives the reason.
+- **`split` and `merge` name each goal with a step at a class whose instances changed.** Such a query can
+  still be right. Read it and decide.
+- In `--format json` a named goal is a row of `unhandled`. There is no new field.
+
+**What to do.** Run `yidam bench` once if you ran one of these steps before. It reports a query the
+ontology now rejects. After a `split`, read the goals that name the class, because `bench` can still run
+them.
+
+### An agent's commit names the model that wrote it
+
+**Nothing to run (#2924).** The vendored conduct guideline has one new rule. A commit an agent
+writes names its model in a `Co-Authored-By:` trailer. An amend or a squash keeps the line.
+
+**What the line is worth.** It records and grants nothing. A missing line means unknown, so your
+older commits need no change. No check reads it.
+
+**What your harness does.** Claude Code adds the line by default, and its `attribution` setting can
+turn it off. Codex does not name the model by default. What Antigravity writes has not been
+checked. [The plugin's README](../yidam/plugin/README.md) says more about both. The scaffold sets nothing.
+
+### A declaration's review names the agents its commit credits
+
+**Nothing to change (#2923).** A `review` has a new optional key, `agents`.
+
+It is a list of the `Co-Authored-By:` values that name an agent, on the commit that wrote the
+declaration. `yidam graph --format json` and `yidam fit --format json` carry it. The text of
+`yidam fit` prints it too. So do the edges of the MCP tool `licensed_edges`, from contract 0.71.0.
+That is the contract this release ships.
+
+**`state` keeps its three words and their meaning.** `attested` beside `agents` is a signed commit
+that an agent took part in. It is not a review.
+
+**An agent is matched by its address.** Two addresses are built in, for Claude Code and Codex.
+[The configuration page](configuration.md#which-co-authors-are-agents) lists them. A person's address
+is not on the list. A missing `agents` means unknown.
+
+**What to look for.** A consumer that validates with `additionalProperties: false` against an old
+copy of the schema must take the new one.
+
+### `lint` warns on a goal whose node is gone, and a later release makes it an error
+
+**A new check, `goal-node-missing`, reads `.yidam/bench/goals.yml` (#2902).** It is a warning in
+0.38 and an error from 0.39. A repository without that file gets no new finding.
+
+**What it reports.** A goal's `expect` can name a node that was deleted, or renamed by hand. No arm of
+`yidam bench` can return that node. The finding gives the goal, the node and the line.
+
+**What to do before 0.39.** Run `yidam lint`. For each finding, correct the id or remove the goal.
+In 0.39 an uncorrected one fails the gate. `yidam lint --bless` in 0.39 records those you mean to keep.
+
+- `yidam rename` and `yidam migrate` already edit the goals they affect, so neither causes a finding.
+- A goal may name a node of a dependency. It is reported only where the installed copy has no such node.
+- A `goals.yml` that `yidam bench` refuses to read is reported by the same check.
+
+### The `stage:` line of `rename` and `migrate` works in every Windows shell
+
+**This affects anyone who runs `yidam rename` or `yidam migrate` on Windows (#2888).** Both print a
+`stage: git add -A …` line to run before the commit. It put single quotes around a path that
+holds a space. `cmd` does not read those as quotes.
+
+On Windows the line now uses double quotes. `cmd`, PowerShell and Git Bash all read those.
+
+No single quoting of some characters works in all three. They are `%`, `$`, `!`, a backtick and a
+curly double quote. A path that holds one is left out of the command. It is printed on a line of its
+own, below a note. Quote it for your own shell and stage it with `git add -A`.
+
+**What to do.** Nothing on macOS or Linux, where the line is unchanged. `--format json` is unchanged
+on every platform.
+
+### `yidam due` can follow a corrected source past the nodes that cite it
+
+**Nothing to do (#2874).** The `superseded` clock lists the nodes citing a source that changed.
+Once each was committed to, it read `ok`. A conclusion resting on one of those nodes was never
+named.
+
+Name the relationships that carry support, and the clock lists those conclusions too:
+
+```toml
+[due]
+superseded_after = 14
+rests_on = ["depends-on"]
+```
+
+Each line gives the path back to the source. A node stays listed until a commit touches it with or
+after the node it rests on. `--strict` fails while one is listed. JSON carries the rows under
+`dependents`, in `yidam due` and `yidam cycle`.
+
+**Setting it can list old work.** A conclusion left alone since an earlier correction is owed at
+once. Name one relationship first and read the count.
+
+**Set it once every reader has this release.** An older binary refuses a config holding the key.
+Without the key, the report is unchanged. See
+[`[due] rests_on`](configuration.md#due-rests_on).
+
+### `yidam init --example` refuses where git ignores one of its files
+
+An exclude rule could cover a file of the example, from `core.excludesFile` or a `.gitignore`.
+`init --example` then wrote every file and failed at `git add`. A second run was refused.
+
+It now refuses before writing anything, and names each ignored file and the rule. Take the rule out
+or narrow it, and run the command again.
+
+### `yidam-vendor-status` no longer calls a diverged ref newer
+
+**Nothing to do (#2857).** The task said a ref was `newer than the pin` whenever your pin did not
+contain it. It now says so only when the ref contains your pin.
+
+A ref on another line of history reads `has diverged from the pin`. An origin that does not hold your
+pin reads `cannot compare`. That run no longer prints a count of changed prelude files, which was
+always 0.
+
+The command it suggests now carries `YIDAM_REF` when you set it. Without it, the update takes the
+newest release instead. The exit code stays 0.
+
+Re-vendor to take the new task.
+
+### `yidam init` quotes a class name that YAML would not read as text
+
+`yidam init --class null` wrote a corpus that failed its own gate. So did `true`, `123` and `1e3`.
+`init` now quotes such a name where it writes it. Ordinary names are written as before.
+
+A corpus already written this way is not changed. Quote the name after each `class:`, `target:` and
+`label:` key by hand, as in `class: "123"`.
+
+### The released binary runs source-pack transforms and typed calculators
+
+**Nothing to do, unless you built from source to get them (#2834).** The default build now
+includes `source-transforms` and `calculators-gluon`. Every released binary carries both.
+Each grows by 6.5 to 8.0 MB, by target.
+
+What the released binary now does that it did not:
+
+- `yidam source add` runs a pack's `describe`. A DOI's draft gets its name, date and description.
+- A `describe` that names a further location is followed, so a DOI reaches its full text.
+- `yidam source search` reads a search endpoint that answers XML or RSS.
+- `yidam source check` admits each transform and runs it over its fixtures.
+- `yidam catalog extract` takes the readings a pack's `extract` declares.
+- `yidam run` invokes a calculator declared as `run = { gluon = "…" }`.
+- `yidam intersect` evaluates a typed measure, where it reported `declined` before.
+
+**What to do.** If you installed with `--features source-transforms` or
+`--features calculators-gluon`, a released binary now serves. A corpus whose CI installs a
+release starts checking its packs' transforms. A transform that was never checked can fail there.
+A typed step that a released binary declined now runs under a bare `yidam run`.
+
+To build without either, pass `--no-default-features` and name the features you want.
+[Installation](installation.md#build-from-source-without-vector-read) shows the form.
+[RFC-0048](rfcs/0048-source-packs.md#6-pure-gluon-transforms) has the measurement for each release target.
+
+### `yidam-vendor-update` takes a branch given in full
+
+**Nothing to do (#2832).** `YIDAM_REF=refs/heads/<name>` failed unless `<name>` was the origin's
+default branch. The update now takes it, and takes `heads/<name>` too. `yidam-vendor-status` reads
+both the same way.
+
+A re-vendor runs the task the repository already holds. Until the next one, give the bare name.
+
+### `intersect diff` leaves out the gap of a norm that failed
+
+**A norm that failed at either commit no longer has its gap listed as opened or closed (#2830).** Its
+`empty-norm` or `unaligned-norm` gap was read as if the norm had been evaluated at both commits. An
+empty norm refused at `head` was listed as a gap that closed.
+
+- That gap is now in none of `gaps.opened`, `gaps.closed` and `gaps.carried`. `gaps.carried` can be a
+  smaller number.
+- The norm is listed under `failures`, as before, with the commit it failed at.
+- No field of the JSON report was added, removed or renamed. The exit status does not change.
+
+### `covers --across` says which corpus names each word, and the `elsewhere` hint reads names
+
+**Nothing to change (#2800).** `yidam covers` and the MCP `covers` tool take a new argument, and a
+call without it is answered exactly as before.
+
+`covers --across` looks each word up in this corpus and in each installed dependency. Every
+matched line names the corpora that matched it, with this corpus as `.`. A `spans` line lists the
+fewest corpora that name every matched word. A live path dependency is read and marked
+`(unpinned)`. With no dependency installed it answers for this corpus and says so.
+
+The MCP tool takes `across: true` for the same answer. A row gains `corpora`, and the answer gains
+`across.corpora` and `across.spans`. All of these are new in MCP contract 0.68.0.
+
+An empty `query` already listed the dependencies holding the class, as `absence.elsewhere`. It
+looked for a directory of the class's name. It now asks each dependency whether it names the
+class. A dependency may do so by slug, by label, or by a name declared with `aliases:`. So a dependency that files the
+class under another name is listed, and the message gives that name.
+
+**What to do.** Nothing. A client that read `absence.elsewhere` may now see a dependency it did
+not see before. [Asking whether the corpus has words for a
+question](cli-reference.md#asking-whether-the-corpus-has-words-for-a-question) has the rest.
+
+### `yidam tonpa split --dry-run` reports what a cut would cross
+
+**Nothing to do (#2799).** This is a new subcommand, and it writes nothing.
+
+```sh
+yidam tonpa split --dry-run parameter --as dependent
+```
+
+It names the classes a split would move to a new corpus. It reports the nodes that move, and the
+edges that cross by relationship and by direction. It reports the catalog entries cited from both
+sides. It lists the class edge declarations, decision records, skills, bench sets and bindings
+that name the other side. Last, it says which corpus would hold the seams, and how many edges
+that corpus would rewrite.
+
+`--as dependent` or `--as dependency` is required. `--format json` puts the report under `cut`.
+
+The command is experimental, so a minor release may change it. Without `--dry-run` it is refused:
+nothing here moves a file yet. [`tonpa split`](cli-reference.md#tonpa-split) has the rest.
+
+### `yidam serve --http` finishes its calls before it stops
+
+**This affects what runs the server (#2780).** `SIGTERM` and `SIGINT` ended it at once, and cut off
+any call in progress. As process 1 in a container it ignored `SIGTERM`, and was killed 30 seconds
+later.
+
+It now takes no new call, answers the calls in progress, and exits 0. It gives them 130 seconds,
+and 2 more for the answers to be written. A server with nothing in progress exits at once. A
+second signal ends the wait.
+
+While it stops, `/readyz` and a new request to `/mcp` answer `503 stopping`. `/healthz` still
+answers `200`. `stopping` is new in the `transport` section of the MCP contract, from 0.67.0.
+
+**What to do.** Give the server more than 132 seconds before you kill it. The cluster component
+now sets `terminationGracePeriodSeconds: 150`, so re-apply it. A manifest of your own needs the
+same line, since the default is 30. Under `docker stop`, pass `--time 150`.
+
+A client that reads `503` from `/mcp` as "still loading" should read the code. `loading` is worth
+a retry against this server, and `stopping` is not. [Stopping](mcp-server.md#stopping) has the
+rest.
+
+### More files say when a corpus is too new for the binary
+
+**An unknown key now names its cause in every strict file, where the pin explains it (#2749).** An
+older binary already said so for the config, the dependency manifest, roles and bindings. It now
+does for these too:
+
+- `.yidam/capabilities.toml`, a gather, and a seat's dispatch declaration.
+- `.yidam/authorship.yml`, a warehouse feed, and `.yidam/corpus/corpus.toml`.
+- `interval:` in a class file, and `refusals:` in `universal.yml`.
+- A source pack, `routes.yml`, and the `policy:` of a kuten profile.
+- The file `yidam serve --oauth` names.
+
+The line names the release to install, and the key follows it. Nothing that was accepted is now
+refused, and no exit code moves. In `yidam lint`, `yidam graph-check` and `yidam source check` the
+line is part of the finding.
+
+**A role refused in an installed dependency opens with a new line.** The installed copy does not
+record its release, so the line says that this binary cannot tell. Update the dependency or the
+binary. A script that matched the first line of that error needs the new one.
+
+A pin that is absent, `unreleased`, or no newer than the binary changes nothing else. See
+[Versioning](versioning.md#how-a-derived-repo-adopts-a-newer-one).
+
+### A session hook stops reading after 20 seconds, and says what it did not read
+
+**This affects a corpus whose `yidam hook stop` or `session-start` is slow (#2724).** The scaffold
+gives each hook 30 seconds. A hook that ran past it was killed. The turn waited all that time, and
+its round was lost.
+
+Both hooks now stop reading after 20 seconds. They record the round with what they have, and name
+each part they did not read:
+
+```text
+yidam: not read: the due clocks (still being read after 20 s); the manifest's steps (not started after 20 s) — `yidam cycle --record` reads every part, with no limit
+```
+
+Such a part is not a clean one. The round record lists it under `unread`, beside what the last round
+to read it saw. The next full round is compared with that. `yidam doctor` warns while the last
+round is partial.
+
+**What to do.** Nothing, or run `yidam cycle --record` when you see the message. The 20 seconds do
+not follow the `timeout` in your own settings. If you raised that for a slow hook, it
+still stops at 20.
+
+### An S3 vault reuses its connections, and the root store is read once
+
+**Nothing to do for a command (#2716).** `vault push`, `vault pull` and the rest opened a new
+connection for each request. Each one also read the operating system's root certificates again.
+
+A command now reads the certificates once and reuses its connections. A push of 100 small
+artifacts to a local listener on macOS went from 21 seconds to 0.3. A retry still opens a new
+connection.
+
+Restart a running `yidam serve` after you add a certificate to the operating system's store. A
+draft left in an S3 vault used to pick up the new certificate without a restart.
+
+### `yidam serve --http` answers calls at once
+
+**Nothing to do (#2715).** The server answered one tool call at a time. A call that waited on a
+remote service held every other call, for up to 122 seconds.
+
+It now answers each connection's call beside the others. A `get_node` is answered while a
+`propose` or a `retrieve` waits on a remote that never answers.
+
+`propose` and `doubt` still run one at a time. A read sent while one of them runs does not wait.
+It answers from the corpus as it was before the write. A read sent after the write was answered
+reads what it wrote, as before.
+
+A client that sent a read beside its own `propose` used to get the corpus after the write. It may
+now get the one before. Wait for the `propose` to answer first.
+
+`[serve] record` lines are appended as calls finish, which is no longer the order they arrived in.
+[Calls at once](mcp-server.md#calls-at-once) has the rest. The stdio server is unchanged.
+
+### `yidam vendor status` reports the pin, and the mise task runs it
+
+**This affects anyone who runs `mise run yidam-vendor-status`.** The report is now a command,
+`yidam vendor status`. It takes `--ref`, `--root` and `--format json`. The task runs it when the
+binary you pinned has it. With an older binary, or none, the task runs the shell it always had.
+
+The words of the report have not changed. Four things around it have:
+
+- `.yidam.toml` is read as TOML. A single-quoted string, a tab, or an inline table is now read.
+  The shell read each of those as empty.
+- A file that is not TOML is refused, and the message names the line.
+- A missing `.yidam.toml`, or a ref the origin does not have, exits 2. The shell exits 1.
+- The report is printed at the end. The shell prints its first lines before it asks the origin.
+
+The shell is fixed too. A comment after a value in `.yidam.toml` became part of the value. So did
+the carriage return of a CRLF file. Both now read correctly in every vendoring and build task.
+
+**What to do.** Re-vendor to take the new task. A script that tests for exit 1 from
+`yidam-vendor-status` should test for any nonzero exit.
+
+### `yidam clone` copies only the root paths it lists
+
+**Nothing to do unless you clone from an old commit (#2710).** `yidam clone` copied every
+tracked path at the template root except the ones a list withheld. It now copies the paths a
+list names, and no others.
+
+A clone of a current release holds the same files as before. A commit with a root path this
+yidam does not list is different. One example is `packages/`, which releases up to `cli/v0.14.0`
+held. A checkout on that tag copied it. `yidam clone --ref cli/v0.14.0` now leaves it behind.
+
+The command prints `Not copied:` and the name of each such path. `yidam overlay` is unchanged.
+
+**What to do.** For a commit that old, run the `yidam` built from that commit.
+
+### `yidam lint` reads a null edge entry as no edge
+
+**A null entry under a class's `edges:` is no longer an edge (#2707).** A `-` with nothing after it
+used to read as an edge with no relationship, no target and no direction. `orphan-in` then stopped
+exempting the class's instances, and no finding named the dash. The SDKs never read it as an edge.
+
+- A `target:` that is null is now no target. Before, `target: ~` named a class called `~`.
+- A class file with either form parses as it did. No `malformed-yaml` message changes.
+
+**What to do.** Nothing. Where a class file holds a stray `-`, `orphan-in` may report fewer nodes.
+
+### `yidam-core` 0.27.0 no longer promises anything about its `yaml` and `frontmatter` modules
+
+**Nothing to do for a corpus (#2706).** No `yidam` command, file or output changes.
+
+**Breaking for a Rust program that reads YAML through `yidam-core`.** The Rust SDK is
+`yidam-core` 0.27.0. Two of its modules are now outside the crate's version promise:
+
+- `yidam_core::yaml`, the YAML reader and its `Value`, `Mapping` and `Number`;
+- `yidam_core::frontmatter`, which finds a header's fences.
+
+Both are the `yidam` CLI's own library. They are in the crate because the CLI's publish needs them.
+No TypeScript or Python SDK has either one.
+
+What changes for you:
+
+- Your code still compiles against 0.27.0. No item was removed or renamed in this release.
+- Both modules are `#[doc(hidden)]`. The crate's pages on docs.rs no longer list them.
+- The crate's semver check no longer reads them.
+- Any later release may change or remove an item in either module. A patch release may too.
+
+If you call either module, pin the crate exactly: `yidam-core = "=0.27.0"`. Read the notes of
+each release before you move the pin.
+
+Every other module keeps its promise, and a breaking change there still takes a minor.
+A field such as `CorpusInstance::extra` holds a `yaml::Mapping`. The field is covered.
+The methods of `Mapping` are not. Read such a field through `to_json()` to stay on covered ground.
+
+We do not know whether anyone outside this repository reads YAML through this crate.
+If you do, say so in an issue: that is what would reopen the decision.
+
+### `lint` says when git could not be asked about a resolution or an elector branch
+
+**Nothing to do (#2703).** Five checks read git history. A git call that failed was read as
+an empty answer. They now tell a failure from an empty answer. What changes:
+
+- `resolution-scope-unverifiable` names each resolution record git could not be asked about,
+  with git's reason. Before, the record read as an uncommitted draft and both scope checks
+  passed.
+- `resolution-scope-unheld` reports nothing for such a record, as before.
+- `elector-baseline-unmet` reports nothing for a branch git could not be asked about. Before,
+  it said at Error that no record carried the declared evolution, or that the branch did not
+  hold it.
+- `elector-baseline-undeclared` names such a branch, with git's reason. Before, it said the
+  branch held no settlement.
+- `elector-holds-unadopted` reports nothing for such a branch, as before.
+
+A directory that is no repository, or has no commit, is still reported as nothing. A
+repository git reads without error gets the findings it got before.
+
+### `migrate`, `rename`, `catalog` and `import` read and write YAML lines by one rule
+
+**Nothing to do (#2703).** Each command found a key on a line by its own rule. Each quoted a
+value and found a header's fences by its own rule too. They now share the parser's. What changes:
+
+- `yidam migrate` rewrites a line whose key is quoted, or has a blank before its colon. It
+  rewrites one whose key follows a list dash by several spaces. Before, it left
+  `"class": gauge` as it was, in a file it moved.
+- `yidam rename` leaves `-target: a.yml` alone. YAML reads that key as `-target`, not as a link.
+- `yidam migrate` quotes a new value that holds `:`, `&` or `*`. It quotes `inf` and `nan` too.
+  A value renamed to `C:\temp` is written `"C:\\temp"`. Every reader takes both as the same text.
+- `yidam catalog fetch` writes a value that holds a `"` in single quotes, with no escapes.
+- A finding's `detail` may hold a line break or a control character. It is now written in
+  double quotes, escaped. Before, the record under it stopped reading. Other details keep
+  their bytes.
+- A `yidam cluster` manifest escapes a line break or a control character in a quoted string.
+- `yidam migrate findings` lifts a question from a catalog entry saved with CRLF line endings.
+- `yidam import notes` reads a header whose `---` line ends in blanks.
+- In `yidam import notes`, a `...` line no longer closes a header. That note is refused by name.
+
+Run `yidam migrate` and `yidam rename` with `--dry-run` first, as before.
+
+### One-time migrations are dropped after twelve minor releases
+
+**A one-time `yidam migrate` lift now has a last release (#2702).** The lifts are `references`,
+`findings`, `routes`, `locations`, `pins` and `used-by`. Two parts of `scaffold` are lifts too: the
+`ci.yml` and `CLAUDE.md` regions, and the hooks in `.claude/settings.json`. The steps that change a
+class are permanent. So are the `--entry` installs of `scaffold`.
+
+- **A lift is carried for twelve minor releases.** That counts the release that introduced it. The
+  next minor release drops it.
+- **Nothing is dropped in this release.** Six lifts are already past that window. They stay for
+  this release, and #3229 removes them. `pins` and `used-by` reach the end of theirs in
+  `cli/v0.39.0`.
+- **`doctor` has a new check, `doctor:retired`.** It reads the release `.yidam.toml` pins. It warns
+  when that release still carried a lift the running binary has dropped. The warning names the last
+  release that carried it. Today it has nothing to report.
+- Every report and every line `migrate` prints is as it was.
+
+**What to do.** Run each lift once with `--dry-run` before you upgrade past the `0.38` series. A
+corpus with nothing to lift says so and writes nothing. Apply and commit any that has work to do.
+[`migrate` subcommands](cli-reference.md#migrate-subcommands) lists them with the release each
+came in.
+
+### `yidam run` kills a step that runs longer than ten minutes
+
+**This affects a corpus with a step that runs longer than ten minutes (#2698).** A step's
+process now has a deadline. Past it, `yidam run` kills the process and every process it started.
+The run fails with exit code 2, and nothing is committed for that step. Before, a step ran for as
+long as it liked, and one that never exited held the run forever.
+
+The deadline is ten minutes unless the capability declares another. It applies to an argv step.
+A typed calculator has its call budget instead.
+
+**What to do.** Declare how long a slow step may run, in `.yidam/capabilities.toml`:
+
+```toml
+[capability.fetch-archive]
+deadline_seconds = 7200
+```
+
+A step that starts a job in the background and exits is also affected. The job is killed at the
+deadline if it still holds the step's output open. Close the job's output, or wait for it.
+
+On a cluster nothing changes unless a capability declares `deadline_seconds`. The pod's own
+deadline still bounds each step there. On Windows only the step's own process is killed.
+
+A local `yidam run` executes the corpus's code as you. The deadline stops a step that hangs, and
+it is not a sandbox. For a corpus you did not write, use [a cluster run](cluster-runs.md).
+[The `run` section](cli-reference.md#run-is-a-plan-and-only-an-operational-commit-advances-your-branch)
+has the detail.
+
+### A relative link in prose opens its entry on the exported page
+
+**Export again to pick this up (#2659).** `yidam export --format web` showed a relative link in a
+node or a catalog entry as raw Markdown. A citation read as
+`[A manual](../../catalog/a-manual.md)`, path and all.
+
+The link now opens that catalog entry or node on the page. A link to a file the page does not hold
+shows only its words. That covers class files, computed results and anything outside the corpus. The
+file as written, at the foot of each entry, still has the path.
+
+Links to other hosts and claim tags are drawn as before. The command and its flags are unchanged.
+
+### `yidam clone` and `yidam overlay` copy the newest release
+
+**Nothing to do for an existing repository (#1323).** Both commands copied the commit the template
+checkout was on. That was usually unreleased `main`, which has no binary, so the new repository
+compiled `yidam`. What changes:
+
+- They copy the newest `cli/v*` release the checkout holds, and say which one.
+- `--ref` names another tag, branch or commit. Use `--ref HEAD` for the old choice.
+- A checkout with no release tag still gives the commit it is on.
+- Uncommitted changes in the checkout are no longer copied. The pin never named them.
+- Seed files under `samudaya/` still come from the checkout. Commit or stage them first.
+
+A template cloned from a directory now pins the address that directory came from. `yidam-build` reads
+a local origin the same way, so an existing pin downloads its release after the next re-vendor.
+
+### `yidam serve --http` on loopback announces itself, and `serve --list` finds it
+
+**This affects anyone who starts the HTTP server on loopback (RFC-0104).** The server now writes
+one small file outside the checkout once its corpus has loaded. It removes the file when it is
+told to stop. A server on any other bind writes nothing.
+
+The file names the endpoint, the corpus root, the domain, the pid, the version and the contract.
+It says whether a token is required, and never holds the token. It sits in a directory only you
+can read. `/healthz` gains a `Yidam-Instance` response header on a server that announces. Its body
+and status are unchanged. This change adds nothing to the MCP contract.
+
+`yidam serve --list` prints the servers that are up, and `--format json` is for a program. It
+asks each one whether it is still there. A killed server is reported as `stale`, and its file is
+removed.
+
+**What to do.** Nothing, unless you do not want the file. Pass `--no-announce` for one server.
+Set `[serve] announce = false` for a corpus, or `YIDAM_SERVE_ANNOUNCE=0` for every server you
+start. The flags, the key and the variables are `experimental`.
+[Finding a running server](mcp-server.md#finding-a-running-server) has the rest.
 
 ## cli/v0.37.0
 
@@ -2170,277 +3383,3 @@ If you built `yidam` for Windows yourself, two things changed:
   `lint-baseline.yml` written on Windows, run `yidam lint --bless` again.
 - The vault cache is now `%LOCALAPPDATA%\yidam\vault` when no other variable names one. `HOME` was used
   before. Set `YIDAM_CACHE_DIR` to keep the old place.
-
-## cli/v0.35.0
-
-### A seat you run yourself says what its `Config` hash covers
-
-**`electors.md` gains an optional `Covers` column (#2610).** It says in words what the seat's
-`Config` hash covers, such as *the system prompt and the tool list*. A seat that `yidam dispatch`
-runs leaves it blank. Its declaration already fixes what the hash covers.
-
-**An agent seat you run yourself now reads as `unrecorded` until it fills in `Covers`.** Before,
-two such seats with different hashes read as `distinct-seats`. Two people can hash one setup
-differently, so that answer was not safe. Nothing changes for these seats:
-
-- a human seat
-- a seat whose branch carries `.yidam/sangha/dispatch/<name>.toml` at the tip that was read
-- seats with the same `Model`, `Version` and `Config`, which still read as `shared-configuration`
-- a seat that leaves `Model`, `Version` or `Config` blank, which was already `unrecorded`
-
-**A settled resolution can gain a finding.** `resolution-independence-mismatch` reports one that
-states `distinct-seats` over such a seat. The finding is Info, so it does not gate. The registry is
-read at the tips the record names, so adding `Covers` today does not clear it. Change the
-record's `independence:` to `unrecorded`, or leave the finding. A record that states no value is no
-longer asked to write `distinct-seats` over such a seat.
-
-**To adopt it,** add the column to your registry after `Config`, and fill it in on each seat's own
-branch. Columns are found by their header, so a registry without it still parses. An older `yidam`
-ignores the column. If your registry already has a `Covers` column of its own, rename that one.
-
-**`PROTOCOL.md` answers two more questions (#2608, #2609).** Your copy was installed once, so add
-these by hand. The first goes at the end of step 4, and the second under "What binds, and what does
-not":
-
-```markdown
-   **Where the positions together entail an important claim that none of them states, you may open
-   a `ma/*` position carrying it**, as `[inference]`, for a later resolution to settle. This is
-   permitted, not required: recording it as an open question under `What remains open` is enough.
-```
-
-```markdown
-- **A later conflict with an abstainer's un-adopted position is an ordinary tension.** When a later
-  resolution reads that position, the conflict becomes an open-question node or a new synthesis
-  like any other.
-```
-
-### `yidam lint --resolve` merges a lint baseline left in conflict
-
-**Two branches that each bless a finding no longer cost one of them its clock (#2607).**
-Run `yidam lint --resolve` during the merge, once every other file is resolved and added. It keeps both
-sides' entries, each with its own `since` and `note`. It stages nothing.
-[Troubleshooting](troubleshooting.md#a-merge-conflicts-in-the-lint-baseline) shows the steps.
-
-**Stop taking one side and running `yidam lint --bless`.** That restarted the other side's `since` and
-dropped its notes. A merge you resolved that way keeps the later `since`, and nothing here repairs it.
-
-**The error on a conflicted baseline now names this command.** It was a YAML parse error before.
-
-### `neighbors` lists what rests on a node
-
-**`yidam neighbors` takes `--in`, `--out` and a repeatable `--rel <relationship>` (#2543).** They
-apply at every hop. `yidam neighbors <node> --in --rel supported-by --depth 5` is the dependents of
-a node. [The reference](cli-reference.md#what-rests-on-a-node) says how an unknown name is reported.
-
-Without a new flag the output is unchanged. Do nothing unless you want the filter.
-
-### `yidam serve --lsp` offers quick fixes
-
-**The language server now answers `textDocument/codeAction` (#2539).** It offers the edits
-`yidam lint --fix` makes, one finding at a time. Your editor applies them, and the server writes no file.
-
-Five of the six checks it covers read Markdown. If your Neovim or Helix configuration starts yidam only for
-YAML, add Markdown to it. [Editor setup](editor-setup.md#neovim) has the new configuration.
-
-If you fix a finding your baseline lists, the gate fails until you remove that entry.
-
-The web editor does not show quick fixes yet.
-
-**A line citation is now checked against the unsaved text of the file it cites.** Before, a link
-with `../` in it was checked against the saved file.
-
-### `yidam lint --fix` makes the repairs that leave no choice
-
-**`yidam lint --fix` edits files for six checks (#2539).** They are the three line-citation checks,
-`property-type`, `broken-prose-link` and `catalog-pin-abbreviated`. Each repairs only a finding with
-exactly one correct edit. Run `yidam lint --fix --dry-run` first to read the diff.
-[The reference](cli-reference.md#checks-and-gates) says when each applies.
-
-**It never writes `.yidam/lint-baseline.yml`.** If it repairs a finding your baseline lists, the gate
-fails until you remove that entry. `--fix` names each one.
-
-**A finding in `lint --format json` may now carry `fix`.** It is a new field, and `format_version` is
-still `"1"`. Each edit says which file and range to replace, what is there now, and what to write.
-Do nothing unless you want to read it.
-
-### The VS Code extension offers quick fixes
-
-**The extension now offers the repairs `yidam lint --fix` makes (#2539).** It offers them one finding at
-a time, with the titles the language server uses. VS Code applies the edit, and you save the file.
-
-You need extension 0.5.0 or later, and `yidam` 0.35.0 or later. With an older `yidam`, the
-extension offers nothing and reports no error.
-
-If a line has changed since the last lint, it is offered nothing. Save the file to lint it again.
-
-### `yidam regen --resolve` settles a merge conflict inside a REGEN block
-
-**Two branches that each add a node no longer need a hand-edited index (#2538).**
-Run `yidam regen --resolve` during the merge. It regenerates each block in conflict and leaves
-every other conflict as it was. It stages nothing.
-[Troubleshooting](troubleshooting.md#a-merge-conflicts-inside-a-regen-block) shows the steps.
-
-**Your `AGENTS.md` does not name it yet.** That file is installed once, so add this to its gate
-section by hand:
-
-```markdown
-**A merge conflict inside a REGEN block** is right on neither side. Resolve and `git add` any
-conflicted node first, then run `yidam regen --resolve`: it regenerates those blocks and lists
-every conflict it left for you. It stages nothing.
-```
-
-**A practice block refreshed during a merge now reads both parents.** It read HEAD alone, so it
-could be stale in the commit that carried it.
-
-### A proposal is reviewed with `propose list` and `propose accept`
-
-**`yidam propose list` shows every open `propose/*` branch (#2537).** It gives each draft's verb and
-files, and says whether the branch still holds the commit it was drafted from.
-
-**`yidam propose accept <commit>...` takes the drafts you name and runs the gate.** A conflict or a
-new failure takes none of them, and your branch stays where it was.
-[The reference](cli-reference.md#reviewing-what-propose-drafted) has each case.
-
-**Deleting a proposal branch does not refuse a draft.** It comes back at the next `HEAD`.
-To refuse one for good, name it under `declines:` in a decision record:
-
-```yaml
-declines:
-  - node: .yidam/corpus/concept/low-flow.yml
-    finding: orphan-in
-```
-
-Class changes are declined as before. An entry under `declines:` that cannot be read is now always
-reported. Before, only a corpus that sets `[propose] revise_class_after` saw it.
-
-In `propose` JSON, `withheld` now lists declined findings beside declined class changes.
-An older binary ignores a `node:` entry, and drafts the finding again.
-Do nothing if you do not use `propose`.
-
-### A norm can list what its rule reads
-
-**A role may name a `reads` property under `[norms]` (#2511).** A norm then lists there the role
-properties its `judges` module or `measures` script reads. A class that leaves one unbound is no
-longer judged or measured by that norm. The norm is `partial`, and the `unbound-term` gap names it.
-
-A norm that lists nothing is evaluated as before, so nothing is owed. To use it, add
-`reads = "reads"` to `role.toml` and declare the property on the norm's class. Then write
-`reads: [decision]` on the norm. An older CLI refuses a `role.toml` that has the key, so upgrade
-every reader of the role first. [RFC-0079 §4](rfcs/0079-rules-read-another-corpus-through-a-role.md#4-translating-selects)
-says what a list covers.
-
-### A link may carry a qualifier its class declares
-
-**An edge in a class file may hold `qualifiers:`, and `yidam query` filters a hop on one (#2496).**
-Each entry is a `name` and a closed list of string `values`. A link then writes the key beside
-`relationship`, such as `status: pending`. The query is `agency -permits[status=pending]-> site`.
-[Class files](configuration.md) says how to declare one.
-[Filtering a hop](cli-reference.md#filtering-a-hop) says how to ask.
-
-**Two new checks are errors and gate.** They are `edge-qualifier-invalid` and `edge-qualifier-value`.
-Neither can fire until a class writes `qualifiers:`. `edge-key-undeclared` is still a warning, and it
-now skips a key that a class declares.
-
-**Run `yidam schema` after declaring one.** Your editor underlines the new key until you do.
-
-**An older `yidam` ignores the declaration.** Its `lint` warns `edge-key-undeclared` on each link that
-carries the key, and does not gate. Its `query` refuses the filtered hop as `parse`. Move every
-checkout and CI pin to this release before you rely on the two checks.
-
-The SDKs, the exports and the MCP tools do not carry link qualifiers yet. Do nothing unless you want
-to declare one.
-
-### A quoted number is no longer read into a number field
-
-**A setting that wants a number now refuses a quoted one, such as `"7"` (#2474).**
-The YAML parser moved to `serde-saphyr` 3.1.0, which reads quoted text as text.
-Releases cli/v0.32.0 to cli/v0.34.0 read the quoted number.
-Earlier releases refused it, as this one does.
-
-To fix a refused file, remove the quotes. The error names the line and the column.
-A property value does not change: a quoted number there was always text.
-
-Both parser versions were compared over 23,653 tracked documents in 23 repositories.
-Every document read to the same tree and was written back to the same bytes.
-
-### `yidam cycle settle` records an act a round tried, kept or undone
-
-**An undone round no longer leaves no trace (#2421).** `yidam cycle settle` records one act, what it
-did to the gates, and why. `yidam cycle acts` lists them. The plugin's `running-a-round` skill now
-calls both.
-
-**The record is a branch named `yidam/acts`.** It appears the first time an act is settled. It shares
-no history with yours, and no report counts it.
-
-**Nothing pushes it.** Run `git push origin yidam/acts` to keep it past the checkout.
-[The reference](cli-reference.md#the-ledger-keeps-what-a-round-tried) says what is stored, and how
-two machines' ledgers join.
-
-**A branch named exactly `yidam` blocks it.** Git cannot hold both names. Rename yours first.
-
-### Open questions in class files are listed, aged and closed
-
-**Your count of open questions may rise.** `propose` can record a question in a class file, and
-`yidam open-questions` and the `questions` clock of `yidam due` read only nodes. Both now read class
-files too. No question is new: each was already in a file. If the clock turns due, a question there
-is older than your `[due] questions_after`.
-
-`yidam open-questions` writes its list into the root `README.md`. If a class file holds a question,
-`yidam regen --check` fails until you run `yidam regen`.
-
-In JSON, `class_questions` is new and `open_questions` is unchanged. `yidam status` and the MCP
-`open_questions` tool still count nodes only.
-
-**`propose` now drafts a `close:` for these.** It does so once the finding is gone, as it already did
-on nodes. [The reference](cli-reference.md#a-question-in-a-class-file) says when.
-
-**`findings-malformed` now reads class files.** It is an error, so a `yidam:` block there that does
-not read as findings fails `yidam lint`. Repair the block, or remove it.
-
-`propose` no longer drafts a question onto a file whose `yidam:` block does not read. The draft
-replaced the block, and lost every record in it.
-
-### `propose` can ask about a gap callers keep hitting
-
-**A new key, `[propose] open_gap_after`, licenses it (#1909).** It is a number of recorded calls.
-Past it, `yidam propose` drafts an `open:` question for a class with no instance, or a relationship
-no instance authors. The question goes in the class file, marked as raised from usage.
-
-Unset, nothing is drafted. To use it, set `[serve] record` and run `yidam record --fold`, since only
-the committed counts are read. [The reference](cli-reference.md#a-question-raised-from-usage) says
-what is skipped and how to decline one.
-
-In `propose` JSON, `open_gap_after` is new. The MCP tool's answer has no new field.
-An older binary refuses a configuration key it does not know. Upgrade every reader before you set it.
-
-### A server other machines reach can take proposals
-
-**`yidam serve --mcp --http --drafts` offers `propose` off loopback (#429).** The server holds no git key.
-It leaves each proposal in your vault as a draft. A scheduled sweep lands it on `propose/<head>`, or
-refuses it and records why.
-
-**Nothing changes until you pass `--drafts`.** Without it `[serve] act` is still refused off loopback.
-The flag needs `--oauth`, `--vault-url` and a caller mapped in `[serve.oauth.authors]`.
-Each draft commits as that person. `doubt` stays on local servers.
-
-- **To land drafts**, run `yidam cluster land --drafts`, or schedule it with
-  `yidam cluster workflow --sweep "*/5 * * * *"`. On S3 the sweep needs to list the bucket under `drafts/`.
-- **To see what became of one**, call `propose` with `draft` set to the id it answered with.
-- **If you call `cluster land` with neither flag**, it now refuses. It takes `--step-output` or `--drafts`.
-
-[Cluster runs](cluster-runs.md#land-what-a-server-drafted) has the permissions and an example overlay.
-
-**The MCP contract is 0.63.0.** Two more things in it affect a client you already run:
-
-- **`propose` takes `draft`.** On a server that drafts, its answer carries a `draft` field, and `written` is null.
-  A client must not read `branch` there as a branch that exists.
-- **`query`, `pack` and `estimate` take a filter on a hop**, as `yidam query` does.
-  They refused one with the code `parse` before.
-
-### `serve --bundle` takes the bundle a landing names
-
-The cluster guide said to serve a landing's `next.bundle`. That bundle is a git bundle, and the
-server could read only a `.yiz`. It failed with "invalid gzip header". It now reads both.
-
-A git bundle brings the corpus's own config. The server applies `[serve] tools` and the rest of it, and
-withholds `act` unless you pass `--drafts`.
