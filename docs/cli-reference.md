@@ -620,7 +620,8 @@ drafts no commit.
 directory ignores itself. `cycle --since-last` reports what arrived and what left since then. A
 branch with no record is told so, which is not the same as nothing having moved.
 
-`cycle --brief` is the report cut to a token budget, 500 by default. `--budget` changes it.
+`cycle --brief` is the report cut to a token budget, 500 by default. `--budget` changes it. A cut
+brief still says what is blocking and what is in flight.
 
 ### The ledger keeps what a round tried
 

@@ -1121,10 +1121,14 @@ fn quiet(report: &CycleReport) -> &'static str {
 /// compaction not one asked where the loop stood. So the acts come first, then the delta, then the halves: a reader cut
 /// short should lose the detail and keep what to do.
 ///
-/// **The budget is `pack`'s arithmetic**, a token per four bytes, and it is a ceiling: lines
-/// are added in that order while they fit, and the brief says how many it left out and where
-/// they are. The header and the closing line are kept whatever the budget, because a brief
-/// that does not say what it is will be read as the whole report.
+/// **The budget is `pack`'s arithmetic**, a token per four bytes, and it is a ceiling. A brief
+/// that fits is printed whole. Otherwise lines are added in that order while they fit, and the
+/// brief says how many it left out and where they are ([`fit`]).
+///
+/// Four lines are kept whatever the budget. The header and the closing line are, because a brief
+/// that does not say what it is will be read as the whole report. The `blocking` and `in flight`
+/// lines are, because they come last and every cut took them first (#3258): a session then
+/// opened without knowing whether a gate would fail.
 pub(crate) fn render_brief(
     report: &CycleReport,
     now: &Round,
@@ -1223,19 +1227,27 @@ pub(crate) fn render_brief(
     } else if owed.is_empty() {
         body.push("owed: nothing is due".to_string());
     } else {
-        body.push("owed:".to_string());
+        // Counted, so that a cut right under this line does not read as nothing owed.
+        body.push(format!("owed: {}", owed.len()));
         capped(owed, &mut body);
     }
+    // The planner's refusal can run to a paragraph, and end with the command to run. It is given
+    // whole where the brief has room, and by its first line where it would cost other lines.
+    let mut shorter = None;
     if let Some(why) = &report.stale_steps_unread {
+        if let Some((first, _)) = why.split_once('\n') {
+            shorter = Some((body.len(), format!("  (steps unread: {first} …)")));
+        }
         body.push(format!("  (steps unread: {why})"));
     }
 
+    let blocking = body.len();
     if report.is_unread(Half::Findings) {
         body.push("blocking: not read".to_string());
     } else if report.blocked.is_empty() {
         body.push("blocking: nothing".to_string());
     } else {
-        body.push("blocking:".to_string());
+        body.push(format!("blocking: {}", report.blocked.len()));
         capped(
             report
                 .blocked
@@ -1253,12 +1265,13 @@ pub(crate) fn render_brief(
         );
     }
 
+    let in_flight = body.len();
     if report.is_unread(Half::InFlight) {
         body.push("in flight: not read".to_string());
     } else if report.in_flight.is_empty() {
         body.push("in flight: nothing".to_string());
     } else {
-        body.push("in flight:".to_string());
+        body.push(format!("in flight: {}", report.in_flight.len()));
         capped(
             report
                 .in_flight
@@ -1269,27 +1282,61 @@ pub(crate) fn render_brief(
         );
     }
 
-    // Fill to the ceiling. The cut-off note's own length is reserved up front, at the longest
-    // it can be, so adding it cannot push a brief that fit over the budget.
+    let pinned = [blocking, in_flight];
+    fit(&header, body, shorter, &pinned, footer, budget)
+}
+
+/// `header`, `body` and `footer`, one to a line, cut to `budget` tokens.
+///
+/// Whole where it fits, and whole with the entry `shorter` names replaced where that is enough.
+/// Otherwise the lines of `body` are added in order until one does not fit, those at `pinned` are
+/// kept wherever they fall, and a note counts the rest. The note's length is reserved only here:
+/// reserved for a brief that fits, it cut lines to make room for itself (#3258).
+fn fit(
+    header: &str,
+    mut body: Vec<String>,
+    shorter: Option<(usize, String)>,
+    pinned: &[usize],
+    footer: &str,
+    budget: usize,
+) -> String {
     let ceiling = budget.saturating_mul(4);
+    let whole = |body: &[String]| {
+        let text = format!("{header}\n{}\n{footer}", body.join("\n"));
+        (text.len() <= ceiling).then_some(text)
+    };
+    if let Some(text) = whole(&body) {
+        return text;
+    }
+    if let Some((at, line)) = shorter {
+        body[at] = line;
+        if let Some(text) = whole(&body) {
+            return text;
+        }
+    }
+
     let note = |left: usize| {
         format!("({left} more line(s) past the {budget}-token budget — `yidam cycle`)")
     };
-    let reserved = header.len() + 1 + footer.len() + 1 + note(body.len()).len() + 1;
+    // At the longest the note can be, so adding it cannot push the brief over the budget.
+    let mut used = header.len() + 1 + note(body.len()).len() + 1 + footer.len();
+    used += pinned.iter().map(|&i| body[i].len() + 1).sum::<usize>();
+
     let mut out = format!("{header}\n");
-    let mut used = reserved;
-    let mut kept = 0;
-    for line in &body {
-        if used + line.len() + 1 > ceiling {
-            break;
+    let mut left = 0;
+    for (i, line) in body.iter().enumerate() {
+        if !pinned.contains(&i) {
+            if left > 0 || used + line.len() + 1 > ceiling {
+                left += 1;
+                continue;
+            }
+            used += line.len() + 1;
         }
-        used += line.len() + 1;
         out.push_str(line);
         out.push('\n');
-        kept += 1;
     }
-    if kept < body.len() {
-        out.push_str(&note(body.len() - kept));
+    if left > 0 {
+        out.push_str(&note(left));
         out.push('\n');
     }
     out.push_str(footer);
