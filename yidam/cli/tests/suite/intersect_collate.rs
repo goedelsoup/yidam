@@ -1550,6 +1550,13 @@ fn a_moved_seat_makes_its_own_column_stale() {
 /// other side: the file without that seat, committed, lands the other columns, and they are
 /// the columns the three-seat table gave.
 #[test]
+fn a_table_in_a_later_format_stops_the_landing_and_is_left_as_it_is() {
+    let (_tmp, root, _) = landable_world();
+    land(&root, "reviewing").ok();
+    crate::intersect::a_later_record_stops(&root, LANDED, |root| land(root, "reviewing"));
+}
+
+#[test]
 fn an_unpinned_seat_refuses_the_landing_and_the_file_without_it_lands_the_rest() {
     let (_tmp, root, pins) = landable_world();
     // Every pin but tidewater's, which is read where it sits.

@@ -13,7 +13,8 @@
 //! `package`, and this module holds the same check over the bytes before it commits them.
 //!
 //! The order is evaluate, refuse, build, read back, commit. Everything before the commit
-//! only reads, so a landing that stops has written nothing.
+//! only reads, so a landing that stops has written nothing. A record a later yidam landed is
+//! refused before the evaluation ([`refuse_later`]).
 //!
 //! `intersect collate <name> --land` lands a collation the same way, with a row per cell, and
 //! refuses the whole table where one seat is not pinned or one cell was withheld (RFC-0086,
@@ -31,6 +32,8 @@ use super::print::print_run;
 use super::report::{Basis, FileRow, Gap, NormRow, RunReport};
 use crate::cmd::operational::{Commit, Writer};
 use crate::derive::{Package, PackageFile};
+use crate::newer::PinAt;
+use crate::record_format::{self, Answer};
 use crate::report::Format;
 
 /// Who a landed record is authored by: the command, not the person at the keyboard. The
@@ -88,6 +91,30 @@ fn files(rows: &[FileRow]) -> Vec<PackageFile> {
             sha256: f.sha256.clone(),
         })
         .collect()
+}
+
+/// Refuse where `text`, the record `file` names, is in a later format (#3301). A landing writes
+/// the record whole, so it would drop what that format added.
+///
+/// A record that does not parse holds no row to keep, and is landed over.
+pub(crate) fn refuse_later(file: &str, text: &[u8], pin: &PinAt) -> Result<()> {
+    match record_format::json::<serde::de::IgnoredAny>(file, text, FORMAT_VERSION) {
+        Answer::Newer(newer) => {
+            let error = anyhow::Error::from(newer).context("nothing was landed");
+            Err(crate::newer::explain(error, pin))
+        }
+        Answer::Current(_) | Answer::Older(_) | Answer::Unreadable(_) => Ok(()),
+    }
+}
+
+/// [`refuse_later`] over the record this checkout holds for `name`.
+fn refuse_later_here(root: &Path, name: &str) -> Result<()> {
+    let path = record_path(name);
+    match std::fs::read(root.join(&path)) {
+        Ok(text) => refuse_later(&path, &text, &PinAt::Disk(root.to_path_buf())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("reading {path}")),
+    }
 }
 
 /// A dependency seat must be the copy `tonpa.lock` pins, or the row could not say what it
@@ -393,6 +420,7 @@ pub(crate) fn prepare(root: &Path, name: &str) -> Result<Prepared> {
     if !one_segment(name) {
         bail!("`{name}` is not a binding's name: --land takes one name, with no `/` in it");
     }
+    refuse_later_here(root, name)?;
     let (report, basis) = evaluate_binding(root, name)?;
 
     let local_subject = report.subject.corpus == ".";
@@ -688,6 +716,7 @@ pub(crate) fn prepare_collation(
     if !one_segment(name) {
         bail!("`{name}` is not a collation's name: --land takes one name, with no `/` in it");
     }
+    refuse_later_here(root, name)?;
     let template = Template::load(root, name)?;
     let columns = match columns {
         Some(columns) => columns,

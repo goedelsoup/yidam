@@ -49,8 +49,12 @@ path = ".yidam/runs/intersect/**/*.json"
 version = "src/cmd/intersect/land.rs#FORMAT_VERSION"
 kept = "committed"
 read_by = "`derive check`"
-newer = "`derive check` does not read the version. `intersect --land` replaces the record."
-gap = "#3301"
+newer = "`derive check` does not read the version. `intersect --land` stops, and leaves the record as it is."
+shown_by = [
+    "cli/tests/suite/intersect.rs::a_record_in_a_later_format_stops_the_landing_and_is_left_as_it_is",
+    "cli/tests/suite/intersect_collate.rs::a_table_in_a_later_format_stops_the_landing_and_is_left_as_it_is",
+    "cli/tests/suite/cluster_run.rs::a_later_record_stops_the_pod_and_the_lander",
+]
 sources = ["src/derive/records.rs", "src/cmd/intersect/report.rs"]
 
 [[format]]
