@@ -367,7 +367,8 @@ pub const GROUPS: &[Group] = &[
 ///
 /// `tonpa` was on this list until it joined the default set. It is off it now on purpose:
 /// an entry here is a licence for a command to be missing, and `tonpa` is no longer
-/// allowed to be. Anything that drops it from the build should fail this test.
+/// allowed to be. Anything that drops it from the build should fail
+/// `every_grouped_command_exists_in_this_build`, in `main.rs`.
 ///
 /// `index build` and `index push` left it when `vector-read` joined the default set. Both are
 /// declared in every build and answer with the feature they lack, so neither was ever absent
@@ -555,24 +556,9 @@ mod tests {
     // That every command is in a group is `tests/suite/command_roster.rs`'s to hold, with the
     // other decisions a new command owes, so that one failure names them all (#2692).
 
-    /// The other direction: a group naming a command that does not exist prints nothing and
-    /// looks fine, so nothing would ever catch the typo.
-    #[test]
-    fn every_grouped_command_exists_in_this_build() {
-        let compiled: Vec<String> = compiled().into_iter().map(|(n, _)| n).collect();
-        let phantom: Vec<&str> = grouped()
-            .into_iter()
-            .filter(|name| !compiled.contains(&name.to_string()))
-            .filter(|name| !FEATURE_GATED.contains(name))
-            .collect();
-        assert!(
-            phantom.is_empty(),
-            "grouped but not a subcommand of this build: {phantom:?}\n\
-             If the build is `--no-default-features`, the build is what is wrong and not the \
-             grouping: the light build is the `default` set, and the note on the `reports` \
-             feature in Cargo.toml says why naming that feature alone does not produce one."
-        );
-    }
+    // That no group names a command this build lacks is a test of the binary's, in `main.rs`.
+    // It is meant to fail in a build without `tonpa`, and the library's tests are run with no
+    // feature on (`mise run test-lib-no-features`), where the binary's are not.
 
     #[test]
     fn no_command_is_in_two_groups() {
