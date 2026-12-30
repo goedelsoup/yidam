@@ -2,7 +2,7 @@
 
 Research, 2026-12-30. It covers how a corpus refers to things, how those references go stale, and
 what yidam detects and repairs. It was read and run against `main` at `7bb1d8d46` (`yidam 0.37.0`).
-No product code was changed and nothing was filed.
+No product code was changed. Three issues were filed afterwards, on the owner's word: see section 7.
 
 The prompt was #2693, where this repository's own docs cited code by line number. That work is one
 input here. PR #3251 answered it for the docs and merged on the day of this study; nothing below
@@ -548,7 +548,7 @@ Section 5.6. The measured cost of computing it is too low to justify a second co
 
 ## 7. Draft issue text
 
-Nothing below is filed.
+Filed on 2026-12-30 in the `cli/v0.39.0` milestone, as #3253, #3254 and #3255 in this order.
 
 ### 7.1 `rename` leaves prose links, local citations and `references:` to a renamed node
 
