@@ -11,7 +11,7 @@
   - #1452 (`phase settle --merge`), whose checks and author this keeps.
   - #2406 (run budgets)
   - #2421 (the ledger of acts). §6 reads both.
-  - RFC-0078 §8, proposed for #2923 (the agents a commit names). §2 reads the same line.
+  - RFC-0078 §8 (the agents a commit names, #2923). §2 reads the same line.
   - RFC-0091 (a claim may rest on a decision record). It is why §4 keeps an undecided record
     out of that directory.
   - RFC-0012, which divides weight from record. A mandate gives an agent's work no weight.
@@ -137,7 +137,7 @@ honours a record only when all of these hold:
 
 - it is committed on the baseline, and the checkout's copy matches;
 - the commit that wrote its `mandate:` block touches no other file;
-- that commit names no agent and no tool, by the reading RFC-0078 §8 proposes.
+- that commit names no agent and no tool, by the reading RFC-0078 §8 makes.
 
 **This prevents a mistake. It does not prove who typed the command.** In the 22 corpora #2923
 measured, 95% of commits to class files name an agent, so an ordinary agent session would leave the

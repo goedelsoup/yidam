@@ -1650,6 +1650,10 @@ export interface YidamReportEnvelope {
            * The writer's full 40-hex object name, never abbreviated.
            */
           commit: string;
+          /**
+           * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+           */
+          agents?: string[];
         };
         properties: {
           name: string;
@@ -1678,6 +1682,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         edges: {
@@ -1711,6 +1719,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         /**
@@ -1834,6 +1846,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         /**
@@ -1874,6 +1890,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
       }

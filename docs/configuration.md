@@ -1588,6 +1588,7 @@ before: the keys are omitted, not empty.
 the classes, properties and edges of the `yidam graph` report. It holds a `state` and the `commit` that
 wrote the content. The state is `drafted`, `attested` or `unattested`. `attested` depends on the
 reading clone's signing configuration and gates nothing. The key is omitted where history cannot say.
+It can also name [the agents that commit credits](#which-co-authors-are-agents).
 See [RFC-0078](rfcs/0078-a-declaration-reads-its-review-from-history.md).
 
 **`outgoing: optional` exempts a class from `orphan-out`.** Some classes end a path: a
@@ -1595,6 +1596,36 @@ reading, a measurement, a leaf the rest of the graph points at. Their instances 
 and are complete. Declaring it on the class means `orphan-out` does not fire for any of its
 instances. It is per class, never per node, so the exemption is reviewed where the ontology is.
 Any other value, or none, is `required`.
+
+### Which co-authors are agents
+
+A `review` also carries `agents` when the commit that wrote the content names an agent as a
+co-author. It is a list of those `Co-Authored-By:` values, as written and in order:
+
+```json
+"review": {
+  "state": "attested",
+  "commit": "5f0c2b9e7a414d0c9d3e6a1b8c2f7e55d1a4b3c6",
+  "agents": ["Claude Opus 5.6 <noreply@anthropic.com>"]
+}
+```
+
+**`attested` beside `agents` is not a review.** It is a signed commit that an agent took part in.
+No field says that a person read the declaration.
+
+**A co-author is an agent by its address.** The address in angle brackets must be one of these. Case
+does not matter:
+
+| Address | Written by |
+|---|---|
+| `noreply@anthropic.com` | Claude Code |
+| `noreply@openai.com` | Codex, when its attribution is on |
+
+The name is never read, so a person called Claude does not match. The list is built in, and no
+setting changes it.
+
+**No `agents` key means unknown.** A harness can leave the line out, and a rewritten message can
+drop it. Git must read the line as a trailer, so one in the body of the message does not count.
 
 ## Environment variables
 

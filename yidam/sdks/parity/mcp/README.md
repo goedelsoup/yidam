@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.70.0",
+    "contract": "0.71.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -1134,6 +1134,19 @@ about one corpus. `cases/covers/a-class-is-named-by-a-declared-other-name.json` 
 A node's own `aliases:` are in neither vocabulary. Whether they should be is not decided.
 
 A word that was unmatched can now be matched, so this is a minor.
+
+## The agents a declaration's commit names (contract 0.71.0)
+
+An edge's `review` from `licensed_edges` gains an optional `agents` (RFC-0078 §8, #2923). It lists the
+`Co-Authored-By:` values of the writer commit whose address is a known agent harness's, as written.
+
+- **`state` does not change.** `attested` beside `agents` is a signed commit an agent took part in,
+  and not a review.
+- **It is absent when no line matches**, never null and never empty. Absent means unknown.
+- **The addresses are in the tool's notes.** A server that knows none of them omits the key.
+
+No case here asserts it. The harness commits a corpus as an ordinary author with no trailer, so
+yidam's own tests hold it. A new optional key on one tool's answer, so this is a minor.
 
 ## A reader's question (contract 0.50.0)
 
