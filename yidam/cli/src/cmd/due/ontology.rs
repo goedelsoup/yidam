@@ -28,7 +28,6 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::path::Path;
 
 use super::{Actor, Clock, State};
 use crate::cmd::fit;
@@ -55,7 +54,8 @@ fn day(landing: &Landing) -> String {
 }
 
 /// Read the age from history. `Err` is why it cannot be read.
-fn age(root: &Path) -> Result<Age, String> {
+fn age(read: &Corpus) -> Result<Age, String> {
+    let root = read.root();
     // Read as no commits, a history git could not list is an ontology reviewed just now.
     let asked = |why| format!("git could not be asked: {why}");
     if !unread::history_is_whole(root).map_err(asked)? {
@@ -66,7 +66,7 @@ fn age(root: &Path) -> Result<Age, String> {
         return Err("no class file is committed".to_string());
     };
 
-    let records = crate::corpus::load_decisions(root, &crate::paths::yidam_decisions_dir(root));
+    let records = read.decisions();
     let reviews: Vec<_> = records
         .iter()
         .filter(|r| r.decision.reviews_ontology())
@@ -115,13 +115,12 @@ fn age(root: &Path) -> Result<Age, String> {
 }
 
 /// `after` is `[due] ontology_after`.
-pub(crate) fn clock(root: &Path, after: Option<usize>) -> Clock {
-    let read = Corpus::open(root);
+pub(crate) fn clock(read: &Corpus, after: Option<usize>) -> Clock {
     let classes = read.classes().len();
     let age = if classes == 0 {
         Err("this corpus defines no class".to_string())
     } else {
-        age(root)
+        age(read)
     };
 
     let Some(after) = after else {
@@ -146,7 +145,7 @@ pub(crate) fn clock(root: &Path, after: Option<usize>) -> Clock {
         return Clock::new(Clock::ONTOLOGY, QUESTION, State::Ok, age.detail).at(interval);
     }
 
-    let report = fit::fit_data(&read, None, &HashMap::new(), &Reviews::default());
+    let report = fit::fit_data(read, None, &HashMap::new(), &Reviews::default());
     let ranked = fit::worst_first(&report);
     let first: Vec<String> = ranked
         .iter()

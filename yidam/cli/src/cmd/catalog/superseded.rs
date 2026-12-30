@@ -733,7 +733,7 @@ impl Touched {
 
 /// The nodes citing each catalog entry, keyed by the entry's normalized path.
 pub(crate) fn citing_nodes(root: &Path) -> HashMap<PathBuf, Vec<String>> {
-    Cites::read(root, &[]).by_entry
+    Cites::read(&Corpus::open(root), &[]).by_entry
 }
 
 /// What the clocks ask of the corpus's links, from one read of it.
@@ -749,15 +749,15 @@ pub(crate) struct Cites {
 }
 
 impl Cites {
-    /// Read `root`'s corpus. `rests_on` is `[due] rests_on`: the relationships whose author rests
-    /// on their target. Compared as written, as `unlicensed-edge` compares them.
-    pub(crate) fn read(root: &Path, rests_on: &[String]) -> Self {
-        if !crate::paths::yidam_corpus_dir(root).exists() {
+    /// Read `corpus`, which the caller opened. `rests_on` is `[due] rests_on`: the relationships
+    /// whose author rests on their target. Compared as written, as `unlicensed-edge` compares
+    /// them.
+    pub(crate) fn read(corpus: &Corpus, rests_on: &[String]) -> Self {
+        if !corpus.dir().exists() {
             return Self::default();
         }
-        let corpus = Corpus::open(root);
         let mut out = Self {
-            by_entry: super::audit::draws_on(&corpus)
+            by_entry: super::audit::draws_on(corpus)
                 .into_iter()
                 .map(|(k, v)| (k, v.nodes))
                 .collect(),

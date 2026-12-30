@@ -861,7 +861,7 @@ pub(crate) fn read_halves(
 
     say(Read::Began(Half::Due));
     let owed = crate::cmd::due::read_clocks_with_phases(
-        root,
+        &crate::corpus::Corpus::open(root),
         cfg,
         today,
         &crate::env::Env::process(),
