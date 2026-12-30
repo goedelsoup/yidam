@@ -139,7 +139,9 @@ Opening the page asks nothing of another host. Search matches words. Where the b
 index, a button offers search by meaning and says what it downloads. Query embedding then follows
 `embed.config.json` (transformers.js, matching dtype), and retrieval is in-memory cosine over the
 Arrow index. When WebGPU is available, a chat panel offers generation via WebLLM, grounded in the
-index's rows, after explicit download consent. Without WebGPU the panel says so. A graph view beside search draws every node
+index's rows, after explicit download consent. Where no index is loaded, chat is grounded in the
+nodes that share words with the question, then in the rest, up to 8,000 bytes. Without WebGPU the
+panel says so. A graph view beside search draws every node
 and link in the corpus. It filters by class and by standing, and a node opens its detail
 view. Standing is drawn by shape as well as colour. A node left without links is drawn in a
 band below the rest. The layout is deterministic, so one corpus draws one picture. The UI

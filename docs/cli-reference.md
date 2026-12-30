@@ -179,7 +179,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 | Flag | Effect |
 |---|---|
 | `--commits` | Also check the git log against the [commit vocabulary](what-yidam-is.md#two-kinds-of-commits-and-no-others) |
-| `--range <RANGE>` | Restrict `--commits` to a revision range, e.g. `main..HEAD` |
+| `--range <RANGE>` | Restrict `--commits` to a revision range, e.g. `main..HEAD`. One that names no commit here is refused |
 | `--explain` | Print each check's rationale beside its findings |
 | `--warn` | Report findings but always exit 0 |
 | `--bless` | Rewrite `.yidam/lint-baseline.yml` from this run instead of gating on it |

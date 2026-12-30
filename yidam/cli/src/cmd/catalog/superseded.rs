@@ -352,7 +352,7 @@ fn latest_changed_move<'a>(
                 })
             })
             .collect();
-        let Some(answers) = resolve(&dir, &queries) else {
+        let Ok(answers) = resolve(&dir, &queries) else {
             continue;
         };
         for (q, a) in queries.iter().zip(answers) {
@@ -465,8 +465,8 @@ pub(crate) struct CatalogLog {
 }
 
 impl CatalogLog {
-    /// The history reachable from `heads`. `None` when git cannot answer at all.
-    pub(crate) fn read(root: &Path, catalog: &str, heads: &[&str]) -> Option<Self> {
+    /// The history reachable from `heads`, or why git could not read it.
+    pub(crate) fn read(root: &Path, catalog: &str, heads: &[&str]) -> anyhow::Result<Self> {
         // `--relative`, so a path is named from `root` as the entries are (#2826).
         let listing = crate::git::Git::new(root)
             .args([
@@ -481,8 +481,7 @@ impl CatalogLog {
             ])
             .revs(heads)
             .paths([catalog])
-            .nul_fields()
-            .ok()?;
+            .nul_fields()?;
         let mut log = Self {
             commits: Vec::new(),
             by_path: HashMap::new(),
@@ -505,7 +504,7 @@ impl CatalogLog {
                 });
             }
         }
-        Some(log)
+        Ok(log)
     }
 
     /// The author date of the last commit to touch each path, as `YYYY-MM-DD`.
@@ -568,8 +567,10 @@ impl CatalogLog {
 /// later restore as every digest arriving at once. A merge contributes nothing either, as it
 /// did under `--follow`: `log` prints no diff for one.
 ///
-/// Every revision of every entry is read in one `cat-file` process.
-fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Vec<Revision>> {
+/// Every revision of every entry is read in one `cat-file` process. `None` for an entry with a
+/// revision git could not return: without it, a version that arrived there reads as one that
+/// arrived later, or as none (#3138).
+fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Option<Vec<Revision>>> {
     let touches: Vec<Vec<(usize, String)>> = rels.iter().map(|r| log.touches(r)).collect();
     let mut shas: Vec<String> = touches
         .iter()
@@ -578,12 +579,21 @@ fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Vec<Revision
         .collect();
     shas.sort();
     shas.dedup();
-    let blobs = crate::cmd::lint::history::read_blobs(root, &shas);
+    // Asked again, and only then, for what git did return: one lost blob is its entry's to
+    // answer for and not the catalog's.
+    let (blobs, whole) = match crate::cmd::lint::history::blobs(root, &shas) {
+        Ok(blobs) => (blobs, true),
+        Err(_) => (crate::cmd::lint::history::read_blobs(root, &shas), false),
+    };
     let mut parsed: HashMap<&str, (Vec<CatalogArtifact>, Vec<CatalogLocation>)> = HashMap::new();
     touches
         .iter()
         .map(|t| {
-            t.iter()
+            if !whole && t.iter().any(|(_, blob)| !blobs.contains_key(blob)) {
+                return None;
+            }
+            let revisions = t
+                .iter()
                 .filter_map(|(at, blob)| {
                     let commit = log.commits.get(*at)?;
                     let (artifacts, locations) = match parsed.get(blob.as_str()) {
@@ -605,7 +615,8 @@ fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Vec<Revision
                         locations,
                     })
                 })
-                .collect()
+                .collect();
+            Some(revisions)
         })
         .collect()
 }
@@ -910,6 +921,10 @@ pub(crate) fn read<'a>(
     let mut touched: Option<Option<Touched>> = None;
 
     for ((path, _), history) in entries.into_iter().zip(histories) {
+        let Some(history) = history else {
+            out.unread += 1;
+            continue;
+        };
         // Held in the working tree and in no commit: not yet a version anything was read
         // against, and a `refresh:` commit is what makes it one.
         let digested = latest_supersession(&history).map(|(rev, digest)| {

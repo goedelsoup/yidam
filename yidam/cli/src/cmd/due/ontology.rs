@@ -33,6 +33,7 @@ use std::path::Path;
 use super::{Actor, Clock, State};
 use crate::cmd::fit;
 use crate::cmd::lint::history::{self, Landing};
+use crate::cmd::lint::unread;
 use crate::cmd::review::Reviews;
 use crate::corpus::Corpus;
 
@@ -54,12 +55,15 @@ fn day(landing: &Landing) -> String {
 }
 
 /// Read the age from history. `Err` is why it cannot be read.
-fn age(root: &Path) -> Result<Age, &'static str> {
-    if !crate::git::history_is_whole(root) {
-        return Err("this clone does not hold the whole history");
+fn age(root: &Path) -> Result<Age, String> {
+    // Read as no commits, a history git could not list is an ontology reviewed just now.
+    let asked = |why| format!("git could not be asked: {why}");
+    if !unread::history_is_whole(root).map_err(asked)? {
+        return Err("this clone does not hold the whole history".to_string());
     }
-    let Some((first, last)) = history::class_landings(root) else {
-        return Err("no class file is committed");
+    let landings = unread::asked(root, history::class_landings(root)).map_err(asked)?;
+    let Some((first, last)) = landings else {
+        return Err("no class file is committed".to_string());
     };
 
     let records = crate::corpus::load_decisions(root, &crate::paths::yidam_decisions_dir(root));
@@ -67,17 +71,18 @@ fn age(root: &Path) -> Result<Age, &'static str> {
         .iter()
         .filter(|r| r.decision.reviews_ontology())
         .collect();
-    let landed = history::review_landings(root, &reviews);
+    let landed = history::review_landings(root, &reviews).map_err(asked)?;
+    let after = |sha: &str| history::corpus_commits_after(root, sha).map_err(asked);
 
     // The review with the fewest commits after it, not the newest date: what a branch wrote
     // beside a review is unread by it, and a committer's clock says nothing about that.
     let latest = reviews
         .iter()
         .zip(&landed)
-        .filter_map(|(r, l)| {
-            let l = l.as_ref()?;
-            Some((history::corpus_commits_after(root, &l.sha)?, r.id(), l))
-        })
+        .filter_map(|(r, l)| Some((r, l.as_ref()?)))
+        .map(|(r, l)| Ok((after(&l.sha)?, r.id(), l)))
+        .collect::<Result<Vec<_>, String>>()?
+        .into_iter()
         .min_by_key(|(commits, ..)| *commits);
 
     let (commits, mut detail) = match latest {
@@ -89,8 +94,7 @@ fn age(root: &Path) -> Result<Age, &'static str> {
             ),
         ),
         None => {
-            let commits = history::corpus_commits_after(root, &first.sha)
-                .ok_or("the commits since the first class file could not be counted")?;
+            let commits = after(&first.sha)?;
             (
                 commits,
                 format!(
@@ -115,7 +119,7 @@ pub(crate) fn clock(root: &Path, after: Option<usize>) -> Clock {
     let read = Corpus::open(root);
     let classes = read.classes().len();
     let age = if classes == 0 {
-        Err("this corpus defines no class")
+        Err("this corpus defines no class".to_string())
     } else {
         age(root)
     };

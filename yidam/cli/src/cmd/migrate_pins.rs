@@ -408,7 +408,7 @@ fn confirm(
     let mut commits: BTreeSet<String> = BTreeSet::new();
     // The object's own id must start with the word: a branch named `defaced` resolves too.
     let mut ask = |dir: &Path, words: &mut Vec<String>| -> Option<()> {
-        let answers = resolve_commits(dir, words)?;
+        let answers = resolve_commits(dir, words).ok()?;
         let mut answers = answers.into_iter();
         words.retain(|w| {
             let named = match answers.next() {
@@ -487,11 +487,15 @@ fn locate(
             .collect()
     };
     let all: Vec<&Dated> = dated.iter().map(|(d, _)| d).collect();
-    let Some(here) = resolve(root, &queries(&all)) else {
-        report
-            .blocked
-            .push("git cannot read this repository, so no commit can be resolved".into());
-        return None;
+    let here = match resolve(root, &queries(&all)) {
+        Ok(here) => here,
+        Err(why) => {
+            report.blocked.push(format!(
+                "git cannot read this repository, so no commit can be resolved: {}",
+                crate::yaml_text::one_line(&why.to_string())
+            ));
+            return None;
+        }
     };
     let mut out: Vec<Vec<(usize, String, Option<String>)>> = vec![Vec::new(); dated.len()];
     let say = |report: &mut MigrateReport, d: &Dated, u: &Unpinned, why: String| {
@@ -510,15 +514,15 @@ fn locate(
         match mine.first().map(|a| &a.commit) {
             Some(Lookup::Found { oid, .. }) => {
                 for (u, a) in d.locations.iter().zip(&mine) {
-                    if matches!(a.object, Lookup::Found { .. }) {
-                        out[n].push((u.value_line, oid.clone(), None));
-                    } else {
-                        say(
+                    match &a.object {
+                        Lookup::Found { .. } => out[n].push((u.value_line, oid.clone(), None)),
+                        Lookup::Unread(why) => say(report, d, u, why.clone()),
+                        _ => say(
                             report,
                             d,
                             u,
                             format!("not in this repository at {}", d.commit()),
-                        );
+                        ),
                     }
                 }
             }
@@ -555,7 +559,7 @@ fn locate(
     let mut owners: Vec<Vec<(String, String, Vec<bool>)>> = vec![Vec::new(); missing.len()];
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
+        let Ok(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
             continue;
         };
         let mut answers = there.into_iter();

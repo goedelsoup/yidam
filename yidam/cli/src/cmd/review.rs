@@ -22,6 +22,7 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
+use crate::cmd::lint::unread::{asked, said};
 use crate::corpus::Class;
 
 /// The three words a writer commit reads as. Serialized lowercase.
@@ -111,9 +112,31 @@ impl ClassReview {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Reviews {
     by_class: HashMap<String, ClassReview>,
+    /// Why git could not read the history the reviews come from (#3138). There are none then,
+    /// as in a thin clone: with one revision lost, a later commit reads as the writer of what
+    /// that revision held.
+    unread: Option<String>,
 }
 
 impl Reviews {
+    fn unread(why: impl Into<String>) -> Self {
+        Self {
+            by_class: HashMap::new(),
+            unread: Some(crate::yaml_text::one_line(&why.into())),
+        }
+    }
+
+    /// These reviews, after saying on stderr that there are none because git failed.
+    pub(crate) fn warned(self) -> Self {
+        if let Some(why) = &self.unread {
+            crate::stderr::log_line!(
+                "warning: git could not be asked who wrote the ontology, so no declaration has a \
+                 `review`: {why}"
+            );
+        }
+        self
+    }
+
     /// The reviews of one class's declarations. `None` when history speaks for none of them.
     pub(crate) fn of(&self, class: &str) -> Option<&ClassReview> {
         self.by_class.get(class)
@@ -148,7 +171,11 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
         // `.lines()`, not `.try_run()`: a directory name may start with a space.
         .lines()
     else {
-        return out;
+        let head = crate::git::names_commit(root, "HEAD").map_err(|why| said("rev-parse", &why));
+        return match asked(root, head) {
+            Ok(_) => out,
+            Err(why) => Reviews::unread(why.to_string()),
+        };
     };
     let prefix = prefix.into_iter().next().unwrap_or_default();
     // A shallow or partial clone would name the wrong commit as the writer of everything.
@@ -160,17 +187,19 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
     let mut histories: Vec<(&Class, History)> = Vec::new();
     for class in classes {
         let rel = format!(".yidam/corpus/{}.ont.yml", class.name);
-        let Some(lines) = crate::git::Git::new(root)
+        let read = crate::git::Git::new(root)
             .args(["rev-list", "--parents", "--topo-order"])
             .rev("HEAD")
             .paths([&rel])
-            .lines()
-        else {
-            continue;
+            .run()
+            .map_err(|why| said("rev-list", &why));
+        let listed = match asked(root, read) {
+            Ok(listed) => listed,
+            Err(why) => return Reviews::unread(why.to_string()),
         };
         let mut order: Vec<String> = Vec::new();
         let mut parents: HashMap<String, Vec<String>> = HashMap::new();
-        for line in lines {
+        for line in listed.lines() {
             let mut f = line.split_whitespace().map(str::to_string);
             let Some(sha) = f.next() else {
                 continue;
@@ -202,7 +231,10 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
         .iter()
         .flat_map(|(_, h)| h.order.iter().map(|c| format!("{c}:{}", h.path)))
         .collect();
-    let blobs = super::lint::history::read_blobs(root, &specs);
+    let blobs = match super::lint::history::files_at(root, &specs) {
+        Ok(blobs) => blobs,
+        Err(why) => return Reviews::unread(why.to_string()),
+    };
     for (_, h) in &mut histories {
         for c in &h.order {
             let text = blobs.get(&format!("{c}:{}", h.path));
@@ -240,7 +272,10 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
             .filter(|c| seen.insert(*c))
             .collect()
     };
-    let states = states(root, &unique);
+    let states = match states(root, &unique) {
+        Some(states) => states,
+        None => return Reviews::unread("`git log` failed on the commits that wrote it"),
+    };
 
     for (class, key, commit) in writers {
         // A writer `git log` could not describe is a writer history does not speak for.
@@ -375,18 +410,16 @@ impl Writer {
 
 /// Each writer commit's state: one `git log` over all of them, and a second over the ones that
 /// verify as good when `electors.md` binds a key.
-fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
+fn states(root: &Path, commits: &[&str]) -> Option<HashMap<String, ReviewState>> {
     let mut out = HashMap::new();
     if commits.is_empty() {
-        return out;
+        return Some(out);
     }
-    let Some(text) = log_no_walk(
+    let text = log_no_walk(
         crate::git::Git::new(root),
         "%H%x00%ae%x00%G?%x00%(trailers:key=Proposed-from,valueonly)",
         commits,
-    ) else {
-        return out;
-    };
+    )?;
     let mut writers: HashMap<String, Writer> = HashMap::new();
     for record in records(&text) {
         let f: Vec<&str> = record.split('\0').collect();
@@ -420,7 +453,7 @@ fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
         };
         out.insert(sha.clone(), state);
     }
-    out
+    Some(out)
 }
 
 /// Of `good` — commits that verify under the clone's own configuration — those a key some

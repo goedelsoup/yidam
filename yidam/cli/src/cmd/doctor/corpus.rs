@@ -169,9 +169,10 @@ pub(super) fn check_catalog(root: &Path, config: &crate::config::Config, today: 
         crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
     let default_ttl = config.lenient().catalog.ttl_days;
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
+    let committed = crate::cmd::lint::ttl::committed_dates(root, &dir);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
-        &crate::cmd::lint::ttl::committed_dates(root, &dir),
+        &committed,
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
@@ -204,7 +205,8 @@ pub(super) fn check_catalog(root: &Path, config: &crate::config::Config, today: 
     }
     if undatable > 0 {
         detail.push(format!(
-            "{undatable} under a TTL with no date to measure against"
+            "{undatable} under a TTL with no date to measure against{}",
+            committed.because()
         ));
     }
     Answer::warn(

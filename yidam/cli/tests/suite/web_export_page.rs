@@ -786,47 +786,136 @@ fn an_index_is_offered_and_loads_nothing_until_it_is_asked_for() {
     assert_eq!(strings(&semantic["results"]), ["#reach/tailwater"]);
 }
 
-/// Chat's prompt is a baseline another measurement compares against (#2638), so it is held word
-/// for word: the index's own rows, whether or not search by meaning was turned on first.
+/// The opening of chat's system prompt, on both of its routes.
+const ASKED: &str = "You answer questions about a specific knowledge corpus. Ground every answer in \
+                     the provided corpus nodes; if they do not contain the answer, say so plainly.\n\n";
+
+/// Chat's prompt over an index is a baseline another measurement compares against (#2638), so it
+/// is held word for word: the index's own rows, whether or not search by meaning was turned on
+/// first.
 #[test]
-fn chat_is_grounded_in_the_index_rows_and_says_when_there_are_none() {
-    let system = "You answer questions about a specific knowledge corpus. Ground every answer in \
-                  the provided corpus nodes; if they do not contain the answer, say so plainly.\n\n\
-                  Corpus nodes:\n";
-    for (site, context) in [
-        (
-            json!({ "indexed": true, "skip_semantic": true }),
-            "- near: t",
-        ),
+fn chat_over_an_index_is_grounded_in_its_rows() {
+    let page = boot(
+        "streamflow",
+        json!({ "indexed": true, "skip_semantic": true, "near": "reach/tailwater", "ask": "why?" }),
+    );
+    let chat = &page.shown["chat"];
+    assert_eq!(
+        chat["prompt"],
+        json!([
+            { "role": "system", "content": format!("{ASKED}Corpus nodes:\n- near: t") },
+            { "role": "user", "content": "why?" },
+        ])
+    );
+    assert!(chat["consent"].as_str().unwrap().contains("test/model"));
+    assert!(!chat["text"].as_str().unwrap().contains("did not load"));
+}
+
+/// Without an index the model was handed no nodes at all, and answered that the corpus was empty.
+/// None of the published examples has one.
+#[test]
+fn chat_without_an_index_is_grounded_in_the_nodes_the_page_holds() {
+    for (site, ask) in [
+        (json!({}), "What is this corpus about?"),
+        (json!({}), "Who are the Marburys?"),
         (
             json!({ "indexed": true, "offline": true }),
-            "(no vector index available)",
+            "Who are the Marburys?",
         ),
-        (json!({}), "(no vector index available)"),
     ] {
         let mut site = site;
-        site["near"] = json!("reach/tailwater");
-        site["ask"] = json!("why?");
-        let page = boot("streamflow", site.clone());
+        site["ask"] = json!(ask);
+        let page = boot("genealogy", site.clone());
         let chat = &page.shown["chat"];
-        assert_eq!(
-            chat["prompt"],
-            json!([
-                { "role": "system", "content": format!("{system}{context}") },
-                { "role": "user", "content": "why?" },
-            ]),
-            "{site}"
+        let prompt = chat["prompt"][0]["content"].as_str().unwrap();
+        assert_eq!(chat["prompt"][1]["content"], ask);
+        assert!(prompt.starts_with(ASKED), "{prompt}");
+        assert!(
+            prompt.contains(
+                "is titled \"a page to read\" and holds 9 nodes: 3 event, 3 person, 3 record. What"
+            ),
+            "{prompt}"
         );
-        let says = |key: &str, what: &str| chat[key].as_str().unwrap().contains(what);
-        assert_eq!(
-            says("consent", "test/model"),
-            site["indexed"] == true,
-            "{site}"
+        let text = chat["text"].as_str().unwrap();
+        for node in page.data["nodes"].as_array().unwrap() {
+            let description = node["description"].as_str().unwrap().trim();
+            assert!(
+                prompt.contains(description),
+                "{} is not in {prompt}",
+                node["id"]
+            );
+            // Every node the answer could draw on is named under it.
+            assert!(text.contains(node["label"].as_str().unwrap()), "{text}");
+        }
+        assert!(
+            prompt.contains("date: 1873-06-11"),
+            "no properties: {prompt}"
         );
         assert_eq!(
-            says("text", "index did not load"),
+            text.contains("index did not load"),
             site["offline"] == true,
             "{site}"
         );
+        let imported = strings(&chat["imported"]);
+        assert_eq!(imported, ["webllm"], "{site}");
     }
+}
+
+/// A corpus larger than the model can read is cut to what fits, the best matches first. A search
+/// finds the same node by the same words.
+#[test]
+fn chat_over_a_large_corpus_is_given_the_nodes_that_match() {
+    let source = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = source.path().join(".yidam").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("config.toml", "");
+    write("corpus/note.ont.yml", "class: note\nlabel: Note\n");
+    let node = |name: &str, label: &str, description: &str| {
+        write(
+            &format!("corpus/note/{name}.yml"),
+            &format!("class: note\nlabel: {label}\ndescription: {description}\n"),
+        );
+    };
+    for n in 0..60 {
+        node(
+            &format!("n{n:02}"),
+            &format!("Filler {n:02}"),
+            &"padding ".repeat(60),
+        );
+    }
+    node("zz", "Zebra", "The one that was asked for.");
+    // Longer than the whole allowance, in letters of three bytes each.
+    node("zzz", "Okapi", &"\u{3042}".repeat(5000));
+
+    let page = open(
+        source.path(),
+        json!({ "query": "zebras?", "ask": "Any Zebra's?" }),
+    );
+    assert_eq!(strings(&page.shown["results"]["links"]), ["#note/zz"]);
+    let prompt = page.shown["chat"]["prompt"][0]["content"].as_str().unwrap();
+    let (_, nodes) = prompt.split_once("Corpus nodes:\n").unwrap();
+    assert!(
+        nodes.starts_with("- Zebra (note): The one that was asked for.\n"),
+        "{nodes}"
+    );
+    assert!(nodes.len() < 8200 && nodes.contains("Filler 00"), "{nodes}");
+    assert!(!nodes.contains("Okapi"), "{nodes}");
+    let given = nodes.lines().filter(|l| l.starts_with("- ")).count();
+    assert!(
+        prompt.contains(&format!(
+            "holds 62 nodes: 62 note. {given} of them are below."
+        )),
+        "{prompt}"
+    );
+
+    // The best match is cut rather than left out, and never through a letter.
+    let page = open(source.path(), json!({ "ask": "okapi" }));
+    let prompt = page.shown["chat"]["prompt"][0]["content"].as_str().unwrap();
+    let (_, nodes) = prompt.split_once("Corpus nodes:\n").unwrap();
+    assert!(nodes.starts_with("- Okapi (note): \u{3042}"), "{nodes}");
+    assert!((7000..=8000).contains(&nodes.len()), "{}", nodes.len());
+    assert!(!nodes.contains('\u{fffd}'), "{nodes}");
 }

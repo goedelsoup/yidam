@@ -372,7 +372,7 @@ impl Clock {
     const INDEX: &'static str = "index";
     const CATALOG: &'static str = "catalog";
     const QUESTIONS: &'static str = "questions";
-    const PHASES: &'static str = "phases";
+    pub(crate) const PHASES: &'static str = "phases";
     const SUPERSEDED: &'static str = "superseded";
     const ASKS: &'static str = "asks";
     const COVERAGE: &'static str = "coverage";
@@ -678,9 +678,10 @@ fn clock_catalog<'a>(
     let sources =
         crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
+    let committed = history.dates(root, &dir);
     let ages = crate::cmd::lint::ttl::ages(
         &sources,
-        history.dates(root, &dir),
+        committed,
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
@@ -722,7 +723,11 @@ fn clock_catalog<'a>(
     // knows. A pin that cannot be compared is the same gap, measured by change.
     let mut measured = format!("{governed} of {} source(s) under a TTL", ages.len());
     if undatable > 0 {
-        let _ = write!(measured, "; {undatable} with no date to measure against");
+        let _ = write!(
+            measured,
+            "; {undatable} with no date to measure against{}",
+            committed.because()
+        );
     }
     if pins.pinned > 0 {
         let _ = write!(measured, "; {} pinned read(s) compared", pins.pinned);
@@ -988,6 +993,18 @@ fn open_at_head(root: &Path) -> Questions {
     }
 }
 
+const PHASES_QUESTION: &str = "How long has a bounded inquiry been in flight?";
+
+/// [`clock_phases`] where git could not list the rows, which is not nothing in flight (#3138).
+fn clock_phases_unread(why: &str, after: Option<u32>) -> Clock {
+    let detail = format!("git could not be asked for the inquiry branches: {why}");
+    let clock = |state| Clock::new(Clock::PHASES, PHASES_QUESTION, state, detail);
+    match after {
+        Some(after) => clock(State::Unmeasurable).at(format!("[due] phases_after = {after}")),
+        None => clock(State::Undeclared).unset("`[due] phases_after` in .yidam/config.toml"),
+    }
+}
+
 /// How long has a bounded inquiry been in flight?
 ///
 /// Reads `yidam phases`' own rows rather than the refs directly, so the two commands cannot
@@ -1002,7 +1019,7 @@ fn open_at_head(root: &Path) -> Questions {
 /// The rows are passed in so that `cycle`, which reports the same rows as its in-flight half,
 /// reads them once (#2261).
 fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today: i64) -> Clock {
-    const Q: &str = "How long has a bounded inquiry been in flight?";
+    const Q: &str = PHASES_QUESTION;
     let active: Vec<&crate::cmd::phases::PhaseRow> =
         rows.iter().filter(|r| r.is_in_flight()).collect();
 
@@ -1446,8 +1463,9 @@ pub(crate) fn read_clocks_with(
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
-    let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
-    read_clocks_given(root, cfg, today, env, list, &phases, &Default::default())
+    let phases = crate::cmd::phases::collect_phases(root).map_err(|why| why.to_string());
+    let phases = phases.as_deref().map_err(String::as_str);
+    read_clocks_given(root, cfg, today, env, list, phases, &Default::default())
 }
 
 /// [`read_clocks`], over phase rows the caller already read.
@@ -1461,7 +1479,7 @@ pub(crate) fn read_clocks_with_phases(
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
-    phases: &[crate::cmd::phases::PhaseRow],
+    phases: Result<&[crate::cmd::phases::PhaseRow], &str>,
     origin: TemplateRead,
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
@@ -1482,7 +1500,7 @@ fn read_clocks_given(
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
-    phases: &[crate::cmd::phases::PhaseRow],
+    phases: Result<&[crate::cmd::phases::PhaseRow], &str>,
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
@@ -1503,7 +1521,10 @@ fn read_clocks_given(
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
         clock_catalog(root, &deps, ttl, today, history, || &cites().by_entry),
         clock_questions(root, cfg.questions_after),
-        clock_phases(phases, cfg.phases_after, today),
+        match phases {
+            Ok(rows) => clock_phases(rows, cfg.phases_after, today),
+            Err(why) => clock_phases_unread(why, cfg.phases_after),
+        },
         clock_superseded(
             root,
             &deps,

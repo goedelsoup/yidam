@@ -127,6 +127,19 @@ fn a_source_with_two_versions_costs_no_second_read() {
     assert_eq!(catalog_log_spawns(root, &["cycle"]), 1);
 }
 
+/// The first version's revision is lost, so nothing shows that the second followed it. Read
+/// without it, the entry had one version and was superseded by nothing (#3138).
+#[test]
+fn a_source_with_a_lost_revision_is_not_one_with_no_new_version() {
+    let tmp = versioned();
+    let root = tmp.path();
+    let first = common::git::out(root, &["rev-parse", "HEAD~:.yidam/catalog/feed.md"]);
+    let object = format!(".git/objects/{}/{}", &first[..2], &first[2..]);
+    std::fs::remove_file(root.join(object)).unwrap();
+    let detail = clock(root, "superseded")["detail"].to_string();
+    assert!(detail.contains("1 with no readable history"), "{detail}");
+}
+
 /// What rests on a citing node, end to end (#2874): both reports carry the rows, `cycle` hands
 /// them to the act as targets, `--strict` fails on them, and they add no git process.
 #[test]
