@@ -491,9 +491,14 @@ pub fn carrier() -> Carrier {
 /// Every generator calls this instead of `println!` for exactly one reason: `--check` has to
 /// be able to emit a report on the same stream.
 pub fn emit(content: &str) {
-    if !checking() && !quiet() {
+    if printing() {
         println!("{content}");
     }
+}
+
+/// Whether [`emit`] prints, for a generator whose printed line holds what its block does not.
+pub(crate) fn printing() -> bool {
+    !checking() && !quiet()
 }
 
 fn record(cell: &Mutex<Option<Vec<Stale>>>, path: &Path, command: &str) {
