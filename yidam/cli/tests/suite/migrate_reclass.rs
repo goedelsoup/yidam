@@ -608,19 +608,13 @@ fn no_migration_runs_over_one_that_stopped_partway_until_it_is_undone() {
     let Some(record) = stopped(&c) else { return };
     let left = everything(&c);
     let marked = format!("{record} is marked `unfinished: true`");
-    // The same operation, another that restructures, one that rewrites lines, and every one that
-    // migrates data: each with a dry run, which plans over the same files.
+    // The same operation, another that restructures, one that rewrites lines, and one that
+    // creates a file: each with a dry run, which plans over the same files.
     for op in [
         &MERGE[..],
         &["migrate", "remove-property", "reach", "regulated"],
         &["migrate", "class", "gage", "station"],
-        &["migrate", "references"],
-        &["migrate", "findings"],
-        &["migrate", "routes"],
-        &["migrate", "scaffold"],
-        &["migrate", "locations"],
-        &["migrate", "pins"],
-        &["migrate", "used-by"],
+        &["migrate", "scaffold", "--entry", "gemini"],
     ] {
         let dry = [&op[..1], &["--dry-run"], &op[1..]].concat();
         for args in [op, &dry] {
@@ -632,7 +626,8 @@ fn no_migration_runs_over_one_that_stopped_partway_until_it_is_undone() {
             assert_eq!(everything(&c), left, "{op:?} touched the tree");
         }
     }
-    let (_, json) = c.run(&["migrate", "--dry-run", "--format", "json", "references"]);
+    let class = ["class", "gage", "station"];
+    let (_, json) = c.run(&[&["migrate", "--dry-run", "--format", "json"][..], &class].concat());
     assert!(
         json.contains("\"blocked\"") && json.contains(&record),
         "{json}"

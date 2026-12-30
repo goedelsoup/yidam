@@ -689,7 +689,8 @@ git worktree remove ../acts
 ### The hooks hand a session the loop
 
 `yidam hook` is what `.claude/settings.json` and `.codex/hooks.json` run, so you rarely type it. The
-scaffold installs it, and `yidam migrate scaffold` adds it to an older repository.
+scaffold installs both files. In an older repository, copy the two entries of
+[the scaffold's settings](https://github.com/goedelsoup/yidam/blob/main/sadhana/root/claude-settings.json) by hand.
 
 | Event | What it does |
 |---|---|
@@ -721,7 +722,7 @@ instead. Antigravity documents that event as firing once, when a new conversatio
 `--root` and `YIDAM_ROOT` win over every source in the table. A directory from the event or from
 `CLAUDE_PROJECT_DIR` is searched upward, and the search stops at its own git repository.
 
-`--entry` adds to the standard scaffold migration, which also installs Claude Code hooks. Preview all changes with `yidam migrate --dry-run scaffold --entry <NAME>`.
+`yidam migrate scaffold` writes one file for each `--entry` you name. Preview all changes with `yidam migrate --dry-run scaffold --entry <NAME>`.
 
 `yidam migrate scaffold --entry gemini` adds a `GEMINI.md` that imports `AGENTS.md`, and
 `--entry vscode-mcp` adds `.vscode/mcp.json` with `yidam serve --mcp`.
@@ -1628,23 +1629,11 @@ Each command's usage, arguments and flags are written from its `--help`:
 | `<FROM>` | The value as it is now |
 | `<TO>` | What it becomes |
 
-`yidam migrate references`
-
-`yidam migrate findings`
-
-`yidam migrate routes`
-
-`yidam migrate scaffold [OPTIONS]`
+`yidam migrate scaffold --entry <ENTRIES>`
 
 | Argument or flag | Effect |
 |---|---|
 | `--entry <ENTRIES>` | Another harness's entry point to create too; repeat for more than one. Values: `gemini` (`GEMINI.md`, importing `AGENTS.md`, for Gemini CLI), `vscode-mcp` (`.vscode/mcp.json`, registering `yidam serve --mcp`, for VS Code), `antigravity-hooks` (`.agents/hooks.json`, running `yidam hook session-start`, for Antigravity), `codex-hooks` (`.codex/hooks.json`, running the loop's two `yidam hook` entries, for Codex), `codex-mcp` (`.codex/config.toml`, registering `yidam serve --mcp` at this root's pin, for Codex), `native-skills` (`.agents/skills/README.md`, listing built skills for Codex and Antigravity), `claude-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.claude/settings.json`), `claude-lint-hook` (Lint a corpus file after an edit, in `.claude/settings.json`), `codex-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.codex/hooks.json`), `codex-lint-hook` (Lint a corpus file after an edit, in `.codex/hooks.json`), `antigravity-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.agents/hooks.json`), `antigravity-lint-hook` (Lint a corpus file after an edit, in `.agents/hooks.json`) |
-
-`yidam migrate locations`
-
-`yidam migrate pins`
-
-`yidam migrate used-by`
 
 `yidam migrate edge <CLASS> <RELATIONSHIP> <NEW_TARGET>`
 
@@ -2356,36 +2345,27 @@ record of what they touched.
 | `split` | Declare a new class as an old one is, and move the instances you name to it |
 | `merge` | Move every instance of one class to another, and delete the class |
 | `retire` | Delete classes that have no instances, and every edge declared at them |
-| `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
-| `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
-| `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
-| `scaffold` | Mark the part of `ci.yml` and `CLAUDE.md` that a re-vendor updates |
-| `locations` | Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier` |
-| `pins` | Pin each `file` location to the commit its entry's prose dates a read at |
-| `used-by` | Delete every catalog entry's `used-by:` list, and record what it named that cites nothing |
+| `scaffold` | Write another harness's entry point, or the hooks around an agent's tool calls. Changes no class |
 
-The last seven change no class. Each is a **one-time lift**. It moves a corpus off a shape an
-earlier release wrote, and a corpus runs it once. `scaffold` is the exception in part, because its
-`--entry` installs stay.
+#### Migrations a release has dropped
 
-A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
-release drops it. Every lift in the table reaches the end of that window by `cli/v0.39.0`. Run any
-your corpus still needs before you upgrade past the `0.38` series.
+A **one-time lift** moves a corpus off a shape an earlier release wrote, and a corpus runs it once. A
+lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release drops it. `cli/v0.38.0` is the last release that has these:
 
-| Lift | Introduced in |
-|---|---|
-| `references` | `cli/v0.12.0` |
-| `findings` | `cli/v0.13.0` |
-| `routes` | `cli/v0.16.0` |
-| `scaffold`, the `ci.yml` and `CLAUDE.md` regions | `cli/v0.17.0` |
-| `locations` | `cli/v0.19.0` |
-| `scaffold`, the hooks in `.claude/settings.json` | `cli/v0.24.0` |
-| `pins` | `cli/v0.27.0` |
-| `used-by` | `cli/v0.27.0` |
+| Lift | Introduced in | What it did |
+|---|---|---|
+| `references` | `cli/v0.12.0` | Moved a reference in an evidence tag to the node's `references:` |
+| `findings` | `cli/v0.13.0` | Moved a paragraph that `propose` wrote into prose to a `yidam:` record |
+| `routes` | `cli/v0.16.0` | Put the `yidam routes` block into `AGENTS.md` |
+| `scaffold`, with no `--entry` | `cli/v0.17.0` | Marked what a re-vendor updates in `ci.yml` and `CLAUDE.md`. From `cli/v0.24.0` it also added the loop's hooks |
+| `locations` | `cli/v0.19.0` | Rewrote a location of kind `doi` or `pmc` as `kind: identifier` |
+| `pins` | `cli/v0.27.0` | Pinned a `file` location to the commit its prose dated a read at |
+| `used-by` | `cli/v0.27.0` | Deleted each catalog entry's `used-by:` list |
 
-After a lift is dropped, `yidam doctor` reads the release your `.yidam.toml` pins. Its `retired`
-check names the last release that carried the lift. Install that release, run the lift, commit,
-and upgrade again. [Versioning](versioning.md) states the rule.
+`yidam doctor` reads the release your `.yidam.toml` pins. Its `retired` check names each lift your
+corpus may not have run, and the release to install. Install that release, run the lift, commit, and
+upgrade again. [Versioning](versioning.md) states the rule.
 
 `retype` converts an instance value where the two types differ only in how the value is
 written. A `number` is an unquoted YAML number. So retyping to `number` unquotes `"24"`, and
@@ -2518,87 +2498,6 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
 Git pairs the two paths of a move by their content, at 50% or more in common. `git log --follow` then
 reads through it. A short node can fall below that. In a class rename, so can one whose links are
 mostly to its own class. Yidam reads `moved-from:`, so its ages carry either way.
-
-`references`, `findings`, `locations`, `pins` and `used-by` migrate data rather than the ontology over it.
-
-A detail reading `[verified — #362]` names an issue no consumer can follow. The migration writes
-`issue/362` to the node. Where the detail was the reference and nothing else, the tag then
-collapses to `[verified]`.
-
-Where the reference sits inside a sentence, the entry is written and **the sentence is left
-exactly as written**. Excising `#42` from `#42 (agglomeration)` would leave `(agglomeration)`.
-
-Nothing but an issue number is written unless the thing it names is on disk. So `Auglaize/Mercer`
-and `6a/6b` resolve to nothing and stay prose. Nothing is written that
-`reference-not-in-the-grammar` would report. It is idempotent; run it with `--dry-run` first.
-
-Applying it to the two corpora that write most of these tags left `yidam lint` reporting what it
-reported before. One `claim-tag-malformed` finding went away per collapsed tag. That is 535 → 399
-in one corpus and 534 → 459 in the other.
-
-`findings` is the one-time lift that `propose` left behind. Before the record, a finding was an
-English sentence appended to `description:`. It was found again by grepping the prose for its
-own opening words. The paragraph's check and the finding's words become a record under the node's
-`yidam:` key, and the paragraph goes.
-
-**A paragraph reworded past recognition stays prose.** The reconstruction is exact — the marker,
-the check in brackets, and the fixed framing sentence — or it does not happen. A sentence an
-author rewrote is theirs, and guessing where the tool's words ended would edit somebody's
-argument. The report counts those rather than listing them as work to do.
-
-Two numbers move for a corpus that runs it. The `[open]` claim counts **drop**, because a carried
-question stops being counted among the claims the corpus makes. `open-questions` does **not**
-change: the record is still an open question on the node. That asymmetry is the thing the
-paragraph could not express. It is idempotent; run it with `--dry-run` first.
-
-`locations` moves each catalog location of kind `doi` or `pmc` onto `kind: identifier`. The
-value moves under its scheme unchanged:
-
-```yaml
-- kind: doi                      - kind: identifier
-  value: 10.1167/tvst.8.5.14  →    value: doi:10.1167/tvst.8.5.14
-```
-
-A value that already carries its scheme keeps it rather than gaining a second. The quoting
-follows what was written. Run it with `--dry-run` first:
-
-```sh
-yidam migrate --dry-run locations   # what it would rewrite, and what it leaves
-yidam migrate locations
-```
-
-**A value that is a URL is left alone and reported.** `https://doi.org/10.1/x` holds a DOI.
-Taking a link apart to find one is a reading of it, and that reading is yours. Rewrite it as
-`kind: url`, or as `kind: identifier` with the id the link holds. A block-scalar value or a flow
-mapping is reported too. So is a rewrite that does not read back as written. Each leftover is
-still a `catalog-location-malformed` finding, and the report lists it.
-
-`pins` writes `commit:` on each `file` location that has none. It takes the last read the
-entry's body dates: "read at commit 3f2a9c1", or "read again at 3f2a9c1". The commit is
-written with all 40 digits. A commit found in one `path` dependency, and not here,
-gains `repo:` too. A hash with no digit counts only where one of those repositories has
-that commit. A word such as `defaced` is passed over. The prose is not changed. Run it with `--dry-run` first:
-
-```sh
-yidam migrate --dry-run pins   # each pin, and each location it leaves
-yidam migrate pins
-```
-
-**A read it cannot place is listed, not guessed.** That covers a body that dates no read, and
-a commit that resolves nowhere. It covers a commit two dependencies share, and one at which
-the file did not exist. Each is listed with its reason. A second run pins nothing new.
-
-`used-by` deletes each catalog entry's `used-by:` block. The citations are the record, and
-`catalog audit` reports them as `cited_by`. No other file is edited. Run it with `--dry-run` first:
-
-```sh
-yidam migrate --dry-run used-by   # each block, and what each list named that cites nothing
-yidam migrate used-by
-```
-
-**A name the list held and nothing cites is kept.** The list was stale, or that file should cite
-the entry and does not. The migration cannot tell which. It prints those names and writes them
-into the migration record.
 
 ### `propose` is deliberately small
 
@@ -3812,8 +3711,8 @@ A fragment is never sent to the server, so `catalog fetch` downloads the whole f
 names that file. To read one file inside a zip, list it under `members:`. See
 [Read a file inside a zip](source-packs.md#read-a-file-inside-a-zip).
 
-`kind: doi` and `kind: pmc` were written before `identifier` existed. The finding for either names
-`yidam migrate locations`, which rewrites it. See [`migrate` subcommands](#migrate-subcommands).
+`kind: doi` and `kind: pmc` were written before `identifier` existed. The finding for either gives the
+line to write instead: the same value under its scheme, such as `value: doi:10.1167/tvst.8.5.14`.
 
 A `file` location with a `commit` is a pinned read of code (RFC-0051). Five checks resolve it.
 Every pin in one repository goes to one `git cat-file` process.
@@ -4082,9 +3981,8 @@ reports that PDF as skipped.
 `catalog audit` reports what cites each entry as `cited_by`. It reads the citations, so it cannot
 drift from them. An entry used to keep a second copy under `used-by:`, and that copy drifted.
 
-`yidam migrate used-by` deletes that copy from every entry, `used-by: []` included. See
-[`migrate` subcommands](#migrate-subcommands). An entry still declaring one draws a
-`catalog-used-by-declared` warning.
+Delete that copy from an entry that still has one, `used-by: []` included. Each draws a
+`catalog-used-by-declared` warning. A file it named that does not cite the entry may owe a citation.
 
 `catalog-reconcile` used to rewrite the copy. It was retired, and then removed when the catalog
 commands became the `catalog` group.

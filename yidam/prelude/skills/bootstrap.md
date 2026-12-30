@@ -454,7 +454,7 @@ sadhana/root/PRACTICE.md          → PRACTICE.md          (yidam keeps no copy)
 In empty-repo mode, overwrite all six now. Do not merge yidam's content into them. `PRACTICE.md`,
 `mise.overrides.toml` and `.claude/settings.json` install new rather than overwriting;
 step 8.5's `yidam regen` fills `PRACTICE.md`'s block. In existing-repo mode, keep an existing
-`.claude/settings.json` and run `yidam migrate scaffold` after step 8 to add the hooks.
+`.claude/settings.json` and add the two `hooks` entries of `sadhana/root/claude-settings.json` to it.
 [why](bootstrap.evidence.md#overwrite-do-not-merge)
 
 **`.github/workflows/` — in empty-repo mode, replace the directory; do not overwrite files

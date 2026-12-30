@@ -238,7 +238,14 @@ fn an_operation_that_changes_no_class_takes_no_decision() {
     let c = Corpus::new();
     refused(
         &c,
-        &["migrate", "--decision", "three-classes", "routes"],
+        &[
+            "migrate",
+            "--decision",
+            "three-classes",
+            "scaffold",
+            "--entry",
+            "gemini",
+        ],
         "changes no class",
     );
 }

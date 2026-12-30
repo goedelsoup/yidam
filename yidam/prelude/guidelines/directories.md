@@ -255,8 +255,7 @@ artifacts:                     # optional; what was actually obtained
   document, such as a manual or a filing. `catalog-type-unknown` reports any other word,
   `primary` included.
 - **`kind: identifier`** takes `scheme:local-id`, such as `pmc:PMC6753881`, and the source pack
-  declaring that scheme fetches it. `yidam migrate locations` rewrites an older `kind: doi` or
-  `kind: pmc`.
+  declaring that scheme fetches it. An older `kind: doi` or `kind: pmc` is written this way now.
 - **A `file` location with `commit:` is a pinned read of code**: `value` at that commit, a path
   from the repository's top level, and a directory pins a tree. Write all 40 digits. `repo:`
   names a `.yidam/tonpa.toml` dependency and is absent for this repository. `symbol:`, such as

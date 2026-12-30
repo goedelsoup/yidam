@@ -441,8 +441,8 @@ is not 0. An experimental name leaves in a minor or a major.
 ledger is for maintainers, and the note is what a user reads. One name answers for what is below it.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
-bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` walks through every migration, and
-the floor may rise at a major and not in between.
+bootstrapped, which `yidam/cli/tests/suite/upgrade_journey.rs` holds. A one-time migration it needs
+may be in an older release, which `yidam doctor` names. The floor may rise at a major and not in between.
 
 The other direction is a refusal that names its cause. An older binary that meets a key it does
 not know, in the corpus's config, its dependency manifest, a role, a binding or a collation,
@@ -619,7 +619,7 @@ removed name.
 **A lift past its window may be held**, by one line in `LIFTS` that names the issue removing it and
 the last release allowed to carry it. A hold on a lift that is not yet due is refused, and a hold
 expires when the crate's version passes that release. Six lifts were past the window on the day it
-was decided. They are held until `cli/v0.38.0`, and their removal is #3229.
+was decided. They were held until `cli/v0.38.0`, and #3229 removed them with the two that came due.
 
 ### Pinning in derived repos
 

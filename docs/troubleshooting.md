@@ -42,9 +42,9 @@ yidam doctor — /home/you/my-domain
   ok    run-output-stamps-input-commit no committed output contains the commit its receipt was computed from
   ok    regen                          every REGEN block holds what its generator produces
   warn  routes                         `AGENTS.md` has no `yidam routes` block, so no re-vendor reaches its reading list
-                                       → mise run yidam-vendor-update, then yidam migrate routes
+                                       → mise run yidam-vendor-update, then install cli/v0.38.0 and run its `yidam migrate routes`
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
-                                       → yidam migrate scaffold, then mise run yidam-vendor-update
+                                       → install cli/v0.38.0 and run its `yidam migrate scaffold`, then mise run yidam-vendor-update
   ok    ci                             runs yidam gates run (graph-check), yidam gates run (lint), yidam gates run (regen)
   ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks, and each declares its token's permissions
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
@@ -53,7 +53,7 @@ yidam doctor — /home/you/my-domain
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
   ok    migration                      no unfinished migration recorded
-  ok    retired                        this binary carries every one-time migration a release has had
+  ok    retired                        the pin's `release` is `unreleased`, which cannot be placed among the releases that dropped a migration
   ok    vault                          none declared
   skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared

@@ -33,13 +33,7 @@ pub enum Kind {
     Split,
     Merge,
     Retire,
-    References,
-    Findings,
-    Routes,
     Scaffold,
-    Locations,
-    Pins,
-    UsedBy,
 }
 
 impl Kind {
@@ -64,14 +58,8 @@ impl Kind {
             Self::RemoveEdge => Self::Split,
             Self::Split => Self::Merge,
             Self::Merge => Self::Retire,
-            Self::Retire => Self::References,
-            Self::References => Self::Findings,
-            Self::Findings => Self::Routes,
-            Self::Routes => Self::Scaffold,
-            Self::Scaffold => Self::Locations,
-            Self::Locations => Self::Pins,
-            Self::Pins => Self::UsedBy,
-            Self::UsedBy => return None,
+            Self::Retire => Self::Scaffold,
+            Self::Scaffold => return None,
         })
     }
 
@@ -91,13 +79,7 @@ impl Kind {
             Self::Split => "split",
             Self::Merge => "merge",
             Self::Retire => "retire",
-            Self::References => "references",
-            Self::Findings => "findings",
-            Self::Routes => "routes",
             Self::Scaffold => "scaffold",
-            Self::Locations => "locations",
-            Self::Pins => "pins",
-            Self::UsedBy => "used-by",
         }
     }
 
@@ -118,13 +100,7 @@ impl Kind {
             | Self::MoveEdge
             | Self::Split
             | Self::Merge
-            | Self::References
-            | Self::Findings
-            | Self::Routes
-            | Self::Scaffold
-            | Self::Locations
-            | Self::Pins
-            | Self::UsedBy => false,
+            | Self::Scaffold => false,
         }
     }
 }
@@ -194,8 +170,7 @@ pub(crate) trait Migration<'a> {
     fn renames_class(&self) -> Option<(&'a str, &'a str)>;
 
     /// What the commit subject counts. An operation whose unit of work is not an edit says what
-    /// it is: counting edits would report a third of a reference lift, and nothing of a
-    /// findings lift.
+    /// it is: counting edits would report nothing of a scaffold install.
     fn counted(&self, report: &MigrateReport) -> Counted;
 
     /// Write what was planned, and the record of it. `blocked` is filled, and nothing written,

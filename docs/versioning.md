@@ -166,7 +166,7 @@ Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goed
 `watch.yml` is not touched either. So a fix to any workflow outside the `ci.yml` region reaches
 you only by hand. When the release notes name
 one, copy the template's new file over yours and review the diff. A repository whose `ci.yml`
-has no markers yet gets them from `yidam migrate scaffold`. `yidam doctor` reports a command
+has no markers yet gets none from a re-vendor, and `yidam doctor` says how to add them. It also reports a command
 in `.github/workflows/` that the running binary does not have, with its file and line.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A derived repository is never frozen

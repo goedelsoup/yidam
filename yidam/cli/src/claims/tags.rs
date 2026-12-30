@@ -289,15 +289,13 @@ pub(crate) fn matching_bracket(text: &str, open: usize, bound: usize) -> Option<
 /// One bracketed tag whose detail says something, with the span it occupies.
 ///
 /// **The one answer to "where is a tag with a detail?"** [`near_miss_tags`] reports them and
-/// [`crate::cmd::migrate_references`] rewrites them, and a second scanner would be a second
+/// every reader of a detail asks here, and a second scanner would be a second
 /// opinion about which brackets are tags — the shape that put four copies of the open-question
 /// predicate in the CLI before one of them was found under-reporting a corpus 26 to 2.
 ///
-/// Byte offsets rather than the line alone, because the rewriter has to replace the tag and
-/// **57 of the 211 it can collapse are wrapped across two lines**. Both maskers in
-/// [`crate::markdown`] preserve byte offsets, so a caller may scan masked text and read the
-/// original at the same span: the lint passes `mask_code` and gets the tag without its inline
-/// code, the migration passes `mask_fenced` and gets the citation the code span holds.
+/// Byte offsets rather than the line alone, because a tag can wrap across two lines. The maskers
+/// in [`crate::markdown`] preserve byte offsets, so a caller may scan masked text and read the
+/// original at the same span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DetailTag {
     /// Byte offset of the opening `[`.
@@ -310,19 +308,6 @@ pub(crate) struct DetailTag {
     pub standing: &'static str,
     /// The bracketed text, brackets removed and whitespace collapsed.
     pub inner: String,
-}
-
-impl DetailTag {
-    /// The detail: what follows the standing, with the separator that introduced it removed.
-    ///
-    /// Collapsed, like `inner` — so this is what the detail *says*, not the bytes it occupies.
-    /// A rewriter locating a substring of it in the file must search the original span.
-    pub fn detail(&self) -> &str {
-        self.inner
-            .strip_prefix(self.standing)
-            .unwrap_or(&self.inner)
-            .trim_start_matches(|c: char| TAG_SEPARATORS.contains(&c) || c.is_whitespace())
-    }
 }
 
 /// Every bracketed tag with a detail, in source order. Links are not tags.

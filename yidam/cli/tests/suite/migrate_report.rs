@@ -6,13 +6,9 @@
 //! they carry every field the contract declares.
 
 use crate::common::{assert_emits, assert_shape};
-use crate::migrate::{carrying_a_legacy_paragraph, with_old_agents, with_old_scaffold};
-use crate::migrate::{Corpus, NODE, OLD_AGENTS, QUESTIONS};
-use crate::migrate_move::{edit, forked};
+use crate::migrate::{Corpus, QUESTIONS};
+use crate::migrate_move::forked;
 use crate::migrate_restructure::{listed, LOWER_LIST, PROMOTE, TAILWATER_LIST};
-
-const LOWER: &str = ".yidam/corpus/reach/lower-canyon.yml";
-const ENTRY: &str = ".yidam/catalog/usgs-nwis.md";
 
 /// `migrate <operation> --dry-run --format json`: the report, whatever the exit status.
 fn plan(c: &Corpus, operation: &[&str]) -> serde_json::Value {
@@ -46,8 +42,6 @@ fn every_migration_reports_what_the_contract_declares() {
         "remove-property reach regulated",
         "split reach canyon lower-canyon",
         "remove-edge reach measured-by",
-        "locations",
-        "pins",
         // Refused, so `blocked` holds the reason and `applied` is false.
         "retype gage units date",
         "merge gage reach",
@@ -69,41 +63,8 @@ fn every_migration_reports_what_the_contract_declares() {
     let keep = ["move-property", "reach", "regulated", "gage", "--keep"];
     docs.push(plan(&forked(), &keep));
 
-    // The operations that change data, each over the data it changes.
     let c = Corpus::new();
-    edit(
-        &c,
-        LOWER,
-        "\nproperties:\n",
-        "\n  It is cut off [verified — #362], and stays so [verified — by its own account].\n\
-         properties:\n",
-    );
-    docs.push(plan(&c, &["references"]));
-
-    let c = Corpus::new();
-    carrying_a_legacy_paragraph(&c);
-    docs.push(plan(&c, &["findings"]));
-    let reworded = c
-        .read(NODE)
-        .replace("What follows\n  from that", "What\n  follows");
-    std::fs::write(c.path().join(NODE), reworded).unwrap();
-    docs.push(plan(&c, &["findings"]));
-
-    let c = Corpus::new();
-    with_old_agents(&c, OLD_AGENTS, true);
-    docs.push(plan(&c, &["routes"]));
-
-    let c = Corpus::new();
-    with_old_scaffold(&c);
-    docs.push(plan(&c, &["scaffold"]));
-
-    let c = Corpus::new();
-    let entry = c.read(ENTRY);
-    let at = entry.find("location:").expect("the entry has a location");
-    let (head, tail) = entry.split_at(at);
-    let claims = "used-by:\n  - ../corpus/reach/withdrawn.yml\n";
-    std::fs::write(c.path().join(ENTRY), format!("{head}{claims}{tail}")).unwrap();
-    docs.push(plan(&c, &["used-by"]));
+    docs.push(plan(&c, &["scaffold", "--entry", "gemini"]));
 
     let c = Corpus::new();
     docs.push(report(&c, &["migrate", "class", "gage", "station"]));
