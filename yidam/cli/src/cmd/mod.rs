@@ -173,12 +173,7 @@ pub use intersect::IntersectArgs;
 pub use kuten::KutenArgs;
 pub use lint::args::LintArgs;
 pub use lint::questions::at_root as question_set_checks;
-pub use lint::{
-    citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, relocate, slid_line_citation,
-    unverified_line_citation, Check as LintCheck, LineCitation, LineFragment, Relocation,
-    Violation as LintViolation, LINT_SEVERITIES,
-};
+pub use lint::{Check as LintCheck, Violation as LintViolation, LINT_SEVERITIES};
 pub use lsp::serve_lsp;
 pub use routes::{routes, RoutesArgs};
 

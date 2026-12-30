@@ -105,8 +105,8 @@ mod process_tree;
 /// A corpus written by a program rather than by people (RFC-0064).
 mod projection;
 mod prose;
-/// The markdown links in prose and their `#L` fragments (#1635). Private: [`LineFragment`]
-/// reaches the API through the `cmd` re-export below, and `lint` re-exports the rest to its checks.
+/// The markdown links in prose and their `#L` fragments (#1635). `lint` re-exports them to its
+/// checks.
 mod prose_link;
 pub mod provenance;
 mod public_base;
@@ -249,24 +249,21 @@ pub use cmd::SAMUDAYA_KINDS;
 pub use cmd::TEMPLATE_MARKERS;
 #[doc(hidden)]
 pub use cmd::{
-    citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, parse_bench_goals, relocate,
-    slid_line_citation, unverified_line_citation, AgentsIndexArgs, BackfillArgs, BenchArgs,
-    BenchGoal, BenchGoalSet, BundleArgs, BundleStatusArgs, CatalogArgs, CatalogAuditArgs,
-    CatalogExtractArgs, CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, ClaimsArgs, CloneArgs,
-    ClusterArgs, CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
+    parse_bench_goals, AgentsIndexArgs, BackfillArgs, BenchArgs, BenchGoal, BenchGoalSet,
+    BundleArgs, BundleStatusArgs, CatalogArgs, CatalogAuditArgs, CatalogExtractArgs,
+    CatalogFetchArgs, CatalogProfileArgs, CheckDiffArgs, ClaimsArgs, CloneArgs, ClusterArgs,
+    CohortArgs, CorpusIndexArgs, CountArgs, CoversArgs, CratesIndexArgs, CycleArgs,
     DecisionsLogArgs, DeriveArgs, DiffArgs, DispatchArgs, DoctorArgs, DueArgs, EmbedArgs,
     EstimateArgs, ExportArgs, ExportOptions, FitArgs, FormatArg, GatesArgs, GatherArgs, GraphArgs,
     GraphCheckArgs, HookArgs, HookEvent, ImportArgs, IndexArgs, IndexBuildArgs, IndexPushArgs,
-    IndexStatusArgs, IndexVerifyArgs, InitArgs, IntersectArgs, KutenArgs, LineCitation,
-    LineFragment, LintArgs, LintCheck, LintViolation, LogArgs, MigrateArgs, ModelArgs,
-    NativeSkillsArgs, NeighborsArgs, OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs,
-    PhaseArgs, PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs,
-    RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs,
-    RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, ShowArgs, SignalArgs,
-    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VendorArgs,
-    VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES,
-    PRELUDE_NORMS,
+    IndexStatusArgs, IndexVerifyArgs, InitArgs, IntersectArgs, KutenArgs, LintArgs, LintCheck,
+    LintViolation, LogArgs, MigrateArgs, ModelArgs, NativeSkillsArgs, NeighborsArgs,
+    OpenQuestionsArgs, OverlayArgs, PackArgs, PackagesIndexArgs, PhaseArgs, PhasesArgs, PolicyArgs,
+    PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs, RecordArgs, RegenArgs, RenameArgs,
+    ReplayArgs, RetrieveArgs, RootArg, RoutesArgs, RunArgs, SamudayaAuditArgs, SanghaArgs,
+    SchemaArgs, ScoreArgs, ServeArgs, ShowArgs, SignalArgs, SkillsIndexArgs, SourceArgs,
+    StatusArgs, VaultArgs, VaultStatusArgs, VendorArgs, VocabularyArgs, ACT_KINDS, COMMIT_KINDS,
+    CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
 };
 /// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
 /// `lint` holds a set to its corpus, and `question_set_checks` is those checks alone, so the

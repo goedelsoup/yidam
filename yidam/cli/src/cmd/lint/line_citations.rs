@@ -70,7 +70,8 @@
 //! three times in five days, and three times the answer was re-derived by hand from
 //! information the check already held.
 //!
-//! **Writing it** is [`LineCitation::rewrite`], and it writes less than it suggests (#1633).
+//! **Writing it** is `lint --fix`, from [`LineCitation::fix`], and it writes less than the
+//! message suggests (#1633).
 //! A suggestion is a floor a person widens; a rewrite has nobody to widen it, so it is
 //! made only where the floor is the whole answer — every anchor agrees on one window and
 //! the citation is exactly that wide. Anywhere else the citation is left as written and
@@ -167,14 +168,12 @@ pub struct LineCitation {
     /// passage is gone, or the passage now appears more than once. Only a single
     /// unambiguous window earns a suggestion — see [`relocate`].
     pub moved_to: Option<LineFragment>,
-    /// The range [`LineCitation::rewrite`] may write in place of the fragment: `moved_to`,
-    /// kept only where it is a measurement rather than a floor. See [`repair_of`].
-    pub repair: Option<LineFragment>,
     /// Byte columns of the whole `[label](target)` on the citing line, as [`ProseLink`]
     /// found it — the bytes a rewrite edits.
     pub span: (usize, usize),
-    /// [`LineCitation::repair`] as the edits it makes to the citing line. Empty without one,
-    /// and where the line does not read back as the link that was found.
+    /// The edits that re-point this citation, on its own line: `moved_to`, kept only where it is
+    /// a measurement rather than a floor ([`repair_of`]). Empty without one, and where the line
+    /// does not read back as the link that was found.
     pub fix: Vec<FixEdit>,
 }
 
@@ -315,7 +314,6 @@ pub fn collect<'l>(
             symbols,
             label,
             moved_to,
-            repair,
             span: link.span,
             fix: Vec::new(),
         };
@@ -853,43 +851,6 @@ fn repair_edits(line: &str, c: &LineCitation, new: LineFragment) -> Vec<(usize, 
     edits
 }
 
-impl LineCitation {
-    /// `text`, the citing file, with every citation among `citations` that carries a
-    /// [`LineCitation::repair`] re-pointed at it.
-    ///
-    /// The fix mode behind `UPDATE_GOLDENS=1` in this repository's own gate (#1633). It
-    /// changes digits and nothing else: the `#L` fragment, and the label's copy of the
-    /// range when the label states the same one, since rewriting one copy alone would leave
-    /// the other lying. A citation without a repair, or one whose line no longer reads back
-    /// as the link `collect` found, is left byte for byte — the gate goes on naming it.
-    ///
-    /// Idempotent by construction: a repaired citation holds its passage, so a second
-    /// `collect` finds nothing adrift and no repair to write. An associated function rather
-    /// than a free one, so it reaches the gate through the `LineCitation` export.
-    pub fn rewrite(text: &str, citations: &[Self]) -> String {
-        let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
-        let mut per_line: BTreeMap<usize, Vec<(usize, usize, String)>> = BTreeMap::new();
-        for c in citations {
-            let Some(new) = c.repair else {
-                continue;
-            };
-            let Some(line) = c.line.checked_sub(1).and_then(|i| lines.get(i)) else {
-                continue;
-            };
-            let edits = repair_edits(line, c, new);
-            per_line.entry(c.line - 1).or_default().extend(edits);
-        }
-        for (i, mut edits) in per_line {
-            // Right to left, so each edit's offsets are still the ones it was measured at.
-            edits.sort_by(|a, b| b.0.cmp(&a.0));
-            for (s, e, text) in edits {
-                lines[i].replace_range(s..e, &text);
-            }
-        }
-        lines.concat()
-    }
-}
-
 // ── The range, stated twice ──────────────────────────────────────────────────
 
 /// The line range a link's label states, when it states one.
@@ -1141,8 +1102,7 @@ pub const UNVERIFIED_LINE_CITATION: CheckSpec = CheckSpec {
          widen to a stable range, or drop the fragment — is a judgement about the document \
          and not a defect in the corpus. Never gates, never baselined. The count is the \
          thing to watch: it is how much of the citation surface is taken on trust — and \
-         this repository does watch it, holding the population to a committed list a person has to \
-         edit down, because a population nobody counts is one that grows (#899).",
+         a population nobody counts is one that grows (#899).",
 };
 
 pub fn unverified_line_citation(citations: &[LineCitation]) -> Check {
@@ -2155,13 +2115,19 @@ The rule is stated in one line ([`target.md:2`](../target.md#L2)).
         }
     }
 
-    // ── The fix mode (#1633) ─────────────────────────────────────────────────
+    // ── The repair (#1633) ───────────────────────────────────────────────────
+
+    /// `doc` with every edit its citations carry made, as `lint --fix` makes them.
+    fn fixed(doc: &str, citations: &[LineCitation]) -> String {
+        let edits = citations.iter().flat_map(|c| c.fix.clone()).collect();
+        super::super::fix::made_together(doc, edits).expect("the edits are of this text")
+    }
 
     /// `doc` citing `target`, rewritten, and the rewrite read back: the new text, and
     /// whether the four enforcing checks now pass on it.
     fn rewrite(name: &str, target: &str, doc: &str) -> (String, bool) {
         let (_tmp, c) = cite_named(name, target, doc);
-        let out = LineCitation::rewrite(doc, &c);
+        let out = fixed(doc, &c);
         let (_tmp, again) = cite_named(name, target, &out);
         let clean = [
             dead_line_citation(&again),
@@ -2271,8 +2237,7 @@ The rule is stated in one line ([`target.md:2`](../target.md#L2)).
         let doc = "the function ([`shared_mod::unique_fn`](../checks.rs#L1)).\n";
         let (_tmp, c) = cite_named("checks.rs", target, doc);
         assert_eq!(c[0].moved_to, Some(LineFragment { start: 2, end: 2 }));
-        assert_eq!(c[0].repair, None);
-        assert_eq!(LineCitation::rewrite(doc, &c), doc);
+        assert_eq!(fixed(doc, &c), doc);
     }
 
     /// Two anchors, each found once and each exactly as wide as the citation, in different
@@ -2283,8 +2248,7 @@ The rule is stated in one line ([`target.md:2`](../target.md#L2)).
         let doc = "the pair ([`first_fn::second_fn`](../checks.rs#L1)).\n";
         let (_tmp, c) = cite_named("checks.rs", target, doc);
         assert_eq!(c[0].moved_to, Some(LineFragment { start: 2, end: 2 }));
-        assert_eq!(c[0].repair, None);
-        assert_eq!(LineCitation::rewrite(doc, &c), doc);
+        assert_eq!(fixed(doc, &c), doc);
     }
 
     /// The suggestion is a floor: three cited lines, one quoted. Any of three placements is
@@ -2295,8 +2259,7 @@ The rule is stated in one line ([`target.md:2`](../target.md#L2)).
         let doc = "\"the passage worth citing\" ([`target.md:2-4`](../target.md#L2-L4)).\n";
         let (_tmp, c) = cite_named("target.md", &format!("x\ny\nz\n{target}"), doc);
         assert_eq!(c[0].moved_to, Some(LineFragment { start: 5, end: 5 }));
-        assert_eq!(c[0].repair, None);
-        assert_eq!(LineCitation::rewrite(doc, &c), doc);
+        assert_eq!(fixed(doc, &c), doc);
     }
 
     /// A label already disagreeing with its fragment is a half-finished repair, which
