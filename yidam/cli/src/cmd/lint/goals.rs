@@ -28,16 +28,16 @@ use crate::corpus::id::{NodeId, CORPUS_DIR};
 pub const GOAL_NODE_MISSING: CheckSpec = CheckSpec {
     id: "goal-node-missing",
     title: "Benchmark goal expecting a node that does not exist",
-    // A warning in `cli/v0.38.0` and an error from `cli/v0.39.0`, by the owner's decision on
-    // #2902. #3193 is that change. Nothing compares this with the version, so nothing else will ask.
-    severity: Severity::Warn,
+    // A warning in `cli/v0.38.0` and an error from `cli/v0.39.0`, by the owner's decisions on
+    // #2902 and #3193. That includes a goal set that cannot be read, as `question-set-malformed`
+    // is an error for the other set.
+    severity: Severity::Error,
     rationale: "A goal's `expect` is every node a correct answer returns. Where one of them was \
          renamed or removed, no arm of `bench` can return it, so every arm's recall falls for a \
          reason that is the goal's and not the arm's. Correct the id, or remove the goal. Where \
          the node was deleted and the others still answer the goal, take out its entry. A goal \
          set that cannot be read is reported here too, because none of its goals was held to the \
-         corpus. A warning for one release, so that a corpus with a stale goal can correct it \
-         before the upgrade, and an error from cli/v0.39.0.",
+         corpus.",
 };
 
 /// The check. A repository with no goal set has nothing to report.
@@ -231,7 +231,7 @@ mod tests {
         );
         assert_eq!(
             check(tmp.path(), &Overlay::default()).severity,
-            Severity::Warn
+            Severity::Error
         );
     }
 

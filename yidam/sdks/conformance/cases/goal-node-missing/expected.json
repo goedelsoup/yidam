@@ -1,0 +1,14 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "goal-node-missing",
+      "node": ".yidam/bench/goals.yml:10",
+      "severity": "error"
+    }
+  ]
+}

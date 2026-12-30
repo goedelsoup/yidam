@@ -1,0 +1,10 @@
+version: 1
+corpus: goal-node-missing
+goals:
+  - id: how-a-node-is-reached
+    question: How is a node reached?
+    anchored: concept
+    flat: node reached
+    expect:
+      - concept/traversal
+      - concept/removed
