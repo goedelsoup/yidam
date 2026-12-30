@@ -60,6 +60,7 @@
 
 use std::path::Path;
 
+use super::migrate::write_record;
 use super::migrate::MigrateReport;
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::propose::draft::{marked, strip, Marked, MARKER};
@@ -313,6 +314,20 @@ impl<'a> Migration<'a> for Op {
             unit: "finding",
             files: nodes.len(),
         }
+    }
+    // It removes a paragraph from a block scalar *and* writes a record elsewhere in the
+    // document. That is a whole-file rewrite rather than a smaller edit, which is why it did
+    // not fit in #712.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.findings.is_empty() {
+            return Ok(());
+        }
+        apply(at.root, at.corpus, report)?;
+        if !report.blocked.is_empty() {
+            return Ok(());
+        }
+        let files: BTreeSet<String> = report.findings.iter().map(|l| l.node.clone()).collect();
+        write_record(at.root, self.kind(), report, files.into_iter().collect())
     }
 }
 

@@ -649,6 +649,9 @@ impl<'a> Migration<'a> for &'a Split {
     fn counted(&self, report: &MigrateReport) -> Counted {
         Counted::units(report)
     }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
 }
 
 impl<'a> Migration<'a> for &'a Merge {
@@ -691,6 +694,9 @@ impl<'a> Migration<'a> for &'a Merge {
     fn counted(&self, report: &MigrateReport) -> Counted {
         Counted::units(report)
     }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
 }
 
 impl<'a> Migration<'a> for &'a Retire {
@@ -724,5 +730,8 @@ impl<'a> Migration<'a> for &'a Retire {
     }
     fn counted(&self, report: &MigrateReport) -> Counted {
         Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
     }
 }

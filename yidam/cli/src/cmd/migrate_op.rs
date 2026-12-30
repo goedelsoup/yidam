@@ -96,6 +96,13 @@ impl Kind {
     }
 }
 
+/// As a test hands one to the writer: by the operation it planned.
+impl From<&super::migrate::Operation> for Kind {
+    fn from(op: &super::migrate::Operation) -> Self {
+        op.kind()
+    }
+}
+
 impl std::fmt::Display for Kind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
@@ -130,7 +137,7 @@ pub(crate) trait Migration<'a> {
     /// Whether this changes a class definition, and so belongs to a decision record.
     fn changes_a_class(&self) -> bool;
 
-    /// Whether the plan holds whole files, which [`super::migrate_restructure::apply`] writes.
+    /// Whether the plan holds whole files. A bench set this edits is then written with them.
     fn restructures(&self) -> bool;
 
     /// Read the corpus and fill `report` with what this would do. Every refusal goes in
@@ -149,6 +156,14 @@ pub(crate) trait Migration<'a> {
     /// it is: counting edits would report a third of a reference lift, and nothing of a
     /// findings lift.
     fn counted(&self, report: &MigrateReport) -> Counted;
+
+    /// Write what was planned, and the record of it. `blocked` is filled, and nothing written,
+    /// where a file is no longer what the plan read. A plan with nothing to do writes no
+    /// record: run twice, the second run is no event.
+    ///
+    /// Every filesystem write goes here and none in [`Self::plan`], which is what makes
+    /// `--dry-run` hold.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()>;
 }
 
 /// What a migration did, as its commit subject says it: `3 location(s) across 2 file(s)`.

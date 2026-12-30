@@ -15,6 +15,7 @@ use std::path::Path;
 use yidam_core::yaml::Value;
 
 use super::migrate::{record_file, record_text, MigrateReport, Operation, Unfinished};
+use super::migrate_op::Kind;
 use super::migrate_write::{perform, Record, Step, Text};
 use crate::yaml_text::{needs_escape, quoted};
 
@@ -42,11 +43,17 @@ pub struct DecisionNote {
 ///
 /// Uncommitted files do not block it: [`super::migrate_write`] keeps each original on disk or in
 /// the record throughout, so nothing here is git's to recover (RFC-0093 §3).
-pub(crate) fn apply(root: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
-    apply_by(root, op, report, &mut || Ok(()))
+pub(crate) fn apply(root: &Path, kind: Kind, report: &mut MigrateReport) -> Result<()> {
+    apply_by(root, kind, report, &mut || Ok(()))
 }
 
-fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step) -> Result<()> {
+fn apply_by(
+    root: &Path,
+    kind: impl Into<Kind>,
+    report: &mut MigrateReport,
+    step: Step,
+) -> Result<()> {
+    let kind = kind.into();
     for c in &report.changes {
         if read(root, &c.file)? != c.was {
             report.blocked.push(format!(
@@ -78,8 +85,8 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
     };
     let record = Record {
         file: report.record.clone(),
-        unfinished: record_text(op, report, files.clone(), Some(unfinished))?,
-        finished: record_text(op, report, files, None)?,
+        unfinished: record_text(kind, report, files.clone(), Some(unfinished))?,
+        finished: record_text(kind, report, files, None)?,
     };
     perform(root, &report.changes, draft.as_ref(), &record, step)?;
     // A class that is gone leaves no directory: an empty one reads as a class with no

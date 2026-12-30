@@ -26,6 +26,7 @@
 use std::path::Path;
 
 use super::migrate::{rel, MigrateReport};
+use super::migrate::{write_edits, write_record, Lines};
 use super::migrate_op::edited_files;
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
@@ -280,6 +281,28 @@ impl<'a> Migration<'a> for Op {
             count: rewritten(report),
             unit: "location",
             files: edited_files(report),
+        }
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        // Its edits are a location's `kind:` and its `value:`, as written: quotes included, so
+        // a quoted value keeps its quotes around the new one.
+        let place = |line: &str, e: &Edit| {
+            ["kind", "value"].iter().find_map(|key| {
+                raw_scalar_on(line, key)
+                    .filter(|(_, _, v)| *v == e.from)
+                    .map(|(s, t, _)| (s, t))
+            })
+        };
+        let how = Lines {
+            place: &place,
+            ..Lines::PLAIN
+        };
+        match write_edits(at.root, report, how)? {
+            Some(files) => write_record(at.root, self.kind(), report, files),
+            None => Ok(()),
         }
     }
 }

@@ -75,6 +75,7 @@ use std::path::Path;
 
 use yidam_core::uri::{parse_reference, reference_conforms, render_reference, Kind};
 
+use super::migrate::write_record;
 use super::migrate::{file_eol, settle_ends, MigrateReport};
 use super::migrate_op::{self, Counted, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit};
@@ -555,6 +556,27 @@ impl<'a> Migration<'a> for Op {
             unit: "reference",
             files: nodes.len(),
         }
+    }
+    // It rewrites byte spans inside prose and appends a block, neither of which a
+    // `(file, line, from, to)` edit can express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        // Both, and not `lifted` alone: a node that already declares a reference its tag still
+        // spells out has a tag to collapse and nothing to write, and guarding on the write alone
+        // would silently decline to do the half that remains.
+        if report.lifted.is_empty() && report.edits.is_empty() {
+            return Ok(());
+        }
+        apply(at.root, at.corpus, report)?;
+        if !report.blocked.is_empty() {
+            return Ok(());
+        }
+        let files: BTreeSet<String> = report
+            .lifted
+            .iter()
+            .map(|l| l.node.clone())
+            .chain(report.edits.iter().map(|e| e.file.clone()))
+            .collect();
+        write_record(at.root, self.kind(), report, files.into_iter().collect())
     }
 }
 

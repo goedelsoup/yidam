@@ -30,6 +30,7 @@ use anyhow::Result;
 use super::catalog::audit::draws_on;
 use super::catalog::record::used_by_lines;
 use super::lint::checks::{basename, used_by_drift};
+use super::migrate::write_record;
 use super::migrate::{rel, MigrateReport};
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
@@ -208,6 +209,14 @@ impl<'a> Migration<'a> for Op {
             unit: "list",
             files: n,
         }
+    }
+    // It removes lines, which a one-for-one line edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        let written = apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, written)
     }
 }
 

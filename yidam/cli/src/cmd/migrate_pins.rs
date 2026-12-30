@@ -42,6 +42,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
+use super::migrate::write_record;
 use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
 use super::migrate_op::edited_files;
 use super::migrate_op::{Counted, Kind, Migration, Site};
@@ -733,6 +734,14 @@ impl<'a> Migration<'a> for Op {
             unit: "pin",
             files: edited_files(report),
         }
+    }
+    // It inserts lines below a `value:`, which a one-for-one line edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        let written = apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, written)
     }
 }
 

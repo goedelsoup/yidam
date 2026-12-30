@@ -28,6 +28,7 @@
 
 use std::path::Path;
 
+use super::migrate::write_record;
 use super::migrate::{file_eol, settle_ends, MigrateReport};
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines};
@@ -267,6 +268,15 @@ impl<'a> Migration<'a> for Op {
             },
             None => Counted::edits(report),
         }
+    }
+    // It replaces a run of lines with a block of a different length, which a one-for-one line
+    // edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        let Some(routes) = report.routes.clone().filter(|r| !r.already) else {
+            return Ok(());
+        };
+        apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, vec![routes.file])
     }
 }
 

@@ -693,6 +693,9 @@ impl<'a> Migration<'a> for &'a MoveProperty {
     fn counted(&self, report: &MigrateReport) -> Counted {
         Counted::units(report)
     }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
 }
 
 impl<'a> Migration<'a> for &'a MoveEdge {
@@ -726,5 +729,8 @@ impl<'a> Migration<'a> for &'a MoveEdge {
     }
     fn counted(&self, report: &MigrateReport) -> Counted {
         Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
     }
 }

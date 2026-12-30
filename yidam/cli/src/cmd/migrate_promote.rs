@@ -1065,6 +1065,9 @@ impl<'a> Migration<'a> for &'a Promote {
             files: report.changes.len(),
         }
     }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
 }
 
 #[cfg(test)]

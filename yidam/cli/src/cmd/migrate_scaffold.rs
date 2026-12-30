@@ -77,6 +77,7 @@
 
 use std::path::Path;
 
+use super::migrate::write_record;
 use super::migrate::{file_eol, settle_ends, MigrateReport};
 use super::migrate_op::{self, Counted, Migration, Site};
 use super::migrate_tool_hooks::{Set, CLAUDE_ROOT, CODEX_ROOT};
@@ -1176,6 +1177,15 @@ impl<'a> Migration<'a> for Op<'a> {
             }
             None => Counted::edits(report),
         }
+    }
+    // It wraps a span of lines in markers, and may move one, which a one-for-one line edit
+    // cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.scaffold.as_ref().is_none_or(|s| s.nothing_to_do()) {
+            return Ok(());
+        }
+        let written = apply(at.root, self.entries, report)?;
+        write_record(at.root, self.kind(), report, written)
     }
 }
 
