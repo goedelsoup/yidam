@@ -289,6 +289,7 @@ const sidebar = [
     items: [
       { slug: 'research/README', label: 'Explore research' },
       { slug: 'research/link-drift', label: 'Link drift in a corpus' },
+      { slug: 'research/standing-drift', label: 'Standing drift in a corpus' },
       {
         label: 'Ontology-anchored path resolution',
         items: [
