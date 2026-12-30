@@ -893,7 +893,7 @@ type Exemption = (&'static str, Declared, &'static str);
 /// **An inverted roster, and that is the point.** A list of what *is* covered stops covering
 /// new commands without ever going red — the failure this repository has now found in a guard
 /// twice. This lists what is not covered, so a command added tomorrow is required by default
-/// and fails [`every_reporting_command_has_its_fields_checked`] until somebody decides which
+/// and fails `command_roster.rs`, through [`decisions_owed`], until somebody decides which
 /// bucket it belongs in.
 ///
 /// **The second column says where the command's fields are declared** (#2747). It was missing, and
@@ -1332,19 +1332,29 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
 /// `report.schema.json` did not declare, for as long as they did, because the schema check
 /// read only the goldens and neither command has one — a consumer reading the contract was
 /// being told nothing about `failed`, `warned`, or the whole of `propose`. Nothing was red.
-#[test]
-fn every_reporting_command_has_its_fields_checked() {
+///
+/// What it returns is one line of `command_roster.rs`'s single failure, which is where a
+/// command that declares `--format` and has no entry here is named.
+pub(crate) fn decisions_owed() -> Vec<String> {
     let population = reporting_commands();
-    let uncovered = uncovered_against(&population, COMMANDS, LIVE, NO_REPORT);
-    assert!(
-        uncovered.is_empty(),
-        "these commands emit `--format json` and nothing checks their fields against \
-         report.schema.json: {uncovered:?}\n\nAdd each to COMMANDS (with a golden), to LIVE \
-         (run live, for a report that varies by day), or to NO_REPORT with the reason it \
-         cannot be exercised."
-    );
+    uncovered_against(&population, COMMANDS, LIVE, NO_REPORT)
+        .into_iter()
+        .map(|command| {
+            format!(
+                "`{command}` declares `--format`, and nothing checks its fields against \
+                 report.schema.json. In tests/suite/report_goldens.rs, add it to COMMANDS \
+                 (with a golden), to LIVE (run live, for a report that varies by day), or to \
+                 NO_REPORT with where its fields are declared"
+            )
+        })
+        .collect()
+}
 
-    // And the exemptions are not stale: a command that no longer exists, or that lost its
+/// No exemption outlives its command.
+#[test]
+fn no_exemption_is_stale() {
+    let population = reporting_commands();
+    // The exemptions are not stale: a command that no longer exists, or that lost its
     // `--format`, must not keep a licence to be unchecked.
     //
     // Every name in `NO_REPORT` is in the light default build, which is what makes this

@@ -262,19 +262,27 @@ fn rooted_commands() -> BTreeSet<String> {
     found
 }
 
+/// The commands that declare `--root` and have no row in [`INVOCATIONS`], each as one line of
+/// `command_roster.rs`'s single failure. A declaration that is never threaded through accepts
+/// the flag and reports on the wrong corpus.
+pub(crate) fn decisions_owed() -> Vec<String> {
+    let covered: BTreeSet<String> = INVOCATIONS.iter().map(|(c, ..)| c.to_string()).collect();
+    rooted_commands()
+        .difference(&covered)
+        .map(|command| {
+            format!(
+                "`{command}` declares `--root`, and nothing proves it reads the corpus named. \
+                 In tests/suite/root_flag.rs, add a row to INVOCATIONS with the arguments it \
+                 needs and the observable that answers for it"
+            )
+        })
+        .collect()
+}
+
 #[test]
-fn every_rooted_command_has_an_invocation_here() {
+fn no_invocation_names_a_command_without_the_flag() {
     let declared = rooted_commands();
     let covered: BTreeSet<String> = INVOCATIONS.iter().map(|(c, ..)| c.to_string()).collect();
-
-    let unchecked: Vec<_> = declared.difference(&covered).collect();
-    assert!(
-        unchecked.is_empty(),
-        "these commands declare `--root` and nothing here proves they read it: {unchecked:?}\n\
-         Add a row to INVOCATIONS with the arguments it needs and the observable that answers \
-         for it. A declaration that is never threaded through accepts the flag and reports on \
-         the wrong corpus."
-    );
 
     let stale: Vec<_> = covered.difference(&declared).collect();
     assert!(

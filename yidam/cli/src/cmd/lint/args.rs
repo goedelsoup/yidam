@@ -22,7 +22,8 @@ pub struct LintArgs {
     /// Also check the git log against the commit vocabulary in GRAPH.md
     #[arg(long)]
     commits: bool,
-    /// Restrict --commits to a revision range (e.g. main..HEAD)
+    /// Restrict --commits to a revision range (e.g. main..HEAD). One that names no commit
+    /// here is refused
     #[arg(long, value_name = "RANGE", requires = "commits")]
     range: Option<String>,
     /// Rewrite .yidam/lint-baseline.yml from this run instead of gating on it

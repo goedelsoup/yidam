@@ -23,7 +23,7 @@
 //!
 //! Thirty-five commands accumulated without anyone deciding they should, which is what
 //! happens when adding one costs nothing and shows up nowhere. A command missing from
-//! [`GROUPS`] now fails [`tests::every_subcommand_is_grouped`], so adding one means
+//! [`GROUPS`] now fails `tests/suite/command_roster.rs`, so adding one means
 //! deciding where it goes and whether it writes. That is the maintainable part — not the
 //! rendering.
 //!
@@ -552,22 +552,8 @@ mod tests {
             .collect()
     }
 
-    /// The point of the whole module. A command added to the CLI and not to a group is a
-    /// command nobody decided the shape of — which is how the flat list reached thirty-five.
-    #[test]
-    fn every_subcommand_is_grouped() {
-        let grouped = grouped();
-        let missing: Vec<String> = compiled()
-            .into_iter()
-            .map(|(name, _)| name)
-            .filter(|name| !grouped.contains(&name.as_str()))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "not in any --help group: {missing:?} — add them to help::GROUPS \
-             and decide whether each writes"
-        );
-    }
+    // That every command is in a group is `tests/suite/command_roster.rs`'s to hold, with the
+    // other decisions a new command owes, so that one failure names them all (#2692).
 
     /// The other direction: a group naming a command that does not exist prints nothing and
     /// looks fine, so nothing would ever catch the typo.
@@ -757,7 +743,6 @@ mod tests {
     fn the_rendering_carries_every_compiled_command_under_a_heading() {
         let available = compiled();
         let text = render(&available);
-        assert!(!text.contains("Ungrouped:"), "{text}");
         for (name, _) in &available {
             assert!(
                 text.contains(name.as_str()),

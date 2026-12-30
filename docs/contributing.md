@@ -222,7 +222,8 @@ trait has no default for anything an operation can get wrong, so the compiler as
 | `render`: the report as prose | The impl, and its arm in `render_migrate` | The compiler |
 | `lifts`: the one-time lifts it carries | The impl, and `LIFTS` in `cmd/migrate_lifts.rs` | The compiler, and the test `the_table_is_what_the_operations_say_they_carry` |
 | The module | `cmd/mod.rs` | The compiler |
-| The row in the command table | [`docs/cli-reference.md`](cli-reference.md) | `cli_reference.rs`, for the parent `migrate <sub>` row |
+| The row in the command table | [`docs/cli-reference.md`](cli-reference.md) | `command_roster.rs`, for the parent `migrate` row |
+| Its usage and flags on that page | The `migrate` block. `UPDATE_GOLDENS=1 cargo test --test suite cli_reference::` writes it from clap | `cli_reference.rs` |
 | The row in the `migrate` subcommands table, and its paragraph | [`docs/cli-reference.md`](cli-reference.md#migrate-subcommands) | Nobody. Write it |
 | A sample of it | `sample` in `cmd/migrate_lifts.rs`'s tests | The compiler |
 
