@@ -123,41 +123,59 @@ Internal links are checked. `scripts/check-anchors.mjs` resolves every link to a
 the heading it names, so renaming a heading breaks any link that targets it. Rename headings
 deliberately, and run `mise run docs-test` before pushing.
 
-## Citing a line
+## Citing source
 
-A link may name lines in a file this repository owns:
+A line number is true for one commit, so a link never names a line of today's tree.
+Cite source in one of two forms, chosen by what the citation is for.
+
+**A page that describes the code as it is names a symbol.** The link names the file, and the
+fragment names something the file defines:
 
 ```markdown
-"the words the passage says" ([`checks.rs:12-19`](../checks.rs#L12-L19))
+The check is [`node_too_long`](../yidam/cli/src/cmd/lint/checks/properties.rs#node_too_long).
 ```
 
-Four rules hold, and this gates all four:
+The site resolves the symbol to its lines when it is built, so the link lands on the code.
+On GitHub the same link opens the file.
+
+What a symbol is depends on the file:
+
+| File | A symbol is | Written as |
+|---|---|---|
+| Rust | an item, or a member of one | `#find_node`, `#NodeView::qualified_id` |
+| TypeScript, JavaScript | a declaration, or a member of one | `#nodeHref`, `#Graph.load` |
+| Shell | a function | `#check_tag` |
+| TOML | a table, or a key in one | `#tasks.ci`, `#tasks.ci.run` |
+| YAML | a key path | `#jobs.build.steps` |
+| Markdown | a heading | `#commit-vocabulary` |
+
+Qualify a method with its type. A second `new` added elsewhere then cannot take the citation.
+No other file has a symbol to name. Link such a file without a fragment.
+
+**An RFC that records what was true when it was written pins a commit.** The link is a
+permalink, with the full commit id:
+
+```markdown
+([`regen.rs:152-164`](https://github.com/goedelsoup/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
+```
+
+It shows the code as it was, and it stays true. Pin the commit at which the cited lines say
+what the sentence says. Only a file under `docs/rfcs/` may pin.
+
+An RFC whose status is `Implemented`, `Superseded` or `Rejected` is a record, and pins.
+A `Draft` or `Accepted` RFC is still being amended, and names symbols like any other page.
+A section of an implemented RFC that describes current behaviour may name symbols too.
+
+This gates both forms, and refuses a relative link with a `#L` fragment:
 
 ```
 cargo test --manifest-path yidam/cli/Cargo.toml --test gates -- line_citations::
 ```
 
-**Quote the passage.** The quoted words go immediately beside the link. Put them before it in
-quotation marks, after it behind a colon, or above it in a blockquote the link attributes.
-Nothing may sit between the quote and the link but punctuation.
-
-**A quoteless citation is weaker than it looks.** Without a symbol in its label, only its
-existence can be checked, and it still resolves after sliding onto the wrong lines. A label that
-names a symbol rather than restating the line numbers is checked: the cited lines must still say
-that symbol. A citation with neither a quote nor a symbol is listed in
-`yidam/cli/tests/goldens/unanchored-line-citations.txt`, and the gate holds that list exact.
-Add a quote where the target is prose, and label the symbol where it is code.
-
-**State the range twice.** The label says `checks.rs:12-19` and the fragment says `#L12-L19`. The
-two are compared, so a repair must edit both.
-
-**Stay in one section.** A range into Markdown may not run past the section it opens in. A range
-wider than its quote can slide a long way and still hold the quote. Crossing a heading is what
-shows it. To cite two sections, write two links.
-
-Line numbers move. When the gate goes red, the finding names the range the passage moved to —
-copy it. That range is only as wide as the quote, so widen it back out if your citation covered
-more.
+A symbol citation fails only when the file no longer defines the symbol.
+It follows a symbol that moves within its file.
+When a symbol moves to another file, the gate names the citation and the file, and you re-point it.
+A pinned citation fails only when its commit is not in history or its lines are not in the file there.
 
 `UPDATE_GOLDENS=1` does the copying where nothing needs widening. The quote must be in one
 place, and the citation exactly as wide as it. Then the digits are rewritten in the link and in

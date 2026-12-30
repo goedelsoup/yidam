@@ -68,16 +68,16 @@ at depth 2 and all of it at depth 3.
 ### E1 typed the graph and no traversal reads the types
 
 `.ont.yml` now declares, and lint now enforces: the class an instance belongs to
-([`unknown-class`](../../yidam/cli/src/cmd/lint/checks/instances.rs#L22), Error), the properties it may
-and must carry ([`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42),
-[`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L276)), the type of each value
-([`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L470)), which relationships a class
-licenses ([`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L169)), and which class
+([`unknown-class`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/instances.rs#L22), Error), the properties it may
+and must carry ([`undeclared-property`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/properties.rs#L42),
+[`missing-property`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/properties.rs#L276)), the type of each value
+([`property-type`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/properties.rs#L470)), which relationships a class
+licenses ([`unlicensed-edge`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L169)), and which class
 each relationship may land on
-([`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L216), Error).
+([`edge-target-class`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L216), Error).
 
 `unlicensed-edge`'s own rationale states the gap in as many words
-([`edges.rs:61-62`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L61-L62)):
+([`edges.rs:61-62`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L61-L62)):
 
 > a relationship in no declaration is worth seeing, because **a traversal that walks by
 > relationship will not find it**
@@ -235,7 +235,7 @@ for an anchored entry, whose entry nodes are ordered by score.
 
 An edge is traversable when it is authored on an instance, resolves inside the corpus, and
 lands on **another instance** — the same set `instance_links` reads
-([`instance_links`](../../yidam/cli/src/corpus/edges.rs#L169-L176)), and the same rule
+([`instance_links`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/edges.rs#L169-L176)), and the same rule
 `unlicensed-edge` states: *a link to the class file or into the catalog is a citation, not a
 relationship.*
 
@@ -253,7 +253,7 @@ citation and one an edge. A query naming the wrong one must not silently return 
 is what the next section is for.
 
 Note also that this is **not** the set `graph.rs` reports: `neighbors` keeps in-corpus links
-whose target file does not exist ([`neighbors_data`](../../yidam/cli/src/cmd/graph.rs#L574-L607)
+whose target file does not exist ([`neighbors_data`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/graph.rs#L574-L607)
 filters on `resolved`, not on `exists`). A query cannot walk an edge to a file that is not
 there, so it filters on `exists`. The two readers disagree, and this RFC picks the narrower
 one deliberately rather than by accident.
@@ -272,13 +272,13 @@ So a query naming a class the corpus does not declare can only ever match nothin
 **rejected** with the declared class list and the nearest name.
 
 The one exception is the one `unknown_class` itself carves out
-([`unknown_class`](../../yidam/cli/src/cmd/lint/checks/instances.rs#L30-L34)): a corpus with no `.ont.yml`
+([`unknown_class`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/instances.rs#L30-L34)): a corpus with no `.ont.yml`
 files at all has no schema layer, which is a different problem from a misspelling. There, class
 names are not checked and the report says the corpus is unschematised.
 
 #### Relationships are closed only as far as `edge_policy` closed them
 
-`EdgePolicy` ([`class.rs:14`](../../yidam/cli/src/corpus/class.rs#L14)) is the field E1
+`EdgePolicy` ([`class.rs:14`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/class.rs#L14)) is the field E1
 added precisely because a non-empty `edges:` does not claim completeness. A hop naming a
 relationship the class does not declare resolves as:
 
@@ -291,7 +291,7 @@ relationship the class does not declare resolves as:
 
 The first row is load-bearing and is easy to omit. `unlicensed_edge` short-circuits on an empty
 edge list **before** it consults the policy
-([`edges.rs:175-176`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L175-L176)):
+([`edges.rs:175-176`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L175-L176)):
 
 ```rust
 if class.edges.is_empty() || class.edge_policy == EdgePolicy::Characteristic { continue; }
@@ -345,19 +345,19 @@ If a class declares the relationship but only toward class C, a hop asking for c
 **rejected**, naming the declared targets. `edge-target-class` is Error severity for the same
 reason: an edge to the wrong thing resolves, traverses, and exports, and is simply false. A
 declaration with an empty `target` licenses every class, exactly as the check reads it
-([`edge_target_class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L216-L234)), and so does a query hop
+([`edge_target_class`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L216-L234)), and so does a query hop
 against it. `*` on the target side is the query-side twin of that empty `target:` and licenses
 every class in the same way.
 
 #### Property names, and predicates by operator
 
 A property name must be declared by the class, or matched by `.yidam/corpus/universal.yml` —
-by exact name or by pattern ([`UniversalProperty`](../../yidam/cli/src/universal.rs#L66-L84)),
+by exact name or by pattern ([`UniversalProperty`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/universal.rs#L66-L84)),
 so `seeded_because` and `fy2024_profile` are queryable without being declared on sixteen
 classes. An undeclared name is **rejected** with the class's declared list.
 
 Predicate *values* are a separate question from predicate *names*, and the operator decides it.
-[`property_type_violation`](../../yidam/cli/src/corpus/value.rs#L18)
+[`property_type_violation`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/value.rs#L18)
 takes a declared type and a value and no operator — it answers *may the corpus store this*, not
 *may someone ask about this*. Using it operator-blind rejects satisfiable predicates:
 `reach[claim_tag!=maybe]` is satisfied by every reach in `examples/streamflow`, and
@@ -379,7 +379,7 @@ Three further rules the naive version leaves undefined:
   rule stands as the default and `?` after the operator opts one predicate out of it.
 - **A list value matches if any element matches.** `claim_tag: [open]` is legal YAML that the
   claim counter reads as one claim, and `property_type_violation` accepts it
-  ([`property_type_violation`](../../yidam/cli/src/corpus/value.rs#L18-L47)); a predicate must read the
+  ([`property_type_violation`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/value.rs#L18-L47)); a predicate must read the
   same bytes the same way.
 - **`=` on a `date` compares at the precision written**, so `observed_on=2026-08` matches every
   day in that month. Ordering compares at the precision the two sides *share*, which is a
@@ -474,9 +474,9 @@ In every narrowing case the report names the classes it excluded. Silently narro
 The `warn` and `info` diagnostics above have nowhere to go today. `report.rs` defines
 `FORMAT_VERSION`, `YidamBlock`, `Envelope`, `emit`, `Span` and `Format`, and the envelope
 carries `format_version`, `yidam`, `root` and the flattened payload
-([`report.rs:75-80`](../../yidam/cli/src/report.rs#L75-L80)) — there is no diagnostic or
+([`report.rs:75-80`](https://github.com/goedelsoup/yidam/blob/048b8bc35f2b75cb18a66a926aa69ecb112fe960/yidam/cli/src/report.rs#L75-L80)) — there is no diagnostic or
 severity channel in it. The crate's one `Severity` is lint's, "pub enum Severity"
-([`severity.rs:20`](../../yidam/cli/src/severity.rs#L20)), and it is not reusable here:
+([`severity.rs:20`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/severity.rs#L20)), and it is not reusable here:
 a lint finding is keyed by a `&'static str` check id and a corpus `node` path and carries
 `in_baseline`, tying it to the baseline ratchet. A query diagnostic has no check id, no node,
 and no baseline — **it is about a step**.
@@ -508,10 +508,10 @@ unproductive the report says so rather than shrugging:
 
 A rejected query **emits its report and exits 1**. That is the shape four commands already
 have — `doctor`
-([`crate::report::gate`](../../yidam/cli/src/cmd/doctor/mod.rs#L1100)), `regen`
-([`crate::report::gate`](../../yidam/cli/src/cmd/regen.rs#L1207)), `rename`
-([`crate::report::gate`](../../yidam/cli/src/cmd/rename.rs#L1163)) and `index-verify`
-([`crate::report::gate`](../../yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
+([`crate::report::gate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/doctor/mod.rs#L1100)), `regen`
+([`crate::report::gate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1207)), `rename`
+([`crate::report::gate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/rename.rs#L1163)) and `index-verify`
+([`crate::report::gate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/index_verify.rs#L272)) all print, then
 fail.
 
 > **Corrected in #706, and labelled rather than re-pointed.** Two of these four had slid:
@@ -559,25 +559,25 @@ Exit **2** is not the code for a rejected query.
 `run` itself exits 2 at three sites, all reached *before* `match command`:
 
 - the clap pre-dispatch arm for an unrecognized subcommand or argument
-  ([`main.rs:60-75`](../../yidam/cli/src/main.rs#L60-L75): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
+  ([`main.rs:60-75`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/main.rs#L60-L75): *"ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument … std::process::exit(2)"*);
 - the arm after it, which hands every other clap error to clap's `exit`. Clap exits 2 for every
   error it prints to stderr, and a bare `yidam` is one of them
-  ([`main.rs:77`](../../yidam/cli/src/main.rs#L77): *"Err(e) => e.exit()"*);
+  ([`main.rs:77`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/main.rs#L77): *"Err(e) => e.exit()"*);
 - the fallback for a parse that carries no subcommand
-  ([`main.rs:86-91`](../../yidam/cli/src/main.rs#L86-L91): *"let Some(command) = cli.command else … std::process::exit(2)"*).
+  ([`main.rs:86-91`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/main.rs#L86-L91): *"let Some(command) = cli.command else … std::process::exit(2)"*).
 
 `an_unrecognized_subcommand_names_the_binary_that_refused_it` pins 2 as the
 unrecognized-subcommand code
-([`binary_pin.rs:137`](../../yidam/cli/tests/suite/binary_pin.rs#L137): *"assert_eq!(code, Some(2)"*).
+([`binary_pin.rs:137`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/tests/suite/binary_pin.rs#L137): *"assert_eq!(code, Some(2)"*).
 Returning an ordinary
 `Err` from a command body exits 2 with `Error: {:?}` prose and no envelope at all, which would
 make every rejection this section specifies invisible to a JSON consumer.
 
 The one `Err` that is not ordinary is
-[`report::GateFailed`](../../yidam/cli/src/report.rs#L208), the sentinel #926 introduced so
+[`report::GateFailed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/report.rs#L208), the sentinel #926 introduced so
 that the library could stop calling `std::process::exit` from inside a published crate. For
 a query it carries no message, and `main.rs` prints nothing for it
-([`fn main`](../../yidam/cli/src/main.rs#L32): *"if !yidam::report::already_reported(&e)"*) — so the report emitted above it is
+([`fn main`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/main.rs#L32): *"if !yidam::report::already_reported(&e)"*) — so the report emitted above it is
 still the only thing on the stream, which is the whole property this section is arranged
 around. #926 did not move the exit code; it moved the call to `exit`.
 
@@ -588,7 +588,7 @@ that marks the ten commands which write.
 ### The report carries its own cost
 
 `bench` must not instrument a second traversal. The rule `graph.rs` states for edge resolution
-([`graph.rs:12-14`](../../yidam/cli/src/cmd/graph.rs#L12-L14)) — *"a consumer resolving edges itself
+([`graph.rs:12-14`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/graph.rs#L12-L14)) — *"a consumer resolving edges itself
 would be re-deriving it — and would disagree with the gate … silently, in the direction of
 'looks fine here'"* — applies with equal force to counting: two cost accountings will disagree,
 and the one that flatters the thesis is the one that gets published.
@@ -615,7 +615,7 @@ nobody can reproduce:
 | `edges_walked` | traversable edges the executor followed, summed over hops, counting an edge once per traversal |
 | `nodes_read` | the union of nodes a predicate was evaluated against, nodes a hop's class was tested on, and nodes in the projection |
 | `chars` | serialized size of `results` under the selected projection |
-| `tokens` | `chars / 4`, the approximation `export_llms` documents and names as an approximation ([`export_llms.rs:34`](../../yidam/cli/src/cmd/export_llms.rs#L34)) |
+| `tokens` | `chars / 4`, the approximation `export_llms` documents and names as an approximation ([`export_llms.rs:34`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/export_llms.rs#L34)) |
 | `corpus_nodes` | N, carried so `bench` can print the narrowing ratio and its ceiling (#264 decision 3) without recomputing the corpus |
 
 **`nodes_read` is not process I/O.** The executor loads the whole corpus to resolve edges and
@@ -652,18 +652,18 @@ headline promise is that queries are checked before they run. Requiring the clas
 check static, makes property predicates on the anchor well-defined, and maps onto the
 `class_filter` argument `retrieve` already threads through both its vector and keyword paths:
 "let class_filter = args[…].as_str()"
-([`retrieve.rs:16`](../../yidam/cli/src/cmd/serve/retrieve.rs#L16)). `*~"…"` remains available and
+([`retrieve.rs:16`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/retrieve.rs#L16)). `*~"…"` remains available and
 takes the `*` rules above.
 
 - `--anchor-k` defaults to **1**. An anchor is a starting point, not an answer; a five-wide
   anchor followed by a two-hop walk is a flood wearing a type. `retrieve`'s own default of 5,
   "args[…].as_u64().unwrap_or(5)"
-  ([`retrieve.rs:177`](../../yidam/cli/src/cmd/serve/retrieve.rs#L177)) is right for retrieval and
+  ([`retrieve.rs:177`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/retrieve.rs#L177)) is right for retrieval and
   wrong here. The report lists the resolved entry nodes with their scores, so what it anchored
   on is always visible, and `bench` can vary k as part of the budget.
 - **The anchor is local.** `keyword_ranking` chains `state.dep_nodes` after `state.nodes`,
   ".chain(state.dep_nodes.iter())"
-  ([`retrieve.rs:603`](../../yidam/cli/src/cmd/serve/retrieve.rs#L603)) — correct for
+  ([`retrieve.rs:603`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/retrieve.rs#L603)) — correct for
   retrieval, where an agent should be told the answer lives in a corpus this repository cites.
   A query labelled `"scope": "local"` must not silently enter through a dependency's node, so
   the query's anchor restricts to local nodes on both paths.
@@ -693,11 +693,11 @@ so `query` and `serve` cannot come to disagree about why retrieval is degraded.
 
 > **Landed in #263**, and the paragraph above is left in the past tense it now needs rather
 > than rewritten, because the split it describes is the argument for the move. `Retrieval` is
-> [`retrieval/mod.rs:56`](../../yidam/cli/src/retrieval/mod.rs#L56) and the embedder is
+> [`retrieval/mod.rs:56`](https://github.com/goedelsoup/yidam/blob/8d6dfcfc8ca0ba7881384b9ed3e19027b4267da8/yidam/cli/src/retrieval/mod.rs#L56) and the embedder is
 > [`retrieval/vector.rs`](../../yidam/cli/src/retrieval/vector.rs); `vector::retrieve` became
 > `vector::search` and returns *scores* rather than a response, so both branches of the
 > `degraded` shape are now built in one ungated place, where `body` writes
-> "reason.is_some()" ([`retrieve.rs:535`](../../yidam/cli/src/cmd/serve/retrieve.rs#L535))
+> "reason.is_some()" ([`retrieve.rs:535`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/retrieve.rs#L535))
 > — which is the half of the
 > problem this section identified and did not propose fixing.
 
@@ -709,10 +709,10 @@ matter of plumbing:
 
 | What a query at a commit needs | What `replay` does |
 |---|---|
-| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch holds each class file `is_class` admits as a `Class` per stem, dropped when the file is deleted. The `Class` is parsed from the blob, or is the one the caller already read where the commit wrote the bytes the working tree has (#2743) ([`history.rs:682-697`](../../yidam/cli/src/cmd/lint/history.rs#L682-L697): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
-| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:720-722`](../../yidam/cli/src/cmd/lint/history.rs#L720-L722): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
-| relationship names on edges | `targets_of` drops them ([`history.rs:78`](../../yidam/cli/src/cmd/lint/history.rs#L78): *".map(\|(_, target)\| target.clone())"*); `links_of` beside it keeps them, for RFC-0080 |
-| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](../../yidam/cli/src/cmd/lint/history.rs#L137-L157)) — genesis to HEAD, always |
+| that commit's ontology | `replay` keeps it: `is_instance` leaves `.ont.yml` out of the nodes, and the next branch holds each class file `is_class` admits as a `Class` per stem, dropped when the file is deleted. The `Class` is parsed from the blob, or is the one the caller already read where the commit wrote the bytes the working tree has (#2743) ([`history.rs:682-697`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L682-L697): *"} else if is_class(&ch.path) { … classes.remove(&name); … crate::corpus::Class::parse(ch.path.clone(), content()),"*). The next row says what of it a frame carries |
+| declared properties, types, targets, `edge_policy` | `replay` parses each class blob whole, through the live `Class::parse` (#1116), and hands a frame three readings of the result: the source classes, the claim fields `ClaimFields::from_classes` takes from `properties`, and the three-valued `Expectation` that `expectations_of` reads from `edges` alone ([`history.rs:720-722`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L720-L722): *"source_classes(&view) … expectations_of(&view) … ClaimFields::from_classes"*). A `Frame` carries no class, so a caller sees the declarations only through those three readings |
+| relationship names on edges | `targets_of` drops them ([`history.rs:78`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L78): *".map(\|(_, target)\| target.clone())"*); `links_of` beside it keeps them, for RFC-0080 |
+| a revision to stop at | `change_stream` runs `git log --reverse … -- .yidam/corpus` with no revision argument and no parameter to supply one ([`change_stream`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L137-L157)) — genesis to HEAD, always |
 
 `replay` is the right *shape* and the wrong function. `--at` needs its own reconstruction:
 read the tree at a rev and build the same structure `graph_data` builds, from blobs. The
@@ -824,7 +824,7 @@ The case for it:
 - **The executor must read the resolved edge set, and resolution is the CLI's rule.** Three
   implementations of `normalize(dir.join(target))` are three chances to disagree with the gate
   about which edges are broken — silently, in the flattering direction
-  ([`graph.rs:12`](../../yidam/cli/src/cmd/graph.rs#L12)).
+  ([`graph.rs:12`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/graph.rs#L12)).
 - **The typecheck depends on three things that are not at parity and would all have to move.**
   `edge_policy` is not published on the compiled schema — `compile_class_schema` emits
   `x-yidam-edges` with `relationship`, `target` and `direction`, and no policy. `universal.yml`
@@ -863,7 +863,7 @@ class. See the open question for the trigger that would change this.
   A corpus that passes lint today is queryable today.
 - **No parity-surface change.** `sdks/parity/VERSION` stays 0.7.0.
 - **No report-contract break.** `FORMAT_VERSION` stays `"1"`
-  ([`report.rs:32`](../../yidam/cli/src/report.rs#L32)). `diagnostics`, `cost`, `anchor`,
+  ([`report.rs:32`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/report.rs#L32)). `diagnostics`, `cost`, `anchor`,
   `scope` and `rejected` are new *payload* fields on a new report, which is additive — consumers
   must ignore what they do not know.
 - **One refactor asked for:** lifting `Retrieval::degraded_reason` out of `cmd/serve` so `query`

@@ -95,7 +95,7 @@ names its own classes. An inventory calls a machine `compute-instance`. Another 
 **`query --across`** runs one query once per corpus, each against its own schema. The reason is
 stated where the dependency's graph is built:
 *"no execution ever holds two corpora's nodes at once"*
-([`mod.rs:112`](../../yidam/cli/src/cmd/query/mod.rs#L112)). The query text is the same for
+([`mod.rs:112`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/mod.rs#L112)). The query text is the same for
 every corpus, so it only asks what every corpus happens to spell alike.
 
 **`gather`** adds an authored map.
@@ -115,9 +115,9 @@ the local `capabilities.toml` declares.
 
 **Rule files do not travel.** The bundle layout documented at the top of `cmd/bundle.rs` lists
 a manifest, the corpus, skills, decisions and the index.
-[`read_corpus_at`](../../yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
+[`read_corpus_at`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/tonpa/pinned.rs#L48) materialises a pinned path
 dependency from `.yidam/corpus` alone, and
-[`tree_digest`](../../yidam/cli/src/deps.rs#L733) hashes the same tree. A dependency's Rego or
+[`tree_digest`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L733) hashes the same tree. A dependency's Rego or
 gluon file is in no archive and under no hash.
 
 ### Why the names are the whole problem
@@ -125,7 +125,7 @@ gluon file is in no archive and under no hash.
 A rule that names `compute-instance` is a rule about one inventory. The conduct norms say why
 matching strings is not a way round that:
 *"A shared class name is not agreement."*
-([`agent-conduct.md:311`](../../yidam/prelude/guidelines/agent-conduct.md#L311)).
+([`agent-conduct.md:311`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/agent-conduct.md#L311)).
 
 Class names are the visible half. A rule that can read a node's id, its label or its prose
 can single out one subject's node, and then its answer depends on what that subject called
@@ -533,16 +533,16 @@ classes. No field is added to any of those types.
 A verdict comes from a new Rego family, declared in Rust as every family is. RFC-0026 gives
 the reason a family's rule of composition is
 *"declared in the Rust that owns the family"*
-([`RFC-0026:368-369`](0026-orchestrator-layer.md#L368-L369)): written anywhere else, it can be
+([`RFC-0026:368-369`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L368-L369)): written anywhere else, it can be
 edited out. This family's rule is that norms do not compose at all.
 
 **One engine per norm.** Each norm's module is loaded alone, with its `_test.rego` and nothing
-else, through [`Policies::sealed`](../../yidam/cli/src/policy/mod.rs#L281). No module from
+else, through [`Policies::sealed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/policy/mod.rs#L281). No module from
 `.yidam/policy/`, no default, and no other norm is in scope. That is why every module can
 declare the same package, `norm`, and why one norm cannot read or override another.
 
 **The builtin scan is called explicitly.** `sealed` does not run it.
-[`Policies::disallowed_builtins`](../../yidam/cli/src/policy/mod.rs#L445) is reached through
+[`Policies::disallowed_builtins`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/policy/mod.rs#L445) is reached through
 `Policies::load`, and the verdict family calls it on each engine before evaluating. A
 module that names a denied namespace is a rule failure. This matters more here than for any
 existing family, because the module was written by another repository.
@@ -574,13 +574,13 @@ report says whether the value was missing from the node or unbound for its class
 **What the family does not do.** It refuses nothing and gates nothing. RFC-0026 draws the
 line this stays behind:
 *"policy decides whether a run happens; it does not decide what a run may say"*
-([`RFC-0026:379-380`](0026-orchestrator-layer.md#L379-L380)). A verdict is a row in a report.
+([`RFC-0026:379-380`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L379-L380)). A verdict is a row in a report.
 
 ### 7. `measures`: the quantity
 
 A quantity comes from a gluon script with the entry point the typed arm already has,
 `Corpus -> Computed`, run through
-[`gluon_arm::evaluate`](../../yidam/cli/src/gluon_arm/mod.rs#L199). The corpus it is applied to
+[`gluon_arm::evaluate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/gluon_arm/mod.rs#L199). The corpus it is applied to
 is the reduct. The closed prelude, the refusal of the import macro and the call budget are
 RFC-0042's and are unchanged.
 
@@ -794,7 +794,7 @@ layer's rows, and no verdict is merged with another.
 Two layers will sometimes judge one node differently. This RFC does not settle that, and the
 conduct norms say why it should not:
 *"Two corpora may contradict each other permanently, and both records stand"*
-([`agent-conduct.md:355-356`](../../yidam/prelude/guidelines/agent-conduct.md#L355-L356)). What
+([`agent-conduct.md:355-356`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/agent-conduct.md#L355-L356)). What
 the host can do is say which one it follows, in its own name:
 
 ```toml
@@ -842,7 +842,7 @@ an installed copy that is not the one `tonpa.lock` pins is refused, and so is on
 
 **The bundle.** A new archive entry is an addition, by the format's own rule:
 *"Consumers MUST ignore unknown fields and unknown archive paths."*
-([`bundle.rs:214`](../../yidam/cli/src/cmd/bundle.rs#L214)). An older CLI unpacks the corpus and
+([`bundle.rs:214`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/bundle.rs#L214)). An older CLI unpacks the corpus and
 skips the role. The conduct norms' evidence page lists what a bundle carries, and Phase 7
 edits that sentence.
 
@@ -865,7 +865,7 @@ before it wrote one, and none of them is decided here.
 
 **Whose assertion a row is.** `.yidam/computed/` is committed because
 *"a computed quantity is an assertion this repository is making"*
-([`directories.md:904`](../../yidam/prelude/guidelines/directories.md#L904)). A quantity from
+([`directories.md:904`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/directories.md#L904)). A quantity from
 `holdings.glu` was computed by a rule the host did not write. When the subject is a
 dependency, the row is also about a node the host does not own, and `computed.rs` already
 turns away a signal that names another corpus. When the subject is the host, the row is about
