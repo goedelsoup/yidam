@@ -210,21 +210,19 @@ fn spelled(arg: &clap::Arg) -> String {
         };
         return format!("{open}{}{close}{many}", names.join(" "));
     }
-    let mut out = String::new();
+    let mut names_of: Vec<String> = Vec::new();
     if let Some(short) = arg.get_short() {
-        out.push_str(&format!("-{short}"));
+        names_of.push(format!("-{short}"));
     }
     if let Some(long) = arg.get_long() {
-        if !out.is_empty() {
-            out.push_str(", ");
-        }
-        out.push_str(&format!("--{long}"));
+        names_of.push(format!("--{long}"));
     }
-    if values {
-        let names: Vec<String> = names.iter().map(|n| format!("<{n}>")).collect();
-        out.push_str(&format!(" {}{many}", names.join(" ")));
+    let flag = names_of.join(", ");
+    if !values {
+        return flag;
     }
-    out
+    let names: Vec<String> = names.iter().map(|n| format!("<{n}>")).collect();
+    format!("{flag} {}{many}", names.join(" "))
 }
 
 /// What clap's help says of an argument: its text, the values it is held to, its default.
