@@ -3592,7 +3592,8 @@ the commit the relationship has stood undeclared from, with the corpus-touching 
 after it. It is left out where history cannot say: outside git, and in a shallow or partial
 clone.
 
-An unused declaration carries the `review` state `graph` reports for it. An `unattested`
+An unused declaration carries the `review` state `graph` reports for it. The text puts the
+[agents its commit names](configuration.md#which-co-authors-are-agents) after it. An `unattested`
 edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
 the report to one class, and the totals with it.
 

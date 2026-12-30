@@ -6349,6 +6349,13 @@
                   "commit": {
                     "type": "string",
                     "description": "The writer's full 40-hex object name, never abbreviated."
+                  },
+                  "agents": {
+                    "type": "array",
+                    "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 }
               },
@@ -6400,6 +6407,13 @@
                         "commit": {
                           "type": "string",
                           "description": "The writer's full 40-hex object name, never abbreviated."
+                        },
+                        "agents": {
+                          "type": "array",
+                          "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -6457,6 +6471,13 @@
                         "commit": {
                           "type": "string",
                           "description": "The writer's full 40-hex object name, never abbreviated."
+                        },
+                        "agents": {
+                          "type": "array",
+                          "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -6655,6 +6676,13 @@
                           "commit": {
                             "type": "string",
                             "description": "The writer's full 40-hex object name, never abbreviated."
+                          },
+                          "agents": {
+                            "type": "array",
+                            "description": "The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         }
                       }
@@ -6736,6 +6764,13 @@
                           "commit": {
                             "type": "string",
                             "description": "The writer's full 40-hex object name, never abbreviated."
+                          },
+                          "agents": {
+                            "type": "array",
+                            "description": "The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         }
                       }

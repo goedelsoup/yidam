@@ -2819,6 +2819,43 @@ fn licensed_edges_carries_the_review_history_reads_and_omits_it_where_history_ca
     );
 }
 
+/// `review` names the agents the writer commit credits, beside a `state` they do not change, and
+/// has no `agents` key where that commit credits none (RFC-0078 §8).
+#[test]
+fn licensed_edges_names_the_agents_a_declarations_commit_credits() {
+    const CLAUDE: &str = "Claude Opus 5.6 <noreply@anthropic.com>";
+    let repo = stage_corpus("corpus");
+    let root = repo.path();
+    let file = root.join(".yidam/corpus/concept.ont.yml");
+    let genesis = common::git::out(root, &["rev-parse", "HEAD"]);
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str("  - relationship: drafts\n    target: concept\n    direction: out\n");
+    std::fs::write(&file, &text).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    let message = format!(
+        "implement: an edge\n\nCo-Authored-By: Ada <ada@example.com>\nCo-Authored-By: {CLAUDE}"
+    );
+    common::git::git(root, &["commit", "-q", "-m", &message]);
+    let wrote = common::git::out(root, &["rev-parse", "HEAD"]);
+
+    let mut client = McpClient::spawn(root);
+    client.initialize();
+    let answer = client.tool_json("licensed_edges", json!({"class": "concept"}));
+    let review = |name: &str| {
+        let edges = answer["edges"].as_array().unwrap();
+        let edge = edges.iter().find(|e| e["relationship"] == name);
+        edge.unwrap_or_else(|| panic!("no edge `{name}` in {answer}"))["review"].clone()
+    };
+    assert_eq!(
+        review("drafts"),
+        json!({"state": "unattested", "commit": wrote, "agents": [CLAUDE]})
+    );
+    assert_eq!(
+        review("enables"),
+        json!({"state": "unattested", "commit": genesis})
+    );
+}
+
 /// An edge whose `target` is not a string still carries the review history gives it (#2100).
 ///
 /// The answer's `target` is yidam-core's reading, which holds every such value as the empty

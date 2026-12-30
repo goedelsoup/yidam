@@ -445,7 +445,14 @@ fn review_text(review: Option<&Review>) -> String {
     };
     // Eight characters, cut here rather than asked of git: an abbreviation git chooses
     // varies in length by clone. The JSON carries the full name.
-    format!("{state} {}", r.commit.get(..8).unwrap_or(&r.commit))
+    let mut text = format!("{state} {}", r.commit.get(..8).unwrap_or(&r.commit));
+    // A co-author line is text from whoever wrote the commit, so a control character in it is
+    // shown as its escape.
+    if !r.agents.is_empty() {
+        let agents = crate::yaml_text::one_line(&r.agents.join(", "));
+        let _ = write!(text, ", with {agents}");
+    }
+    text
 }
 
 /// Left and right halves of each row, the right aligned in one column per block.
