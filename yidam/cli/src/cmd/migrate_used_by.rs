@@ -31,7 +31,9 @@ use super::catalog::audit::draws_on;
 use super::catalog::record::used_by_lines;
 use super::lint::checks::{basename, used_by_drift};
 use super::migrate::{rel, MigrateReport};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::corpus::normalize;
 use crate::parse::parse_frontmatter;
 use crate::paths::{yidam_catalog_dir, yidam_corpus_dir};
@@ -169,6 +171,44 @@ fn delete(text: &str, edits: &[&Edit]) -> Option<String> {
     let before = parse_frontmatter(text);
     let after = parse_frontmatter(&out);
     (after.used_by.is_none() && after.name == before.name).then_some(out)
+}
+
+/// `migrate used-by`: every catalog entry's `used-by:` block is deleted.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::UsedBy
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "stored citer lists out of the catalog".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // One edit per deleted line: the unit is the list, one per entry.
+        let n = deleted(report);
+        Counted {
+            count: n,
+            unit: "list",
+            files: n,
+        }
+    }
 }
 
 #[cfg(test)]

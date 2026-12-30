@@ -61,9 +61,12 @@
 use std::path::Path;
 
 use super::migrate::MigrateReport;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::propose::draft::{marked, strip, Marked, MARKER};
+use super::rename_filters::Change;
 use crate::findings::{self, Finding};
 use crate::paths::yidam_catalog_dir;
+use std::collections::BTreeSet;
 
 /// The sentence a released binary wrapped every finding in.
 ///
@@ -271,6 +274,46 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
         "{} legacy paragraph(s) into records across {nodes} node(s)",
         report.findings.len(),
     )
+}
+
+/// `migrate findings`: every paragraph an earlier `propose` spliced into prose becomes a record.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Findings
+    }
+    fn summary(&self) -> String {
+        // Replaced once planned, and a stable form that does not begin with the operation's
+        // own name, both for the reasons `migrate references` gives.
+        "legacy propose paragraphs into records".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, at.corpus, report);
+        report.summary = summary(report);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // It makes no edits at all: its unit is a paragraph replaced by a record, and
+        // counting edits would report that it did nothing.
+        let nodes: BTreeSet<&str> = report.findings.iter().map(|l| l.node.as_str()).collect();
+        Counted {
+            count: report.findings.len(),
+            unit: "finding",
+            files: nodes.len(),
+        }
+    }
 }
 
 #[cfg(test)]

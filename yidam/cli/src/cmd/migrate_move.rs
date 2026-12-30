@@ -16,9 +16,12 @@ use super::migrate::{
     check_class, instances_of, ont_path, prose_mentions, read_declaration, slash, MigrateReport,
     Violation,
 };
+use super::migrate::{lands, lost};
 use super::migrate_blocks::{Docs, Taken};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_promote::source_class;
 use super::rename::relative_target;
+use super::rename_filters::{Change, Links};
 use crate::corpus::resolve_target;
 
 /// `migrate move-property`'s operands.
@@ -658,4 +661,70 @@ fn place_link(
         return;
     }
     docs.edit(into, report, |d| d.insert("links", None, &link));
+}
+
+impl<'a> Migration<'a> for &'a MoveProperty {
+    fn kind(&self) -> Kind {
+        Kind::MoveProperty
+    }
+    fn summary(&self) -> String {
+        MoveProperty::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_property(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a MoveProperty = self;
+        vec![lost(
+            &op.from,
+            &op.property,
+            format!("moved to `{}`", op.to),
+        )]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+}
+
+impl<'a> Migration<'a> for &'a MoveEdge {
+    fn kind(&self) -> Kind {
+        Kind::MoveEdge
+    }
+    fn summary(&self) -> String {
+        MoveEdge::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_edge(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, at: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a MoveEdge = self;
+        vec![Change::Edge {
+            class: &op.from,
+            relationship: &op.relationship,
+            targets: lands(at, self, &op.from, &op.relationship),
+            links: Links::All,
+            what: format!("moved from `{}` to `{}`", op.from, op.to),
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
 }

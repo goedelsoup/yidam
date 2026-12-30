@@ -7,6 +7,12 @@
 //! run of `(file, line, from, to)` edits. Here every operation is a type, and each of those
 //! answers is an item the type has to supply.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use super::migrate::MigrateReport;
+use super::rename_filters::Change;
+
 /// Which operation a report is of.
 ///
 /// One variant per operation. `render_migrate` matches on it with no fallthrough, so an operation
@@ -100,4 +106,84 @@ impl serde::Serialize for Kind {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(self.as_str())
     }
+}
+
+/// Where a migration runs: the repository root, and the corpus directory under it.
+#[derive(Clone, Copy)]
+pub(crate) struct Site<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) corpus: &'a Path,
+}
+
+/// One `yidam migrate` operation. `'a` is how long its arguments live: what it says a goal's
+/// query may name borrows from them.
+///
+/// Every item is required, and none has a default that does the common thing. The common thing
+/// was wrong for each operation that is not a run of line edits, and it was wrong silently.
+pub(crate) trait Migration<'a> {
+    /// The name the report and the migration record carry.
+    fn kind(&self) -> Kind;
+
+    /// One line, for the commit subject and the record's summary.
+    fn summary(&self) -> String;
+
+    /// Whether this changes a class definition, and so belongs to a decision record.
+    fn changes_a_class(&self) -> bool;
+
+    /// Whether the plan holds whole files, which [`super::migrate_restructure::apply`] writes.
+    fn restructures(&self) -> bool;
+
+    /// Read the corpus and fill `report` with what this would do. Every refusal goes in
+    /// `blocked`. Writes nothing: `--dry-run` is this and no more.
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport);
+
+    /// What this changes that a goal's query may name. Empty for one that changes nothing a
+    /// query can ask for.
+    fn goal_changes(&self, at: Site<'_>, report: &MigrateReport) -> Vec<Change<'a>>;
+
+    /// The class this renames, as `(old, new)`, or `None`. A goal's query can name a class that
+    /// has no instance, so the bench sets are read for it even where no node moves.
+    fn renames_class(&self) -> Option<(&'a str, &'a str)>;
+
+    /// What the commit subject counts. An operation whose unit of work is not an edit says what
+    /// it is: counting edits would report a third of a reference lift, and nothing of a
+    /// findings lift.
+    fn counted(&self, report: &MigrateReport) -> Counted;
+}
+
+/// What a migration did, as its commit subject says it: `3 location(s) across 2 file(s)`.
+pub(crate) struct Counted {
+    pub(crate) count: usize,
+    pub(crate) unit: &'static str,
+    pub(crate) files: usize,
+}
+
+impl Counted {
+    /// One per line edit, across the files they are in.
+    pub(crate) fn edits(report: &MigrateReport) -> Self {
+        Self {
+            count: report.edits.len(),
+            unit: "edit",
+            files: edited_files(report),
+        }
+    }
+
+    /// What a restructuring says it counts, across the files it writes: its edits are several
+    /// to each. Its edits where it says nothing.
+    pub(crate) fn units(report: &MigrateReport) -> Self {
+        match report.units {
+            Some((count, unit)) => Self {
+                count,
+                unit,
+                files: report.changes.len(),
+            },
+            None => Self::edits(report),
+        }
+    }
+}
+
+/// How many files the planned edits are in.
+pub(crate) fn edited_files(report: &MigrateReport) -> usize {
+    let files: BTreeSet<&str> = report.edits.iter().map(|e| e.file.as_str()).collect();
+    files.len()
 }

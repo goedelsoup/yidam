@@ -17,8 +17,10 @@ use super::migrate::{
 };
 use super::migrate_blocks::Docs;
 use super::migrate_move::{mentions, resolved, text_of};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_remove::take_items;
 use super::rename::{relative_target, Unhandled};
+use super::rename_filters::Change;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 /// `migrate split`'s operands.
@@ -611,5 +613,116 @@ pub(super) fn plan_retire(root: &Path, corpus: &Path, op: &Retire, report: &mut 
     mentions(root, going.iter().map(|c| format!("{dir}/{c}")), report);
     for class in going {
         left_behind(root, corpus, class, report);
+    }
+}
+
+impl<'a> Migration<'a> for &'a Split {
+    fn kind(&self) -> Kind {
+        Kind::Split
+    }
+    fn summary(&self) -> String {
+        Split::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_split(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, report: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Split = self;
+        let moved = report.units.map_or(0, |(n, _)| n);
+        vec![Change::Class {
+            class: &op.class,
+            what: format!(
+                "which no longer has the {moved} instance(s) that are now `{}`",
+                op.new
+            ),
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+}
+
+impl<'a> Migration<'a> for &'a Merge {
+    fn kind(&self) -> Kind {
+        Kind::Merge
+    }
+    fn summary(&self) -> String {
+        Merge::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_merge(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, report: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Merge = self;
+        let moved = report.units.map_or(0, |(n, _)| n);
+        let mut out = vec![Change::Class {
+            class: &op.class,
+            what: format!("which was merged into `{}`", op.into),
+        }];
+        if moved > 0 {
+            out.push(Change::Class {
+                class: &op.into,
+                what: format!(
+                    "which now has the {moved} instance(s) of `{}` too",
+                    op.class
+                ),
+            });
+        }
+        out
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+}
+
+impl<'a> Migration<'a> for &'a Retire {
+    fn kind(&self) -> Kind {
+        Kind::Retire
+    }
+    fn summary(&self) -> String {
+        Retire::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_retire(at.root, at.corpus, self, report)
+    }
+    // It had no instance, so a `*` step answers as it did. Only a step at the class is lost,
+    // and a hop that ends at it has one.
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Retire = self;
+        let gone = |class: &'a String| Change::Class {
+            class,
+            what: "which was retired".to_string(),
+        };
+        op.classes.iter().map(gone).collect()
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
     }
 }

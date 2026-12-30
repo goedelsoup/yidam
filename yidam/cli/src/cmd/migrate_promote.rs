@@ -15,13 +15,16 @@ use std::path::Path;
 
 use yidam_core::yaml::{Mapping, Value};
 
+use super::migrate::lost;
 use super::migrate::{
     check_class, instances_of, ont_path, property_level, property_owners, prose_mentions, rel,
     requote, MigrateReport, Requote, Violation,
 };
 use super::migrate_blocks::{column, key_of, key_token};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, reads_as, token, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
+use super::rename_filters::Change;
 use crate::corpus::{Class, ClassProperty};
 use crate::slug::{slug, Cap};
 
@@ -1025,6 +1028,43 @@ fn write_node(op: &Promote, node: &Node, report: &mut MigrateReport) {
         was: None,
         now: Some(text),
     });
+}
+
+impl<'a> Migration<'a> for &'a Promote {
+    fn kind(&self) -> Kind {
+        Kind::Promote
+    }
+    fn summary(&self) -> String {
+        Promote::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Promote = self;
+        let what = format!("became `{}` nodes", op.to);
+        op.sources()
+            .into_iter()
+            .map(|class| lost(class, &op.property, what.clone()))
+            .collect()
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // Its unit is a node written; the edits are the lists those came out of.
+        Counted {
+            count: promoted(report),
+            unit: "node",
+            files: report.changes.len(),
+        }
+    }
 }
 
 #[cfg(test)]

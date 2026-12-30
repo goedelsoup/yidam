@@ -43,7 +43,10 @@ use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
 use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
+use super::migrate_op::edited_files;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::parse::parse_frontmatter;
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
@@ -693,6 +696,44 @@ fn reads_back(text: &str, edits: &[Edit]) -> bool {
         pinned.push((a.commit.clone().unwrap_or_default(), a.repo.clone()));
     }
     pinned == meant
+}
+
+/// `migrate pins`: every unpinned `file` location whose entry dates its read in prose gains `commit:`.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Pins
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "reads dated in catalog prose into commit pins".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // One or two inserted lines per location: counting them would report a number
+        // that means neither.
+        Counted {
+            count: pinned(report),
+            unit: "pin",
+            files: edited_files(report),
+        }
+    }
 }
 
 #[cfg(test)]

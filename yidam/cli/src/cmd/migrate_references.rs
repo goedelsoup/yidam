@@ -76,7 +76,9 @@ use std::path::Path;
 use yidam_core::uri::{parse_reference, reference_conforms, render_reference, Kind};
 
 use super::migrate::{file_eol, settle_ends, MigrateReport};
+use super::migrate_op::{self, Counted, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit};
+use super::rename_filters::Change;
 use crate::claims::detail_tags;
 
 /// One reference lifted out of one tag.
@@ -512,6 +514,48 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
         report.lifted.len(),
         report.edits.len(),
     )
+}
+
+/// `migrate references`: every reference written inside an evidence tag becomes a `references:` entry.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> migrate_op::Kind {
+        migrate_op::Kind::References
+    }
+    fn summary(&self) -> String {
+        // Replaced once planned: what this migration *is* is how much of the corpus it
+        // reaches, which is not known until the corpus has been read. This stable form is
+        // what the record's file is named from, so it must not begin with the operation's own
+        // name: `references-references-out-of-evidence-tags.yml` is a filename a corpus keeps.
+        "evidence tags into the reference field".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, at.corpus, report);
+        report.summary = summary(report);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // Its unit of work is a reference and not an edit: only the tags it collapses are
+        // edits, so counting those would report a third of what it did.
+        let nodes: BTreeSet<&str> = report.lifted.iter().map(|l| l.node.as_str()).collect();
+        Counted {
+            count: report.lifted.len(),
+            unit: "reference",
+            files: nodes.len(),
+        }
+    }
 }
 
 #[cfg(test)]

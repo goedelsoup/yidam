@@ -26,7 +26,10 @@
 use std::path::Path;
 
 use super::migrate::{rel, MigrateReport};
+use super::migrate_op::edited_files;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::parse::{parse_frontmatter, CATALOG_LOCATION_KINDS_RETIRED};
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
@@ -241,6 +244,44 @@ fn reads_back(text: &str, edits: &[Edit]) -> bool {
         }
     }
     rewritten == edits.iter().filter(|e| e.to == IDENTIFIER).count()
+}
+
+/// `migrate locations`: every catalog location of kind `doi` or `pmc` becomes `kind: identifier`.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Locations
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "doi and pmc catalog locations into identifiers".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // Two edits per location, one when its value already carried the scheme: counting
+        // edits would report a number that means neither.
+        Counted {
+            count: rewritten(report),
+            unit: "location",
+            files: edited_files(report),
+        }
+    }
 }
 
 #[cfg(test)]

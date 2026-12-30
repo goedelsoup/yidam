@@ -78,9 +78,11 @@
 use std::path::Path;
 
 use super::migrate::{file_eol, settle_ends, MigrateReport};
+use super::migrate_op::{self, Counted, Migration, Site};
 use super::migrate_tool_hooks::{Set, CLAUDE_ROOT, CODEX_ROOT};
 use super::native_skills;
 use super::rename::{join_lines, split_lines};
+use super::rename_filters::Change;
 
 /// The workflow, relative to the repository root.
 pub(crate) const CI: &str = ".github/workflows/ci.yml";
@@ -1126,6 +1128,55 @@ pub(crate) fn summary(entries: &[Entry]) -> String {
         }
     }
     out
+}
+
+/// `migrate scaffold`: the regions a re-vendor rewrites, the loop's hooks, and each entry point
+/// asked for.
+pub(crate) struct Op<'a> {
+    pub(crate) entries: &'a [Entry],
+}
+
+impl<'a> Migration<'a> for Op<'a> {
+    fn kind(&self) -> migrate_op::Kind {
+        migrate_op::Kind::Scaffold
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
+         hooks in .claude/settings.json"
+            .to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, self.entries, report);
+        report.summary = summary(self.entries);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // It makes no edits: its unit is a file given a region.
+        match &report.scaffold {
+            Some(scaffold) => {
+                let n = scaffold.files.iter().filter(|f| f.to_write()).count();
+                Counted {
+                    count: n,
+                    unit: "file",
+                    files: n,
+                }
+            }
+            None => Counted::edits(report),
+        }
+    }
 }
 
 #[cfg(test)]

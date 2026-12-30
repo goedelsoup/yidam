@@ -29,7 +29,9 @@
 use std::path::Path;
 
 use super::migrate::{file_eol, settle_ends, MigrateReport};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines};
+use super::rename_filters::Change;
 
 /// The file the block goes into, relative to the repository root.
 const FILE: &str = "AGENTS.md";
@@ -223,6 +225,48 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
             r.replaced.len()
         ),
         _ => format!("{FILE}'s reading list into the `{COMMAND}` block"),
+    }
+}
+
+/// `migrate routes`: `AGENTS.md`'s whole-file reading list becomes the `yidam routes` block.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Routes
+    }
+    fn summary(&self) -> String {
+        // Replaced once planned, and a stable form that does not begin with the operation's
+        // own name, both for the reasons `migrate references` gives.
+        "AGENTS.md reading list into a generated block".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report);
+        report.summary = summary(report);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // It makes no edits: its unit is a bullet of the list the block replaces, in the
+        // one file it writes.
+        match &report.routes {
+            Some(routes) => Counted {
+                count: routes.replaced.len(),
+                unit: "bullet",
+                files: usize::from(!routes.already),
+            },
+            None => Counted::edits(report),
+        }
     }
 }
 
