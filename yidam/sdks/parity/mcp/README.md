@@ -103,7 +103,7 @@ Only the last is load-bearing against reuse; the first four are copies, and a co
 with a copy is what #940 was about.
 
 Which number to take is the table under *The MCP contract* in [`VERSIONING.md`](../../../../VERSIONING.md),
-and `yidam/cli/tests/gates/mcp_contract_bump.rs` holds the part of it that names can show. A
+and `yidam/cli/tests/gates/mcp_contract_bump.rs` holds the part of it that structure can show. A
 major is a call that worked and now fails, or a result a client would mis-read; below 1.0.0
 that change takes the minor.
 

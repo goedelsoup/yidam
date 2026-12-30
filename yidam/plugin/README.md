@@ -268,6 +268,11 @@ cover a server of your own, and sharing one through `.agents/`.
 - A one-line install from a marketplace.
 - A check at the end of a turn. `yidam hook stop` prints nothing Antigravity reads, so it is not
   wired, and the next conversation's brief reports what moved.
+- A known author line. Claude Code ends a commit with a `Co-Authored-By:` line naming the model
+  unless its `attribution` setting says otherwise. Antigravity's documentation says nothing about
+  one, and nobody has checked what it writes. Ask for the line, which the
+  [conduct guideline](../prelude/guidelines/agent-conduct.md#commit-deliberately) wants, and look at
+  the first commit.
 
 ## ChatGPT and Codex
 
@@ -309,6 +314,16 @@ codex plugin marketplace upgrade yidam
 
 A marketplace added from a folder on disk has nothing to upgrade. Run
 `codex plugin add yidam@yidam` again after changing the folder.
+
+### Name the model in a commit
+
+The [conduct guideline](../prelude/guidelines/agent-conduct.md#commit-deliberately) wants each commit
+an agent writes to name its model in a `Co-Authored-By:` line. Codex does not do that by default.
+In the source of Codex 0.180.0, a commit gets `Co-authored-by: Codex <noreply@openai.com>` when you
+are signed in with ChatGPT and the workspace has attribution on. That names the product and not the
+model. With an API key, or with attribution off, it gets no line. This was read in
+[Codex's source](https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/ext/git-attribution)
+and not tried. Ask Codex for a line that names the model.
 
 ### Choose the corpus and the binary
 

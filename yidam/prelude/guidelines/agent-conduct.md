@@ -19,6 +19,10 @@ Every commit is a permanent node in the knowledge graph. Before committing:
 Do not commit partial work or exploratory scratch to the settled baseline. Use branches for
 open-ended exploration; commit to the baseline when knowledge is settled.
 
+A commit you write names the model that wrote it in a `Co-Authored-By:` trailer, and an amend or
+a squash keeps it. The line records and grants nothing (Articles II and III), and a missing one
+means unknown. [why](agent-conduct.evidence.md#commit-names-the-model)
+
 ## Link generously
 
 New nodes should reference existing related nodes. Orphan nodes — files with no incoming

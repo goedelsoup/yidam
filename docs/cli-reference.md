@@ -3468,6 +3468,26 @@ it, so every arm's recall falls for a reason that is not the arm's. The report n
 the goal, and `--format json` lists it in `expect_missing`. The scores are printed and counted in the
 means as before, and the run still exits zero.
 
+### What `lint` holds a goal set to
+
+Where `.yidam/bench/goals.yml` exists, `yidam lint` holds each goal's `expect` to the corpus. You do
+not have to run `bench` to learn that a goal is stale.
+
+| Check | Level | What it reports |
+|---|---|---|
+| `goal-node-missing` | Warn, and Error from `cli/v0.39.0` | A goal expects a node that does not exist |
+
+The finding gives the goal, the node and its line. Correct the id, or remove the goal.
+
+- **A node that does not parse is not missing.** `malformed-yaml` reports it.
+- **A goal may name a node of a dependency**, as `pkg::class/name` or by its path under
+  `.yidam/tonpa/`. It is reported where the installed copy has no such node, or where nothing
+  declares the package. A declared package that is not installed here gives no finding.
+- **A file `bench` would refuse is one finding of this check.** No other check reads `goals.yml`.
+- **A negative goal names no node**, so there is nothing to hold.
+
+`rename` and `migrate` edit `expect` with the node, so neither leaves a finding.
+
 ### What `lint` holds a question set to
 
 `.yidam/bench/questions.yml` holds questions with the nodes a correct answer cites. No command

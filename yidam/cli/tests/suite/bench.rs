@@ -582,3 +582,65 @@ fn a_goal_that_expects_a_missing_node_is_named() {
         ["\"reaches-behind-the-low-flow-statistic\": [\"reach/tailwater.yml\"]"]
     );
 }
+
+/// What `lint` says of the goal set, as `node: detail`, and whether the gate passed.
+fn stale_goals(c: &Corpus) -> (Vec<String>, bool) {
+    let (ok, out) = c.run(&["lint", "--format", "json"]);
+    let at = out.find('{').unwrap_or_else(|| panic!("no report: {out}"));
+    let mut read = serde_json::Deserializer::from_str(&out[at..]).into_iter();
+    let json: serde_json::Value = read.next().unwrap().unwrap();
+    let checks = json["checks"].as_array().expect("checks");
+    let check = checks.iter().find(|k| k["id"] == "goal-node-missing");
+    let check = check.expect("the check is in the report");
+    let rows = check["violations"].as_array().expect("violations");
+    let row = |v: &serde_json::Value| {
+        let text = |key: &str| v[key].as_str().unwrap().to_string();
+        format!("{}: {}", text("node"), text("detail"))
+    };
+    (rows.iter().map(row).collect(), ok)
+}
+
+/// `lint` names the goal at the edit, on the line of the id, and passes: it is a warning until
+/// `cli/v0.39.0` (#2902, #3193).
+#[test]
+fn lint_warns_on_a_goal_whose_node_is_gone() {
+    let c = Corpus::with_questions();
+    assert_eq!(stale_goals(&c), (vec![], true));
+
+    let goals = c.read(GOALS);
+    let entry = "- reach/tailwater.yml";
+    let line = 1 + goals.lines().position(|l| l.trim() == entry).unwrap();
+    // Renamed in the goal and not in the corpus, so that no other check has a finding.
+    let stale = goals.replacen(entry, "- reach/no-such-reach.yml", 1);
+    std::fs::write(c.path().join(GOALS), stale).unwrap();
+    let (found, passed) = stale_goals(&c);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let says = "expects `reach/no-such-reach.yml`, and the corpus has no node of that id — \
+                correct the id, or remove the goal";
+    assert!(
+        found[0].starts_with(&format!("{GOALS}:{line}: goal `")) && found[0].ends_with(says),
+        "{found:#?}"
+    );
+    assert!(passed, "a warning failed the gate");
+}
+
+/// Each command that moves a node moves the goal with it, so none leaves the corpus with a finding.
+#[test]
+fn no_rename_or_migration_leaves_a_goal_for_lint_to_report() {
+    let c = Corpus::with_questions();
+    for args in [
+        &["rename", "reach/tailwater", "reach/below"][..],
+        &["migrate", "class", "gage", "station"],
+        &["migrate", "split", "reach", "canyon", "below"],
+        &["migrate", "merge", "canyon", "reach"],
+    ] {
+        let before = c.read(GOALS);
+        runs(&c, args);
+        assert_ne!(c.read(GOALS), before, "{args:?} moved no goal");
+        assert_eq!(stale_goals(&c).0, Vec::<String>::new(), "{args:?}");
+    }
+    // The control: the same move made by hand is what the check is for.
+    let node = |n: &str| c.path().join(format!(".yidam/corpus/reach/{n}.yml"));
+    std::fs::rename(node("below"), node("tailwater")).unwrap();
+    assert!(!stale_goals(&c).0.is_empty());
+}
