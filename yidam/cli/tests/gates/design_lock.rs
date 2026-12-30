@@ -12,6 +12,7 @@
 //! Both files are then in the diff, and running the update for the same version undoes them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
@@ -59,9 +60,34 @@ fn drift(locked: &BTreeMap<String, String>, found: &BTreeMap<String, String>) ->
         .collect()
 }
 
-/// The files the lock should name, each with its checksum: all of `yidam/design/`, and the
-/// images in [`ICON_DIRS`]. Walked rather than asked of git, so an untracked file counts.
-fn copied_files() -> BTreeMap<String, String> {
+fn checksum(path: &Path) -> String {
+    hex::encode(Sha256::digest(
+        std::fs::read(path).expect("a copied file is readable"),
+    ))
+}
+
+/// Add each file the lock names that is on disk and not in `found`.
+///
+/// The update places whatever the bundle has for the editor, and [`ICON_DIRS`] looks only for
+/// images. Without this, a font or any other type it placed would be reported as missing.
+fn add_locked(
+    root: &Path,
+    locked: &BTreeMap<String, String>,
+    found: &mut BTreeMap<String, String>,
+) {
+    for rel in locked.keys() {
+        let path = root.join(rel);
+        let is_file = path.symlink_metadata().is_ok_and(|m| m.is_file());
+        if is_file && !found.contains_key(rel) {
+            found.insert(rel.clone(), checksum(&path));
+        }
+    }
+}
+
+/// The files to hold to the lock, each with its checksum: every file it names, all of
+/// `yidam/design/`, and the images in [`ICON_DIRS`]. The last two are walked rather than asked
+/// of git, so an untracked file counts.
+fn copied_files(locked: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let root = repo_root();
     let mut out = BTreeMap::new();
     let mut take = |dir: &str, wanted: &dyn Fn(&str) -> bool| {
@@ -76,8 +102,7 @@ fn copied_files() -> BTreeMap<String, String> {
                 .to_string_lossy()
                 .replace('\\', "/");
             if wanted(&rel) {
-                let bytes = std::fs::read(entry.path()).expect("a copied file is readable");
-                out.insert(rel, hex::encode(Sha256::digest(bytes)));
+                out.insert(rel, checksum(entry.path()));
             }
         }
     };
@@ -88,6 +113,7 @@ fn copied_files() -> BTreeMap<String, String> {
             extensions.contains(&extension.as_str()) && !rel.starts_with(NOT_LOGOS)
         });
     }
+    add_locked(&root, locked, &mut out);
     out
 }
 
@@ -108,7 +134,7 @@ fn the_design_system_is_the_release_the_lock_names() {
         );
     }
 
-    let drift = drift(&locked, &copied_files());
+    let drift = drift(&locked, &copied_files(&locked));
     assert!(
         drift.is_empty(),
         "these differ from rigpai/design v{version}, which {LOCK} records:\n{}\n\n\
@@ -142,4 +168,24 @@ fn a_changed_a_missing_and_an_extra_file_are_each_reported() {
     for (found, said) in cases {
         assert_eq!(drift(&locked, &files(found)), [said]);
     }
+}
+
+/// The update places every file of the bundle's `icons/vscode/`, whatever its type.
+#[test]
+fn a_locked_file_of_any_type_is_compared() {
+    let root = tempfile::tempdir().unwrap();
+    let icon = root.path().join("yidam.woff");
+    std::fs::write(&icon, "font").unwrap();
+    let (_, locked) = parse(&format!("{}  yidam.woff\n", checksum(&icon)));
+    let against_disk = || {
+        let mut found = BTreeMap::new();
+        add_locked(root.path(), &locked, &mut found);
+        drift(&locked, &found)
+    };
+
+    assert_eq!(against_disk(), Vec::<String>::new());
+    std::fs::write(&icon, "edited").unwrap();
+    assert_eq!(against_disk(), ["  changed: yidam.woff"]);
+    std::fs::remove_file(&icon).unwrap();
+    assert_eq!(against_disk(), ["  missing: yidam.woff"]);
 }
