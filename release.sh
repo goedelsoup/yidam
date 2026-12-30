@@ -156,9 +156,17 @@ fi
 #
 # Read from HEAD for `WORKFLOWS`'s reason: the tag names a commit, and a note that
 # is only in the working tree is a note the tagged ref does not carry.
+#
+# An `sdk/rust` tag is not asked (#3242). `publish-crates.yml` reads no upgrade note: only
+# `release.yml` does, on a `cli/v*` tag. The crate can be released between two CLI releases,
+# and the notes staged then are mostly the CLI's. Filing them under `sdk/rust/v<x>` to get
+# past this would put them in a section no release prints. They stay staged, the crate's own
+# note among them, and the next `cli` tag files and carries them all.
 NOTES="docs/upgrading.md"
 STAGED_NOTES=".changes/upgrading"
-if git cat-file -e "HEAD:$NOTES" 2>/dev/null; then
+if [ "$LAYER" = "sdk/rust" ]; then
+  :
+elif git cat-file -e "HEAD:$NOTES" 2>/dev/null; then
   # Every `.md` under the directory except its README, which explains the directory.
   staged=$(git ls-tree --name-only "HEAD:$STAGED_NOTES" 2>/dev/null | grep '\.md$' | grep -vx 'README.md' || true)
   if [ -n "$staged" ]; then
