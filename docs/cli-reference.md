@@ -2356,7 +2356,7 @@ record of what they touched.
 | `split` | Declare a new class as an old one is, and move the instances you name to it |
 | `merge` | Move every instance of one class to another, and delete the class |
 | `retire` | Delete classes that have no instances, and every edge declared at them |
-| `references` | Lift every reference written inside an evidence tag into the node's `references:` field |
+| `references` | [Move references out of evidence tags](anatomy-of-a-tag.md#migration-of-existing-tags) into the node's `references:` field |
 | `findings` | Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record |
 | `routes` | Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list |
 | `scaffold` | Mark the part of `ci.yml` and `CLAUDE.md` that a re-vendor updates |

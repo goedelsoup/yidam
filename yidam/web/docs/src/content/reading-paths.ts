@@ -1,5 +1,5 @@
-// One example per walkthrough. The first match is the suggested example when
-// starting from a chapter or a reference page shared by several topics.
+// The first match supplies the related pages when a chapter, walkthrough or
+// reference belongs to more than one path.
 type Path = [chapter: string, example: string, reference: string, section?: string];
 const paths: Path[] = [
   ['visual-guide', 'property-research', 'information-architecture'],
@@ -9,6 +9,7 @@ const paths: Path[] = [
   ['agent-walkthrough', 'agent-facing-knowledge-base', 'mcp-server#3-choose-the-right-tool', 'MCP tool selection'],
   ['two-agents', 'rulebook-under-amendment', 'git-branch-model'],
   ['when-agents-disagree', 'genealogy', 'constitutional-governance'],
+  ['anatomy-of-a-tag', 'genealogy', 'vocabulary#claim-confidence-markers', 'Claim confidence markers'],
   ['new-evidence', 'design-bible', 'configuration#due', 'Review clocks'],
   ['across-repositories', 'controls-over-an-inventory', 'sharing-derivations'],
   ['trace-a-claim', 'obligations-register', 'cli-reference#derive', 'Derivation checks'],

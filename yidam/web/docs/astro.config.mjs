@@ -44,6 +44,7 @@ const sidebar = [
           { slug: 'agent-walkthrough', label: 'From question to answer' },
           { slug: 'two-agents', label: 'Two agents, one graph' },
           { slug: 'when-agents-disagree', label: 'When agents disagree' },
+          { slug: 'anatomy-of-a-tag', label: 'Anatomy of a tag' },
           { slug: 'new-evidence', label: 'When evidence changes' },
           { slug: 'across-repositories', label: 'Across repositories' },
           { slug: 'trace-a-claim', label: 'Trace a claim' },

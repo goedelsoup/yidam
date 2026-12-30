@@ -53,7 +53,7 @@ export const TIER1 = new Set([
 
 /** Tier 2 — reference. Descriptive rather than procedural; ceiling 25. */
 export const TIER2 = new Set([
-  'across-repositories.md', 'trace-a-claim.md', 'agent-walkthrough.md', 'two-agents.md', 'when-agents-disagree.md', 'new-evidence.md', 'inside-a-proposal.md', 'inside-a-query.md', 'inside-retrieval.md', 'visual-guide.md', 'vocabulary.md', 'information-architecture.md', 'git-branch-model.md', 'bootstrap-flow.md',
+  'across-repositories.md', 'trace-a-claim.md', 'agent-walkthrough.md', 'two-agents.md', 'when-agents-disagree.md', 'new-evidence.md', 'anatomy-of-a-tag.md', 'inside-a-proposal.md', 'inside-a-query.md', 'inside-retrieval.md', 'visual-guide.md', 'vocabulary.md', 'information-architecture.md', 'git-branch-model.md', 'bootstrap-flow.md',
   'domain-computer.md', 'web-interface.md', 'sangha-resolution-flow.md',
   'constitutional-governance.md', 'conduct-norms.md', 'quality-rubric.md', 'test-harness.md',
   'post-genesis-measurement.md', 'style-guide.md', 'threat-model.md',
