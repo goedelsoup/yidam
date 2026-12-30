@@ -365,20 +365,43 @@ function standingMarkers(node) {
     .map((s) => el('span', `marker ${s}`, `[${s}]`));
 }
 
-function renderOverview() {
+// How many nodes each class holds: `[class, count]`, by class.
+function classCounts() {
   const counts = new Map();
-  let open = 0;
-  for (const n of state.nodes.values()) {
-    counts.set(n.class, (counts.get(n.class) ?? 0) + 1);
-    if (n.open) open++;
-  }
+  for (const n of state.nodes.values()) counts.set(n.class, (counts.get(n.class) ?? 0) + 1);
+  return [...counts].sort();
+}
+
+function renderOverview() {
+  const open = [...state.nodes.values()].filter((n) => n.open).length;
   const overview = $('overview');
   overview.replaceChildren();
-  for (const [cls, count] of [...counts].sort()) {
+  for (const [cls, count] of classCounts()) {
     overview.append(el('span', 'badge', `${cls} · ${count}`));
   }
   if (open) overview.append(el('span', 'badge open', `${open} open`));
 }
+
+// A query's words, as `rankByWords` looks for them. "Marburys?" is asking for "Marbury", so the
+// punctuation around a word and a plural's or possessive's ending are dropped. A word that is all
+// punctuation is kept: "?" finds the labels that open with one.
+function queryTerms(query) {
+  return query.toLowerCase().split(/\s+/).map((word) =>
+    word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/(?<=..\p{L})['’]?s$/u, '') || word);
+}
+
+// Every node with the share of the query's words it holds, best first.
+function rankByWords(query) {
+  const terms = queryTerms(query);
+  return [...state.nodes.values()]
+    .map((node) => {
+      const haystack = `${node.label} ${node.text}`.toLowerCase();
+      return { node, score: terms.filter((t) => haystack.includes(t)).length / terms.length };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+const pathOf = (node) => `.yidam/corpus/${node.id}.yml`;
 
 // The `limit` nodes that best answer `query`, by meaning once that is on and by words until
 // then.
@@ -398,16 +421,10 @@ async function retrieve(query, limit) {
       .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
       .slice(0, limit);
   }
-  const terms = query.toLowerCase().split(/\s+/);
-  return [...state.nodes.values()]
-    .map((n) => {
-      const haystack = `${n.label} ${n.text}`.toLowerCase();
-      const hits = terms.filter((t) => haystack.includes(t)).length;
-      return { path: `.yidam/corpus/${n.id}.yml`, class: n.class, label: n.label,
-               text: n.description ?? '', score: hits / terms.length };
-    })
+  return rankByWords(query)
     .filter((r) => r.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .map(({ node, score }) => ({ path: pathOf(node), class: node.class, label: node.label,
+                                 text: node.description ?? '', score }))
     .slice(0, limit);
 }
 
@@ -1032,13 +1049,13 @@ async function startChat(chat) {
   state.chat.status = 'loading';
   setStatus();
   // Answers are grounded in the index's rows, so a corpus that has an index loads it first.
-  // Without one the model is told there is none, and so is the reader.
-  let ungrounded = '';
+  // Without one they are grounded in the nodes the page holds (`groundByWords`).
+  let unindexed = '';
   if (config.embed_config) {
     try {
       await loadSemantic((text) => { chat.querySelector('.progress').textContent = text; });
     } catch (e) {
-      ungrounded = `The corpus index did not load, so answers will not draw on it: ${e.message ?? e}`;
+      unindexed = `The corpus index did not load, so nodes are matched to a question by its words: ${e.message ?? e}`;
     }
   }
   try {
@@ -1073,7 +1090,7 @@ async function startChat(chat) {
   chat.replaceChildren();
   const thread = el('div');
   thread.id = 'thread';
-  if (ungrounded) thread.append(el('div', 'note', ungrounded));
+  if (unindexed) thread.append(el('div', 'note', unindexed));
   const input = el('input');
   input.id = 'chat-input';
   input.placeholder = 'Ask a question about the corpus…';
@@ -1088,31 +1105,62 @@ async function startChat(chat) {
   input.focus();
 }
 
+// How much of the corpus goes in a prompt, in UTF-8 bytes. The models read 4096 tokens, the answer
+// included. Bytes and not characters, because a script outside ASCII takes more tokens a letter.
+const GROUNDING_BYTES = 8000;
+
+// The nodes a question is answered from when no index is loaded: those that hold most of its
+// words first, then the rest, for as long as they fit. A small corpus fits whole, and that is what
+// answers "what is this about?", whose words name nothing in it.
+function groundByWords(question) {
+  const sources = [];
+  let room = GROUNDING_BYTES;
+  for (const { node } of rankByWords(question)) {
+    const facts = (node.properties ?? []).map((p) =>
+      `${p.name}: ${typeof p.value === 'object' ? JSON.stringify(p.value) : p.value}`);
+    const text = [(node.description ?? '').trim(), facts.join('; ')].filter(Boolean).join('\n');
+    const line = new TextEncoder().encode(`- ${node.label} (${node.class}): ${text}`);
+    // The best match is cut to fit rather than left out. `stream` drops a letter cut in half.
+    if (line.length > room && sources.length) continue;
+    sources.push({ path: pathOf(node), label: node.label,
+                   line: new TextDecoder().decode(line.subarray(0, room), { stream: true }) });
+    room -= Math.min(line.length, room);
+  }
+  const held = classCounts().map(([cls, count]) => `${count} ${cls}`).join(', ');
+  const some = sources.length < state.nodes.size ? ` ${sources.length} of them are below.` : '';
+  // Said to be a title, because a small model told "the corpus is X" answers about the letters X.
+  const about = `The corpus ${config.domain ? `is titled "${config.domain}" and ` : ''}holds ${state.nodes.size} nodes: ` +
+    `${held || 'none'}.${some} What it is about is what its nodes describe.\n\n`;
+  return { sources, about };
+}
+
 async function askQuestion(thread, question) {
   thread.append(el('div', 'turn user', question));
   const answer = el('div', 'turn assistant', '…');
   thread.append(answer);
 
-  // RAG: retrieve grounding nodes exactly the way search does.
-  let sources = [];
+  let sources;
+  let about = '';
   if (state.index && state.embedder) {
     const qv = await embedQuery(question);
     sources = state.index.rows
       .map((r) => {
         let score = 0;
         for (let i = 0; i < r.vector.length; i++) score += r.vector[i] * qv[i];
-        return { ...r, score };
+        return { ...r, score, line: `- ${r.label}: ${r.text}` };
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, 5);
+  } else {
+    ({ sources, about } = groundByWords(question));
   }
 
-  const context = sources.map((s) => `- ${s.label}: ${s.text}`).join('\n');
+  const context = sources.map((s) => s.line).join('\n');
   const messages = [
     { role: 'system', content:
       'You answer questions about a specific knowledge corpus. Ground every answer in the ' +
       'provided corpus nodes; if they do not contain the answer, say so plainly.\n\n' +
-      `Corpus nodes:\n${context || '(no vector index available)'}` },
+      `${about}Corpus nodes:\n${context || '(none)'}` },
     { role: 'user', content: question },
   ];
 
