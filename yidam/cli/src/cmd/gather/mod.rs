@@ -1339,6 +1339,7 @@ fn peer_receipt(
         cluster: None,
         stamps_input_commit: vec![],
         pass_env: vec![],
+        deadline_seconds: None,
     };
     let mut files = vec![File {
         path: spec_path,

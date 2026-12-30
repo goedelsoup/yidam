@@ -125,6 +125,7 @@ impl Builtin {
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         }
     }
 

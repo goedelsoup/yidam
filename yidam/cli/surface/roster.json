@@ -3382,6 +3382,7 @@
     {"name":"capability.*.cluster.deadline_seconds","tier":"stable"},
     {"name":"capability.*.cluster.memory_limit","tier":"stable"},
     {"name":"capability.*.cluster.memory_request","tier":"stable"},
+    {"name":"capability.*.deadline_seconds","tier":"stable"},
     {"name":"capability.*.kind","values":["calculator","connector","featurizer"],"tier":"stable"},
     {"name":"capability.*.pass_env","tier":"stable"},
     {"name":"capability.*.reads","tier":"stable"},

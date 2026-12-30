@@ -2924,3 +2924,195 @@ fn the_cloud_inventory_examples_calculator_places_each_instance() {
     let (out, err, code) = e.run(&["lint"]);
     assert_eq!(code, 0, "the computed table leaves a finding:\n{out}{err}");
 }
+
+// ── a step's deadline (#2698) ────────────────────────────────────────────────
+
+/// Swap the first argv step's script for `script`, add `declaration` to its table, and commit.
+///
+/// The step and its example are discovered, as everywhere in this file.
+fn a_step_running(script: &str, declaration: &str) -> (Example, String) {
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .next()
+        .expect("no argv capability runs here, so this test asserted nothing");
+    let e = Example::materialize(&example);
+    let slow = ".yidam/capabilities/slow.sh";
+    std::fs::write(e.path().join(slow), script).expect("writing the script");
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let original = std::fs::read_to_string(&manifest).expect("the manifest");
+    std::fs::write(
+        &manifest,
+        in_table(&original, &step, |t| {
+            with_run(t, &format!("run    = [\"sh\", \"{slow}\"]{declaration}"))
+        }),
+    )
+    .expect("rewriting the manifest");
+    git(&e.path(), &["add", "-A"]);
+    git(&e.path(), &["commit", "-m", "scaffold: a slow step"]);
+    (e, step)
+}
+
+/// A step that runs past the deadline its capability declares is killed, and the run says which
+/// step, what the deadline was, how long it ran and where the number is declared.
+///
+/// A smoke journey, so the Windows job runs it. There the step's own process is killed and the
+/// `sleep` it started runs on, which is the narrower promise `docs/cli-reference.md` states. The
+/// sleep is short for that reason.
+///
+/// The run's stderr goes to a file and not to a pipe. On Windows a process inherits every
+/// inheritable handle of the one that starts it, so the surviving `sleep` holds whatever pipe
+/// `yidam` was given. A caller reading that pipe to its end waits for the sleep, though `yidam`
+/// has exited: the first run of this test on Windows measured 45 s that way.
+#[test]
+fn journey_smoke_a_step_past_its_declared_deadline_is_killed_and_named() {
+    let (e, step) = a_step_running("sleep 45\n", "\ndeadline_seconds = 1");
+    let before = git(&e.path(), &["rev-parse", "HEAD"]);
+    let said = tempfile::NamedTempFile::new().expect("a file for the run's stderr");
+    let start = std::time::Instant::now();
+    let status = common::yidam()
+        .current_dir(e.path())
+        .args(["run", &step])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(said.reopen().expect("reopening the stderr file"))
+        .status()
+        .expect("running yidam");
+    let took = start.elapsed();
+    let (out, err, code) = (
+        String::new(),
+        std::fs::read_to_string(said.path()).expect("reading the run's stderr"),
+        status.code().unwrap_or(-1),
+    );
+    assert_eq!(
+        code, 2,
+        "a step that timed out is a run that could not finish:\n{out}{err}"
+    );
+    assert!(
+        took < std::time::Duration::from_secs(30),
+        "the run waited {took:?} for a step with a 1 s deadline:\n{err}"
+    );
+    for said in [
+        format!("`{step}` timed out"),
+        "ran past its deadline of 1 s".to_string(),
+        "was killed after 1.".to_string(),
+        "nothing was committed".to_string(),
+        "`deadline_seconds = 1` in .yidam/capabilities.toml".to_string(),
+    ] {
+        assert!(
+            err.contains(&said),
+            "the refusal does not say {said:?}:\n{err}"
+        );
+    }
+    assert_eq!(
+        git(&e.path(), &["rev-parse", "HEAD"]),
+        before,
+        "a step that timed out landed a commit"
+    );
+}
+
+/// The reason the deadline kills a process group. The step's own process exits at once, and a
+/// job it started holds the step's output open. Before #2698 `yidam run` waited on that job for
+/// as long as it lived. Now the run ends at the deadline, and the job is gone with it.
+#[cfg(unix)]
+#[test]
+fn a_job_a_step_leaves_running_is_killed_at_the_deadline() {
+    let sleep = format!("sleep 75.{:07}", std::process::id());
+    let (e, step) = a_step_running(&format!("{sleep} &\nexit 0\n"), "\ndeadline_seconds = 2");
+    let start = std::time::Instant::now();
+    let (out, err, code) = e.run(&["run", &step]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(40),
+        "the run waited on the job the step left behind:\n{err}"
+    );
+    assert!(err.contains(&format!("`{step}` timed out")), "{err}");
+    assert!(
+        err.contains("The step's own process had exited"),
+        "the refusal does not say the step had exited and left something running:\n{err}"
+    );
+    assert!(
+        err.contains("Every process in the step's process group was killed"),
+        "{err}"
+    );
+    // A killed process stays in the table until the system gets to it.
+    let listed = || {
+        let out = std::process::Command::new("ps")
+            .args(["-A", "-ww", "-o", "stat=,command="])
+            .output()
+            .expect("ps");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| l.contains(&sleep) && !l.trim_start().starts_with('Z'))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let waited = std::time::Instant::now();
+    while !listed().is_empty() && waited.elapsed() < std::time::Duration::from_secs(5) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(listed(), Vec::<String>::new(), "the job outlived the run");
+}
+
+/// A step inside the deadline it declares runs, lands and reports as it did with none.
+#[test]
+fn a_step_inside_its_declared_deadline_is_unaffected() {
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .next()
+        .expect("no argv capability runs here, so this test asserted nothing");
+    let e = Example::materialize(&example);
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let original = std::fs::read_to_string(&manifest).expect("the manifest");
+    std::fs::write(
+        &manifest,
+        in_table(&original, &step, |t| format!("{t}\ndeadline_seconds = 300")),
+    )
+    .expect("rewriting the manifest");
+    git(&e.path(), &["add", "-A"]);
+    git(
+        &e.path(),
+        &["commit", "-m", "scaffold: a declared deadline"],
+    );
+    let before = git(&e.path(), &["rev-parse", "HEAD"]);
+    let (out, err, code) = e.run(&["run", &step]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("timed out"), "{err}");
+    assert_ne!(
+        git(&e.path(), &["rev-parse", "HEAD"]),
+        before,
+        "the step ran inside its deadline and landed nothing:\n{out}{err}"
+    );
+}
+
+/// A deadline that is not a whole number of seconds above zero is refused when the manifest is
+/// loaded, before any step runs, and the refusal names the file and the key.
+#[test]
+fn a_bad_deadline_is_refused_at_load_with_the_file_and_the_key() {
+    let (example, step) = every_argv_capability()
+        .into_iter()
+        .next()
+        .expect("no argv capability runs here, so this test asserted nothing");
+    let e = Example::materialize(&example);
+    let manifest = e.path().join(".yidam/capabilities.toml");
+    let original = std::fs::read_to_string(&manifest).expect("the manifest");
+    for bad in ["0", "-5", "1.5", "\"ten minutes\""] {
+        std::fs::write(
+            &manifest,
+            in_table(&original, &step, |t| {
+                format!("{t}\ndeadline_seconds = {bad}")
+            }),
+        )
+        .expect("rewriting the manifest");
+        let (out, err, code) = e.run(&["run", "--dry-run", &step]);
+        assert_eq!(
+            code, 2,
+            "`deadline_seconds = {bad}` was accepted:\n{out}{err}"
+        );
+        for said in [".yidam/capabilities.toml", "deadline_seconds"] {
+            assert!(
+                err.contains(said),
+                "the refusal of `deadline_seconds = {bad}` does not name {said}:\n{err}"
+            );
+        }
+    }
+}

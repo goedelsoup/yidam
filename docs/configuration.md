@@ -324,6 +324,11 @@ A capability may set any of these keys under `[capability.<name>.cluster]` in
 `.yidam/capabilities.toml`. Only that step's pod changes, and each key it leaves unset comes
 from here.
 
+`deadline_seconds` directly under `[capability.<name>]` is a different key. It bounds the step's
+process, and a local `yidam run` allows ten minutes where it is absent. In a pod it holds where
+it is declared, and the ten-minute default does not apply.
+[The `run` section](cli-reference.md#run-is-a-plan-and-only-an-operational-commit-advances-your-branch) has the rest.
+
 A step on a cluster is handed the same environment as a local run. That is `PATH`, `HOME`,
 `TMPDIR`, `LANG`, `LC_*`, `TZ`, `TERM`, its contract, and the names its `pass_env` lists.
 
