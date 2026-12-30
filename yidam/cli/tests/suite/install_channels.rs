@@ -116,8 +116,8 @@ const CHANNELS: &[Channel] = &[
     },
     Channel {
         opener: "brew install",
-        marker: "brew install goedelsoup/tap/yidam",
-        probe: "brew install goedelsoup/tap/yidam",
+        marker: "brew install rigpai/tap/yidam",
+        probe: "brew install rigpai/tap/yidam",
         version_probe: CLI_VERSION,
     },
     Channel {

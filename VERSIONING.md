@@ -247,7 +247,7 @@ inherits: the `yidam` CLI and the two editor clients.
 
 | Artifact | Manifest | Tag | Registry |
 |---|---|---|---|
-| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{major}.{minor}.{patch}` | crates.io, GitHub releases, `goedelsoup/homebrew-tap` |
+| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{major}.{minor}.{patch}` | crates.io, GitHub releases, `rigpai/homebrew-tap` |
 | `goedelsoup.yidam-vscode` extension | `yidam/editors/vscode/package.json` | `editor/v{major}.{minor}.{patch}` | Open VSX, GitHub releases |
 | `@goedelsoup/yidam-edit` | `yidam/editors/web/package.json` | `edit/v{major}.{minor}.{patch}` | npm |
 
@@ -756,7 +756,7 @@ directory to make the test pass: a recorded finding that stopped is what it is t
 ### Two credentials the release needs
 
 `CARGO_REGISTRY_TOKEN` publishes both crates. `HOMEBREW_TAP_TOKEN` is a fine-grained PAT
-with *Contents: read and write* on `goedelsoup/homebrew-tap` — a second repository, which
+with *Contents: read and write* on `rigpai/homebrew-tap` — a second repository, which
 this one's `GITHUB_TOKEN` cannot reach. `vars.HOMEBREW_TAP_REPO` overrides the destination
 if the tap moves.
 

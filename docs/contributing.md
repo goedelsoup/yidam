@@ -337,7 +337,7 @@ every run has and nothing to configure.
 | --- | --- | --- |
 | `secrets.CARGO_REGISTRY_TOKEN` | `publish-crates.yml`, job `publish`, called from `release.yml` on a `cli/v*` tag | The job fails and names the crate it did not publish. Add the secret and re-run the job; no re-tag. |
 | `secrets.HOMEBREW_TAP_TOKEN` | `tap.yml`, job `tap`, called from `release.yml` | The job fails with the PAT to create (Contents: read and write on the tap repository). Dispatch the Tap workflow with the tag; no re-tag. |
-| `vars.HOMEBREW_TAP_REPO` | `tap.yml`, job `tap` | Optional. The tap repository defaults to `goedelsoup/homebrew-tap`. |
+| `vars.HOMEBREW_TAP_REPO` | `tap.yml`, job `tap` | Optional. The tap repository defaults to `rigpai/homebrew-tap`. |
 | `secrets.NPM_TOKEN` | `edit.yml`, job `publish`, exported as `NODE_AUTH_TOKEN` | The job fails and `@goedelsoup/yidam-edit` is not published. Re-run it. `setup-node` reads `NODE_AUTH_TOKEN`, which is why that name stays. |
 | `secrets.OVSX_PAT` | `editor.yml`, job `publish`, step Open VSX | The step fails; Open VSX is a delivered channel. Re-run the job. |
 | `secrets.VSCE_PAT` | `editor.yml`, job `publish`, step VS Code Marketplace | A notice and a pass. The Marketplace is not a delivered channel yet. |
