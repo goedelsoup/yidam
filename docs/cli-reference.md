@@ -839,6 +839,8 @@ has drifted is owed a look. So the command writes nothing and exits zero. Anythi
 arrives through [the policy layer](#the-rules-this-repository-writes-about-itself), visible as
 an override.
 
+It exits 2 only where git could not give it the history. It says why and prints no counts.
+
 **Vintage is never reported as divergence.** Every consumer reads the kuten and the prelude
 this repository *vendored*, not the current ones. A repository whose vendored `GRAPH.md` has no
 `phase` verb has not stopped running phases. It never could, and the check says so.
@@ -883,8 +885,9 @@ The last is a warning, the same one `kuten check` and `doctor` give.
 `--brief` adds four questions a person answers. Nothing scores them.
 
 **It writes nothing and exits zero however it reads.** A kuten binds nobody. A score that gated
-would be a gate decided by one. It refuses exactly once. A range spanning a kuten revision has
-no single set of criteria. It names both revisions and stops.
+would be a gate decided by one. It refuses in one case. A range spanning a kuten revision has
+no single set of criteria. It names both revisions and stops. It also exits 2, with the reason,
+where git could not give it the range.
 
 ### `due` is not `doctor`, and the difference is the point
 

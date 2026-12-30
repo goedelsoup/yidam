@@ -1063,7 +1063,7 @@ const ROSTER: &[Entry] = &[
         asked: Asked::WithCommits,
         run: |i| {
             let range = i.opts().range.as_deref();
-            let read = crate::git::subjects::try_read_range(i.root(), range);
+            let read = crate::git::subjects::read_subjects(i.root(), range.as_slice());
             let subjects = match unread::asked(i.root(), read) {
                 Ok(subjects) => subjects,
                 Err(why) => return commits::unread(range, &why),
