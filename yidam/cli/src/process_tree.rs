@@ -16,8 +16,121 @@
 //!
 //! A process whose parent has already exited belongs to init, and nothing in the table ties it
 //! to the child. A daemon is one, such as the master that ssh's `ControlPersist` leaves behind.
+//!
+//! # A step does get a group of its own (#2698)
+//!
+//! [`own_group`] and [`end_group`] are the other answer, for a capability's process. Neither
+//! cost above falls on it. A step is handed no terminal to read: its stdin is the null device and
+//! its output is a pipe. And [`Watch`] gives back what Ctrl-C lost, by ending the group when this
+//! process dies. A group is what reaches a process whose parent has exited, which a step that
+//! starts a job in the background and returns leaves behind, holding the step's output open.
+//!
+//! What a group does not reach is a process that left it, with `setsid` or a group of its own.
 
 use std::process::Child;
+
+/// Start `command`'s process in a process group of its own, so [`end_group`] can end it with
+/// everything it started.
+#[cfg(unix)]
+pub(crate) fn own_group(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+/// Nothing: Windows has no process group to signal. See [`end_group`].
+#[cfg(not(unix))]
+pub(crate) fn own_group(_command: &mut std::process::Command) {}
+
+/// End every process in the group `child` leads, and reap `child`.
+///
+/// `child` must have been started by a command [`own_group`] prepared. The group outlives its
+/// leader, so this reaches a process `child` started even after `child` itself has exited.
+#[cfg(unix)]
+pub(crate) fn end_group(child: &mut Child) {
+    signal_group("KILL", child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// End `child`, and **only** `child`: the narrower promise [`end`] makes on Windows, for the
+/// same reason. What `child` started runs on, and may hold its output open.
+#[cfg(not(unix))]
+pub(crate) fn end_group(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Send `name` to every process in `group`, through the shell's own `kill` as [`signal`] does.
+#[cfg(unix)]
+fn signal_group(name: &str, group: u32) {
+    use std::process::{Command, Stdio};
+    let _ = Command::new("sh")
+        .args(["-c", r#"kill -s "$1" -- "-$2""#, "sh", name])
+        .arg(group.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Ends a child's group if this process dies before it lets go (#2698).
+///
+/// A child in a group of its own is not in the terminal's foreground group, so Ctrl-C and a
+/// hangup end this process and leave the child running. This is a second process in the child's
+/// group, holding the read end of a pipe whose write end is here. Told to let go, it exits. If
+/// the pipe closes with nothing said, this process is gone: it asks the group to stop, waits two
+/// seconds, and kills it.
+///
+/// Where it cannot be started (no `sh`, or the child has already been reaped) there is no watch,
+/// and the child is as Ctrl-C leaves it.
+pub(crate) struct Watch(#[cfg_attr(not(unix), allow(dead_code))] Option<Child>);
+
+impl Watch {
+    /// Watch the group `child` leads. `child` must come from a command [`own_group`] prepared.
+    #[cfg(unix)]
+    pub(crate) fn over(child: &Child) -> Self {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let Ok(group) = i32::try_from(child.id()) else {
+            return Self(None);
+        };
+        Self(
+            Command::new("sh")
+                .args(["-c", WATCH, "sh"])
+                .arg(group.to_string())
+                .process_group(group)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok(),
+        )
+    }
+
+    /// Nothing is watched on Windows, where Ctrl-C reaches every process on the console.
+    #[cfg(not(unix))]
+    pub(crate) fn over(_child: &Child) -> Self {
+        Self(None)
+    }
+}
+
+/// The watcher: let go on a line, and end the group on a pipe that closed without one. It
+/// ignores the `TERM` it sends, which reaches it as a member of the group.
+#[cfg(unix)]
+const WATCH: &str = r#"trap '' TERM; if read -r _; then exit 0; fi; kill -s TERM -- "-$1"; sleep 2; kill -s KILL -- "-$1""#;
+
+impl Drop for Watch {
+    /// Let go: the child is finished with, by its own exit or by [`end_group`].
+    fn drop(&mut self) {
+        if let Some(mut watcher) = self.0.take() {
+            if let Some(mut stdin) = watcher.stdin.take() {
+                use std::io::Write;
+                let _ = stdin.write_all(b"done\n");
+            }
+            let _ = watcher.wait();
+        }
+    }
+}
 
 /// End `child` and every process below it, and reap `child`.
 ///
@@ -191,6 +304,47 @@ pub(crate) mod tests {
         }
         end(&mut child);
         assert_eq!(left_after(&sleep, Duration::from_secs(5)), []);
+    }
+
+    /// A step in a group of its own is ended by its watcher when this process goes without
+    /// letting go, which is what Ctrl-C does to `yidam run`. Closing the pipe with nothing said
+    /// is how that looks from the watcher's side. Let go of, the watcher leaves the group alone.
+    #[test]
+    fn a_watched_group_ends_when_its_watcher_is_abandoned_and_not_when_let_go() {
+        let start = |n: u32| {
+            let sleep = format!("sleep 41.{:07}{n}", std::process::id());
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", &format!("{sleep} & wait")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null());
+            own_group(&mut command);
+            let child = command.spawn().unwrap();
+            let began = Instant::now();
+            while running(&sleep).len() < 2 {
+                assert!(began.elapsed() < Duration::from_secs(30), "nothing started");
+            }
+            (sleep, child)
+        };
+
+        let (kept, mut child) = start(1);
+        drop(Watch::over(&child));
+        // The shell and its sleep both carry the marker.
+        assert_eq!(
+            running(&kept).len(),
+            2,
+            "a watcher that let go ended the group"
+        );
+        end_group(&mut child);
+        assert_eq!(left_after(&kept, Duration::from_secs(5)), []);
+
+        let (abandoned, mut child) = start(2);
+        let mut watch = Watch::over(&child);
+        let mut watcher = watch.0.take().expect("no watcher started");
+        drop(watcher.stdin.take());
+        assert_eq!(left_after(&abandoned, Duration::from_secs(10)), []);
+        let _ = watcher.wait();
+        let _ = child.wait();
     }
 
     #[test]

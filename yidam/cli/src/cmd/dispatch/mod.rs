@@ -615,6 +615,7 @@ fn prepare(
         cluster: None,
         stamps_input_commit: vec![],
         pass_env: decl.pass_env.clone(),
+        deadline_seconds: None,
     };
     let inputs = match exec::materialize(root, tip, &cap) {
         Ok(i) => i,
