@@ -408,7 +408,7 @@ fn json_lists_a_path_as_it_is_on_disk_and_leaves_out_an_ignored_one() {
 fn json_has_an_empty_list_where_there_is_nothing_to_stage() {
     let c = Corpus::with_questions();
     // `scaffold --entry gemini` then has nothing to do.
-    std::fs::write(c.path().join("GEMINI.md"), "@./AGENTS.md\n").unwrap();
+    std::fs::write(c.path().join("GEMINI.md"), "@AGENTS.md\n").unwrap();
     c.git(&["add", "-A"]);
     c.git(&["commit", "-q", "-m", "scaffold: gemini"]);
     for (args, blocked) in [
