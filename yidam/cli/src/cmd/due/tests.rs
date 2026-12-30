@@ -4222,3 +4222,103 @@ mod ontology_clock {
         assert_eq!(ontology(root).state, State::Declined);
     }
 }
+
+// ── the clocks, over a corpus opened for them ───────────────────────────────────────────
+//
+// A clock takes the corpus its caller opened (#2701). Each test here hands a root, so these
+// open one for it, as `yidam due` does once for all ten.
+
+fn read_clocks(
+    root: &Path,
+    cfg: &crate::config::YidamConfig,
+    today: i64,
+    env: &crate::env::Env,
+) -> Result<Vec<Clock>> {
+    super::read_clocks(&Corpus::open(root), cfg, today, env)
+}
+
+fn read_clocks_with(
+    root: &Path,
+    cfg: &crate::config::YidamConfig,
+    today: i64,
+    env: &crate::env::Env,
+    list: impl FnOnce(&Path, &str) -> Option<String>,
+) -> Result<Vec<Clock>> {
+    super::read_clocks_with(&Corpus::open(root), cfg, today, env, list)
+}
+
+fn clock_coverage(
+    root: &Path,
+    deps: &crate::deps::TonpaConfig,
+    decls: &[crate::config::CoverageConfig],
+    default_ttl: Option<u32>,
+    today: i64,
+    history: &crate::cmd::lint::ttl::History,
+    cache: Option<&crate::vault::Cache>,
+) -> Clock {
+    let read = Corpus::open(root);
+    super::clock_coverage(&read, deps, decls, default_ttl, today, history, cache)
+}
+
+/// **One run reads one corpus** (#2701). With every clock declared, five of them opened one
+/// each: `questions`, `coverage`, `dates`, `ontology`, and the citation walk `catalog` and
+/// `superseded` share. `catalog` and `coverage` loaded the entries again beside those.
+#[test]
+fn one_run_opens_the_corpus_once() {
+    use crate::corpus::read::OPENS;
+    let tmp = repo();
+    let root = tmp.path();
+    node(
+        root,
+        "../corpus/concept.ont.yml",
+        "class: concept\nproperties:\n  - name: review_by\n    type: date\n    description: When to look again\n",
+    );
+    commit(root, "2026-01-02", "add: the class");
+    node(
+        root,
+        "concept/b.yml",
+        "class: concept\nlabel: B\ndescription: it is `[open]`\nreview_by: 2026-03-10\n\
+         links:\n  - target: ../../catalog/readings.md\n    relationship: cites\n",
+    );
+    source(root, "readings", "2025-01-01", Some(30));
+    config(
+        root,
+        "[due]\nquestions_after = 0\nsuperseded_after = 0\nontology_after = 0\n\
+         rests_on = [\"cites\"]\n\n\
+         [[due.dates]]\nclass = \"concept\"\nproperty = \"review_by\"\nwithin = 30\n\n\
+         [[due.coverage]]\nsource = \"readings\"\nselect = \"$.rows[*].id\"\n\
+         class = \"concept\"\nproperty = \"label\"\n",
+    );
+    commit(root, "2026-01-03", "add: a question, a source and a date");
+
+    let loaded = crate::config::Config::at(root);
+    let cfg = loaded.strict().unwrap();
+    OPENS.set(0);
+    let read = Corpus::open(root);
+    let env = crate::env::Env::process();
+    let all = super::read_clocks_with(&read, cfg, today(), &env, |_, _| None).unwrap();
+    assert_eq!(OPENS.get(), 1, "one corpus for every clock");
+
+    // Each of the five did read it: these are statements about the files.
+    let said = |id: &str| {
+        let c = all.iter().find(|c| c.id == id).expect(id);
+        (c.state, c.detail.clone())
+    };
+    let (catalog, detail) = said(Clock::CATALOG);
+    assert_eq!(catalog, State::Due, "{detail}");
+    let cited = all.iter().find(|c| c.id == Clock::CATALOG).unwrap();
+    assert_eq!(cited.expired[0].cited_by, [".yidam/corpus/concept/b.yml"]);
+    let (_, questions) = said(Clock::QUESTIONS);
+    assert!(questions.contains("1 open question(s)"), "{questions}");
+    let (_, coverage) = said(Clock::COVERAGE);
+    assert!(coverage.contains("readings"), "{coverage}");
+    let (_, dates) = said(Clock::DATES);
+    assert!(dates.contains("within 30 day(s)"), "{dates}");
+    let (ontology, detail) = said(Clock::ONTOLOGY);
+    assert_eq!(ontology, State::Due, "{detail}");
+
+    // And the command itself, which opens the one it hands them.
+    OPENS.set(0);
+    due(Some(root), false, crate::report::Format::Json).unwrap();
+    assert_eq!(OPENS.get(), 1, "`yidam due`");
+}

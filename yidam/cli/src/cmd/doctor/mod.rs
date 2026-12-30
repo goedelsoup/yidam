@@ -395,17 +395,17 @@ impl DoctorReport {
 fn corpus_not_read(s: &Subject) -> Option<Answer> {
     // A clone waiting for its bootstrap keeps its own row, which warns and does not fail.
     if s.root_from != WORKING_DIRECTORY
-        || s.root.join(".yidam").is_dir()
-        || crate::paths::is_unbootstrapped_clone(&s.root)
+        || s.at.root().join(".yidam").is_dir()
+        || crate::paths::is_unbootstrapped_clone(s.at.root())
     {
         return None;
     }
     let here = std::env::current_dir().ok()?;
-    let corpus = crate::paths::corpus_within(&s.root, &here)?;
+    let corpus = crate::paths::corpus_within(s.at.root(), &here)?;
     Some(Answer::fail(
         format!(
             "{} has no .yidam/, and the working directory is inside the corpus at {}",
-            s.root.display(),
+            s.at.root().display(),
             corpus.display()
         ),
         Some("yidam doctor --root ."),
@@ -565,13 +565,13 @@ fn check_build() -> Answer {
 /// the environment so the two environment-sensitive checks are testable; production hands
 /// them [`std::env::current_exe`] and `$PATH`.
 struct Subject {
-    root: PathBuf,
+    /// The root, its corpus, and `.yidam/config.toml`: each read once for every check that
+    /// consults it (#2701). The configuration is read leniently by each: the `config` check
+    /// is the one that reports a file that does not parse.
+    at: crate::corpus::Invocation,
     running: Option<PathBuf>,
     path_var: Option<std::ffi::OsString>,
     today: i64,
-    /// `.yidam/config.toml`, read once for every check that consults it and leniently by
-    /// each: the `config` check is the one that reports a file that does not parse.
-    config: crate::config::Config,
     /// `[doctor.declined]`, applied to each check that carries offers.
     declines: Declines,
     /// The environment the settings `env` reports are read from.
@@ -621,7 +621,7 @@ impl Question {
         let answer = match unanswerable {
             Some(why) if self.asked == Asked::OfARepository => Answer::skipped(why),
             _ if Check::NOT_PROJECTED.contains(&self.id)
-                && crate::projection::producer(&subject.root).is_some() =>
+                && crate::projection::producer(subject.at.root()).is_some() =>
             {
                 Answer::skipped("projection")
             }
@@ -661,193 +661,193 @@ const ROSTER: &[Question] = &[
         id: Check::REPOSITORY,
         text: "Am I in a derived repository?",
         asked: Asked::Anywhere,
-        answer: |s| corpus_not_read(s).unwrap_or_else(|| check_repository(&s.root)),
+        answer: |s| corpus_not_read(s).unwrap_or_else(|| check_repository(s.at.root())),
     },
     Question {
         id: Check::CONFIG,
         text: "Do `.yidam/config.toml` and `.yidam/tonpa.toml` parse?",
         asked: Asked::OfARepository,
-        answer: |s| check_config(&s.root),
+        answer: |s| check_config(s.at.root()),
     },
     Question {
         id: Check::ENV,
         text: "Which settings come from the environment here, and from where?",
         asked: Asked::OfARepository,
-        answer: |s| check_env(&s.root, &s.config, s.root_from, &s.env),
+        answer: |s| check_env(s.at.root(), s.at.config(), s.root_from, &s.env),
     },
     Question {
         id: Check::MODE,
         text: "Is this corpus authored, or a projection?",
         asked: Asked::OfARepository,
-        answer: |s| check_mode(&s.root),
+        answer: |s| check_mode(s.at.root()),
     },
     Question {
         id: Check::PROVENANCE,
         text: "Does this repository record where it came from?",
         asked: Asked::OfARepository,
-        answer: |s| check_provenance(&s.root),
+        answer: |s| check_provenance(s.at.root()),
     },
     Question {
         id: Check::BINARY,
         text: "Is the running binary the one this repository pins?",
         asked: Asked::OfARepository,
-        answer: |s| check_binary(&s.root, s.running.as_deref()),
+        answer: |s| check_binary(s.at.root(), s.running.as_deref()),
     },
     Question {
         id: Check::COMMIT,
         text: "Was the running binary built at the commit this repository pins?",
         asked: Asked::OfARepository,
-        answer: |s| check_build_commit(&s.root, env!("YIDAM_BUILD_COMMIT")),
+        answer: |s| check_build_commit(s.at.root(), env!("YIDAM_BUILD_COMMIT")),
     },
     Question {
         id: Check::RELEASE,
         text: "Does the pin name a later release than this binary?",
         asked: Asked::OfARepository,
-        answer: |s| check_release(&s.root),
+        answer: |s| check_release(s.at.root()),
     },
     Question {
         id: Check::PATH,
         text: "Is `.yidam/bin` ahead on PATH?",
         asked: Asked::OfARepository,
-        answer: |s| check_path(&s.root, s.path_var.as_deref()),
+        answer: |s| check_path(s.at.root(), s.path_var.as_deref()),
     },
     Question {
         id: Check::PRELUDE,
         text: "How stale is the vendored prelude?",
         asked: Asked::OfARepository,
-        answer: |s| check_prelude(&s.root, s.today),
+        answer: |s| check_prelude(s.at.root(), s.today),
     },
     Question {
         id: Check::INDEX,
         text: "Is the index built, and is it current?",
         asked: Asked::OfARepository,
-        answer: |s| check_index(&s.root),
+        answer: |s| check_index(s.at.root()),
     },
     Question {
         id: Check::COMPUTED,
         text: "What has this corpus computed about itself, and does it still stand?",
         asked: Asked::OfARepository,
-        answer: |s| check_computed(&s.root),
+        answer: |s| check_computed(s.at.root()),
     },
     Question {
         id: Check::STAMPS,
         text: "Does any committed output stamp the commit its inputs came from?",
         asked: Asked::OfARepository,
-        answer: |s| check_stamps(&s.root),
+        answer: |s| check_stamps(s.at.root()),
     },
     Question {
         id: Check::REGEN,
         text: "Are the REGEN blocks current?",
         asked: Asked::OfARepository,
-        answer: |s| check_regen(&s.root),
+        answer: |s| check_regen(s.at.corpus()),
     },
     Question {
         id: Check::ROUTES,
         text: "Does `AGENTS.md` carry the reading routes a re-vendor updates?",
         asked: Asked::OfARepository,
-        answer: |s| check_routes(&s.root),
+        answer: |s| check_routes(s.at.root()),
     },
     Question {
         id: Check::SCAFFOLD,
         text: "Do `ci.yml` and `CLAUDE.md` mark the part a re-vendor updates?",
         asked: Asked::OfARepository,
-        answer: |s| check_scaffold(&s.root),
+        answer: |s| check_scaffold(s.at.root()),
     },
     Question {
         id: Check::CI,
         text: "Does this repository's CI run a corpus gate?",
         asked: Asked::OfARepository,
-        answer: |s| check_ci(&s.root),
+        answer: |s| check_ci(s.at.root()),
     },
     Question {
         id: Check::WORKFLOWS,
         text: "Do the workflows call what this binary has, and declare their token's permissions?",
         asked: Asked::OfARepository,
-        answer: |s| check_workflows(&s.root, &s.tree),
+        answer: |s| check_workflows(s.at.root(), &s.tree),
     },
     Question {
         id: Check::CATALOG,
         text: "Have any source records aged out?",
         asked: Asked::OfARepository,
-        answer: |s| check_catalog(&s.root, &s.config, s.today),
+        answer: |s| check_catalog(s.at.corpus(), s.at.config(), s.today),
     },
     Question {
         id: Check::CORPORA,
         text: "Did the corpora this repository depends on arrive?",
         asked: Asked::OfARepository,
-        answer: |s| check_corpora(&s.root),
+        answer: |s| check_corpora(s.at.root()),
     },
     Question {
         id: Check::CORPUS,
         text: "Can every corpus file be read?",
         asked: Asked::OfARepository,
-        answer: |s| check_corpus(&s.root),
+        answer: |s| check_corpus(s.at.corpus()),
     },
     Question {
         id: Check::CONTRACT,
         text: "Has the ontology said what its classes require?",
         asked: Asked::OfARepository,
-        answer: |s| check_contract(&s.root),
+        answer: |s| check_contract(s.at.corpus()),
     },
     Question {
         id: Check::MIGRATION,
         text: "Did every migration that started also finish?",
         asked: Asked::OfARepository,
-        answer: |s| check_migration(&s.root),
+        answer: |s| check_migration(s.at.root()),
     },
     Question {
         id: Check::RETIRED,
         text: "Does the pin predate a one-time migration this binary has dropped?",
         asked: Asked::OfARepository,
-        answer: |s| check_retired(&s.root),
+        answer: |s| check_retired(s.at.root()),
     },
     Question {
         id: Check::VAULT,
         text: "Can this repository reach its vaults?",
         asked: Asked::OfARepository,
-        answer: |s| check_vault(&s.root, &s.config),
+        answer: |s| check_vault(s.at.root(), s.at.config()),
     },
     Question {
         id: Check::VAULT_KX,
         text: "Which key exchange does each vault connection negotiate?",
         asked: Asked::OfARepository,
-        answer: |s| check_vault_kx(&s.root, &s.config, s.remote),
+        answer: |s| check_vault_kx(s.at.root(), s.at.config(), s.remote),
     },
     Question {
         id: Check::REMOTE_INDEX,
         text: "Is the declared remote vector index usable from here?",
         asked: Asked::OfARepository,
-        answer: |s| check_remote_index(&s.config),
+        answer: |s| check_remote_index(s.at.config()),
     },
     Question {
         id: Check::POLICY,
         text: "Do this repository's own rules compile, and which are its own?",
         asked: Asked::OfARepository,
-        answer: |s| check_policy(&s.root),
+        answer: |s| check_policy(s.at.root()),
     },
     Question {
         id: Check::GOVERNANCE,
         text: "Is this repository's governance mode carrying its own weight?",
         asked: Asked::OfARepository,
-        answer: |s| check_governance(&s.root),
+        answer: |s| check_governance(s.at.root()),
     },
     Question {
         id: Check::KUTEN,
         text: "Which kuten does this repository hold, and at what revision?",
         asked: Asked::OfARepository,
-        answer: |s| check_kuten(&s.root),
+        answer: |s| check_kuten(s.at.root()),
     },
     Question {
         id: Check::KUTEN_READ,
         text: "Can anything in the loop read the kuten this repository holds?",
         asked: Asked::OfARepository,
-        answer: |s| check_kuten_read(&s.root),
+        answer: |s| check_kuten_read(s.at.root()),
     },
     Question {
         id: Check::HOOK_STOP,
         text: "Did the last stop hook that started also finish?",
         asked: Asked::OfARepository,
-        answer: |s| check_hook_stop(&s.root),
+        answer: |s| check_hook_stop(s.at.root()),
     },
     Question {
         id: Check::BUILD,
@@ -879,12 +879,11 @@ fn diagnose(
 ) -> Vec<Check> {
     let config = crate::config::Config::at(root);
     let subject = Subject {
-        root: root.to_path_buf(),
+        declines: Declines::read(root, &config),
+        at: crate::corpus::Invocation::new(root.to_path_buf(), config),
         running: running.map(Path::to_path_buf),
         path_var: path_var.map(std::ffi::OsStr::to_os_string),
         today,
-        declines: Declines::read(root, &config),
-        config,
         env: crate::env::Env::process(),
         root_from: "the working directory",
         tree: clap::Command::new("yidam"),
@@ -895,7 +894,7 @@ fn diagnose(
 
 /// Ask every question in [`ROSTER`] that `only` names about `subject`; see [`diagnose`].
 fn ask_all(subject: &Subject, only: &[&str]) -> Vec<Check> {
-    let root = subject.root.as_path();
+    let root = subject.at.root();
     // Set the moment the repository check fails, which is what makes the rest of the roster
     // unanswerable. Every later question sees it; the two that can be asked anywhere ignore
     // it. See [`Asked`] for why this is the discriminator.
@@ -1075,14 +1074,13 @@ pub fn doctor(
     let root = crate::paths::resolve_root_in(root, &env)?;
     let config = crate::config::Config::at(&root);
     let subject = Subject {
-        root: root.clone(),
+        declines: Declines::read(&root, &config),
+        at: crate::corpus::Invocation::new(root.clone(), config),
         running: std::env::current_exe().ok(),
         path_var: env
             .raw(&crate::env::PATH)
             .map(std::ffi::OsStr::to_os_string),
         today: crate::dates::today_days(),
-        declines: Declines::read(&root, &config),
-        config,
         env,
         root_from,
         remote,
@@ -1198,11 +1196,13 @@ mod tests {
     /// what the repository check's failure would have set.
     fn ask(id: &str, unanswerable: Option<&'static str>) -> Check {
         let subject = Subject {
-            root: PathBuf::from("/r"),
+            at: crate::corpus::Invocation::new(
+                PathBuf::from("/r"),
+                crate::config::Config::at(Path::new("/r")),
+            ),
             running: None,
             path_var: None,
             today: 20_000,
-            config: crate::config::Config::at(Path::new("/r")),
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
@@ -1411,11 +1411,13 @@ mod tests {
     fn a_projection_skips_the_vendoring_checks_and_says_its_mode() {
         let tmp = derived_repo();
         let subject = |root: &Path| Subject {
-            root: root.to_path_buf(),
+            at: crate::corpus::Invocation::new(
+                root.to_path_buf(),
+                crate::config::Config::at(Path::new("/r")),
+            ),
             running: None,
             path_var: None,
             today: 20_000,
-            config: crate::config::Config::at(Path::new("/r")),
             declines: Declines::default(),
             env: crate::env::Env::default(),
             root_from: "the working directory",
@@ -1870,5 +1872,99 @@ mod tests {
             pin: pin.map(str::to_string),
         };
         (tmp, declines)
+    }
+
+    // ── one corpus for the run (#2701) ──────────────────────────────────────────
+
+    /// A committed repository whose `regen`, `catalog`, `corpus` and `contract` checks each
+    /// have a corpus to read. `readme` is the root README, which carries the REGEN blocks.
+    fn repo_read_by_four_checks(readme: &str) -> TempDir {
+        use crate::git::fixture::{commit, init, write};
+        let tmp = derived_repo();
+        let root = tmp.path();
+        init(root);
+        write(root, ".yidam/corpus/gage.ont.yml", "class: gage\n");
+        write(
+            root,
+            ".yidam/corpus/gage/outlet.yml",
+            "class: gage\nlabel: Outlet\n",
+        );
+        write(
+            root,
+            ".yidam/catalog/readings.md",
+            "---\nretrieved: \"2020-01-01\"\nttl_days: 30\n---\n",
+        );
+        write(root, ".yidam/decisions/d1.yml", "summary: Chose gages.\n");
+        write(root, "README.md", readme);
+        commit(root, "establish: a gage");
+        tmp
+    }
+
+    /// The four checks, asked as the roster asks them, and how many corpora that opened.
+    fn answered_from(tmp: &TempDir) -> (Vec<Check>, usize) {
+        use crate::corpus::read::OPENS;
+        OPENS.set(0);
+        let checks = diagnose(tmp.path(), None, None, 20_500, &[]);
+        let opened = OPENS.get();
+        let read: Vec<Check> = checks
+            .into_iter()
+            .filter(|c| ["regen", Check::CATALOG, "corpus", Check::CONTRACT].contains(&c.id))
+            .collect();
+        assert_eq!(read.len(), 4, "the four checks that read the corpus");
+        for c in &read {
+            assert_ne!(c.verdict, Verdict::Skipped, "{}: {}", c.id, c.detail);
+        }
+        (read, opened)
+    }
+
+    /// **One run reads one corpus.** `corpus` and `contract` each opened their own, the
+    /// `regen` check opened a third, and `catalog` loaded the entries beside all three, so an
+    /// overlay or a snapshot handed to one of them reached that one.
+    #[test]
+    fn one_run_opens_the_corpus_once() {
+        use crate::corpus::read::OPENS;
+        let tmp =
+            repo_read_by_four_checks("<!-- REGEN: yidam status -->\nstale\n<!-- /REGEN -->\n");
+        let (read, opened) = answered_from(&tmp);
+        assert_eq!(opened, 1, "one corpus for every check");
+        let said = |id: &str| read.iter().find(|c| c.id == id).unwrap().detail.clone();
+        // Each of them did read it: these are statements about the files. `regen` is held
+        // only to having answered, because its check mode is one flag for the whole test
+        // process and another test's run can end it.
+        assert!(
+            said(Check::CATALOG).starts_with("1 of 1"),
+            "{}",
+            said(Check::CATALOG)
+        );
+        assert_eq!(said("corpus"), "4 corpus file(s), all readable");
+        assert!(
+            said(Check::CONTRACT).contains("0 of 0"),
+            "{}",
+            said(Check::CONTRACT)
+        );
+
+        // And the command itself, which builds what `diagnose` builds.
+        OPENS.set(0);
+        let _ = doctor(
+            Some(tmp.path()),
+            false,
+            &[],
+            false,
+            crate::report::Format::Json,
+            &clap::Command::new("yidam"),
+        );
+        assert_eq!(OPENS.get(), 1, "`yidam doctor`");
+    }
+
+    /// The reader this leaves outside: `count` builds its graph from a corpus it owns, so
+    /// where a `count` block exists the `regen` check opens a second for it. Written down so
+    /// that the day `count` reads a lent corpus, this is the assertion that changes.
+    #[test]
+    fn a_count_block_is_the_one_reader_that_opens_its_own() {
+        let tmp = repo_read_by_four_checks(
+            "Holds <!-- REGEN: yidam count gage -->0<!-- /REGEN --> gage(s).\n",
+        );
+        let (_, opened) = answered_from(&tmp);
+        assert_eq!(opened, 2, "the run's corpus, and the one `count` consumes");
     }
 }

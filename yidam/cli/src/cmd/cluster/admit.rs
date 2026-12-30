@@ -59,7 +59,7 @@ pub(super) fn admit_in(root: &Path) -> Result<Admission> {
     // Nor is the ontology clock (RFC-0094). What discharges it is a person's reading of the
     // classes, committed as a decision record, and no step of a run writes one.
     let owed: Vec<String> = crate::cmd::due::read_clocks_with(
-        root,
+        &crate::corpus::Corpus::open(root),
         cfg,
         today,
         &crate::env::Env::process(),

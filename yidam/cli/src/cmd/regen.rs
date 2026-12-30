@@ -26,12 +26,30 @@ type Generator = (&'static str, fn(&mut Batch) -> Result<()>);
 struct Batch<'a> {
     root: Option<&'a std::path::Path>,
     corpus: Option<crate::corpus::Corpus>,
+    /// The corpus of a caller that reads it too, in place of one opened here (#2701). Count
+    /// builds its graph from a corpus it owns, so beside a lent one it opens its own, and
+    /// only where a `count` block exists.
+    lent: Option<&'a crate::corpus::Corpus>,
 }
 impl<'a> Batch<'a> {
     fn new(root: Option<&'a std::path::Path>) -> Self {
-        Self { root, corpus: None }
+        Self {
+            root,
+            corpus: None,
+            lent: None,
+        }
+    }
+    fn lent(read: &'a crate::corpus::Corpus) -> Self {
+        Self {
+            root: Some(read.root()),
+            corpus: None,
+            lent: Some(read),
+        }
     }
     fn read(&mut self) -> Result<&crate::corpus::Corpus> {
+        if let Some(read) = self.lent {
+            return Ok(read);
+        }
         if let Some(ref read) = self.corpus {
             return Ok(read);
         }
@@ -270,17 +288,37 @@ pub(crate) fn stale_blocks(
     stale_in(GENERATORS.iter().collect(), root, carrier)
 }
 
+/// [`stale_blocks`] of the repository `read` was opened at, read through `read`.
+///
+/// For `doctor`, whose other checks read the same corpus: the generators that take a corpus
+/// take this one, so one run reads it once (#2701). Nothing is written in check mode, which
+/// is what lets a corpus the caller goes on reading be lent here.
+pub(crate) fn stale_blocks_from(
+    read: &crate::corpus::Corpus,
+    carrier: crate::regen::Carrier,
+) -> Result<Vec<crate::regen::Stale>> {
+    stale_over(GENERATORS.iter().collect(), Batch::lent(read), carrier)
+}
+
 /// [`stale_blocks`] over the generators `yidam regen <block>` selected.
 fn stale_in(
     generators: Selected,
     root: Option<&std::path::Path>,
     carrier: crate::regen::Carrier,
 ) -> Result<Vec<crate::regen::Stale>> {
+    stale_over(generators, Batch::new(root), carrier)
+}
+
+/// [`stale_in`], over the batch its generators read through.
+fn stale_over(
+    generators: Selected,
+    mut batch: Batch,
+    carrier: crate::regen::Carrier,
+) -> Result<Vec<crate::regen::Stale>> {
     crate::regen::with_carrier(carrier, || {
         // Dropped on the `?` below as well, which leaves check mode before propagating: the
         // next caller must not inherit a write path that silently records instead of writes.
         let check = crate::regen::begin_check();
-        let mut batch = Batch::new(root);
         for (name, run) in generators {
             run(&mut batch).with_context(|| format!("running {name}"))?;
         }

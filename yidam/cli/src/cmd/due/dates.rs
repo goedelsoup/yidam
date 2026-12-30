@@ -41,7 +41,6 @@
 
 use std::cmp::Ordering;
 use std::fmt::Write as _;
-use std::path::Path;
 
 use super::{Actor, Clock, State};
 use crate::config::DatesConfig;
@@ -195,7 +194,7 @@ fn read(decl: &DatesConfig, corpus: &Corpus, universal: &Universal, today: i64) 
 }
 
 /// Read every `[[due.dates]]` table, and fold them into the one clock.
-pub(crate) fn clock(root: &Path, decls: &[DatesConfig], today: i64) -> Clock {
+pub(crate) fn clock(corpus: &Corpus, decls: &[DatesConfig], today: i64) -> Clock {
     const Q: &str = "Does a node carry a date that falls inside a declared window?";
     // Before the corpus is opened: a repository that declared no date pays for no read.
     if decls.is_empty() {
@@ -209,14 +208,13 @@ pub(crate) fn clock(root: &Path, decls: &[DatesConfig], today: i64) -> Clock {
         n => format!("[[due.dates]] × {n}"),
     };
 
-    let corpus = Corpus::open(root);
-    let universal = Universal::load(root);
+    let universal = Universal::load(corpus.root());
     let mut parts = Vec::new();
     let mut subjects = Vec::new();
     let mut unmeasured = 0usize;
     for decl in decls {
         let label = format!("{}.{}", decl.class.trim(), decl.property.trim());
-        match read(decl, &corpus, &universal, today) {
+        match read(decl, corpus, &universal, today) {
             Reading::Unread(why) => {
                 unmeasured += 1;
                 parts.push(format!("{label}: {why}"));

@@ -13,7 +13,8 @@ use super::*;
 /// because a gate that cannot compute its verdict may not return one; `doctor` is the report the
 /// person reaches for when something is refusing, so it answers instead — with the same cause and
 /// the same remedy, at `warn`, because a depth-1 CI checkout is a normal thing to be in.
-pub(super) fn check_regen(root: &std::path::Path) -> Answer {
+pub(super) fn check_regen(read: &crate::corpus::Corpus) -> Answer {
+    let root = read.root();
     if crate::git::is_shallow(root) {
         return Answer::warn(
             "cannot be checked in a shallow clone: `genesis` reads the repository's first \
@@ -44,7 +45,7 @@ pub(super) fn check_regen(root: &std::path::Path) -> Answer {
             ),
         );
     }
-    match crate::cmd::stale_blocks(Some(root), crate::regen::Carrier::Checked) {
+    match crate::cmd::stale_blocks_from(read, crate::regen::Carrier::Checked) {
         Err(e) => Answer::fail(format!("could not be computed: {e:#}"), None),
         Ok(stale) if stale.is_empty() => {
             Answer::ok("every REGEN block holds what its generator produces")

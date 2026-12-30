@@ -84,7 +84,8 @@
 //! than this command growing a `--propose` that would shell into a command a reader can run.
 
 use crate::cmd::cycle::acts::ToolAct;
-use crate::paths::{require_yidam_repo, yidam_catalog_dir};
+use crate::corpus::Corpus;
+use crate::paths::require_yidam_repo;
 use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -666,7 +667,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// `catalog-audit` reports as `cited_by`. It is asked for only once something has expired, so
 /// a corpus with nothing past its TTL walks nothing for this.
 fn clock_catalog<'a>(
-    root: &Path,
+    read: &Corpus,
     deps: &crate::deps::TonpaConfig,
     default_ttl: Option<u32>,
     today: i64,
@@ -674,19 +675,18 @@ fn clock_catalog<'a>(
     citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
-    let dir = yidam_catalog_dir(root);
-    let sources =
-        crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
+    let (root, dir) = (read.root(), read.catalog_dir());
+    let sources = read.sources();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
-    let committed = history.dates(root, &dir);
+    let committed = history.dates(root, dir);
     let ages = crate::cmd::lint::ttl::ages(
-        &sources,
+        sources,
         committed,
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
 
-    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
+    let pins = crate::cmd::lint::pins::staleness(root, sources, deps);
     let governed = ages.iter().filter(|a| a.ttl_days.is_some()).count();
     if governed == 0 && pins.pinned + pins.unread == 0 {
         return Clock::new(
@@ -852,13 +852,14 @@ fn expired_rows<'a>(
 /// The replay is the expensive read here, and it runs only when this corpus declared an
 /// interval *and* there is at least one question to date. A corpus that never set the clock
 /// pays for a directory walk and nothing else.
-fn clock_questions(root: &Path, after: Option<usize>) -> Clock {
+fn clock_questions(read: &Corpus, after: Option<usize>) -> Clock {
+    let root = read.root();
     const Q: &str = "How long has a question gone unanswered?";
     let Questions {
         owed: open,
         total,
         unanswerable,
-    } = open_at_head(root);
+    } = open_at_head(read);
     // The excluded figure, named whenever there is one so the clock is never silent about
     // what it left out (RFC-0061 §2.4). At zero the line reads as it always has.
     let tail = match unanswerable {
@@ -970,8 +971,8 @@ struct Owed {
 /// would be the third implementation of one predicate this repository has had to consolidate.
 /// The near-miss it avoids is small and real: a node whose YAML does not parse still counts
 /// there, because the tag is found in its prose.
-fn open_at_head(root: &Path) -> Questions {
-    let listed = crate::cmd::corpus::open_questions_data(&crate::corpus::Corpus::open(root));
+fn open_at_head(read: &Corpus) -> Questions {
+    let listed = crate::cmd::corpus::open_questions_data(read);
     let total = listed.open_questions.len() + listed.class_questions.len();
     let owed: Vec<Owed> = listed
         .open_questions
@@ -1380,7 +1381,7 @@ fn clock_asks(
 /// its TTL" would be the same predicate in two places. The walk and the TTL read happen only
 /// when a universe is declared.
 fn clock_coverage(
-    root: &Path,
+    read: &Corpus,
     deps: &crate::deps::TonpaConfig,
     decls: &[crate::config::CoverageConfig],
     default_ttl: Option<u32>,
@@ -1391,19 +1392,18 @@ fn clock_coverage(
     if decls.is_empty() {
         return coverage::clock(&[]);
     }
-    let dir = yidam_catalog_dir(root);
-    let sources =
-        crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
+    let (root, dir) = (read.root(), read.catalog_dir());
+    let sources = read.sources();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
-        &sources,
-        history.dates(root, &dir),
+        sources,
+        history.dates(root, dir),
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
     // A pinned registry has no TTL: it is stale when its file changed after the read
     // (RFC-0051 §6), which is the catalog clock's §4 comparison, called rather than restated.
-    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
+    let pins = crate::cmd::lint::pins::staleness(root, sources, deps);
     let stale = |rel: &str| -> Option<String> {
         if let Some(changed) = pins.changed.iter().find(|c| c.entry == rel) {
             return Some(format!("{} — stale coverage, not zero gap", changed.line()));
@@ -1414,10 +1414,9 @@ fn clock_coverage(
             "its source is {over} day(s) past its TTL — stale coverage, not zero gap"
         ))
     };
-    let corpus = crate::corpus::Corpus::open(root);
     let universes: Vec<coverage::Universe> = decls
         .iter()
-        .map(|d| coverage::read_universe(root, deps, d, corpus.nodes(), &stale, cache))
+        .map(|d| coverage::read_universe(root, deps, d, read.nodes(), &stale, cache))
         .collect();
     coverage::clock(&universes)
 }
@@ -1444,12 +1443,12 @@ fn clock_coverage(
 /// (#2003). It is loaded once, here, and handed to each clock, so no clock can answer for a
 /// file this did not read. A missing file is not an error: it declares nothing.
 pub(crate) fn read_clocks(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
 ) -> Result<Vec<Clock>> {
-    read_clocks_with(root, cfg, today, env, |root, origin| {
+    read_clocks_with(read, cfg, today, env, |root, origin| {
         template::list_releases(root, origin, env)
     })
 }
@@ -1457,15 +1456,15 @@ pub(crate) fn read_clocks(
 /// [`read_clocks`], with the template clock's one network read passed in, so a test reads a
 /// listing it wrote and never an origin.
 pub(crate) fn read_clocks_with(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
-    let phases = crate::cmd::phases::collect_phases(root).map_err(|why| why.to_string());
+    let phases = crate::cmd::phases::collect_phases(read.root()).map_err(|why| why.to_string());
     let phases = phases.as_deref().map_err(String::as_str);
-    read_clocks_given(root, cfg, today, env, list, phases, &Default::default())
+    read_clocks_given(read, cfg, today, env, list, phases, &Default::default())
 }
 
 /// [`read_clocks`], over phase rows the caller already read.
@@ -1475,7 +1474,7 @@ pub(crate) fn read_clocks_with(
 /// clock asks the origin now or reads what a hook kept (#2257). The catalog history is the same
 /// kind of thing: `cycle`'s lint half dates the catalog too, from the same `history` (#2256).
 pub(crate) fn read_clocks_with_phases(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
@@ -1484,7 +1483,7 @@ pub(crate) fn read_clocks_with_phases(
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
     read_clocks_given(
-        root,
+        read,
         cfg,
         today,
         env,
@@ -1495,7 +1494,7 @@ pub(crate) fn read_clocks_with_phases(
 }
 
 fn read_clocks_given(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
@@ -1503,6 +1502,8 @@ fn read_clocks_given(
     phases: Result<&[crate::cmd::phases::PhaseRow], &str>,
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
+    // One corpus for every clock that reads it, which is the caller's (#2701).
+    let root = read.root();
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
     // The config is the caller's, loaded strictly: the TTL the catalog and coverage clocks
@@ -1514,13 +1515,13 @@ fn read_clocks_given(
     // holds a second version.
     let cited = std::cell::OnceCell::new();
     let cites =
-        || cited.get_or_init(|| crate::cmd::catalog::superseded::Cites::read(root, &cfg.rests_on));
+        || cited.get_or_init(|| crate::cmd::catalog::superseded::Cites::read(read, &cfg.rests_on));
     let mut clocks = vec![
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, &deps, ttl, today, history, || &cites().by_entry),
-        clock_questions(root, cfg.questions_after),
+        clock_catalog(read, &deps, ttl, today, history, || &cites().by_entry),
+        clock_questions(read, cfg.questions_after),
         match phases {
             Ok(rows) => clock_phases(rows, cfg.phases_after, today),
             Err(why) => clock_phases_unread(why, cfg.phases_after),
@@ -1539,7 +1540,7 @@ fn read_clocks_given(
         // test reads a scratch directory and never a developer's real one. A cache that cannot
         // be located reads every universe as unfetched, which is what it is.
         clock_coverage(
-            root,
+            read,
             &deps,
             &cfg.coverage,
             ttl,
@@ -1556,8 +1557,8 @@ fn read_clocks_given(
         list,
     ));
     // After the row that may be absent, so the eight before them keep their order.
-    clocks.push(dates::clock(root, &cfg.dates, today));
-    clocks.push(ontology::clock(root, cfg.ontology_after));
+    clocks.push(dates::clock(read, &cfg.dates, today));
+    clocks.push(ontology::clock(read, cfg.ontology_after));
     Ok(clocks
         .into_iter()
         .map(|c| match cfg.declined.get(c.id) {
@@ -1590,10 +1591,10 @@ pub fn due(
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     require_yidam_repo(&root)?;
-    let config = crate::config::Config::at(&root);
-    let cfg = config.strict()?;
+    let at = crate::corpus::Invocation::new(root.clone(), crate::config::Config::at(&root));
+    let cfg = at.config().strict()?;
     let clocks = read_clocks(
-        &root,
+        at.corpus(),
         cfg,
         crate::dates::today_days(),
         &crate::env::Env::process(),
