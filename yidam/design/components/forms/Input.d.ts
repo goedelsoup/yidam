@@ -1,4 +1,4 @@
-import { ReactNode, CSSProperties, ChangeEventHandler } from 'react';
+import { ReactNode, CSSProperties, ChangeEventHandler, FocusEventHandler, AriaAttributes } from 'react';
 
 /**
  * Labelled text input with focus ring, error state, and optional prefix/suffix decorators.
@@ -8,6 +8,10 @@ export interface InputProps {
   label?: string;
   value?: string;
   onChange?: ChangeEventHandler<HTMLInputElement>;
+  onFocus?: FocusEventHandler<HTMLInputElement>;
+  onBlur?: FocusEventHandler<HTMLInputElement>;
+  'aria-describedby'?: AriaAttributes['aria-describedby'];
+  'aria-invalid'?: AriaAttributes['aria-invalid'];
   placeholder?: string;
   error?: string;
   helper?: string;
