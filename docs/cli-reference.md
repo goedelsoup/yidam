@@ -3345,8 +3345,8 @@ workflow runs one `--seat` pod per seat, then the `--columns` pod (RFC-0086, Pha
 **`land`** reads a step record and verifies the bundle. It reads the class off the commit, not
 off the record. Then it pushes the commit to `main` or to `propose/<input>`, with
 `--force-with-lease`. If the branch moved, it rebuilds the commit on the new tip. That holds
-only when nothing the step reads moved. Otherwise it refuses. It also refuses an intersection
-where the branch holds that record in a later format. Its last act is a fresh pin,
+only when nothing the step reads moved. Otherwise it refuses. It also refuses where the branch
+holds the step's receipt, or the intersection's record, in a later format. Its last act is a fresh pin,
 which the next step reads. With `--git-auth github-app` it mints an installation token from
 `--github-app-key` and pushes over HTTPS. The token goes to git's environment and nowhere else.
 `--github-app-id` names the App. `--github-api` is GitHub's REST API, `https://api.github.com` by default.
