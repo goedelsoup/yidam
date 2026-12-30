@@ -5,7 +5,8 @@ what yidam detects and repairs. It was read and run against `main` at `7bb1d8d46
 No product code was changed and nothing was filed.
 
 The prompt was #2693, where this repository's own docs cited code by line number. That work is one
-input here. The subject is the product: references inside a corpus.
+input here. PR #3251 answered it for the docs and merged on the day of this study; nothing below
+was run again after it. The subject is the product: references inside a corpus.
 
 Each finding carries a label:
 
