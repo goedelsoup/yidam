@@ -3,6 +3,13 @@
 //! Moved here from the CLI's `parse` module (#2378) so that [`crate::findings::mask_findings`]
 //! reads a catalog entry's header by the same rule the CLI's parser does, rather than by a
 //! second copy of it. The CLI re-exports this module's items and decides nothing itself.
+//!
+//! # Outside the crate's compatibility promise
+//!
+//! This module is the `yidam` CLI's own library. It is published in `yidam-core` because the
+//! CLI's publish to crates.io needs it there. It is `#[doc(hidden)]`, the crate's semver check
+//! does not read it, and any release may change or remove anything in it (since 0.27.0).
+//! `VERSIONING.md`, Layer 2, has the rule.
 
 /// What [`split_frontmatter`] says about a header that opens and never closes.
 pub const UNCLOSED: &str = "frontmatter opens with `---` and is never closed";

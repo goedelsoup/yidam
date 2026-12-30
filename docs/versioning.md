@@ -188,6 +188,12 @@ Only the Rust package is released, tagged `sdk/rust/v{x.y.z}`. The other two are
 their manifests and move with the parity surface; they carry no release tag, because a tag whose
 only meaning is "CI publishes this" would name nothing.
 
+**Two modules of the Rust crate are outside its version promise.** `yidam_core::yaml` and
+`yidam_core::frontmatter` are the CLI's own library, published because the CLI's publish needs
+them. Since `yidam-core` 0.27.0 both are hidden from the crate's documentation and the semver
+check skips them, so any release may change or remove what they hold. Every other module is
+checked as before. Pin an exact version if you read YAML through this crate.
+
 **npm and PyPI were considered and reversed, not deferred.** This table names registries the
 project *delivers to*, never ones it intends to — a registry named in a versioning document is
 read as a promise, and `cargo binstall yidam` once stood in the README for a whole release cycle

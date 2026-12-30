@@ -34,6 +34,7 @@ mod cluster_image;
 mod command_layer_imports;
 mod config_reads;
 mod contract_names;
+mod core_semver_scope;
 mod coverage_reporting;
 mod degraded_reason_freeze;
 mod deny_policy;
