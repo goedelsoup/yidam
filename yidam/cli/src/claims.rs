@@ -134,7 +134,9 @@ pub use open::{has_open_claim, is_question_node, owes, Terminal};
 pub use open::{open_claim_state, open_claims, OpenClaimState};
 pub use serve::{claims_in_node, ClaimScope, ServedClaim};
 pub(crate) use statement::collapse_whitespace;
-pub(crate) use tags::{detail_tags, narrowing_detail, unanswerable_misuse, UnanswerableMisuse};
+pub(crate) use tags::{
+    detail_tags, narrowing_detail, tags_as_link_labels, unanswerable_misuse, UnanswerableMisuse,
+};
 use tags::{has_word, tag_from_inner};
 pub use tags::{parse_tag, tag_of, UNANSWERABLE_REASONS};
 

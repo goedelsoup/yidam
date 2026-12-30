@@ -1,0 +1,10 @@
+{
+  "tool": "open_questions",
+  "corpus": "corpus-tagged",
+  "why": "`[open — for the second period]` says what is unsettled more narrowly, and it is still unsettled. A server that matches only the bare `[open]` returns nothing here, and the corpus reads as settled. The other node holds the same tag in a YAML comment, as a link's label, and in the quotation and the `tag` of a citation. None of those is this node's claim, so a server that scans the file's bytes returns two.",
+  "call": {},
+  "expect": {
+    "count": { "open_questions": 1 },
+    "equalsAt": { "open_questions.0.id": "reading/second-period" }
+  }
+}
