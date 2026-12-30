@@ -109,3 +109,33 @@ fn run() -> Result<()> {
 // Last in the file rather than beside `workflow_gate`: RFCs cite this file by line.
 #[cfg(test)]
 mod surface_roster;
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+    use yidam::cli::Cli;
+    use yidam::help::GROUPS;
+
+    /// A group naming a command that does not exist prints nothing and looks fine, so nothing
+    /// else would catch the typo.
+    ///
+    /// It sits here and not beside `GROUPS` because it is meant to fail in a build that drops a
+    /// command, `tonpa` among them, and the library's unit tests are run with no feature on.
+    #[test]
+    fn every_grouped_command_exists_in_this_build() {
+        let command = Cli::command();
+        let compiled: Vec<&str> = command.get_subcommands().map(|c| c.get_name()).collect();
+        let phantom: Vec<&str> = GROUPS
+            .iter()
+            .flat_map(|g| g.commands.iter().map(|e| e.name))
+            .filter(|name| !compiled.contains(name))
+            .collect();
+        assert!(
+            phantom.is_empty(),
+            "grouped but not a subcommand of this build: {phantom:?}\n\
+             If the build is `--no-default-features`, the build is what is wrong and not the \
+             grouping: the light build is the `default` set, and the note on the `reports` \
+             feature in Cargo.toml says why naming that feature alone does not produce one."
+        );
+    }
+}
