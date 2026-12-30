@@ -5,7 +5,7 @@ That page asked whether a reference still resolves. This one asks whether a clai
 has its ground, and whether the record of an epistemic act still says what happened.
 
 It was read and run against `main` at `7bb1d8d46` (`yidam 0.37.0`), over the same scratch copies.
-No product code was changed and nothing was filed.
+No product code was changed. Four issues were filed afterwards, on the owner's word: see section 7.
 
 Labels are as before:
 
@@ -440,7 +440,7 @@ today. RFC-0103's page is where a person checks the rest.
 
 ## 7. Draft issue text
 
-Nothing below is filed.
+Filed on 2026-12-30 in the `cli/v0.39.0` milestone, as #3268, #3269, #3270 and #3271 in this order.
 
 ### 7.1 `lint --commits` does not notice a standing changed under an operational verb
 
