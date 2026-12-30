@@ -66,6 +66,7 @@ mod lsp;
 mod migrate;
 mod migrate_blocks;
 pub(crate) mod migrate_findings;
+pub(crate) mod migrate_lifts;
 pub(crate) mod migrate_locations;
 pub(crate) mod migrate_move;
 mod migrate_op;

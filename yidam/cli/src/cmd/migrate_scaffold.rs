@@ -1152,6 +1152,12 @@ impl<'a> Migration<'a> for Op<'a> {
     fn changes_a_class(&self) -> bool {
         false
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[
+            &super::migrate_lifts::SCAFFOLD_REGIONS,
+            &super::migrate_lifts::SCAFFOLD_HOOKS,
+        ]
+    }
     fn restructures(&self) -> bool {
         false
     }

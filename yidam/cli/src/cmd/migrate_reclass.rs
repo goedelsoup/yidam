@@ -627,6 +627,9 @@ impl<'a> Migration<'a> for &'a Split {
     fn changes_a_class(&self) -> bool {
         true
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
     fn restructures(&self) -> bool {
         true
     }
@@ -668,6 +671,9 @@ impl<'a> Migration<'a> for &'a Merge {
     }
     fn changes_a_class(&self) -> bool {
         true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
     }
     fn restructures(&self) -> bool {
         true
@@ -717,6 +723,9 @@ impl<'a> Migration<'a> for &'a Retire {
     }
     fn changes_a_class(&self) -> bool {
         true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
     }
     fn restructures(&self) -> bool {
         true

@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::migrate::MigrateReport;
+use super::migrate_lifts::Lift;
 use super::rename_filters::Change;
 
 /// Which operation a report is of.
@@ -42,6 +43,38 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The first operation, for a test that visits each by [`Self::after`].
+    #[cfg(test)]
+    pub(crate) const FIRST: Self = Self::ClassRename;
+
+    /// The operation after this one, and `None` after the last. Every variant is named, so a
+    /// test that walks them cannot miss a new one.
+    #[cfg(test)]
+    pub(crate) fn after(self) -> Option<Self> {
+        Some(match self {
+            Self::ClassRename => Self::PropertyRename,
+            Self::PropertyRename => Self::PropertyRetype,
+            Self::PropertyRetype => Self::ValueRename,
+            Self::ValueRename => Self::EdgeRetarget,
+            Self::EdgeRetarget => Self::Promote,
+            Self::Promote => Self::MoveProperty,
+            Self::MoveProperty => Self::MoveEdge,
+            Self::MoveEdge => Self::RemoveProperty,
+            Self::RemoveProperty => Self::RemoveEdge,
+            Self::RemoveEdge => Self::Split,
+            Self::Split => Self::Merge,
+            Self::Merge => Self::Retire,
+            Self::Retire => Self::References,
+            Self::References => Self::Findings,
+            Self::Findings => Self::Routes,
+            Self::Routes => Self::Scaffold,
+            Self::Scaffold => Self::Locations,
+            Self::Locations => Self::Pins,
+            Self::Pins => Self::UsedBy,
+            Self::UsedBy => return None,
+        })
+    }
+
     /// The name the report, the migration record and the record's file carry.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -136,6 +169,14 @@ pub(crate) trait Migration<'a> {
 
     /// Whether this changes a class definition, and so belongs to a decision record.
     fn changes_a_class(&self) -> bool;
+
+    /// The one-time lifts this carries, each with the release that introduced it. Empty for a
+    /// permanent operation. A lift is removed [`super::migrate_lifts::WINDOW`] minor releases
+    /// after that one, and a gate fails while it is still here.
+    ///
+    /// Read by that gate, which is a test, and by nothing that ships.
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn lifts(&self) -> &'static [&'static Lift];
 
     /// Whether the plan holds whole files. A bench set this edits is then written with them.
     fn restructures(&self) -> bool;

@@ -265,6 +265,9 @@ impl<'a> Migration<'a> for Op {
     fn changes_a_class(&self) -> bool {
         false
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::LOCATIONS]
+    }
     fn restructures(&self) -> bool {
         false
     }

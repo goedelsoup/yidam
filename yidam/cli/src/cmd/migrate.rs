@@ -64,6 +64,15 @@
 //! reflowed, key order normalized. The diff a reviewer reads is the whole value of an
 //! epistemic commit, and a migration that produced a thousand-line diff for a two-field
 //! change would not be read at all.
+//!
+//! # One type per operation
+//!
+//! [`Operation`] is what the command line names. [`Operation::op`] matches each variant to the
+//! type that performs it, and that type answers [`Migration`]: how it plans, what its commit
+//! subject counts, how it writes, how its report reads. None of those has a default, so a new
+//! operation does not build until it has said each (#2702). The seven that lift a corpus off an
+//! old shape also say which release introduced them, and [`super::migrate_lifts`] holds when
+//! each one goes.
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -266,6 +275,9 @@ impl<'a> Migration<'a> for &'a Operation {
     }
     fn changes_a_class(&self) -> bool {
         self.op().changes_a_class()
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        self.op().lifts()
     }
     fn restructures(&self) -> bool {
         self.op().restructures()
@@ -938,6 +950,9 @@ impl<'a> Migration<'a> for ClassRename<'a> {
     fn changes_a_class(&self) -> bool {
         true
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
     fn restructures(&self) -> bool {
         false
     }
@@ -1007,6 +1022,9 @@ impl<'a> Migration<'a> for PropertyRename<'a> {
     fn changes_a_class(&self) -> bool {
         true
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
     fn restructures(&self) -> bool {
         false
     }
@@ -1056,6 +1074,9 @@ impl<'a> Migration<'a> for PropertyRetype<'a> {
     }
     fn changes_a_class(&self) -> bool {
         true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
     }
     fn restructures(&self) -> bool {
         false
@@ -1123,6 +1144,9 @@ impl<'a> Migration<'a> for ValueRename<'a> {
     }
     fn changes_a_class(&self) -> bool {
         true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
     }
     fn restructures(&self) -> bool {
         false
@@ -1208,6 +1232,9 @@ impl<'a> Migration<'a> for EdgeRetarget<'a> {
     }
     fn changes_a_class(&self) -> bool {
         true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
     }
     // Its plan may take a mirror out of a class file (#3051).
     fn restructures(&self) -> bool {

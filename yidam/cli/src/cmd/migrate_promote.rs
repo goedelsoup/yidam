@@ -1041,6 +1041,9 @@ impl<'a> Migration<'a> for &'a Promote {
     fn changes_a_class(&self) -> bool {
         true
     }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
     fn restructures(&self) -> bool {
         true
     }
