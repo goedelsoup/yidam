@@ -493,11 +493,28 @@ pub struct Produced {
 /// have read*, and that is where it lives — a process is handed a directory and can read the whole
 /// of it, a typed calculator is handed a value and there is nothing else.
 ///
-/// `default_deadline` is how long an argv step may run where its declaration names no
-/// `deadline_seconds`, and `None` is no limit of this process's own. `yidam run` passes
-/// [`DEFAULT_DEADLINE`]. A cluster pod passes `None`, because the pod's own deadline bounds it. A
-/// declared deadline holds in both.
-pub fn invoke(
+/// A step that declares no `deadline_seconds` is allowed [`DEFAULT_DEADLINE`] (#2698). This is
+/// the local run's entry; a cluster pod takes [`invoke_in_pod`].
+pub fn invoke(cap: &Capability, inputs: &Inputs, step: &str, commit: &str) -> Result<Produced> {
+    invoke_within(cap, inputs, step, commit, Some(DEFAULT_DEADLINE))
+}
+
+/// [`invoke`] with no default deadline, for a step in a cluster pod.
+///
+/// The pod's own `activeDeadlineSeconds` bounds the step there, and its default is an hour, so
+/// this binary's ten minutes would cut a step short that the cluster allows. A deadline the
+/// capability declares still holds.
+pub fn invoke_in_pod(
+    cap: &Capability,
+    inputs: &Inputs,
+    step: &str,
+    commit: &str,
+) -> Result<Produced> {
+    invoke_within(cap, inputs, step, commit, None)
+}
+
+/// Invoke the capability, an argv step under what it declares or under `default_deadline`.
+fn invoke_within(
     cap: &Capability,
     inputs: &Inputs,
     step: &str,
@@ -1254,7 +1271,6 @@ mod deadline_tests {
         for deadline in [Some(Duration::from_secs(60)), None] {
             let done = wait(sh("echo said >&2; echo ignored; exit 3"), deadline)
                 .unwrap()
-                .ok()
                 .expect("a step that exits at once was stopped");
             assert_eq!(done.status.code(), Some(3));
             assert_eq!(String::from_utf8_lossy(&done.stderr).trim(), "said");
@@ -1269,7 +1285,6 @@ mod deadline_tests {
                       echo 0123456789012345678901234567890123456789 >&2; i=$((i+1)); done";
         let done = wait(sh(script), Some(Duration::from_secs(60)))
             .unwrap()
-            .ok()
             .expect("a step that only writes was stopped");
         assert!(done.status.success());
         assert_eq!(done.stderr.len(), 4000 * 41);

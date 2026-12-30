@@ -567,8 +567,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
         // file as it lands (#2072).
         let invoke = |p: &Prepared| -> Result<(exec::Produced, Receipt)> {
             exec::check_tables_read(&p.inputs)?;
-            let produced =
-                exec::invoke(cap, &p.inputs, name, &input, Some(exec::DEFAULT_DEADLINE))?;
+            let produced = exec::invoke(cap, &p.inputs, name, &input)?;
             exec::check_declared(cap, &produced.outputs)?;
             exec::check_tables_written(&p.inputs.tables, &produced.outputs)?;
             outputs::check_readable(root, &parent, &produced.outputs)?;
