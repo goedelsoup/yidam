@@ -34,7 +34,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::cmd::lint::checks::class_of;
 use crate::cmd::query::at::{self, Blobs};
@@ -216,7 +216,9 @@ fn measure(
     base: &at::Revision,
     tip: &at::Revision,
 ) -> Result<Contribution> {
-    let subjects = crate::git::subjects::read_subjects(root, Some(range));
+    // Both ends resolved, so there is a history here and a failure is one (#3175).
+    let subjects = crate::git::subjects::read_subjects(root, &[range])
+        .with_context(|| format!("git could not be asked for the commits in `{range}`"))?;
     let commits: Vec<CommitFact> = subjects
         .iter()
         .filter(|s| !crate::git::subjects::is_merge(&s.text, s.parents))

@@ -839,6 +839,8 @@ has drifted is owed a look. So the command writes nothing and exits zero. Anythi
 arrives through [the policy layer](#the-rules-this-repository-writes-about-itself), visible as
 an override.
 
+It exits 2 only where git could not give it the history. It says why and prints no counts.
+
 **Vintage is never reported as divergence.** Every consumer reads the kuten and the prelude
 this repository *vendored*, not the current ones. A repository whose vendored `GRAPH.md` has no
 `phase` verb has not stopped running phases. It never could, and the check says so.
@@ -883,8 +885,9 @@ The last is a warning, the same one `kuten check` and `doctor` give.
 `--brief` adds four questions a person answers. Nothing scores them.
 
 **It writes nothing and exits zero however it reads.** A kuten binds nobody. A score that gated
-would be a gate decided by one. It refuses exactly once. A range spanning a kuten revision has
-no single set of criteria. It names both revisions and stops.
+would be a gate decided by one. It refuses in one case. A range spanning a kuten revision has
+no single set of criteria. It names both revisions and stops. It also exits 2, with the reason,
+where git could not give it the range.
 
 ### `due` is not `doctor`, and the difference is the point
 
@@ -2107,6 +2110,38 @@ the caller's environment. Everything else is cleared, credentials included. A st
 another variable names it in `pass_env`, for example `pass_env = ["AWS_PROFILE"]`. A name listed
 there is handed on even when it is a credential. A typed calculator is handed no environment, so
 it may not declare `pass_env`.
+
+A step's process has a deadline. It is ten minutes unless the capability declares another:
+
+```toml
+[capability.travel-tier]
+deadline_seconds = 7200
+```
+
+The step runs in a process group of its own. Past the deadline `yidam run` kills every process
+in that group. It then fails with exit code 2, and commits nothing for that step. The message
+names the step, the deadline, and how long the step ran. Steps earlier in the plan have landed.
+
+The step is over when its process has exited and its output has closed. A job the step started
+and left running holds that output open. So the deadline covers that job too, and the kill
+reaches it. A process that left the group, with `setsid`, is not reached.
+
+If `yidam run` is interrupted, a watcher process ends the step's group. It asks first, and kills
+two seconds later. It needs `sh`.
+
+On Windows there is no group and no watcher. The step's own process is killed at the deadline.
+What it started runs on. The run still fails at the deadline, and does not wait for those.
+They inherit the pipe `yidam run` writes to, if it has one. A program reading that pipe to its
+end waits for them.
+
+`deadline_seconds` is a whole number of seconds above zero. Any other value is refused when the
+manifest loads. A typed calculator is no process, so it may not declare one. Its `calls` budget
+bounds it. An elector that `yidam dispatch` runs has no deadline.
+
+**A local `yidam run` executes the corpus's code as you.** The scratch directory, the cleared
+environment and the deadline catch mistakes. None of them is a sandbox. A step can read and
+write whatever your account can, and reach the network. For a corpus you did not write, run it
+on [a cluster](cluster-runs.md). A pod and a network policy contain each step there.
 What the step wrote lands on the current branch, with a receipt at `.yidam/runs/<step>.yml`.
 The receipt names the input commit and every digest.
 
@@ -3580,7 +3615,8 @@ the commit the relationship has stood undeclared from, with the corpus-touching 
 after it. It is left out where history cannot say: outside git, and in a shallow or partial
 clone.
 
-An unused declaration carries the `review` state `graph` reports for it. An `unattested`
+An unused declaration carries the `review` state `graph` reports for it. The text puts the
+[agents its commit names](configuration.md#which-co-authors-are-agents) after it. An `unattested`
 edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
 the report to one class, and the totals with it.
 

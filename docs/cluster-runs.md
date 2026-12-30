@@ -476,6 +476,11 @@ deadline_seconds = 7200
 That step then runs from its own template, `step-travel-tier`. No other pod changes. A key it
 leaves unset comes from `[cluster.pod]`.
 
+A capability may also declare `deadline_seconds` of its own, outside the `cluster` table. That
+bounds the step's process, and a local `yidam run` applies it. In a pod it applies too, beside
+the pod's deadline, and whichever is shorter ends the step. The ten minutes a local run allows
+by default does not apply in a pod.
+
 Argo retries `pin`, `survey` and `step` twice on failure. Each is safe to repeat: it reads a
 pinned bundle and moves no ref. It never retries `land`. The lander retries its own
 compare-and-swap. When it refuses, the refusal is the answer, and the next admission runs the
