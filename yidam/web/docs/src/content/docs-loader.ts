@@ -62,6 +62,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
       // rewriter needs to know which file it is rendering, which is why each
       // render below passes the page id through the frontmatter channel: the
       // processor is shared, the context is not.
+      const previews = new Map<string, Set<string>>();
       const processor = await createMarkdownProcessor({
         gfm: true,
         smartypants: false,
@@ -69,6 +70,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
         shikiConfig: { theme: 'github-dark', langs: exampleLanguages },
         rehypePlugins: [
           rewriteRepoLinks({
+            previews,
             repoRoot,
             docsDir: absBase,
             published,
@@ -106,6 +108,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
             rendered: {
               html: addReplays(id, html),
               metadata: {
+                previews: [...(previews.get(id) ?? [])],
                 headings: metadata.headings,
                 imagePaths: [],
                 frontmatter: data,
