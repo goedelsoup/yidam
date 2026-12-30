@@ -59,11 +59,11 @@
   /* Test and measurement outcomes, and deliberately NOT the claim triple above.
      `verified` / `inference` / `open` are an epistemic axis about what a corpus
      asserts; a passing test is not a verified claim, and sharing a colour would
-     teach a reader an equivalence that does not hold (#467).
+     teach a reader an equivalence that does not hold (goedelsoup/yidam#467).
 
      `unmeasured` is neutral rather than a status colour on purpose. A file the
      build did not compile is a statement about the build, not about the tests,
-     and drawing it in the failure family is the number #464 exists to prevent. */
+     and drawing it in the failure family is the number goedelsoup/yidam#464 exists to prevent. */
   /* ── danger ── a destructive action, or a field that is not valid ─────
      Declared at :root and deliberately absent from every [data-theme] block
      below. Each theme restyles `--action-*`, so a danger button drawn from the
@@ -131,6 +131,16 @@
   --tone-ma-bg:        var(--ma-50);
   --tone-ma-fg:        var(--ma-800);
   --tone-ma-border:    var(--ma-200);
+
+  /* ── Parent roles ── what `Toast` and `Avatar` read ─────────────── */
+  --notice-success-bg:   var(--status-verified-fg);
+  --notice-warning-bg:   var(--status-inference-fg);
+  --avatar-human-bg:     var(--tone-ma-bg);
+  --avatar-human-fg:     var(--tone-ma-fg);
+  --avatar-human-border: var(--tone-ma-border);
+  --avatar-agent-bg:     var(--tone-rigpa-bg);
+  --avatar-agent-fg:     var(--tone-rigpa-fg);
+  --avatar-agent-border: var(--tone-rigpa-border);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -217,11 +227,11 @@
 
 /* ═══════════════════════════════════════════════════════════════════
    Dark
-   The same roles on a dark ground (#1683). Values move and names do
+   The same roles on a dark ground (goedelsoup/yidam#1683). Values move and names do
    not, so every surface that asks for a role gets the dark one unedited.
 
    Selected two ways, and the two blocks below must stay identical —
-   `design_tokens.rs` compares them:
+   `test/tokens.test.mjs` compares them:
 
      @media (prefers-color-scheme: dark)  the reader's preference, on a
                                           root that names no theme
@@ -336,6 +346,16 @@
     --tone-ma-bg:         var(--ma-950);
     --tone-ma-fg:         var(--ma-200);
     --tone-ma-border:     var(--ma-800);
+
+    /* ── Parent roles on a dark ground ───────────────────────────── */
+    --notice-success-bg:   var(--status-verified-fg);
+    --notice-warning-bg:   var(--status-inference-fg);
+    --avatar-human-bg:     var(--tone-ma-bg);
+    --avatar-human-fg:     var(--tone-ma-fg);
+    --avatar-human-border: var(--tone-ma-border);
+    --avatar-agent-bg:     var(--tone-rigpa-bg);
+    --avatar-agent-fg:     var(--tone-rigpa-fg);
+    --avatar-agent-border: var(--tone-rigpa-border);
   }
 }
 
@@ -431,4 +451,14 @@
   --tone-ma-bg:         var(--ma-950);
   --tone-ma-fg:         var(--ma-200);
   --tone-ma-border:     var(--ma-800);
+
+  /* ── Parent roles on a dark ground ───────────────────────────── */
+  --notice-success-bg:   var(--status-verified-fg);
+  --notice-warning-bg:   var(--status-inference-fg);
+  --avatar-human-bg:     var(--tone-ma-bg);
+  --avatar-human-fg:     var(--tone-ma-fg);
+  --avatar-human-border: var(--tone-ma-border);
+  --avatar-agent-bg:     var(--tone-rigpa-bg);
+  --avatar-agent-fg:     var(--tone-rigpa-fg);
+  --avatar-agent-border: var(--tone-rigpa-border);
 }

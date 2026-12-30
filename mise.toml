@@ -655,35 +655,16 @@ run = [
   "bash scripts/design-lint-selftest.sh",
 ]
 
-# ── the logo ──────────────────────────────────────────────────────────────
+# ── the copy of the design system (#3295) ─────────────────────────────────
 #
-# Every logo asset is generated from one geometry in `scripts/mark-generate.mjs`. Before that
-# there were three hand-kept copies of the mark that had drifted, two shipped assets with no
-# consumer at all, and a second unrelated mark in the editor that nobody had decided on.
-#
-# Both tasks need `rsvg-convert` (librsvg): the generator only for the Marketplace PNG, the
-# guard for all of it, because the gate is measured on real renders rather than argued about.
+# yidam/design, the docs logo files and the VS Code icons are a copy of a rigpai/design release.
+# A design change is made there. That repository generates and measures the logo, checks the
+# token sets, and builds the claude.ai Design System artifact. `design_lock.rs` in the
+# `ci (cli)` gate fails on a file here that differs from yidam/design.lock.
 
-[tasks.design-sync]
-# yidam/design is the only source of the claude.ai Design System artifact (#520). This builds
-# the artifact's `project/` tree into the given directory and smoke-renders every preview; the
-# publish itself goes through the claude.ai artifact tools (yidam/design/readme.md, "Re-syncing
-# the artifact"). esbuild is pinned here because no workspace depends on it.
-description = "Build the Design System artifact's project tree from yidam/design: `mise run design-sync <out-dir> [--index <live index>]`."
-tools = { "npm:esbuild" = "0.27.7" }
-run = "node scripts/design-sync.mjs"
-
-[tasks.mark-generate]
-description = "Regenerate every logo asset from one geometry, and the Marketplace PNG from its SVG."
-run = [
-  "node scripts/mark-generate.mjs",
-  # vsce refuses an SVG for `icon`, so the Marketplace tile is a raster and has to be built.
-  "rsvg-convert -w 128 -h 128 yidam/editors/vscode/resources/icon.svg -o yidam/editors/vscode/resources/icon.png",
-]
-
-[tasks.mark-guard]
-description = "One mark: generated, unduplicated, and legible from 16px up."
-run = "bash scripts/mark-guard.sh"
+[tasks.design-update]
+description = "Replace the copy of the design system with a rigpai/design release: `mise run design-update <version>`."
+run = "scripts/design-update.sh"
 
 # ── coverage (#464) ───────────────────────────────────────────────────────
 #
@@ -1514,9 +1495,9 @@ run = "scripts/repo-metadata.sh"
 # pull-request job in .github/workflows/ci.yml calls; CI runs them as parallel jobs. Five jobs
 # have no entry because mise does not provision what they need: `verify` (lake and dafny),
 # `semver` (a `+stable` toolchain and the crates.io baseline), `receipt-compat` (a downloaded
-# release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts). `mark-guard`
-# is left out of `design` for rsvg-convert. `local_ci.rs` holds this list to the workflow:
-# a new pull-request job fails it until it is here or excluded there with a reason.
+# release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts).
+# `local_ci.rs` holds this list to the workflow: a new pull-request job fails it until it is
+# here or excluded there with a reason.
 [tasks.ci]
 description = "What a pull request's CI runs, locally: every pull-request job whose tools mise provides. `ci-fast` is the old three-task pass."
 depends = [

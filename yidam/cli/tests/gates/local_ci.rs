@@ -85,11 +85,9 @@ const EXCLUDED_JOBS: &[(&str, &str)] = &[
 
 /// Tasks a pull-request job runs that the aggregate leaves out, inside a job it otherwise
 /// covers.
-const EXCLUDED_TASKS: &[(&str, &str)] = &[(
-    "mark-guard",
-    "needs `rsvg-convert`, a system package the `design` job installs with \
-     apt-install.sh; mise does not provision it",
-)];
+///
+/// None today. The one there was measured the logo, which rigpai/design now does (#3295).
+const EXCLUDED_TASKS: &[(&str, &str)] = &[];
 
 /// A task CI runs in place of a local one, and what holds the two equal.
 const COUNTERPARTS: &[(&str, &str, &str)] = &[(

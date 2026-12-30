@@ -1,17 +1,16 @@
 import { CSSProperties } from 'react';
 
 /**
- * Elector or agent avatar. Human electors render as circles (ma-rose tint);
- * agent electors render as rounded squares (rigpa-blue tint) to distinguish
- * participant types without privileging either.
+ * Avatar for a person or an agent. People render as circles and agents as rounded
+ * squares, which tells the two apart without ranking either.
  */
 export interface AvatarProps {
-  /** Elector name — used to generate initials */
+  /** Name, used to generate initials */
   name?: string;
   /** Optional image URL */
   src?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg';
-  /** human → circle (ma tint) · agent → rounded square (rigpa tint) */
+  /** human → circle · agent → rounded square */
   variant?: 'human' | 'agent';
   style?: CSSProperties;
 }

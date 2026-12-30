@@ -23,7 +23,7 @@ export function Checkbox({ checked = false, onChange, label, disabled = false, i
           border: `1px solid ${focused ? 'var(--border-focus)' : checked ? 'var(--action-bg)' : 'var(--border-ui)'}`,
           background: checked ? 'var(--action-bg)' : 'var(--surface-raised)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          boxShadow: focused ? 'var(--shadow-focus-gold)' : 'none',
+          boxShadow: focused ? 'var(--shadow-focus)' : 'none',
           transition: 'all var(--duration-fast) var(--ease-standard)',
           flexShrink: 0,
         }}>

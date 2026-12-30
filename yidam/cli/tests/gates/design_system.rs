@@ -1,21 +1,9 @@
-//! The design system's inventory agrees with itself.
+//! What yidam passes to the design system's components is what they declare.
 //!
-//! There are three statements of what the system contains, and until #467 nothing compared
-//! them: the files under `components/`, the prop contracts in `_adherence.oxlintrc.json`,
-//! and — new here — the exports in `index.js`. A fourth, the design tool's manifest, was
-//! deleted with the bundle it described (#520).
-//!
-//! `index.js` is the one that had never existed. `_adherence.oxlintrc.json` has forbidden
-//! importing `components/<group>/**` since it was written, with the message "Import
-//! design-system components from 'index.js', not component internals", and there was no such
-//! file. Nothing imported anything either, so the rule had never fired and the file it named
-//! had never been missed. #465 found the same shape twice — a lint nobody invoked, and a
-//! config that could not have loaded — and this is the third: a rule that could not fire,
-//! naming a door that was not there.
-//!
-//! The quality pages are the first consumer, so the door now matters. A component missing
-//! from the barrel is an import that resolves to `undefined` and a React render of nothing;
-//! a barrel entry for a file that moved is a build error one workspace away from here.
+//! `yidam/design/` is a copy of a rigpai/design release (#3295). Whether the system agrees with
+//! itself (the files under `components/` against the exports in `index.js`, the companions each
+//! component carries) is checked there, and `design_lock.rs` holds the copy to the release.
+//! What rigpai/design cannot see is a yidam surface, so the props those pass are checked here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,74 +39,6 @@ fn component_files() -> BTreeSet<String> {
         out.len()
     );
     out
-}
-
-/// `export { Name } from './…'` in the barrel, comments stripped.
-fn barrel_exports() -> BTreeSet<String> {
-    read(&format!("{DESIGN}/index.js"))
-        .lines()
-        .map(|l| l.split("//").next().unwrap_or("").trim().to_string())
-        .filter_map(|l| {
-            let rest = l.strip_prefix("export {")?;
-            Some(rest.split('}').next()?.trim().to_string())
-        })
-        .collect()
-}
-
-/// The files and the barrel name the same components.
-#[test]
-fn the_files_and_the_barrel_agree() {
-    let files = component_files();
-    let barrel = barrel_exports();
-
-    let missing_from_barrel: Vec<&String> = files.difference(&barrel).collect();
-    assert!(
-        missing_from_barrel.is_empty(),
-        "these components are not exported from `index.js`, so an importer that follows the \
-         adherence lint's own instruction gets `undefined` and renders nothing: \
-         {missing_from_barrel:?}"
-    );
-    let stale_in_barrel: Vec<&String> = barrel.difference(&files).collect();
-    assert!(
-        stale_in_barrel.is_empty(),
-        "`index.js` exports components with no file: {stale_in_barrel:?}"
-    );
-}
-
-/// Every component carries the two documents that make it usable without reading the JSX.
-#[test]
-fn every_component_declares_its_props_and_says_what_it_is_for() {
-    let root = repo_root().join(DESIGN).join("components");
-    let mut missing = Vec::new();
-    for group in std::fs::read_dir(&root).expect("components dir") {
-        let group = group.expect("entry").path();
-        if !group.is_dir() {
-            continue;
-        }
-        for file in std::fs::read_dir(&group).expect("group dir") {
-            let path = file.expect("entry").path();
-            if path.extension().is_none_or(|e| e != "jsx") {
-                continue;
-            }
-            for companion in ["d.ts", "prompt.md"] {
-                let sibling = path.with_extension(companion);
-                if !sibling.exists() {
-                    missing.push(format!(
-                        "  {}",
-                        sibling
-                            .strip_prefix(repo_root())
-                            .unwrap_or(&sibling)
-                            .display()
-                    ));
-                }
-            }
-        }
-    }
-    assert!(
-        missing.is_empty(),
-        "these components have no type declaration or no usage note:\n{}",
-        missing.join("\n")
-    );
 }
 
 /// Every prop a component is passed is one it declares.
@@ -335,55 +255,6 @@ fn props_passed(text: &str, components: &BTreeSet<String>) -> Vec<(String, Strin
     out
 }
 
-/// Nothing under `yidam/design/` is design-tool output (#520).
-///
-/// The system was first synced from claude.ai/design, which committed a browser bundle
-/// carrying source hashes no build here could reproduce, a manifest restating the token
-/// imports, and previews that rendered out of the bundle. The bundle could not be edited by
-/// hand, so when #519 replaced its colour literals with tokens in the `.jsx` sources the
-/// bundle kept all eleven of them, and every preview kept showing the old palette.
-///
-/// The direction of the sync is now the other way: these sources are the only source, and
-/// the claude.ai Design System artifact is generated from them. What this guards is the
-/// regression — a re-sync from the tool landing its output back in the tree — named by the
-/// markers that output carries rather than by a list of file names.
-#[test]
-fn the_design_system_holds_no_design_tool_output() {
-    let root = repo_root().join(DESIGN);
-    let mut found = Vec::new();
-    for entry in common::repo_walk(&root) {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        let rel = path
-            .strip_prefix(repo_root())
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name.starts_with("_ds_") {
-            found.push(format!("  {rel}: a design-tool file name"));
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        for marker in ["@ds-bundle", "sourceHashes", "_ds_bundle"] {
-            if text.contains(marker) {
-                found.push(format!("  {rel}: carries `{marker}`"));
-            }
-        }
-    }
-    assert!(
-        found.is_empty(),
-        "design-tool output is back in the design system. It cannot be regenerated from \
-         these sources, so it drifts from them on the first edit; publish to the Design System \
-         artifact from the sources instead:\n{}",
-        found.join("\n")
-    );
-}
-
 /// `Dialog` is a modal dialog to assistive technology and to a keyboard (#1683).
 ///
 /// It was a `div` over a `div`: a screen reader announced nothing on open, Escape did
@@ -396,6 +267,12 @@ fn the_design_system_holds_no_design_tool_output() {
 /// trap whose wrap-around is wrong in the browser passes this test. What it does catch is
 /// the semantics or a handler being deleted outright, which is how they were lost in the
 /// first place — they were never written.
+///
+/// It stays here although the component is a copy (#3295). rigpai/design v0.1.0 has the same
+/// test over ten of these. It does not look for the ids `aria-labelledby` and
+/// `aria-describedby` point at, either focus wrap, focus moving in on open, the opener being
+/// remembered, or Escape calling anything. Until it does, this is what reads a new release for
+/// them, and it can go when it does.
 #[test]
 fn the_dialog_is_a_modal_dialog() {
     let rel = format!("{DESIGN}/components/feedback/Dialog.jsx");

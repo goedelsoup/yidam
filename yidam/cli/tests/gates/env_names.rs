@@ -47,7 +47,6 @@ const FIXED_BY_A_TOOL: &[(&str, &str)] = &[
     ("GITHUB_REF_NAME", "GitHub Actions"),
     ("HOME", "the shell and the C library"),
     ("LANG", "the C library's locale"),
-    ("NODE_ENV", "Node and its tools"),
     ("NO_PROXY", "the proxy convention curl and reqwest read"),
     ("OUT_DIR", "cargo, for a build script"),
     ("PATH", "the shell"),

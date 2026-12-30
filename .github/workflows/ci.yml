@@ -425,12 +425,6 @@ jobs:
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run design-lint
-      # The logo gate renders every mark and measures it, so it needs a rasteriser. Installed
-      # here rather than skipped when absent: a guard that turns itself off on the machine
-      # that runs it is not a guard.
-      - name: rasteriser for the logo gate
-        run: .github/scripts/apt-install.sh --no-install-recommends librsvg2-bin
-      - run: mise run mark-guard
 
   supply-chain:
     # Advisories, licences, bans, sources, and unused dependencies. On pull requests: the

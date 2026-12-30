@@ -1,6 +1,6 @@
 //! `.github/scripts/apt-install.sh` installs what it was asked for, or says why it could not.
 //!
-//! Three CI and release steps install their packages through it, and nothing else in the
+//! CI and release steps install their packages through it, and nothing else in the
 //! repository ran it, so each way it has failed was found by a red job. Two are pinned here.
 //!
 //! - 2026-11-11: the runner's Ubuntu mirror did not resolve. `apt-get update` exits 0 on that,

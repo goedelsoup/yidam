@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 
-// What a keyboard can land on. Hand-written rather than a dependency (#1683): the dialog
+// What a keyboard can land on. Hand-written rather than a dependency: the dialog
 // only needs the first and last of these to wrap Tab around.
 const FOCUSABLE = [
   'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled])',
@@ -9,10 +9,10 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-// A modal dialog (#1683). While it is open it owns the keyboard: focus moves in, Tab and
+// A modal dialog. While it is open it owns the keyboard: focus moves in, Tab and
 // Shift+Tab wrap inside the panel, Escape closes it, and on close focus goes back to the
-// element that had it before. `design_system.rs` checks that each of these is still spelled
-// here; nothing exercises them in a browser.
+// element that had it before. `test/components.test.mjs` checks that each of these is still
+// spelled here; nothing exercises them in a browser.
 export function Dialog({ open = false, onClose, title, children, footer, size = 'md' }) {
   const panel = useRef(null);
   const closeRef = useRef(onClose);
@@ -71,7 +71,7 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
       onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}
       style={{
         position: 'fixed', inset: 0, zIndex: 1000,
-        // A scrim, fixed in both sets on purpose: it is ink-950 at 48%, which dims a light
+        // A scrim, fixed in both sets on purpose: a near-black at 48%, which dims a light
         // page and a dark one alike, and no semantic role names "the dimming layer".
         background: 'rgba(13, 12, 11, 0.48)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',

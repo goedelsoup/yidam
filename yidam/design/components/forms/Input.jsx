@@ -44,7 +44,7 @@ export function Input({
             paddingLeft: prefix ? '32px' : undefined,
             paddingRight: suffix ? '32px' : undefined,
             outline: 'none',
-            boxShadow: focused ? 'var(--shadow-focus-gold)' : 'var(--shadow-inset)',
+            boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
             transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
             cursor: disabled ? 'not-allowed' : 'text',
             opacity: disabled ? 0.6 : 1,

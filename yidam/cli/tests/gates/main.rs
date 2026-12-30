@@ -39,6 +39,7 @@ mod coverage_reporting;
 mod degraded_reason_freeze;
 mod deny_policy;
 mod dependency_holds;
+mod design_lock;
 mod design_system;
 mod design_tokens;
 mod docs_site;
