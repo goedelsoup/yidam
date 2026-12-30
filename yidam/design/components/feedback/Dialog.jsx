@@ -71,9 +71,9 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
       onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}
       style={{
         position: 'fixed', inset: 0, zIndex: 1000,
-        // A scrim, fixed in both sets on purpose: a near-black at 48%, which dims a light
-        // page and a dark one alike, and no semantic role names "the dimming layer".
-        background: 'rgba(13, 12, 11, 0.48)',
+        // The same on both grounds on purpose: a near-black at 48% dims a light page and a
+        // dark one alike.
+        background: 'var(--surface-scrim)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 'var(--space-6)',
         backdropFilter: 'blur(2px)',
