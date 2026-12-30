@@ -886,6 +886,129 @@ fn a_format_2_receipt_is_stale_for_its_format_and_re_recorded_once() {
     );
 }
 
+/// Commit `path` with `edit` applied to what HEAD holds, and return the text committed.
+fn commit_edited(root: &Path, path: &str, edit: impl Fn(&str) -> String) -> String {
+    let text = git(root, &["show", &format!("HEAD:{path}")]);
+    let edited = edit(&text);
+    assert_ne!(edited, text, "the edit matched nothing in {path}:\n{text}");
+    std::fs::write(root.join(path), &edited).unwrap();
+    git(root, &["add", "--", path]);
+    let subject = "compute: a receipt from another yidam";
+    git(root, &["commit", "-q", "-m", subject]);
+    edited
+}
+
+/// What a later yidam might have written: another number, a key this one has not heard of, and
+/// the input state as it was or hashed another way.
+fn in_format_4(text: &str, moved: bool) -> String {
+    let later = text.replacen("format_version: 3\n", "format_version: 4\nby: later\n", 1);
+    match moved {
+        true => later.replacen("input_state: ", "input_state: '0' #", 1),
+        false => later,
+    }
+}
+
+/// #3281: a receipt a later yidam wrote stops the run before any step, and is left as it is.
+///
+/// Asked with the same input state and with another, because the first used to read as fresh and
+/// the second as moved. Another step of the plan is stale for its format, so a run that met the
+/// later receipt partway would have moved the branch.
+#[test]
+fn a_receipt_in_a_later_format_stops_the_run_and_is_left_as_it_is() {
+    let e = Example::materialize_runnable("streamflow");
+    let root = e.path();
+    settle(&e);
+    sync_to_head(&e);
+    let plan: Vec<String> = {
+        let (out, err, code) = e.run(&["run", "--dry-run", "--format", "json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let steps = v["steps"].as_array().expect("a plan");
+        steps
+            .iter()
+            .map(|s| s["step"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (first, last) = (&plan[0], &plan[plan.len() - 1]);
+    assert_ne!(
+        first, last,
+        "one step cannot show that the others did not run"
+    );
+    let receipt = |step: &str| format!(".yidam/runs/{step}.yml");
+    commit_edited(&root, &receipt(first), |t| {
+        t.replacen("format_version: 3\n", "format_version: 2\n", 1)
+    });
+    let ours = git(&root, &["show", &format!("HEAD:{}", receipt(last))]);
+    crate::intersect::pin_release(&root, crate::intersect::LATER);
+    let install = format!("install {}", crate::intersect::LATER);
+
+    for moved in [false, true] {
+        let later = commit_edited(&root, &receipt(last), |_| in_format_4(&ours, moved));
+        let before = git(&root, &["rev-parse", "HEAD"]);
+        for args in [&["run"][..], &["run", last], &["run", "--dry-run"]] {
+            let (out, err, code) = e.run(args);
+            assert_eq!(code, 2, "{args:?}, moved {moved}: {out}{err}");
+            let said = "is in format 4, and this yidam reads format 3";
+            for wanted in ["nothing was run", &receipt(last), said, &install] {
+                assert!(
+                    err.contains(wanted),
+                    "{args:?} does not say {wanted}: {err}"
+                );
+            }
+        }
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+        assert_eq!(
+            git(&root, &["show", &format!("HEAD:{}", receipt(last))]),
+            later.trim_end()
+        );
+
+        // Neither reader calls the step fresh, nor sends anyone to `yidam run`.
+        let check = doctor_check(&e, "computed");
+        assert_eq!(check["verdict"], "warn", "{check}");
+        let detail = check["detail"].as_str().unwrap();
+        assert!(
+            detail.contains(last) && detail.contains("in format 4"),
+            "{detail}"
+        );
+        assert!(check["remedy"].is_null(), "{check}");
+        let (out, err, _) = e.run(&["cycle", "--format", "json"]);
+        let v: serde_json::Value =
+            serde_json::from_str(&out).unwrap_or_else(|x| panic!("{x}{err}"));
+        let unread = v["stale_steps_unread"].as_str().unwrap_or_default();
+        assert!(unread.contains("in format 4"), "{v:#}");
+        assert_eq!(v["stale_steps"].as_array().map(Vec::len), Some(0), "{v:#}");
+    }
+}
+
+/// #3281: an epistemic step's receipt stands on the proposal for this head, and the branch holds
+/// none. One a later yidam wrote there stops the run, and the proposal does not move.
+#[test]
+fn a_later_receipt_on_a_proposal_stops_the_run() {
+    let (example, step) = every_terminal_capability().remove(0);
+    let e = Example::materialize_runnable(&example);
+    let root = e.path();
+    with_verb(&e, &step, "establish");
+    settle_until_the_branch_holds(&e);
+    git(&root, &["stash", "-q", "--include-untracked"]);
+    let branch = git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let proposal = format!("propose/{}", git(&root, &["rev-parse", "--short", "HEAD"]));
+    git(&root, &["switch", "-q", &proposal]);
+    commit_edited(&root, &format!(".yidam/runs/{step}.yml"), |t| {
+        in_format_4(t, true)
+    });
+    let tip = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["switch", "-q", &branch]);
+    git(&root, &["stash", "pop", "-q"]);
+
+    let (out, err, code) = e.run(&["run"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains(&format!("{proposal}:.yidam/runs/{step}.yml")),
+        "{err}"
+    );
+    assert_eq!(git(&root, &["rev-parse", &proposal]), tip);
+}
+
 /// `--dry-run` plans and writes nothing — no commit, no ref, no file.
 ///
 /// Every ref rather than just HEAD, because an epistemic step's commit would land on

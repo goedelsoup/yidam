@@ -49,6 +49,32 @@ fn json(out: &Output) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
+/// #3280: a session ledger a later yidam wrote is not counted into, and the round is still
+/// recorded.
+#[test]
+fn a_later_session_ledger_is_told_and_left_as_it_is() {
+    let tmp = repo();
+    let root = tmp.path();
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    let ledger = root.join(".yidam/loop/session.ledger");
+    std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    let later = r#"{"format":2,"started_at":0,"rounds":2,"budget":{"rounds":3}}"#;
+    std::fs::write(&ledger, later).unwrap();
+
+    let out = cycle(root, &["--record"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("this round was not counted"), "{text}");
+    assert!(
+        text.contains("in format 2, and this yidam reads format 1"),
+        "{text}"
+    );
+    let install = format!("install {}", crate::intersect::LATER);
+    assert!(text.contains(&install), "{text}");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), later);
+    assert!(root.join(".yidam/loop/main.json").exists());
+}
+
 /// One process records, the next compares, and the comparison is a delta — not the "no
 /// record" sentence a lost write would produce.
 #[test]

@@ -422,6 +422,15 @@ mod tests {
         assert_eq!((whole.retrieved.named, whole.retrieved.unnamed), (2, 1));
     }
 
+    /// A line states no version, so what a later yidam adds to one shows only as a key (#3283).
+    #[test]
+    fn a_key_a_later_yidam_added_to_a_line_is_read_past() {
+        let now = line("retrieve", 3, "");
+        let later = line("retrieve", 3, r#","session":{"id":4}"#);
+        assert_eq!(Tally::of_text(&later), Tally::of_text(&now));
+        assert_eq!(Tally::of_text(&later).calls, 1);
+    }
+
     /// One question an older fold committed plain and a later one keyed is one question, with the
     /// calls of both.
     #[test]

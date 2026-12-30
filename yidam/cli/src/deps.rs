@@ -344,7 +344,7 @@ pub struct LockFile {
     pub packages: Vec<LockedPackage>,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 pub struct LockedPackage {
     pub name: String,
     pub url: String,

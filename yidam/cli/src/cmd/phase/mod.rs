@@ -908,6 +908,12 @@ fn run_phase(dry_run: bool, format: Format) -> Result<()> {
         return crate::report::finish(&root, format, report, |r| println!("{}", render_run(r)));
     }
 
+    // Before the plan is recorded, so a run that would stop on a receipt lands no commit (#3281).
+    if !outstanding.is_empty() {
+        let names: Vec<&str> = plan.iter().map(String::as_str).collect();
+        crate::cmd::run::refuse_later_receipts(&root, &manifest, &names)?;
+    }
+
     // The plan is recorded before the first step is invoked, and that order is what makes an
     // interruption legible. A record that learned its plan on the way through could only ever
     // say "these steps ran" — never "and these did not", which is the whole of the difference

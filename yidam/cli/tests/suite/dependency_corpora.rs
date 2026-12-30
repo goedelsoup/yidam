@@ -2156,6 +2156,105 @@ fn fetched_added_as(name: &str) -> (tempfile::TempDir, std::path::PathBuf, Strin
     (tmp, consumer, lock)
 }
 
+// ── a lock with a key this yidam does not know (#3282) ────────────────────────
+
+/// Add a key no yidam has to the lock, at the top and in its last entry. Returns its text.
+fn from_later(consumer: &Path) -> String {
+    let path = consumer.join(LOCK);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (last, roles) = text.split_once("\n[package.").unwrap_or((&text, ""));
+    assert_eq!(roles, "", "a table after the entry would take the key");
+    let text = format!("ledger = 9\n\n{}mirror = \"m\"\n", last);
+    std::fs::write(&path, &text).unwrap();
+    text
+}
+
+/// `args` exits 2 naming both keys and the release to install, with the lock, the declarations
+/// and the installed copies as they were.
+#[track_caller]
+fn assert_keeps_later_keys(consumer: &Path, args: &[&str]) {
+    let before = name_tree(consumer);
+    let r = run(consumer, args);
+    assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+    let install = format!("install {}", crate::intersect::LATER);
+    for wanted in ["`ledger`, `package.mirror`", LOCK, install.as_str()] {
+        assert!(r.stderr.contains(wanted), "no {wanted}: {}", r.stderr);
+    }
+    assert!(name_tree(consumer) == before, "{args:?} changed a file");
+}
+
+/// Every command that would change an entry stops before it fetches or deletes, and every
+/// command that only reads the lock still does.
+#[test]
+fn a_lock_with_an_unknown_key_is_read_and_not_rewritten() {
+    let (_tmp, consumer, _) = fetched_added();
+    crate::intersect::pin_release(&consumer, crate::intersect::LATER);
+    from_later(&consumer);
+    let dead = dead_url();
+    assert_keeps_later_keys(&consumer, &["tonpa", "remove", "upstream"]);
+    assert_keeps_later_keys(&consumer, &["tonpa", "update"]);
+    assert_keeps_later_keys(&consumer, &["tonpa", "add", &dead, "--name", "other"]);
+
+    for args in [["tonpa", "list"], ["tonpa", "status"], ["tonpa", "verify"]] {
+        let r = run(&consumer, &args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        assert!(!r.stderr.contains("ledger"), "{args:?}: {}", r.stderr);
+    }
+
+    // One the lock has no entry for is one `install` would have to add.
+    declare_fetched(&consumer, "other", &dead);
+    assert_keeps_later_keys(&consumer, &["tonpa", "install"]);
+}
+
+/// A pinned path is refused as a fetched bundle is. A live one has no entry in the lock, so it is
+/// added and removed as before.
+#[test]
+fn a_path_dependency_beside_an_unknown_key() {
+    let (_tmp, consumer, producer, sha) = pinned_fixture();
+    let pinned = format!("../producer@{sha}");
+    run(&consumer, &["tonpa", "add", &pinned]).ok();
+    crate::intersect::pin_release(&consumer, crate::intersect::LATER);
+    let lock = from_later(&consumer);
+    commit_beta(&producer);
+    assert_keeps_later_keys(&consumer, &["tonpa", "update"]);
+    assert_keeps_later_keys(&consumer, &["tonpa", "add", &pinned, "--name", "again"]);
+
+    run(
+        &consumer,
+        &["tonpa", "add", "../producer", "--name", "live"],
+    )
+    .ok();
+    run(&consumer, &["tonpa", "remove", "live"]).ok();
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
+/// A fresh clone gets its dependencies: an install that changes no entry has nothing to write.
+/// One that would correct an entry installs it and then says that the lock is left.
+#[test]
+fn install_restores_from_a_lock_with_an_unknown_key() {
+    let (_tmp, consumer, _) = fetched_added();
+    let lock = from_later(&consumer);
+    let copy = consumer.join(".yidam/tonpa/upstream");
+    std::fs::remove_dir_all(&copy).unwrap();
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("tonpa.lock updated."), "{}", r.stdout);
+    assert_verifies(&consumer);
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+
+    let miscounted = lock.replace("\nnodes = 3\n", "\nnodes = 5\n");
+    std::fs::write(consumer.join(LOCK), &miscounted).unwrap();
+    std::fs::remove_dir_all(&copy).unwrap();
+    let r = run(&consumer, &["tonpa", "install"]);
+    assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("`package.mirror`"), "{}", r.stderr);
+    assert_verifies(&consumer);
+    assert_eq!(
+        std::fs::read_to_string(consumer.join(LOCK)).unwrap(),
+        miscounted
+    );
+}
+
 /// #2848: a consumer pins the commit of a bundle whose genesis subject YAML would misread, and
 /// `doctor` has nothing to say about it.
 #[test]

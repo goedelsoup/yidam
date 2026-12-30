@@ -54,6 +54,7 @@ pub use config::{
     resolve, Route, VaultConfig, Vaults, ARTIFACT_KINDS, BUNDLE_KIND, CATALOG_KIND, DEFAULT_VAULT,
     EMBEDDINGS_KIND, INDEX_KIND, LOCAL_ONLY,
 };
+pub(crate) use derived::refuse_unknown_keys;
 pub use derived::{
     hash_file, load_lock, lock_path, pack_to, save_lock, unpack_from, Derived, DerivedLock, Entry,
     LOCK_FORMAT_VERSION,

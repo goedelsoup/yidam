@@ -370,10 +370,24 @@ fn watch_head() {
     }
 }
 
+/// Ask Windows for the main-thread stack that Linux and macOS give, 8 MiB.
+///
+/// Its default is 1 MiB, and a debug build needs most of that only to build the argument parser:
+/// measured on 2026-12-30, `yidam init` overflowed 768 KiB and ran in 1 MiB. A patch release of
+/// `clap` then took it past the limit (#3247), on Windows alone. The reserve is address space,
+/// so what is not used costs nothing.
+fn reserve_main_stack() {
+    let target = |key: &str| std::env::var(key).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_OS") == "windows" && target("CARGO_CFG_TARGET_ENV") == "msvc" {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
+}
+
 fn main() {
     emit_design_tokens();
     emit_design_fonts();
     emit_example_corpora();
+    reserve_main_stack();
 
     // Only re-run when HEAD moves, not on every source edit.
     watch_head();

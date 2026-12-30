@@ -204,19 +204,36 @@ impl Unique {
 /// none is one more process on every `cycle`, which a hook runs at the end of each turn. The row
 /// then says `source: ref`, which is what it is.
 pub(crate) fn records(root: &Path, phases: &[crate::git::PhaseRef]) -> HashMap<String, Record> {
+    records_and_refusals(root, phases).0
+}
+
+/// [`records`], and why each record that is there was not read (#3280).
+///
+/// Only `yidam phases` says so. `cycle`, `due` and `status` read the same table for a count.
+fn records_and_refusals(
+    root: &Path,
+    phases: &[crate::git::PhaseRef],
+) -> (HashMap<String, Record>, Vec<String>) {
     let specs: Vec<String> = phases
         .iter()
         .map(|p| format!("{}:{}", p.git_ref, record::path(record::slug_of(&p.name))))
         .collect();
     let mut blobs = crate::cmd::lint::history::read_blobs(root, &specs);
-    phases
-        .iter()
-        .zip(&specs)
-        .filter_map(|(p, spec)| {
-            let rec = Record::parse(&blobs.remove(spec)?).ok()?;
-            Some((p.git_ref.clone(), rec))
-        })
-        .collect()
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    let mut read = HashMap::new();
+    let mut refused = Vec::new();
+    for (p, spec) in phases.iter().zip(&specs) {
+        let Some(text) = blobs.remove(spec) else {
+            continue;
+        };
+        match Record::parse(spec, &text).needed(spec) {
+            Ok(rec) => {
+                read.insert(p.git_ref.clone(), rec);
+            }
+            Err(why) => refused.push(format!("{:#}", crate::newer::explain(why, &pin))),
+        }
+    }
+    (read, refused)
 }
 
 /// What each ref settles onto, by the baseline its record names (#2840).
@@ -270,15 +287,20 @@ fn humanize(slug: &str) -> String {
 /// enough of them to pay for it (#2292); a ref whose commits are not all upstream still pays
 /// [`crate::git::ref_state`]'s squash check on its own.
 pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
+    collect_with_refusals(root).map(|(rows, _)| rows)
+}
+
+/// [`collect_phases`], and why each phase record that is there was not read.
+fn collect_with_refusals(root: &Path) -> Result<(Vec<PhaseRow>, Vec<String>)> {
     // Local *and* remote-tracking, via `crate::git::phase_refs`. This listed
     // `refs/heads/{ma,rigpa}` only, which is invisible in a fresh clone — see that
     // function for what it cost.
     let phases = phase_refs(root)?;
     if phases.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
 
-    let mut records = records(root, &phases);
+    let (mut records, refused) = records_and_refusals(root, &phases);
     let baselines = baselines(root, &phases, &records)?;
     let tips = tips(root)?;
     // Commits and start date are relative to the ref's baseline: only work unique to the phase
@@ -348,7 +370,7 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
         });
     }
 
-    Ok(rows)
+    Ok((rows, refused))
 }
 
 pub(crate) fn render_phases(rows: &[PhaseRow]) -> String {
@@ -423,8 +445,8 @@ pub(crate) fn render_phases(rows: &[PhaseRow]) -> String {
     if inferred > 0 {
         lines.push(String::new());
         lines.push(format!(
-            "{inferred} in-flight row(s) carry no phase record, so their state is inferred \
-             from the ref.\n`yidam phase start` snapshots what a phase begins from; \
+            "{inferred} in-flight row(s) carry no phase record that was read, so their state is \
+             inferred from the ref.\n`yidam phase start` snapshots what a phase begins from; \
              `yidam phase run` records its steps."
         ));
     }
@@ -462,7 +484,11 @@ struct PhasesReport<'a> {
 
 pub fn phases(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let rows = collect_phases(&root).context("git could not be asked for the inquiry branches")?;
+    let (rows, refused) =
+        collect_with_refusals(&root).context("git could not be asked for the inquiry branches")?;
+    for why in &refused {
+        crate::stderr::log_line!("warning: a phase record was not read: {why}");
+    }
     crate::report::finish(&root, format, PhasesReport { phases: &rows }, |p| {
         println!("{}", render_phases(p.phases))
     })

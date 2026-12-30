@@ -300,6 +300,27 @@ mod tests {
         assert!(parse("").is_err());
     }
 
+    /// A note a later yidam wrote reproduces nothing here, and nothing is added to it (#3283).
+    #[test]
+    fn a_later_note_is_read_as_none_and_left_as_it_is() {
+        use crate::git::fixture;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fixture::init(root);
+        fixture::write(root, "receipt.yml", "format_version: 3\n");
+        fixture::commit(root, "compute: a receipt");
+        let blob = receipt_blob(root, "HEAD", "receipt.yml").unwrap();
+        let later = "format_version 2\nreproduced state commit";
+        let notes = format!("--ref={REF}");
+        fixture::git(root, &["notes", &notes, "add", "-m", later, &blob]);
+        assert!(!lists(root, &blob, "state"));
+
+        let author = ("yidam", "yidam@example.com");
+        let err = append(root, &blob, "state", "commit", author).unwrap_err();
+        assert!(err.to_string().contains("nothing was appended"), "{err}");
+        assert_eq!(show(root, &blob).unwrap().trim(), later);
+    }
+
     #[test]
     fn a_fetch_refspec_reads_the_notes_ref_by_name_or_by_glob() {
         assert!(reads(

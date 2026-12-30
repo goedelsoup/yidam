@@ -112,6 +112,7 @@ pub mod provenance;
 mod public_base;
 mod publish;
 mod reading;
+mod record_format;
 #[cfg(feature = "pdf-text")]
 #[doc(hidden)]
 pub use reading::{child as read_pdf_child, CHILD as READ_PDF_CHILD};
@@ -164,6 +165,8 @@ mod tracked;
 pub mod vault;
 mod walk;
 mod warehouse;
+/// Replacing a file in one step, for the files yidam rewrites whole (#3282).
+mod whole_file;
 /// The `yidam` commands a GitHub workflow calls (#2601). Private but for [`scan_workflows`],
 /// which the binary's gate over the scaffold asks with the binary's own command tree.
 mod workflow_calls;

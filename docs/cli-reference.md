@@ -620,7 +620,8 @@ drafts no commit.
 directory ignores itself. `cycle --since-last` reports what arrived and what left since then. A
 branch with no record is told so, which is not the same as nothing having moved.
 
-`cycle --brief` is the report cut to a token budget, 500 by default. `--budget` changes it.
+`cycle --brief` is the report cut to a token budget, 500 by default. `--budget` changes it. A cut
+brief still says what is blocking and what is in flight.
 
 ### The ledger keeps what a round tried
 
@@ -3041,6 +3042,10 @@ that answer.
 `--dry-run` resolves the plan and reports what is stale. It invokes nothing and writes nothing: no
 commit, no ref, no receipt.
 
+A receipt that a later yidam wrote stops the run before any step, with exit code 2. The message
+names the receipt and its format. It also names the release to install, where `.yidam.toml` does.
+`--dry-run` stops the same way.
+
 [RFC-0026](rfcs/0026-orchestrator-layer.md) has the argument for what a run may author. Its §6
 has the argument for freshness.
 
@@ -4234,6 +4239,9 @@ It names **the store as well as the hash**. A pull reads the store from *there*,
 re-deriving it from `holds`. A `holds` edit made after the push would otherwise send the pull to
 somewhere the bytes are not. That is a mutable ref wearing a lock file's clothes — the one thing
 this design exists to avoid.
+
+A later yidam may add a key to this file. A push that would change an entry then stops with exit
+code 2 and names the key. It sends nothing, because writing the file would drop the key.
 
 #### What `push --index` refuses
 

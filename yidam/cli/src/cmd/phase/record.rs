@@ -42,6 +42,9 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::newer::{explain, PinAt};
+use crate::record_format::{self, Answer};
+
 /// The record format's version, here from the first commit for the reason
 /// [`crate::cmd::run::receipt::FORMAT_VERSION`] gives: a field added after release strands
 /// every already-shipped producer, and the failure lands at the reader.
@@ -146,8 +149,9 @@ impl Record {
         yidam_core::yaml::to_string(self).context("serializing the phase record")
     }
 
-    pub fn parse(text: &str) -> Result<Self> {
-        yidam_core::yaml::from_str(text).context("parsing the phase record")
+    /// `text` as the record at `file`, or what it is instead.
+    pub(crate) fn parse(file: &str, text: &str) -> Answer<Self> {
+        record_format::yaml(file, text, FORMAT_VERSION)
     }
 
     /// Whether `step` is already recorded as done, which is what makes a run resumable.
@@ -197,7 +201,7 @@ impl Record {
 }
 
 /// The record committed at `git_ref`: `None` where the ref carries none, `Err` where it
-/// carries one that does not parse.
+/// carries one that does not parse, or one in a later format.
 ///
 /// Reads through `git show` rather than the working tree, which is what lets one repository
 /// answer for a phase that exists only as `origin/phase/<slug>`.
@@ -218,9 +222,11 @@ pub fn read(root: &Path, git_ref: &str, slug: &str) -> Result<Option<Record>> {
         return Ok(None);
     }
     let text = String::from_utf8(out.stdout).context("the phase record is not UTF-8")?;
-    Record::parse(&text)
+    let file = format!("{git_ref}:{}", path(slug));
+    Record::parse(&file, &text)
+        .needed(&file)
         .map(Some)
-        .with_context(|| format!("{git_ref}:{} is not a phase record", path(slug)))
+        .map_err(|why| explain(why, &PinAt::Disk(root.to_path_buf())))
 }
 
 #[cfg(test)]
@@ -236,6 +242,10 @@ mod tests {
             kuten: Some("inquiry".into()),
             kuten_revision: Some(2),
         }
+    }
+
+    fn parsed(text: &str) -> Result<Record> {
+        Record::parse("a record", text).needed("a record")
     }
 
     fn opened() -> Record {
@@ -258,7 +268,7 @@ mod tests {
     #[test]
     fn a_record_round_trips() {
         let r = opened();
-        assert_eq!(Record::parse(&r.to_yaml().unwrap()).unwrap(), r);
+        assert_eq!(parsed(&r.to_yaml().unwrap()).unwrap(), r);
     }
 
     /// A record written before the baseline was held still reads, and its bytes do not change
@@ -269,7 +279,7 @@ mod tests {
         older.input.baseline = None;
         let text = older.to_yaml().unwrap();
         assert!(!text.contains("baseline"), "{text}");
-        let read = Record::parse(&text).unwrap();
+        let read = parsed(&text).unwrap();
         assert_eq!(read, older);
         assert_eq!(read.to_yaml().unwrap(), text);
     }
@@ -283,7 +293,7 @@ mod tests {
             .unwrap()
             .replace("  baseline: main\n", "  baseline: main\n  from_later: x\n");
         assert!(text.contains("from_later"), "{text}");
-        assert_eq!(Record::parse(&text).unwrap(), opened());
+        assert_eq!(parsed(&text).unwrap(), opened());
     }
 
     /// The whole point of the record, in three lines: a phase that has never run and a phase
@@ -357,8 +367,8 @@ mod tests {
     /// the row its record rather than the table its run.
     #[test]
     fn an_unparseable_record_is_no_record() {
-        assert!(Record::parse("«").is_err());
-        assert!(Record::parse("format_version: 1\nphase: x\n").is_err());
+        assert!(parsed("«").is_err());
+        assert!(parsed("format_version: 1\nphase: x\n").is_err());
     }
 
     /// **Every member of the roster is something some code path emits.**

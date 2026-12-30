@@ -11,6 +11,7 @@ use super::export_rdf::{render_rdf_jsonld, render_rdf_turtle};
 use super::export_sqlite::render_sqlite;
 use super::export_web::render_web;
 use crate::model::{load_domain_model, DomainModel};
+use crate::newer::{explain, PinAt};
 
 /// RDF serialization selected by `--rdf-format`; omitted → both are written.
 #[derive(Debug, Clone, clap::ValueEnum)]
@@ -319,7 +320,8 @@ pub fn export(
                 &rendered.files,
                 Some(options.dialect.history()),
                 options.force,
-            )?;
+            )
+            .map_err(|why| explain(why, &PinAt::Disk(root.to_path_buf())))?;
             println!(
                 "Warehouse contract written → {}: {} written, {} unchanged, {} removed",
                 out.display(),
@@ -399,7 +401,8 @@ pub fn export(
                 &files,
                 None,
                 options.force,
-            )?;
+            )
+            .map_err(|why| explain(why, &PinAt::Disk(root.to_path_buf())))?;
             println!(
                 "TextQL folder written → {}: {} written, {} unchanged, {} removed",
                 out.display(),

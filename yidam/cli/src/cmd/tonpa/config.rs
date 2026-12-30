@@ -118,19 +118,78 @@ pub fn save_config(config: &TonpaConfig, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn save_lock(lock: &LockFile, path: &Path) -> Result<()> {
+/// Write the lock whole, and say whether it was written.
+///
+/// One that holds a key this binary does not know is never written (#3282). Where `lock` has the
+/// entries it already holds, there is nothing to write, and the answer is `false`. Otherwise it is
+/// [`refuse_unknown_keys`]'s error.
+pub fn save_lock(lock: &LockFile, path: &Path) -> Result<bool> {
     if let Some(parent) = path.parent() {
         crate::deps::refuse_linked(parent, LOCK_FILE)?;
         std::fs::create_dir_all(parent)?;
     }
+    if let Err(why) = refuse_unknown_keys(path) {
+        return match same_entries(lock, &load_lock(path)?) {
+            true => Ok(false),
+            false => Err(why),
+        };
+    }
     let text = toml::to_string_pretty(lock).context("serialising tonpa.lock")?;
-    std::fs::write(path, text)?;
-    Ok(())
+    crate::whole_file::write_whole(path, &text)
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(true)
+}
+
+/// Whether two locks hold the same entries, in any order: a reinstalled one moves to the end.
+fn same_entries(a: &LockFile, b: &LockFile) -> bool {
+    a.packages.len() == b.packages.len() && a.packages.iter().all(|p| b.packages.contains(p))
+}
+
+/// Refuse to rewrite a lock that holds a key this binary does not know (#3282): the write would
+/// drop it.
+///
+/// Asked by a command that will change an entry, before it fetches or deletes anything. Reading
+/// such a lock goes on, for the reason [`LockedPackage::rev`] gives.
+pub(super) fn refuse_unknown_keys(path: &Path) -> Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let held: toml::Table = toml::from_str(&text)
+        .map_err(|e| anyhow::anyhow!("{}", crate::deps::toml_error(&text, &e)))
+        .with_context(|| format!("parsing {}", path.display()))?;
+    let mut unknown = crate::record_format::UnknownKeys::new(".yidam/tonpa/tonpa.lock");
+    unknown.note::<LockFile>("", held.keys().map(String::as_str));
+    let packages = held.get("package").and_then(toml::Value::as_array);
+    for package in packages.into_iter().flatten().filter_map(|p| p.as_table()) {
+        unknown.note::<LockedPackage>("package.", package.keys().map(String::as_str));
+    }
+    // `<root>/.yidam/tonpa/tonpa.lock`, whose root may be the empty path.
+    let root = path.ancestors().nth(3).unwrap_or(Path::new(""));
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    unknown
+        .refuse()
+        .map_err(|e| crate::newer::explain(e.into(), &pin))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #3282: replaced whole, so a second name for the old file still holds all of it.
+    #[test]
+    fn a_lock_is_replaced_and_not_written_over() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = crate::paths::tonpa_lock_path(tmp.path());
+        crate::deps::test_lock::lock(tmp.path(), &["alpha"]);
+        let old = tmp.path().join("old");
+        std::fs::hard_link(&path, &old).unwrap();
+        let before = std::fs::read_to_string(&old).unwrap();
+        assert!(save_lock(&LockFile::default(), &path).unwrap());
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), before);
+        assert!(load_lock(&path).unwrap().packages.is_empty());
+    }
 
     #[test]
     fn a_github_dependency_is_named_for_its_repository_not_its_tag() {

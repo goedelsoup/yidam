@@ -2843,6 +2843,66 @@ fn pushing_an_unchanged_index_is_a_no_op() {
     );
 }
 
+/// #3296: a push that would change an entry stops before it sends anything where the lock holds
+/// a key this yidam does not know. A push that changes none, and a pull, go on as before.
+#[test]
+fn a_push_keeps_an_index_lock_key_it_does_not_know() {
+    let store = tempfile::tempdir().unwrap();
+    let tmp = committed_repo(store.path());
+    let root = tmp.path();
+    let cache = root.join("cache");
+    index_at(root, b"first");
+    run(root, &cache, &["vault", "push", "--index"]).ok();
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+
+    let path = root.join(".yidam/index.lock");
+    let lock = std::fs::read_to_string(&path).unwrap();
+    let lock = format!("ledger = 9\n{lock}mirror = \"m\"\n");
+    std::fs::write(&path, &lock).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git(root, &["commit", "-q", "-m", "index: a later yidam pushed"]);
+    run(root, &cache, &["vault", "push", "--index"]).ok();
+    run(root, &cache, &["vault", "pull", "--index"]).ok();
+
+    let (head_was, stored) = (head(root, "%H"), files_under(store.path()));
+    let stops = |flags: &[&str]| {
+        for more in [&[][..], &["--dry-run"], &["--commit"]] {
+            let args = [&["vault", "push"], flags, more].concat();
+            let r = run(root, &cache, &args);
+            assert_eq!(r.code, 2, "{args:?}: {}", r.said());
+            let install = format!("install {}", crate::intersect::LATER);
+            for wanted in ["`index.mirror`, `ledger`", ".yidam/index.lock", &install] {
+                assert!(r.stderr.contains(wanted), "no {wanted}: {}", r.stderr);
+            }
+            assert!(!r.said().contains("sent "), "{args:?}: {}", r.said());
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), lock);
+        assert_eq!(files_under(store.path()), stored);
+        assert_eq!(head(root, "%H"), head_was);
+    };
+    index_at(root, b"second");
+    stops(&["--index"]);
+    write(&root.join(".yidam/bundle.yiz"), b"a bundle");
+    stops(&["--bundle"]);
+}
+
+/// Every file under `dir`, sorted.
+fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(at) = left.pop() {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => left.push(path),
+                false => found.push(path),
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 // ── `push --commit`: the `index:` and `bundle:` commits (#1215) ─────────────────
 
 /// A derived repository with one commit and a committer identity, so `--commit` has a branch

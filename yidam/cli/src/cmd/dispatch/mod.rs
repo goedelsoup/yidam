@@ -513,7 +513,7 @@ pub(crate) fn dispatch_seat(root: &Path, question: &str, name: &str, opts: &Opti
         return report.refused(format!("`{git_ref}` does not name a commit"));
     };
     match prepare(root, question, name, &tip, report) {
-        Ok(p) => match room_for(root, question, name, &tip, opts) {
+        Ok(p) => match may_land(root, question, name, &tip, opts) {
             Ok(()) => run(root, question, name, &tip, p, opts),
             Err(e) => p.report.refused(format!("{e:#}")),
         },
@@ -521,17 +521,25 @@ pub(crate) fn dispatch_seat(root: &Path, question: &str, name: &str, opts: &Opti
     }
 }
 
-/// Refuse before the elector runs when the head it would open finds no room under `[cluster]
-/// max_open_proposals` (#2225).
+/// Refuse before the elector runs when what it would write could not land.
 ///
-/// The elector is a model call, and a position it writes at the cap is one [`land`] refuses
-/// anyway: this makes that refusal cheap. It does not hold the cap — `land` counts again, before
-/// and after the write. A dry run writes no branch, so it is not capped.
-fn room_for(root: &Path, question: &str, name: &str, tip: &str, opts: &Options) -> Result<()> {
+/// - The head it would open finds no room under `[cluster] max_open_proposals` (#2225). The
+///   elector is a model call, and a position it writes at the cap is one [`land`] refuses anyway:
+///   this makes that refusal cheap. It does not hold the cap — `land` counts again, before and
+///   after the write.
+/// - A later yidam wrote the seat's receipt (#3292), at its tip or on the proposal for that tip,
+///   which `--force` replaces.
+///
+/// A dry run writes no branch, so it is held to neither.
+fn may_land(root: &Path, question: &str, name: &str, tip: &str, opts: &Options) -> Result<()> {
     if opts.dry_run {
         return Ok(());
     }
-    let branch = branch_for(name, question, &write::short_of(root, tip));
+    let short = write::short_of(root, tip);
+    let branch = branch_for(name, question, &short);
+    let receipts = [&short, &branch].map(|rev| format!("{rev}:{}", receipt_path(name)));
+    let pin = crate::newer::PinAt::Commit(root.to_path_buf(), tip.to_string());
+    crate::cmd::run::refuse_later(root, &receipts, "the elector was not run", &pin)?;
     write::require_room(root, &branch)
 }
 

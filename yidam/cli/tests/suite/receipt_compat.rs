@@ -10,7 +10,12 @@
 //!   in format 3, even where the outputs are byte-identical, and after it every step is fresh and
 //!   a second `run` commits nothing.
 //! - **Downgrading.** The released CLI reads a format-3 receipt as stale and exits 0. It runs the
-//!   step again, which is the conservative direction.
+//!   step again and writes the receipt back in format 2, without what format 3 added.
+//!
+//! **Since #3281 this build does not do that to a later receipt.** The second bullet records what
+//! releases up to 0.38.0 do, and cannot be taught not to. Rerunning was called the conservative
+//! direction here, and the decision of 2026-12-30 reversed it: `run` stops, names the release to
+//! install where the pin does, and leaves the receipt as it is. `capability_run.rs` holds that.
 //!
 //! `mise run receipt-compat` downloads the release for the host, checks it against the release's
 //! `SHA256SUMS`, and hands it here as `YIDAM_PREVIOUS_BIN`; CI runs that task as its own job. The

@@ -397,7 +397,7 @@ pub fn materialize(
     let instances = entries.iter().filter(|(f, _)| f.contains('/')).count();
     let (genesis_hash, genesis, corpus_id) = identity_at(sibling, sha)?;
     let manifest = Manifest {
-        bundle_version: "1",
+        bundle_version: crate::deps::BUNDLE_VERSION,
         source: "path",
         path: rel,
         commit: sha,

@@ -4,6 +4,10 @@ use serde_json::json;
 use super::bundle::render_bundle;
 use crate::model::DomainModel;
 
+/// The version of `web.config.json`. `main.js` is written beside it by the same export, so nothing
+/// compares it yet.
+const WEB_CONFIG_VERSION: &str = "1";
+
 /// Default WebLLM model: broad WebGPU support at a tolerable download size.
 const DEFAULT_WEBLLM_MODEL: &str = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
 /// Fallback for weak GPUs, attempted automatically when the default fails.
@@ -68,7 +72,7 @@ pub(crate) fn render_web(
         .unwrap_or(serde_json::Value::Null);
 
     let config = json!({
-        "format_version": "1",
+        "format_version": WEB_CONFIG_VERSION,
         "bundle_path": "bundle.yiz",
         "domain": model.provenance.domain,
         "commit": model.provenance.commit,

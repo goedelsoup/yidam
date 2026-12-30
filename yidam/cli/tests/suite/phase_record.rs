@@ -630,6 +630,73 @@ fn a_run_records_its_plan_and_then_its_steps() {
     assert_eq!(completed, ["first", "second"]);
 }
 
+/// #3280: a record a later yidam wrote stops the command that needs it, which names the release
+/// the pin does. No step starts and the branch keeps the record. `phases` names it and goes on.
+#[test]
+fn a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is() {
+    let f = corpus();
+    open_and_switch(&f);
+    let rel = ".yidam/phases/outcome-axis.yml";
+    let ours = std::fs::read_to_string(f.root().join(rel)).unwrap();
+    assert!(ours.starts_with("format_version: 1\n"), "{ours}");
+    let later = ours.replace("format_version: 1\n", "format_version: 2\nby: x\n");
+    put(&f, rel, &later);
+    commit_all(&f, "phase: a later yidam wrote this record");
+    crate::intersect::pin_release(&f.root(), crate::intersect::LATER);
+    let tip = git(&f.root(), &["rev-parse", "HEAD"]);
+
+    let said = "HEAD:.yidam/phases/outcome-axis.yml is in format 2, and this yidam reads format 1";
+    let install = format!("install {}", crate::intersect::LATER);
+    for args in [["phase", "run"], ["phase", "settle"]] {
+        let r = f.outcome(&args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains(&install), "{args:?}: {}", r.stderr);
+    }
+    assert!(f.invocations().is_empty());
+    assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), tip);
+    assert_eq!(std::fs::read_to_string(f.root().join(rel)).unwrap(), later);
+
+    let r = f.outcome(&["phases"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("phase/outcome-axis"), "{}", r.stdout);
+    assert!(
+        r.stderr.contains("a phase record was not read"),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains("outcome-axis.yml is in format 2"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains(&install), "{}", r.stderr);
+}
+
+/// #3281: a later step receipt stops the phase before its plan is recorded, so no commit lands.
+#[test]
+fn a_later_step_receipt_stops_the_phase_before_it_records_a_plan() {
+    let f = corpus();
+    put(
+        &f,
+        ".yidam/runs/second.yml",
+        "format_version: 4\ninput_state: x\n",
+    );
+    commit_all(&f, "compute: a receipt from a later yidam");
+    open_and_switch(&f);
+    let tip = git(&f.root(), &["rev-parse", "HEAD"]);
+
+    let r = f.outcome(&["phase", "run"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("second.yml is in format 4"),
+        "{}",
+        r.stderr
+    );
+    assert!(f.invocations().is_empty());
+    assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), tip);
+}
+
 /// **The resumability claim, counted rather than reported.**
 ///
 /// #473's definition of done: *"`phase run` is resumable: killing it mid-run and re-running

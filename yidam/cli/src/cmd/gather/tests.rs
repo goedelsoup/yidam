@@ -575,6 +575,67 @@ fn a_bundle_that_is_not_the_locked_one_is_refused() {
     assert_eq!(outcomes(&r)["beta"], Outcome::Refused);
 }
 
+/// #3292: on a cluster the plan refuses, so no pod is started to ask a peer, and the gathering
+/// pod refuses for itself. A receipt of a peer nobody asks stops nothing.
+#[test]
+fn a_cluster_stops_on_a_receipt_a_later_yidam_wrote() {
+    let (_d, root) = world();
+    let (_, asks) = plan_at(&root, "peaks").unwrap();
+    let peer = &asks[0].peer;
+    let put = |peer: &str, format: u32| {
+        let rel = Receipt::path(&receipt_step("peaks", peer));
+        fixture::write(&root, &rel, &format!("format_version: {format}\n"));
+        fixture::commit(&root, "open: a receipt");
+    };
+    put("nobody", 4);
+    assert!(plan_at(&root, "peaks").is_ok());
+    put(peer, 4);
+    let input = crate::git::fixture::git_out(&root, &["rev-parse", "HEAD"]);
+    for err in [
+        plan_at(&root, "peaks").map(|_| ()).unwrap_err(),
+        gather_at(&root, "peaks", &input, BTreeMap::new())
+            .map(|_| ())
+            .unwrap_err(),
+    ] {
+        let err = format!("{err:#}");
+        assert!(err.contains("no peer was asked"), "{err}");
+        assert!(err.contains(&format!("{peer}.yml is in format 4")), "{err}");
+        assert!(!err.contains("nobody"), "{err}");
+    }
+}
+
+/// An asker from a later release costs its own peer, and no other (#3283).
+#[test]
+fn a_later_askers_record_refuses_that_peer_alone() {
+    let (_d, root) = world();
+    let (peers, asks) = plan_at(&root, "peaks").unwrap();
+    let mut records: BTreeMap<String, Asked> = asks
+        .iter()
+        .map(|ask| (ask.peer.clone(), answer(&root, ask, None)))
+        .collect();
+    let outcomes = |records: &BTreeMap<String, Asked>| -> BTreeMap<String, PeerReport> {
+        settle(peers.clone(), &asks, records.clone())
+            .peers
+            .into_iter()
+            .map(|p| (p.package.clone(), p))
+            .collect()
+    };
+    let before = outcomes(&records);
+    let later = "alpha";
+    assert_ne!(before[later].outcome, Outcome::Refused);
+
+    records.get_mut(later).unwrap().format_version = ASKED_VERSION + 1;
+    for (peer, report) in outcomes(&records) {
+        if peer == later {
+            assert_eq!(report.outcome, Outcome::Refused);
+            let why = report.reason.unwrap();
+            assert!(why.contains("is format_version 2"), "{why}");
+        } else {
+            assert_eq!(report.outcome, before[&peer].outcome, "{peer}");
+        }
+    }
+}
+
 /// A lock that does not parse is refused, not planned as no lock (#1657): on a cluster the
 /// roll call is the lock's packages, and locally every peer would read as unlocked.
 #[test]
