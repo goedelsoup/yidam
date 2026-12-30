@@ -1553,7 +1553,7 @@ depends = ["ci-harness", "ci-cli", "ci-domains"]
 # root; restart dev when docs/ files change (hot-reload is not wired for
 # out-of-project paths).
 #
-# Published by .github/workflows/docs.yml at https://yidam.goedelsoup.io/docs/.
+# Published by .github/workflows/docs.yml at https://yidam.rigp.ai/docs/.
 # That subpath is `base` in astro.config.mjs, so it is in the local URLs below
 # too: serving the site at a different prefix than it ships at would hide every
 # link the base affects until it was live.

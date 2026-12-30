@@ -3,7 +3,7 @@
 Explore a working example or build your first knowledge graph.
 
 - [**How yidam works** Predict which links break when you rename a file.](visual-guide.md)
-- [**Explore without installing** Follow links from Canyon Outlet in your browser.](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+- [**Explore without installing** Follow links from Canyon Outlet in your browser.](https://yidam.rigp.ai/docs/main/corpora/streamflow/)
 - [**Try the quickstart** Repair broken links in a sample graph.](quickstart.md)
 - [**Build it by hand** Create a corpus with six files, an editor and the CLI.](first-corpus-by-hand.md)
 

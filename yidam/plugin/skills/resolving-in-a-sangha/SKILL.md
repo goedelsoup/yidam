@@ -77,7 +77,7 @@ unrecorded; do not treat that as a finding about the resolution. Validate each s
 
 ## Where the reasoning is
 
-[The sangha resolution flow](https://yidam.goedelsoup.io/docs/sangha-resolution-flow/) for
+[The sangha resolution flow](https://yidam.rigp.ai/docs/sangha-resolution-flow/) for
 the seven steps, and `sadhana/sangha/PROTOCOL.md` in the template for the git mechanics, the
 record format and the baseline declaration. The constitution's Articles II, III and V say why
 synthesis is bounded the way it is.

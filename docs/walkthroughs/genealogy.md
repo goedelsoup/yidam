@@ -9,7 +9,7 @@ at genesis. It is the seed set at
 [`samudaya/examples/genealogy/`](../../samudaya/examples/genealogy/) after a bootstrap, and
 every `console` block on this page is re-run against it by the test suite.
 
-[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/genealogy/), with nothing installed.
+[Browse this corpus as a page](https://yidam.rigp.ai/docs/main/corpora/genealogy/), with nothing installed.
 
 <details>
 <summary>Runnable example · Set up genealogy locally</summary>

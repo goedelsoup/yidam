@@ -4,7 +4,7 @@
 # written, and it has never had a URL. It was reachable by cloning the repository,
 # installing mise, and running `mise run docs-dev` — which is to say, by someone who
 # had already read the docs from the source tree and did not need the site. This
-# workflow is the missing half: https://yidam.goedelsoup.io/docs/.
+# workflow is the missing half: https://yidam.rigp.ai/docs/.
 #
 # ── it builds on every push, and the path filter is deliberately absent ───────
 #

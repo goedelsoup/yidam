@@ -47,7 +47,7 @@ fn published_url() -> String {
 ///
 /// `base` is not cosmetic. Every route Starlight emits and every repository link the loader
 /// rewrites is prefixed with it, so a `base` of `/docs` and a README promising
-/// `yidam.goedelsoup.io/manual` are not two spellings of one address — they are a working
+/// `yidam.rigp.ai/manual` are not two spellings of one address — they are a working
 /// site and a dead link, and only the second is visible in a diff.
 #[test]
 fn the_readme_advertises_the_url_the_site_is_built_for() {
@@ -1279,7 +1279,7 @@ fn every_example_is_published_and_linked_from_the_quickstart() {
         .iter()
         .filter(|name| {
             !section.contains(&format!(
-                "](https://yidam.goedelsoup.io/docs/main/corpora/{name}/)"
+                "](https://yidam.rigp.ai/docs/main/corpora/{name}/)"
             ))
         })
         .collect();
