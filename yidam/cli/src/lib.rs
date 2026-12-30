@@ -222,9 +222,12 @@ pub use cmd::TonpaArgs;
 /// than from a list of names that stops covering a fourth built-in without going red.
 #[doc(hidden)]
 pub use cmd::CLUSTER_BUILTINS;
-/// Top-level paths `yidam clone` leaves behind. Public so the guard that holds the template
-/// root to the bootstrap protocol can ask the copy what it excludes, rather than restating
-/// the list a third time.
+/// Top-level paths `yidam clone` copies. Public so the guard that holds the template root to
+/// the bootstrap protocol reads the list the copy reads.
+#[doc(hidden)]
+pub use cmd::INHERITED;
+/// Top-level paths `yidam clone` is known to leave behind. Public for the same reason: the
+/// guard holds every top-level path to one of the two lists.
 #[doc(hidden)]
 pub use cmd::NOT_INHERITED;
 /// The seed kinds `yidam samudaya-audit` accepts. See [`samudaya_seed_kind`].
