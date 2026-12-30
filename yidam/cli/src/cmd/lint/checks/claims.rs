@@ -99,6 +99,9 @@ pub const CLAIM_TAG_MALFORMED: CheckSpec = CheckSpec {
          scan found 234 of 445 such tags and none of the 179 that wrapped. The block is the \
          bound, so an unbalanced `[` in quoted source costs one bracket rather than every \
          tag below it.\n\n\
+         A tag that is itself a link's label, `[verified](source.md)`, is reported too: it reads \
+         as a claim with its source attached, and it is a link. `open` is also a word a sentence \
+         links with, so it is reported only where a sentence has just ended.\n\n\
          Scope: every instance file and every class file, read as bytes — so a tag in a \
          class's `description`, in a `properties[]` or `edges[]` entry, or in its \
          `analytic_note` is reported the same way one in a node is. Measured over 17 corpora, \
@@ -139,7 +142,17 @@ pub fn claim_tag_malformed(prose: &[ProseView<'_>]) -> Check {
         // same reason the counter masks.
         // Spans, not just lines, because the suppression below has to ask the counter about the
         // *same tag* over the text the counter reads — and the two mask differently.
-        for tag in crate::claims::detail_tags(&crate::markdown::mask_code(&n.text)) {
+        let masked = crate::markdown::mask_code(&n.text);
+        // `[verified](source.md)` reads as a claim with its source attached and is a link (#3340).
+        for tag in crate::claims::tags_as_link_labels(&masked) {
+            let message = format!(
+                "`[{}]` is the label of a link here, so it is counted as no claim at all — if it is \
+                 an evidence tag, write the tag alone and put the link beside it",
+                tag.inner
+            );
+            violations.push(Violation::new(format!("{}:{}", n.rel, tag.line), message));
+        }
+        for tag in crate::claims::detail_tags(&masked) {
             let (line, found) = (tag.line, format!("[{}]", tag.inner));
             let inner = reported_inner(&found);
             // The terminal form written wrongly (RFC-0061) is reported by its own pass below,
@@ -408,6 +421,18 @@ fn near_miss_tags(text: &str) -> Vec<(usize, String)> {
 mod tests {
     use super::*;
     use crate::cmd::lint::testkit::*;
+
+    /// A tag used as a link's label counts as nothing, and the check says so (#3340).
+    #[test]
+    fn a_tag_that_labels_a_link_is_reported_with_its_line() {
+        let text = "description: |\n  Paid in March.\n  [verified](../../catalog/log.md)\n  The register is [open](x) to all, and `[inference](x)` is code.\n";
+        let node = node(".yidam/corpus/concept/a.yml", text);
+        assert_eq!(crate::claims::count_in_source(text).verified, 0);
+        let c = claim_tag_malformed(&prose_views(std::slice::from_ref(&node), &[]));
+        assert_eq!(c.violations.len(), 1, "{:?}", c.violations);
+        assert_eq!(c.violations[0].node, ".yidam/corpus/concept/a.yml:3");
+        assert!(c.violations[0].detail.contains("put the link beside it"));
+    }
 
     /// The reported shape: a tag with its citation folded inside the brackets.
     #[test]

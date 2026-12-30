@@ -1,0 +1,8 @@
+class: reading
+label: Reading
+description: |
+  A judgment about one station's record.
+
+  It is a class in THIS directory because every tag in `corpus/` is written bare, and none sits
+  anywhere but in a sentence. A server that misses a qualified tag, or that counts the tag inside a
+  quotation, passes every case over that corpus.
