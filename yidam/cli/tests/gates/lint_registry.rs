@@ -38,22 +38,12 @@
 //!
 //! This file writes it down.
 //!
-//! ## The exception, and why the guarantee is not universal
+//! ## A re-export opens the same hole
 //!
-//! It holds for a check function that is not re-exported, which is all forty in `checks/`
-//! and every producer in `attest.rs`, `commits.rs`, `citations.rs`, `scope.rs` and
-//! `lineage.rs`. It does **not** hold for five in `line_citations.rs`. `lib.rs` names
-//! `dead_line_citation`, `slid_line_citation`, `citation_label_not_cited`,
-//! `unverified_line_citation` and `citation_range_stated_twice` in its `pub use cmd::{…}`, so
-//! they are reachable from outside the crate and `dead_code` cannot fire on them. Four were
-//! exported for `tests/gates/line_citations.rs`, which held this repository's own docs to
-//! them until its citations stopped naming lines of today's tree (#2693). Nothing outside
-//! the crate calls any of the five now, so each is a check that, had it been left out of
-//! the registry, nothing would have caught.
-//!
-//! That is not a bug today: all five are registered. It is the shape of the residual hole, and
-//! it is why [`exported_checks_are_exactly_the_recorded_exceptions`] pins the set. A sixth
-//! check exported the same way leaves the guarantee silently; the test makes it say so.
+//! A name in `lib.rs`'s `pub use cmd::{…}` is reachable from outside the crate whatever its
+//! module's visibility is, so `dead_code` cannot fire on it. Five line-citation checks were
+//! exported that way for a gate that stopped calling them (#2693), until #3250.
+//! [`no_check_is_exported`] holds the set at none.
 //!
 //! ## What nothing here covers
 //!
@@ -120,7 +110,7 @@ fn the_check_functions_are_unreachable_from_outside_the_crate() {
     }
     // The fourth link — no re-export routing around the three above — is not a substring
     // test and cannot be: `dead_line_citation` contains neither "lint" nor "checks". It is
-    // `exported_checks_are_exactly_the_recorded_exceptions` below, which discovers both sides.
+    // `no_check_is_exported` below, which discovers both sides.
 
     assert!(
         broken.is_empty(),
@@ -212,22 +202,13 @@ fn exported_from_cmd() -> BTreeSet<String> {
     out
 }
 
-/// Exactly these checks are reachable from outside the crate, and no others.
+/// No check is reachable from outside the crate.
 ///
-/// Recorded rather than derived, because each one was a deliberate export. Four had a
-/// consumer in `tests/gates/line_citations.rs` until #2693, and `unverified_line_citation`
-/// never had one. An entry here is a check the compiler has stopped guarding, so
-/// the list is the price, and it should get shorter rather than longer.
-const EXPORTED_CHECKS: [&str; 5] = [
-    "citation_label_not_cited",
-    "citation_range_stated_twice",
-    "dead_line_citation",
-    "slid_line_citation",
-    "unverified_line_citation",
-];
-
+/// Five were until #3250: four had a consumer in `tests/gates/line_citations.rs` until #2693, and
+/// `unverified_line_citation` never had one. An exported check is one the compiler has stopped
+/// guarding.
 #[test]
-fn exported_checks_are_exactly_the_recorded_exceptions() {
+fn no_check_is_exported() {
     let registered = registered_check_names();
     let exported = exported_from_cmd();
 
@@ -246,14 +227,11 @@ fn exported_checks_are_exactly_the_recorded_exceptions() {
         exported.len()
     );
 
-    let actual: BTreeSet<String> = registered.intersection(&exported).cloned().collect();
-    let recorded: BTreeSet<String> = EXPORTED_CHECKS.iter().map(|s| s.to_string()).collect();
-
-    assert_eq!(
-        actual, recorded,
-        "the set of checks reachable from outside `yidam` has changed.\n\nA check on this list \
-         is outside the `dead_code` guarantee #680's hole is closed by: export it and an \
-         unregistered one compiles clean again. Adding a name here is a real decision — say \
-         which consumer needs it. Removing one is the direction to want."
+    let both: Vec<&String> = registered.intersection(&exported).collect();
+    assert!(
+        both.is_empty(),
+        "lib.rs exports the checks {both:?}. An exported check is outside the `dead_code` \
+         guarantee #680's hole is closed by: take it out of the registry and it still compiles \
+         clean. Test it from inside the crate, or through `yidam lint`."
     );
 }

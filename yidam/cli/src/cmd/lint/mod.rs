@@ -52,38 +52,8 @@ use std::path::Path;
 
 use anyhow::Result;
 
-pub use line_citations::{
-    citation_label_not_cited, citation_range_stated_twice, dead_line_citation, label_range,
-    label_symbols, relocate, slid_line_citation, unverified_line_citation, LineCitation,
-    LineFragment, Relocation,
-};
 use model::CheckSpec;
 pub use model::{Check, Severity, Violation, LINT_SEVERITIES};
-
-/// Every line-anchored citation in `root`'s prose surfaces (`docs/`, `.yidam/`), read
-/// from disk.
-///
-/// Exposed so this repository can hold its own documentation to the line-citation checks
-/// from a test: the lint gate walks a *corpus*, the template repository is not one, and
-/// that gap is exactly how twelve citations rotted with every build green (#563).
-/// Authorship regions are honoured the way the gate honours them — a file in a declared
-/// region is not plainly this repository's, and its citations are not held here.
-pub fn collect_line_citations(root: &Path) -> Vec<LineCitation> {
-    let overlay = Overlay::default();
-    let authorship = crate::authorship::Authorship::load_or_default(root);
-    let mut paths = walk_linkable_files(&root.join(".yidam"));
-    paths.extend(walk_linkable_files(&root.join("docs")));
-    let mut links = Vec::new();
-    for p in &paths {
-        let rel = crate::paths::rel_to(root, p);
-        if authorship.covering(&rel).is_some() {
-            continue;
-        }
-        let dir = p.parent().unwrap_or(root);
-        links.extend(checks::prose_links(&rel, dir, &overlay.read(p)));
-    }
-    line_citations::collect(root, &links, &|p| overlay.read(p))
-}
 
 /// The wire report, built exactly as `--format json` builds it.
 ///
@@ -132,7 +102,6 @@ pub(crate) fn spec(id: &str) -> Option<&'static CheckSpec> {
 
 use crate::corpus::Overlay;
 use crate::report::GateFailed;
-use crate::walk::walk_linkable_files;
 
 /// How `lint` was invoked.
 #[derive(Debug, Clone, Default)]

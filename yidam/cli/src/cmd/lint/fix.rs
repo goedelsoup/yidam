@@ -280,7 +280,7 @@ fn touches(a: &FixEdit, b: &FixEdit) -> bool {
 }
 
 /// `edits`, which do not overlap, all made in `text`.
-fn made_together(text: &str, mut edits: Vec<FixEdit>) -> Option<String> {
+pub(super) fn made_together(text: &str, mut edits: Vec<FixEdit>) -> Option<String> {
     // Last first, so each edit's offsets are still the ones it was measured at.
     edits.sort_by_key(|e| std::cmp::Reverse((e.line, e.start)));
     edits
