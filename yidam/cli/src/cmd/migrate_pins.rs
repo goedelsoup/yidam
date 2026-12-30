@@ -42,6 +42,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
+use super::migrate::refused;
 use super::migrate::write_record;
 use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
 use super::migrate_op::edited_files;
@@ -52,6 +53,7 @@ use crate::parse::parse_frontmatter;
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
 use crate::yaml_text::{raw_scalar_on, unquoted};
+use std::fmt::Write as _;
 
 const COMMIT: &str = "commit";
 const REPO: &str = "repo";
@@ -743,6 +745,65 @@ impl<'a> Migration<'a> for Op {
         let written = apply(at.root, report)?;
         write_record(at.root, self.kind(), report, written)
     }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A pins migration, one line per location rather than one per inserted line.
+fn render(r: &MigrateReport) -> String {
+    let n = pinned(r);
+    let mut out = if n == 0 {
+        // Not "would migrate 0": this ran, and found nothing to pin.
+        "Nothing to migrate — no unpinned `file` location has a read its entry dates at a \
+         commit that resolves.\n"
+            .to_string()
+    } else {
+        format!(
+            "{} {}\n{n} location(s) across {} entr(ies)\n",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+            r.edits
+                .iter()
+                .map(|e| e.file.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+        )
+    };
+    let mut lines: Vec<(&str, usize, String)> = Vec::new();
+    for e in &r.edits {
+        match lines.last_mut() {
+            Some((f, l, text)) if *f == e.file && *l == e.line && e.to.starts_with("repo: ") => {
+                let _ = write!(text, ", {}", e.to);
+            }
+            _ => lines.push((&e.file, e.line, e.to.clone())),
+        }
+    }
+    for (file, line, text) in lines {
+        let _ = writeln!(out, "  {file}:{line}  {text}");
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} location(s) left unpinned — the reason is on each:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

@@ -164,6 +164,12 @@ pub(crate) trait Migration<'a> {
     /// Every filesystem write goes here and none in [`Self::plan`], which is what makes
     /// `--dry-run` hold.
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()>;
+
+    /// The report as prose: the plan, the refusal, or what was written. It reads the report
+    /// and not the operation, so a report can be rendered by whoever holds one.
+    fn render(report: &MigrateReport) -> String
+    where
+        Self: Sized;
 }
 
 /// What a migration did, as its commit subject says it: `3 location(s) across 2 file(s)`.

@@ -30,6 +30,7 @@ use anyhow::Result;
 use super::catalog::audit::draws_on;
 use super::catalog::record::used_by_lines;
 use super::lint::checks::{basename, used_by_drift};
+use super::migrate::refused;
 use super::migrate::write_record;
 use super::migrate::{rel, MigrateReport};
 use super::migrate_op::{Counted, Kind, Migration, Site};
@@ -39,6 +40,7 @@ use crate::corpus::normalize;
 use crate::parse::parse_frontmatter;
 use crate::paths::{yidam_catalog_dir, yidam_corpus_dir};
 use crate::walk::walk_md_files;
+use std::fmt::Write as _;
 
 /// One entry's list, as far as it named something that does not cite the entry.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -218,6 +220,69 @@ impl<'a> Migration<'a> for Op {
         let written = apply(at.root, report)?;
         write_record(at.root, self.kind(), report, written)
     }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A used-by migration, one line per entry rather than one per deleted line.
+fn render(r: &MigrateReport) -> String {
+    let n = deleted(r);
+    if n == 0 && r.unhandled.is_empty() {
+        // Not "would migrate 0": this ran, and found nothing to delete.
+        return "Nothing to migrate — no catalog entry declares `used-by:`.".to_string();
+    }
+    let mut out = String::new();
+    if n > 0 {
+        let _ = writeln!(
+            out,
+            "{} {}\n{n} list(s)",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+        );
+        let mut seen = BTreeSet::new();
+        for e in &r.edits {
+            if seen.insert(e.file.as_str()) {
+                let _ = writeln!(out, "  {}:{}", e.file, e.line);
+            }
+        }
+    }
+    if !r.claimed.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} entr(ies) listed a file that does not cite them. Either the list was \
+             stale or the file should cite the entry; add the link if it should:\n",
+            r.claimed.len()
+        );
+        for c in &r.claimed {
+            let _ = writeln!(out, "  {}", c.entry);
+            for name in &c.names {
+                let _ = writeln!(out, "    - {name}");
+            }
+        }
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} entr(ies) left as written — the reason is on each:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

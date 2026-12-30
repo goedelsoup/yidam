@@ -75,12 +75,14 @@ use std::path::Path;
 
 use yidam_core::uri::{parse_reference, reference_conforms, render_reference, Kind};
 
+use super::migrate::refused;
 use super::migrate::write_record;
 use super::migrate::{file_eol, settle_ends, MigrateReport};
 use super::migrate_op::{self, Counted, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit};
 use super::rename_filters::Change;
 use crate::claims::detail_tags;
+use std::collections::BTreeMap;
 
 /// One reference lifted out of one tag.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -578,6 +580,78 @@ impl<'a> Migration<'a> for Op {
             .collect();
         write_record(at.root, self.kind(), report, files.into_iter().collect())
     }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A reference lift, by node rather than by edit.
+///
+/// One line per node and not one per reference: the largest measured corpus lifts 695 of them,
+/// and a reader deciding whether to apply the migration is asking which nodes change and to
+/// what — not to scroll a list as long as the corpus.
+fn render(r: &MigrateReport) -> String {
+    if r.lifted.is_empty() && r.edits.is_empty() {
+        // Not "would migrate 0": this ran, and saying so is the difference between a corpus
+        // with nothing to lift and a command that was never applied.
+        return format!(
+            "Nothing to lift — no evidence-tag detail names anything addressable that is not \
+             already written down.\n{} detail(s) read as prose.",
+            r.prose_details
+        );
+    }
+    let mut by_node: BTreeMap<&str, (Vec<&str>, usize)> = Default::default();
+    for l in &r.lifted {
+        let entry = by_node.entry(&l.node).or_default();
+        entry.0.push(&l.reference);
+        if l.detail_cleared {
+            entry.1 += 1;
+        }
+    }
+    let mut out = format!(
+        "{} {}\n{} reference(s) across {} node(s); {} tag(s) collapse to a bare standing\n",
+        if r.applied {
+            "Migrated"
+        } else {
+            "Would migrate"
+        },
+        r.summary,
+        r.lifted.len(),
+        by_node.len(),
+        r.edits.len(),
+    );
+    for (node, (refs, collapses)) in &by_node {
+        let _ = writeln!(
+            out,
+            "  {node}  {}{}",
+            refs.join(", "),
+            if *collapses > 0 {
+                format!("  ({collapses} tag(s) collapsed)")
+            } else {
+                String::new()
+            }
+        );
+    }
+    if r.prose_details > 0 {
+        let _ = write!(
+            out,
+            "\n{} detail(s) name nothing addressable and are left alone. \
+             `yidam lint --explain reference-not-in-the-grammar` is where a detail that should \
+             have resolved is reported.\n",
+            r.prose_details
+        );
+    }
+    if !r.blocked.is_empty() {
+        let _ = write!(out, "\nNOT written:\n");
+        for b in &r.blocked {
+            let _ = writeln!(out, "  {b}");
+        }
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

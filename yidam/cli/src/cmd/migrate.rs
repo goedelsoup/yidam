@@ -289,6 +289,9 @@ impl<'a> Migration<'a> for &'a Operation {
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
         self.op().apply(at, report)
     }
+    fn render(report: &MigrateReport) -> String {
+        render_migrate(report)
+    }
 }
 
 /// An instance the migration leaves in a state the gate will reject.
@@ -979,6 +982,10 @@ impl<'a> Migration<'a> for ClassRename<'a> {
         let _ = std::fs::remove_dir(at.corpus.join(old));
         write_record(at.root, self.kind(), report, files)
     }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
 }
 
 /// A declared property changes name on the class and on every instance.
@@ -1021,6 +1028,9 @@ impl<'a> Migration<'a> for PropertyRename<'a> {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
         apply_edits(at.root, self.kind(), report, Lines::PLAIN)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }
 
@@ -1083,6 +1093,9 @@ impl<'a> Migration<'a> for PropertyRetype<'a> {
             ..Lines::PLAIN
         };
         apply_edits(at.root, self.kind(), report, how)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }
 
@@ -1168,6 +1181,9 @@ impl<'a> Migration<'a> for ValueRename<'a> {
         };
         apply_edits(at.root, self.kind(), report, how)
     }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
 }
 
 /// A declared relationship points at a different class.
@@ -1232,6 +1248,9 @@ impl<'a> Migration<'a> for EdgeRetarget<'a> {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }
 
@@ -2568,34 +2587,38 @@ fn act(operation: Kind, summary: &str) -> String {
     }
 }
 
-/// The report as prose. Every operation is named, so one that has no rendering does not compile.
+/// The report as prose, as its operation renders it.
+///
+/// Every operation is named and none falls through, so one that has no rendering does not
+/// compile: the match wants an arm, and the arm a `render` its type has to supply.
 pub(crate) fn render_migrate(r: &MigrateReport) -> String {
+    use super::{migrate_move, migrate_promote, migrate_reclass, migrate_remove};
     match r.operation {
-        // Before the generic refusal, which cannot print the block a refusal hands over to paste.
-        Kind::Routes => render_routes(r),
-        Kind::Scaffold => render_scaffold(r),
-        Kind::References => refused(r).unwrap_or_else(|| render_references(r)),
-        Kind::Findings => refused(r).unwrap_or_else(|| render_findings(r)),
-        Kind::Locations => refused(r).unwrap_or_else(|| render_locations(r)),
-        Kind::Pins => refused(r).unwrap_or_else(|| render_pins(r)),
-        Kind::UsedBy => refused(r).unwrap_or_else(|| render_used_by(r)),
-        // These move nodes, so what a set they could not follow names is ids.
-        Kind::ClassRename | Kind::Split | Kind::Merge => render_edits(r, "ids"),
-        Kind::PropertyRename
-        | Kind::PropertyRetype
-        | Kind::ValueRename
-        | Kind::EdgeRetarget
-        | Kind::Promote
-        | Kind::MoveProperty
-        | Kind::MoveEdge
-        | Kind::RemoveProperty
-        | Kind::RemoveEdge
-        | Kind::Retire => render_edits(r, "queries"),
+        Kind::ClassRename => ClassRename::render(r),
+        Kind::PropertyRename => PropertyRename::render(r),
+        Kind::PropertyRetype => PropertyRetype::render(r),
+        Kind::ValueRename => ValueRename::render(r),
+        Kind::EdgeRetarget => EdgeRetarget::render(r),
+        Kind::Promote => <&migrate_promote::Promote>::render(r),
+        Kind::MoveProperty => <&migrate_move::MoveProperty>::render(r),
+        Kind::MoveEdge => <&migrate_move::MoveEdge>::render(r),
+        Kind::RemoveProperty => <&migrate_remove::RemoveProperty>::render(r),
+        Kind::RemoveEdge => <&migrate_remove::RemoveEdge>::render(r),
+        Kind::Split => <&migrate_reclass::Split>::render(r),
+        Kind::Merge => <&migrate_reclass::Merge>::render(r),
+        Kind::Retire => <&migrate_reclass::Retire>::render(r),
+        Kind::References => super::migrate_references::Op::render(r),
+        Kind::Findings => super::migrate_findings::Op::render(r),
+        Kind::Routes => super::migrate_routes::Op::render(r),
+        Kind::Scaffold => super::migrate_scaffold::Op::render(r),
+        Kind::Locations => super::migrate_locations::Op::render(r),
+        Kind::Pins => super::migrate_pins::Op::render(r),
+        Kind::UsedBy => super::migrate_used_by::Op::render(r),
     }
 }
 
 /// Why this cannot proceed, or `None` for a plan that can.
-fn refused(r: &MigrateReport) -> Option<String> {
+pub(super) fn refused(r: &MigrateReport) -> Option<String> {
     if r.blocked.is_empty() {
         return None;
     }
@@ -2607,8 +2630,8 @@ fn refused(r: &MigrateReport) -> Option<String> {
 }
 
 /// A plan as its edits, one line each, and everything it reports beside them. `what` is what a
-/// bench set this could not follow names: `ids` or `queries`.
-fn render_edits(r: &MigrateReport, what: &str) -> String {
+/// bench set this could not follow names: `ids` for an operation that moves nodes, and `queries`.
+pub(super) fn render_edits(r: &MigrateReport, what: &str) -> String {
     if let Some(refusal) = refused(r) {
         return refusal;
     }
@@ -2727,469 +2750,6 @@ fn render_edits(r: &MigrateReport, what: &str) -> String {
                 ""
             }
         );
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A locations migration, one line per location rather than one per edit.
-fn render_locations(r: &MigrateReport) -> String {
-    let n = super::migrate_locations::rewritten(r);
-    let mut out = if n == 0 {
-        // Not "would migrate 0": this ran, and found nothing to move.
-        "Nothing to migrate — no catalog location of kind `doi` or `pmc` is written in a form \
-         this rewrites.\n"
-            .to_string()
-    } else {
-        format!(
-            "{} {}\n{n} location(s) across {} entr(ies)\n",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-            r.edits
-                .iter()
-                .map(|e| e.file.as_str())
-                .collect::<BTreeSet<_>>()
-                .len()
-        )
-    };
-    for e in &r.edits {
-        let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} location(s) NOT rewritten — `catalog-location-malformed` still reports \
-             these:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A used-by migration, one line per entry rather than one per deleted line.
-fn render_used_by(r: &MigrateReport) -> String {
-    let n = super::migrate_used_by::deleted(r);
-    if n == 0 && r.unhandled.is_empty() {
-        // Not "would migrate 0": this ran, and found nothing to delete.
-        return "Nothing to migrate — no catalog entry declares `used-by:`.".to_string();
-    }
-    let mut out = String::new();
-    if n > 0 {
-        let _ = writeln!(
-            out,
-            "{} {}\n{n} list(s)",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-        );
-        let mut seen = BTreeSet::new();
-        for e in &r.edits {
-            if seen.insert(e.file.as_str()) {
-                let _ = writeln!(out, "  {}:{}", e.file, e.line);
-            }
-        }
-    }
-    if !r.claimed.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} entr(ies) listed a file that does not cite them. Either the list was \
-             stale or the file should cite the entry; add the link if it should:\n",
-            r.claimed.len()
-        );
-        for c in &r.claimed {
-            let _ = writeln!(out, "  {}", c.entry);
-            for name in &c.names {
-                let _ = writeln!(out, "    - {name}");
-            }
-        }
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} entr(ies) left as written — the reason is on each:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A pins migration, one line per location rather than one per inserted line.
-fn render_pins(r: &MigrateReport) -> String {
-    let n = super::migrate_pins::pinned(r);
-    let mut out = if n == 0 {
-        // Not "would migrate 0": this ran, and found nothing to pin.
-        "Nothing to migrate — no unpinned `file` location has a read its entry dates at a \
-         commit that resolves.\n"
-            .to_string()
-    } else {
-        format!(
-            "{} {}\n{n} location(s) across {} entr(ies)\n",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-            r.edits
-                .iter()
-                .map(|e| e.file.as_str())
-                .collect::<BTreeSet<_>>()
-                .len()
-        )
-    };
-    let mut lines: Vec<(&str, usize, String)> = Vec::new();
-    for e in &r.edits {
-        match lines.last_mut() {
-            Some((f, l, text)) if *f == e.file && *l == e.line && e.to.starts_with("repo: ") => {
-                let _ = write!(text, ", {}", e.to);
-            }
-            _ => lines.push((&e.file, e.line, e.to.clone())),
-        }
-    }
-    for (file, line, text) in lines {
-        let _ = writeln!(out, "  {file}:{line}  {text}");
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} location(s) left unpinned — the reason is on each:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A reference lift, by node rather than by edit.
-///
-/// One line per node and not one per reference: the largest measured corpus lifts 695 of them,
-/// and a reader deciding whether to apply the migration is asking which nodes change and to
-/// what — not to scroll a list as long as the corpus.
-fn render_references(r: &MigrateReport) -> String {
-    if r.lifted.is_empty() && r.edits.is_empty() {
-        // Not "would migrate 0": this ran, and saying so is the difference between a corpus
-        // with nothing to lift and a command that was never applied.
-        return format!(
-            "Nothing to lift — no evidence-tag detail names anything addressable that is not \
-             already written down.\n{} detail(s) read as prose.",
-            r.prose_details
-        );
-    }
-    let mut by_node: BTreeMap<&str, (Vec<&str>, usize)> = Default::default();
-    for l in &r.lifted {
-        let entry = by_node.entry(&l.node).or_default();
-        entry.0.push(&l.reference);
-        if l.detail_cleared {
-            entry.1 += 1;
-        }
-    }
-    let mut out = format!(
-        "{} {}\n{} reference(s) across {} node(s); {} tag(s) collapse to a bare standing\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        r.lifted.len(),
-        by_node.len(),
-        r.edits.len(),
-    );
-    for (node, (refs, collapses)) in &by_node {
-        let _ = writeln!(
-            out,
-            "  {node}  {}{}",
-            refs.join(", "),
-            if *collapses > 0 {
-                format!("  ({collapses} tag(s) collapsed)")
-            } else {
-                String::new()
-            }
-        );
-    }
-    if r.prose_details > 0 {
-        let _ = write!(
-            out,
-            "\n{} detail(s) name nothing addressable and are left alone. \
-             `yidam lint --explain reference-not-in-the-grammar` is where a detail that should \
-             have resolved is reported.\n",
-            r.prose_details
-        );
-    }
-    if !r.blocked.is_empty() {
-        let _ = write!(out, "\nNOT written:\n");
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A findings lift, by node rather than by finding.
-///
-/// One line per node, as [`render_references`] does and for the same reason: a reader deciding
-/// whether to apply this is asking which nodes change and what question moves on each.
-fn render_findings(r: &MigrateReport) -> String {
-    if r.findings.is_empty() {
-        // Not "would migrate 0": this ran, and the corpus holding no legacy paragraph is the
-        // answer rather than the absence of one.
-        let mut out =
-            "Nothing to lift — no node carries a paragraph an earlier `propose` wrote.".to_string();
-        if r.prose_findings > 0 {
-            let _ = write!(
-                out,
-                "\n{} paragraph(s) reworded past recognition, left as prose.",
-                r.prose_findings
-            );
-        }
-        return out;
-    }
-    let mut by_node: BTreeMap<&str, Vec<&str>> = Default::default();
-    for l in &r.findings {
-        by_node.entry(&l.node).or_default().push(&l.check);
-    }
-    let mut out = format!(
-        "{} {}\n{} finding(s) across {} node(s)\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        r.findings.len(),
-        by_node.len(),
-    );
-    for (node, checks) in &by_node {
-        let _ = writeln!(out, "  {node}  {}", checks.join(", "));
-    }
-    if r.prose_findings > 0 {
-        let _ = write!(
-            out,
-            "\n{} paragraph(s) reworded past recognition and left as prose. Those sentences are \
-             the author's now, and this migration will not guess where its own words ended.\n",
-            r.prose_findings
-        );
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A routes migration: the list it replaces, and the block — written, or to paste.
-fn render_routes(r: &MigrateReport) -> String {
-    let Some(routes) = &r.routes else {
-        // Refused before there was a block to print: no `AGENTS.md`, or no routes vendored.
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        return out.trim_end().to_string();
-    };
-    if routes.already {
-        // Not "would migrate 0 bullets": the answer is that the generator already reaches it.
-        return format!(
-            "Nothing to migrate — {} already carries the `yidam routes` block, and \
-             `yidam regen` keeps it current.",
-            routes.file
-        );
-    }
-    if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        let _ = write!(
-            out,
-            "\n{} is left as it was. Paste this where its reading list belongs, then run \
-             `yidam regen`:\n\n{}",
-            routes.file, routes.block
-        );
-        return out;
-    }
-    let mut out = format!(
-        "{} {}\n  {}:{}-{}  replaced by the block\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        routes.file,
-        routes.line,
-        routes.line + routes.lines - 1,
-    );
-    for b in &routes.replaced {
-        let _ = writeln!(out, "    {b}");
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// The line for a file the hooks around a tool call go in, or `None` for any other.
-fn tool_hooks_line(f: &super::migrate_scaffold::ScaffoldFile) -> Option<String> {
-    let set = f.tool_hooks?;
-    let (file, called) = (&f.file, set.called());
-    if f.already {
-        return Some(format!("  {file}  already runs the {called}\n"));
-    }
-    let mut out = format!("  {file}  adds the {called}: {}\n", f.wrapped.join(", "));
-    if f.file == super::migrate_scaffold::CODEX_HOOKS {
-        out.push_str("    Codex skips them until you review them in `/hooks`\n");
-    }
-    Some(out)
-}
-
-/// A scaffold migration: each file, and what its region takes in.
-fn render_scaffold(r: &MigrateReport) -> String {
-    let mut out = String::new();
-    if !r.blocked.is_empty() {
-        let _ = writeln!(out, "Cannot migrate — {}:", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        let _ = write!(out, "\nNothing was written.");
-        return out;
-    }
-    let Some(scaffold) = &r.scaffold else {
-        return out;
-    };
-    if scaffold.nothing_to_do() {
-        let _ = writeln!(out, "Nothing to migrate:");
-    } else {
-        let verb = if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        };
-        let _ = writeln!(out, "{verb} {}:", r.summary);
-    }
-    for f in &scaffold.files {
-        if let Some(line) = tool_hooks_line(f) {
-            out.push_str(&line);
-            continue;
-        }
-        // Not a region: an entry point is created once, and a re-vendor never touches it.
-        if f.file == super::migrate_scaffold::GEMINI
-            || f.file == super::migrate_scaffold::VSCODE_MCP
-            || f.file == super::migrate_scaffold::ANTIGRAVITY_HOOKS
-            || f.file == super::migrate_scaffold::CODEX_HOOKS
-            || f.file == super::migrate_scaffold::CODEX_MCP
-            || f.file == super::native_skills::README
-        {
-            if f.already {
-                let _ = writeln!(out, "  {}  already in place", f.file);
-            } else {
-                let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
-                if f.file == super::migrate_scaffold::CODEX_HOOKS {
-                    let _ = writeln!(
-                        out,
-                        "    Codex runs them once you trust the project and, in `/hooks`, the hooks"
-                    );
-                }
-                if f.file == super::migrate_scaffold::CODEX_MCP {
-                    let _ = writeln!(out, "    Codex loads it once you trust the project");
-                }
-                if f.file == super::native_skills::README {
-                    let _ = writeln!(out, "    `yidam regen native-skills` then lists the skills");
-                }
-            }
-            continue;
-        }
-        // Not a region: the hooks are installed once and a re-vendor never touches them.
-        if f.file == super::migrate_scaffold::SETTINGS {
-            if f.already {
-                let _ = writeln!(out, "  {}  already runs the loop's hooks", f.file);
-            } else {
-                let _ = writeln!(
-                    out,
-                    "  {}  adds the loop's hooks: {}",
-                    f.file,
-                    f.wrapped.join(", ")
-                );
-            }
-            continue;
-        }
-        if f.absent {
-            let _ = writeln!(out, "  {}  absent, so there is nothing to mark", f.file);
-        } else if f.already {
-            let _ = writeln!(out, "  {}  already carries its region", f.file);
-        } else if f.owned {
-            let _ = writeln!(
-                out,
-                "  {}  carries none of the template's sections, so none of it is the re-vendor's",
-                f.file
-            );
-        } else if f.wrapped.is_empty() {
-            let _ = writeln!(
-                out,
-                "  {}  an empty region, which the next re-vendor fills with the corpus gate",
-                f.file
-            );
-        } else {
-            let _ = writeln!(
-                out,
-                "  {}  the region takes in: {}",
-                f.file,
-                f.wrapped.join(", ")
-            );
-        }
-    }
-    if scaffold.nothing_to_do() {
-        return out.trim_end().to_string();
-    }
-    let _ = write!(
-        out,
-        "\nEverything inside a region is replaced by the scaffold's at the next \
-         `mise run yidam-vendor-update`, so a step added inside one of those jobs or sections \
-         shows up in that diff as removed. Move it to a job or section of its own, outside.\n"
-    );
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
     }
     out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()

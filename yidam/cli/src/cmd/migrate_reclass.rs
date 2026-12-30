@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use yidam_core::yaml::Value;
 
+use super::migrate::render_edits;
 use super::migrate::{
     check_class, instances_of, ont_path, read_declaration, rel, slash, MigrateReport, Violation,
 };
@@ -652,6 +653,10 @@ impl<'a> Migration<'a> for &'a Split {
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
     }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
 }
 
 impl<'a> Migration<'a> for &'a Merge {
@@ -697,6 +702,10 @@ impl<'a> Migration<'a> for &'a Merge {
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
     }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
 }
 
 impl<'a> Migration<'a> for &'a Retire {
@@ -733,5 +742,8 @@ impl<'a> Migration<'a> for &'a Retire {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }

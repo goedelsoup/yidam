@@ -60,6 +60,7 @@
 
 use std::path::Path;
 
+use super::migrate::refused;
 use super::migrate::write_record;
 use super::migrate::MigrateReport;
 use super::migrate_op::{Counted, Kind, Migration, Site};
@@ -67,7 +68,9 @@ use super::propose::draft::{marked, strip, Marked, MARKER};
 use super::rename_filters::Change;
 use crate::findings::{self, Finding};
 use crate::paths::yidam_catalog_dir;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 /// The sentence a released binary wrapped every finding in.
 ///
@@ -329,6 +332,61 @@ impl<'a> Migration<'a> for Op {
         let files: BTreeSet<String> = report.findings.iter().map(|l| l.node.clone()).collect();
         write_record(at.root, self.kind(), report, files.into_iter().collect())
     }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A findings lift, by node rather than by finding.
+///
+/// One line per node, as `migrate references` renders its own and for the same reason: a reader deciding
+/// whether to apply this is asking which nodes change and what question moves on each.
+fn render(r: &MigrateReport) -> String {
+    if r.findings.is_empty() {
+        // Not "would migrate 0": this ran, and the corpus holding no legacy paragraph is the
+        // answer rather than the absence of one.
+        let mut out =
+            "Nothing to lift — no node carries a paragraph an earlier `propose` wrote.".to_string();
+        if r.prose_findings > 0 {
+            let _ = write!(
+                out,
+                "\n{} paragraph(s) reworded past recognition, left as prose.",
+                r.prose_findings
+            );
+        }
+        return out;
+    }
+    let mut by_node: BTreeMap<&str, Vec<&str>> = Default::default();
+    for l in &r.findings {
+        by_node.entry(&l.node).or_default().push(&l.check);
+    }
+    let mut out = format!(
+        "{} {}\n{} finding(s) across {} node(s)\n",
+        if r.applied {
+            "Migrated"
+        } else {
+            "Would migrate"
+        },
+        r.summary,
+        r.findings.len(),
+        by_node.len(),
+    );
+    for (node, checks) in &by_node {
+        let _ = writeln!(out, "  {node}  {}", checks.join(", "));
+    }
+    if r.prose_findings > 0 {
+        let _ = write!(
+            out,
+            "\n{} paragraph(s) reworded past recognition and left as prose. Those sentences are \
+             the author's now, and this migration will not guess where its own words ended.\n",
+            r.prose_findings
+        );
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

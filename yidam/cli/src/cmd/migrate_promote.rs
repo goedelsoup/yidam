@@ -16,6 +16,7 @@ use std::path::Path;
 use yidam_core::yaml::{Mapping, Value};
 
 use super::migrate::lost;
+use super::migrate::render_edits;
 use super::migrate::{
     check_class, instances_of, ont_path, property_level, property_owners, prose_mentions, rel,
     requote, MigrateReport, Requote, Violation,
@@ -1067,6 +1068,9 @@ impl<'a> Migration<'a> for &'a Promote {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }
 

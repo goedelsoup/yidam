@@ -25,6 +25,7 @@
 
 use std::path::Path;
 
+use super::migrate::refused;
 use super::migrate::{rel, MigrateReport};
 use super::migrate::{write_edits, write_record, Lines};
 use super::migrate_op::edited_files;
@@ -35,6 +36,8 @@ use crate::parse::{parse_frontmatter, CATALOG_LOCATION_KINDS_RETIRED};
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
 use crate::yaml_text::{raw_scalar_on, unquoted};
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 /// The kind every retired one becomes.
 const IDENTIFIER: &str = "identifier";
@@ -305,6 +308,57 @@ impl<'a> Migration<'a> for Op {
             None => Ok(()),
         }
     }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A locations migration, one line per location rather than one per edit.
+fn render(r: &MigrateReport) -> String {
+    let n = rewritten(r);
+    let mut out = if n == 0 {
+        // Not "would migrate 0": this ran, and found nothing to move.
+        "Nothing to migrate — no catalog location of kind `doi` or `pmc` is written in a form \
+         this rewrites.\n"
+            .to_string()
+    } else {
+        format!(
+            "{} {}\n{n} location(s) across {} entr(ies)\n",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+            r.edits
+                .iter()
+                .map(|e| e.file.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+        )
+    };
+    for e in &r.edits {
+        let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} location(s) NOT rewritten — `catalog-location-malformed` still reports \
+             these:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

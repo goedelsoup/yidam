@@ -12,6 +12,7 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
+use super::migrate::render_edits;
 use super::migrate::{
     check_class, instances_of, ont_path, prose_mentions, read_declaration, slash, MigrateReport,
     Violation,
@@ -696,6 +697,9 @@ impl<'a> Migration<'a> for &'a MoveProperty {
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
     }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
 }
 
 impl<'a> Migration<'a> for &'a MoveEdge {
@@ -732,5 +736,8 @@ impl<'a> Migration<'a> for &'a MoveEdge {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
+use super::migrate::render_edits;
 use super::migrate::{check_class, instances_of, ont_path, slash, MigrateReport};
 use super::migrate::{lands, lost};
 use super::migrate_blocks::Docs;
@@ -263,6 +264,9 @@ impl<'a> Migration<'a> for &'a RemoveProperty {
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
     }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
 }
 
 impl<'a> Migration<'a> for &'a RemoveEdge {
@@ -311,5 +315,8 @@ impl<'a> Migration<'a> for &'a RemoveEdge {
     }
     fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
         super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }

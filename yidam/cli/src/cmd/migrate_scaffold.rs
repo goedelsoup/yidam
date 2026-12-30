@@ -84,6 +84,7 @@ use super::migrate_tool_hooks::{Set, CLAUDE_ROOT, CODEX_ROOT};
 use super::native_skills;
 use super::rename::{join_lines, split_lines};
 use super::rename_filters::Change;
+use std::fmt::Write as _;
 
 /// The workflow, relative to the repository root.
 pub(crate) const CI: &str = ".github/workflows/ci.yml";
@@ -1187,6 +1188,135 @@ impl<'a> Migration<'a> for Op<'a> {
         let written = apply(at.root, self.entries, report)?;
         write_record(at.root, self.kind(), report, written)
     }
+    // Not behind the shared refusal: its own says that nothing was written.
+    fn render(report: &MigrateReport) -> String {
+        render(report)
+    }
+}
+
+/// The line for a file the hooks around a tool call go in, or `None` for any other.
+fn tool_hooks_line(f: &ScaffoldFile) -> Option<String> {
+    let set = f.tool_hooks?;
+    let (file, called) = (&f.file, set.called());
+    if f.already {
+        return Some(format!("  {file}  already runs the {called}\n"));
+    }
+    let mut out = format!("  {file}  adds the {called}: {}\n", f.wrapped.join(", "));
+    if f.file == CODEX_HOOKS {
+        out.push_str("    Codex skips them until you review them in `/hooks`\n");
+    }
+    Some(out)
+}
+
+/// A scaffold migration: each file, and what its region takes in.
+fn render(r: &MigrateReport) -> String {
+    let mut out = String::new();
+    if !r.blocked.is_empty() {
+        let _ = writeln!(out, "Cannot migrate — {}:", r.summary);
+        for b in &r.blocked {
+            let _ = writeln!(out, "  {b}");
+        }
+        let _ = write!(out, "\nNothing was written.");
+        return out;
+    }
+    let Some(scaffold) = &r.scaffold else {
+        return out;
+    };
+    if scaffold.nothing_to_do() {
+        let _ = writeln!(out, "Nothing to migrate:");
+    } else {
+        let verb = if r.applied {
+            "Migrated"
+        } else {
+            "Would migrate"
+        };
+        let _ = writeln!(out, "{verb} {}:", r.summary);
+    }
+    for f in &scaffold.files {
+        if let Some(line) = tool_hooks_line(f) {
+            out.push_str(&line);
+            continue;
+        }
+        // Not a region: an entry point is created once, and a re-vendor never touches it.
+        if f.file == GEMINI
+            || f.file == VSCODE_MCP
+            || f.file == ANTIGRAVITY_HOOKS
+            || f.file == CODEX_HOOKS
+            || f.file == CODEX_MCP
+            || f.file == super::native_skills::README
+        {
+            if f.already {
+                let _ = writeln!(out, "  {}  already in place", f.file);
+            } else {
+                let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
+                if f.file == CODEX_HOOKS {
+                    let _ = writeln!(
+                        out,
+                        "    Codex runs them once you trust the project and, in `/hooks`, the hooks"
+                    );
+                }
+                if f.file == CODEX_MCP {
+                    let _ = writeln!(out, "    Codex loads it once you trust the project");
+                }
+                if f.file == super::native_skills::README {
+                    let _ = writeln!(out, "    `yidam regen native-skills` then lists the skills");
+                }
+            }
+            continue;
+        }
+        // Not a region: the hooks are installed once and a re-vendor never touches them.
+        if f.file == SETTINGS {
+            if f.already {
+                let _ = writeln!(out, "  {}  already runs the loop's hooks", f.file);
+            } else {
+                let _ = writeln!(
+                    out,
+                    "  {}  adds the loop's hooks: {}",
+                    f.file,
+                    f.wrapped.join(", ")
+                );
+            }
+            continue;
+        }
+        if f.absent {
+            let _ = writeln!(out, "  {}  absent, so there is nothing to mark", f.file);
+        } else if f.already {
+            let _ = writeln!(out, "  {}  already carries its region", f.file);
+        } else if f.owned {
+            let _ = writeln!(
+                out,
+                "  {}  carries none of the template's sections, so none of it is the re-vendor's",
+                f.file
+            );
+        } else if f.wrapped.is_empty() {
+            let _ = writeln!(
+                out,
+                "  {}  an empty region, which the next re-vendor fills with the corpus gate",
+                f.file
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "  {}  the region takes in: {}",
+                f.file,
+                f.wrapped.join(", ")
+            );
+        }
+    }
+    if scaffold.nothing_to_do() {
+        return out.trim_end().to_string();
+    }
+    let _ = write!(
+        out,
+        "\nEverything inside a region is replaced by the scaffold's at the next \
+         `mise run yidam-vendor-update`, so a step added inside one of those jobs or sections \
+         shows up in that diff as removed. Move it to a job or section of its own, outside.\n"
+    );
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]
