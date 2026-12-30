@@ -491,6 +491,9 @@ fn land_gather(
 /// inputs moved would be stale the moment it landed, so nothing lands and the next run
 /// builds it again.
 ///
+/// A record the tip holds in a later format is refused too (#3301): the pod read its pin, and a
+/// later yidam may have landed there since.
+///
 /// [`held_paths`]: crate::cmd::intersect::land::held_paths
 #[allow(clippy::too_many_arguments)]
 fn land_intersect(
@@ -503,7 +506,7 @@ fn land_intersect(
     push: &PushAuth,
     store: &dyn Store,
 ) -> Result<Landed> {
-    use crate::cmd::intersect::land::{held_paths, one_segment, record_path, who};
+    use crate::cmd::intersect::land::{held_paths, one_segment, record_path, refuse_later, who};
     let refuse = |why: String| -> Result<Landed> {
         bail!("{why}\n  An intersection lands its record and nothing else; nothing was landed.")
     };
@@ -602,6 +605,12 @@ fn land_intersect(
         attempts += 1;
         let tip = remote_tip(root, &target, push)?;
         let wanted_parent = tip.clone().unwrap_or_else(|| claim.input.clone());
+        let there = format!("{wanted_parent}:{record}");
+        let held = crate::cmd::lint::history::files_at(root, std::slice::from_ref(&there))?;
+        if let Some(text) = held.get(&there) {
+            let pin = crate::newer::PinAt::Commit(root.to_path_buf(), wanted_parent.clone());
+            refuse_later(&there, text.as_bytes(), &pin)?;
+        }
         let candidate_parent = git(root, None, &["rev-parse", &format!("{candidate}^")], None)?;
         if candidate_parent != wanted_parent {
             match reparent(
