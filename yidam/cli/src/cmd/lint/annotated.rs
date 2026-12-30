@@ -63,6 +63,7 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
     let root = crate::paths::resolve_root(root)?;
     crate::paths::require_yidam_repo(&root)?;
     super::refuse_unloadable(&root, &crate::config::Config::at(&root))?;
+    crate::git::subjects::refuse_unknown_range(&root, opts.range.as_deref())?;
 
     let all = super::run_checks(&root, opts);
     let (report, d) = super::gated_report(&root, &all, opts.warn_only)?;

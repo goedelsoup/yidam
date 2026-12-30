@@ -105,6 +105,9 @@ tabs). Before first use, an explicit consent card: model name, download size
 and enable" action and a ghost "Not now". No download starts without consent.
 
 Thread: user turns right-aligned ui font; assistant turns serif, streamed.
+The model is given the index's five best rows. With no index loaded it is given
+what the corpus holds, then the nodes themselves: those sharing words with the
+question first, then the rest, up to 8,000 bytes. A small corpus fits whole.
 Below each assistant turn, a **sources row**: node chips (label + class
 badge) for every node passed as context — click opens detail. Grounding is
 visible, always.
