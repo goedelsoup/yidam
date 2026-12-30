@@ -4239,6 +4239,9 @@ re-deriving it from `holds`. A `holds` edit made after the push would otherwise 
 somewhere the bytes are not. That is a mutable ref wearing a lock file's clothes — the one thing
 this design exists to avoid.
 
+A later yidam may add a key to this file. A push that would change an entry then stops with exit
+code 2 and names the key. It sends nothing, because writing the file would drop the key.
+
 #### What `push --index` refuses
 
 **An index is not a file that happens to sit in `.yidam/index/`.** It is a re-encoding of

@@ -365,6 +365,35 @@ pub fn load_lock(root: &Path) -> Result<DerivedLock> {
     Ok(lock)
 }
 
+/// Refuse to rewrite a lock that holds a key this binary does not know (#3296): the write would
+/// drop it. A new field does not move `format_version`, so [`load_lock`] reads such a lock.
+///
+/// Asked before the bytes are sent. A lock refused afterwards would leave them in a store with
+/// nothing that names them.
+pub(crate) fn refuse_unknown_keys(root: &Path) -> Result<()> {
+    let path = lock_path(root);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let held: toml::Table =
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let mut unknown = crate::record_format::UnknownKeys::new(".yidam/index.lock");
+    unknown.note::<DerivedLock>("", held.keys().map(String::as_str));
+    for d in [Derived::Index, Derived::Embeddings, Derived::Bundle] {
+        if let Some(entry) = held.get(d.kind()).and_then(toml::Value::as_table) {
+            let under = format!("{}.", d.kind());
+            unknown.note::<Entry>(&under, entry.keys().map(String::as_str));
+        }
+    }
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    unknown
+        .refuse()
+        .map_err(|e| crate::newer::explain(e.into(), &pin))
+}
+
+/// Write the lock whole. A caller that changes an entry asks [`refuse_unknown_keys`] first.
 pub fn save_lock(root: &Path, lock: &DerivedLock) -> Result<()> {
     let path = lock_path(root);
     if let Some(parent) = path.parent() {

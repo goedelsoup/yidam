@@ -371,6 +371,32 @@ fn pack(root: &Path, d: vault::Derived, cache: &Cache) -> Result<(Staging, Conte
     Ok((staging, hash, bytes))
 }
 
+/// The entry that records a packed artifact in the vault `name`.
+///
+/// Refused where the lock would have to change for it and holds a key this binary does not know
+/// (#3296). An entry the lock already has changes nothing, so it is not refused.
+fn entry_of(
+    root: &Path,
+    d: vault::Derived,
+    (hash, bytes): (&ContentHash, u64),
+    name: &str,
+    lock: &vault::DerivedLock,
+) -> Result<vault::Entry> {
+    let entry = vault::Entry {
+        sha256: hash.as_str().to_string(),
+        bytes,
+        vault: name.to_string(),
+        model: match d {
+            vault::Derived::Index => index_meta(root, "model_name"),
+            _ => None,
+        },
+    };
+    if lock.get(d) != Some(&entry) {
+        vault::refuse_unknown_keys(root)?;
+    }
+    Ok(entry)
+}
+
 /// `--dry-run` with a derived flag: pack and hash, to name the digest that would be sent, and
 /// stop there. No store is opened and nothing is filed in the cache (#1615).
 fn rehearse_derived(
@@ -393,6 +419,7 @@ fn rehearse_derived(
             };
             let (staging, hash, bytes) = pack(root, d, cache)?;
             drop(staging);
+            entry_of(root, d, (&hash, bytes), name, lock)?;
             let recorded = lock.get(d).is_some_and(|e| e.sha256 == hash.as_str());
             log.push(DerivedStep::WouldSend {
                 d,
@@ -445,6 +472,8 @@ fn send_derived(
                 continue;
             };
             let (staging, hash, bytes) = pack(root, d, cache)?;
+            // Before the send: bytes that no lock can name are bytes nothing finds.
+            let entry = entry_of(root, d, (&hash, bytes), name, lock)?;
             cache.put_file(&staging.0, &hash)?;
             drop(staging);
 
@@ -464,15 +493,6 @@ fn send_derived(
                     vault: name.to_string(),
                 });
             }
-            let entry = vault::Entry {
-                sha256: hash.as_str().to_string(),
-                bytes,
-                vault: name.to_string(),
-                model: match d {
-                    vault::Derived::Index => index_meta(root, "model_name"),
-                    _ => None,
-                },
-            };
             if lock.get(d) != Some(&entry) {
                 lock.set(d, entry.clone());
                 changed = true;
