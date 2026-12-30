@@ -564,6 +564,126 @@ fn a_built_index_or_bundle_does_not_move_the_gate() {
     );
 }
 
+/// The line the fixture's `yidam status` block holds.
+fn status_block(root: &Path) -> String {
+    let text = readme(root);
+    let (_, rest) = text.split_once("<!-- REGEN: yidam status").unwrap();
+    let (_, rest) = rest.split_once("-->\n").unwrap();
+    rest.split_once("\n<!-- /REGEN -->").unwrap().0.to_string()
+}
+
+/// [`fixture`] with a source that has a TTL and no `retrieved:`, so the commit that last touched
+/// its file dates it, and every block current. The fixture's commits are at a fixed date long
+/// past, so the source has expired.
+fn with_an_aged_source() -> tempfile::TempDir {
+    let tmp = fixture();
+    let root = tmp.path();
+    aged_source(root, "As first read.");
+    commit_current(root, "establish: a source with a TTL");
+    tmp
+}
+
+fn aged_source(root: &Path, body: &str) {
+    std::fs::write(
+        root.join(".yidam/catalog/aged.md"),
+        format!(
+            "---\nname: aged\ndescription: A source.\nobtained: true\nttl_days: 30\n---\n\n\
+             # aged\n\n{body}\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// Commit the work tree at the fixed date with every block regenerated into the same commit.
+fn commit_current(root: &Path, message: &str) {
+    use common::git::{git, git_at, FIXTURE_DATE};
+    git(root, &["add", "-A"]);
+    git_at(root, &["commit", "-q", "-m", message], FIXTURE_DATE);
+    assert_eq!(run(root, &["regen"]).code, 0);
+    git(root, &["add", "-A"]);
+    git_at(
+        root,
+        &["commit", "-q", "--amend", "-m", message],
+        FIXTURE_DATE,
+    );
+}
+
+fn catalog_expired(root: &Path) -> u64 {
+    let report = run(root, &["status", "--format", "json"]).json();
+    report["catalog_expired"].as_u64().unwrap()
+}
+
+/// One tree, two commit dates, one block (#3180).
+///
+/// A pull request edits a source that has a TTL and no `retrieved:`. Its blocks are current and
+/// `--check` passes on the branch. A squash merge puts the same tree on `main` under today's date,
+/// and the source is then as old as that commit. While the block held the count of expired
+/// sources, `--check` passed on the pull request and failed on `main`.
+#[test]
+fn a_squash_merge_leaves_the_status_block_current() {
+    use common::git::{git, out};
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    git(root, &["switch", "-q", "-c", "edit"]);
+    aged_source(root, "As read again.");
+    commit_current(root, "revise: the source");
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "on the branch: {}", check.stdout);
+    let tree = out(root, &["rev-parse", "HEAD^{tree}"]);
+    let on_branch = catalog_expired(root);
+
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["merge", "-q", "--squash", "edit"]);
+    git(root, &["commit", "-q", "-m", "revise: the source (#1)"]);
+    assert_eq!(out(root, &["rev-parse", "HEAD^{tree}"]), tree);
+    assert_eq!(
+        (on_branch, catalog_expired(root)),
+        (1, 0),
+        "the squash did not move the source's age, so nothing here was varied"
+    );
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "after the squash merge: {}", check.stdout);
+}
+
+/// The count left the block and nothing else (#3180): `status` still prints it, as prose and as
+/// JSON, and still names no stale block.
+#[test]
+fn an_expired_source_is_counted_on_demand_and_not_in_the_block() {
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    let block = status_block(root);
+    assert!(block.contains(" · 3 sources · claims "), "{block}");
+    let said = run(root, &["status"]);
+    assert_eq!(
+        said.stdout.trim_end(),
+        block.replace("3 sources", "3 sources · 1 expired")
+    );
+    assert_eq!(said.stderr, "");
+    assert_eq!(catalog_expired(root), 1);
+}
+
+/// A README written before #3180 holds the cell. It reads stale until `regen` writes it once.
+#[test]
+fn a_block_holding_the_expired_cell_is_stale_once() {
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    let old = status_block(root).replace("3 sources · claims", "3 sources · 1 expired · claims");
+    let text = readme(root).replace(&status_block(root), &old);
+    std::fs::write(root.join("README.md"), text).unwrap();
+    assert!(status_block(root).contains("1 expired"));
+
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 1, "{}", check.stdout);
+    assert!(
+        check.stdout.contains("README.md  (status)"),
+        "{}",
+        check.stdout
+    );
+    assert_eq!(run(root, &["regen", "status"]).code, 0);
+    assert!(!status_block(root).contains("expired"), "{}", readme(root));
+    assert_eq!(run(root, &["regen", "--check"]).code, 0);
+}
+
 /// The measurement is not lost — it moved to stdout, where being current is the point.
 ///
 /// The other half of the repair above, and the one that keeps it from being a deletion. A

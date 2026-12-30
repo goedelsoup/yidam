@@ -217,6 +217,7 @@ yidam regen --check   # what CI runs — reports staleness, writes nothing
 ```
 
 Use `yidam status` or `yidam open-questions` to preview a block without editing files.
+`yidam status` also prints how many sources have expired, which the block does not hold.
 Run `yidam regen status` or `yidam regen open-questions` to update just that block.
 
 **`this is a shallow clone, and a REGEN block cannot be generated from one`.** The block reports
