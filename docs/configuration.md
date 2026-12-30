@@ -1176,7 +1176,9 @@ lines, so the history grows with distinct tools and nodes rather than with traff
 node keeps how often it came back, and loses which call it came back with. The fold never
 truncates the file. It remembers how many bytes it has counted, and takes only complete lines past
 that point. A line a server is writing during the fold is the next fold's, so none is lost or
-counted twice. With nothing new, it writes no commit, so it is safe on a clock. `yidam record`
+counted twice. A key this yidam does not know stops the fold with exit code 2. The tracked file
+is left as it is. A later yidam may have added the key, and writing the file would drop it. With
+nothing new, the fold writes no commit, so it is safe on a clock. `yidam record`
 then reads both: the committed counts, and whatever the file has gained since. Deleting
 `calls.jsonl` after a fold loses nothing, but only the operator knows no server is still writing to
 it. Delete that file and not the directory, because [the question secret](#the-question-secret) is
