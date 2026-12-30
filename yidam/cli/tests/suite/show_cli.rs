@@ -271,3 +271,46 @@ fn a_class_file_that_cannot_be_read_stops_a_show() {
     let (_, stderr, code) = e.run(&["show", "reach/tailwater"]);
     assert_eq!(code, 0, "{stderr}");
 }
+
+/// `claims` and `status` count one node alike, where its prose uses the word its `claim_tag`
+/// holds (#3177). `claims` left out the tagged sentence after that word.
+#[test]
+fn claims_and_status_count_the_same_open_claims() {
+    let e = Example::materialize("streamflow");
+    let at = e.path().join(".yidam/corpus/concept/hydropeaking.yml");
+    let node = |tag: &str| {
+        format!(
+            "class: concept\nlabel: Hydropeaking\ndescription: |\n  Left open, then reopened. \
+             First. [open]\n\n  Second. [open]\nproperties:\n  claim_tag: {tag}\nlinks:\n  \
+             - target: ../concept.ont.yml\n    relationship: instance-of\n"
+        )
+    };
+    let count = |args: &[&str], field: &str| {
+        let (out, stderr, code) = e.run(args);
+        assert_eq!(code, 0, "{stderr}");
+        payload(&out)[field].as_u64().unwrap()
+    };
+    for tag in ["open", "\"open\"", "\"[open]\""] {
+        std::fs::write(&at, node(tag)).unwrap();
+        let args = [
+            "claims",
+            "--node",
+            "concept/hydropeaking",
+            "--standing",
+            "open",
+        ];
+        let (out, stderr, code) = e.run(&args);
+        assert_eq!(code, 0, "{stderr}");
+        for said in ["First.", "Second."] {
+            assert!(out.contains(said), "{tag}, {said}: {out}");
+        }
+        let args = [&args[..], &["--format", "json"]].concat();
+        assert_eq!(count(&args, "total"), 3, "{tag}");
+        // The whole corpus, each way. `claims` lists the edges' tags too.
+        let status = ["status", "--format", "json"];
+        let edges = count(&status, "edge_claims_open");
+        let all = ["claims", "--standing", "open", "--format", "json"];
+        let listed = count(&all, "total");
+        assert_eq!(listed, count(&status, "claims_open") + edges, "{tag}");
+    }
+}
