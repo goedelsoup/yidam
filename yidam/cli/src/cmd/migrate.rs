@@ -64,6 +64,15 @@
 //! reflowed, key order normalized. The diff a reviewer reads is the whole value of an
 //! epistemic commit, and a migration that produced a thousand-line diff for a two-field
 //! change would not be read at all.
+//!
+//! # One type per operation
+//!
+//! [`Operation`] is what the command line names. [`Operation::op`] matches each variant to the
+//! type that performs it, and that type answers [`Migration`]: how it plans, what its commit
+//! subject counts, how it writes, how its report reads. None of those has a default, so a new
+//! operation does not build until it has said each (#2702). The seven that lift a corpus off an
+//! old shape also say which release introduced them, and [`super::migrate_lifts`] holds when
+//! each one goes.
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,6 +83,7 @@ use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::migrate_blocks::Unaliased;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
@@ -187,131 +197,112 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// Whether this changes a class definition, and so belongs to a decision record.
+    /// The type that performs this, behind the questions every operation answers.
     ///
-    /// Every variant is named, so a new operation cannot be added without answering.
-    pub(crate) fn changes_a_class(&self) -> bool {
+    /// The one place an operation is matched to what does it. Every variant is named, so a new
+    /// one does not compile until it has a type, and that type does not until it answers each.
+    pub(crate) fn op(&self) -> Box<dyn Migration<'_> + '_> {
         match self {
-            Self::ClassRename { .. }
-            | Self::PropertyRename { .. }
-            | Self::PropertyRetype { .. }
-            | Self::ValueRename { .. }
-            | Self::EdgeRetarget { .. }
-            | Self::Promote(_)
-            | Self::MoveProperty(_)
-            | Self::MoveEdge(_)
-            | Self::RemoveProperty(_)
-            | Self::RemoveEdge(_)
-            | Self::Split(_)
-            | Self::Merge(_)
-            | Self::Retire(_) => true,
-            Self::References
-            | Self::Findings
-            | Self::Routes
-            | Self::Scaffold { .. }
-            | Self::Locations
-            | Self::Pins
-            | Self::UsedBy => false,
-        }
-    }
-
-    /// Whether the plan holds whole files, which [`super::migrate_restructure::apply`] writes.
-    fn restructures(&self) -> bool {
-        matches!(
-            self,
-            Self::Promote(_)
-                | Self::MoveProperty(_)
-                | Self::MoveEdge(_)
-                | Self::RemoveProperty(_)
-                | Self::RemoveEdge(_)
-                | Self::Split(_)
-                | Self::Merge(_)
-                | Self::Retire(_)
-                // Its plan may take a mirror out of a class file (#3051).
-                | Self::EdgeRetarget { .. }
-        )
-    }
-
-    /// The kind, as the migration record and the report name it.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::ClassRename { .. } => "class-rename",
-            Self::PropertyRename { .. } => "property-rename",
-            Self::PropertyRetype { .. } => "property-retype",
-            Self::ValueRename { .. } => "value-rename",
-            Self::EdgeRetarget { .. } => "edge-retarget",
-            Self::Promote(_) => "promote",
-            Self::MoveProperty(_) => "move-property",
-            Self::MoveEdge(_) => "move-edge",
-            Self::RemoveProperty(_) => "remove-property",
-            Self::RemoveEdge(_) => "remove-edge",
-            Self::Split(_) => "split",
-            Self::Merge(_) => "merge",
-            Self::Retire(_) => "retire",
-            Self::References => "references",
-            Self::Findings => "findings",
-            Self::Routes => "routes",
-            Self::Scaffold { .. } => "scaffold",
-            Self::Locations => "locations",
-            Self::Pins => "pins",
-            Self::UsedBy => "used-by",
-        }
-    }
-
-    /// One line, for the commit subject and the record's summary.
-    pub fn summary(&self) -> String {
-        match self {
-            Self::ClassRename { old, new } => format!("class `{old}` → `{new}`"),
+            Self::ClassRename { old, new } => Box::new(ClassRename { old, new }),
             Self::PropertyRename { class, old, new } => {
-                format!("`{class}.{old}` → `{class}.{new}`")
+                Box::new(PropertyRename { class, old, new })
             }
             Self::PropertyRetype {
                 class,
                 property,
                 new_type,
-            } => format!("`{class}.{property}` is now `{new_type}`"),
+            } => Box::new(PropertyRetype {
+                class,
+                property,
+                new_type,
+            }),
             Self::ValueRename {
                 class,
                 property,
                 from,
                 to,
-            } => format!("`{class}.{property}`: `{from}` → `{to}`"),
+            } => Box::new(ValueRename {
+                class,
+                property,
+                from,
+                to,
+            }),
             Self::EdgeRetarget {
                 class,
                 relationship,
                 new_target,
-            } => format!("`{class}` — `{relationship}` now targets `{new_target}`"),
-            Self::Promote(p) => p.summary(),
-            Self::MoveProperty(m) => m.summary(),
-            Self::MoveEdge(m) => m.summary(),
-            Self::RemoveProperty(m) => m.summary(),
-            Self::RemoveEdge(m) => m.summary(),
-            Self::Split(m) => m.summary(),
-            Self::Merge(m) => m.summary(),
-            Self::Retire(m) => m.summary(),
-            // Replaced once planned: what this migration *is* is how much of the corpus it
-            // reaches, which is not known until the corpus has been read. This stable form is
-            // what `free_stem` slugs, so it must not begin with the operation's own name —
-            // `references-references-out-of-evidence-tags.yml` is a filename a corpus keeps.
-            Self::References => "evidence tags into the reference field".to_string(),
-            // Replaced once planned, for the reason above, and a stable form that does not
-            // begin with the operation's own name for the same one.
-            Self::Findings => "legacy propose paragraphs into records".to_string(),
-            // Replaced once planned, and for the same reasons as the two above.
-            Self::Routes => "AGENTS.md reading list into a generated block".to_string(),
-            // A stable form that does not begin with the operation's own name, as above.
-            Self::Scaffold { .. } => {
-                "ci.yml and CLAUDE.md regions a re-vendor updates, and the loop's \
-                               hooks in .claude/settings.json"
-                    .to_string()
-            }
-            // A stable form that does not begin with the operation's own name, as above.
-            Self::Locations => "doi and pmc catalog locations into identifiers".to_string(),
-            // A stable form that does not begin with the operation's own name, as above.
-            Self::Pins => "reads dated in catalog prose into commit pins".to_string(),
-            // A stable form that does not begin with the operation's own name, as above.
-            Self::UsedBy => "stored citer lists out of the catalog".to_string(),
+            } => Box::new(EdgeRetarget {
+                class,
+                relationship,
+                new_target,
+            }),
+            Self::Promote(m) => Box::new(m),
+            Self::MoveProperty(m) => Box::new(m),
+            Self::MoveEdge(m) => Box::new(m),
+            Self::RemoveProperty(m) => Box::new(m),
+            Self::RemoveEdge(m) => Box::new(m),
+            Self::Split(m) => Box::new(m),
+            Self::Merge(m) => Box::new(m),
+            Self::Retire(m) => Box::new(m),
+            Self::References => Box::new(super::migrate_references::Op),
+            Self::Findings => Box::new(super::migrate_findings::Op),
+            Self::Routes => Box::new(super::migrate_routes::Op),
+            Self::Scaffold { entries } => Box::new(super::migrate_scaffold::Op { entries }),
+            Self::Locations => Box::new(super::migrate_locations::Op),
+            Self::Pins => Box::new(super::migrate_pins::Op),
+            Self::UsedBy => Box::new(super::migrate_used_by::Op),
         }
+    }
+
+    /// Whether this changes a class definition, and so belongs to a decision record.
+    pub(crate) fn changes_a_class(&self) -> bool {
+        self.op().changes_a_class()
+    }
+
+    /// The kind, as the migration record and the report name it.
+    pub fn kind(&self) -> Kind {
+        self.op().kind()
+    }
+}
+
+/// An operation is performed by the type [`Operation::op`] names, so it answers as that does.
+impl<'a> Migration<'a> for &'a Operation {
+    fn kind(&self) -> Kind {
+        self.op().kind()
+    }
+    fn summary(&self) -> String {
+        self.op().summary()
+    }
+    fn changes_a_class(&self) -> bool {
+        self.op().changes_a_class()
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        self.op().lifts()
+    }
+    fn restructures(&self) -> bool {
+        self.op().restructures()
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        self.op().plan(at, report)
+    }
+    fn goal_changes(
+        &self,
+        at: Site<'_>,
+        report: &MigrateReport,
+    ) -> Vec<rename_filters::Change<'a>> {
+        self.op().goal_changes(at, report)
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        self.op().renames_class()
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        self.op().counted(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        self.op().apply(at, report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_migrate(report)
     }
 }
 
@@ -331,7 +322,7 @@ pub struct Violation {
 pub struct MigrateReport {
     pub corpus_dir: String,
     /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
-    pub operation: &'static str,
+    pub operation: Kind,
     pub summary: String,
     /// Whether anything was written. False for `--dry-run`, and false whenever `blocked` is
     /// non-empty.
@@ -445,6 +436,12 @@ pub(super) fn slash(p: &Path) -> String {
 
 impl MigrateReport {
     pub(super) fn new(root: &Path, corpus: &Path, op: &Operation) -> Self {
+        Self::of(Site { root, corpus }, &*op.op())
+    }
+
+    /// An empty report of `op`, named for the first record no earlier run of it took.
+    pub(super) fn of(at: Site<'_>, op: &dyn Migration<'_>) -> Self {
+        let Site { root, corpus } = at;
         Self {
             corpus_dir: slash(corpus.strip_prefix(root).unwrap_or(corpus)),
             operation: op.kind(),
@@ -767,155 +764,15 @@ pub(super) fn rel(root: &Path, path: &Path) -> String {
 // ── planning ──────────────────────────────────────────────────────────────────
 
 pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport {
-    let mut report = MigrateReport::new(root, corpus, op);
-    match op {
-        Operation::ClassRename { old, new } => {
-            plan_class_rename(root, corpus, old, new, &mut report)
-        }
-        Operation::PropertyRename { class, old, new } => {
-            plan_property_rename(root, corpus, class, old, new, &mut report)
-        }
-        Operation::PropertyRetype {
-            class,
-            property,
-            new_type,
-        } => plan_property_retype(root, corpus, class, property, new_type, &mut report),
-        Operation::ValueRename {
-            class,
-            property,
-            from,
-            to,
-        } => plan_value_rename(root, corpus, class, property, from, to, &mut report),
-        Operation::EdgeRetarget {
-            class,
-            relationship,
-            new_target,
-        } => plan_edge_retarget(root, corpus, class, relationship, new_target, &mut report),
-        Operation::Promote(p) => super::migrate_promote::plan(root, corpus, p, &mut report),
-        Operation::MoveProperty(m) => {
-            super::migrate_move::plan_property(root, corpus, m, &mut report)
-        }
-        Operation::MoveEdge(m) => super::migrate_move::plan_edge(root, corpus, m, &mut report),
-        Operation::RemoveProperty(m) => {
-            super::migrate_remove::plan_property(root, corpus, m, &mut report)
-        }
-        Operation::RemoveEdge(m) => super::migrate_remove::plan_edge(root, corpus, m, &mut report),
-        Operation::Split(m) => super::migrate_reclass::plan_split(root, corpus, m, &mut report),
-        Operation::Merge(m) => super::migrate_reclass::plan_merge(root, corpus, m, &mut report),
-        Operation::Retire(m) => super::migrate_reclass::plan_retire(root, corpus, m, &mut report),
-        Operation::References => {
-            super::migrate_references::plan(root, corpus, &mut report);
-            report.summary = super::migrate_references::summary(&report);
-        }
-        Operation::Findings => {
-            super::migrate_findings::plan(root, corpus, &mut report);
-            report.summary = super::migrate_findings::summary(&report);
-        }
-        Operation::Routes => {
-            super::migrate_routes::plan(root, &mut report);
-            report.summary = super::migrate_routes::summary(&report);
-        }
-        Operation::Scaffold { entries } => {
-            super::migrate_scaffold::plan(root, entries, &mut report);
-            report.summary = super::migrate_scaffold::summary(entries);
-        }
-        Operation::Locations => super::migrate_locations::plan(root, &mut report),
-        Operation::Pins => super::migrate_pins::plan(root, &mut report),
-        Operation::UsedBy => super::migrate_used_by::plan(root, &mut report),
-    }
+    let (at, op) = (Site { root, corpus }, op.op());
+    let op = &*op;
+    let mut report = MigrateReport::of(at, op);
+    op.plan(at, &mut report);
     check_moves(root, &mut report);
     plan_bench_sets(root, op, &mut report);
-    plan_goal_filters(root, corpus, op, &mut report);
+    plan_goal_filters(at, op, &mut report);
     if report.blocked.is_empty() {
-        // A reference lift's unit of work is a reference and not an edit: only the tags it
-        // collapses are edits, so counting those would report a third of what it did.
-        let (count, unit, files) = if matches!(op, Operation::References) {
-            (
-                report.lifted.len(),
-                "reference",
-                report
-                    .lifted
-                    .iter()
-                    .map(|l| l.node.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        } else if matches!(op, Operation::Findings) {
-            // A findings lift makes no edits at all: its unit is a paragraph replaced by a
-            // record, and counting edits would report that it did nothing.
-            (
-                report.findings.len(),
-                "finding",
-                report
-                    .findings
-                    .iter()
-                    .map(|l| l.node.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        } else if let Some(routes) = &report.routes {
-            // A routes migration makes no edits either: its unit is a bullet of the list the
-            // block replaces, in the one file it writes.
-            (
-                routes.replaced.len(),
-                "bullet",
-                usize::from(!routes.already),
-            )
-        } else if matches!(op, Operation::Locations) {
-            // Two edits per location, one when its value already carried the scheme: counting
-            // edits would report a number that means neither.
-            (
-                super::migrate_locations::rewritten(&report),
-                "location",
-                report
-                    .edits
-                    .iter()
-                    .map(|e| e.file.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        } else if matches!(op, Operation::Pins) {
-            // One or two inserted lines per location: counting them would report a number that
-            // means neither.
-            (
-                super::migrate_pins::pinned(&report),
-                "pin",
-                report
-                    .edits
-                    .iter()
-                    .map(|e| e.file.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        } else if matches!(op, Operation::UsedBy) {
-            // One edit per deleted line: the unit is the list, one per entry.
-            let n = super::migrate_used_by::deleted(&report);
-            (n, "list", n)
-        } else if let Some(scaffold) = &report.scaffold {
-            // Nor a scaffold migration: its unit is a file given a region.
-            let n = scaffold.files.iter().filter(|f| f.to_write()).count();
-            (n, "file", n)
-        } else if matches!(op, Operation::Promote(_)) {
-            // Its unit is a node written; the edits are the lists those came out of.
-            (
-                super::migrate_promote::promoted(&report),
-                "node",
-                report.changes.len(),
-            )
-        } else if let Some((n, unit)) = report.units {
-            (n, unit, report.changes.len())
-        } else {
-            (
-                report.edits.len(),
-                "edit",
-                report
-                    .edits
-                    .iter()
-                    .map(|e| e.file.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        };
+        let Counted { count, unit, files } = op.counted(&report);
         report.commit_subject = format!(
             "migrate: {} ({count} {unit}(s) across {files} file(s))",
             // A subject is one line, and a value may hold a line break.
@@ -967,7 +824,7 @@ fn check_moves(root: &Path, report: &mut MigrateReport) {
 /// Read off the planned moves and not asked of each operation, so an operation that starts
 /// moving nodes is covered without being named here. Today those are a class rename, a split
 /// and a merge.
-fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
+fn plan_bench_sets(root: &Path, op: &dyn Migration<'_>, report: &mut MigrateReport) {
     let node = |path: &str| {
         crate::corpus::id::NodeId::of_rel(path)
             .filter(|_| !path.ends_with(".ont.yml"))
@@ -978,10 +835,7 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
         .iter()
         .filter_map(|m| Some((node(&m.from)?, node(&m.to)?)))
         .collect();
-    let class = match op {
-        Operation::ClassRename { old, new } => Some((old.as_str(), new.as_str())),
-        _ => None,
-    };
+    let class = op.renames_class();
     // A class with no instances moves no node, and a goal's query can still name it.
     if (ids.is_empty() && class.is_none()) || !report.blocked.is_empty() {
         return;
@@ -1018,15 +872,15 @@ fn plan_bench_sets(root: &Path, op: &Operation, report: &mut MigrateReport) {
 
 /// Follow a renamed property or value into the filters of the goal set's queries, and name each
 /// goal this affects and cannot rewrite (#2887, #2931).
-fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) {
+fn plan_goal_filters(at: Site<'_>, op: &dyn Migration<'_>, report: &mut MigrateReport) {
     if !report.blocked.is_empty() {
         return;
     }
-    let changes = filter_changes(root, corpus, op, report);
+    let changes = op.goal_changes(at, report);
     if changes.is_empty() {
         return;
     }
-    let done = rename_questions::refilter(root, &changes);
+    let done = rename_questions::refilter(at.root, &changes);
     report.edits.extend(done.edits);
     // A split and a merge read the set for its ids already, and named it there if it does not read.
     let named = |u: &Unhandled| report.unhandled.iter().any(|v| v.file == u.file);
@@ -1037,146 +891,393 @@ fn plan_goal_filters(root: &Path, corpus: &Path, op: &Operation, report: &mut Mi
     report.unhandled.extend(done.left);
 }
 
-/// What `op` changes that a goal's query may name, or nothing.
-fn filter_changes<'a>(
-    root: &Path,
-    corpus: &Path,
-    op: &'a Operation,
-    report: &MigrateReport,
-) -> Vec<rename_filters::Change<'a>> {
-    use rename_filters::{Change, Links};
-    // Planned, so the class file parsed: this reads it again as it still is.
-    let declared =
-        |class: &str| read_declaration(corpus, class, &mut MigrateReport::new(root, corpus, op));
-    let edges = |class: &str| declared(class).map(|c| c.edges).unwrap_or_default();
-    // Where the links that `class` authors by `relationship` land.
-    let lands = |class: &str, relationship: &str| -> Vec<String> {
-        edges(class)
-            .into_iter()
-            .filter(|e| e.relationship == relationship && e.direction != "in")
-            .map(|e| e.target)
-            .collect()
-    };
-    let lost = |class, property, what| Change::Lost {
+/// The class as its file declares it now, for what a goal's query may name of it.
+///
+/// Planned, so the class file parsed: this reads it again as it still is.
+pub(super) fn declared(
+    at: Site<'_>,
+    op: &dyn Migration<'_>,
+    class: &str,
+) -> Option<yidam_core::ontology::OntologyClass> {
+    read_declaration(at.corpus, class, &mut MigrateReport::of(at, op))
+}
+
+/// Where the links that `class` authors by `relationship` land.
+pub(super) fn lands(
+    at: Site<'_>,
+    op: &dyn Migration<'_>,
+    class: &str,
+    relationship: &str,
+) -> Vec<String> {
+    declared(at, op, class)
+        .map(|c| c.edges)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.relationship == relationship && e.direction != "in")
+        .map(|e| e.target)
+        .collect()
+}
+
+/// A property a goal's filter can no longer ask for as it did, and why.
+pub(super) fn lost<'a>(
+    class: &'a str,
+    property: &'a str,
+    what: String,
+) -> rename_filters::Change<'a> {
+    rename_filters::Change::Lost {
         class,
         property,
         what,
-    };
-    let moved = report.units.map_or(0, |(n, _)| n);
-    match op {
-        Operation::PropertyRename { class, old, new } => {
-            vec![Change::Property { class, old, new }]
-        }
-        Operation::ValueRename {
+    }
+}
+
+// ── the operations that are line edits ──────────────────────────────────────────
+
+/// `<old>.ont.yml` and `corpus/<old>/` become `<new>`.
+#[derive(Clone, Copy)]
+struct ClassRename<'a> {
+    old: &'a str,
+    new: &'a str,
+}
+
+impl<'a> Migration<'a> for ClassRename<'a> {
+    fn kind(&self) -> Kind {
+        Kind::ClassRename
+    }
+    fn summary(&self) -> String {
+        format!("class `{}` → `{}`", self.old, self.new)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_class_rename(at.root, at.corpus, self.old, self.new, report)
+    }
+    // The bench sets follow the class by its ids and its name, in `plan_bench_sets`.
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<rename_filters::Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        Some((self.old, self.new))
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::edits(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        let Self { old, new } = *self;
+        let how = Lines {
+            // An alias this drops is a deletion, which a one-for-one line edit cannot express.
+            // `settle` makes it, on the file's text once every other edit is in it.
+            drops: &|e| e.to.is_empty(),
+            // Its link edits are read with `rename`'s reader, which also finds a target in a
+            // flow mapping or under a quoted key.
+            place: &|line, e| super::rename::place(line, &["target"], &e.from),
+            settle: &|file, path, text| {
+                if path != ont_path(at.corpus, old) {
+                    return Ok(text);
+                }
+                Ok(without_own_name(file, &text, new)?.map_or(text, |dropped| dropped.text))
+            },
+        };
+        let Some(files) = write_edits(at.root, report, how)? else {
+            return Ok(());
+        };
+        // The now-empty class directory. Left behind, `walk_ont_files` ignores it and
+        // `graph-check` never sees it — but a reader opening the corpus does, and an empty
+        // directory named after a class that no longer exists reads as a class with no
+        // instances rather than as debris.
+        super::migrate_restructure::remove_emptied(at.root, report);
+        // Refused for one that holds anything. A class with no instances moved nothing out of it.
+        let _ = std::fs::remove_dir(at.corpus.join(old));
+        write_record(at.root, self.kind(), report, files)
+    }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
+}
+
+/// A declared property changes name on the class and on every instance.
+#[derive(Clone, Copy)]
+struct PropertyRename<'a> {
+    class: &'a str,
+    old: &'a str,
+    new: &'a str,
+}
+
+impl<'a> Migration<'a> for PropertyRename<'a> {
+    fn kind(&self) -> Kind {
+        Kind::PropertyRename
+    }
+    fn summary(&self) -> String {
+        let Self { class, old, new } = self;
+        format!("`{class}.{old}` → `{class}.{new}`")
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_property_rename(at.root, at.corpus, self.class, self.old, self.new, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<rename_filters::Change<'a>> {
+        vec![rename_filters::Change::Property {
+            class: self.class,
+            old: self.old,
+            new: self.new,
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::edits(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        apply_edits(at.root, self.kind(), report, Lines::PLAIN)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
+}
+
+/// A declared property changes type. Refuses when an instance would not satisfy it.
+#[derive(Clone, Copy)]
+struct PropertyRetype<'a> {
+    class: &'a str,
+    property: &'a str,
+    new_type: &'a str,
+}
+
+impl<'a> Migration<'a> for PropertyRetype<'a> {
+    fn kind(&self) -> Kind {
+        Kind::PropertyRetype
+    }
+    fn summary(&self) -> String {
+        let Self {
+            class,
+            property,
+            new_type,
+        } = self;
+        format!("`{class}.{property}` is now `{new_type}`")
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        let Self {
+            class,
+            property,
+            new_type,
+        } = self;
+        plan_property_retype(at.root, at.corpus, class, property, new_type, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<rename_filters::Change<'a>> {
+        let what = format!("is now `{}`", self.new_type);
+        vec![lost(self.class, self.property, what)]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::edits(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        // Its instance edits change the *quoting* of a value, on a key the class names:
+        // `length_km: "24"` becomes `length_km: 24`. The span is the value as written, quotes
+        // included. `scalar_on` reports the value inside them, and rewriting that range puts
+        // the same bytes back.
+        let place = |line: &str, e: &Edit| {
+            raw_scalar_on(line, self.property)
+                .filter(|(_, _, v)| *v == e.from)
+                .map(|(s, t, _)| (s, t))
+        };
+        let how = Lines {
+            place: &place,
+            ..Lines::PLAIN
+        };
+        apply_edits(at.root, self.kind(), report, how)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
+}
+
+/// One value of a declared `values:` set changes name on the class and on every instance.
+#[derive(Clone, Copy)]
+struct ValueRename<'a> {
+    class: &'a str,
+    property: &'a str,
+    from: &'a str,
+    to: &'a str,
+}
+
+impl<'a> Migration<'a> for ValueRename<'a> {
+    fn kind(&self) -> Kind {
+        Kind::ValueRename
+    }
+    fn summary(&self) -> String {
+        let Self {
             class,
             property,
             from,
             to,
-        } => {
-            let Some(contract) = declared(class) else {
-                return vec![];
-            };
-            let of = |(name, kind): (String, String)| (name == *property).then_some(kind);
-            vec![Change::Value {
-                class,
-                property,
-                from,
-                to,
-                set: declared_values(&contract, property),
-                declared: declared_properties(&contract)
-                    .into_iter()
-                    .find_map(of)
-                    .unwrap_or_default(),
-            }]
-        }
-        Operation::PropertyRetype {
+        } = self;
+        format!("`{class}.{property}`: `{from}` → `{to}`")
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        let Self {
             class,
             property,
-            new_type,
-        } => vec![lost(class, property, format!("is now `{new_type}`"))],
-        Operation::MoveProperty(m) => {
-            vec![lost(&m.from, &m.property, format!("moved to `{}`", m.to))]
-        }
-        Operation::RemoveProperty(m) => {
-            vec![lost(&m.class, &m.property, "was removed".to_string())]
-        }
-        Operation::Promote(p) => p
-            .sources()
-            .into_iter()
-            .map(|class| lost(class, &p.property, format!("became `{}` nodes", p.to)))
-            .collect(),
-        Operation::MoveEdge(m) => vec![Change::Edge {
-            class: &m.from,
-            relationship: &m.relationship,
-            targets: lands(&m.from, &m.relationship),
-            links: Links::All,
-            what: format!("moved from `{}` to `{}`", m.from, m.to),
-        }],
-        Operation::RemoveEdge(m) => {
-            let from = format!("was removed from `{}`", m.class);
-            let (targets, links, what) = match &m.target {
-                Some(t) => {
-                    let what = format!("{from} where it targets `{t}`");
-                    (vec![t.clone()], Links::Landing, what)
-                }
-                None => (lands(&m.class, &m.relationship), Links::All, from),
-            };
-            vec![Change::Edge {
-                class: &m.class,
-                relationship: &m.relationship,
-                targets,
-                links,
-                what,
-            }]
-        }
-        Operation::EdgeRetarget {
+            from,
+            to,
+        } = self;
+        plan_value_rename(at.root, at.corpus, class, property, from, to, report)
+    }
+    fn goal_changes(&self, at: Site<'_>, _: &MigrateReport) -> Vec<rename_filters::Change<'a>> {
+        let Self {
+            class,
+            property,
+            from,
+            to,
+        } = *self;
+        let Some(contract) = declared(at, self, class) else {
+            return vec![];
+        };
+        let of = |(name, kind): (String, String)| (name == property).then_some(kind);
+        vec![rename_filters::Change::Value {
+            class,
+            property,
+            from,
+            to,
+            set: declared_values(&contract, property),
+            declared: declared_properties(&contract)
+                .into_iter()
+                .find_map(of)
+                .unwrap_or_default(),
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::edits(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        // Its edits are all whole tokens: the instance value as written, or one item of the
+        // declaration's list in either spelling.
+        let place = |line: &str, e: &Edit| {
+            raw_scalar_on(line, self.property)
+                .filter(|(_, _, v)| *v == e.from)
+                .map(|(s, t, _)| (s, t))
+                .or_else(|| values_item_on(line, &e.from))
+                .or_else(|| list_item_on(line, &e.from))
+        };
+        let how = Lines {
+            place: &place,
+            ..Lines::PLAIN
+        };
+        apply_edits(at.root, self.kind(), report, how)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
+}
+
+/// A declared relationship points at a different class.
+#[derive(Clone, Copy)]
+struct EdgeRetarget<'a> {
+    class: &'a str,
+    relationship: &'a str,
+    new_target: &'a str,
+}
+
+impl<'a> Migration<'a> for EdgeRetarget<'a> {
+    fn kind(&self) -> Kind {
+        Kind::EdgeRetarget
+    }
+    fn summary(&self) -> String {
+        let Self {
             class,
             relationship,
             new_target,
-        } => {
-            let was = declared(class).and_then(|c| declared_edge_target(&c, relationship));
-            // An edge that names no target has no line to rewrite, so nothing changed.
-            let Some(was) = was.filter(|t| !t.is_empty()) else {
-                return vec![];
-            };
-            vec![Change::Edge {
-                class,
-                relationship,
-                what: format!("now targets `{new_target}` from `{class}`, and not `{was}`"),
-                targets: vec![was],
-                links: Links::Named,
-            }]
-        }
-        Operation::Split(m) => vec![Change::Class {
-            class: &m.class,
-            what: format!(
-                "which no longer has the {moved} instance(s) that are now `{}`",
-                m.new
-            ),
-        }],
-        Operation::Merge(m) => {
-            let mut out = vec![Change::Class {
-                class: &m.class,
-                what: format!("which was merged into `{}`", m.into),
-            }];
-            if moved > 0 {
-                out.push(Change::Class {
-                    class: &m.into,
-                    what: format!("which now has the {moved} instance(s) of `{}` too", m.class),
-                });
-            }
-            out
-        }
-        // It had no instance, so a `*` step answers as it did. Only a step at the class is lost,
-        // and a hop that ends at it has one.
-        Operation::Retire(m) => {
-            let gone = |class| Change::Class {
-                class,
-                what: "which was retired".to_string(),
-            };
-            m.classes.iter().map(|c| gone(c.as_str())).collect()
-        }
-        _ => vec![],
+        } = self;
+        format!("`{class}` — `{relationship}` now targets `{new_target}`")
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    // Its plan may take a mirror out of a class file (#3051).
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        let Self {
+            class,
+            relationship,
+            new_target,
+        } = self;
+        plan_edge_retarget(at.root, at.corpus, class, relationship, new_target, report)
+    }
+    fn goal_changes(&self, at: Site<'_>, _: &MigrateReport) -> Vec<rename_filters::Change<'a>> {
+        let Self {
+            class,
+            relationship,
+            new_target,
+        } = *self;
+        let was = declared(at, self, class).and_then(|c| declared_edge_target(&c, relationship));
+        // An edge that names no target has no line to rewrite, so nothing changed.
+        let Some(was) = was.filter(|t| !t.is_empty()) else {
+            return vec![];
+        };
+        vec![rename_filters::Change::Edge {
+            class,
+            relationship,
+            what: format!("now targets `{new_target}` from `{class}`, and not `{was}`"),
+            targets: vec![was],
+            links: rename_filters::Links::Named,
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::edits(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }
 
@@ -2320,7 +2421,7 @@ pub(super) fn record_file(stem: &str) -> String {
 /// `op.summary()` and not the report's: they are the same string for every ontology operation,
 /// and a reference lift recomputes its summary from what it found, which would put the corpus's
 /// finding counts in the record's filename and change it on every run.
-fn free_stem(root: &Path, op: &Operation) -> String {
+fn free_stem(root: &Path, op: &dyn Migration<'_>) -> String {
     // A filename-safe form of the thing being migrated.
     let summary = crate::slug::slug(&op.summary(), crate::slug::Cap::None, "");
     let stem = format!("{}-{summary}", op.kind());
@@ -2334,100 +2435,50 @@ fn free_stem(root: &Path, op: &Operation) -> String {
         .unwrap_or(stem)
 }
 
-/// Apply the plan. Content edits land before any move, so nothing observes a half-state.
-///
-/// The same ordering `rename` uses and for the same reason: an edit is located by
-/// `(file, line)`, and moving a file first would invalidate every path recorded against it.
+/// Apply the plan as its operation does.
 fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
-    // A restructuring creates files and deletes runs of lines, so its plan holds whole files.
-    if op.restructures() {
-        return super::migrate_restructure::apply(root, op, report);
-    }
-    // A reference lift rewrites byte spans inside prose and appends a block, neither of which
-    // the `(file, line, from, to)` model below can express. Its own apply re-derives the plan
-    // for the same reason this one re-locates every edit.
-    if matches!(op, Operation::References) {
-        // Both, and not `lifted` alone: a node that already declares a reference its tag still
-        // spells out has a tag to collapse and nothing to write, and guarding on the write alone
-        // would silently decline to do the half that remains.
-        if report.lifted.is_empty() && report.edits.is_empty() {
-            return Ok(());
-        }
-        super::migrate_references::apply(root, corpus, report)?;
-        if !report.blocked.is_empty() {
-            return Ok(());
-        }
-        // Return rather than fall through: the loop below re-reads and re-writes every file it
-        // has an edit for, and re-writing a file this has already rewritten would join its lines
-        // a second time over content the plan no longer describes.
-        let files: BTreeSet<String> = report
-            .lifted
-            .iter()
-            .map(|l| l.node.clone())
-            .chain(report.edits.iter().map(|e| e.file.clone()))
-            .collect();
-        return write_record(root, op, report, files.into_iter().collect());
-    }
-    // A findings lift removes a paragraph from a block scalar *and* writes a record elsewhere in
-    // the document. That is a whole-file rewrite rather than a smaller edit, which is why it did
-    // not fit in #712 — and the same escape the reference lift takes above.
-    if matches!(op, Operation::Findings) {
-        if report.findings.is_empty() {
-            return Ok(());
-        }
-        super::migrate_findings::apply(root, corpus, report)?;
-        if !report.blocked.is_empty() {
-            return Ok(());
-        }
-        let files: BTreeSet<String> = report.findings.iter().map(|l| l.node.clone()).collect();
-        return write_record(root, op, report, files.into_iter().collect());
-    }
-    // A routes migration replaces a run of lines with a block of a different length, which a
-    // one-for-one line edit cannot express. The same escape as the two lifts above.
-    if matches!(op, Operation::Routes) {
-        let Some(routes) = report.routes.clone().filter(|r| !r.already) else {
-            return Ok(());
-        };
-        super::migrate_routes::apply(root, report)?;
-        return write_record(root, op, report, vec![routes.file]);
-    }
-    // A scaffold migration wraps a span of lines in markers, and may move one: the same escape.
-    if let Operation::Scaffold { entries } = &op {
-        if report.scaffold.as_ref().is_none_or(|s| s.nothing_to_do()) {
-            return Ok(());
-        }
-        let written = super::migrate_scaffold::apply(root, entries, report)?;
-        return write_record(root, op, report, written);
-    }
-    // A pin inserts lines below a `value:`, which a one-for-one line edit cannot express: the
-    // same escape as the routes migration's. Nothing to pin writes no record, as below.
-    if matches!(op, Operation::Pins) {
-        if report.edits.is_empty() {
-            return Ok(());
-        }
-        let written = super::migrate_pins::apply(root, report)?;
-        return write_record(root, op, report, written);
-    }
-    // A deletion removes lines, which a one-for-one line edit cannot express either. Nothing
-    // to delete writes no record, as below.
-    if matches!(op, Operation::UsedBy) {
-        if report.edits.is_empty() {
-            return Ok(());
-        }
-        let written = super::migrate_used_by::apply(root, report)?;
-        return write_record(root, op, report, written);
-    }
-    // Nothing to rewrite writes no record: run twice, the second run is a no-op, not an event.
-    if matches!(op, Operation::Locations) && report.edits.is_empty() {
-        return Ok(());
-    }
+    op.op().apply(Site { root, corpus }, report)
+}
+
+/// Where on `line` an edit's `from` is, for a key [`write_edits`] does not look under.
+type Place<'x> = &'x dyn Fn(&str, &Edit) -> Option<(usize, usize)>;
+
+/// What an operation that is line edits asks of [`write_edits`] beyond the edits themselves.
+#[derive(Clone, Copy)]
+pub(super) struct Lines<'x> {
+    /// An edit made on the file's text once every other is in it, and not as a line edit.
+    pub(super) drops: &'x dyn Fn(&Edit) -> bool,
+    /// Tried after the keys every class file and instance has, and before a mapping key.
+    pub(super) place: Place<'x>,
+    /// A file's new text, changed once more, or why it cannot be.
+    #[allow(clippy::type_complexity)]
+    pub(super) settle: &'x dyn Fn(&str, &Path, String) -> std::result::Result<String, String>,
+}
+
+impl Lines<'_> {
+    /// Nothing beyond the edits.
+    pub(super) const PLAIN: Self = Self {
+        drops: &|_| false,
+        place: &|_, _| None,
+        settle: &|_, _, text| Ok(text),
+    };
+}
+
+/// Write every planned line edit, then every move, and give back the files rewritten. `None`
+/// where an edit could not be placed: `blocked` names each, and nothing was written.
+///
+/// Content edits land before any move, so nothing observes a half-state. The same ordering
+/// `rename` uses and for the same reason: an edit is located by `(file, line)`, and moving a
+/// file first would invalidate every path recorded against it.
+pub(super) fn write_edits(
+    root: &Path,
+    report: &mut MigrateReport,
+    how: Lines<'_>,
+) -> Result<Option<Vec<String>>> {
     let mut by_file: BTreeMap<&str, Vec<&Edit>> = Default::default();
-    // An alias a class rename drops is a deletion, which a one-for-one line edit cannot express.
-    // It is made below, on the file's text once every other edit is in it.
-    let drops = |e: &Edit| matches!(op, Operation::ClassRename { .. }) && e.to.is_empty();
     for e in &report.edits {
         let edits = by_file.entry(&e.file).or_default();
-        if !drops(e) {
+        if !(how.drops)(e) {
             edits.push(e);
         }
     }
@@ -2446,7 +2497,7 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
         }
         // Re-locate rather than trusting a recorded span: the plan and the apply are two
         // reads of the same file, and rewriting a range that has moved would corrupt it.
-        let (mut out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
+        let (out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
             [
                 "target",
                 "class",
@@ -2459,67 +2510,19 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
             .iter()
             .find_map(|key| scalar_on(line, key).filter(|(_, _, v)| *v == e.from))
             .map(|(s, t, _)| (s, t))
-            .or_else(|| {
-                // A class rename's link edits are read with `rename`'s reader, which also
-                // finds a target in a flow mapping or under a quoted key.
-                matches!(op, Operation::ClassRename { .. })
-                    .then(|| super::rename::place(line, &["target"], &e.from))
-                    .flatten()
-            })
-            .or_else(|| {
-                // A retype's instance edits change the *quoting* of a value, on a key the
-                // class names rather than one of the seven above: `length_km: "24"` becomes
-                // `length_km: 24`. The span is the value as written, quotes included —
-                // `scalar_on` reports the value inside them, and rewriting that range puts
-                // the same bytes back.
-                let Operation::PropertyRetype { property, .. } = op else {
-                    return None;
-                };
-                raw_scalar_on(line, property)
-                    .filter(|(_, _, v)| *v == e.from)
-                    .map(|(s, t, _)| (s, t))
-            })
-            .or_else(|| {
-                // A value rename's edits are all whole tokens: the instance value as
-                // written, or one item of the declaration's list in either spelling.
-                let Operation::ValueRename { property, .. } = op else {
-                    return None;
-                };
-                raw_scalar_on(line, property)
-                    .filter(|(_, _, v)| *v == e.from)
-                    .map(|(s, t, _)| (s, t))
-                    .or_else(|| values_item_on(line, &e.from))
-                    .or_else(|| list_item_on(line, &e.from))
-            })
-            .or_else(|| {
-                // A location's edits are its `kind:` and its `value:`, as written — quotes
-                // included, so a quoted value keeps its quotes around the new one.
-                if !matches!(op, Operation::Locations) {
-                    return None;
-                }
-                ["kind", "value"].iter().find_map(|key| {
-                    raw_scalar_on(line, key)
-                        .filter(|(_, _, v)| *v == e.from)
-                        .map(|(s, t, _)| (s, t))
-                })
-            })
+            .or_else(|| (how.place)(line, e))
             .or_else(|| mapping_key_on(line, &e.from))
         });
         skipped.extend(missed.into_iter().map(super::rename::unplaced));
-        if let Operation::ClassRename { old, new } = op {
-            if path == ont_path(corpus, old) {
-                match without_own_name(file, &out, new) {
-                    Ok(None) => {}
-                    Ok(Some(dropped)) => out = dropped.text,
-                    Err(why) => skipped.push(why),
-                }
-            }
+        match (how.settle)(file, &path, out) {
+            Ok(out) => written.push((path, out)),
+            Err(why) => skipped.push(why),
         }
-        written.push((path, out));
     }
+    let files: Vec<String> = by_file.keys().map(|f| f.to_string()).collect();
     if !skipped.is_empty() {
         report.blocked = skipped;
-        return Ok(());
+        return Ok(None);
     }
     for (path, out) in written {
         std::fs::write(&path, out)?;
@@ -2538,28 +2541,20 @@ fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport)
     for e in &report.moved_from {
         super::rename::write_moved_from(&root.join(&e.file), e)?;
     }
+    Ok(Some(files))
+}
 
-    // The now-empty class directory. Left behind, `walk_ont_files` ignores it and
-    // `graph-check` never sees it — but a reader opening the corpus does, and an empty
-    // directory named after a class that no longer exists reads as a class with no
-    // instances rather than as debris.
-    if let Operation::ClassRename { old, .. } = op {
-        super::migrate_restructure::remove_emptied(root, report);
-        // Refused for one that holds anything. A class with no instances moved nothing out of it.
-        let _ = std::fs::remove_dir(corpus.join(old));
+/// Write the planned line edits and the record of them: an operation that asks nothing more.
+fn apply_edits(root: &Path, kind: Kind, report: &mut MigrateReport, how: Lines<'_>) -> Result<()> {
+    match write_edits(root, report, how)? {
+        Some(files) => write_record(root, kind, report, files),
+        None => Ok(()),
     }
-
-    write_record(
-        root,
-        op,
-        report,
-        by_file.keys().map(|f| f.to_string()).collect(),
-    )
 }
 
 /// The text of the record `report` leaves.
 pub(super) fn record_text(
-    op: &Operation,
+    kind: Kind,
     report: &MigrateReport,
     files: Vec<String>,
     unfinished: Option<Unfinished>,
@@ -2570,7 +2565,7 @@ pub(super) fn record_text(
     };
     let record = MigrationRecord {
         unfinished,
-        operation: op.kind(),
+        operation: kind.as_str(),
         summary: report.summary.clone(),
         files,
         edits: report.edits.len(),
@@ -2593,13 +2588,13 @@ pub(super) fn record_text(
 }
 
 /// The record, and the report's word that it was written.
-fn write_record(
+pub(super) fn write_record(
     root: &Path,
-    op: &Operation,
+    kind: Kind,
     report: &mut MigrateReport,
     files: Vec<String>,
 ) -> Result<()> {
-    let text = record_text(op, report, files.clone(), None)?;
+    let text = record_text(kind, report, files.clone(), None)?;
     let file = record_file(&report.stem);
     super::migrate_write::write_whole(&root.join(&file), &text)?;
     report.record = file;
@@ -2612,42 +2607,60 @@ fn write_record(
 
 /// The summary, with the operation in front where the summary alone does not say what was done:
 /// "`stage` from `gage`" is what a removal and a move would both leave.
-fn act(operation: &str, summary: &str) -> String {
-    match operation {
-        "remove-property" | "remove-edge" | "retire" => format!("{operation} {summary}"),
-        _ => summary.to_string(),
+fn act(operation: Kind, summary: &str) -> String {
+    match operation.leads_its_summary() {
+        true => format!("{operation} {summary}"),
+        false => summary.to_string(),
     }
 }
 
+/// The report as prose, as its operation renders it.
+///
+/// Every operation is named and none falls through, so one that has no rendering does not
+/// compile: the match wants an arm, and the arm a `render` its type has to supply.
 pub(crate) fn render_migrate(r: &MigrateReport) -> String {
-    // Before the generic refusal, which cannot print the block a refusal hands over to paste.
-    if matches!(r.operation, "routes") {
-        return render_routes(r);
+    use super::{migrate_move, migrate_promote, migrate_reclass, migrate_remove};
+    match r.operation {
+        Kind::ClassRename => ClassRename::render(r),
+        Kind::PropertyRename => PropertyRename::render(r),
+        Kind::PropertyRetype => PropertyRetype::render(r),
+        Kind::ValueRename => ValueRename::render(r),
+        Kind::EdgeRetarget => EdgeRetarget::render(r),
+        Kind::Promote => <&migrate_promote::Promote>::render(r),
+        Kind::MoveProperty => <&migrate_move::MoveProperty>::render(r),
+        Kind::MoveEdge => <&migrate_move::MoveEdge>::render(r),
+        Kind::RemoveProperty => <&migrate_remove::RemoveProperty>::render(r),
+        Kind::RemoveEdge => <&migrate_remove::RemoveEdge>::render(r),
+        Kind::Split => <&migrate_reclass::Split>::render(r),
+        Kind::Merge => <&migrate_reclass::Merge>::render(r),
+        Kind::Retire => <&migrate_reclass::Retire>::render(r),
+        Kind::References => super::migrate_references::Op::render(r),
+        Kind::Findings => super::migrate_findings::Op::render(r),
+        Kind::Routes => super::migrate_routes::Op::render(r),
+        Kind::Scaffold => super::migrate_scaffold::Op::render(r),
+        Kind::Locations => super::migrate_locations::Op::render(r),
+        Kind::Pins => super::migrate_pins::Op::render(r),
+        Kind::UsedBy => super::migrate_used_by::Op::render(r),
     }
-    if matches!(r.operation, "scaffold") {
-        return render_scaffold(r);
+}
+
+/// Why this cannot proceed, or `None` for a plan that can.
+pub(super) fn refused(r: &MigrateReport) -> Option<String> {
+    if r.blocked.is_empty() {
+        return None;
     }
-    if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {}", one_line(b));
-        }
-        return out.trim_end().to_string();
+    let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
+    for b in &r.blocked {
+        let _ = writeln!(out, "  {}", one_line(b));
     }
-    if matches!(r.operation, "references") {
-        return render_references(r);
-    }
-    if matches!(r.operation, "findings") {
-        return render_findings(r);
-    }
-    if matches!(r.operation, "locations") {
-        return render_locations(r);
-    }
-    if matches!(r.operation, "pins") {
-        return render_pins(r);
-    }
-    if matches!(r.operation, "used-by") {
-        return render_used_by(r);
+    Some(out.trim_end().to_string())
+}
+
+/// A plan as its edits, one line each, and everything it reports beside them. `what` is what a
+/// bench set this could not follow names: `ids` for an operation that moves nodes, and `queries`.
+pub(super) fn render_edits(r: &MigrateReport, what: &str) -> String {
+    if let Some(refusal) = refused(r) {
+        return refusal;
     }
     // A deleted file is a change no edit describes, so it is counted beside them. A moved one
     // leaves its old name too, and is listed below as the move it is.
@@ -2738,10 +2751,6 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     let (goals, unread): (Vec<&Unhandled>, _) = left
         .into_iter()
         .partition(|u| r.goals_left > 0 && u.file == rename_questions::GOALS.file);
-    let what = match r.operation {
-        "class-rename" | "split" | "merge" => "ids",
-        _ => "queries",
-    };
     out.push_str(&rename_questions::render_unread(&unread, what));
     out.push_str(&rename_questions::render_left(&goals));
     if !prose.is_empty() {
@@ -2768,469 +2777,6 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
                 ""
             }
         );
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A locations migration, one line per location rather than one per edit.
-fn render_locations(r: &MigrateReport) -> String {
-    let n = super::migrate_locations::rewritten(r);
-    let mut out = if n == 0 {
-        // Not "would migrate 0": this ran, and found nothing to move.
-        "Nothing to migrate — no catalog location of kind `doi` or `pmc` is written in a form \
-         this rewrites.\n"
-            .to_string()
-    } else {
-        format!(
-            "{} {}\n{n} location(s) across {} entr(ies)\n",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-            r.edits
-                .iter()
-                .map(|e| e.file.as_str())
-                .collect::<BTreeSet<_>>()
-                .len()
-        )
-    };
-    for e in &r.edits {
-        let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} location(s) NOT rewritten — `catalog-location-malformed` still reports \
-             these:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A used-by migration, one line per entry rather than one per deleted line.
-fn render_used_by(r: &MigrateReport) -> String {
-    let n = super::migrate_used_by::deleted(r);
-    if n == 0 && r.unhandled.is_empty() {
-        // Not "would migrate 0": this ran, and found nothing to delete.
-        return "Nothing to migrate — no catalog entry declares `used-by:`.".to_string();
-    }
-    let mut out = String::new();
-    if n > 0 {
-        let _ = writeln!(
-            out,
-            "{} {}\n{n} list(s)",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-        );
-        let mut seen = BTreeSet::new();
-        for e in &r.edits {
-            if seen.insert(e.file.as_str()) {
-                let _ = writeln!(out, "  {}:{}", e.file, e.line);
-            }
-        }
-    }
-    if !r.claimed.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} entr(ies) listed a file that does not cite them. Either the list was \
-             stale or the file should cite the entry; add the link if it should:\n",
-            r.claimed.len()
-        );
-        for c in &r.claimed {
-            let _ = writeln!(out, "  {}", c.entry);
-            for name in &c.names {
-                let _ = writeln!(out, "    - {name}");
-            }
-        }
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} entr(ies) left as written — the reason is on each:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A pins migration, one line per location rather than one per inserted line.
-fn render_pins(r: &MigrateReport) -> String {
-    let n = super::migrate_pins::pinned(r);
-    let mut out = if n == 0 {
-        // Not "would migrate 0": this ran, and found nothing to pin.
-        "Nothing to migrate — no unpinned `file` location has a read its entry dates at a \
-         commit that resolves.\n"
-            .to_string()
-    } else {
-        format!(
-            "{} {}\n{n} location(s) across {} entr(ies)\n",
-            if r.applied {
-                "Migrated"
-            } else {
-                "Would migrate"
-            },
-            r.summary,
-            r.edits
-                .iter()
-                .map(|e| e.file.as_str())
-                .collect::<BTreeSet<_>>()
-                .len()
-        )
-    };
-    let mut lines: Vec<(&str, usize, String)> = Vec::new();
-    for e in &r.edits {
-        match lines.last_mut() {
-            Some((f, l, text)) if *f == e.file && *l == e.line && e.to.starts_with("repo: ") => {
-                let _ = write!(text, ", {}", e.to);
-            }
-            _ => lines.push((&e.file, e.line, e.to.clone())),
-        }
-    }
-    for (file, line, text) in lines {
-        let _ = writeln!(out, "  {file}:{line}  {text}");
-    }
-    if !r.unhandled.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} location(s) left unpinned — the reason is on each:\n",
-            r.unhandled.len()
-        );
-        for u in &r.unhandled {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
-    if n == 0 {
-        return out.trim_end().to_string();
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A reference lift, by node rather than by edit.
-///
-/// One line per node and not one per reference: the largest measured corpus lifts 695 of them,
-/// and a reader deciding whether to apply the migration is asking which nodes change and to
-/// what — not to scroll a list as long as the corpus.
-fn render_references(r: &MigrateReport) -> String {
-    if r.lifted.is_empty() && r.edits.is_empty() {
-        // Not "would migrate 0": this ran, and saying so is the difference between a corpus
-        // with nothing to lift and a command that was never applied.
-        return format!(
-            "Nothing to lift — no evidence-tag detail names anything addressable that is not \
-             already written down.\n{} detail(s) read as prose.",
-            r.prose_details
-        );
-    }
-    let mut by_node: BTreeMap<&str, (Vec<&str>, usize)> = Default::default();
-    for l in &r.lifted {
-        let entry = by_node.entry(&l.node).or_default();
-        entry.0.push(&l.reference);
-        if l.detail_cleared {
-            entry.1 += 1;
-        }
-    }
-    let mut out = format!(
-        "{} {}\n{} reference(s) across {} node(s); {} tag(s) collapse to a bare standing\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        r.lifted.len(),
-        by_node.len(),
-        r.edits.len(),
-    );
-    for (node, (refs, collapses)) in &by_node {
-        let _ = writeln!(
-            out,
-            "  {node}  {}{}",
-            refs.join(", "),
-            if *collapses > 0 {
-                format!("  ({collapses} tag(s) collapsed)")
-            } else {
-                String::new()
-            }
-        );
-    }
-    if r.prose_details > 0 {
-        let _ = write!(
-            out,
-            "\n{} detail(s) name nothing addressable and are left alone. \
-             `yidam lint --explain reference-not-in-the-grammar` is where a detail that should \
-             have resolved is reported.\n",
-            r.prose_details
-        );
-    }
-    if !r.blocked.is_empty() {
-        let _ = write!(out, "\nNOT written:\n");
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A findings lift, by node rather than by finding.
-///
-/// One line per node, as [`render_references`] does and for the same reason: a reader deciding
-/// whether to apply this is asking which nodes change and what question moves on each.
-fn render_findings(r: &MigrateReport) -> String {
-    if r.findings.is_empty() {
-        // Not "would migrate 0": this ran, and the corpus holding no legacy paragraph is the
-        // answer rather than the absence of one.
-        let mut out =
-            "Nothing to lift — no node carries a paragraph an earlier `propose` wrote.".to_string();
-        if r.prose_findings > 0 {
-            let _ = write!(
-                out,
-                "\n{} paragraph(s) reworded past recognition, left as prose.",
-                r.prose_findings
-            );
-        }
-        return out;
-    }
-    let mut by_node: BTreeMap<&str, Vec<&str>> = Default::default();
-    for l in &r.findings {
-        by_node.entry(&l.node).or_default().push(&l.check);
-    }
-    let mut out = format!(
-        "{} {}\n{} finding(s) across {} node(s)\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        r.findings.len(),
-        by_node.len(),
-    );
-    for (node, checks) in &by_node {
-        let _ = writeln!(out, "  {node}  {}", checks.join(", "));
-    }
-    if r.prose_findings > 0 {
-        let _ = write!(
-            out,
-            "\n{} paragraph(s) reworded past recognition and left as prose. Those sentences are \
-             the author's now, and this migration will not guess where its own words ended.\n",
-            r.prose_findings
-        );
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// A routes migration: the list it replaces, and the block — written, or to paste.
-fn render_routes(r: &MigrateReport) -> String {
-    let Some(routes) = &r.routes else {
-        // Refused before there was a block to print: no `AGENTS.md`, or no routes vendored.
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        return out.trim_end().to_string();
-    };
-    if routes.already {
-        // Not "would migrate 0 bullets": the answer is that the generator already reaches it.
-        return format!(
-            "Nothing to migrate — {} already carries the `yidam routes` block, and \
-             `yidam regen` keeps it current.",
-            routes.file
-        );
-    }
-    if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        let _ = write!(
-            out,
-            "\n{} is left as it was. Paste this where its reading list belongs, then run \
-             `yidam regen`:\n\n{}",
-            routes.file, routes.block
-        );
-        return out;
-    }
-    let mut out = format!(
-        "{} {}\n  {}:{}-{}  replaced by the block\n",
-        if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        },
-        r.summary,
-        routes.file,
-        routes.line,
-        routes.line + routes.lines - 1,
-    );
-    for b in &routes.replaced {
-        let _ = writeln!(out, "    {b}");
-    }
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
-    }
-    out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
-    out.trim_end().to_string()
-}
-
-/// The line for a file the hooks around a tool call go in, or `None` for any other.
-fn tool_hooks_line(f: &super::migrate_scaffold::ScaffoldFile) -> Option<String> {
-    let set = f.tool_hooks?;
-    let (file, called) = (&f.file, set.called());
-    if f.already {
-        return Some(format!("  {file}  already runs the {called}\n"));
-    }
-    let mut out = format!("  {file}  adds the {called}: {}\n", f.wrapped.join(", "));
-    if f.file == super::migrate_scaffold::CODEX_HOOKS {
-        out.push_str("    Codex skips them until you review them in `/hooks`\n");
-    }
-    Some(out)
-}
-
-/// A scaffold migration: each file, and what its region takes in.
-fn render_scaffold(r: &MigrateReport) -> String {
-    let mut out = String::new();
-    if !r.blocked.is_empty() {
-        let _ = writeln!(out, "Cannot migrate — {}:", r.summary);
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {b}");
-        }
-        let _ = write!(out, "\nNothing was written.");
-        return out;
-    }
-    let Some(scaffold) = &r.scaffold else {
-        return out;
-    };
-    if scaffold.nothing_to_do() {
-        let _ = writeln!(out, "Nothing to migrate:");
-    } else {
-        let verb = if r.applied {
-            "Migrated"
-        } else {
-            "Would migrate"
-        };
-        let _ = writeln!(out, "{verb} {}:", r.summary);
-    }
-    for f in &scaffold.files {
-        if let Some(line) = tool_hooks_line(f) {
-            out.push_str(&line);
-            continue;
-        }
-        // Not a region: an entry point is created once, and a re-vendor never touches it.
-        if f.file == super::migrate_scaffold::GEMINI
-            || f.file == super::migrate_scaffold::VSCODE_MCP
-            || f.file == super::migrate_scaffold::ANTIGRAVITY_HOOKS
-            || f.file == super::migrate_scaffold::CODEX_HOOKS
-            || f.file == super::migrate_scaffold::CODEX_MCP
-            || f.file == super::native_skills::README
-        {
-            if f.already {
-                let _ = writeln!(out, "  {}  already in place", f.file);
-            } else {
-                let _ = writeln!(out, "  {}  creates it: {}", f.file, f.wrapped.join(", "));
-                if f.file == super::migrate_scaffold::CODEX_HOOKS {
-                    let _ = writeln!(
-                        out,
-                        "    Codex runs them once you trust the project and, in `/hooks`, the hooks"
-                    );
-                }
-                if f.file == super::migrate_scaffold::CODEX_MCP {
-                    let _ = writeln!(out, "    Codex loads it once you trust the project");
-                }
-                if f.file == super::native_skills::README {
-                    let _ = writeln!(out, "    `yidam regen native-skills` then lists the skills");
-                }
-            }
-            continue;
-        }
-        // Not a region: the hooks are installed once and a re-vendor never touches them.
-        if f.file == super::migrate_scaffold::SETTINGS {
-            if f.already {
-                let _ = writeln!(out, "  {}  already runs the loop's hooks", f.file);
-            } else {
-                let _ = writeln!(
-                    out,
-                    "  {}  adds the loop's hooks: {}",
-                    f.file,
-                    f.wrapped.join(", ")
-                );
-            }
-            continue;
-        }
-        if f.absent {
-            let _ = writeln!(out, "  {}  absent, so there is nothing to mark", f.file);
-        } else if f.already {
-            let _ = writeln!(out, "  {}  already carries its region", f.file);
-        } else if f.owned {
-            let _ = writeln!(
-                out,
-                "  {}  carries none of the template's sections, so none of it is the re-vendor's",
-                f.file
-            );
-        } else if f.wrapped.is_empty() {
-            let _ = writeln!(
-                out,
-                "  {}  an empty region, which the next re-vendor fills with the corpus gate",
-                f.file
-            );
-        } else {
-            let _ = writeln!(
-                out,
-                "  {}  the region takes in: {}",
-                f.file,
-                f.wrapped.join(", ")
-            );
-        }
-    }
-    if scaffold.nothing_to_do() {
-        return out.trim_end().to_string();
-    }
-    let _ = write!(
-        out,
-        "\nEverything inside a region is replaced by the scaffold's at the next \
-         `mise run yidam-vendor-update`, so a step added inside one of those jobs or sections \
-         shows up in that diff as removed. Move it to a job or section of its own, outside.\n"
-    );
-    if !r.record.is_empty() {
-        let _ = write!(out, "\nrecord: {}", r.record);
     }
     out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()

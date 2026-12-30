@@ -1544,6 +1544,29 @@ record of what they touched.
 | `pins` | Pin each `file` location to the commit its entry's prose dates a read at |
 | `used-by` | Delete every catalog entry's `used-by:` list, and record what it named that cites nothing |
 
+The last seven change no class. Each is a **one-time lift**. It moves a corpus off a shape an
+earlier release wrote, and a corpus runs it once. `scaffold` is the exception in part, because its
+`--entry` installs stay.
+
+A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release drops it. Every lift in the table reaches the end of that window by `cli/v0.39.0`. Run any
+your corpus still needs before you upgrade past the `0.38` series.
+
+| Lift | Introduced in |
+|---|---|
+| `references` | `cli/v0.12.0` |
+| `findings` | `cli/v0.13.0` |
+| `routes` | `cli/v0.16.0` |
+| `scaffold`, the `ci.yml` and `CLAUDE.md` regions | `cli/v0.17.0` |
+| `locations` | `cli/v0.19.0` |
+| `scaffold`, the hooks in `.claude/settings.json` | `cli/v0.24.0` |
+| `pins` | `cli/v0.27.0` |
+| `used-by` | `cli/v0.27.0` |
+
+After a lift is dropped, `yidam doctor` reads the release your `.yidam.toml` pins. Its `retired`
+check names the last release that carried the lift. Install that release, run the lift, commit,
+and upgrade again. [Versioning](versioning.md) states the rule.
+
 `retype` converts an instance value where the two types differ only in how the value is
 written. A `number` is an unquoted YAML number. So retyping to `number` unquotes `"24"`, and
 retyping to `string` quotes a bare `24`. Each is a repair `property-type` already names. A value
@@ -2249,9 +2272,9 @@ editing a typed calculator makes its step stale, exactly as it does for the shel
 `calls` caps how many calls the script may make. Omitted, the binary's default applies. A
 calculator that does not finish is refused rather than warned about.
 
-**The arm is outside the default build.** The downloaded binary parses this declaration and plans
-it. It then declines the step by name, and says which feature would run it. A corpus that wants the
-downloaded binary to run it writes the sequence form.
+**The arm is a feature, and the released binary has it from `cli/v0.38.0`.** A build without it
+parses this declaration and plans it. It then declines the step by name, and says which feature
+would run it. A corpus that must run on such a build writes the sequence form.
 
 ### What a run computes, and how it reaches a search
 
@@ -2873,8 +2896,8 @@ resolves to. The binary parses that response as JSON, XML or CSV, by the scheme'
 `catalog extract` records. `source check` admits each transform and runs it over the scheme's
 fixtures. A `then` that reads `describe.<key>` must be answered by at least one fixture.
 
-Transforms need the `source-transforms` feature. A build without it checks the rest of the
-pack and says it did not check the transforms. `catalog extract` reports each reading it could
+Transforms need the `source-transforms` feature, which the released binary includes. A build
+without it checks the rest of the pack and says it did not check the transforms. `catalog extract` reports each reading it could
 not take as skipped.
 
 A pack may declare one search endpoint. `source search` asks it:

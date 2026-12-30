@@ -3033,6 +3033,7 @@
     {"name":"doctor:release","tier":"stable"},
     {"name":"doctor:remote-index","tier":"stable"},
     {"name":"doctor:repository","tier":"stable"},
+    {"name":"doctor:retired","tier":"stable"},
     {"name":"doctor:routes","tier":"stable"},
     {"name":"doctor:run-output-stamps-input-commit","tier":"stable"},
     {"name":"doctor:scaffold","tier":"stable"},

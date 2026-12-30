@@ -9,10 +9,14 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
+use super::migrate::render_edits;
 use super::migrate::{check_class, instances_of, ont_path, slash, MigrateReport};
+use super::migrate::{lands, lost};
 use super::migrate_blocks::Docs;
 use super::migrate_move::{mentions, resolved, text_of};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_promote::source_class;
+use super::rename_filters::{Change, Links};
 
 /// `migrate remove-property`'s operands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,4 +233,96 @@ pub(super) fn render(report: &MigrateReport) -> String {
         }
     }
     out
+}
+
+impl<'a> Migration<'a> for &'a RemoveProperty {
+    fn kind(&self) -> Kind {
+        Kind::RemoveProperty
+    }
+    fn summary(&self) -> String {
+        RemoveProperty::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_property(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a RemoveProperty = self;
+        vec![lost(&op.class, &op.property, "was removed".to_string())]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
+}
+
+impl<'a> Migration<'a> for &'a RemoveEdge {
+    fn kind(&self) -> Kind {
+        Kind::RemoveEdge
+    }
+    fn summary(&self) -> String {
+        RemoveEdge::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_edge(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, at: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a RemoveEdge = self;
+        let from = format!("was removed from `{}`", op.class);
+        let (targets, links, what) = match &op.target {
+            Some(t) => {
+                let what = format!("{from} where it targets `{t}`");
+                (vec![t.clone()], Links::Landing, what)
+            }
+            None => (
+                lands(at, self, &op.class, &op.relationship),
+                Links::All,
+                from,
+            ),
+        };
+        vec![Change::Edge {
+            class: &op.class,
+            relationship: &op.relationship,
+            targets,
+            links,
+            what,
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
 }

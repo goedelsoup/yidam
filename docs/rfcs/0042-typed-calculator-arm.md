@@ -318,6 +318,20 @@ capability's implementation. The receipt format, whose input hash already covers
 commit. `policy/` and `regorus`, which decide a different question and share no code with this.
 And the bootstrap scaffold, which writes the manifest with no capability in it.
 
+## Amended: the arm joins the default set (#2834)
+
+The decision rule above made exclusion from the default set a kill criterion. The owner set it
+aside on 2026-12-29, for a reason this RFC did not have: source packs (RFC-0048 §6) run their
+transforms in this arm's closed prelude, all six shipped packs declare transforms, and the
+released binary ran none of them. The cost was measured again on every release target first.
+It is 69 to 76 packages and 6.5 to 8.0 MB, on binaries of 46 to 87 MB before it, and RFC-0048 §6 holds
+the table. The bar the owner set was 10 MB and a build on every target.
+
+So `default` names `calculators-gluon`, and the released binary runs a typed calculator. What
+"Behind a feature" describes still holds for a build made without it: the manifest parses, and
+the step is refused by name. `tests/gates/gluon_arm.rs` now asserts that the arm is in `default`
+and is still a feature a build can leave out.
+
 ## Amended: a calculator declared before it is built (#1184)
 
 The section above said this RFC left the bootstrap alone, and it did. #1063's review of seven
