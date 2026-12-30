@@ -29,13 +29,13 @@ export const KEEP = 3;
  * So each build is told this one with `--site`, or an old version's canonical links, sitemap and
  * `llms.txt` would name the address the site used to have.
  */
-export const SITE = 'https://yidam.goedelsoup.io';
+export const SITE = 'https://yidam.rigp.ai';
 
 /**
  * The path under that origin the site is served from.
  *
- * It was `/yidam` on `goedelsoup.github.io`. `scripts/old-paths.mjs` keeps those addresses
- * working.
+ * It was `/yidam` on `goedelsoup.github.io`, and `/docs` on `yidam.goedelsoup.io` after that.
+ * `scripts/old-paths.mjs` keeps the first addresses working and says what keeps the second.
  *
  * Every base is derived from it, so the one place that knows the deployment lives here
  * rather than being spelled separately in the workflow, the config and the tests — which is

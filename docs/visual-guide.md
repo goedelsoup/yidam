@@ -7,7 +7,7 @@ arrows into **Low flow**, then check your prediction against the CLI.
 
 [Start with the diagram](#the-repository) or [choose a question](#where-to-go-next).
 
-[Explore streamflow in your browser](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+[Explore streamflow in your browser](https://yidam.rigp.ai/docs/main/corpora/streamflow/)
 to follow along without installing anything. For the commands, [install the CLI](installation.md)
 and start in a directory where you can create a fresh copy.
 

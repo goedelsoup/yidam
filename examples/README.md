@@ -112,4 +112,4 @@ what `yidam export --format web` makes of it, at `corpora/<name>/` under the sit
 ([`corpora.mjs`](../yidam/web/docs/scripts/corpora.mjs)). A new directory here with a
 `.yidam/` in it is picked up without editing a list; it needs a link in quickstart §2, which
 `docs_site.rs` asks for. A link to a page is written with the `main` address,
-`https://yidam.goedelsoup.io/docs/main/corpora/<name>/`, and each version of the site points it at its own copy.
+`https://yidam.rigp.ai/docs/main/corpora/<name>/`, and each version of the site points it at its own copy.

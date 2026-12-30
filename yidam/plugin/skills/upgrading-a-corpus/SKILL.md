@@ -95,6 +95,6 @@ run green.
 
 ## Where the reasoning is
 
-[Upgrade notes](https://yidam.goedelsoup.io/docs/upgrading/) for the notes themselves, and
-[the CLI reference](https://yidam.goedelsoup.io/docs/cli-reference/) for what each migration
+[Upgrade notes](https://yidam.rigp.ai/docs/upgrading/) for the notes themselves, and
+[the CLI reference](https://yidam.rigp.ai/docs/cli-reference/) for what each migration
 does. `VERSIONING.md` in the template says what each layer's pin means.
