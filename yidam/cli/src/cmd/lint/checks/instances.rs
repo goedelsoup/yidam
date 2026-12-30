@@ -296,8 +296,7 @@ pub const REFERENCE_NOT_IN_THE_GRAMMAR: CheckSpec = CheckSpec {
          match the kind, a segment that cannot survive being put in a URI, or a fragment that does \
          not name what its kind's fragment names.\n\n\
          Warn rather than Error because the field is new and nothing writes it yet: 496 references \
-         across five corpora are still inside evidence-tag brackets, which is the population \
-         `yidam migrate references` moves. A finding here is a typo in a file somebody is already \
+         across five corpora were still inside evidence-tag brackets when it was added. A finding here is a typo in a file somebody is already \
          editing, and the baseline is what keeps it from going quiet.",
 };
 
@@ -316,8 +315,7 @@ pub const REFERENCE_NOT_IN_THE_GRAMMAR: CheckSpec = CheckSpec {
 ///
 /// `Warn`, not `Error`, and for a reason the severity table makes available: no corpus writes this
 /// field yet (#783 measured 496 references still inside brackets), so there is no population to
-/// inherit a finding. When `yidam migrate references` starts writing entries, a wrong one is
-/// somebody's typo in a file they are already editing — worth seeing, not worth stopping a build
+/// inherit a finding. A wrong entry is somebody's typo in a file they are already editing — worth seeing, not worth stopping a build
 /// over — and the baseline ratchet is what makes it stay visible.
 pub fn reference_not_in_the_grammar(nodes: &[Node]) -> Check {
     let mut violations = Vec::new();

@@ -418,12 +418,13 @@ fn an_agents_md_with_no_routes_block_is_reported_with_the_migration() {
     let c = check(&v, "routes");
     assert_eq!(c["verdict"], "warn", "{c:#?}");
     assert_eq!(
-        c["remedy"], "yidam migrate routes, committed as a `migrate:` commit",
+        c["remedy"],
+        "install cli/v0.38.0 and run its `yidam migrate routes`, committed as a `migrate:` commit",
         "{c:#?}"
     );
 }
 
-/// Before a re-vendor there are no routes to migrate to, and the remedy says to fetch them first.
+/// Before a re-vendor there are no routes to lift to, and the remedy says to fetch them first.
 ///
 /// The task layer is written because the remedy names its task: a repository without one is
 /// what `yidam init` leaves, and there `routes` skips rather than naming a task it lacks (#2280).
@@ -502,7 +503,7 @@ fn with_scaffold(root: &Path, marked: bool) {
 /// Regions marked and no hooks: the session is never handed the brief, and nothing else says
 /// so. A settings file holding other keys is not one that runs them.
 #[test]
-fn a_scaffold_without_the_loop_hooks_is_reported_with_the_migration() {
+fn a_scaffold_without_the_loop_hooks_is_reported_with_what_to_add() {
     let tmp = fixture();
     with_scaffold(tmp.path(), true);
     std::fs::write(
@@ -517,7 +518,12 @@ fn a_scaffold_without_the_loop_hooks_is_reported_with_the_migration() {
         c["detail"].as_str().unwrap().contains("yidam hook"),
         "{c:#?}"
     );
-    assert_eq!(c["remedy"], "yidam migrate scaffold", "{c:#?}");
+    let remedy = c["remedy"].as_str().unwrap();
+    assert!(
+        remedy.contains("sadhana/root/claude-settings.json"),
+        "{c:#?}"
+    );
+    assert!(!remedy.contains("yidam migrate"), "{c:#?}");
 }
 
 /// A corpus that works with Antigravity alone has no `.claude/`, and is not asked for Claude
@@ -558,7 +564,7 @@ fn unmarked_scaffold_files_are_reported_with_the_migration() {
         c["remedy"]
             .as_str()
             .unwrap()
-            .starts_with("yidam migrate scaffold"),
+            .starts_with("install cli/v0.38.0 and run its `yidam migrate scaffold`"),
         "{c:#?}"
     );
 }
@@ -572,7 +578,7 @@ fn marked_scaffold_files_read_as_held() {
     assert_eq!(check(&v, "scaffold")["remedy"], serde_json::Value::Null);
 }
 
-/// A `CLAUDE.md` the owner wrote whole is not asked for a region `migrate scaffold` would not
+/// A `CLAUDE.md` the owner wrote whole is not asked for a region no lift would
 /// give it: a warning with no way to clear it is one to live with forever.
 #[test]
 fn an_owner_written_claude_md_is_not_asked_for_a_region() {

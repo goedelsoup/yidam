@@ -248,7 +248,7 @@ impl Answer {
             open.push(line);
         }
         // A remedy another one begins with is the shorter half of the same instruction:
-        // `yidam migrate scaffold` beside `yidam migrate scaffold, then mise run …`.
+        // `mise run x` beside `mise run x, then …`.
         let all = remedies.clone();
         remedies.retain(|r| !all.iter().any(|o| o != r && o.starts_with(r.as_str())));
         remedies.dedup();

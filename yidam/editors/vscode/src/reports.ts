@@ -270,7 +270,7 @@ type SchemaSourceRow = Row<'sources'>
  * `cited_by` is what makes a source placeable under the node that draws on it; without it a
  * client had to re-resolve every link in the corpus, which is the re-implementation this
  * contract exists to prevent. A CLI older than 0.6.0 does not emit it. `used_by` is retained
- * for compatibility (RFC-0053): empty once a repository has run `yidam migrate used-by`. A CLI
+ * for compatibility (RFC-0053): empty unless an entry still declares the list. A CLI
  * before 0.37.0 also sends `drift`, null on every row since 0.27.0, and nothing here reads it.
  */
 export type SourceRow = Pick<

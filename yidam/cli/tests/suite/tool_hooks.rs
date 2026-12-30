@@ -376,15 +376,19 @@ fn the_hooks_are_added_only_when_asked_for() {
         let file = agent.file();
         let [guards, lint] = agent.entries();
         let c = Corpus::new();
-        let (_, out) = c.run(&["migrate", "scaffold"]);
-        assert!(!c.read(file).contains("vendor-guard"), "{out}");
-        assert!(!c.read(file).contains("lint-edit"), "{out}");
+        // The session's hooks, as genesis installs them for Claude Code.
+        if matches!(agent, Agent::Claude) {
+            let settings = common::repo_root().join("sadhana/root/claude-settings.json");
+            std::fs::create_dir_all(c.path().join(".claude")).unwrap();
+            std::fs::copy(settings, c.path().join(file)).unwrap();
+            c.git(&["add", "-A"]);
+            c.git(&["commit", "-q", "-m", "scaffold: the loop's hooks"]);
+        }
 
         let dry = ["migrate", "--dry-run", "scaffold", "--entry", guards];
-        let before = c.read(file);
         let (ok, out) = c.run(&dry);
         assert!(ok && out.contains(file), "{out}");
-        assert_eq!(c.read(file), before, "a dry run wrote");
+        assert!(!c.dirty(), "a dry run wrote");
 
         // The session's hooks are asked for beside them, and all three land in one file.
         let session = match agent {

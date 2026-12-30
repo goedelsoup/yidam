@@ -169,7 +169,7 @@ Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goed
 `watch.yml` is not touched either. So a fix to any workflow outside the `ci.yml` region reaches
 you only by hand. When the release notes name
 one, copy the template's new file over yours and review the diff. A repository whose `ci.yml`
-has no markers yet gets them from `yidam migrate scaffold`. `yidam doctor` reports a command
+has no markers yet gets none from a re-vendor, and `yidam doctor` says how to add them. It also reports a command
 in `.github/workflows/` that the running binary does not have, with its file and line.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A derived repository is never frozen
@@ -337,7 +337,7 @@ rule yet, and links its issue.
 |---|---|---|---|
 | `.yidam/runs/**/*.yml` | 3 | `run`, `gather`, `dispatch`, `phase`, `cluster` and `lint` | A command that would write over the receipt stops. `lint` says it was not compared. |
 | `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
-| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` replaces the record. Open: [#3301](https://github.com/goedelsoup/yidam/issues/3301). |
+| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` stops, and leaves the record as it is. |
 | `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
 | `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
 | `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |

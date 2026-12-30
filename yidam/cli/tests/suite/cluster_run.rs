@@ -3637,6 +3637,45 @@ fn an_intersection_re_parents_over_an_unrelated_commit_and_not_over_its_binding(
     assert_eq!(c.main_tip(), edited, "nothing landed");
 }
 
+/// A later yidam's record stops the pod that finds it on its pin (#3301), and the lander that finds
+/// it on a tip which moved after the pod ran.
+#[test]
+fn a_later_record_stops_the_pod_and_the_lander() {
+    let c = intersect_cluster();
+    let pin = c.pin();
+    let step = c.step(INTERSECT, s(&pin["bundle"]));
+    assert_eq!(step["outcome"], "ran", "{step}");
+    let later = "{\"format_version\": 2, \"ledger\": 9}\n";
+    let tip = c.push_to_main("compute: a later yidam landed", |root| {
+        crate::intersect::write(root, crate::intersect::RECORD, later);
+        crate::intersect::pin_release(root, crate::intersect::LATER);
+    });
+    let stopped = |(stdout, stderr, code): (String, String, i32)| {
+        assert_eq!(code, 2, "{stdout}{stderr}");
+        let install = format!("install {}", crate::intersect::LATER);
+        for wanted in ["record.json is in format 2", &install, "nothing was landed"] {
+            assert!(stderr.contains(wanted), "no {wanted}: {stderr}");
+        }
+        assert_eq!(c.main_tip(), tip);
+        assert_eq!(c.landed_record_bytes(), later.trim_end());
+    };
+    stopped(c.land_raw(&step));
+
+    let pin = c.pin();
+    let vault = c.vault_url();
+    let bundle = s(&pin["bundle"]);
+    let args = [
+        "cluster",
+        "step",
+        INTERSECT,
+        "--bundle",
+        bundle,
+        "--vault-url",
+        &vault,
+    ];
+    stopped(c.yidam(&args));
+}
+
 /// A forged intersection commit: its subject, its author, the files it writes, and the words
 /// the lander's refusal must carry.
 type Forged<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a str);

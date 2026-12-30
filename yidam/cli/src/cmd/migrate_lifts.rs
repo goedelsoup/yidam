@@ -55,97 +55,72 @@ pub(crate) struct Held {
 #[derive(Debug)]
 pub(crate) struct Retired {
     pub(crate) name: &'static str,
+    /// The `yidam migrate` subcommand that ran it, which two parts of one subcommand share.
+    pub(crate) command: &'static str,
     /// The release that first carried it.
     pub(crate) introduced: &'static str,
     /// The last release that carried it: the one to install to run it.
     pub(crate) last_carried_in: &'static str,
 }
 
-/// The six lifts that were past their window when the window was decided. Each is carried in
-/// one more release, so that taking an upgrade path away is a change the owner sees by itself.
-const DECIDED: Held = Held {
-    decided_in: 2702,
-    removal: 3229,
-    until: "cli/v0.38.0",
-};
-
-pub(crate) const REFERENCES: Lift = Lift {
-    name: "references",
-    introduced: "cli/v0.12.0",
-    carried_by: "`Operation::References`, `MigrateCommand::References` and \
-                 `cmd/migrate_references.rs`",
-    held: Some(DECIDED),
-};
-
-pub(crate) const FINDINGS: Lift = Lift {
-    name: "findings",
-    introduced: "cli/v0.13.0",
-    carried_by: "`Operation::Findings`, `MigrateCommand::Findings` and `cmd/migrate_findings.rs`",
-    held: Some(DECIDED),
-};
-
-pub(crate) const ROUTES: Lift = Lift {
-    name: "routes",
-    introduced: "cli/v0.16.0",
-    carried_by: "`Operation::Routes`, `MigrateCommand::Routes` and `cmd/migrate_routes.rs`",
-    held: Some(DECIDED),
-};
-
-/// The regions `yidam-vendor-update` rewrites in `ci.yml` and `CLAUDE.md` (#1054).
-pub(crate) const SCAFFOLD_REGIONS: Lift = Lift {
-    name: "scaffold-regions",
-    introduced: "cli/v0.17.0",
-    carried_by: "the `ci.yml` and `CLAUDE.md` entries of `KINDS` in `cmd/migrate_scaffold.rs`, \
-                 and what only they call",
-    held: Some(DECIDED),
-};
-
-pub(crate) const LOCATIONS: Lift = Lift {
-    name: "locations",
-    introduced: "cli/v0.19.0",
-    carried_by: "`Operation::Locations`, `MigrateCommand::Locations` and \
-                 `cmd/migrate_locations.rs`",
-    held: Some(DECIDED),
-};
-
-/// The loop's two hooks in `.claude/settings.json` (#1444).
-pub(crate) const SCAFFOLD_HOOKS: Lift = Lift {
-    name: "scaffold-hooks",
-    introduced: "cli/v0.24.0",
-    carried_by: "the `.claude/settings.json` entry of `KINDS` in `cmd/migrate_scaffold.rs`, and \
-                 what only it calls",
-    held: Some(DECIDED),
-};
-
-pub(crate) const PINS: Lift = Lift {
-    name: "pins",
-    introduced: "cli/v0.27.0",
-    carried_by: "`Operation::Pins`, `MigrateCommand::Pins` and `cmd/migrate_pins.rs`",
-    held: None,
-};
-
-pub(crate) const USED_BY: Lift = Lift {
-    name: "used-by",
-    introduced: "cli/v0.27.0",
-    carried_by: "`Operation::UsedBy`, `MigrateCommand::UsedBy` and `cmd/migrate_used_by.rs`",
-    held: None,
-};
-
 /// Every lift this binary carries, oldest first. A test holds it to what the operations say
 /// they carry, in both directions.
-pub(crate) const LIFTS: &[&Lift] = &[
-    &REFERENCES,
-    &FINDINGS,
-    &ROUTES,
-    &SCAFFOLD_REGIONS,
-    &LOCATIONS,
-    &SCAFFOLD_HOOKS,
-    &PINS,
-    &USED_BY,
-];
+pub(crate) const LIFTS: &[&Lift] = &[];
+
+/// The last release that carried the eight lifts #3229 removed.
+pub(crate) const LAST_WITH_THE_FIRST_EIGHT: &str = "cli/v0.38.0";
 
 /// Every lift that was deleted, oldest first. `yidam doctor` reads it.
-pub(crate) const RETIRED: &[Retired] = &[];
+pub(crate) const RETIRED: &[Retired] = &[
+    Retired {
+        name: "references",
+        command: "references",
+        introduced: "cli/v0.12.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "findings",
+        command: "findings",
+        introduced: "cli/v0.13.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "routes",
+        command: "routes",
+        introduced: "cli/v0.16.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "scaffold-regions",
+        command: "scaffold",
+        introduced: "cli/v0.17.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "locations",
+        command: "locations",
+        introduced: "cli/v0.19.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "scaffold-hooks",
+        command: "scaffold",
+        introduced: "cli/v0.24.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "pins",
+        command: "pins",
+        introduced: "cli/v0.27.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+    Retired {
+        name: "used-by",
+        command: "used-by",
+        introduced: "cli/v0.27.0",
+        last_carried_in: LAST_WITH_THE_FIRST_EIGHT,
+    },
+];
 
 /// `cli/v0.12.3`, or `0.12.3`, as numbers. `None` for anything else, a `+build` suffix included.
 pub(crate) fn release(tag: &str) -> Option<(u64, u64, u64)> {
@@ -202,8 +177,8 @@ pub(crate) fn overdue(lifts: &[&Lift], running: &str) -> Vec<String> {
             (true, None) => out.push(format!(
                 "`{name}` was introduced in {introduced}, so {gone} is the first release without \
                  it, and this is {running}. Delete {carried_by}; take it out of `LIFTS` and out \
-                 of its operation's `lifts`; and add `Retired {{ name: \"{name}\", introduced: \
-                 \"{introduced}\", last_carried_in: \"cli/v…\" }}` to `RETIRED` in \
+                 of its operation's `lifts`; and add `Retired {{ name: \"{name}\", command: \"…\", \
+                 introduced: \"{introduced}\", last_carried_in: \"cli/v…\" }}` to `RETIRED` in \
                  cmd/migrate_lifts.rs, naming the last release that shipped it. Stage an upgrade \
                  note that names that release. To carry it one release longer instead, set \
                  `held` to the issue that removes it."
@@ -294,7 +269,7 @@ mod tests {
             "`example` was introduced in cli/v0.12.0",
             "cli/v0.24.0 is the first release without it",
             "Delete `Operation::Example` and `cmd/migrate_example.rs`",
-            "Retired { name: \"example\", introduced: \"cli/v0.12.0\", last_carried_in:",
+            "Retired { name: \"example\", command: \"…\", introduced: \"cli/v0.12.0\", last_carried_in:",
             "`RETIRED`",
             "upgrade note",
         ] {
@@ -424,13 +399,7 @@ mod tests {
                 into: s(),
             }),
             Kind::Retire => Operation::Retire(migrate_reclass::Retire { classes: vec![] }),
-            Kind::References => Operation::References,
-            Kind::Findings => Operation::Findings,
-            Kind::Routes => Operation::Routes,
             Kind::Scaffold => Operation::Scaffold { entries: vec![] },
-            Kind::Locations => Operation::Locations,
-            Kind::Pins => Operation::Pins,
-            Kind::UsedBy => Operation::UsedBy,
         }
     }
 
@@ -455,7 +424,7 @@ mod tests {
             next = kind.after();
         }
         assert_eq!(
-            kinds, 20,
+            kinds, 14,
             "`Kind::after` skips an operation, or one was added"
         );
         let mut listed: Vec<&str> = LIFTS.iter().map(|l| l.name).collect();
@@ -467,11 +436,13 @@ mod tests {
     const GONE: &[Retired] = &[
         Retired {
             name: "references",
+            command: "references",
             introduced: "cli/v0.12.0",
             last_carried_in: "cli/v0.38.0",
         },
         Retired {
             name: "pins",
+            command: "pins",
             introduced: "cli/v0.27.0",
             last_carried_in: "cli/v0.40.1",
         },

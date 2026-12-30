@@ -76,14 +76,8 @@ Once a corpus enables any pack, `catalog-location-malformed` holds each identifi
 It reports a scheme no enabled pack declares, and a local id the scheme's `pattern` refuses.
 For a scheme a template pack declares, the finding names that pack. A corpus with no packs sees no change.
 
-An entry written with `kind: doi` or `kind: pmc` is reported by `catalog-location-malformed`. Rewrite them:
-
-```sh
-yidam migrate --dry-run locations
-yidam migrate locations
-```
-
-A value that is a URL is reported and left alone. Rewrite it by hand.
+An entry written with `kind: doi` or `kind: pmc` is reported by `catalog-location-malformed`. Rewrite it
+as `kind: identifier`, with the scheme in front of the value. Where the value is a URL, use `kind: url`.
 
 ## Find and add a source
 

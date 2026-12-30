@@ -377,9 +377,30 @@ Two dependencies on hosts that share no token each take their own variable. It i
 `YIDAM_TONPA_TOKEN_<NAME>`, with the name in capitals and every other character an underscore.
 `org/up-stream` reads `YIDAM_TONPA_TOKEN_ORG_UP_STREAM`. It wins over the shared one.
 
-In CI, add a repository secret named `YIDAM_TONPA_TOKEN`. The scaffolded `ci.yml` hands it to
-`yidam tonpa install`. A pull request from a fork is given no secrets, so the step fails there.
-For GitHub, a fine-grained token with read access to the dependency's contents is enough.
+#### A token in CI
+
+The scaffolded `ci.yml` hands `yidam tonpa install` a token from one of two places.
+
+**A secret.** Add a repository secret named `YIDAM_TONPA_TOKEN`. For GitHub, a fine-grained token
+with read access to the dependency's contents is enough. You renew it by hand when it expires.
+
+**A GitHub App.** Each run mints its own token, so there is no personal token to renew:
+
+1. Create a GitHub App with one repository permission, **Contents: Read-only**.
+2. Install it on the private dependencies, and on nothing else.
+3. In each repository that depends on them, set two names:
+   - the variable `YIDAM_TONPA_APP_CLIENT_ID`, holding the App's client ID
+   - the secret `YIDAM_TONPA_APP_KEY`, holding a private key generated for the App
+
+The minted token lasts at most an hour, and it is revoked when the job ends. While it is minted,
+`YIDAM_TONPA_TOKEN` is not read.
+
+- **The key does not expire.** Anyone who can push a workflow to a repository that holds it can
+  use it. It reads whatever the App is installed on, so keep that list short.
+- **The token covers one owner**, the one that owns the repository running the workflow. A private
+  dependency under another owner needs the secret instead, with the variable unset.
+- **Some runs are given no key.** Dependabot reads its own secrets, so add the key there too. A pull
+  request from a fork is given none. The run warns, and a private dependency then fails to install.
 
 `yidam query --dependency <name>` answers from the sibling at its locked commit. It reads as
 `--root <path> --at <rev>` does, both taken from the declaration and the lock.

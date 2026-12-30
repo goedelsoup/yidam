@@ -518,8 +518,8 @@ pub const MAPPING: &[Install] = &[
     row("sadhana/root/README.md", Some("README.md")),
     row("sadhana/root/AGENTS.md", Some("AGENTS.md")),
     row("sadhana/root/CLAUDE.md", Some(".claude/CLAUDE.md")),
-    // The loop's two Claude Code hooks (#1444). A repository made before this gets them from
-    // `yidam migrate scaffold`; a re-vendor never writes the file.
+    // The loop's two Claude Code hooks (#1444). A repository made before this adds
+    // them by hand; a re-vendor never writes the file.
     row(
         "sadhana/root/claude-settings.json",
         Some(".claude/settings.json"),

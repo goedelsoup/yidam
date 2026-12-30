@@ -647,8 +647,8 @@ pub fn class_matches_path(path: &str, class: &str) -> bool {
 
 /// What a repository-relative path names, as an RFC-0032 reference.
 ///
-/// **The one derivation from a path to a reference.** `yidam migrate references` had it, as a
-/// private `locate` that rendered a string; #835 needed the same rule for a row that came back
+/// **The one derivation from a path to a reference.** `yidam migrate references`, which left in
+/// `cli/v0.39.0`, had it as a private `locate` that rendered a string; #835 needed the same rule for a row that came back
 /// from a shared vector index, where the path is all there is and the corpus is another
 /// repository. Two functions mapping `.yidam/corpus/<class>/<name>.yml` to a `node` would be
 /// the shape RFC-0032 §1 diagnoses — a reference form invented per surface — reintroduced by

@@ -41,7 +41,6 @@ fn attaches(id: &str) -> bool {
 
 /// Checks whose findings an existing command settles, or settles in the case it names.
 const COMMANDS: &[(&str, &str)] = &[
-    ("catalog-used-by-declared", "`yidam migrate used-by`"),
     (
         "name-not-a-slug",
         "`yidam rename` for a node, `yidam migrate class` for a class",

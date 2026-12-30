@@ -1375,14 +1375,14 @@ Domain notes.
     std::fs::write(&ci, "name: ci\njobs:\n  corpus:\n    steps: []\n").unwrap();
     let say = run_fragment(&fragment, dir.path(), tmp.path());
     assert!(say.contains("no YIDAM:CI markers"), "{say}");
-    assert!(say.contains("yidam migrate scaffold"), "{say}");
+    assert!(say.contains("yidam doctor"), "{say}");
     assert_eq!(
         std::fs::read_to_string(&ci).unwrap(),
         "name: ci\njobs:\n  corpus:\n    steps: []\n"
     );
 
     // A CLAUDE.md with none of the template's sections is the owner's whole, which
-    // `migrate scaffold` leaves unmarked: sending the owner there would be a loop.
+    // `doctor` does not ask about: sending the owner there would be a loop.
     let owned = "# Working in rivers\n\n## Our constraints\n\n- one\n";
     std::fs::write(&claude, owned).unwrap();
     let say = run_fragment(&fragment, dir.path(), tmp.path());

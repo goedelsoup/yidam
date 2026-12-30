@@ -390,15 +390,19 @@ This field neither populates `references:` nor declares a standing. A [typed cla
 
 ### Migration of existing tags
 
-Preview the [reference migration](cli-reference.md#migrate-subcommands) from the corpus root.
-The preview covers all affected nodes. Check the proposed edits before applying them.
+On the current CLI, edit the node by hand. Move `#362` to `references:` as `issue/362` and reduce the marker to `[verified]`.
+The second example shows the result. Add the source link in the third example after checking the evidence.
+Keep any qualifier that limits the claim. Leave quoted citation spans and YAML comments intact.
+
+For an older corpus, `cli/v0.38.0` was the last release with the [reference migration](cli-reference.md#migrations-a-release-has-dropped).
+Run `yidam doctor` to check for retired migrations. With that older release installed, preview the changes from the corpus root.
 
 ```sh
 yidam migrate --dry-run references
 ```
 
 For the original example, the preview reports one reference and one tag to collapse.
-Apply the migration, then inspect the changed nodes and the new record under `.yidam/migrations/`.
+That release can also rewrite markers inside quoted spans and YAML comments. Inspect each listed node for those markers before applying the migration. If you find any, use manual edits instead.
 
 ```sh
 yidam migrate references
@@ -407,12 +411,9 @@ git diff -- .yidam/corpus
 yidam lint --format json
 ```
 
-The migration produces the second example. You supply the source link in the third after checking the evidence.
-Running the preview again finds no further work on that marker.
-
-The [migration](../yidam/cli/src/cmd/migrate_references.rs#plan_node) preserves a detail when the reference is only part of it.
-For `[verified as proposed in #362]`, it records `issue/362` and keeps the entire qualifier.
-It skips citation spans and YAML comments. It leaves unrecognized details for review. Check the remaining warnings before committing.
+Inspect the new record under `.yidam/migrations/` and check the remaining warnings before committing.
+For `[verified as proposed in #362]`, the old command records `issue/362` and keeps the entire qualifier.
+Running the preview again finds no further work on the collapsed marker.
 
 ## An edge as a claim
 
