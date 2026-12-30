@@ -335,7 +335,7 @@ rule yet, and links its issue.
 | `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
 | `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
 | `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |
-| `.yidam/consumption.json` | none | `record` | It is read. `record --fold` writes the file again without a key it does not know. Open: [#3300](https://github.com/goedelsoup/yidam/issues/3300). |
+| `.yidam/consumption.json` | none | `record` | It is read. A key this yidam does not know stops a `record --fold` that would change the file. |
 | `.yidam/migrations/*.yml` | none | `migrate` | Only `unfinished:` is read, and a finished record is never rewritten. |
 | `.yidam.toml` | none | each command that reads the pin | It is read. A table this yidam does not know is kept when the pin moves. |
 | `.yidam/computed/*.yml` | 1 | `embed`, `signal` and `status`. A calculator writes it | The table is reported, and its signals are not read. |

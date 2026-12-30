@@ -57,6 +57,12 @@
 //! second time. So a new-style entry in `sources` is an object ([`Counted`]) where that binary
 //! expects a number, and it reports that it cannot read the file.
 //!
+//! # A key a later yidam added is not dropped
+//!
+//! The file states no version, and a key this binary does not know is read past. A fold writes the
+//! file whole, so it stops where there is such a key ([`refuse_unknown_keys`]). A fold with nothing
+//! to write does not ask.
+//!
 //! The record still grows on disk. Deleting `calls.jsonl` after a fold loses nothing, and is the
 //! operator's act rather than this command's, because only the operator knows no server is
 //! writing to it. Deleting the directory also deletes the secret beside it, and every question
@@ -76,12 +82,14 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::Value;
 
 use super::key::Key;
-use super::tally::{self, Tally};
+use super::tally::{self, Asked, Gap, Retrieved, Tally, ToolTally};
 use crate::cmd::operational::{Commit, Writer};
 use crate::cmd::serve::record::PATH;
+use crate::record_format::UnknownKeys;
 use crate::report::Format;
 
 /// The tracked file a fold writes, relative to the corpus root.
@@ -117,13 +125,18 @@ pub(crate) struct Folded {
 #[serde(untagged)]
 pub(crate) enum Counted {
     Old(u64),
-    Now { bytes: u64 },
+    Now(Upto),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Upto {
+    pub bytes: u64,
 }
 
 impl Counted {
     fn bytes(self) -> u64 {
         match self {
-            Self::Old(bytes) | Self::Now { bytes } => bytes,
+            Self::Old(bytes) | Self::Now(Upto { bytes }) => bytes,
         }
     }
 }
@@ -152,7 +165,8 @@ impl Folded {
             if let Some(old) = old_source_of(text) {
                 self.sources.remove(&old);
             }
-            self.sources.insert(source, Counted::Now { bytes: to });
+            self.sources
+                .insert(source, Counted::Now(Upto { bytes: to }));
         }
     }
 
@@ -208,6 +222,11 @@ fn old_source_of(text: &str) -> Option<String> {
 
 /// The committed fold, or `None` where there is none.
 pub(crate) fn load(root: &Path) -> Result<Option<Folded>> {
+    read(root)
+}
+
+/// [`COMMITTED`] as `T`, or `None` where there is none.
+fn read<T: DeserializeOwned>(root: &Path) -> Result<Option<T>> {
     let path = root.join(COMMITTED);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -221,6 +240,49 @@ pub(crate) fn load(root: &Path) -> Result<Option<Folded>> {
             path.display()
         )
     })
+}
+
+/// Refuse to rewrite a file that holds a key this binary does not know (#3300): the write would
+/// drop it, and the commit would record the loss as a refresh.
+fn refuse_unknown_keys(root: &Path) -> Result<()> {
+    let Some(held) = read::<Value>(root)? else {
+        return Ok(());
+    };
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    unknown_keys(&held)
+        .refuse()
+        .map_err(|e| crate::newer::explain(e.into(), &pin))
+}
+
+/// Each key of `held` that no type here takes, at every level a fold writes.
+fn unknown_keys(held: &Value) -> UnknownKeys {
+    fn note<T: DeserializeOwned>(unknown: &mut UnknownKeys, under: &str, at: &Value) {
+        if let Some(object) = at.as_object() {
+            unknown.note::<T>(under, object.keys().map(String::as_str));
+        }
+    }
+    /// The values of a map whose keys are data: a tool, a source, a question.
+    fn each(map: &Value) -> impl Iterator<Item = &Value> {
+        map.as_object().into_iter().flat_map(|m| m.values())
+    }
+    let mut unknown = UnknownKeys::new(COMMITTED);
+    let tally = &held["tally"];
+    note::<Folded>(&mut unknown, "", held);
+    for source in each(&held["sources"]) {
+        note::<Upto>(&mut unknown, "sources.", source);
+    }
+    note::<Tally>(&mut unknown, "tally.", tally);
+    note::<Retrieved>(&mut unknown, "tally.retrieved.", &tally["retrieved"]);
+    for tool in each(&tally["tools"]) {
+        note::<ToolTally>(&mut unknown, "tally.tools.", tool);
+    }
+    for gap in tally["gaps"].as_array().into_iter().flatten() {
+        note::<Gap>(&mut unknown, "tally.gaps.", gap);
+        for question in each(&gap["questions"]) {
+            note::<Asked>(&mut unknown, "tally.gaps.questions.", question);
+        }
+    }
+    unknown
 }
 
 /// One fold's worth of new lines.
@@ -350,6 +412,7 @@ pub(crate) fn run(root: &Path) -> Result<Outcome> {
     if step.is_none() && !rekeyed {
         return Ok(out);
     }
+    refuse_unknown_keys(root)?;
 
     folded.count(&text, out.to);
     if let Some(step) = &step {
@@ -455,6 +518,46 @@ mod tests {
         both.merge(&Tally::of_text(folded.unfolded(&text)));
         assert_eq!(both, Tally::of_text(&text));
         assert_eq!(total(Some(&folded), &text, None), both);
+    }
+
+    /// Every object a fold writes, at every level. A key put in one is kept by the write, or it
+    /// stops the parse, or it is refused. A type added inside the tally and left out of
+    /// [`unknown_keys`] fails here.
+    #[test]
+    fn a_key_no_type_takes_is_refused_wherever_a_write_would_drop_it() {
+        let refused = r#"{"at":3,"commit":"abc1234","tool":"query","args_digest":"sha256:3","outcome":"ok","results":0,"node_ids":[],"why_empty":{"code":"class-unpopulated","class":"note"},"rejected":false,"ms":3}"#;
+        let text = line(1) + refused + "\n";
+        let mut folded = Folded::default();
+        folded.count(&text, text.len() as u64);
+        folded.tally = Tally::of_text(&text);
+        let written = serde_json::to_value(&folded).unwrap();
+        assert_eq!(unknown_keys(&written).refuse(), Ok(()));
+
+        let mut at = vec![String::new()];
+        let mut dropped = Vec::new();
+        while let Some(pointer) = at.pop() {
+            let below: Vec<String> = match written.pointer(&pointer).unwrap() {
+                Value::Object(o) => o.keys().map(|k| k.replace('/', "~1")).collect(),
+                Value::Array(a) => (0..a.len()).map(|i| i.to_string()).collect(),
+                _ => continue,
+            };
+            at.extend(below.iter().map(|k| format!("{pointer}/{k}")));
+            let mut later = written.clone();
+            let Some(object) = later.pointer_mut(&pointer).unwrap().as_object_mut() else {
+                continue;
+            };
+            object.insert("9".to_string(), 1.into());
+            let Ok(read) = serde_json::from_value::<Folded>(later.clone()) else {
+                continue;
+            };
+            if serde_json::to_value(&read).unwrap() != later {
+                let said = unknown_keys(&later).refuse().expect_err(&pointer);
+                assert!(said.to_string().contains("9`"), "{pointer}: {said}");
+                dropped.push(pointer);
+            }
+        }
+        // The file, a source, the tally, what was retrieved, two tools, a gap and its question.
+        assert_eq!(dropped.len(), 8, "{dropped:#?}");
     }
 
     /// Nothing new is no step, and so no commit.
@@ -565,7 +668,7 @@ mod tests {
         folded.count(&text, step.to);
         assert!(!folded.knows_by_old(&text));
         assert_eq!(plan(&text, &folded).unwrap(), None);
-        let now = Counted::Now { bytes: step.to };
+        let now = Counted::Now(Upto { bytes: step.to });
         assert_eq!(
             folded.sources,
             BTreeMap::from([(source_of(&text).unwrap(), now), theirs])
