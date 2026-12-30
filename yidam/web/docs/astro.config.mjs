@@ -8,7 +8,7 @@ import { llmsTxt } from './src/llms-txt.mjs';
 // every URL Starlight generates and part of every link the loader rewrites. `site`
 // is what makes the sitemap and the canonical URLs absolute; without it Astro
 // skips the sitemap entirely, which it did for as long as this site had no host.
-const SITE = 'https://yidam.goedelsoup.io';
+const SITE = 'https://yidam.rigp.ai';
 const BASE = '/docs';
 const TITLE = 'yidam';
 const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';

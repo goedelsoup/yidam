@@ -8,6 +8,10 @@
 // `/quickstart/`. The site is under `/docs`, and Pages has no redirect rules, so something has
 // to be published at `/quickstart/`.
 //
+// It was then at `yidam.goedelsoup.io/docs/`. Pages serves one custom domain and does not redirect
+// the one before it, so that host redirects from outside this repository, path unchanged. Its
+// `/quickstart/` arrives here too.
+//
 // `--site` is the whole artifact, with the assembled site already in it at `docs/`. For every
 // page there, this writes a small page at the same path outside `docs/` that goes to it.
 //

@@ -407,6 +407,10 @@ fn json_lists_a_path_as_it_is_on_disk_and_leaves_out_an_ignored_one() {
 #[test]
 fn json_has_an_empty_list_where_there_is_nothing_to_stage() {
     let c = Corpus::with_questions();
+    // `scaffold --entry gemini` then has nothing to do.
+    std::fs::write(c.path().join("GEMINI.md"), "@AGENTS.md\n").unwrap();
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-q", "-m", "scaffold: gemini"]);
     for (args, blocked) in [
         (
             &["rename", "concept/low-flow", "concept/x", "--dry-run"][..],
@@ -418,7 +422,7 @@ fn json_has_an_empty_list_where_there_is_nothing_to_stage() {
             true,
         ),
         (&["migrate", "class", "gage", "concept"], true),
-        (&["migrate", "findings"], false),
+        (&["migrate", "scaffold", "--entry", "gemini"], false),
     ] {
         let report = report(&c, args);
         assert_eq!(to_stage(&report), [""; 0], "{args:?}");

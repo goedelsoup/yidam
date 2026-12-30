@@ -3,19 +3,19 @@
 //! Every other test here builds its derived repository from the tree under test, so none of
 //! them meets what an upgrade meets: a vendored prelude, a task layer and catalog prose all
 //! written by an older release. This one starts from a repository a release left behind and
-//! walks it through the upgrade the migrations were written for, in the order a user meets
-//! it:
+//! walks it through an upgrade, in the order a user meets it:
 //!
-//! 1. `migrate routes` before a re-vendor refuses and leaves the tree untouched.
+//! 1. `doctor` names the one-time migrations this binary no longer carries, and the one release
+//!    to install to run them (#3229). They are not run here: the binary that has them is not
+//!    this one.
 //! 2. The repository's own `mise run yidam-vendor-update` — the v0.15.0 task, not today's —
-//!    re-vendors from this checkout.
-//! 3. `migrate scaffold`, `migrate routes` and `migrate pins` each run, and each is checked
-//!    on the files it wrote and the record it left.
+//!    re-vendors from this checkout, and leaves the files of those migrations as they were.
+//! 3. `doctor` still asks for the two of them whose shape a re-vendor needs: the scaffold's
+//!    regions and hooks, and the reading routes.
 //! 4. `lint` passes, and so does `regen --check` once `regen --commit` has refreshed the
 //!    blocks today's generators write differently. `docs/upgrading.md` tells a user to run
-//!    `yidam regen` once for exactly that.
-//! 5. Each migration run a second time changes nothing.
-//! 6. The re-vendor task from this checkout, now installed, runs once more and drops the pin's
+//!    `yidam regen` once for exactly that. So a repository that skips the lifts still works.
+//! 5. The re-vendor task from this checkout, now installed, runs once more and drops the pin's
 //!    `template` field (#2593). The v0.15.0 task wrote that field again in step 2, as every task
 //!    before `cli/v0.37.0` does, and nothing in between minded it.
 //!
@@ -41,19 +41,18 @@
 //!
 //! ## Why this tag, and why a bundle
 //!
-//! v0.15.0 is the newest release that needs all three migrations: its prelude has no
+//! v0.15.0 is the upgrade floor for 1.x, and it is the newest release whose own files need the
+//! scaffold, routes and pins lifts: its prelude has no
 //! `routes.yml`, its `ci.yml` and `CLAUDE.md` carry no scaffold region, and its catalog has no
 //! `commit:` pin. The newest such release leaves the least unrelated drift for this test to
 //! wade through. The repository is stored as a git bundle: one binary file, which no
 //! tracked-text gate reads (a tree of 500 vendored prose files would be read by every one of
-//! them, against rules written for today's prelude), and which keeps the history that
-//! `migrate pins` resolves a dated read against.
+//! them, against rules written for today's prelude), and which keeps its history.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::common::{self, git, journey::Journey, journey::Scratch, repo_root, Run};
+use crate::common::{self, git, journey::Journey, journey::Scratch, repo_root};
 
 const FIXTURE: &str = "yidam/cli/tests/fixtures/upgrade-from-v0.15.0";
 
@@ -67,15 +66,6 @@ fn recorded_head() -> String {
         .expect("provenance.toml records `head`")
 }
 
-/// Every path `git status` reports, untracked files spelled one by one.
-fn changed(j: &mut Journey) -> BTreeSet<String> {
-    j.git(&["status", "--porcelain", "--untracked-files=all"])
-        .stdout
-        .lines()
-        .map(|l| l[3..].to_string())
-        .collect()
-}
-
 fn head(j: &mut Journey) -> String {
     j.git(&["rev-parse", "HEAD"]).stdout.trim().to_string()
 }
@@ -84,60 +74,34 @@ fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("reading {rel}: {e}"))
 }
 
-/// The value after `prefix` on the line of `out` that starts with it.
-fn line_after<'a>(out: &'a str, prefix: &str) -> Option<&'a str> {
-    out.lines().find_map(|l| l.strip_prefix(prefix))
-}
-
-/// Run a migration, assert it wrote exactly `files` plus its record, and commit it under the
-/// subject it suggests.
-fn migrate(j: &mut Journey, op: &str, files: &[&str]) -> Run {
-    let r = j.ok(&["migrate", op]);
-    let record = line_after(&r.stdout, "record: ").map(str::to_string);
-    j.expect(
-        record.is_some(),
-        &format!("`migrate {op}` names its record"),
-    );
-    let record = record.unwrap();
-    let wrote = changed(j);
-    let expected: BTreeSet<String> = files
-        .iter()
-        .map(|f| (*f).to_string())
-        .chain([record.clone()])
-        .collect();
-    j.expect(
-        wrote == expected,
-        &format!("`migrate {op}` wrote {expected:?} and nothing else; it wrote {wrote:?}"),
-    );
-    let text = read(&j.root(), &record);
-    j.expect(
-        text.contains(&format!("operation: {op}\n")),
-        &format!("{record} records the `{op}` operation"),
-    );
-    let subject = line_after(&r.stdout, "commit: ").map(str::to_string);
-    j.expect(
-        subject
-            .as_deref()
-            .is_some_and(|s| s.starts_with("migrate: ")),
-        &format!("`migrate {op}` suggests a `migrate:` commit"),
-    );
-    j.git(&["add", "-A"]);
-    j.git(&["commit", "-q", "-m", &subject.unwrap()]);
-    r
-}
-
-/// `doctor` finds nothing wrong with where this repository says it came from. One check, because
-/// the harness's own `yidam` is not the pinned one and a full `doctor` fails on that.
-fn provenance_is_ok(j: &mut Journey, pin: &str) {
-    let r = j.ok(&["doctor", "--only", "provenance", "--format", "json"]);
-    let doctor: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor's report");
-    let provenance = doctor["checks"]
+/// One of `doctor`'s answers. One check at a time, because the harness's own `yidam` is not the
+/// pinned one and a full `doctor` fails on that.
+fn doctor(j: &mut Journey, id: &str) -> serde_json::Value {
+    let r = j.ok(&["doctor", "--only", id, "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&r.stdout).expect("doctor's report");
+    report["checks"]
         .as_array()
-        .and_then(|checks| checks.iter().find(|c| c["id"] == "provenance"))
-        .expect("doctor asks about provenance");
+        .and_then(|checks| checks.iter().find(|c| c["id"] == id))
+        .unwrap_or_else(|| panic!("doctor asks about {id}"))
+        .clone()
+}
+
+/// `doctor` finds nothing wrong with where this repository says it came from.
+fn provenance_is_ok(j: &mut Journey, pin: &str) {
+    let provenance = doctor(j, "provenance");
     j.expect(
         provenance["verdict"] == "ok",
         &format!("doctor reads {pin}: {provenance}"),
+    );
+}
+
+/// `doctor` warns about `id`, and its remedy says each of `said`.
+fn asks_for(j: &mut Journey, id: &str, said: &[&str]) {
+    let answer = doctor(j, id);
+    let remedy = answer["remedy"].as_str().unwrap_or_default();
+    j.expect(
+        answer["verdict"] == "warn" && said.iter().all(|s| remedy.contains(s)),
+        &format!("doctor's `{id}` says {said:?}: {answer}"),
     );
 }
 
@@ -170,7 +134,7 @@ fn re_vendor(j: &mut Journey, whose: &str, yidam_ref: Option<&str>) {
 }
 
 #[test]
-fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
+fn journey_smoke_a_v0_15_0_repository_takes_this_release() {
     let template = repo_root();
     let shallow = git::out(&template, &["rev-parse", "--is-shallow-repository"]);
     assert_eq!(
@@ -208,8 +172,6 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
             recorded_head()
         ),
     );
-    let genesis = j.git(&["rev-list", "--max-parents=0", "HEAD"]).stdout;
-    let genesis = genesis.trim().to_string();
     j.git(&["remote", "remove", "origin"]);
     j.git(&["config", "user.name", "Upgrader"]);
     j.git(&["config", "user.email", "upgrader@yidam.test"]);
@@ -240,17 +202,18 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
         "-am",
         "vendor: the origin is a local checkout",
     ]);
-    let before = head(&mut j);
 
-    // 1. Before a re-vendor, `migrate routes` has nothing to replace the list with.
-    let r = j.fails(&["migrate", "routes"]);
-    j.expect(
-        r.said()
-            .contains("Re-vendor first: `mise run yidam-vendor-update`"),
-        "the refusal names the re-vendor",
+    // 1. The pin is from before every removal, and one release has all of what was removed.
+    asks_for(
+        &mut j,
+        "retired",
+        &[
+            "install cli/v0.38.0 and run",
+            "`yidam migrate scaffold`",
+            "`yidam migrate routes`",
+            "`yidam migrate pins`",
+        ],
     );
-    let untouched = changed(&mut j).is_empty() && head(&mut j) == before;
-    j.expect(untouched, "the refused migration leaves the tree untouched");
 
     // 2. The repository's own re-vendor task, as v0.15.0 wrote it.
     j.expect(
@@ -283,60 +246,18 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
     j.git(&["add", "-A"]);
     j.git(&["commit", "-q", "-m", "vendor: re-vendor from this checkout"]);
 
-    // 3. Each migration, on what it wrote.
+    // 3. The files those migrations are for are as v0.15.0 left them, and `doctor` says so.
     j.expect(
         !read(&root, ".github/workflows/ci.yml").contains("<!-- YIDAM:CI -->")
             && !read(&root, ".claude/CLAUDE.md").contains("<!-- YIDAM:CLAUDE -->")
-            && !root.join(".claude/settings.json").exists(),
-        "the fixture has no scaffold region and no hooks",
+            && !root.join(".claude/settings.json").exists()
+            && !read(&root, "AGENTS.md").contains("<!-- REGEN: yidam routes"),
+        "the re-vendor wrote no region, no hooks and no routes block",
     );
-    migrate(
-        &mut j,
-        "scaffold",
-        &[
-            ".github/workflows/ci.yml",
-            ".claude/CLAUDE.md",
-            ".claude/settings.json",
-        ],
-    );
-    let ci = read(&root, ".github/workflows/ci.yml");
-    j.expect(
-        ci.contains("<!-- YIDAM:CI -->") && ci.contains("<!-- /YIDAM:CI -->"),
-        "ci.yml carries the region",
-    );
-    let claude = read(&root, ".claude/CLAUDE.md");
-    j.expect(
-        claude.contains("<!-- YIDAM:CLAUDE -->") && claude.contains("<!-- /YIDAM:CLAUDE -->"),
-        "CLAUDE.md carries the region",
-    );
-    let settings = read(&root, ".claude/settings.json");
-    j.expect(
-        settings.contains("yidam hook session-start") && settings.contains("yidam hook stop"),
-        "settings.json runs the loop's hooks",
-    );
-
-    j.expect(
-        !read(&root, "AGENTS.md").contains("<!-- REGEN: yidam routes"),
-        "the fixture's AGENTS.md has a hand-written reading list",
-    );
-    migrate(&mut j, "routes", &["AGENTS.md"]);
-    let agents = read(&root, "AGENTS.md");
-    j.expect(
-        agents.contains("<!-- REGEN: yidam routes"),
-        "AGENTS.md carries the routes block",
-    );
-
-    let entry = ".yidam/catalog/practice-notes.md";
-    j.expect(
-        !read(&root, entry).contains("commit:"),
-        "the fixture's catalog entry has no commit pin",
-    );
-    migrate(&mut j, "pins", &[entry]);
-    let pinned = format!("    value: PRACTICE.md\n    commit: {genesis}\n");
-    j.expect(
-        read(&root, entry).contains(&pinned),
-        "the location is pinned at the genesis commit its prose dated the read by",
-    );
+    let lift = "install cli/v0.38.0 and run its `yidam migrate scaffold`";
+    asks_for(&mut j, "scaffold", &[lift]);
+    let lift = "install cli/v0.38.0 and run its `yidam migrate routes`";
+    asks_for(&mut j, "routes", &[lift]);
 
     // 4. The gates.
     j.ok(&["lint"]);
@@ -347,19 +268,7 @@ fn journey_smoke_a_v0_15_0_repository_upgrades_through_every_migration() {
         "regen --check reads every block current",
     );
 
-    // 5. Each migration again: nothing to do.
-    let settled = head(&mut j);
-    for op in ["scaffold", "routes", "pins"] {
-        let r = j.ok(&["migrate", op]);
-        j.expect(
-            r.stdout.starts_with("Nothing to migrate"),
-            &format!("a second `migrate {op}` has nothing to migrate"),
-        );
-        let still = changed(&mut j).is_empty() && head(&mut j) == settled;
-        j.expect(still, &format!("a second `migrate {op}` changes nothing"));
-    }
-
-    // 6. Today's task over a pin an older one wrote. `HEAD`, because the default is the newest
+    // 5. Today's task over a pin an older one wrote. `HEAD`, because the default is the newest
     // release, which the pin is already past.
     provenance_is_ok(&mut j, "a pin that has `template`");
     re_vendor(&mut j, "the task from this checkout", Some("HEAD"));

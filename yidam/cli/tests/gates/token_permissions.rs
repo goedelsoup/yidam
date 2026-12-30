@@ -14,6 +14,9 @@
 //! `contents: read` and nothing else. And each job inside its `YIDAM:CI` region carries the
 //! same block, because a re-vendor rewrites that region and not the lines above `jobs:`: the
 //! job-level copy is the one a repository made before cli/v0.38.0 receives.
+//!
+//! The one token that `ci.yml` mints, for private dependencies (#3327), is held to the same
+//! rule: it asks for `contents: read` alone, and only where a repository names an App.
 
 use crate::common;
 use yidam_core::yaml::Value;
@@ -125,6 +128,73 @@ fn the_scaffolds_ci_reads_and_never_writes() {
         "These jobs in the `YIDAM:CI` region of {SCAFFOLD_CI} do not carry `permissions:` with \
          `contents: read` alone: {bare:?}. A re-vendor rewrites that region and not the top of \
          the file, so the job-level block is the one an existing repository receives."
+    );
+}
+
+/// The App token for private dependencies reads contents and nothing else, and a repository
+/// that names no App runs none of its steps and installs with the secret, as before (#3327).
+#[test]
+fn the_minted_token_reads_contents_and_is_opt_in() {
+    let (_, _, doc) = workflows("sadhana/github/workflows")
+        .into_iter()
+        .find(|(rel, ..)| rel == SCAFFOLD_CI)
+        .unwrap();
+    let steps = doc
+        .get("jobs")
+        .and_then(|j| j.get("corpus"))
+        .and_then(|j| j.get("steps"))
+        .and_then(Value::as_sequence)
+        .expect("the corpus job has steps");
+    let at = |what: &str, found: &dyn Fn(&Value) -> bool| {
+        let hits: Vec<usize> = (0..steps.len()).filter(|i| found(&steps[*i])).collect();
+        assert_eq!(hits.len(), 1, "{SCAFFOLD_CI} has {} {what}", hits.len());
+        hits[0]
+    };
+    let text = |step: usize, keys: &[&str]| {
+        keys.iter()
+            .try_fold(&steps[step], |v, k| v.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let has_id = |s: &Value, id: &str| s.get("id").and_then(Value::as_str) == Some(id);
+
+    let key = at("steps with id tonpa-key", &|s| has_id(s, "tonpa-key"));
+    let mint = at("steps that mint an App token", &|s| {
+        s.get("uses")
+            .and_then(Value::as_str)
+            .is_some_and(|u| u.starts_with("actions/create-github-app-token@"))
+    });
+    let install = at("steps that run `yidam tonpa install`", &|s| {
+        s.get("run").and_then(Value::as_str).map(str::trim) == Some("yidam tonpa install")
+    });
+    assert!(key < mint && mint < install, "{key}, {mint}, {install}");
+
+    // Without a `permission-*` input, the token holds every permission the App has.
+    let with = steps[mint].get("with").and_then(Value::as_mapping).unwrap();
+    let asked: Vec<(&str, Option<&str>)> = with
+        .iter()
+        .filter_map(|(k, v)| Some((k.as_str()?, v.as_str())))
+        .filter(|(k, _)| k.starts_with("permission-"))
+        .collect();
+    assert_eq!(asked, [("permission-contents", Some("read"))]);
+
+    assert!(
+        text(key, &["if"]).contains("vars.YIDAM_TONPA_APP_CLIENT_ID != ''"),
+        "a repository that names no App must run neither step"
+    );
+    assert!(has_id(&steps[mint], "tonpa-app"));
+    assert_eq!(
+        text(mint, &["if"]),
+        "steps.tonpa-key.outputs.present == 'true'"
+    );
+    assert_eq!(
+        text(install, &["if"]),
+        "hashFiles('.yidam/tonpa.toml') != ''"
+    );
+    assert_eq!(
+        text(install, &["env", "YIDAM_TONPA_TOKEN"]),
+        "${{ steps.tonpa-app.outputs.token || secrets.YIDAM_TONPA_TOKEN }}"
     );
 }
 

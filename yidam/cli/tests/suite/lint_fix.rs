@@ -561,19 +561,19 @@ fn what_no_edit_settles_is_named_with_its_command_and_still_gates() {
     put(root, "docs/b.md", "[gone](yidam/gone.md)\n");
     put(
         root,
-        ENTRY,
-        "---\ntype: document\nused-by: []\n---\n\nRead.\n",
+        ".yidam/corpus/gauge/Low Flow.yml",
+        "class: gauge\nlabel: Low flow\ndescription: Misnamed.\n",
     );
     let r = common::run(root, &["lint", "--fix"]);
     r.failed();
     assert!(
         r.stdout
-            .contains("[catalog-used-by-declared] 1 finding(s): `yidam migrate used-by`"),
+            .contains("[name-not-a-slug] 1 finding(s): `yidam rename` for a node"),
         "{}",
         r.said()
     );
     assert!(
-        read(root, ENTRY).contains("used-by"),
+        root.join(".yidam/corpus/gauge/Low Flow.yml").exists(),
         "the command was not run"
     );
     assert!(

@@ -1,7 +1,7 @@
 # RFC-0051 — A read of code names the commit it was read at, and the repository that commit is in (the code-artifact pin)
 
 - **Status:** Implemented
-- **Commands:** `migrate pins`
+- **Amended 2026-12-30 (#3229):** `migrate pins` (§7) ran once in each repository, and is removed. The last release that has it is `cli/v0.38.0`.
 - **Track:** I37
 - **Relates to:**
   - RFC-0019 (`cites:` and its `commit:` pin, the precedent for a pin that `lint` resolves and that moves)

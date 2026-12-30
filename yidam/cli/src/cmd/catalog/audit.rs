@@ -113,8 +113,8 @@ struct SourceRow {
     /// view to sit under — listing those paths would be a field with no reader, and the
     /// count already tells you they exist.
     cited_by: Vec<String>,
-    /// The entry's declared `used-by`, verbatim. Empty when it declares none — which, once
-    /// `yidam migrate used-by` has run, is every entry (RFC-0053 §2.6).
+    /// The entry's declared `used-by`, verbatim. Empty when it declares none, which is every
+    /// entry that `catalog-used-by-declared` does not report (RFC-0053 §2.6).
     used_by: Vec<String>,
     /// What the entry says it has obtained, verbatim. Empty when it says nothing.
     ///

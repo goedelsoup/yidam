@@ -14,7 +14,7 @@ use crate::model::{corpus_nodes, DomainModel};
 /// stranger, who would then be authoritative for terms this project minted (RFC-0032 §2).
 ///
 /// `goedelsoup.github.io/yidam` was where the docs site was served when this was chosen. The site
-/// has since moved to `yidam.goedelsoup.io/docs` and **the namespace has not moved with it**: it is
+/// has since moved to `yidam.rigp.ai/docs` and **the namespace has not moved with it**: it is
 /// an identifier in triples people have already exported, and a second one would split their graphs.
 /// The old origin is still this project's, and redirects to the new one. No page describes these
 /// terms yet, so the URIs resolve to a 404. The gate below asserts *ownership* rather than

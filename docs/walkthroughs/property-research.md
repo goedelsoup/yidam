@@ -6,7 +6,7 @@ the folder, where the chain of ownership actually breaks.*
 The corpus is [`examples/property/`](../../examples/property/README.md) — twelve instances
 across three classes. Every transcript on this page is output from a run against it.
 
-[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/property/), with nothing installed.
+[Browse this corpus as a page](https://yidam.rigp.ai/docs/main/corpora/property/), with nothing installed.
 
 <details>
 <summary>Runnable example · Set up property locally</summary>
