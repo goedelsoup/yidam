@@ -448,7 +448,7 @@ fn crate_dir() -> PathBuf {
 }
 
 fn sections() -> Vec<(&'static str, Vec<Entry>)> {
-    let mut tree = crate::Cli::command();
+    let mut tree = yidam::cli::Cli::command();
     // `build` is what propagates global flags and adds `--version`.
     tree.build();
     let (mut commands, mut flags) = (Names::new(), Names::new());

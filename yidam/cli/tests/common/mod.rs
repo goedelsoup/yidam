@@ -1427,80 +1427,99 @@ where
         .filter_map(Result::ok)
 }
 
-/// Every subcommand this binary offers, read out of its own `--help-all`.
+/// This build's command tree, as clap holds it (#2692).
 ///
-/// The keys of [`writers_from_help`]; see there for how the listing is read and why.
-pub fn commands_from_help() -> BTreeSet<String> {
-    writers_from_help().into_keys().collect()
+/// The one source of every roster a test is built on. It is [`yidam::cli::command_with`], the
+/// parser `main.rs` runs, linked from the library this test binary was built beside, so it has
+/// the commands and flags of the binary under test and of no other build. Nothing here reads
+/// `--help` text: a reader of that text narrows without failing when the text changes shape,
+/// which eleven separate parsers once could.
+pub fn command_tree() -> clap::Command {
+    let mut tree = yidam::cli::command_with(yidam::help::render);
+    // Built, so a flag a parent declares `global` is on each child, as a parse would have it.
+    tree.build();
+    tree
 }
 
-/// Every subcommand this binary offers, and whether `--help-all` marks it as writing.
-///
-/// The one reader of that listing for every test binary (#993). Seven test files once parsed
-/// it separately, each with its own copy of the listing's shape, so a change to
-/// [`yidam::help`]'s template that one copy survived and another did not would take one
-/// roster quietly to empty while the others stayed right.
-///
-/// **Asked of the built binary**, not the source: it is the same question a reader asks,
-/// answered the same way, and it stays correct through a refactor of how the clap enum is
-/// spelled. A roster listed in a test instead would stop covering a rename without ever going
-/// red, which is the rot every check over this surface exists for.
-///
-/// **`--help-all` and not `--help`**: since #921 `--help` is the thirteen commands a session
-/// usually needs and marks five writers, while `--help-all` lists every command and marks
-/// every writer. Every question asked of this roster is about the whole surface; reading the
-/// short one would narrow each of them and stay green about it.
-///
-/// **The shape.** The listing is `help::render`'s template, not clap's flat `Commands:` block —
-/// a group's own `--help` is clap's, and is a different document that stays with its callers.
-/// Group headings sit flush left. A command row is indented two spaces, starts with the name,
-/// and is followed by either the `*` write-marker or two spaces before its description. The
-/// legend's first line is indented two as well and opens with `*`, and its continuation is
-/// indented four. The option block is filtered out by requiring a lowercase-and-hyphens name.
-/// `help` is clap's own and is not part of the surface.
-///
-/// **The marker** is read positionally — the column after the name — rather than searched for,
-/// because a description that happened to begin with a star would otherwise read as a writer.
-///
-/// **Two floors**, because the listing can rot two ways: rows that stop parsing leave every
-/// roster built on this empty, and a marker that moves leaves every command a reader.
-pub fn writers_from_help() -> BTreeMap<String, bool> {
-    let out = yidam()
-        .arg("--help-all")
-        .output()
-        .expect("running `yidam --help-all`");
-    assert!(out.status.success(), "`yidam --help-all` exited nonzero");
-    let help = String::from_utf8(out.stdout).expect("--help-all is utf-8");
-
-    let mut found = BTreeMap::new();
-    for line in help.lines() {
-        let Some(rest) = line.strip_prefix("  ") else {
-            continue;
-        };
-        if rest.starts_with(' ') || rest.starts_with('-') {
-            continue; // continuation, or an option like `-h, --help`
-        }
-        let name = rest.split_whitespace().next().unwrap_or_default();
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
-            continue;
-        }
-        if name == "help" {
-            continue;
-        }
-        let writes = rest[name.len()..].trim_start().starts_with("* ");
-        found.insert(name.to_string(), writes);
+/// The command at `path` (`["vault", "push"]`), or `None` where this build has none there.
+/// A hidden alias is found like any other name, since a caller may still type it.
+pub fn command_at(path: &[&str]) -> Option<clap::Command> {
+    let mut at = command_tree();
+    for name in path {
+        at = at.find_subcommand(name)?.clone();
     }
+    Some(at)
+}
 
+/// The subcommands a reader is offered at `path`, in declaration order: not hidden ones, and
+/// not clap's own `help`. Empty where `path` is no command or has none.
+pub fn subcommands_of(path: &[&str]) -> Vec<String> {
+    let Some(at) = command_at(path) else {
+        return Vec::new();
+    };
+    at.get_subcommands()
+        .filter(|c| !c.is_hide_set() && c.get_name() != "help")
+        .map(|c| c.get_name().to_string())
+        .collect()
+}
+
+/// Whether the command at `path` declares `--<long>` itself. A flag only its subcommands take
+/// is theirs, and one a parent marks `global` is the child's too, as clap propagates it.
+pub fn takes_flag(path: &[&str], long: &str) -> bool {
+    command_at(path).is_some_and(|c| c.get_arguments().any(|a| a.get_long() == Some(long)))
+}
+
+/// The values `--<long>` accepts on the command at `path`, hidden ones left out. Empty where
+/// the flag is absent or takes any value.
+pub fn possible_values(path: &[&str], long: &str) -> Vec<String> {
+    let Some(at) = command_at(path) else {
+        return Vec::new();
+    };
+    let values: Vec<String> = at
+        .get_arguments()
+        .find(|a| a.get_long() == Some(long))
+        .map(|a| {
+            a.get_possible_values()
+                .iter()
+                .filter(|v| !v.is_hide_set())
+                .map(|v| v.get_name().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    values
+}
+
+/// Every command a reader is offered at the top level.
+///
+/// The keys of [`writers`]; see there for the floor.
+pub fn commands() -> BTreeSet<String> {
+    writers().into_keys().collect()
+}
+
+/// Every top-level command, and whether [`yidam::help::GROUPS`] marks it as writing.
+///
+/// The names are clap's. The marker is the table's, which is the one place that judgment is
+/// made: `--help-all` prints its `*` from the same entry. A command the table does not place
+/// reads as a reader here, and `command_roster.rs` is what fails for it.
+pub fn writers() -> BTreeMap<String, bool> {
+    let marked: BTreeSet<&str> = yidam::help::GROUPS
+        .iter()
+        .flat_map(|g| g.commands)
+        .filter(|e| e.writes)
+        .map(|e| e.name)
+        .collect();
+    let found: BTreeMap<String, bool> = subcommands_of(&[])
+        .into_iter()
+        .map(|name| {
+            let writes = marked.contains(name.as_str());
+            (name, writes)
+        })
+        .collect();
     assert!(
         found.len() > 20,
-        "parsed only {} command(s) from --help-all — the output shape changed and this is no \
-         longer reading it: {found:?}",
+        "clap holds only {} command(s), so this is not the tree the binary parses with: \
+         {found:?}",
         found.len()
-    );
-    assert!(
-        found.values().filter(|w| **w).count() > 10,
-        "too few commands parsed as writers, so the marker column is not where this expects \
-         it: {found:?}"
     );
     found
 }
@@ -1937,20 +1956,9 @@ pub fn declares(schema: &serde_json::Value, path: &str) -> bool {
     true
 }
 
-/// Whether this command's own help offers `--format`.
-///
-/// The match is on an option line named exactly `--format` — `bundle` mentions the word in
-/// its description and has no such flag.
+/// Whether the command at `args` declares `--format`.
 pub fn advertises_format(args: &[&str]) -> bool {
-    let out = yidam()
-        .args(args)
-        .arg("--help")
-        .output()
-        .expect("running --help");
-    String::from_utf8_lossy(&out.stdout).lines().any(|l| {
-        let t = l.trim_start();
-        l.starts_with(' ') && (t.starts_with("--format ") || t.contains(", --format "))
-    })
+    takes_flag(args, "format")
 }
 
 /// One row of the plugin hooks module's `COMMANDS` table: a `yidam` invocation it may make.

@@ -34,7 +34,7 @@ use common::{repo_root, tracked_under};
 
 /// The commands the measurement found at zero adoption, plus the one that says what is owed.
 ///
-/// A hardcoded list, unlike [`common::commands_from_help`] — and deliberately so. This is not
+/// A hardcoded list, unlike [`common::commands`] — and deliberately so. This is not
 /// "every command exists in the docs", which `cli_reference.rs` already covers against a
 /// discovered roster. It is the specific set #726 measured, and shrinking it is a decision
 /// somebody has to make on purpose rather than a name quietly dropping out of a scan.
@@ -122,7 +122,7 @@ fn the_guidance_names_what_it_is_displacing() {
 
 #[test]
 fn every_command_the_retrieval_set_names_is_one_this_binary_has() {
-    let have = common::commands_from_help();
+    let have = common::commands();
     let missing: Vec<&&str> = RETRIEVAL.iter().filter(|c| !have.contains(**c)).collect();
     assert!(
         missing.is_empty(),

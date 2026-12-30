@@ -109,7 +109,7 @@ fn writers_from_reference() -> std::collections::BTreeMap<String, bool> {
 /// reader reads it.
 #[test]
 fn the_page_marks_the_writers_the_binary_marks() {
-    let binary = common::writers_from_help();
+    let binary = common::writers();
     let page = writers_from_reference();
 
     let mut wrong: Vec<String> = Vec::new();
@@ -136,7 +136,7 @@ fn the_page_marks_the_writers_the_binary_marks() {
 
 #[test]
 fn every_command_the_binary_offers_is_in_the_reference() {
-    let built = common::commands_from_help();
+    let built = common::commands();
     let documented = commands_from_reference();
 
     let undocumented: Vec<_> = built.difference(&documented).collect();
@@ -149,7 +149,7 @@ fn every_command_the_binary_offers_is_in_the_reference() {
 
 #[test]
 fn every_command_the_reference_lists_still_exists() {
-    let built = common::commands_from_help();
+    let built = common::commands();
     let documented = commands_from_reference();
 
     // `tonpa` is behind a default feature, so a `--no-default-features` build legitimately

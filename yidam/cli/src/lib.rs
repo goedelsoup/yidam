@@ -47,6 +47,9 @@ mod capabilities;
 /// `lint`'s citation checks and `derive` are its callers, and neither is reached from outside.
 mod citation;
 mod claims;
+/// The parser the binary runs, where a test can ask it what the surface is (#2692).
+#[doc(hidden)]
+pub mod cli;
 mod cmd;
 // Not feature-gated. `.yidam/config.toml` carries `[lint] escalate_after`, and `lint` is
 // in the light `reports` binary — gating this on `index` made the corpus's own declaration
@@ -83,6 +86,9 @@ pub mod git;
 /// one does. The module note explains why the arm's purity needs two mechanisms rather than the
 /// one the RFC argued for, and where the feature line now falls.
 pub mod gluon_arm;
+/// The grouped `--help`, and the one table of which group a command is in and whether it writes.
+#[doc(hidden)]
+pub mod help;
 pub mod index_source;
 /// What a corpus declares its practice is aimed at (RFC-0028). Public so the guards over
 /// the shipped profiles can parse them the way the binary does, rather than a second way.

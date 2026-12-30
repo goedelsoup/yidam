@@ -347,7 +347,7 @@ fn the_next_steps_name_commands_the_binary_has() {
     let r = run(d.path(), &["init"]);
     assert_eq!(r.code, 0, "stderr: {}", r.stderr);
 
-    let commands = common::commands_from_help();
+    let commands = common::commands();
 
     // Discovered from the block rather than listed here, so a command added to it is
     // covered the day it is added.
@@ -390,7 +390,7 @@ fn the_agents_file_names_commands_the_binary_has() {
     let text = std::fs::read_to_string(d.path().join("AGENTS.md"))
         .expect("`init` wrote no AGENTS.md into a repository that had none");
 
-    let commands = common::commands_from_help();
+    let commands = common::commands();
     let words: Vec<&str> = text.split_whitespace().collect();
     let named: Vec<String> = words
         .windows(2)

@@ -478,15 +478,9 @@ fn the_corpus_gates_are_the_commands_that_take_staged() {
         .collect();
     assert_eq!(gates.len(), 3, "read {gates:?} out of CI_GATES");
 
-    let takes_staged: std::collections::BTreeSet<String> = common::commands_from_help()
+    let takes_staged: std::collections::BTreeSet<String> = common::commands()
         .into_iter()
-        .filter(|cmd| {
-            let out = crate::common::yidam()
-                .args([cmd.as_str(), "--help"])
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&out.stdout).contains("--staged")
-        })
+        .filter(|cmd| common::takes_flag(&[cmd.as_str()], "staged"))
         .collect();
     assert_eq!(takes_staged, gates);
 }

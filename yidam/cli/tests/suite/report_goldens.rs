@@ -1142,66 +1142,15 @@ const NO_REPORT: &[Exemption] = &[
     ),
 ];
 
-/// `--help` for a command or group.
-///
-/// Never the top level: since #921 its `--help` is the thirteen commands a session usually
-/// needs, and the population below is *every* command that emits the report contract. That
-/// roster is [`common::commands_from_help`], read from `--help-all`.
-fn help(args: &[&str]) -> String {
-    let out = yidam()
-        .args(args)
-        .arg("--help")
-        .output()
-        .expect("running --help");
-    String::from_utf8_lossy(&out.stdout).to_string()
-}
-
-/// Subcommand names under `group`, or none where it is not a group.
-///
-/// A group's help is clap's, with a `Commands:` block. The top level is not read here: `yidam
-/// --help-all` is [`yidam::help`]'s own template — grouped, with the `{subcommands}` slot
-/// replaced — and has no `Commands:` heading at all, so its reader is
-/// [`common::commands_from_help`]. One parser loose enough to match both would be how this
-/// scan ends up returning the empty set that satisfies every question asked of it.
+/// Subcommand names under `group`, or none where it is not a group: clap's own list, through
+/// [`common::subcommands_of`].
 fn children(group: &[&str]) -> Vec<String> {
-    let text = help(group);
-    let mut out = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if line.starts_with("Commands:") {
-            inside = true;
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        // The block ends at the first line that is not an entry.
-        if !line.starts_with("  ") && !line.trim().is_empty() {
-            break;
-        }
-        let Some(rest) = line.strip_prefix("  ") else {
-            continue;
-        };
-        if rest.starts_with(' ') || rest.starts_with('-') {
-            continue; // a continuation line, or an option
-        }
-        let name = rest.split_whitespace().next().unwrap_or_default();
-        if name.is_empty()
-            || name == "help"
-            || !name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-        {
-            continue;
-        }
-        out.push(name.to_string());
-    }
-    out
+    common::subcommands_of(group)
 }
 
-/// Every command whose own `--help` offers `--format`, **including under a subcommand group**.
+/// Every command that declares `--format`, **including under a subcommand group**.
 ///
-/// Asked of the built binary rather than of the source, for `cli_reference.rs`'s reason: it
-/// is the same question a consumer asks, answered the same way, and it survives a refactor of
-/// how the clap enum is spelled.
+/// Asked of clap, through [`common::command_tree`]: the tree this build parses with.
 ///
 /// # Why it descends, which it did not
 ///
@@ -1223,7 +1172,7 @@ fn children(group: &[&str]) -> Vec<String> {
 ///
 /// Members are the argv path, space-joined: `lint`, `migrate`, `policy check`.
 fn reporting_commands() -> BTreeSet<String> {
-    let tops = common::commands_from_help();
+    let tops = common::commands();
 
     let mut reporting = BTreeSet::new();
     let mut groups = 0usize;
@@ -1446,18 +1395,8 @@ fn undeclared(
         }
         Declared::NotAReport => {
             let words: Vec<&str> = command.split(' ').collect();
-            let help = yidam().args(&words).arg("--help").output().unwrap();
-            let help = String::from_utf8_lossy(&help.stdout);
-            let formats = help.split_once("--format").map_or("", |(_, after)| after);
-            let formats = formats.split("\n      --").next().unwrap_or_default();
-            let values = formats.split_once("Possible values:");
-            let json = values.is_none_or(|(_, v)| {
-                v.lines().any(|l| {
-                    l.trim()
-                        .strip_prefix("- json")
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
-                })
-            });
+            let values = common::possible_values(&words, "format");
+            let json = values.is_empty() || values.iter().any(|v| v == "json");
             json.then(|| format!("`{command}`: its `--format` prints JSON, so it has fields"))
         }
     }

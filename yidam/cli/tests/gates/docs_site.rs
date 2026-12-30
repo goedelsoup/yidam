@@ -1198,7 +1198,7 @@ fn the_site_root_is_a_page_with_three_routes() {
 /// `.github/repository.json` holds it (#2274): it is what `mise run repo-metadata` applies to
 /// GitHub's About box, so changing the sentence is a one-line edit there plus the copies below.
 /// The repository, the docs site and `yidam --help` once gave three different answers, and the
-/// CLI's defined yidam by a term its reader meets first in that sentence. `main.rs` takes its
+/// CLI's defined yidam by a term its reader meets first in that sentence. `cli.rs` takes its
 /// `about` from `Cargo.toml`'s `description` (`CARGO_PKG_DESCRIPTION`), so that one copy is
 /// checked here rather than the Rust string.
 #[test]
@@ -1250,8 +1250,8 @@ fn every_surface_that_describes_the_whole_says_the_same_sentence() {
     }
 
     assert!(
-        read("yidam/cli/src/main.rs").contains("about = env!(\"CARGO_PKG_DESCRIPTION\")"),
-        "yidam/cli/src/main.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
+        read("yidam/cli/src/cli.rs").contains("about = env!(\"CARGO_PKG_DESCRIPTION\")"),
+        "yidam/cli/src/cli.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
          can say something other than the sentence in .github/repository.json."
     );
 }
