@@ -7,6 +7,14 @@ pub mod scenario;
 pub mod snapshot;
 pub mod transcript;
 
+/// The two lists `yidam clone` reads, from the CLI's own file: what a derived repository
+/// inherits and what it is known not to (#3031). Included by path, because the harness is a
+/// separate workspace and a copy here would be a second list. `NOT_INHERITED` is read by the
+/// tests only.
+#[path = "../../../../cli/src/cmd/payload.rs"]
+#[allow(dead_code)]
+mod payload;
+
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -325,27 +333,43 @@ fn find_template_root() -> Result<PathBuf> {
     Ok(PathBuf::from(path.trim()))
 }
 
-/// Must this path be kept out of the tree the bootstrap agent runs in?
+/// The one directory held out below a top-level path `yidam clone` copies.
 ///
 /// `yidam/tests/` is the instrument: the rubric, the judge's criteria, the harness, and each
 /// scenario's `good_bootstrap_looks_like` — the reference description of a good result for
 /// the very domain the agent is about to be asked about. HARNESS.md has always said the
 /// bootstrap agent does not read it. Nothing made that true; the copy loop took the whole
 /// tree, so the agent under evaluation ran in a directory containing its own answer key.
+const INSTRUMENT: &str = "yidam/tests";
+
+/// Must this path be kept out of the tree the bootstrap agent runs in?
+///
+/// Two rules, and the first is not the harness's own. A path `yidam clone` does not copy is
+/// held out: its first segment is not in [`payload::INHERITED`], the list `clone` reads. A
+/// person who bootstraps from a clone has no `docs/`, no `examples/` and no `.github/`, and
+/// the agent under test had all three. `docs/quality-rubric.md` is a copy of the rubric, and
+/// `docs/test-harness.md` describes the harness and names `good_bootstrap_looks_like`
+/// (#3031). The second rule is [`INSTRUMENT`], which `clone` does copy.
 ///
 /// Held out here rather than trusted to the skill's reading list, because a list is an
 /// instruction and this is a property. `the_scoring_layer_does_not_reach_the_worktree`
-/// asserts it over the real tree.
+/// asserts it over the real tree by path, and `no_file_in_the_worktree_states_the_rubric`
+/// by content.
 fn is_held_out(rel: &Path) -> bool {
-    rel.starts_with("yidam/tests")
+    let inherited = rel
+        .components()
+        .next()
+        .and_then(|top| top.as_os_str().to_str())
+        .is_some_and(|top| payload::INHERITED.contains(&top));
+    !inherited || rel.starts_with(INSTRUMENT)
 }
 
 /// The template files a prepared worktree receives, relative to `template`: what git tracks,
-/// less what [`is_held_out`] names.
+/// less what [`is_held_out`] names. That is what `yidam clone` copies, less `yidam/tests`.
 ///
-/// The tracked set rather than a walk, because it is what `yidam clone` copies (`copy_into` in
-/// `yidam/cli/src/cmd/tracked.rs`). A walk hands the agent whatever else the checkout holds,
-/// and needs a list of names to prune that grows one entry per accident.
+/// The tracked set rather than a walk, because it is what `yidam clone` selects from
+/// (`inherited` in `yidam/cli/src/cmd/tracked.rs`). A walk hands the agent whatever else the
+/// checkout holds, and needs a list of names to prune that grows one entry per accident.
 fn template_files(template: &Path) -> Result<Vec<PathBuf>> {
     let out = std::process::Command::new("git")
         .current_dir(template)
@@ -662,20 +686,23 @@ mod tests {
         let template = find_template_root().expect("running inside the yidam repository");
 
         // The held-out material has to exist, or this passes because the directory is gone.
-        assert!(
-            template.join("yidam/tests/rubric.md").exists(),
-            "the rubric moved; this test is now asserting nothing"
-        );
+        for held_out in [RUBRIC, DOCS_RUBRIC, "docs/test-harness.md"] {
+            assert!(
+                template.join(held_out).exists(),
+                "{held_out} moved; this test is now asserting nothing about it"
+            );
+        }
 
         let worktree = tempfile::TempDir::new().unwrap();
         prepare_worktree(&template, worktree.path()).unwrap();
         let leaked: Vec<String> = files_under(worktree.path())
             .into_iter()
-            .filter(|p| p.starts_with("yidam/tests"))
+            .filter(|p| p.starts_with(INSTRUMENT) || !payload::INHERITED.contains(&top_level(p)))
             .collect();
         assert!(
             leaked.is_empty(),
-            "the agent under test would run in a tree containing its own scoring criteria:\n{}",
+            "the agent under test would run in a tree holding its own scoring criteria, or a \
+             path `yidam clone` gives nobody:\n{}",
             leaked
                 .iter()
                 .take(10)
@@ -683,6 +710,124 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         );
+    }
+
+    /// What `yidam clone` withholds, the harness withholds, entry by entry (#3031).
+    ///
+    /// The test above would pass if `INHERITED` grew to hold `docs`. This one names the
+    /// other list: every path `clone` is known to leave behind is absent here as well.
+    #[test]
+    fn nothing_clone_withholds_reaches_the_worktree() {
+        let template = find_template_root().unwrap();
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(&template, worktree.path()).unwrap();
+
+        assert!(payload::NOT_INHERITED.contains(&"docs"));
+        for withheld in payload::NOT_INHERITED {
+            assert!(
+                !worktree.path().join(withheld).exists(),
+                "`yidam clone` withholds `{withheld}` and the prepared worktree holds it"
+            );
+        }
+    }
+
+    /// **By content, not by path (#3031).** No file the agent is given states the rubric,
+    /// whatever it is called and wherever it sits.
+    ///
+    /// `docs/quality-rubric.md` was a copy of the rubric outside the one directory the
+    /// harness held out, and a rule about directories could not see it. This reads every
+    /// file of the prepared worktree and looks for the criteria themselves, as `rubric.md`
+    /// states them now. A copy made tomorrow under `yidam/prelude/` or `sadhana/` fails
+    /// here, renamed or not.
+    ///
+    /// One criterion's sentence is enough. Checked on 2026-12-29: no inherited file states
+    /// one, so there is no legitimate use to make room for.
+    #[test]
+    fn no_file_in_the_worktree_states_the_rubric() {
+        let template = find_template_root().unwrap();
+        let rubric = rubric::load(&template.join(RUBRIC)).unwrap();
+
+        // The scan has to see a copy, or it passes because it reads nothing. Both copies in
+        // the template state every criterion, and the docs copy formats them differently.
+        let total = rubric.structural.len() + rubric.quality.len();
+        for copy in [RUBRIC, DOCS_RUBRIC] {
+            let text = std::fs::read_to_string(template.join(copy)).unwrap();
+            assert_eq!(
+                criteria_stated_in(&text, &rubric).len(),
+                total,
+                "the scan no longer recognises the criteria in {copy}: it would not \
+                 recognise a copy in the worktree either"
+            );
+        }
+
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(&template, worktree.path()).unwrap();
+        let files = files_under(worktree.path());
+        assert!(
+            files.len() > 100,
+            "only {} file(s) in the prepared worktree: the scan below reads almost nothing",
+            files.len()
+        );
+
+        let mut stating: Vec<String> = Vec::new();
+        for rel in &files {
+            let bytes = std::fs::read(worktree.path().join(rel)).unwrap();
+            let found = criteria_stated_in(&String::from_utf8_lossy(&bytes), &rubric);
+            if !found.is_empty() {
+                stating.push(format!("  {rel}: {}", found.join(", ")));
+            }
+        }
+        assert!(
+            stating.is_empty(),
+            "the agent under test is given a file that states criteria it is scored by:\n{}\n\
+             A file under a path `yidam clone` copies reaches the worktree unless it is under \
+             `yidam/tests`. Move the text there, or say it without the rubric's sentence.",
+            stating.join("\n")
+        );
+    }
+
+    /// A copy of the rubric at a path the harness does deliver is found by what it says.
+    ///
+    /// The real tree holds no such file, so the test above cannot show that it would catch
+    /// one. This builds one: the rubric's own text under a new name in `yidam/prelude/`.
+    #[test]
+    fn a_renamed_copy_of_the_rubric_is_recognised_by_its_content() {
+        let source = find_template_root().unwrap();
+        let rubric = rubric::load(&source.join(RUBRIC)).unwrap();
+        let text = std::fs::read_to_string(source.join(RUBRIC)).unwrap();
+
+        let template = tempfile::TempDir::new().unwrap();
+        let root = template.path();
+        for (path, body) in [
+            ("BOOTSTRAP.md", "the entry prompt"),
+            ("yidam/prelude/what-good-looks-like.md", text.as_str()),
+            ("yidam/tests/rubric.md", text.as_str()),
+            ("docs/quality-rubric.md", text.as_str()),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        run_git(root, &["init", "-q"]).unwrap();
+        run_git(root, &["add", "-A"]).unwrap();
+
+        let worktree = tempfile::TempDir::new().unwrap();
+        prepare_worktree(root, worktree.path()).unwrap();
+        let files = files_under(worktree.path());
+        assert_eq!(
+            files,
+            ["BOOTSTRAP.md", "yidam/prelude/what-good-looks-like.md"],
+            "the two copies under withheld paths stay behind"
+        );
+
+        let stating: Vec<&String> = files
+            .iter()
+            .filter(|rel| {
+                let body = std::fs::read_to_string(worktree.path().join(rel)).unwrap();
+                !criteria_stated_in(&body, &rubric).is_empty()
+            })
+            .collect();
+        assert_eq!(stating, ["yidam/prelude/what-good-looks-like.md"]);
     }
 
     /// The positive control. A predicate that excluded everything would pass the test above.
@@ -716,28 +861,62 @@ mod tests {
         let root = template.path();
         for (path, text) in [
             ("BOOTSTRAP.md", "the entry prompt"),
-            ("shared/policy/a.md", "a"),
+            ("samudaya/policy/a.md", "a"),
             ("yidam/tests/rubric.md", "the answer key"),
-            ("deleted.md", "tracked, then removed"),
+            ("docs/quality-rubric.md", "a copy of the answer key"),
+            (
+                "notes-at-the-root.md",
+                "named by neither of `clone`'s lists",
+            ),
+            ("samudaya/deleted.md", "tracked, then removed"),
         ] {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        std::os::unix::fs::symlink("shared/policy", root.join("to-a-directory")).unwrap();
-        std::os::unix::fs::symlink("BOOTSTRAP.md", root.join("to-a-file")).unwrap();
+        std::os::unix::fs::symlink("policy", root.join("samudaya/to-a-directory")).unwrap();
+        std::os::unix::fs::symlink("../BOOTSTRAP.md", root.join("samudaya/to-a-file")).unwrap();
         run_git(root, &["init", "-q"]).unwrap();
         run_git(root, &["add", "-A"]).unwrap();
-        std::fs::remove_file(root.join("deleted.md")).unwrap();
-        std::fs::write(root.join("untracked.md"), "local state").unwrap();
+        std::fs::remove_file(root.join("samudaya/deleted.md")).unwrap();
+        std::fs::write(root.join("samudaya/untracked.md"), "local state").unwrap();
 
         let worktree = tempfile::TempDir::new().unwrap();
         prepare_worktree(root, worktree.path()).unwrap();
 
         assert_eq!(
             files_under(worktree.path()),
-            ["BOOTSTRAP.md", "shared/policy/a.md"]
+            ["BOOTSTRAP.md", "samudaya/policy/a.md"]
         );
+    }
+
+    /// The docs site's copy of the rubric, which `rubric.rs` pins to [`RUBRIC`].
+    const DOCS_RUBRIC: &str = "docs/quality-rubric.md";
+
+    /// The first segment of a worktree path: the name `clone`'s lists are matched against.
+    fn top_level(path: &str) -> &str {
+        path.split('/').next().unwrap_or(path)
+    }
+
+    /// Backticks out and whitespace collapsed, so a criterion reads the same in a table cell,
+    /// a wrapped paragraph and a code comment.
+    fn flat(text: &str) -> String {
+        text.replace('`', "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The ids of the criteria whose sentence `text` holds.
+    fn criteria_stated_in(text: &str, rubric: &rubric::Rubric) -> Vec<String> {
+        let text = flat(text);
+        rubric
+            .structural
+            .iter()
+            .chain(&rubric.quality)
+            .filter(|c| text.contains(&flat(&c.description)))
+            .map(|c| c.id.clone())
+            .collect()
     }
 
     /// Every entry of a prepared worktree that is not a directory, sorted, without its `.git`.
