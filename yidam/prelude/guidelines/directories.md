@@ -862,6 +862,9 @@ epistemic commit.** [why](directories.evidence.md#epistemic-runs-have-no-escape-
 in `pass_env`; the value arrives from the environment. Nothing undeclared does. A committed file is not a place for a secret — the same
 rule `.yidam/vault` states for bytes.
 
+**A step has a deadline.** Its process is killed after ten minutes, with what it started, and
+nothing is committed. A step that needs longer declares `deadline_seconds`.
+
 ### `.yidam/runs/`
 
 One receipt per capability, at `.yidam/runs/<step>.yml`, committed in the same commit as the

@@ -27,6 +27,13 @@ its declaration names. It starts in a scratch copy of the files it declared. Bot
 mistake, and neither is a sandbox. [RFC-0042](rfcs/0042-typed-calculator-arm.md) records the
 decision.
 
+**A local `yidam run` executes the corpus's code as you.** A step can read and write what your
+account can, and it can reach the network. It is killed at its deadline, with its process group.
+That is ten minutes unless the capability declares `deadline_seconds`. The deadline stops a step
+that hangs. It does not contain a step that is hostile. For a corpus you did not write, the
+answer is [a cluster run](cluster-runs.md). A pod and a network policy contain each step there.
+yidam has no local sandbox.
+
 **The author of a dependency corpus supplies data.** Declaring a dependency, fetched or by path,
 does not trust its nodes. yidam never runs a calculator that a dependency declares. These hold
 for a hostile bundle:

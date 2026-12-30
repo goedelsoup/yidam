@@ -60,17 +60,21 @@
 //! being behind: `yidam regen` brings it forward, and the gate cannot tell a commit that has
 //! landed from one a merge button is about to rewrite.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::git::subjects::{is_merge, read_subjects, read_subjects_of, split_scope, Subject};
+use crate::git::subjects::{is_merge, read_subjects, split_scope, Subject};
 use crate::kuten;
 
 /// Where the document lives in a derived repository. A repository without one has opted
 /// out, and the generator is a no-op there — which is what lets `yidam regen` run the same
 /// list everywhere.
 const FILE: &str = "PRACTICE.md";
+
+/// What is said where git did not give the history. A table over what was left would read as
+/// a history nobody had written (#3175).
+const UNREAD: &str = "git could not be asked for the history PRACTICE.md reads";
 
 /// The most points the series holds. Enough to show a trajectory, few enough that the
 /// document reads as a document; `replay` is the surface for every-commit resolution.
@@ -124,7 +128,7 @@ fn content(root: &Path, carrier: crate::regen::Carrier) -> Result<String> {
         Some(d) => kuten::read_profile(root, &d.name)?,
         None => None,
     };
-    let carried = resolved(root, &population_revs(root, carrier));
+    let carried = resolved(root, &population_revs(root, carrier)).context(UNREAD)?;
     let held = held(root, &carried);
     let (through, points) = if carrier == crate::regen::Carrier::Checked {
         let through = match held {
@@ -220,19 +224,23 @@ fn lost_note(id: &str) -> String {
 }
 
 /// Full ids for `revs`, in git's order. `HEAD^@` is every parent of `HEAD`.
-fn resolved(root: &Path, revs: &[&str]) -> Vec<String> {
+///
+/// None where there is no commit yet, and an error where git did not answer (#3175).
+fn resolved(root: &Path, revs: &[&str]) -> Result<Vec<String>> {
     if revs.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    crate::git::Git::new(root)
+    let read = crate::git::Git::new(root)
         .arg("rev-parse")
         .revs(revs)
+        .run()
+        .map_err(|why| crate::git::said("rev-parse", &why));
+    Ok(crate::git::asked::asked(root, read)?
         .lines()
-        .unwrap_or_default()
-        .into_iter()
         // `rev-parse` prints the separator a revision is passed behind.
         .filter(|l| is_id(l))
-        .collect()
+        .map(str::to_string)
+        .collect())
 }
 
 fn is_id(line: &str) -> bool {
@@ -388,7 +396,7 @@ fn series(root: &Path, through: &[String]) -> Result<Vec<Point>> {
         return Ok(Vec::new());
     }
     let revs: Vec<&str> = through.iter().map(String::as_str).collect();
-    let subjects = read_subjects_of(root, &revs);
+    let subjects = read_subjects(root, &revs).context(UNREAD)?;
     // Newest first from the reader; a conduct series reads forward.
     let mut candidates: Vec<&Subject> = subjects
         .iter()
@@ -439,7 +447,7 @@ fn population_revs(root: &Path, carrier: crate::regen::Carrier) -> Vec<&'static 
 /// changing between points, which is the honest shape of the event.
 fn point(root: &Path, prefix: &str, sha: &str) -> Result<Point> {
     let show = |path: &str| show(root, sha, &format!("{prefix}{path}"));
-    let subjects = read_subjects(root, Some(sha));
+    let subjects = read_subjects(root, &[sha]).context(UNREAD)?;
     let population: Vec<&Subject> = subjects.iter().filter(|s| in_population(s)).collect();
     // The registers this point's own tree declared, for the reason the baseline below is
     // read there too: a declaration made later is not one the history was written under.
@@ -1105,7 +1113,10 @@ mod tests {
             .map(|l| format!("{l}\n"))
             .collect();
         std::fs::write(&path, &old).unwrap();
-        assert_eq!(held(root, &resolved(root, &["HEAD"])), Held::Nothing);
+        assert_eq!(
+            held(root, &resolved(root, &["HEAD"]).unwrap()),
+            Held::Nothing
+        );
         assert!(
             !current(root),
             "a table that names no commit passed the gate"
@@ -1119,7 +1130,7 @@ mod tests {
         commit("regen: blocks refreshed");
         let named = named_through(&honest).unwrap().remove(0);
         assert_eq!(
-            held(root, &resolved(root, &["HEAD^@"])),
+            held(root, &resolved(root, &["HEAD^@"]).unwrap()),
             Held::Lost(named.clone())
         );
         assert!(
@@ -1144,7 +1155,7 @@ mod tests {
         std::fs::write(root.join("n"), "0").unwrap();
         commit(root, "genesis: a corpus");
         let genesis = git_out(root, &["rev-parse", "HEAD"]).trim().to_string();
-        let head = |root: &Path| resolved(root, &["HEAD"]);
+        let head = |root: &Path| resolved(root, &["HEAD"]).unwrap();
         assert_eq!(base_ref(root), Some(("main".into(), "main".into())));
         assert_eq!(landed(root, &head(root)), None, "on the base branch");
 

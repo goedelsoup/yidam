@@ -15,7 +15,8 @@
 //!
 //! # `check` authors nothing and refuses nothing
 //!
-//! It writes no file, drafts no commit, and exits zero however far a corpus has drifted.
+//! It writes no file, drafts no commit, and exits zero however far a corpus has drifted. A
+//! history git could not give it is not a reading, and that is an error (#3175).
 //! Divergence is a question for a person. A kuten proposes no severity either, so nothing it
 //! declares can make a gate refuse (RFC-0028 §7, amended 2026-10-02).
 
