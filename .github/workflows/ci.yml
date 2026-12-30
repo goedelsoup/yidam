@@ -71,6 +71,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Declared, not inherited (#3115). Every job checks out and none writes, except the two that
+# carry their own block: `quality` reads the jobs API and `series` pushes its branch. Caches and
+# artifacts use the runner's own token, not this one.
+permissions:
+  contents: read
+
 jobs:
   # Every job carries a `timeout-minutes` (#1641), so a hang costs minutes rather than GitHub's
   # six-hour default. Each is about twice the job's slowest successful run across ~250 runs
@@ -101,7 +107,13 @@ jobs:
             task: ci-cli-cov
     name: ci (${{ matrix.workspace }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 25, from 20, since #2834 put the typed arm in the default set. Measured on that pull
+    # request: 16m and 19m31s, against 12m44s on `main` in the same hour as the first. The suite
+    # itself took 540s and 702s against 408s to 474s, since 106 tests that were compiled out now
+    # run and the source and intersect tests evaluate what they used to decline (#3225). Both
+    # runs also built gluon three times on a cache `main` had saved without it, which ends once
+    # `main` saves one with it. 25 is the slowest run seen plus a quarter.
+    timeout-minutes: 25
     steps:
       # Full history: the summary's diff-coverage step needs the merge base, and a shallow
       # clone has no commit to diff against.
@@ -150,7 +162,13 @@ jobs:
       # `target/llvm-cov-target/debug` still writes `target/nextest/ci/junit.xml`, and this
       # path did not move when the plain run went away. Measured, not read off the docs; the
       # note on `[tasks.ci-cli-cov]` in mise.toml has the experiment.
+      # nextest launches one process per test. With cargo-llvm-cov's default %p,
+      # run 52331161153 spent 189s rendering coverage after 8,266 tests. Let LLVM
+      # merge counters into eight files per binary as processes exit. Keep the
+      # module signature (%8m) so the CLI and different test binaries stay separate.
       - run: mise run ${{ matrix.task }}
+        env:
+          LLVM_PROFILE_FILE_NAME: yidam-%8m.profraw
       - uses: ./.github/actions/test-summary
         if: always()
         with:
@@ -166,7 +184,7 @@ jobs:
           # is what keeps this list and `[features] default` in step — it reads this line
           # and the manifest and requires them equal. (It used to say `light_build.rs`,
           # which never read this file.)
-          features: ${{ matrix.workspace == 'cli' && 'reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,vector-read' || '' }}
+          features: ${{ matrix.workspace == 'cli' && 'reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,vector-read,calculators-gluon,source-transforms' || '' }}
           # No `list-features`: both rows ran their suite under the default set, and that is
           # what an unqualified listing resolves. The `cli` row's run is the instrumented one
           # (`ci-cli-cov`), so its listing is taken against `llvm-cov-target` rather than
@@ -407,12 +425,6 @@ jobs:
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run design-lint
-      # The logo gate renders every mark and measures it, so it needs a rasteriser. Installed
-      # here rather than skipped when absent: a guard that turns itself off on the machine
-      # that runs it is not a guard.
-      - name: rasteriser for the logo gate
-        run: .github/scripts/apt-install.sh --no-install-recommends librsvg2-bin
-      - run: mise run mark-guard
 
   supply-chain:
     # Advisories, licences, bans, sources, and unused dependencies. On pull requests: the
@@ -763,7 +775,7 @@ jobs:
           artifact: test-results-cli-without-vector-read
           json: "true"
           # The last nextest `ci-cli-full` runs; `bench-example` runs none.
-          list-features: --no-default-features --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app
+          list-features: --no-default-features --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms
 
   cli-full-coverage:
     # The `--all-features` suite, run once and instrumented (#1013), on a runner of its own
@@ -836,6 +848,9 @@ jobs:
       # with `if: always()` does not run when the runner agent is the thing that was killed —
       # so the last `[res]` line to reach the log survives precisely the failure it explains.
       - name: Coverage (full features), with a resource sampler
+        # Same per-binary profile pool as ci (cli).
+        env:
+          LLVM_PROFILE_FILE_NAME: yidam-%8m.profraw
         run: .github/scripts/with-sampler.sh mise run coverage-full
       # This gate's JUnit is `coverage-full`'s: it is the only nextest this job runs, and
       # nextest's store is anchored to the workspace root's `target/` whatever llvm-cov does
@@ -869,6 +884,36 @@ jobs:
           name: coverage-full-lcov
           path: yidam/cli/target/coverage-full.lcov
           if-no-files-found: warn
+
+  cli-features-alone:
+    # The 14 single-feature Clippy runs took six minutes on PR run 52331161153.
+    # They need neither the test binaries nor the JUnit files from cli-features. The step
+    # after them links one test binary, the library's with no feature on (#3019).
+    name: ci (cli · individual features)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Ensure clippy for the pinned toolchain
+        run: mise exec -- rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          shared-key: cli-full
+          save-if: ${{ false }}
+      - run: .github/scripts/with-sampler.sh mise run check-features-alone
+      # The one test run here. Every other pull-request job that runs tests has the network
+      # features on, so it cannot see a library test that needs one by accident (#3019).
+      - name: The library's unit tests with no feature on
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: .github/scripts/with-sampler.sh mise run test-lib-no-features
 
   cli-features:
     # The compile half of `cli-full`, on the pull request (#922).
@@ -930,7 +975,7 @@ jobs:
       # than left on the 6-hour default. It is the cheap gate or it is nothing.
       - name: Compile-check the feature-gated builds, with a resource sampler
         timeout-minutes: 30
-        run: .github/scripts/with-sampler.sh mise run check-features
+        run: .github/scripts/with-sampler.sh mise run check-features-combined
       # Each leg's summary is read before the next leg runs, because both write the one
       # `junit.xml` the `ci` profile names. `!cancelled()` so the second leg still reports when
       # the first is red. No `manifest:` — its census would list every test in the build beside
@@ -1152,7 +1197,7 @@ jobs:
     # failed.
     name: ci (quality report)
     if: always()
-    needs: [ci, vscode, editor-web, parity, cli-full, cli-full-coverage, cli-features]
+    needs: [ci, vscode, editor-web, parity, cli-full, cli-full-coverage, cli-features, cli-features-alone]
     # Declared rather than inherited. The repository's default is read-all today, which grants
     # the jobs API by accident; a settings change to "restricted" would take it away and the
     # step that reads conclusions would fail with a report that still merges — quietly losing

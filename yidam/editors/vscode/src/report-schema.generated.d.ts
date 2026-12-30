@@ -63,7 +63,7 @@ export type IntersectFailure = IntersectNormFailure & {
   layer?: string;
 };
 /**
- * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.
+ * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld, and so is its `empty-norm` or `unaligned-norm` gap.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_failure".
@@ -73,6 +73,10 @@ export type IntersectDiffFailure = IntersectFailure & {
    * The commit the failure happened at.
    */
   state: "base" | "head";
+  /**
+   * The `missing-property` gaps this norm found at the other commit, which are not known to be open or closed at this one because the norm failed. Each is as it was at the other commit, and is in none of `gaps`. Absent where there are none. Where a norm has two failures at one commit, the first lists them.
+   */
+  withheld?: IntersectDiffWithheldGap[];
 };
 /**
  * A failure of a role's own check. It has no layer, since a role is checked against no subject.
@@ -484,6 +488,27 @@ export interface YidamReportEnvelope {
      * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> — <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today; on `ontology`, the classes a review reads first, at most five. On every other clock each subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
+    /**
+     * The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    dependents?: {
+      /**
+       * Repo-relative path of the owed node: the last of `path`.
+       */
+      node: string;
+      /**
+       * The changed source, by its catalog entry's file stem, as the lines of `subjects` name it.
+       */
+      entry: string;
+      /**
+       * Days since the commit that recorded the source's new version.
+       */
+      changed_days: number;
+      /**
+       * Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it.
+       */
+      path: string[];
+    }[];
     /**
      * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
      */
@@ -1625,6 +1650,10 @@ export interface YidamReportEnvelope {
            * The writer's full 40-hex object name, never abbreviated.
            */
           commit: string;
+          /**
+           * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+           */
+          agents?: string[];
         };
         properties: {
           name: string;
@@ -1653,6 +1682,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         edges: {
@@ -1686,6 +1719,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 §8). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         /**
@@ -1809,6 +1846,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
         /**
@@ -1849,6 +1890,10 @@ export interface YidamReportEnvelope {
              * The writer's full 40-hex object name, never abbreviated.
              */
             commit: string;
+            /**
+             * The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.
+             */
+            agents?: string[];
           };
         }[];
       }
@@ -2589,6 +2634,27 @@ export interface YidamReportEnvelope {
      * The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> — <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today; on `ontology`, the classes a review reads first, at most five. On every other clock each subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
      */
     subjects?: string[];
+    /**
+     * The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.
+     */
+    dependents?: {
+      /**
+       * Repo-relative path of the owed node: the last of `path`.
+       */
+      node: string;
+      /**
+       * The changed source, by its catalog entry's file stem, as the lines of `subjects` name it.
+       */
+      entry: string;
+      /**
+       * Days since the commit that recorded the source's new version.
+       */
+      changed_days: number;
+      /**
+       * Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it.
+       */
+      path: string[];
+    }[];
     /**
      * The source records past their TTL, each with the nodes citing it, on the `catalog` clock and only when `due`. One row per expired entry, so a clock owed only a changed pin carries none. Ordered most-cited first, then most overdue, then by path. Every row is listed, however many; a text rendering may show fewer, and prints a count where this carries the names. Absent otherwise, which a consumer MUST read as an empty list.
      */
@@ -4462,6 +4528,10 @@ export interface YidamReportEnvelope {
        * The count behind the verdict, in the norm's own units.
        */
       evidence: string;
+      /**
+       * Why git could not be asked. Present only where it failed, and the verdict is then `unmeasurable`.
+       */
+      unread?: string;
     }[];
   }[];
   /**
@@ -4978,6 +5048,533 @@ export interface YidamReportEnvelope {
     | ClusterAdmission
     | ClusterSurvey
     | ClusterAnswer;
+  /**
+   * `tonpa split --dry-run` only. What moving the named classes into a new corpus would cross (RFC-0100 §1.1). An edge is a `links:` entry that lands on an instance, as `query` and `graph-check` read one.
+   */
+  cut?: {
+    /**
+     * Whether anything was written. Always false: only the dry run is built.
+     */
+    applied: boolean;
+    /**
+     * `--as` as given: which side depends on the other.
+     */
+    as: "dependent" | "dependency";
+    /**
+     * `--into` as given. Absent where it was not.
+     */
+    into?: string;
+    /**
+     * Whether `into` exists already, which a split refuses. Absent with `into`.
+     */
+    into_exists?: boolean;
+    /**
+     * The classes named, and their instances.
+     */
+    moved: {
+      /**
+       * Instances on this side.
+       */
+      nodes: number;
+      /**
+       * One entry for each class on this side, by name. A class with no instance is listed.
+       *
+       * Items: One class.
+       */
+      classes: {
+        /**
+         * The class, as its file stem names it.
+         */
+        class: string;
+        /**
+         * Its instances.
+         */
+        nodes: number;
+        /**
+         * Crossing edges its instances author.
+         */
+        leaving: number;
+        /**
+         * Crossing edges that land on its instances.
+         */
+        arriving: number;
+      }[];
+    };
+    /**
+     * Every other class. A directory of instances with no class file is listed here.
+     */
+    stays: {
+      /**
+       * Instances on this side.
+       */
+      nodes: number;
+      /**
+       * One entry for each class on this side, by name. A class with no instance is listed.
+       *
+       * Items: One class.
+       */
+      classes: {
+        /**
+         * The class, as its file stem names it.
+         */
+        class: string;
+        /**
+         * Its instances.
+         */
+        nodes: number;
+        /**
+         * Crossing edges its instances author.
+         */
+        leaving: number;
+        /**
+         * Crossing edges that land on its instances.
+         */
+        arriving: number;
+      }[];
+    };
+    /**
+     * Links that land on an instance.
+     */
+    edges: {
+      /**
+       * Every such link in the corpus.
+       */
+      total: number;
+      /**
+       * Both ends move.
+       */
+      within_moved: number;
+      /**
+       * Both ends stay.
+       */
+      within_stays: number;
+      /**
+       * One end moves and the other stays.
+       */
+      crossing: number;
+      /**
+       * Crossing edges a moved node authors.
+       */
+      out_of_moved: number;
+      /**
+       * Crossing edges a staying node authors.
+       */
+      into_moved: number;
+      /**
+       * The crossing edges by relationship, in name order.
+       *
+       * Items: One relationship.
+       */
+      by_relationship: {
+        /**
+         * As the link writes it. Empty where a link names none.
+         */
+        relationship: string;
+        /**
+         * Authored by a moved node.
+         */
+        out_of_moved: number;
+        /**
+         * Authored by a staying node.
+         */
+        into_moved: number;
+      }[];
+    };
+    /**
+     * Catalog entries by which side cites them. A citation is what `catalog-uncited` counts as one.
+     */
+    sources: {
+      /**
+       * Entries a moved node and a staying node both cite, repository-relative.
+       */
+      both: string[];
+      /**
+       * Entries only moved nodes cite.
+       */
+      moved_only: string[];
+      /**
+       * Entries only staying nodes cite.
+       */
+      stays_only: number;
+      /**
+       * Entries no node cites.
+       */
+      uncited: number;
+    };
+    /**
+     * Each class edge declaration whose `target` is a class on the other side.
+     *
+     * Items: One declaration.
+     */
+    declarations: {
+      /**
+       * The class that declares it.
+       */
+      class: string;
+      /**
+       * The relationship declared.
+       */
+      relationship: string;
+      /**
+       * The class it names.
+       */
+      target: string;
+      /**
+       * `out` or `in`, as written. `out` where the declaration writes none.
+       */
+      direction: string;
+      /**
+       * The side the declaring class is on.
+       */
+      side: "moved" | "stays";
+    }[];
+    /**
+     * Files outside the corpus directory that name a moved node. Read as text: a mention is a moved node's `<class>/<name>` with nothing joined to either end, with or without `.yml`.
+     */
+    names: {
+      /**
+       * Decision records, `.yidam/decisions/`.
+       *
+       * Items: One file.
+       */
+      decisions: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Skills, `.yidam/skills/`.
+       *
+       * Items: One file.
+       */
+      skills: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Bench sets, `.yidam/bench/`.
+       *
+       * Items: One file.
+       */
+      questions: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+      }[];
+      /**
+       * Bindings and collations, `.yidam/intersections/`.
+       *
+       * Items: One file.
+       */
+      bindings: {
+        /**
+         * Repository-relative.
+         */
+        file: string;
+        /**
+         * The moved nodes it names, as `<class>/<name>`, each once.
+         */
+        nodes: string[];
+        /**
+         * The moved classes a `classes` table of the binding names. Absent where it names none.
+         */
+        classes?: string[];
+      }[];
+    };
+    /**
+     * Which side would hold the seams under `as`, and what that costs (RFC-0100 §1.3).
+     */
+    seams: {
+      /**
+       * The `--as` this cost is for.
+       */
+      as: "dependent" | "dependency";
+      /**
+       * The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`.
+       */
+      holder: "new" | "origin";
+      /**
+       * Crossing edges the holder already authors. Each becomes a seam as written.
+       */
+      as_written: number;
+      /**
+       * Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link.
+       */
+      rewritten: number;
+      /**
+       * `rewritten` over `edges.crossing`, to four places. 0 where nothing crosses.
+       */
+      rewritten_share: number;
+      /**
+       * The same cut under the other `--as`.
+       */
+      other: {
+        /**
+         * The `--as` this cost is for.
+         */
+        as: "dependent" | "dependency";
+        /**
+         * The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`.
+         */
+        holder: "new" | "origin";
+        /**
+         * Crossing edges the holder already authors. Each becomes a seam as written.
+         */
+        as_written: number;
+        /**
+         * Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link.
+         */
+        rewritten: number;
+        /**
+         * `rewritten` over `edges.crossing`, to four places. 0 where nothing crosses.
+         */
+        rewritten_share: number;
+      };
+    };
+  };
+  /**
+   * `serve --list` only. The per-user directory the announcements were read from (RFC-0104).
+   */
+  directory?: string;
+  /**
+   * `serve --list` only. The announced servers that answered `/healthz` as themselves. A program that wants running servers reads this list and nothing else.
+   */
+  servers?: {
+    /**
+     * Always `running`: the server answered, and named the instance its file holds.
+     */
+    state: "running";
+    /**
+     * The version of the announcement file. A reader lists a newer one as `unread`.
+     */
+    format: number;
+    /**
+     * 128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header.
+     */
+    instance: string;
+    /**
+     * The server's process id. Reported, and never used as proof that the server is up.
+     */
+    pid: number;
+    /**
+     * When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`.
+     */
+    started: string;
+    /**
+     * The MCP endpoint, as a URL a program on this machine can connect to.
+     */
+    endpoint: string;
+    /**
+     * The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`.
+     */
+    bind: string;
+    /**
+     * The port the server holds.
+     */
+    port: number;
+    /**
+     * `none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from.
+     */
+    auth: string;
+    /**
+     * The release of the binary that is serving.
+     */
+    version: string;
+    /**
+     * The MCP contract version that binary speaks.
+     */
+    contract: string;
+    /**
+     * The corpora the server serves. One today.
+     */
+    corpora: {
+      /**
+       * The checkout served, or null under `--bundle`.
+       */
+      root: string | null;
+      /**
+       * The handshake's `corpus.domain`.
+       */
+      domain: string;
+      /**
+       * What `--bundle` was given, or null for a checkout.
+       */
+      bundle: string | null;
+    }[];
+  }[];
+  /**
+   * `serve --list` only. Every other announcement file, and what became of it.
+   */
+  not_running?: {
+    /**
+     * `stale`: the connection was refused, or the answer named another instance or none, so the server is gone and its file was removed. `unanswered`: no answer in time, so nothing is known and the file was left. `unread`: a newer format or not an announcement, and the file was left.
+     */
+    state: "stale" | "unanswered" | "unread";
+    /**
+     * True when this reader removed the file, which it does for a `stale` entry and no other. Absent otherwise.
+     */
+    removed?: boolean;
+    /**
+     * The file, for an `unread` entry. Absent otherwise.
+     */
+    path?: string;
+    /**
+     * The version of the announcement file. A reader lists a newer one as `unread`.
+     */
+    format?: number;
+    /**
+     * 128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header.
+     */
+    instance?: string;
+    /**
+     * The server's process id. Reported, and never used as proof that the server is up.
+     */
+    pid?: number;
+    /**
+     * When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`.
+     */
+    started?: string;
+    /**
+     * The MCP endpoint, as a URL a program on this machine can connect to.
+     */
+    endpoint?: string;
+    /**
+     * The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`.
+     */
+    bind?: string;
+    /**
+     * The port the server holds.
+     */
+    port?: number;
+    /**
+     * `none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from.
+     */
+    auth?: string;
+    /**
+     * The release of the binary that is serving.
+     */
+    version?: string;
+    /**
+     * The MCP contract version that binary speaks.
+     */
+    contract?: string;
+    /**
+     * The corpora the server serves. One today.
+     */
+    corpora?: {
+      /**
+       * The checkout served, or null under `--bundle`.
+       */
+      root: string | null;
+      /**
+       * The handshake's `corpus.domain`.
+       */
+      domain: string;
+      /**
+       * What `--bundle` was given, or null for a checkout.
+       */
+      bundle: string | null;
+    }[];
+  }[];
+  /**
+   * The commit of yidam this repository is pinned to, against what its origin has.
+   */
+  vendor?: {
+    /**
+     * The pin as `.yidam.toml` records it.
+     */
+    pin: {
+      /**
+       * The repository yidam was vendored from.
+       */
+      origin: string | null;
+      /**
+       * The pinned commit.
+       */
+      commit: string | null;
+      /**
+       * The date of the pinned commit.
+       */
+      committed: string | null;
+      /**
+       * The release at the pinned commit, or null where the pin names none.
+       */
+      release: string | null;
+    };
+    /**
+     * What the pin was compared with. Null where the origin did not answer.
+     */
+    against: {
+      /**
+       * The `--ref` given, else the newest `cli/v*` release, else `HEAD` where the origin has no release.
+       */
+      ref: string;
+      /**
+       * The commit it names. Null where only a clone could resolve it and there was none.
+       */
+      commit: string | null;
+    } | null;
+    /**
+     * Where the ref stands. `up-to-date`: it is the pin. `newer`: it contains the pin. `ahead`: the pin contains it. `diverged`: neither contains the other. `pin-not-held`: the origin lacks the pinned commit. `not-fetched`: the origin answered and could not be cloned. `unreachable`: it did not answer.
+     */
+    state:
+      | "up-to-date"
+      | "newer"
+      | "ahead"
+      | "diverged"
+      | "pin-not-held"
+      | "not-fetched"
+      | "unreachable";
+    /**
+     * Commits the ref has that the pin does not. Null unless `newer` or `diverged`.
+     */
+    behind: number | null;
+    /**
+     * Commits the pin has that the ref does not. Null unless `diverged`.
+     */
+    left_behind: number | null;
+    /**
+     * How many days old the pinned commit is. Null unless `newer` or `diverged`.
+     */
+    pin_days: number | null;
+    /**
+     * Prelude files that differ between the two. Null unless `newer` or `diverged`.
+     */
+    prelude_files: number | null;
+    /**
+     * What the move does to the closed commit vocabulary. Null where it does nothing, or was not compared.
+     */
+    verbs: {
+      /**
+       * Verbs the ref has and the pin does not.
+       */
+      added: string[];
+      /**
+       * Verbs the pin has and the ref does not.
+       */
+      removed: string[];
+    } | null;
+    /**
+     * The command that adopts the ref. Null where there is nothing to adopt.
+     */
+    adopt: string | null;
+  };
 }
 export interface ALintCheck {
   id: CheckId;
@@ -5912,6 +6509,10 @@ export interface CohortNorm {
    * Members the question could not be asked of.
    */
   unmeasurable: number;
+  /**
+   * Members git could not be asked about. Counted in no other field here.
+   */
+  unread: number;
 }
 /**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
@@ -5968,7 +6569,7 @@ export interface IntersectCollateGap {
   nodes?: string[];
 }
 /**
- * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6).
+ * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`. Nor is a `missing-property` gap found at one commit only, where a norm in its `norms` failed at the other and no norm that did not fail there selects the node: that failure's `withheld` lists it.
  *
  * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
  * via the `definition` "intersect_diff_gaps".
@@ -6044,6 +6645,36 @@ export interface IntersectNormFailure {
    * `intersection-not-equivariant` only: the first node id, in the subject's own names, whose verdict or quantity differed, or `summary` where a measure's summary did.
    */
   row?: string;
+}
+/**
+ * One `missing-property` gap in a failure's `withheld`, for one node. The shape is `intersect_diff_gap`'s, and no other kind is listed here.
+ *
+ * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
+ * via the `definition` "intersect_diff_withheld_gap".
+ */
+export interface IntersectDiffWithheldGap {
+  kind: "missing-property";
+  layer: string;
+  /**
+   * `class.property`, in the role's names.
+   */
+  term: string;
+  /**
+   * At `head`'s name where the class was renamed between the commits.
+   */
+  subject_class: string;
+  /**
+   * The node, at `head`, or at `base` if it left.
+   */
+  node: string;
+  /**
+   * `class/name` at `base`, for a node that moved. Absent otherwise.
+   */
+  was?: string;
+  /**
+   * The norms that found a gap of this term and class, at the commit it was found at.
+   */
+  norms: string[];
 }
 /**
  * `intersect collate` only. A seat that could not be read, code `seat-not-read`, whose every cell is withheld; or a norm that could not be evaluated for one seat, as `intersect run` reports it, whose one cell is withheld. Either fails the command.

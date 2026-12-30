@@ -15,7 +15,7 @@
 //! would have to exist once per reader, and each would need the sibling on disk at read time.
 
 use anyhow::{bail, Context, Result};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use super::config::LockedPackage;
 use crate::git::Git;
@@ -245,11 +245,9 @@ fn read_export_at(sibling: &Path, sha: &str, export: &str) -> Result<Vec<u8>> {
 }
 
 /// The commit on `rev`'s history that last wrote `export`, which is where a pack computed
-/// from the corpus lands (RFC-0063 §0.2). Literal pathspecs, so an export named with a `*`
-/// means that file.
+/// from the corpus lands (RFC-0063 §0.2).
 pub fn last_write(sibling: &Path, rev: &str, export: &str) -> Result<String> {
     Git::new(sibling)
-        .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["log", "-1", "--format=%H"])
         .rev(rev)
         .paths([export])
@@ -547,15 +545,11 @@ fn identity_at(
             .rev(own_path(sha, path))
             .try_run()
     };
+    // The sibling's own pin at that commit, not this repository's (#2592).
+    let pin = crate::newer::PinAt::Commit(sibling.to_path_buf(), sha.to_string());
     let mode = match blob(".yidam/config.toml") {
-        Some(text) => crate::projection::parse_mode(&text).map_err(|e| {
-            // The sibling's own pin at that commit, not this repository's (#2592).
-            let pin = crate::newer::PinAt::Commit(sibling.to_path_buf(), sha.to_string());
-            let newer = e
-                .downcast_ref::<toml::de::Error>()
-                .and_then(|refused| crate::newer::cause(refused, &pin));
-            crate::newer::explained(e.context(format!("at {sha}")), newer)
-        })?,
+        Some(text) => crate::projection::parse_mode(&text)
+            .map_err(|e| crate::newer::explain(e.context(format!("at {sha}")), &pin))?,
         None => crate::projection::CorpusMode::Authored,
     };
     if let Some(by) = mode.generated_by() {
@@ -566,7 +560,8 @@ fn identity_at(
                 crate::projection::CORPUS_TOML
             )
         })?;
-        let id = crate::projection::parse_declared_id(&text, by)?;
+        let id = crate::projection::parse_declared_id(&text, by)
+            .map_err(|e| crate::newer::explain(e, &pin))?;
         return Ok((None, None, Some(id)));
     }
     let (hash, date) = genesis_of(sibling, sha);
@@ -627,7 +622,6 @@ fn file_at(sibling: &Path, sha: &str, path: &str) -> Result<Option<String>> {
 /// `vault::holds_content` for a path at `sha`: anything there but a placeholder.
 fn holds_content_at(sibling: &Path, sha: &str, path: &str) -> Result<bool> {
     let listed = Git::new(sibling)
-        .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["ls-tree", "-r", "-z", "--name-only"])
         .rev(sha)
         .paths([path])
@@ -662,10 +656,230 @@ fn genesis_of(sibling: &Path, sha: &str) -> (Option<String>, Option<String>) {
     (hash, date)
 }
 
+/// Where tonpa keeps a commit it fetched, under `.yidam/tonpa/`: one repository per name with
+/// nothing checked out, removed when the install that made it returns. The dot keeps it from
+/// being a dependency's own directory.
+///
+/// Not a bare repository. Every reader here names a path as `<sha>:./<path>`, from the
+/// sibling's own root, and git refuses that form where there is no working tree.
+const FETCH_DIR: &str = ".fetch";
+
+/// The transports a `remote` may name. git also reads `ext::<command>` as a remote and runs
+/// the command, and a `tonpa.toml` arrives by clone.
+const REMOTE_SCHEMES: &[&str] = &["https://", "ssh://", "file://"];
+
+/// Why `remote` cannot be fetched from, or `None` when it can.
+pub fn remote_refusal(remote: &str) -> Option<String> {
+    if REMOTE_SCHEMES.iter().any(|s| remote.starts_with(s)) {
+        return None;
+    }
+    Some(format!(
+        "remote `{remote}` is not fetched from\n  a remote is a git URL starting with one of: {}",
+        REMOTE_SCHEMES.join(", ")
+    ))
+}
+
+/// Why `remote` is refused on a dependency that is not a pinned path. One message for `add`
+/// and `install`.
+pub fn remote_needs_a_pin(remote: &str) -> String {
+    format!(
+        "remote `{remote}` needs a pinned path dependency\n  a remote is where a pinned commit          is fetched from when the sibling is absent; pin the path with `<path>@<commit>`"
+    )
+}
+
+/// The repository a pin is read out of: the sibling, or a commit fetched from the declared
+/// remote because no sibling is on this machine (#3088).
+///
+/// Holds the fetched repository until dropped, then removes it.
+pub struct Objects {
+    path: PathBuf,
+    fetched: Option<PathBuf>,
+}
+
+impl Objects {
+    /// The repository to read, as every reader in this module takes one.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether the commit came from the remote and not from a sibling.
+    pub fn fetched(&self) -> bool {
+        self.fetched.is_some()
+    }
+}
+
+impl Drop for Objects {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.fetched {
+            let _ = std::fs::remove_dir_all(dir);
+            // `.fetch` itself, when this was the last one in it.
+            if let Some(parent) = dir.parent() {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+}
+
+/// Where `rev` of the dependency `name` is read from.
+///
+/// The sibling whenever it is on disk: it is what `add` and `update` read, and a development
+/// loop must not reach for the network. With no sibling and a `remote`, the commit is fetched
+/// into a repository under [`FETCH_DIR`] with its history, which the genesis and an export's
+/// last write are read from. With neither there is nothing to read, and the
+/// error names the key that would have given it somewhere to fetch from.
+///
+/// `rev` must be a full object name to be fetched: a remote serves a commit by its name, and
+/// an abbreviation or a branch is not a pin.
+pub fn objects(
+    name: &str,
+    sibling: &Path,
+    remote: Option<&str>,
+    rev: &str,
+    tonpa_dir: &Path,
+    token: Option<&super::install::Token>,
+) -> Result<Objects> {
+    if sibling.is_dir() {
+        return Ok(Objects {
+            path: sibling.to_path_buf(),
+            fetched: None,
+        });
+    }
+    let Some(remote) = remote else {
+        bail!(
+            "no repository at {}\n  a pinned path is read from its sibling; to install it \
+             where there is none, such as in CI, declare `remote = \"<git url>\"` beside \
+             `rev` in .yidam/tonpa.toml",
+            sibling.display()
+        );
+    };
+    if let Some(why) = remote_refusal(remote) {
+        bail!("{why}");
+    }
+    if !is_full_object_name(rev) {
+        bail!(
+            "`{rev}` is not a full commit name, so it cannot be fetched from {remote}\n               {} is not on this machine; pin the full sha in .yidam/tonpa.toml",
+            sibling.display()
+        );
+    }
+    let rel = format!("{FETCH_DIR}/{name}");
+    crate::deps::refuse_linked(tonpa_dir, &rel)?;
+    let dir = tonpa_dir.join(&rel);
+    if dir.exists() {
+        // What a killed run left.
+        std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    // Made before the fetch, so a failure below removes the directory too.
+    let objects = Objects {
+        path: dir.clone(),
+        fetched: Some(dir.clone()),
+    };
+    Git::new(&dir)
+        .for_scratch()
+        .args(["init", "-q"])
+        .run()
+        .with_context(|| format!("making a repository at {}", dir.display()))?;
+    let fetch = Git::new(&dir)
+        .for_scratch()
+        // A runner has nobody to answer a prompt; a missing credential is an error at once.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["fetch", "-q", "--no-tags"])
+        .arg(remote)
+        .rev(rev);
+    with_token(fetch, remote, token)
+        .run()
+        .with_context(|| format!("fetching {rev} from {remote}"))?;
+    Ok(objects)
+}
+
+/// What git runs to answer for a credential: the token, read from the variable this process
+/// sets on git alone. The script holds no secret, so it can be an argument.
+const TOKEN_HELPER: &str = "!f() { test \"$1\" = get && printf \
+     'username=x-access-token\\npassword=%s\\n' \"$YIDAM_TONPA_TOKEN\"; }; f";
+
+/// `git`, answering for `remote`'s host with `token` (#3089). Nothing changes without a token,
+/// or for a remote that is not `https://`: `ssh://` has its keys and `file://` asks for nothing.
+///
+/// The helper is set for the remote's scheme, host and port and no other, so a redirect or a
+/// submodule elsewhere is not handed the token. The empty value first drops the person's own
+/// helpers for that host, which would otherwise be asked before this one and could answer
+/// with another account. The user name is the one GitHub documents for a token; a host that
+/// takes a token as a password takes any name with it.
+fn with_token(git: Git, remote: &str, token: Option<&super::install::Token>) -> Git {
+    let (Some(token), Some(origin)) = (token, https_origin(remote)) else {
+        return git;
+    };
+    let key = format!("credential.{origin}.helper");
+    git.config(key.clone(), "")
+        .config(key, TOKEN_HELPER)
+        .env(crate::env::TONPA_TOKEN.name, token.secret())
+}
+
+/// `https://host[:port]` of an `https://` remote, without a user name.
+fn https_origin(remote: &str) -> Option<String> {
+    let url = reqwest::Url::parse(remote).ok()?;
+    (url.scheme() == "https").then(|| url.origin().ascii_serialization())
+}
+
+/// A whole SHA-1 or SHA-256 object name in hex.
+fn is_full_object_name(rev: &str) -> bool {
+    matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::fixture::{git, git_out};
+
+    /// What git is told for `host` by a fetch of `remote` with a token: the answer of
+    /// `git credential fill`, which asks the helpers a fetch would ask.
+    fn credential_for(remote: &str, host: &str) -> Option<String> {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let token = super::super::install::token_for(
+            &crate::env::Env::of(&[("YIDAM_TONPA_TOKEN", "s3cret")]),
+            "up",
+        );
+        let ask = Git::new(tmp.path())
+            .env("GIT_TERMINAL_PROMPT", "0")
+            // No helper of this machine's, and no prompt program.
+            .config("credential.helper", "")
+            .env("GIT_ASKPASS", "")
+            .args(["credential", "fill"])
+            .stdin(format!("protocol=https\nhost={host}\n\n"));
+        let ask = with_token(ask, remote, token.as_ref());
+        assert!(
+            !ask.argv()
+                .iter()
+                .any(|a| a.to_string_lossy().contains("s3cret")),
+            "the token is an argument: {:?}",
+            ask.argv()
+        );
+        ask.try_run()
+    }
+
+    /// The token answers for the remote's own host, as the password of a fixed user name.
+    #[test]
+    fn a_token_answers_git_for_the_remotes_host() {
+        let said = credential_for("https://git.example.invalid/org/up", "git.example.invalid")
+            .expect("git was given a credential");
+        assert!(said.contains("username=x-access-token"), "{said}");
+        assert!(said.contains("password=s3cret"), "{said}");
+    }
+
+    /// Another host is not answered for, and neither is a remote that is not `https://`.
+    #[test]
+    fn a_token_answers_for_no_other_host_and_no_other_transport() {
+        let remote = "https://git.example.invalid/org/up";
+        assert_eq!(credential_for(remote, "other.example.invalid"), None);
+        assert_eq!(credential_for(remote, "git.example.invalid:8443"), None);
+        for remote in ["ssh://git@git.example.invalid/org/up", "file:///srv/up"] {
+            assert_eq!(
+                credential_for(remote, "git.example.invalid"),
+                None,
+                "{remote}"
+            );
+        }
+    }
 
     /// A sibling corpus with two commits: `alpha` at the first, `beta` added at the second.
     /// Returns (tempdir, sibling, first sha, second sha).

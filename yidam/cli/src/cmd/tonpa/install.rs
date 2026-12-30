@@ -17,8 +17,13 @@ use crate::env::{Env, FETCH_IDLE_SECS, FETCH_TOTAL_SECS};
 /// than reqwest's own `timeout`, so the two failures are told apart by which one fired and not
 /// by the clock.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
+    fetch_bytes_as(url, None).await
+}
+
+/// [`fetch_bytes`], sending `auth` when there is one.
+async fn fetch_bytes_as(url: &str, auth: Option<Auth<'_>>) -> Result<Vec<u8>> {
     let limits = FetchLimits::from_env(&Env::process())?;
-    match tokio::time::timeout(limits.total, fetch_idle_bounded(url, limits.idle)).await {
+    match tokio::time::timeout(limits.total, fetch_idle_bounded(url, limits.idle, auth)).await {
         Ok(fetched) => fetched,
         Err(_) => bail!(
             "GET {url} timed out: the fetch took more than {} s in all (the whole-fetch limit); \
@@ -29,7 +34,60 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     }
 }
 
-async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
+/// A dependency's token (#3089). Its `Debug` and `Display` say nothing of the value, so no
+/// error or log line can carry it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(String);
+
+impl Token {
+    /// The value, for the one header or child variable that sends it.
+    pub(super) fn secret(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Token(…)")
+    }
+}
+
+/// The variable that holds the dependency `name`'s own token: [`crate::env::TONPA_TOKEN_PREFIX`]
+/// and the name in ASCII capitals, every other character an underscore. `org/up-stream` reads
+/// `YIDAM_TONPA_TOKEN_ORG_UP_STREAM`.
+pub fn token_variable(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| match c.is_ascii_alphanumeric() {
+            true => c.to_ascii_uppercase(),
+            false => '_',
+        })
+        .collect();
+    format!("{}{name}", crate::env::TONPA_TOKEN_PREFIX)
+}
+
+/// The token to send for the dependency `name`: its own variable, else `YIDAM_TONPA_TOKEN`.
+/// An empty value is unset, as for every variable.
+pub fn token_for(env: &Env, name: &str) -> Option<Token> {
+    let own = env
+        .raw_named(&token_variable(name))
+        .and_then(|v| v.to_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    own.or_else(|| env.string(&crate::env::TONPA_TOKEN).ok().flatten())
+        .map(Token)
+}
+
+/// What an authenticated request sends beside its address.
+#[derive(Clone, Copy)]
+struct Auth<'a> {
+    token: &'a Token,
+    /// The `Accept` header, where the answer depends on it.
+    accept: Option<&'a str>,
+}
+
+async fn fetch_idle_bounded(url: &str, idle: Duration, auth: Option<Auth<'_>>) -> Result<Vec<u8>> {
     let idle_error = || {
         anyhow::anyhow!(
             "GET {url} timed out: no bytes for {} s (the idle limit); set {} to wait longer",
@@ -37,14 +95,50 @@ async fn fetch_idle_bounded(url: &str, idle: Duration) -> Result<Vec<u8>> {
             FETCH_IDLE_SECS.name
         )
     };
-    let client = client(idle, reqwest::redirect::Policy::default())?;
-    let mut resp = match client.get(url).send().await {
+    // A user name or password in the address is a credential, so it holds redirects to one origin.
+    let held = crate::outbound::has_userinfo(url);
+    let redirect = match held {
+        true => crate::outbound::same_origin(),
+        false => reqwest::redirect::Policy::default(),
+    };
+    let client = client(idle, redirect)?;
+    // A token is sent to the host asked and no other: reqwest drops `Authorization` from a
+    // redirect that leaves the host or the port, which is how a release asset is served.
+    let mut request = client.get(url);
+    if let Some(auth) = auth {
+        request = request.bearer_auth(auth.token.secret());
+        if let Some(accept) = auth.accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+    }
+    let mut resp = match request.send().await {
         Ok(r) => r,
         Err(e) if e.is_timeout() => return Err(idle_error()),
         Err(e) => return Err(anyhow::Error::new(e).context(format!("GET {url}"))),
     };
+    if let Some(said) = crate::outbound::unfollowed(&resp).filter(|_| held) {
+        bail!(
+            "{said}\n  {} was asked with a user name in the address, so a redirect is followed \
+             only on the same scheme, host and port",
+            resp.url().origin().ascii_serialization()
+        );
+    }
     if !resp.status().is_success() {
-        bail!("HTTP {} fetching {url}", resp.status());
+        let status = resp.status();
+        // A private address answers 404 to a request it will not authorise, so both are said.
+        let unauthorised = matches!(status.as_u16(), 401 | 403 | 404);
+        match (auth.is_some(), unauthorised) {
+            (false, true) => bail!(
+                "HTTP {status} fetching {url}\n  if it is private, set {} to a token that can \
+                 read it",
+                crate::env::TONPA_TOKEN.name
+            ),
+            (true, true) => bail!(
+                "HTTP {status} fetching {url}\n  a token was sent; it may not be allowed to \
+                 read this"
+            ),
+            _ => bail!("HTTP {status} fetching {url}"),
+        }
     }
     // Packed bytes are never more than what they unpack to, so the one limit serves both.
     let max = crate::archive::MAX_UNPACKED;
@@ -88,7 +182,20 @@ fn client(idle: Duration, redirect: reqwest::redirect::Policy) -> Result<reqwest
 /// costs one request with no API call and no token. The redirect is not followed: the address
 /// it names is the one worth locking, and the bytes are fetched from there. It names the latest
 /// release whether or not that release carries a `bundle.yiz`; the fetch that follows says so.
-pub async fn latest_tag(base: &str, github: &str) -> Result<String> {
+///
+/// With a `token` the repository may be private, and that address answers 404 to everyone. The
+/// tag is then read from the API's latest release.
+pub async fn latest_tag(base: &str, github: &str, token: Option<&Token>) -> Result<String> {
+    if let Some(token) = token {
+        let url = format!("{}/repos/{github}/releases/latest", api_base(base));
+        let release = release_at(&url, token).await?;
+        return release
+            .get("tag_name")
+            .and_then(serde_json::Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .with_context(|| format!("{url} named no tag"));
+    }
     let url = super::config::github_latest_url(base, github);
     let limits = FetchLimits::from_env(&Env::process())?;
     let ask = async {
@@ -107,7 +214,11 @@ pub async fn latest_tag(base: &str, github: &str) -> Result<String> {
         };
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND {
-            bail!("{github} has no published release ({url} answered 404)");
+            bail!(
+                "{github} has no published release ({url} answered 404)\n  if it is private, \
+                 set {} to a token that can read it",
+                crate::env::TONPA_TOKEN.name
+            );
         }
         if !status.is_redirection() {
             bail!(
@@ -133,6 +244,76 @@ pub async fn latest_tag(base: &str, github: &str) -> Result<String> {
             FETCH_TOTAL_SECS.name
         ),
     }
+}
+
+// ── a private release, through the API (#3089) ────────────────────────────────
+
+/// The API beside `base`, the host an `org/repo` dependency resolves against: GitHub's own for
+/// GitHub, and `/api/v3` on the same host for an Enterprise Server.
+fn api_base(base: &str) -> String {
+    match base {
+        "https://github.com" => "https://api.github.com".to_string(),
+        other => format!("{other}/api/v3"),
+    }
+}
+
+/// `(org/repo, tag)` where `url` is a release's `bundle.yiz` on `base`, as
+/// [`super::config::github_asset_url`] writes one and the lock records it.
+fn release_of<'a>(base: &str, url: &'a str) -> Option<(&'a str, &'a str)> {
+    let rest = url.strip_prefix(base)?.strip_prefix('/')?;
+    let (repo, rest) = rest.split_once("/releases/download/")?;
+    let tag = rest.strip_suffix("/bundle.yiz")?;
+    (!repo.is_empty() && !tag.is_empty()).then_some((repo, tag))
+}
+
+/// One release, as the API describes it at `url`.
+async fn release_at(url: &str, token: &Token) -> Result<serde_json::Value> {
+    let auth = Auth {
+        token,
+        accept: Some("application/vnd.github+json"),
+    };
+    let bytes = fetch_bytes_as(url, Some(auth)).await?;
+    serde_json::from_slice(&bytes).with_context(|| format!("{url} did not answer with JSON"))
+}
+
+/// The bytes at `url` for a dependency that has a `token`.
+///
+/// A release's `bundle.yiz` on the GitHub host is not asked for at its own address: for a
+/// private repository that address answers 404 whatever is sent. The release is looked up
+/// through the API, and the asset it names is downloaded from there. Any other address is
+/// asked directly, with the token as a bearer.
+///
+/// `base` is the host an `org/repo` dependency resolves against, from
+/// [`super::config::github_base`].
+async fn fetch_private(url: &str, token: &Token, base: &str) -> Result<Vec<u8>> {
+    let Some((repo, tag)) = release_of(base, url) else {
+        let auth = Auth {
+            token,
+            accept: None,
+        };
+        return fetch_bytes_as(url, Some(auth)).await;
+    };
+    let api = api_base(base);
+    let at = format!("{api}/repos/{repo}/releases/tags/{tag}");
+    let release = release_at(&at, token).await?;
+    let asset = release
+        .get("assets")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|a| a.get("name").and_then(serde_json::Value::as_str) == Some("bundle.yiz"))
+        .and_then(|a| a.get("url"))
+        .and_then(serde_json::Value::as_str)
+        .with_context(|| format!("{repo}'s release {tag} has no bundle.yiz ({at})"))?;
+    // The token goes to the API that was asked, not to wherever its answer points.
+    if !asset.starts_with(&format!("{api}/")) {
+        bail!("{at} names an asset outside {api}: {asset}");
+    }
+    let auth = Auth {
+        token,
+        accept: Some("application/octet-stream"),
+    };
+    fetch_bytes_as(asset, Some(auth)).await
 }
 
 /// `e`, a failed fetch of `github`'s latest release `tag`, said as what it is when the release
@@ -212,7 +393,13 @@ pub async fn install_package(
     expected_sha256: Option<&str>,
 ) -> Result<LockedPackage> {
     println!("  fetching {url} …");
-    let data = fetch_bytes(url).await?;
+    let data = match token_for(&Env::process(), name) {
+        Some(token) => {
+            let base = super::config::github_base(&Env::process())?;
+            fetch_private(url, &token, &base).await?
+        }
+        None => fetch_bytes(url).await?,
+    };
     let sha256 = sha256_hex(&data);
 
     if let Some(expected) = expected_sha256 {
@@ -759,5 +946,231 @@ mod tests {
         assert!(swap_in_bundle(b"not a bundle", &tonpa, "upstream").is_err());
         assert_eq!(swap_files(&tonpa.join("upstream")), before);
         assert!(!tonpa.join(SWAP_DIR).exists());
+    }
+
+    use crate::outbound::listening::{listen, ok, redirect};
+
+    fn fetch(url: &str) -> Result<Vec<u8>> {
+        crate::runtime::block_on(fetch_bytes(url))
+    }
+
+    /// The other listener would redirect once more to itself, and is not asked at all.
+    #[test]
+    fn fetch_with_a_user_name_does_not_follow_a_redirect_to_another_port() {
+        let other = listen(|request| match request.starts_with("GET /one ") {
+            true => redirect(302, "/two"),
+            false => ok("bytes"),
+        });
+        let to = format!("{}/one", other.origin);
+        let server = listen(move |_| redirect(302, &to));
+        let at = server.origin.replace("http://", "http://user:pass@");
+        let err = format!("{:#}", fetch(&format!("{at}/b.yiz?key=value")).unwrap_err());
+        assert_eq!(other.seen(), Vec::<String>::new());
+        assert!(err.starts_with("HTTP 302"), "{err}");
+        assert!(err.contains(&format!("a redirect to {},", other.origin)));
+        assert!(err.contains(&format!("{} was asked", server.origin)));
+        for part in ["user:", "pass", "value", "/one", "b.yiz"] {
+            assert!(!err.contains(part), "{part}: {err}");
+        }
+    }
+
+    #[test]
+    fn fetch_with_a_user_name_follows_a_redirect_on_the_origin_asked() {
+        let server = listen(|request| match request.starts_with("GET /moved ") {
+            true => ok("bytes"),
+            false => redirect(302, "/moved"),
+        });
+        let at = server.origin.replace("http://", "http://user:pass@");
+        assert_eq!(fetch(&format!("{at}/b.yiz")).unwrap(), b"bytes");
+        for request in server.seen() {
+            assert!(request.contains("authorization: Basic "), "{request}");
+        }
+    }
+
+    // ── a token (#3089) ───────────────────────────────────────────────────────
+
+    fn token() -> Token {
+        Token("s3cret".to_string())
+    }
+
+    /// The `Host` a request named, as an origin: a listener cannot know its own port when its
+    /// answer is written.
+    fn origin_asked(request: &str) -> String {
+        let host = request
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("host:")
+                    .map(str::to_string)
+            })
+            .unwrap();
+        format!("http://{}", host.trim())
+    }
+
+    #[test]
+    fn a_dependencys_own_variable_wins_over_the_shared_one() {
+        assert_eq!(
+            token_variable("org/up-stream"),
+            "YIDAM_TONPA_TOKEN_ORG_UP_STREAM"
+        );
+        let shared = Env::of(&[("YIDAM_TONPA_TOKEN", " shared ")]);
+        assert_eq!(token_for(&shared, "up"), Some(Token("shared".into())));
+        let both = Env::of(&[
+            ("YIDAM_TONPA_TOKEN", "shared"),
+            ("YIDAM_TONPA_TOKEN_UP", "own"),
+        ]);
+        assert_eq!(token_for(&both, "up"), Some(Token("own".into())));
+        assert_eq!(token_for(&both, "other"), Some(Token("shared".into())));
+        // Empty is unset, so an empty own variable does not hide the shared one.
+        let empty = Env::of(&[
+            ("YIDAM_TONPA_TOKEN", "shared"),
+            ("YIDAM_TONPA_TOKEN_UP", " "),
+        ]);
+        assert_eq!(token_for(&empty, "up"), Some(Token("shared".into())));
+        assert_eq!(token_for(&Env::of::<&str, &str>(&[]), "up"), None);
+        assert_eq!(format!("{:?}", token()), "Token(…)");
+    }
+
+    /// A bundle at a plain address is asked with the token as a bearer, and a redirect that
+    /// leaves the host asked does not carry it.
+    #[test]
+    fn a_token_goes_to_the_host_asked_and_not_to_where_it_redirects() {
+        let other = listen(|_| ok("bytes"));
+        let to = format!("{}/signed", other.origin);
+        let server = listen(move |_| redirect(302, &to));
+        let url = format!("{}/b.yiz", server.origin);
+        let got = crate::runtime::block_on(fetch_private(&url, &token(), "https://github.com"));
+        assert_eq!(got.unwrap(), b"bytes");
+        assert!(server.seen()[0].contains("authorization: Bearer s3cret"));
+        let elsewhere = other.seen();
+        assert_eq!(elsewhere.len(), 1);
+        assert!(
+            !elsewhere[0].to_ascii_lowercase().contains("authorization"),
+            "{elsewhere:?}"
+        );
+    }
+
+    /// A release's bundle on the GitHub host is found through the API and downloaded from the
+    /// asset it names. The release's own address, which a private repository answers with
+    /// 404, is never asked.
+    #[test]
+    fn a_private_release_is_fetched_through_the_api() {
+        let signed = listen(|_| ok("bundle"));
+        let to = format!("{}/signed", signed.origin);
+        let host = listen(move |request| {
+            let api = format!("{}/api/v3", origin_asked(request));
+            if request.starts_with("GET /api/v3/repos/org/up/releases/tags/v1 ") {
+                return ok(&format!(
+                    r#"{{"tag_name":"v1","assets":[{{"name":"notes.txt","url":"{api}/x"}},{{"name":"bundle.yiz","url":"{api}/repos/org/up/releases/assets/7"}}]}}"#
+                ));
+            }
+            match request.starts_with("GET /api/v3/repos/org/up/releases/assets/7 ") {
+                true => redirect(302, &to),
+                false => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_string(),
+            }
+        });
+        let url = super::super::config::github_asset_url(&host.origin, "org/up", "v1");
+        let got = crate::runtime::block_on(fetch_private(&url, &token(), &host.origin));
+        assert_eq!(got.unwrap(), b"bundle");
+
+        let asked = host.seen();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(
+            asked[0].contains("accept: application/vnd.github+json"),
+            "{}",
+            asked[0]
+        );
+        assert!(
+            asked[1].contains("accept: application/octet-stream"),
+            "{}",
+            asked[1]
+        );
+        for request in &asked {
+            assert!(
+                request.contains("authorization: Bearer s3cret"),
+                "{request}"
+            );
+        }
+        let elsewhere = signed.seen();
+        assert!(
+            !elsewhere[0].to_ascii_lowercase().contains("authorization"),
+            "{elsewhere:?}"
+        );
+    }
+
+    /// The token is for the API that was asked. An answer naming an asset on another host is
+    /// refused before anything is sent there.
+    #[test]
+    fn an_asset_outside_the_api_is_not_asked() {
+        let other = listen(|_| ok("bundle"));
+        let elsewhere = format!("{}/bundle.yiz", other.origin);
+        let host = listen(move |_| {
+            ok(&format!(
+                r#"{{"assets":[{{"name":"bundle.yiz","url":"{elsewhere}"}}]}}"#
+            ))
+        });
+        let url = super::super::config::github_asset_url(&host.origin, "org/up", "v1");
+        let err = crate::runtime::block_on(fetch_private(&url, &token(), &host.origin));
+        let err = format!("{:#}", err.unwrap_err());
+        assert!(err.contains("names an asset outside"), "{err}");
+        assert!(!err.contains("s3cret"), "{err}");
+        assert_eq!(other.seen(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_release_with_no_bundle_says_so() {
+        let host = listen(|_| ok(r#"{"assets":[]}"#));
+        let url = super::super::config::github_asset_url(&host.origin, "org/up", "v1");
+        let err = crate::runtime::block_on(fetch_private(&url, &token(), &host.origin));
+        let err = format!("{:#}", err.unwrap_err());
+        assert!(
+            err.contains("org/up's release v1 has no bundle.yiz"),
+            "{err}"
+        );
+    }
+
+    /// With a token the latest tag is read from the API, since the redirecting address of a
+    /// private repository answers 404.
+    #[test]
+    fn the_latest_tag_of_a_private_repository_is_read_from_the_api() {
+        let host = listen(|request| {
+            match request.starts_with("GET /api/v3/repos/org/up/releases/latest ") {
+                true => ok(r#"{"tag_name":"v2.0.0"}"#),
+                false => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_string(),
+            }
+        });
+        let tag = crate::runtime::block_on(latest_tag(&host.origin, "org/up", Some(&token())));
+        assert_eq!(tag.unwrap(), "v2.0.0");
+        assert!(host.seen()[0].contains("authorization: Bearer s3cret"));
+    }
+
+    /// A refusal names the variable when nothing was sent, and says a token was sent when one
+    /// was. Neither says the token.
+    #[test]
+    fn a_refused_fetch_says_whether_a_token_was_sent() {
+        let host = listen(|_| "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_string());
+        let url = format!("{}/b.yiz", host.origin);
+        let bare = format!("{:#}", fetch(&url).unwrap_err());
+        assert!(bare.starts_with("HTTP 404"), "{bare}");
+        assert!(bare.contains("YIDAM_TONPA_TOKEN"), "{bare}");
+        let sent = crate::runtime::block_on(fetch_private(&url, &token(), "https://github.com"));
+        let sent = format!("{:#}", sent.unwrap_err());
+        assert!(sent.contains("a token was sent"), "{sent}");
+        assert!(!sent.contains("s3cret"), "{sent}");
+    }
+
+    #[test]
+    fn fetch_with_no_user_name_follows_a_redirect_to_another_port_and_sends_no_referer() {
+        let other = listen(|_| ok("bytes"));
+        let to = format!("{}/one", other.origin);
+        let server = listen(move |_| redirect(302, &to));
+        let url = format!("{}/b.yiz?key=value", server.origin);
+        assert_eq!(fetch(&url).unwrap(), b"bytes");
+        let seen = other.seen();
+        assert_eq!(seen.len(), 1);
+        assert!(
+            !seen[0].to_ascii_lowercase().contains("referer"),
+            "{seen:?}"
+        );
     }
 }

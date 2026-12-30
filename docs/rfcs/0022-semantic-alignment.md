@@ -3,9 +3,12 @@
 - **Status:** Implemented
 - **Commands:** `check-diff`
 - **Track:** I17
-- **Relates to:** RFC-0021 (Phase A, which this continues), RFC-0020 (the carriage rule it
-  inherits), RFC-0003 (the light binary it must run in), RFC-0016 (the severity table an
-  editor renders it through), RFC-0001 (the report contract it emits on)
+- **Relates to:**
+  - RFC-0021 (Phase A, which this continues)
+  - RFC-0020 (the carriage rule it inherits)
+  - RFC-0003 (the light binary it must run in)
+  - RFC-0016 (the severity table an editor renders it through)
+  - RFC-0001 (the report contract it emits on)
 - **Versioning layers touched:** tooling (`yidam` CLI) — **no parity-surface change, no
   template change, no MCP contract change**
 - **Parent:** #343, which is #23's other half — three unmade decisions rather than an

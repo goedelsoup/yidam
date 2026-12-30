@@ -18,6 +18,8 @@
 //! so a caller can report a position in the masked text and have it mean something in the
 //! original. That is why the delimiters stay and only their contents go.
 
+use std::borrow::Cow;
+
 /// Replace the contents of `` `…` `` spans on one line with spaces.
 ///
 /// The backticks remain, so the result is the same length and a subsequent scan still sees
@@ -68,6 +70,153 @@ pub fn mask_code_spans(line: &str) -> String {
     out
 }
 
+/// Which lines of a document belong to a fenced block. Give it every line in order.
+///
+/// CommonMark's rule for the fence itself (#3085). A block opens at three or more backticks or
+/// tildes, and closes at a run of the same character at least as long, with nothing after it.
+/// So a block of four backticks can show one of three. A backtick fence with another backtick
+/// after it on its line is a code span, and opens nothing.
+///
+/// A fence may follow a list marker on its line, or several (#3137). It then closes at the
+/// indentation of the item's text, give or take three spaces. A block in a list item ends with
+/// the item if nothing closes it first: at the first line that is indented less than the item's
+/// text and is not blank.
+///
+/// Four things here are not CommonMark's:
+///
+/// - **A fence on a line of its own may have any indentation.** The text is often a YAML block
+///   scalar inside a node, and nothing here knows how far the scalar is indented. CommonMark's
+///   limit of three spaces would find no fence in one. The same goes for a list marker.
+/// - **Indented code is not read as shown.** Five spaces after a marker start some, so a fence
+///   there opens nothing, and neither does the one that would have closed it.
+/// - **A fence in a block quote is not read**, so an example in one counts as prose. Nothing
+///   after the quote is lost, because the line that would close the block starts with `>` too.
+/// - **A paragraph is not tracked.** So a list may start inside one at any number, and a line
+///   that wraps to the left of its item's text ends the item.
+///
+/// A block outside a list that nothing closes runs to the end of the text.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Fences {
+    /// The column each open list item's text starts at, outermost first.
+    items: Vec<usize>,
+    /// The fence that opened the block this is inside.
+    open: Option<Fence>,
+    /// Where the indented code that a marker's line started is indented to.
+    code: Option<usize>,
+}
+
+/// An opening fence: what closes it is as long, of the same character, and no deeper.
+#[derive(Debug, Clone)]
+struct Fence {
+    mark: char,
+    run: usize,
+    deepest: usize,
+}
+
+impl Fences {
+    /// Whether `line` is shown rather than said: a line of a fenced block, or either fence.
+    pub fn shows(&mut self, line: &str) -> bool {
+        let line = expand_tabs(line);
+        let mut text = line.trim_start_matches(' ');
+        if text.trim().is_empty() {
+            return self.is_open();
+        }
+        let mut column = line.len() - text.len();
+        while self.items.last().is_some_and(|item| column < *item) {
+            self.items.pop();
+            self.open = None;
+        }
+        if let Some(open) = &self.open {
+            let (mark, run, rest) = fence_run(text);
+            if mark == open.mark && run >= open.run && rest.is_empty() && column <= open.deepest {
+                self.open = None;
+            }
+            return true;
+        }
+        if self.code.is_some_and(|code| column >= code) {
+            return false;
+        }
+        self.code = None;
+        let mut deepest = usize::MAX;
+        while let Some(width) = marker_width(text) {
+            let rest = text[width..].trim_start_matches(' ');
+            let gap = text.len() - width - rest.len();
+            if gap > 4 || rest.trim().is_empty() {
+                let item = column + width + 1;
+                self.items.push(item);
+                self.code = opens(rest).then_some(item + 4);
+                return false;
+            }
+            column += width + gap;
+            self.items.push(column);
+            deepest = column + 3;
+            text = rest;
+        }
+        if opens(text) {
+            let (mark, run, _) = fence_run(text);
+            self.open = Some(Fence { mark, run, deepest });
+        }
+        self.is_open()
+    }
+
+    /// Whether the last line given left a block open.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+}
+
+/// `line` with each tab taken to the next multiple of four columns, as CommonMark counts them.
+fn expand_tabs(line: &str) -> Cow<'_, str> {
+    if !line.contains('\t') {
+        return Cow::Borrowed(line);
+    }
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut column = 0;
+    for c in line.chars() {
+        let width = if c == '\t' { 4 - column % 4 } else { 1 };
+        if c == '\t' {
+            out.extend(std::iter::repeat_n(' ', width));
+        } else {
+            out.push(c);
+        }
+        column += width;
+    }
+    Cow::Owned(out)
+}
+
+/// The length of the list marker `text` starts with: `-`, `+`, `*`, or up to nine digits and a
+/// `.` or `)`. A space or the end of the line follows it.
+fn marker_width(text: &str) -> Option<usize> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let width = match text.as_bytes().get(digits)? {
+        b'-' | b'+' | b'*' if digits == 0 => 1,
+        b'.' | b')' if (1..=9).contains(&digits) => digits + 1,
+        _ => return None,
+    };
+    let rest = &text[width..];
+    (rest.starts_with(' ') || rest.trim().is_empty()).then_some(width)
+}
+
+/// The run of backticks or tildes `text` starts with: its character, its length and the rest.
+/// The length is 0 where it starts with neither.
+fn fence_run(text: &str) -> (char, usize, &str) {
+    let text = text.trim();
+    match text.chars().next() {
+        Some(mark @ ('`' | '~')) => {
+            let rest = text.trim_start_matches(mark);
+            (mark, text.len() - rest.len(), rest)
+        }
+        _ => (' ', 0, text),
+    }
+}
+
+/// Whether `text` starts with an opening fence.
+fn opens(text: &str) -> bool {
+    let (mark, run, rest) = fence_run(text);
+    run >= 3 && !(mark == '`' && rest.contains('`'))
+}
+
 /// Replace the contents of fenced blocks and inline code spans with spaces.
 ///
 /// Fenced lines are blanked whole, delimiters included: a fence's content is shown, not
@@ -91,29 +240,18 @@ pub fn mask_fenced(text: &str) -> String {
 
 fn mask(text: &str, spans: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut fence: Option<String> = None;
+    let mut fences = Fences::default();
     for raw in text.split_inclusive('\n') {
         let (line, nl) = match raw.strip_suffix('\n') {
             Some(l) => (l, "\n"),
             None => (raw, ""),
         };
-        let trimmed = line.trim_start();
-        let is_fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
-        match &fence {
-            // Inside a block: blank everything, and close on a matching marker. The marker
-            // is compared rather than assumed so a ``` inside a ~~~ block does not end it.
-            Some(open) => {
-                if trimmed.starts_with(open.as_str()) {
-                    fence = None;
-                }
-                blank_into(line, &mut out);
-            }
-            None if is_fence => {
-                fence = Some(trimmed.chars().take(3).collect());
-                blank_into(line, &mut out);
-            }
-            None if spans => out.push_str(&mask_code_spans(line)),
-            None => out.push_str(line),
+        if fences.shows(line) {
+            blank_into(line, &mut out);
+        } else if spans {
+            out.push_str(&mask_code_spans(line));
+        } else {
+            out.push_str(line);
         }
         out.push_str(nl);
     }
@@ -169,6 +307,163 @@ mod tests {
             1,
             "only the last is prose"
         );
+    }
+
+    /// The reported defect: the inner fence ended the block, and what it showed was counted.
+    #[test]
+    fn a_fence_does_not_close_on_a_shorter_one() {
+        for (long, short) in [("````", "```"), ("~~~~~", "~~~~")] {
+            let text = format!("{long}md\n{short}\n[open]\n{short}\n[open]\n{long}\nSaid.\n");
+            let masked = mask_fenced(&text);
+            assert!(!masked.contains("[open]"), "{masked}");
+            assert!(masked.contains("Said."), "{masked}");
+            assert_eq!(masked, mask_code(&text));
+        }
+    }
+
+    #[test]
+    fn a_fence_closes_on_a_longer_one() {
+        let masked = mask_code("```\n[open]\n`````  \n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+    }
+
+    /// `\r` is not something after it: a CRLF file's fences close like any other's.
+    #[test]
+    fn a_fence_does_not_close_on_one_with_something_after_it() {
+        let masked = mask_code("```\n```rust\n[open]\n```\n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+        let crlf = mask_code("```\r\n[open]\r\n```\r\n[open]\r\n");
+        assert_eq!(crlf.matches("[open]").count(), 1);
+    }
+
+    /// With a closing fence that must stand alone, a line like this one would open a block
+    /// that nothing closes, and hide the rest of the document.
+    #[test]
+    fn a_code_span_of_three_backticks_opens_nothing() {
+        let masked = mask_code("```x``` is a span.\n[open]\n~~~ a `b`\n[open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+    }
+
+    #[test]
+    fn a_fence_inside_a_list_item_opens_and_closes() {
+        let masked = mask_code("- An item:\n\n  ````\n  ```\n  [open]\n  ````\n- [open]\n");
+        assert_eq!(masked.matches("[open]").count(), 1);
+    }
+
+    /// Each text, and the lines of it that are shown, counted from 1. The docs site's Markdown
+    /// parser gave the same answer for each, but for the last three. Those are the two departures
+    /// [`Fences`] makes for YAML and for a quote.
+    #[test]
+    fn a_fence_after_a_list_marker_opens_and_closes() {
+        let table: &[(&str, &str, &[usize])] = &[
+            ("a bullet", "- ```md\n  a\n  ```\nb", &[1, 2, 3]),
+            (
+                "the other bullets",
+                "+ ~~~\n  a\n  ~~~\n* ```\n  a\n  ```\nb",
+                &[1, 2, 3, 4, 5, 6],
+            ),
+            ("a number", "1. ```md\n   a\n   ```\nb", &[1, 2, 3]),
+            (
+                "a long number",
+                "123456789) ```\n           a\n           ```\nb",
+                &[1, 2, 3],
+            ),
+            ("ten digits are no marker", "1234567890. ```\nb", &[]),
+            ("a marker needs a space", "-```\nb", &[]),
+            ("nested", "- a\n  - ```\n    a\n    ```\n  b", &[2, 3, 4]),
+            (
+                "nested on one line",
+                "- 1. ```\n     a\n     ```\n  b",
+                &[1, 2, 3],
+            ),
+            (
+                "four spaces after the marker",
+                "-    ```\n     a\n     ```\nb",
+                &[1, 2, 3],
+            ),
+            (
+                "five are indented code",
+                "-     ```\n      a\n      ```\n\n  b\n\nc",
+                &[],
+            ),
+            (
+                "and a fence after that code",
+                "-     ```\n      a\n\n  ```\n  a\n  ```\n  b",
+                &[4, 5, 6],
+            ),
+            (
+                "a tab after the marker",
+                "-\t```\n\ta\n\t```\nb",
+                &[1, 2, 3],
+            ),
+            (
+                "a closing fence three deeper",
+                "- ```\n  a\n     ```\n  b",
+                &[1, 2, 3],
+            ),
+            (
+                "a fence four deeper is shown",
+                "- ```\n  a\n      ```\n  a\n  ```\n  b",
+                &[1, 2, 3, 4, 5],
+            ),
+            (
+                "a longer fence",
+                "- ````\n  ```\n  a\n  ```\n  ````\n  b",
+                &[1, 2, 3, 4, 5],
+            ),
+            (
+                "a marker shown is no item",
+                "```\n- ```\na\n```\nb",
+                &[1, 2, 3, 4],
+            ),
+            (
+                "the block ends with its item",
+                "- ```\n  a\n\n  a\nb\n- c",
+                &[1, 2, 3, 4],
+            ),
+            ("and at the next item", "- ```\n  a\n- b", &[1, 2]),
+            (
+                "so does one on its own line",
+                "- a\n\n  ```\n  a\n\nb",
+                &[3, 4, 5],
+            ),
+            (
+                "an empty item, then a fence",
+                "-\n  ```\n  a\n  ```\n  b",
+                &[2, 3, 4],
+            ),
+            ("a code span", "- ```x``` b\n  b", &[]),
+            ("CRLF", "- ```\r\n  a\r\n  ```\r\nb\r", &[1, 2, 3]),
+            (
+                "in a scalar",
+                "d: |\n    - ```\n      a\n      ```\n    b\ne: f",
+                &[2, 3, 4],
+            ),
+            (
+                "the key after a scalar",
+                "d: |\n    - ```\n      a\ne: f",
+                &[2, 3],
+            ),
+            ("a quote", "> ```\n> b\n> ```\nb", &[]),
+        ];
+        for (name, text, shown) in table {
+            let mut fences = Fences::default();
+            let read: Vec<usize> = (1..)
+                .zip(text.split('\n'))
+                .filter_map(|(n, line)| fences.shows(line).then_some(n))
+                .collect();
+            assert_eq!(&read, shown, "{name}");
+        }
+    }
+
+    /// The reported defect: the example was read as said, and what follows it as shown.
+    #[test]
+    fn what_follows_a_fence_after_a_marker_is_said() {
+        let text = "- ```md\n  Shown. [open]\n  ```\n\nSaid after. [open]\n";
+        let masked = mask_fenced(text);
+        assert!(!masked.contains("Shown."), "{masked}");
+        assert!(masked.contains("Said after. [open]"), "{masked}");
+        assert_eq!(masked.len(), text.len(), "byte offsets must not move");
     }
 
     /// Indented fences are the common case in a corpus node: the block lives inside a YAML

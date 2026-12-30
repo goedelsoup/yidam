@@ -1,5 +1,7 @@
 # yidam Design System
 
+> This folder is built from [rigpai/design](https://github.com/rigpai/design), which combines the RigpAI parent system with yidam's own layer. Make changes there, not in a copy.
+
 > What you commit to shapes you.
 
 This design system serves yidam and the family of yidam-derived applications — living knowledge artifacts maintained collaboratively by humans and agents through git repositories.
@@ -66,7 +68,9 @@ The system encompasses several surfaces:
 
 **Gold** (`--gold-500: #b88a00`) is the primary accent. Used sparingly and deliberately: primary buttons, active states, earned emphasis. It connotes value and permanence.
 
-Not the logo, though it was until the mark was redrawn. `--gold-500` on `--ink-0` measures 2.97:1, and the mark has to hold at 16px in a browser tab, where it cannot spend contrast it does not have. The logo is monochrome ink.
+**Confluence** is the [yidam mark](assets/logo-mark.svg). Two paths meet in a lowercase y, with a commit at each end. The mark uses ink on light backgrounds and paper on dark backgrounds so it stays legible in a 16px tab.
+
+In [rigpai/design](https://github.com/rigpai/design), edit the geometry in `scripts/mark-generate.mjs` and run `mise run mark-generate` to update the lockups, docs, favicon and VS Code icons together. `mise run check` checks the results.
 
 **Rigpa blue** (`--rigpa-500: #2d6ac8`) signals settled understanding — resolved states, links, and the `rigpa/*` branch type. Cool, stable, trustworthy.
 
@@ -101,9 +105,9 @@ The dark set re-colours every semantic and border-alias token; no token is renam
 
 The named accent themes (`sid`, `tara`, `kal`, `manny`) are light themes. On `<html>`, choosing one opts out of the dark set rather than combining with it. Light is not a block of its own, so `data-theme="light"` or a named theme on a sub-tree inside a dark page does not restore the light set there; only `data-theme="dark"` works on a sub-tree.
 
-The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `cli/tests/gates/design_tokens.rs` fails if the two copies differ or if a colour token at `:root` has no dark value.
+The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `test/tokens.test.mjs` in rigpai/design fails if the two copies differ or if a colour token at `:root` has no dark value.
 
-A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. `cli/tests/gates/primitive_colours.rs` fails on a primitive colour token read in `components/` or in the exported page's `assets/web/`, or in the docs site's `web/docs/src/styles/` outside its two theme blocks, beyond its short, reasoned exception list. The guideline previews are not scanned. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
+A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. In rigpai/design, `test/components.test.mjs` fails on a primitive colour token read in `components/`. In yidam, `cli/tests/gates/primitive_colours.rs` does the same for the exported page's `assets/web/` and for the docs site's `web/docs/src/styles/` outside its two theme blocks, beyond its short, reasoned exception list. The guideline previews are not scanned. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
 
 Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `--surface-base`, `--surface-raised` and `--surface-overlay` where a row names "surfaces"):
 
@@ -131,7 +135,7 @@ Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `-
 
 `--text-disabled` is exempt from the contrast minimum and measures 1.93 to 2.60.
 
-**Reduced motion.** Under `@media (prefers-reduced-motion: reduce)`, `tokens/motion.css` sets every `--duration-*` to `0ms`. The `--transition-*` tokens are built from them, so they collapse too. A component stops animating only if it asks for a token; a hand-written `120ms` keeps moving. `design_tokens.rs` fails on a duration spelled in a component.
+**Reduced motion.** Under `@media (prefers-reduced-motion: reduce)`, `tokens/motion.css` sets every `--duration-*` to `0ms`. The `--transition-*` tokens are built from them, so they collapse too. A component stops animating only if it asks for a token; a hand-written `120ms` keeps moving. `test/components.test.mjs` fails on a duration spelled in a component.
 
 ### Typography
 
@@ -292,32 +296,11 @@ ui_kits/
 | StatusMeter | measurement | A test run as a bar — asserted / failed / skipped |
 | CoverageBar | measurement | Line coverage with a third state: unmeasured |
 
-**Component previews live in the Design System artifact, not in this tree.** The system was
-first synced from claude.ai/design, which committed a browser bundle, a manifest and previews
-that rendered out of the bundle. The bundle carried source hashes nothing here could
-reproduce, so it kept every colour literal #519 replaced in the sources. Since #520 the sync
-runs the other way: these files are the only source, and the claude.ai Design System
-artifact ([claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr)) is generated from them, read-only and code-synced.
-`design_system.rs` fails if design-tool output lands back here.
-
-### Re-syncing the artifact
-
-After a change here lands on `main`, rebuild the artifact from it:
-
-1. Read `project/design-system.json` from the artifact and save it, for example to
-   `/tmp/live-index.json`. It holds the logo records, which point at uploaded blobs that
-   nothing here can recreate.
-2. `mise run design-sync /tmp/ds --index /tmp/live-index.json`. This runs
-   `scripts/design-sync.mjs`, which writes the artifact's `project/` tree to `/tmp/ds`:
-   tokens, fonts, the component bundle, a preview and README per component, and the index
-   with only `lastChange` rewritten. It then renders every preview against the bundle and
-   exits non-zero if one throws. It needs `npm ci` in `yidam/editors/web`, for React.
-3. Publish `/tmp/ds/project` to the artifact with the claude.ai artifact tools, for example
-   from Claude Code: `publish_files` in `patch` mode, `project/design-system.json` last. The
-   script does not publish, because nothing in this repository holds a claude.ai credential.
-
-`meta.source` in `tokens.json` records the commit the tree was built from, so build from a
-clean checkout of `main`. The script warns when `yidam/design` has uncommitted changes.
+**Component previews live in the Design System artifact, not in this tree.** The claude.ai
+artifact ([claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr))
+is generated from [rigpai/design](https://github.com/rigpai/design), read-only and code-synced. The
+steps to update it are in that repository's README. `test/layers.test.mjs` there fails if
+design-tool output lands in the sources.
 
 ---
 
@@ -330,10 +313,10 @@ import { StatusMeter, CoverageBar } from '../path/to/yidam/design/index.js';
 `index.js` is the door, and `_adherence.oxlintrc.json` forbids reaching past it into
 `components/<group>/`. Both halves are recent: the rule had been in the config since it was
 written and there was no `index.js` to point at, and the rule was disabled everywhere by an
-`overrides` block besides. The quality pages (#467) are the system's first consumer.
+`overrides` block besides. The quality pages (goedelsoup/yidam#467) are the system's first consumer.
 
 A third half, and the last one that mattered: the task ran that config over `yidam/design` only,
-so the rule against reaching in could not fire on any code in a position to reach. #611 pointed
+so the rule against reaching in could not fire on any code in a position to reach. goedelsoup/yidam#611 pointed
 it at the repository. A deep import from a consumer is now an error where it is written, in any
 of `ts`, `tsx`, `js`, `jsx`, `mjs` or `astro`.
 

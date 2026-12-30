@@ -29,7 +29,7 @@
 - **Amended 2026-12-26:** a pack that binds a host from the identifier names the host each
   credential is for, and the fetch refuses one that does not. Decision 17.
 - **Amended 2026-12-26 (#2901):** the fetch refuses a request to a host no scoped credential
-  names, unless the pack writes that host out. Decision 18.
+  names, unless the pack's addresses write out that host and every host a credential names. Decision 18.
 - **Amended 2026-12-26 (#2837):** §5's `paginate` reads a service that pages by cursor, and an
   answer whose `Link` header names a next page is refused without it. Decision 19.
 
@@ -45,10 +45,10 @@ and Europe PMC by hand. Of 1,014 entries with frontmatter, 220 record any `artif
 This RFC proposes a **source pack**: a directory the template ships, and a derived repository may
 also write, that names a family of sources by identifier. It covers four things:
 
-1. how an identifier **resolves** to a fetchable address
-2. how the publisher is to be **asked** for it (contact, key, spacing, archive)
-3. what a new catalog entry for it **looks like** before anyone has read it
-4. optionally, a **pure transform** from what was fetched to a derived reading of it
+1. how an identifier **resolves** to a fetchable address.
+2. how the publisher is to be **asked** for it (contact, key, spacing, archive).
+3. what a new catalog entry for it **looks like** before anyone has read it.
+4. optionally, a **pure transform** from what was fetched to a derived reading of it.
 
 A pack performs no effects. The host does every fetch, through `catalog-fetch`, into `artifacts:`.
 Logic a pack needs beyond a template is gluon under RFC-0042's closed prelude, so a pack cannot
@@ -358,7 +358,8 @@ recorded as a `file` location, which is what that corpus did.
 guess between a header and a query parameter, and a guess about a secret is a leak. So `auth`
 takes `{ env, header, prefix? }` or `{ env, query }`, and `source check` refuses a bare name. A
 query credential is added to the URL as it is sent and to no URL the report or the commit holds.
-A credentialed request follows redirects only on its own host.
+A credentialed request follows redirects only on its own scheme, host and port, and so does one
+to an address with a user name or password in it. A key belongs in `auth`, not in an address.
 
 A credential also says which host it goes to. `courts` pairs a CourtListener token with
 static.case.law, which takes none, and a pack-wide credential would send the token there. So an
@@ -367,8 +368,8 @@ the one host the pack's addresses name. A pack whose addresses reach more than o
 every credential. So must a pack that binds a host from the identifier, or the identifier would
 choose who receives the credential. A fetch holds a pack to both of those itself, since nothing
 makes `source check` run first (decision 17). A request to a host no credential names is refused,
-unless an address in the pack writes that host out (decision 18). `source check` refuses a `host`
-that none of the addresses reach.
+unless the pack's addresses write out that host and every `host` in `auth` (decision 18).
+`source check` refuses a `host` that none of the addresses reach.
 An unset scoped variable does not make the pack unready; the request to its host is refused with
 the variable's name.
 
@@ -426,11 +427,11 @@ maps.
   first assumed: the closure carried no CSV parser, so `csv` is a new name (#1318).
 - XML is needed because Europe PMC full text, arXiv's Atom feed and eCFR all answer in it. It
   takes `quick-xml`, which was already a dev-dependency.
-- Both sit behind `source-transforms`, which implies `calculators-gluon`. Measured against
+- XML sits behind `source-transforms`, which implies `calculators-gluon`. Measured against
   RFC-0024's bar in #1318: 3 marginal packages (`quick-xml`, `csv`, `csv-core`) and +0.12 MB on
-  the release binary over `calculators-gluon` alone.
-- The default build gains no XML parser. A scheme whose `resolve` names an XML media type still
-  fetches in the default build. Only its `describe` and `extract` wait for the feature.
+  the release binary over `calculators-gluon` alone. `csv` has since moved into every build.
+- A build without the feature gains no XML parser. A scheme whose `resolve` names an XML media
+  type still fetches there. Only its `describe` and `extract` wait for the feature.
 
 A transform cannot fetch, read a file or write a node, because the prelude does not contain
 those things to refuse — the argument RFC-0042 makes for calculators, unchanged.
@@ -469,13 +470,43 @@ effects, so the reasons decision 9 gave do not reach it. And it is what lets a c
 pack for its own county auditor without writing a crate, which §1.3 says is the thing that stops
 them.
 
-**Why gluon is optional.** Templates resolve most measured identifiers (§3). A pack with no
-`.glu` works in the default build. Transforms need `source-transforms`, and through it
-`calculators-gluon`, which stays outside the default set for RFC-0024's reasons: +71 packages
-and +6.8 MB, measured 2026-09-26. A pack whose scheme declares `describe` degrades without the
-feature: `source add` writes the draft from the template alone and names the fields it could
-not fill. `source check` says it did not check the transforms, and `catalog-extract` reports the
-reading it could not take as a skip.
+**Why gluon is a feature.** Templates resolve most measured identifiers (§3). A pack with no
+`.glu` works in a build without the engine. Transforms need `source-transforms`, and through it
+`calculators-gluon`. A pack whose scheme declares `describe` degrades without the feature:
+`source add` writes the draft from the template alone and names the fields it could not fill.
+`source check` says it did not check the transforms, and `catalog-extract` reports the reading
+it could not take as a skip.
+
+**The feature is in the default set (#2834).** It first stayed out for RFC-0024's reasons: +71
+packages and +6.8 MB for `calculators-gluon`, measured 2026-09-26. By `cli/v0.36.0` all six
+shipped packs declared transforms, and the released binary ran none of them. The owner's rule on
+2026-12-29 was to measure again and take the feature into `default` if it added under 10 MB and
+built on every release target. Measured on `main` at `52f77ba1`, one release build per row with
+and without the feature, on the runner `release.yml` gives that row:
+
+| Release row | Packages | Binary, MB | Added, MB |
+|---|---|---|---|
+| `aarch64-apple-darwin` | 316 to 385 | 74.8 to 81.6 | 6.8 |
+| `x86_64-apple-darwin` | 315 to 384 | 54.1 to 61.1 | 7.0 |
+| `x86_64-unknown-linux-gnu` | 314 to 383 | 87.1 to 94.7 | 7.6 |
+| `aarch64-unknown-linux-gnu` | 314 to 383 | 83.4 to 91.4 | 8.0 |
+| `x86_64-unknown-linux-gnu`, keyword | 226 to 301 | 51.0 to 59.0 | 8.0 |
+| `aarch64-unknown-linux-gnu`, keyword | 226 to 301 | 46.4 to 54.4 | 8.0 |
+| `x86_64-pc-windows-msvc`, keyword | 232 to 308 | 48.4 to 54.9 | 6.5 |
+
+A megabyte here is a million bytes. Packages are the normal and build dependencies `cargo tree`
+resolves for the target, the crate itself among them. Every row built, and the largest addition
+is 8.0 MB. So `default` names `source-transforms` and `calculators-gluon`, and the released
+binary runs a pack's transforms and a typed calculator. A build made with
+`--no-default-features` can still leave both out, and degrades as the paragraph above says.
+RFC-0042's amendment records what this sets aside there.
+
+**One unmaintained crate comes with it.** The default graph gains `instant`, through `gluon`
+0.18.4, `gluon-salsa` 0.15.2 and `parking_lot` 0.11.2. RUSTSEC-2024-0384 marks it unmaintained,
+and it is not a vulnerability. Nothing in this repository can shed it: `parking_lot` 0.11
+requires it, `gluon-salsa` requires that `parking_lot`, and its last release is from 2020. A
+`[patch]` would not reach an install of the published crate. The owner accepted it on
+2026-12-29, and `deny.toml` carries a dated ignore that says what to check when it expires.
 
 ### 7. The first packs
 

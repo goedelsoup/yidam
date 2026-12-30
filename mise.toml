@@ -65,13 +65,13 @@ NEXTEST_PROFILE = "ci"
 # mise file opens a Tera tag (`task_layer.rs`). Two copies stay outside this file, ci.yml's
 # `list-features` input and the install guide; `local_ci.rs` holds both equal to this value,
 # and this value to Cargo.toml's default less `vector-read`.
-CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app"
+CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms"
 
 # ── yidam CLI — build ─────────────────────────────────────────────────
 # The `yidam` binary lives in yidam/cli/. In a derived repo it is installed by
-# that repo's own `yidam-build`, which clones this origin at the commit its
-# .yidam.toml pins and compiles it — there is no registry and no published
-# artifact to install from. In this repo, build it first with:
+# that repo's own `yidam-build`, which downloads the release its .yidam.toml
+# pins, and compiles only a commit that was never released. Here it is always
+# compiled, because the binary wanted is this tree's. Build it first with:
 #   mise run yidam-build
 
 [tasks.yidam-build]
@@ -655,35 +655,16 @@ run = [
   "bash scripts/design-lint-selftest.sh",
 ]
 
-# ── the logo ──────────────────────────────────────────────────────────────
+# ── the copy of the design system (#3295) ─────────────────────────────────
 #
-# Every logo asset is generated from one geometry in `scripts/mark-generate.mjs`. Before that
-# there were three hand-kept copies of the mark that had drifted, two shipped assets with no
-# consumer at all, and a second unrelated mark in the editor that nobody had decided on.
-#
-# Both tasks need `rsvg-convert` (librsvg): the generator only for the Marketplace PNG, the
-# guard for all of it, because the gate is measured on real renders rather than argued about.
+# yidam/design, the docs logo files and the VS Code icons are a copy of a rigpai/design release.
+# A design change is made there. That repository generates and measures the logo, checks the
+# token sets, and builds the claude.ai Design System artifact. `design_lock.rs` in the
+# `ci (cli)` gate fails on a file here that differs from yidam/design.lock.
 
-[tasks.design-sync]
-# yidam/design is the only source of the claude.ai Design System artifact (#520). This builds
-# the artifact's `project/` tree into the given directory and smoke-renders every preview; the
-# publish itself goes through the claude.ai artifact tools (yidam/design/readme.md, "Re-syncing
-# the artifact"). esbuild is pinned here because no workspace depends on it.
-description = "Build the Design System artifact's project tree from yidam/design: `mise run design-sync <out-dir> [--index <live index>]`."
-tools = { "npm:esbuild" = "0.27.7" }
-run = "node scripts/design-sync.mjs"
-
-[tasks.mark-generate]
-description = "Regenerate every logo asset from one geometry, and the Marketplace PNG from its SVG."
-run = [
-  "node scripts/mark-generate.mjs",
-  # vsce refuses an SVG for `icon`, so the Marketplace tile is a raster and has to be built.
-  "rsvg-convert -w 128 -h 128 yidam/editors/vscode/resources/icon.svg -o yidam/editors/vscode/resources/icon.png",
-]
-
-[tasks.mark-guard]
-description = "One mark: generated, unduplicated, and legible from 16px up."
-run = "bash scripts/mark-guard.sh"
+[tasks.design-update]
+description = "Replace the copy of the design system with a rigpai/design release: `mise run design-update <version>`."
+run = "scripts/design-update.sh"
 
 # ── coverage (#464) ───────────────────────────────────────────────────────
 #
@@ -916,13 +897,15 @@ run = [
 # first two legs and run the tests whose own attributes change with the features (#1639); the
 # rest of each leg's suite stays on main.
 [tasks.check-features]
+description = "Run both pull-request Clippy jobs locally."
+run = ["mise run check-features-combined", "mise run check-features-alone"]
+
+[tasks.check-features-combined]
 description = "Compile-check the feature-gated CLI builds that only `ci-cli-full` otherwise compiles."
 run = [
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $CLI_FEATURES_WITHOUT_VECTOR_READ --locked -- -D warnings",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --all-features --locked -- -D warnings",
   "cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features reports --locked -- -D warnings",
-  # Then each remaining feature alone, which the task below says the reason for (#2470).
-  "mise run check-features-alone",
 ]
 
 # Every feature alone under `-D warnings` (#2470), run as the last leg of `check-features`.
@@ -932,19 +915,34 @@ run = [
 # the build where it is the only one, and no leg compiled that build. The list is read from
 # `[features]` rather than written here, so a feature added tomorrow is compiled alone without
 # anyone remembering to. `default` and `full` are sets the legs above build; `reports` is the
-# third leg. Every failure is printed before the task exits, not only the first. It is a task of
-# its own because `tests/gates/feature_tests.rs` reads `check-features`' `cargo clippy` lines as
+# third leg. A leading underscore marks an internal feature, which no build asks for alone.
+# Every failure is printed before the task exits, not only the first. It is a task of its own
+# because `tests/gates/feature_tests.rs` reads `check-features-combined`' `cargo clippy` lines as
 # the legs a pull request tests, and a loop over `$f` is not a leg.
 [tasks.check-features-alone]
 description = "Clippy each CLI feature alone with -D warnings."
 run = '''
 fail=0
-for f in $(cargo metadata --manifest-path yidam/cli/Cargo.toml --no-deps --format-version 1 --locked | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports")))'); do
+metadata=$(cargo metadata --manifest-path yidam/cli/Cargo.toml --no-deps --format-version 1 --locked) || exit 1
+features=$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(" ".join(k for k in json.load(sys.stdin)["packages"][0]["features"] if k not in ("default", "full", "reports") and not k.startswith("_")))') || exit 1
+[ -n "$features" ] || { echo "no individual CLI features found" >&2; exit 1; }
+for f in $features; do
   echo "== feature $f alone"
-  cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features $f --locked -- -D warnings || { echo "feature $f fails alone" >&2; fail=1; }
+  cargo clippy --manifest-path yidam/cli/Cargo.toml --no-default-features --features "$f" --locked -- -D warnings || { echo "feature $f fails alone" >&2; fail=1; }
 done
 exit $fail
 '''
+
+# The library's unit tests with no feature on (#3019).
+#
+# Clippy above reads no test target, so an item gated `any(feature = "…", test)` that named a
+# feature-gated module broke this build's tests and nothing reported it. The whole library suite
+# runs, not only the compile, and it passes: the tests that fail in this build are outside the
+# library, in the binary's own tests and the suite (#482, the note on `reports` in
+# yidam/cli/Cargo.toml).
+[tasks.test-lib-no-features]
+description = "Run the CLI library's unit tests with no Cargo feature on."
+run = "cargo test --lib --manifest-path yidam/cli/Cargo.toml --no-default-features --locked --no-fail-fast"
 
 # The tests a non-default build adds, run on the pull request (#1639).
 #
@@ -1151,7 +1149,7 @@ env NEXTEST_PROFILE=default cargo mutants \
 # Every target runs even after one fails, and the task fails at the end if any did. The first
 # directory is where a run keeps the inputs it finds interesting; `seeds/` is read and never
 # written. The built binaries are run directly: `cargo fuzz run` asks cargo again per target, and
-# in a git worktree, which has no `.git/HEAD` for `build.rs` to watch, each ask recompiles the CLI.
+# a commit made while the fuzzers run would have each later ask recompile the CLI.
 # cargo-fuzz is 0.13.1 because 0.13.2's lockfile needs a newer rustc than the pin.
 #
 # On macOS, a "'cassert' file not found" from `libfuzzer-sys` is a Command Line Tools install
@@ -1482,8 +1480,9 @@ description = "Cut a release tag for one layer, checking its preconditions. Usag
 run = "./release.sh"
 
 # Upgrade notes are staged one file each in .changes/upgrading/, so two pull requests never
-# edit the same line of docs/upgrading.md. This files them under the tag being cut; release.sh
-# refuses the tag until that is committed.
+# edit the same line of docs/upgrading.md. This files them under the tag being cut, and
+# moves the oldest releases on the page to the pages for their ranges; release.sh refuses the
+# tag until that is committed.
 [tasks.file-upgrade-notes]
 description = "File the staged upgrade notes in .changes/upgrading/ under a release tag. Usage: mise run file-upgrade-notes <tag>"
 run = "scripts/file-upgrade-notes.sh"
@@ -1496,9 +1495,9 @@ run = "scripts/repo-metadata.sh"
 # pull-request job in .github/workflows/ci.yml calls; CI runs them as parallel jobs. Five jobs
 # have no entry because mise does not provision what they need: `verify` (lake and dafny),
 # `semver` (a `+stable` toolchain and the crates.io baseline), `receipt-compat` (a downloaded
-# release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts). `mark-guard`
-# is left out of `design` for rsvg-convert. `local_ci.rs` holds this list to the workflow:
-# a new pull-request job fails it until it is here or excluded there with a reason.
+# release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts).
+# `local_ci.rs` holds this list to the workflow: a new pull-request job fails it until it is
+# here or excluded there with a reason.
 [tasks.ci]
 description = "What a pull request's CI runs, locally: every pull-request job whose tools mise provides. `ci-fast` is the old three-task pass."
 depends = [
@@ -1518,6 +1517,7 @@ depends = [
   "doc",
   "bench-scaling",
   "check-features",
+  "test-lib-no-features",
   "test-features-without-vector-read",
   "test-features-all-features",
 ]
@@ -1533,7 +1533,7 @@ depends = ["ci-harness", "ci-cli", "ci-domains"]
 # root; restart dev when docs/ files change (hot-reload is not wired for
 # out-of-project paths).
 #
-# Published by .github/workflows/docs.yml at https://goedelsoup.github.io/yidam/.
+# Published by .github/workflows/docs.yml at https://yidam.goedelsoup.io/docs/.
 # That subpath is `base` in astro.config.mjs, so it is in the local URLs below
 # too: serving the site at a different prefix than it ships at would hide every
 # link the base affects until it was live.
@@ -1547,7 +1547,7 @@ description = "Ensure the docs site's dependencies are installed."
 run = "scripts/npm-ensure.sh yidam/web/docs"
 
 [tasks.docs-dev]
-description = "Start the docs dev server on http://localhost:4321/yidam/."
+description = "Start the docs dev server on http://localhost:4321/docs/."
 depends = ["docs-install"]
 run = "npm run --prefix yidam/web/docs dev -- --port 4321"
 

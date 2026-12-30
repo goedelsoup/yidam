@@ -40,8 +40,8 @@ resource, keeps — and holds its limit as a number on the rule, which the rule'
 
 `yidam intersect check`, run here, evaluates it against the fixture with no inventory
 installed and prints `limit=1` beside it. The measure needs a build with the typed calculator
-arm (`calculators-gluon`); in the default build it is reported as declined, which is not a
-failure.
+arm (`calculators-gluon`), which the released binary has from `cli/v0.38.0`; a build without it
+reports the measure as declined, which is not a failure.
 
 ## What is illustrative
 

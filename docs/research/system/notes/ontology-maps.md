@@ -1,48 +1,31 @@
-# Section 2 notes: ontology and corpus networks as maps
+# Section 2 — What an anchor supplies
 
-Open — needs literature research.
+An ontology specifies which kinds of things can be related. An instance
+graph records particular assertions. An index helps locate candidates in
+either. A question can identify a class unambiguously while leaving the
+instance unresolved.
 
-## Key claims to support
+In the [streamflow goals](../../../../examples/streamflow/.yidam/bench/goals.yml),
+“which gage” supplies the answer class. “Immediately below the dam” must
+distinguish two reaches. The benchmark author already supplied the entry
+class, the relation measured-by, its direction and the destination class.
+The remaining ranking problem is narrower than translating the entire question.
 
-1. Public ontologies encode concept topology: typed identity, typed relationships, cross-
-   ontology alignment. They are maps, not indexes.
-2. Ontological anchoring (NL goal → concept node) gives the agent a starting point, typed
-   neighbors, and a traversal direction.
-3. Relevant path depth in well-maintained ontologies is empirically short (≤ 3–4 hops for
-   domain-related concept pairs).
+[Wu et al. (2020)](https://aclanthology.org/2020.emnlp-main.519/) retrieve
+candidate entities and then rerank them using mention context and entity
+descriptions. Their separation suggests two diagnostics for yidam. How often
+does the right reach enter the shortlist? Given that it entered, how often
+does it win? Reranking cannot recover an entity omitted at the first stage.
 
-## What to research
+## Isolate the source of a miss
 
-- Wikidata and DBpedia shortest-path statistics for domain-relevant concept pairs
-- BFO adoption and coverage surveys: how many concepts in representative domains (causal
-  inference, hydrology, economics) are represented in BFO-aligned ontologies
-- Entity linking and ontological grounding literature: how well do NL goal expressions
-  map to ontology nodes (precision, recall, confidence)
-- SPARQL-based structured retrieval vs. embedding retrieval on KGQA benchmarks
-- OWL / SKOS / RDF ecosystem overview — what public structured knowledge is actually
-  available and how complete is it
+Run each question with a reference entry and reference path, then replace
+the entry alone, the path alone and finally both with predictions. Report
+the four results separately. A miss with both references calls for checking
+graph coverage, the expected answer and the evaluator before tuning retrieval.
 
-## Candidate sources
-
-- Wikidata Statistics (wikistats.wmcloud.org) — concept counts, edge counts by type
-- "Knowledge Graph Question Answering" (KGQA) survey papers
-- SPARQL over Wikidata: published query complexity and result quality studies
-- BFO documentation and adoption papers (Arp, Smith et al.)
-- Entity linking papers: BLINK, GENRE, ELMo-EL, ReFinED
-- Papers on ontology-augmented RAG (a growing area — search "ontology RAG" "KG-RAG")
-
-## Key distinction to establish
-
-Ontology ≠ knowledge base ≠ embedding index. An ontology provides relational structure
-(what relates to what, and how). A knowledge base populates that structure with instances.
-An embedding index enables similarity search over a flat representation. The paper's
-contribution is in the first and second categories — the relational structure is what makes
-directed traversal possible.
-
-## Open questions
-
-- How well do current LLMs perform ontological anchoring zero-shot (without explicit
-  ontology access)? If LLMs already "know" the structure of Wikidata implicitly, the
-  external ontology requirement is lower.
-- What is the coverage gap: what fraction of real user goals in a given domain have
-  anchorable concepts vs. requiring open-ended synthesis?
+For each expected endpoint record the shortest path that respects allowed
+relations and directions. Count unreachable endpoints separately and report
+the fraction reachable within each hop budget over **all** endpoints. A short
+undirected path through a shared class says little about the existence of a
+valid provenance path. Measure eligible neighbors at each step as well as depth.

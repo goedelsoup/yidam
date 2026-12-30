@@ -7,6 +7,11 @@ These RFCs describe the yidam **template and tooling**, not any derived repo's d
 follow the register of the rest of [`docs/`](../README.md): precise, evidenced, and honest
 about what is not yet settled.
 
+- [**Browse the index** Find a proposal by number, title or status.](#index)
+- [**Choose a reading order** Follow related proposals across tracks.](#reading-order)
+- [**Check a status** See what each stage means.](#status-legend)
+- [**Write a proposal** Start with the RFC template.](#rfc-template)
+
 ## Why this set exists
 
 yidam's promise is that a derived repository can inherit a research instrument — the node
@@ -34,7 +39,7 @@ re-deriving it.
 | [0001](0001-report-contract.md) | I1 | The report contract — reports as versioned rules with golden fixtures | Implemented |
 | [0002](0002-node-model-unification.md) | I2 | Node-model unification — one graph model the reports and SDKs share | Implemented |
 | [0003](0003-feature-gated-reports-binary.md) | I3 | Feature-gated builds and a publishable reports-only binary | Implemented |
-| [0004](0004-drift-detection.md) | I4 | Drift detection — making `.yidam.toml` enforceable (`yidam sync`) | Draft |
+| [0004](0004-drift-detection.md) | I4 | Drift detection — making `.yidam.toml` enforceable (`yidam sync`) | Superseded |
 | [0005](0005-mcp-tool-contract.md) | I5 | One MCP tool contract across the Rust CLI, TS, and Python servers | Implemented |
 | [0006](0006-correctness-reconciliation.md) | I6 | Correctness reconciliation — runtime-verifiable embeds + internal inconsistencies | Implemented |
 | [0007](0007-python-index-layer.md) | I7 | The Python SDK index/feature layer — one canonical embed text, and the index layer retracted | Implemented |
@@ -57,7 +62,7 @@ re-deriving it.
 | [0024](0024-policy-as-code.md) | I19 | The rule a repository writes about itself — policy as code | Implemented |
 | [0025](0025-quality-surface.md) | I20 | The instrument, turned around — measuring the repository that measures | Implemented |
 | [0026](0026-orchestrator-layer.md) | I21 | A run is a commit somebody can refuse — the orchestrator layer | Implemented |
-| [0027](0027-openai-profile.md) | I22 | A profile is a projection, not a second contract — the `openai` profile | Draft |
+| [0027](0027-openai-profile.md) | I22 | A profile is a projection, not a second contract — the `openai` profile | Accepted |
 | [0028](0028-kuten-layer.md) | I23 | The form a practice takes — the kuten layer | Implemented |
 | [0029](0029-write-tier.md) | I24 | A write is a capability a server declares, not a transport it happens to have — the MCP write tier | Accepted |
 | [0030](0030-standalone-editor.md) | I25 | The surface is beside the binary, and earns a version (`yidam-edit`) | Implemented |
@@ -129,7 +134,12 @@ re-deriving it.
 | [0097](0097-an-edge-declares-a-link-qualifier.md) | I80 | An edge declares a link qualifier, and a query hop filters on it | Implemented |
 | [0098](0098-a-question-is-answered-from-evidence.md) | I81 | A question is answered from evidence the toolchain computes, by a model that only routes and phrases (`yidam answer`) | Draft |
 | [0099](0099-what-1-0-promises.md) | I82 | What 1.0 promises: fourteen decisions about tiers, versions and contracts | Accepted |
-| [0100](0100-a-corpus-is-split-along-a-measured-cut.md) | I83 | A corpus is split along a measured cut, and an edge crosses it as a pinned seam (`tonpa split`, `seams:`) | Draft |
+| [0100](0100-a-corpus-is-split-along-a-measured-cut.md) | I83 | A corpus is split along a measured cut, and an edge crosses it as a pinned seam (`tonpa split`, `seams:`) | Accepted |
+| [0101](0101-a-corpus-declares-what-it-must-answer.md) | I84 | A corpus declares what it must be able to answer, and the work left is derived (`objectives`) | Draft |
+| [0102](0102-an-elector-authorizes-a-run-in-advance.md) | I85 | An elector authorizes a run in advance: a mandate, a queue of proposed decisions and an audit (`mandate`) | Draft |
+| [0103](0103-a-person-reads-claims-against-their-sources.md) | I86 | A person reads claims against their sources, and one that does not hold becomes a doubt (`yidam-edit`, `claims --between`) | Draft |
+| [0104](0104-a-running-server-announces-itself.md) | I87 | A running server announces itself to its own user, and a reader asks it whether it is still there (`serve --list`) | Accepted |
+| [0105](0105-an-organization-bounds-a-corpus-configuration.md) | I88 | An organization bounds what a corpus may configure, through properties its repository carries (`managed`) | Draft |
 
 ## Reading order
 
@@ -167,7 +177,7 @@ the lines out found it in RFC-0033 as well, which nobody had noticed.
 
 The line is for commands this RFC **specifies**, not ones it mentions. Every RFC below names
 `lint` or `vault` somewhere; two thirds of them introduce no command at all and carry no line.
-An RFC whose commands are unbuilt carries the line too — RFC-0004's three are the example — and
+An RFC whose commands are unbuilt carries the line too — RFC-0098's `answer` is the example — and
 that is the half of the check with a future: the day one of them ships, the status has to move
 with it.
 

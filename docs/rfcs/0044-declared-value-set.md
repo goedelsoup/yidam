@@ -6,7 +6,8 @@
 - **Relates to:**
   - RFC-0040 (the numeric type, whose `unit:` is the precedent for a fact about the column declared beside `type:` and carried through unchanged on every other type)
   - RFC-0016 (the ontology contract, whose `property-type` check gains a second predicate and whose compiled class schema gains one constraint)
-  - RFC-0038 and RFC-0039 (the rules/evidence split and the occasion-scoped read — `GRAPH.md` gains one sentence and the ceilings move by that sentence)
+  - RFC-0038 (the rules/evidence split — `GRAPH.md` gains one sentence)
+  - RFC-0039 (the occasion-scoped read — the ceilings move by that sentence)
 - **Versioning layers touched:** SDK parity 0.14.0 → 0.15.0 (`OntologyProperty.values`, the `enum` arm in all three compilers). `yidam-core` 0.9.0 → 0.10.0, because `values` is a new public field on a struct a caller can construct exhaustively, which `cargo semver-checks` reads as breaking. MCP contract unchanged: no operator, rejection code or message moves. CLI surface: `property-type` reports a `string` outside its declared set; `migrate retype` into `string` is held to the set. No migration.
 - **Downstream reference case:** `allen-county-ohio`'s `site.status`, whose description reads *"extant | demolished | ruin | repurposed | in operation"* and whose instances hold `"demolished in 1971"`, and `matt-huffman`'s `tenure.how_ended`, declared `resigned | term-limited | lost | ...` in prose and holding `resigned to enter Congress`.
 

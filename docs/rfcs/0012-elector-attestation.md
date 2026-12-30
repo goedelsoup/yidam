@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Surface:** `check elector-signature-unverified`, `check resolution-independence-mismatch`, `path yidam/cli/src/cmd/lint/attest.rs`
 - **Track:** G5 (governance)
-- **Relates to:** RFC-0009 (`synthesized-by` points at the attested elector), `CONSTITUTION.md`
-  Articles II / III, `sangha/electors.md`, `sangha/PROTOCOL.md`, `VERSIONING.md`
+- **Relates to:**
+  - RFC-0009 (`synthesized-by` points at the attested elector)
+  - `CONSTITUTION.md` Articles II / III
+  - `sangha/electors.md`
+  - `sangha/PROTOCOL.md`
+  - `VERSIONING.md`
 - **Versioning layers touched:** template (`electors.md` schema + protocol) + bootstrap protocol
   (registration check)
 - **Downstream reference case:** one derived repository, 126 elector commits — measured, see the
@@ -142,26 +146,26 @@ produced a position grants it nothing.
 
 **The registry is minimal.** `electors.md` was a three-column table — `Name | Branch | Role`,
 and the columns below are what it carries since this RFC was built. Registration
-([`PROTOCOL.md:15-21`](../../sadhana/sangha/PROTOCOL.md#L15-L21)) is: open a `ma/<name>` branch, be
+([`PROTOCOL.md:15-21`](https://github.com/goedelsoup/yidam/blob/7cd8346eed81c394f94dc6b399caa9ba281ddb5e/sadhana/sangha/PROTOCOL.md#L15-L21)) is: open a `ma/<name>` branch, be
 added to `electors.md`, be included in a first resolution. Nothing records what an agent elector is,
 and nothing binds a commit to an identity — a `ma/<name>` branch and a table row are both forgeable
 strings.
 
 **Article II is a rule about weight, not record.** "No elector's position is privileged by identity,
 seniority, or the model that produced it"
-([`CONSTITUTION.md:31`](../../yidam/prelude/CONSTITUTION.md#L31)). This governs how much a
+([`CONSTITUTION.md:31`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L31)). This governs how much a
 position *counts*. It is silent on whether the producing model is *recorded* — and the
 provenance-first ethic argues it must be: "resolution must preserve the ancestry of synthesized
-knowledge" ([`:37`](../../yidam/prelude/CONSTITUTION.md#L37)), and the scripture's whole claim is that
+knowledge" ([`:37`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)), and the scripture's whole claim is that
 "every node traces back to the conversation that produced it and the understanding that justified
-it" ([`SCRIPTURE.md:87`](../../yidam/prelude/SCRIPTURE.md#L87)). The one provenance the system omits is
+it" ([`SCRIPTURE.md:87`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L87)). The one provenance the system omits is
 the provenance of its own actors.
 
 **The gap is concrete.** RFC-0009's `synthesized-by` and the record's `tips` point at electors. When
 an elector is an agent, a reader auditing the ancestry (Article III) cannot tell whether a position
 was held by `claude-opus-4-8` under configuration X or something else entirely — the exact provenance
 the system otherwise obsesses over. Meanwhile the signing infrastructure already exists: release tags
-are signed — [`release.sh:361`](../../release.sh#L361) runs `git tag -s` and refuses the release
+are signed — [`release.sh:361`](https://github.com/goedelsoup/yidam/blob/bc5c474f35bf8cde3836c3d417584c13602f7cf4/release.sh#L361) runs `git tag -s` and refuses the release
 outright when `user.signingkey` is unset, with SSH signing the configured format. It simply is not
 wired to
 elector commits.

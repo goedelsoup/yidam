@@ -9,7 +9,21 @@ three classes, kept by three electors who had to settle how to record one of the
 example with a **sangha**, and with two **domain articles** that have something to refuse. Every
 transcript is output from a run against it.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/rulebook/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/rulebook/), with nothing installed.
+
+<details>
+<summary>Runnable example · Set up rulebook locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main rulebook && cd rulebook
+yidam init --example rulebook
+```
+
+The CLI restores the branches and meeting history used by the voting and date queries. Run the walkthrough commands from `rulebook`.
+
+</details>
 
 ## The work, before a corpus
 

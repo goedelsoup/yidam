@@ -20,7 +20,7 @@ pub(crate) fn write(root: &Path, rel: &str, body: &str) {
 }
 
 /// A norm node in the rule corpus.
-fn norm(rules: &Path, name: &str, selects: &str) {
+pub(crate) fn norm(rules: &Path, name: &str, selects: &str) {
     write(
         rules,
         &format!(".yidam/corpus/norm/{name}.yml"),
@@ -2348,6 +2348,7 @@ fn hold_intersect_reports() {
         "norms[].lost".to_string(),
         "norms[].vintage".to_string(),
         "norms[].unmeasurable".to_string(),
+        "norms[].unread".to_string(),
         "violations[].detail".to_string(),
         "landed.branch".to_string(),
         "landed.commits".to_string(),

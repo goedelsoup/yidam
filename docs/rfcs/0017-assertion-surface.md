@@ -2,9 +2,11 @@
 
 - **Status:** Implemented
 - **Track:** I12
-- **Relates to:** RFC-0005 (the MCP contract this extends), RFC-0001 (the report contract),
-  RFC-0002 (node-model unification — the two claim readers this reconciles), RFC-0003 (the
-  light binary these must run in)
+- **Relates to:**
+  - RFC-0005 (the MCP contract this extends)
+  - RFC-0001 (the report contract)
+  - RFC-0002 (node-model unification — the two claim readers this reconciles)
+  - RFC-0003 (the light binary these must run in)
 - **Versioning layers touched:** SDK+parity (the MCP contract, `mcp/VERSION` 0.4.0 → 0.5.0) /
   template (the Rust CLI implements it)
 - **Parent epic:** #279 (E6)
@@ -159,7 +161,7 @@ different answers:
 
 | Tool | Calls |
 |---|---|
-| `claims` | `claims.rs` extraction + `ClaimFields`, already loaded into `ServerState` |
+| `claims` | `claims/serve.rs` extraction + `ClaimFields`, already loaded into `ServerState` |
 | `licensed_edges` | `yidam_core::ontology::parse_class` for the edges, **keyed by the filename stem** — see below |
 | `check_subject` | `cmd::vocabulary::check_subject` — the same function `yidam vocabulary --check` returns, violations and all |
 | `claim_tags` | `claims::{VERIFIED, INFERENCE, OPEN}` |

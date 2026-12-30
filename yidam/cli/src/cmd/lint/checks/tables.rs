@@ -54,7 +54,7 @@ pub const MALFORMED_REGEN_BLOCK: CheckSpec = CheckSpec {
 /// is the record's words, not a block the node or the catalog entry holds, and reading it as
 /// one reported the rest of the file as its body. The mask keeps line numbers, so a block the
 /// file does hold is still reported at its own line.
-pub fn malformed_regen_block(files: &[(String, String)]) -> Check {
+pub fn malformed_regen_block(files: &[(String, std::borrow::Cow<'_, str>)]) -> Check {
     use yidam_core::markers::Fault;
     let mut violations = Vec::new();
     for (rel, text) in files {
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn a_tag_quoted_in_a_nodes_finding_record_is_not_a_block() {
         let text = format!("class: concept\nlabel: Example\n{WRAPPED_RECORD}");
-        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text)]);
+        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text.into())]);
         assert!(c.passed(), "{:#?}", c.violations);
     }
 
@@ -258,7 +258,7 @@ mod tests {
         let text = format!(
             "---\nname: Example source\ntype: paper\n{WRAPPED_RECORD}---\n\nThe entry's body.\n"
         );
-        let c = malformed_regen_block(&[(".yidam/catalog/example-source.md".into(), text)]);
+        let c = malformed_regen_block(&[(".yidam/catalog/example-source.md".into(), text.into())]);
         assert!(c.passed(), "{:#?}", c.violations);
     }
 
@@ -269,7 +269,7 @@ mod tests {
         let text = format!(
             "class: concept\n{WRAPPED_RECORD}description: |\n  <!-- REGEN: yidam status -->\n  12 nodes\n"
         );
-        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text)]);
+        let c = malformed_regen_block(&[(".yidam/corpus/concept/example.yml".into(), text.into())]);
         assert_eq!(c.violations.len(), 1, "{:#?}", c.violations);
         let d = &c.violations[0].detail;
         assert!(d.contains("line 11") && d.contains("yidam status"), "{d}");

@@ -10,15 +10,10 @@
 //   1. Sentence length, per tier. Tier 1 (task pages) 20 words, Tier 2 (reference) 25,
 //      Tier 3 (argument, walkthroughs, RFCs) no ceiling — the register is the point there,
 //      and `aesthetic-direction.md` commits to it.
-//   2. Every page's first subheading is `##`, not `###`. Not a rendering rule: Starlight
-//      measures its contents panel from the shallowest heading a page has, so an all-`###`
-//      page renders a panel that looks right. It is the document outline that is wrong.
+//   2. Heading levels may rise only one step at a time. Examples and comments have no
+//      bearing on the document outline.
 //
-// ── why a baseline and not the target ────────────────────────────────────────
-// Tier 1 sits at 18% over 25 words against a target of 10%, so a gate at the target would be
-// red on the day it lands and would teach everyone to skip it. This ratchets instead, the way
-// `.yidam/lint-baseline.yml` does for the corpus: the committed baseline is what each page
-// scores today, a page may not get worse, and beating it prints the number to lower.
+// The baseline limits the number of overlong sentences per page. Tighten it as pages improve.
 //
 // ── the two ways a guard like this rots ──────────────────────────────────────
 // A hardcoded roster stops covering new pages without ever going red, so the page set is
@@ -51,7 +46,7 @@ const UNPUBLISHED = new Set(['README.md']);
 /** Tier 1 — task pages. The reader is executing something; ceiling 20. */
 export const TIER1 = new Set([
   'index.md', 'guides.md', 'reference.md', 'quickstart.md', 'first-corpus-by-hand.md', 'installation.md', 'configuration.md',
-  'troubleshooting.md',
+  'connect-an-agent.md', 'troubleshooting.md',
   'editor-setup.md', 'upgrading.md', 'mcp-server.md', 'artifact-vaults.md',
   'sharing-derivations.md', 'cli-reference.md', 'cluster-runs.md', 'source-packs.md',
 ]);
@@ -72,8 +67,14 @@ export function isTier3(rel) {
     || ['what-yidam-is.md', 'aesthetic-direction.md', 'contributing.md', 'versioning.md'].includes(rel);
 }
 
+/**
+ * The pages `scripts/trim-upgrade-notes.py` moves old releases to. By name and not listed: the
+ * script makes one when a release is filed, and it holds text that was Tier 1 on `upgrading.md`.
+ */
+export const isUpgradeRange = (rel) => /^upgrading-\d+-\d+-to-\d+-\d+\.md$/.test(rel);
+
 export function tierOf(rel) {
-  if (TIER1.has(rel)) return 1;
+  if (TIER1.has(rel) || isUpgradeRange(rel)) return 1;
   if (TIER2.has(rel)) return 2;
   if (isTier3(rel)) return 3;
   return null; // unassigned — a failure, never a default
@@ -92,6 +93,69 @@ export function pages(root) {
   return out;
 }
 
+// Keep blank lines so prose blocks stay separate and diagnostics retain source line numbers.
+// A shorter fence inside a Markdown example is part of the example. A fence may follow a list
+// marker on its line, and its block ends with the list item if nothing closes it first (#3137).
+function visibleLines(md) {
+  let fence = null;
+  let items = [];
+  // Where the indented code that five spaces after a marker start is indented to.
+  let code = Infinity;
+  let comment = false;
+  return md.split(/\r?\n/).map((line) => {
+    let text = line.trimStart();
+    let column = line.length - text.length;
+    if (text && !comment) {
+      const inside = items.length;
+      items = items.filter((item) => column >= item);
+      if (items.length < inside) fence = null;
+    }
+    if (fence) {
+      if (column <= fence.deepest && fence.closes.test(text)) fence = null;
+      return '';
+    }
+    if (text && column < code) code = Infinity;
+    let deepest = Infinity;
+    for (let m; !comment && code === Infinity && (m = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(text)); text = text.slice(m[0].length)) {
+      if (m[2].length > 4) code = column + m[1].length + 5;
+      column += m[1].length + (code < Infinity || !m[2] ? 1 : m[2].length);
+      items.push(column);
+      deepest = column + 3;
+    }
+    const opener = !comment && code === Infinity && text.match(/^(`{3,}(?!.*`)|~{3,})/);
+    if (opener) {
+      const marker = opener[1];
+      fence = { closes: new RegExp(`^${marker[0]}{${marker.length},}\\s*$`), deepest };
+      return '';
+    }
+    if (comment) {
+      const end = line.indexOf('-->');
+      if (end < 0) return '';
+      line = line.slice(end + 3);
+      comment = false;
+    }
+    // A literal comment marker in inline code must not hide the rest of the page.
+    line = line.replace(/`[^`]*`/g, (code) => code.replaceAll('<!--', '    '));
+    line = line.replace(/<!--.*?-->/g, '');
+    const start = line.indexOf('<!--');
+    if (start < 0) return line;
+    comment = true;
+    return line.slice(0, start);
+  });
+}
+
+function headingSkip(lines) {
+  let level = 1;
+  for (const [index, line] of lines.entries()) {
+    const heading = line.match(/^ {0,3}(#{1,6})(?:\s|$)/);
+    if (!heading) continue;
+    const next = heading[1].length;
+    if (next > level + 1) return index + 1;
+    level = next;
+  }
+  return null;
+}
+
 /**
  * Prose paragraphs, and each list item as its own paragraph.
  *
@@ -108,11 +172,14 @@ export function pages(root) {
  * `docs/` and adds 189 sentences, and closes the dodge of bulleting past the ceiling.
  */
 export function proseBlocks(md) {
-  const noFence = md.replace(/```[\s\S]*?```/g, '\n\n').replace(/<!--[\s\S]*?-->/g, '\n\n');
+  return blocksFromLines(visibleLines(md));
+}
+
+function blocksFromLines(lines) {
   const blocks = [];
   let cur = [];
   const flush = () => { if (cur.length) { blocks.push(cur.join(' ')); cur = []; } };
-  for (const line of noFence.split('\n')) {
+  for (const line of lines) {
     const s = line.trim();
     const marker = line.match(/^\s*([-*+]\s|\d+\.\s)/);
     if (marker) { flush(); cur.push(s.slice(marker[1].length)); continue; }
@@ -165,10 +232,11 @@ export function notesOverCeiling(dir) {
     .filter((n) => n.over > 0);
 }
 
-/** Over-ceiling sentence count, and whether the page skips from `#` to `###`. */
+/** Over-ceiling sentence count, and the first line that skips a heading level. */
 export function measure(md, ceiling) {
   let over = 0, total = 0;
-  for (const b of proseBlocks(md)) {
+  const lines = visibleLines(md);
+  for (const b of blocksFromLines(lines)) {
     for (const s of sentences(b)) {
       const n = wordCount(s);
       if (n < 3) continue;
@@ -176,9 +244,8 @@ export function measure(md, ceiling) {
       if (ceiling && n > ceiling) over++;
     }
   }
-  const headings = [...md.matchAll(/^(#{1,6}) /gm)].map((m) => m[1].length);
-  const subs = headings.filter((h) => h >= 2);
-  return { over, total, skipsLevel: subs.length > 0 && !subs.includes(2) };
+  const skipLine = headingSkip(lines);
+  return { over, total, skipsLevel: skipLine !== null, skipLine };
 }
 
 // ── run ──────────────────────────────────────────────────────────────────────
@@ -197,7 +264,11 @@ if (found.length === 0) {
 }
 
 let baseline = {};
-try { baseline = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { /* first run */ }
+try {
+  baseline = JSON.parse(readFileSync(BASELINE, 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 
 const untiered = [], regressed = [], beat = [], skipped = [], unlisted = [];
 const next = {};
@@ -206,19 +277,13 @@ for (const rel of found) {
   const tier = tierOf(rel);
   if (tier === null) { untiered.push(rel); continue; }
   const md = readFileSync(join(DOCS, rel), 'utf8');
-  const { over, total, skipsLevel } = measure(md, CEILING[tier]);
-  if (skipsLevel) skipped.push(rel);
+  const { over, total, skipLine } = measure(md, CEILING[tier]);
+  if (skipLine) skipped.push(`${rel}:${skipLine}`);
   if (tier === 3) continue; // no ceiling; the heading rule still applied above
   next[rel] = over;
   if (!(rel in baseline)) { unlisted.push(`${rel} (${over} over, ${total} sentences)`); continue; }
   if (over > baseline[rel]) regressed.push(`${rel}: ${over} over ceiling, baseline allows ${baseline[rel]}`);
   else if (over < baseline[rel]) beat.push(`${rel}: ${over} — lower its baseline from ${baseline[rel]}`);
-}
-
-if (update) {
-  writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`);
-  console.error(`check-prose: baseline written for ${Object.keys(next).length} page(s).`);
-  process.exit(0);
 }
 
 const problems = [];
@@ -227,7 +292,7 @@ if (untiered.length) {
     untiered.map((p) => `  ${p}`).join('\n') +
     `\nAdd each to TIER1, TIER2 or isTier3 — which tier a page is in is a judgement, not a default.`);
 }
-if (unlisted.length) {
+if (!update && unlisted.length) {
   problems.push(`${unlisted.length} page(s) are not in prose-baseline.json:\n` +
     unlisted.map((p) => `  ${p}`).join('\n') +
     `\nRun \`node scripts/check-prose.mjs --update\` and commit the baseline.`);
@@ -238,9 +303,9 @@ if (regressed.length) {
     `\nSplit the new long sentences, or say why the ceiling does not serve this page.`);
 }
 if (skipped.length) {
-  problems.push(`${skipped.length} page(s) skip from '#' to '###':\n` +
+  problems.push(`${skipped.length} page(s) skip a heading level:\n` +
     skipped.map((p) => `  ${p}`).join('\n') +
-    `\nA page's first subheading is '##'. See docs/style-guide.md.`);
+    `\nNest headings one level at a time. See docs/style-guide.md.`);
 }
 
 const longNotes = NOTES ? notesOverCeiling(NOTES) : [];
@@ -253,6 +318,12 @@ if (longNotes.length) {
 if (problems.length) {
   console.error(`check-prose: ${problems.length} problem(s).\n\n${problems.join('\n\n')}`);
   process.exit(1);
+}
+
+if (update) {
+  writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`);
+  console.error(`check-prose: baseline written for ${Object.keys(next).length} page(s).`);
+  process.exit(0);
 }
 
 const t1 = found.filter((p) => tierOf(p) === 1);

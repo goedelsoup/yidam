@@ -94,7 +94,8 @@ fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3
     }
 
     // The released CLI runs the corpus, and commits format-2 receipts.
-    let e = Example::materialize_runnable("streamflow");
+    // Argv steps only: the released CLI may have no typed arm, whatever this build has (#2834).
+    let e = Example::materialize_argv_only("streamflow");
     let root = e.path();
     let (out, err, code) = run(&prev, &root, &["run"]);
     assert_eq!(code, 0, "the released run failed:\n{out}{err}");

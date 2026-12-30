@@ -110,6 +110,10 @@ pub const SERVE_TOKEN: Var = Var {
 };
 /// The canonical tools `serve --mcp` serves, comma-separated, when `--tools` is not passed (#2230).
 pub const SERVE_TOOLS: Var = var("YIDAM_SERVE_TOOLS", Kind::Input, Type::String);
+/// Whether `serve --http` announces itself to this user, where no flag says (RFC-0104).
+pub const SERVE_ANNOUNCE: Var = var("YIDAM_SERVE_ANNOUNCE", Kind::Input, Type::Flag);
+/// Where `serve --http` writes its announcement and `serve --list` reads them (RFC-0104).
+pub const ANNOUNCE_DIR: Var = var("YIDAM_ANNOUNCE_DIR", Kind::Input, Type::Path);
 /// How long a download may go without a byte.
 pub const FETCH_IDLE_SECS: Var =
     with_default(var("YIDAM_FETCH_IDLE_SECS", Kind::Input, Type::Secs), "30");
@@ -143,6 +147,13 @@ pub const AWS_WEB_IDENTITY_TOKEN_FILE: Var =
     var("AWS_WEB_IDENTITY_TOKEN_FILE", Kind::Credential, Type::Path);
 pub const AWS_ROLE_SESSION_NAME: Var = var("AWS_ROLE_SESSION_NAME", Kind::Credential, Type::String);
 
+/// The token `tonpa` sends for a private dependency (#3089): to the host of a bundle's `url`,
+/// to the GitHub API for an `org/repo` release, and to git for a pinned path's `remote`.
+pub const TONPA_TOKEN: Var = var("YIDAM_TONPA_TOKEN", Kind::Credential, Type::String);
+/// The prefix of one dependency's own token, `YIDAM_TONPA_TOKEN_<NAME>`, which wins over
+/// [`TONPA_TOKEN`] for that dependency. For two dependencies on hosts that share no token.
+pub const TONPA_TOKEN_PREFIX: &str = "YIDAM_TONPA_TOKEN_";
+
 /// The prefix of a vault's own credentials: `YIDAM_VAULT_<NAME>_`.
 pub const VAULT_PREFIX: &str = "YIDAM_VAULT_";
 /// The prefix of the remote index's own credentials.
@@ -170,6 +181,10 @@ pub const AWS_ENDPOINT_URL_STS: Var = var("AWS_ENDPOINT_URL_STS", Kind::ThirdPar
 pub const AWS_REGION: Var = var("AWS_REGION", Kind::ThirdParty, Type::String);
 pub const AWS_DEFAULT_REGION: Var = var("AWS_DEFAULT_REGION", Kind::ThirdParty, Type::String);
 pub const XDG_CACHE_HOME: Var = var("XDG_CACHE_HOME", Kind::ThirdParty, Type::Path);
+/// A per-user directory emptied at logout, where there is one: where announcements go.
+pub const XDG_RUNTIME_DIR: Var = var("XDG_RUNTIME_DIR", Kind::ThirdParty, Type::Path);
+/// Where announcements go with no runtime directory, before `~/.local/state`.
+pub const XDG_STATE_HOME: Var = var("XDG_STATE_HOME", Kind::ThirdParty, Type::Path);
 /// Read on Windows only, where HOME is usually unset.
 pub const LOCALAPPDATA: Var = var("LOCALAPPDATA", Kind::ThirdParty, Type::Path);
 pub const HOME: Var = var("HOME", Kind::ThirdParty, Type::Path);
@@ -235,6 +250,8 @@ pub const REGISTRY: &[&Var] = &[
     &CONTACT,
     &SERVE_TOKEN,
     &SERVE_TOOLS,
+    &SERVE_ANNOUNCE,
+    &ANNOUNCE_DIR,
     &FETCH_IDLE_SECS,
     &FETCH_MAX_BYTES,
     &FETCH_TOTAL_SECS,
@@ -248,10 +265,13 @@ pub const REGISTRY: &[&Var] = &[
     &AWS_ROLE_ARN,
     &AWS_WEB_IDENTITY_TOKEN_FILE,
     &AWS_ROLE_SESSION_NAME,
+    &TONPA_TOKEN,
     &AWS_ENDPOINT_URL_STS,
     &AWS_REGION,
     &AWS_DEFAULT_REGION,
     &XDG_CACHE_HOME,
+    &XDG_RUNTIME_DIR,
+    &XDG_STATE_HOME,
     &LOCALAPPDATA,
     &HOME,
     &PATH,

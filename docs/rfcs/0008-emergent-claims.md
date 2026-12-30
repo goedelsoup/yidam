@@ -3,7 +3,10 @@
 - **Status:** Implemented
 - **Surface:** `check resolution-scope-unheld`, `check resolution-scope-unverifiable`
 - **Track:** G1 (governance)
-- **Relates to:** RFC-0009 (resolution execution authority), `CONSTITUTION.md` Article V, `sangha/PROTOCOL.md`
+- **Relates to:**
+  - RFC-0009 (resolution execution authority)
+  - `CONSTITUTION.md` Article V
+  - `sangha/PROTOCOL.md`
 - **Versioning layers touched:** template (constitutional commentary)
 - **Downstream reference case:** none — this is a sangha-layer constraint that applies to every derived repo, not a BOSC integration gap.
 
@@ -27,13 +30,13 @@ synthesizer's conduct through the *standing* — a closed vocabulary — rather 
 
 ## Problem
 
-The governing text ([`CONSTITUTION.md:55-57`](../../yidam/prelude/CONSTITUTION.md#L55-L57)):
+The governing text ([`CONSTITUTION.md:55-57`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L55-L57)):
 
 > Resolution may only synthesize knowledge present in the participating `ma/*` positions. It may
 > not introduce nodes, edges, or claims that were not held by at least one elector. Resolution is
 > synthesis, not generation.
 
-The protocol repeats it ([`PROTOCOL.md:257-258`](../../sadhana/sangha/PROTOCOL.md#L257-L258)):
+The protocol repeats it ([`PROTOCOL.md:257-258`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/sadhana/sangha/PROTOCOL.md#L257-L258)):
 "introduce only nodes and edges present in at least one elector's position." Both sentences quantify
 over things that are *held*. Neither says whether a claim that is not held but *follows* from held
 claims counts as present, and neither says when two statements are the same claim.
@@ -53,7 +56,7 @@ empowered to introduce entailed claims is empowered to introduce a great deal �
 is unbounded, and *which* consequences look "obviously entailed" is model-dependent and unauditable.
 Under the permissive reading a rigpa can carry claims that appear in no elector's history, defeating
 Article III's promise that "resolution must preserve the ancestry of synthesized knowledge"
-([`CONSTITUTION.md:37`](../../yidam/prelude/CONSTITUTION.md#L37)).
+([`CONSTITUTION.md:37`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)).
 
 ### Identity
 
@@ -81,11 +84,11 @@ This is deliberately the more constraining reading, and the constraint is the po
 - **Attribution survives.** The round-trip forces the derivation to be authored, tagged, and
   traceable. `[inference]` is exactly the marker the conduct norms already reserve for "a reasonable
   conclusion drawn from verified facts; not directly witnessed"
-  ([`agent-conduct.md:49`](../../yidam/prelude/guidelines/agent-conduct.md#L49)). An entailed claim
+  ([`agent-conduct.md:53`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/agent-conduct.md#L53)). An entailed claim
   is an inference; it should wear the inference tag and carry an author.
 - **No new generation surface at the one privileged moment.** The synthesizer's added power stays
   minimal (Article VI), and a contested entailment becomes an open-question node
-  ([`CONSTITUTION.md:40-41`](../../yidam/prelude/CONSTITUTION.md#L40-L41)) rather than a silently
+  ([`CONSTITUTION.md:40-41`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L40-L41)) rather than a silently
   asserted one.
 - **The elegant reading is also the honest one.** "Synthesis, not generation" already leans strict;
   this commentary states what the sentence implies instead of leaving it to the pen-holder.
@@ -190,7 +193,7 @@ Template-layer change to [`CONSTITUTION.md`](../../yidam/prelude/CONSTITUTION.md
 commentary appended beneath the article, whose own three sentences are untouched. Derived repos
 adopt it by re-vendoring. No SDK or parity change — this is a rule about resolution conduct, not a
 parser. Because the constitution "may not be overridden by `PROTOCOL.md` or by any resolution
-decision" ([`CONSTITUTION.md:14`](../../yidam/prelude/CONSTITUTION.md#L14)), ratifying this as
+decision" ([`CONSTITUTION.md:14`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L14)), ratifying this as
 commentary — not as domain protocol — makes it invariant across derived repos.
 
 **Bump size is genuinely ambiguous and the ambiguity is named here rather than resolved quietly.**

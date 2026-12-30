@@ -9,6 +9,8 @@
 //! has no commit to report, and `unknown` is the honest answer — the field is never
 //! guessed and never omitted, so a consumer can distinguish "not recorded" from "absent".
 
+mod head_watch;
+
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -348,13 +350,33 @@ fn walk_files(base: &std::path::Path, dir: &std::path::Path) -> Vec<String> {
     out
 }
 
+/// Re-run when the checked-out commit changes, in a clone and in a worktree alike.
+///
+/// Which paths say so is [`head_watch::watched`]'s. None of them may be missing: cargo reads a
+/// watched path that is missing as changed, and recompiles the crate on every build.
+fn watch_head() {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+    };
+    println!("cargo:rerun-if-changed=head_watch.rs");
+    for path in head_watch::watched(std::path::Path::new("."), git) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+}
+
 fn main() {
     emit_design_tokens();
     emit_design_fonts();
     emit_example_corpora();
 
     // Only re-run when HEAD moves, not on every source edit.
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    watch_head();
     println!("cargo:rerun-if-env-changed=YIDAM_BUILD_COMMIT");
 
     let commit = std::env::var("YIDAM_BUILD_COMMIT")

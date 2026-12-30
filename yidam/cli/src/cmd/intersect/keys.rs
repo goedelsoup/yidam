@@ -1,8 +1,11 @@
 //! The keys of a role, a fixture, a binding and a collation, for the public roster (#2764,
 //! #2765): see `src/file_keys.rs`.
 
+use super::binding::{Binding, Seats};
 use super::collate::{Collation, CollationFile};
-use super::{load_fixtures, load_role, Binding, BindingFile, FixtureFile, Opened, RoleFile, Seats};
+use super::decl::{BindingFile, FixtureFile, RoleFile};
+use super::opened::Opened;
+use super::role::{load_fixtures, load_role};
 use crate::file_keys::File;
 use crate::newer::PinAt;
 use crate::tiers::Kind;

@@ -477,6 +477,13 @@
       "severity": "error"
     }
   ],
+  "goal-node-missing": [
+    {
+      "corpus": "citations",
+      "node": ".yidam/bench/goals.yml:11",
+      "severity": "warn"
+    }
+  ],
   "interval-gap": [
     {
       "corpus": "declarations",

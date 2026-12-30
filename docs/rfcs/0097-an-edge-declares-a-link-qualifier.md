@@ -5,8 +5,8 @@
 - **Track:** I80
 - **Relates to:**
   - #2496, which this answers in its small form. §7 lists what it leaves out.
-  - RFC-0072 (an edge declares how many) and RFC-0089 (an edge declares it never loops). This
-    is a third thing an edge entry may say. It reads `direction` as they do.
+  - RFC-0072 (an edge declares how many)
+  - RFC-0089 (an edge declares it never loops). This is a third thing an edge entry may say. It reads `direction` as they do.
   - RFC-0018 (the query surface). A hop gains a filter, which that RFC did not have.
   - RFC-0084 (a step counts its links). A count belongs to a node, and this belongs to a link.
   - RFC-0031 (qualified claims). It uses *qualifier* for the scope of a claim. This RFC says

@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 
 /**
- * Tabbed navigation. Two visual variants: `underline` (default, horizontal rule with gold active indicator)
+ * Tabbed navigation. Two visual variants: `underline` (default, horizontal rule with an action-colour indicator)
  * and `pill` (segmented control style).
  * @startingPoint section="Navigation" subtitle="Tab bar — underline or pill variant" viewport="600x120"
  */

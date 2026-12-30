@@ -359,7 +359,9 @@ fn mint(app: &App, repo: &Repo) -> Result<Token> {
             user_agent: Some(concat!("yidam-cluster/", env!("CARGO_PKG_VERSION"))),
             connect_timeout: CONNECT_TIMEOUT,
             limit: crate::outbound::Limit::Total(TIMEOUT),
-            redirect: None,
+            // GitHub redirects a repository that was renamed to its address by id, on the API's
+            // own origin. No other redirect is followed.
+            redirect: Some(crate::outbound::same_origin()),
         })
         .context("building HTTP client")?;
         let send = |req: reqwest::RequestBuilder| {
@@ -375,6 +377,9 @@ fn mint(app: &App, repo: &Repo) -> Result<Token> {
         let resp = send(client.get(&url))
             .await
             .with_context(|| format!("GET {url}"))?;
+        if let Some(said) = crate::outbound::unfollowed(&resp) {
+            bail!("looking up the App's installation at {url}: {said}");
+        }
         let status = resp.status();
         let body = resp.bytes().await.context("reading GitHub's response")?;
         if !status.is_success() {
@@ -390,6 +395,9 @@ fn mint(app: &App, repo: &Repo) -> Result<Token> {
         let resp = send(client.post(&url).json(&token_request(repo)))
             .await
             .with_context(|| format!("POST {url}"))?;
+        if let Some(said) = crate::outbound::unfollowed(&resp) {
+            bail!("minting an installation token at {url}: {said}");
+        }
         let status = resp.status();
         let body = resp.bytes().await.context("reading GitHub's response")?;
         if !status.is_success() {
@@ -690,6 +698,66 @@ mod tests {
             .unwrap_err();
             assert!(e.to_string().contains("`CERTIFICATE`"), "{e}");
             assert!(sign::jwt(1, 0, "not a key").is_err());
+        }
+
+        fn app(api: &str) -> App {
+            App {
+                id: 1,
+                key: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/github-app/private-key.pem"),
+                api: api.to_string(),
+            }
+        }
+
+        const LOOKUP: &str = "GET /repos/acme/corpus/installation ";
+
+        /// Either request's redirect to another origin is the answer, named by that origin.
+        #[test]
+        fn neither_request_follows_a_redirect_to_another_origin() {
+            use crate::outbound::listening::{listen, ok, redirect};
+            for (redirected, doing) in [
+                ("GET ", "looking up the App's installation"),
+                ("POST ", "minting an installation token"),
+            ] {
+                let other = listen(|_| ok(r#"{"id":42,"token":"ghs_OTHER"}"#));
+                let to = other.origin.clone();
+                let api = listen(move |request| match request.starts_with(redirected) {
+                    true => redirect(307, &format!("{to}/x?a=b")),
+                    false => ok(r#"{"id":42}"#),
+                });
+                let got = mint(&app(&api.origin), &repo());
+                assert_eq!(other.seen(), Vec::<String>::new(), "{doing}");
+                let e = format!("{:#}", got.unwrap_err());
+                assert!(e.contains(doing), "{e}");
+                assert!(
+                    e.contains(&format!("a redirect to {}, which", other.origin)),
+                    "{e}"
+                );
+                assert!(!e.contains("eyJ"), "{e}");
+            }
+        }
+
+        /// What GitHub answers for a repository that was renamed: the same resource by its id,
+        /// on the API's origin.
+        #[test]
+        fn a_redirect_on_the_apis_origin_is_followed() {
+            use crate::outbound::listening::{listen, ok, redirect};
+            let api = listen(|request| {
+                if request.starts_with(LOOKUP) {
+                    redirect(301, "/repositories/7/installation")
+                } else if request.starts_with("GET /repositories/7/installation ") {
+                    ok(r#"{"id":42}"#)
+                } else {
+                    ok(r#"{"token":"ghs_SENTINEL"}"#)
+                }
+            });
+            assert_eq!(mint(&app(&api.origin), &repo()).unwrap().0, "ghs_SENTINEL");
+            let seen = api.seen();
+            assert_eq!(seen.len(), 3, "{seen:?}");
+            assert!(seen
+                .iter()
+                .all(|r| r.to_ascii_lowercase().contains("authorization: bearer eyj")));
+            assert!(seen[2].starts_with("POST /app/installations/42/access_tokens "));
         }
 
         /// What git makes of the environment: the header for the repository's url, and

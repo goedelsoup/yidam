@@ -52,11 +52,11 @@ are the design.
 #266 says a cited foreign node "must exist at the pinned commit". No such resolution is
 available. A `.yiz` bundle is a **tarball**, not a repository — `manifest.yml`, `corpus/`,
 `skills/`, `decisions/`, `index/`
-([`add_bytes`](../../yidam/cli/src/cmd/bundle.rs#L303-L306)) — so there is no history to
+([`add_bytes`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/bundle.rs#L303-L306)) — so there is no history to
 resolve against and no object store to ask.
 
 What exists is one string. `manifest.yml` carries `commit`, and that field is
-`head_commit_short(root)` ([`head_commit_short`](../../yidam/cli/src/model.rs#L586)) — `git
+`head_commit_short(root)` ([`head_commit_short`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/model.rs#L593)) — `git
 rev-parse --short`, whose **length git chooses from the producing repository's object count**.
 Bundling the eight-node example produces `commit: "8d35441"`. The same commit, bundled from a
 larger repository, is spelled with more characters.
@@ -71,9 +71,9 @@ different pair.
 
 `deps.rs` states it in its own header: a path dependency is "not fetched, not hashed, not
 locked, because hashing a working tree that changes under you records nothing"
-([`deps.rs:9-12`](../../yidam/cli/src/deps.rs#L9-L12)). It is also the **only** form that
+([`deps.rs:9-12`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L9-L12)). It is also the **only** form that
 supports a development loop, and `resolved()` deliberately lets it win over an unpacked
-directory of the same name ([`fetched.retain`](../../yidam/cli/src/deps.rs#L1202-L1206)).
+directory of the same name ([`fetched.retain`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L1221-L1225)).
 
 A citation form that requires a pin therefore either excludes the dependency form people
 actually develop against, or admits an unpinnable citation. This RFC admits it, and makes the
@@ -115,7 +115,7 @@ ERROR [dangling-edge] Edge pointing at nothing — 1 finding(s)
 ```
 
 `dangling_edge` is a filesystem `exists()` test
-([`dangling_edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L24-L39)). `unlicensed-edge`
+([`dangling_edge`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L24-L39)). `unlicensed-edge`
 and `edge-target-class` never see the link at all, because `instance_links` drops every target
 that does not resolve to another instance. So the failure mode of the obvious syntax is: an
 Error, from the check with the least to say about it, and silence from the two checks whose
@@ -187,7 +187,7 @@ Stated as prohibitions because each one is a thing a reader will assume:
   `instance_links` — the gate's own edge reader, and RFC-0018's — never sees it. `--across`
   (#268) queries the dependency set as a *scope*; it does not follow citations.
 - **Not licensed by `edge_policy`.** `unlicensed-edge`'s own rationale draws this line
-  already ([`edges.rs:64-65`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L64-L65)): *a link to the
+  already ([`edges.rs:64-65`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/edges.rs#L64-L65)): *a link to the
   class file or into the catalog is a citation, not a relationship.*
   A class's `edges:` bounds relationships; a citation is not one, and asking a class to
   declare which foreign corpora its instances may cite would be asking the ontology a

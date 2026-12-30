@@ -4,7 +4,7 @@
 not be able to say which outcome nothing assesses — because the question is about something
 missing, and a folder of files has no place to put an absence.*
 
-**This is a sketch.** There is no `examples/` corpus for it. What is runnable is the seed set at
+**Design sketch.** There is no `examples/` corpus for it. What is runnable is the seed set at
 [`samudaya/examples/curriculum-map/`](../../samudaya/examples/curriculum-map/). The command
 output below was produced by running those commands against a scratch corpus built from the
 ontology on this page, seven outcomes and nine other nodes, kept out of this repository. It is

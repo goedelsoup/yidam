@@ -4,14 +4,15 @@
 - **Surface:** `path yidam/cli/tests/suite/unanswerable.rs`
 - **Track:** I44
 - **Relates to:**
-  - #1506 (a corpus set `questions_after = 400` to quiet the clock; the evidence this answers),
-    parent epic #1513
+  - #1506 (a corpus set `questions_after = 400` to quiet the clock; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0037 (the `?` label marker, and the split between a question node and an open claim
     that moves this RFC off the node and onto the claim)
-  - RFC-0031 and #789 (the scoped tag, `[verified — as proposed]`, whose grammar this extends)
+  - RFC-0031 (the node prose model)
+  - #789 (the scoped tag, `[verified — as proposed]`, whose grammar this extends)
   - RFC-0020 (a resolution event is a person's act, which is why the clock proposes nothing)
 - **Versioning layers touched:**
-  - **The claim grammar.** `claims.rs` reads one new detail shape on an `[open]` tag. The
+  - **The claim grammar.** `claims/tags.rs` reads one new detail shape on an `[open]` tag. The
     standing vocabulary (`verified`, `inference`, `open`) does not change.
   - **The MCP contract.** An `open_questions` entry gains `unanswerable` and `reasons`. The
     entries and their order do not change, so the change is additive, 0.34.0 to 0.35.0.

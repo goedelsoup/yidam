@@ -5,7 +5,8 @@
 - **Amended 2026-12-25 (#2593):** the pin no longer has a `template` field, and the template no
   longer has tags of its own. §1 and §3 stand. See the note under §2.
 - **Relates to:**
-  - #1511 (nothing reports template age), parent epic #1513
+  - #1511 (nothing reports template age)
+  - #1513 (parent epic)
   - #1076 (`.yidam.toml`'s `cli` field, which this keeps and stops overloading)
   - #1308 (re-vendor to the newest `cli/v*` release, whose tag lookup this reuses)
   - #1442 (a remedy is a command or a judgement, which the new clock's remedy follows)

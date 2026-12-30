@@ -39,12 +39,13 @@ const here = Astro.url.pathname.replace(/\/?$/, '/');
       name="description"
       content="What this repository's own build measures about itself: tests, skips, and coverage."
     />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
     <link rel="canonical" href={Astro.url.href} />
   </head>
   <body>
     <header class="masthead">
       <div class="masthead-row">
-        <a class="home" href={`${base}/`}>yidam</a>
+        <a class="home" href={`${base}/`}><img src={`${base}/favicon.svg`} width="24" height="24" alt="" />yidam</a>
         <span class="sep">·</span>
         <span class="section">quality</span>
         {
@@ -106,7 +107,10 @@ const here = Astro.url.pathname.replace(/\/?$/, '/');
   }
 
   .home {
-    font-family: var(--font-display);
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-family: var(--font-serif);
     font-size: var(--text-xl);
     color: var(--text-primary);
     text-decoration: none;

@@ -1343,7 +1343,7 @@
         "closed",
         "carried"
       ],
-      "description": "`intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 \u00a76).",
+      "description": "`intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 \u00a76). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`. Nor is a `missing-property` gap found at one commit only, where a norm in its `norms` failed at the other and no norm that did not fail there selects the node: that failure's `withheld` lists it.",
       "properties": {
         "opened": {
           "type": "array",
@@ -1370,7 +1370,7 @@
       "required": [
         "state"
       ],
-      "description": "`intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld.",
+      "description": "`intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld, and so is its `empty-norm` or `unaligned-norm` gap.",
       "allOf": [
         {
           "$ref": "#/$defs/intersect_failure"
@@ -1384,6 +1384,58 @@
             "head"
           ],
           "description": "The commit the failure happened at."
+        },
+        "withheld": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intersect_diff_withheld_gap"
+          },
+          "description": "The `missing-property` gaps this norm found at the other commit, which are not known to be open or closed at this one because the norm failed. Each is as it was at the other commit, and is in none of `gaps`. Absent where there are none. Where a norm has two failures at one commit, the first lists them."
+        }
+      }
+    },
+    "intersect_diff_withheld_gap": {
+      "type": "object",
+      "required": [
+        "kind",
+        "layer",
+        "term",
+        "subject_class",
+        "node",
+        "norms"
+      ],
+      "description": "One `missing-property` gap in a failure's `withheld`, for one node. The shape is `intersect_diff_gap`'s, and no other kind is listed here.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "missing-property"
+          ]
+        },
+        "layer": {
+          "type": "string"
+        },
+        "term": {
+          "type": "string",
+          "description": "`class.property`, in the role's names."
+        },
+        "subject_class": {
+          "type": "string",
+          "description": "At `head`'s name where the class was renamed between the commits."
+        },
+        "node": {
+          "type": "string",
+          "description": "The node, at `head`, or at `base` if it left."
+        },
+        "was": {
+          "type": "string",
+          "description": "`class/name` at `base`, for a node that moved. Absent otherwise."
+        },
+        "norms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The norms that found a gap of this term and class, at the commit it was found at."
         }
       }
     },
@@ -2527,7 +2579,8 @@
         "held",
         "lost",
         "vintage",
-        "unmeasurable"
+        "unmeasurable",
+        "unread"
       ],
       "properties": {
         "norm": {
@@ -2558,6 +2611,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Members the question could not be asked of."
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members git could not be asked about. Counted in no other field here."
         }
       }
     },
@@ -4190,6 +4248,40 @@
             "description": "The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> \u2014 <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today; on `ontology`, the classes a review reads first, at most five. On every other clock each subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.",
             "items": {
               "type": "string"
+            }
+          },
+          "dependents": {
+            "type": "array",
+            "description": "The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.",
+            "items": {
+              "type": "object",
+              "required": [
+                "node",
+                "entry",
+                "changed_days",
+                "path"
+              ],
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "description": "Repo-relative path of the owed node: the last of `path`."
+                },
+                "entry": {
+                  "type": "string",
+                  "description": "The changed source, by its catalog entry's file stem, as the lines of `subjects` name it."
+                },
+                "changed_days": {
+                  "type": "integer",
+                  "description": "Days since the commit that recorded the source's new version."
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it."
+                }
+              }
             }
           },
           "expired": {
@@ -6257,6 +6349,13 @@
                   "commit": {
                     "type": "string",
                     "description": "The writer's full 40-hex object name, never abbreviated."
+                  },
+                  "agents": {
+                    "type": "array",
+                    "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 }
               },
@@ -6308,6 +6407,13 @@
                         "commit": {
                           "type": "string",
                           "description": "The writer's full 40-hex object name, never abbreviated."
+                        },
+                        "agents": {
+                          "type": "array",
+                          "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -6365,6 +6471,13 @@
                         "commit": {
                           "type": "string",
                           "description": "The writer's full 40-hex object name, never abbreviated."
+                        },
+                        "agents": {
+                          "type": "array",
+                          "description": "The `Co-Authored-By:` values of the writer commit that name an agent, as written and in order (RFC-0078 \u00a78). An agent is known by its address, never by its name. Absent, never null or empty, when none matches, which means unknown. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -6563,6 +6676,13 @@
                           "commit": {
                             "type": "string",
                             "description": "The writer's full 40-hex object name, never abbreviated."
+                          },
+                          "agents": {
+                            "type": "array",
+                            "description": "The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         }
                       }
@@ -6644,6 +6764,13 @@
                           "commit": {
                             "type": "string",
                             "description": "The writer's full 40-hex object name, never abbreviated."
+                          },
+                          "agents": {
+                            "type": "array",
+                            "description": "The agents the writer commit names as co-authors, as `graph` reports them. `attested` beside it is a signed commit an agent took part in, and not a review.",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         }
                       }
@@ -8018,6 +8145,40 @@
             "description": "The owed subjects by name, one line each, on a clock whose subjects a person must visit, and only when `due`. On `catalog`, a pinned read whose file changed, as `<pin> \u2014 <path> changed in N commits since <rev>`; on `superseded` each line names a node, the entry it cites and how long ago that entry gained its latest version; on `asks`, an ask and the re-pin it stands against; on `coverage`, a member of a declared universe that no instance carries, and the entry that listed it; on `dates`, a node, the property and the date it carries there, and how far that date is from today; on `ontology`, the classes a review reads first, at most five. On every other clock each subject is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.",
             "items": {
               "type": "string"
+            }
+          },
+          "dependents": {
+            "type": "array",
+            "description": "The nodes resting on one that cites a changed source and not touched since that node was, on the `superseded` clock, only when `due`, and only where the corpus names a relationship in `[due] rests_on`. A row is a candidate for review: that a path reaches a node does not say the node is wrong. Each counts once in `overdue`, beside the lines of `subjects`. Nearest to the source first within an entry. Every row is listed, however many; a text rendering may show fewer. Absent otherwise, which a consumer MUST read as an empty list.",
+            "items": {
+              "type": "object",
+              "required": [
+                "node",
+                "entry",
+                "changed_days",
+                "path"
+              ],
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "description": "Repo-relative path of the owed node: the last of `path`."
+                },
+                "entry": {
+                  "type": "string",
+                  "description": "The changed source, by its catalog entry's file stem, as the lines of `subjects` name it."
+                },
+                "changed_days": {
+                  "type": "integer",
+                  "description": "Days since the commit that recorded the source's new version."
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Repo-relative paths from the node citing the source to this one, each resting on the one before it. At least two. The shortest, where several reach it."
+                }
+              }
             }
           },
           "expired": {
@@ -11661,6 +11822,10 @@
                 "evidence": {
                   "type": "string",
                   "description": "The count behind the verdict, in the norm's own units."
+                },
+                "unread": {
+                  "type": "string",
+                  "description": "Why git could not be asked. Present only where it failed, and the verdict is then `unmeasurable`."
                 }
               }
             },
@@ -12686,6 +12851,867 @@
         }
       ],
       "description": "In `migrate` and `phase start`, a string: the repository-relative path of the record written, which `migrate` leaves empty until it applies. In a `cluster` command, the object it hands to the next pod. That object is not flattened into the envelope, because it has a `format_version` of its own."
+    },
+    "cut": {
+      "x-commands": [
+        "tonpa split"
+      ],
+      "type": "object",
+      "required": [
+        "applied",
+        "as",
+        "moved",
+        "stays",
+        "edges",
+        "sources",
+        "declarations",
+        "names",
+        "seams"
+      ],
+      "description": "`tonpa split --dry-run` only. What moving the named classes into a new corpus would cross (RFC-0100 \u00a71.1). An edge is a `links:` entry that lands on an instance, as `query` and `graph-check` read one.",
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "description": "Whether anything was written. Always false: only the dry run is built."
+        },
+        "as": {
+          "enum": [
+            "dependent",
+            "dependency"
+          ],
+          "description": "`--as` as given: which side depends on the other."
+        },
+        "into": {
+          "type": "string",
+          "description": "`--into` as given. Absent where it was not."
+        },
+        "into_exists": {
+          "type": "boolean",
+          "description": "Whether `into` exists already, which a split refuses. Absent with `into`."
+        },
+        "moved": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "classes"
+          ],
+          "description": "The classes named, and their instances.",
+          "properties": {
+            "nodes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Instances on this side."
+            },
+            "classes": {
+              "type": "array",
+              "description": "One entry for each class on this side, by name. A class with no instance is listed.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class",
+                  "nodes",
+                  "leaving",
+                  "arriving"
+                ],
+                "description": "One class.",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "description": "The class, as its file stem names it."
+                  },
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its instances."
+                  },
+                  "leaving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges its instances author."
+                  },
+                  "arriving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges that land on its instances."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "stays": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "classes"
+          ],
+          "description": "Every other class. A directory of instances with no class file is listed here.",
+          "properties": {
+            "nodes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Instances on this side."
+            },
+            "classes": {
+              "type": "array",
+              "description": "One entry for each class on this side, by name. A class with no instance is listed.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "class",
+                  "nodes",
+                  "leaving",
+                  "arriving"
+                ],
+                "description": "One class.",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "description": "The class, as its file stem names it."
+                  },
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its instances."
+                  },
+                  "leaving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges its instances author."
+                  },
+                  "arriving": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Crossing edges that land on its instances."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "object",
+          "required": [
+            "total",
+            "within_moved",
+            "within_stays",
+            "crossing",
+            "out_of_moved",
+            "into_moved",
+            "by_relationship"
+          ],
+          "description": "Links that land on an instance.",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Every such link in the corpus."
+            },
+            "within_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Both ends move."
+            },
+            "within_stays": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Both ends stay."
+            },
+            "crossing": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "One end moves and the other stays."
+            },
+            "out_of_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges a moved node authors."
+            },
+            "into_moved": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges a staying node authors."
+            },
+            "by_relationship": {
+              "type": "array",
+              "description": "The crossing edges by relationship, in name order.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "relationship",
+                  "out_of_moved",
+                  "into_moved"
+                ],
+                "description": "One relationship.",
+                "properties": {
+                  "relationship": {
+                    "type": "string",
+                    "description": "As the link writes it. Empty where a link names none."
+                  },
+                  "out_of_moved": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Authored by a moved node."
+                  },
+                  "into_moved": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Authored by a staying node."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "object",
+          "required": [
+            "both",
+            "moved_only",
+            "stays_only",
+            "uncited"
+          ],
+          "description": "Catalog entries by which side cites them. A citation is what `catalog-uncited` counts as one.",
+          "properties": {
+            "both": {
+              "type": "array",
+              "description": "Entries a moved node and a staying node both cite, repository-relative.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "moved_only": {
+              "type": "array",
+              "description": "Entries only moved nodes cite.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "stays_only": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Entries only staying nodes cite."
+            },
+            "uncited": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Entries no node cites."
+            }
+          }
+        },
+        "declarations": {
+          "type": "array",
+          "description": "Each class edge declaration whose `target` is a class on the other side.",
+          "items": {
+            "type": "object",
+            "required": [
+              "class",
+              "relationship",
+              "target",
+              "direction",
+              "side"
+            ],
+            "description": "One declaration.",
+            "properties": {
+              "class": {
+                "type": "string",
+                "description": "The class that declares it."
+              },
+              "relationship": {
+                "type": "string",
+                "description": "The relationship declared."
+              },
+              "target": {
+                "type": "string",
+                "description": "The class it names."
+              },
+              "direction": {
+                "type": "string",
+                "description": "`out` or `in`, as written. `out` where the declaration writes none."
+              },
+              "side": {
+                "enum": [
+                  "moved",
+                  "stays"
+                ],
+                "description": "The side the declaring class is on."
+              }
+            }
+          }
+        },
+        "names": {
+          "type": "object",
+          "required": [
+            "decisions",
+            "skills",
+            "questions",
+            "bindings"
+          ],
+          "description": "Files outside the corpus directory that name a moved node. Read as text: a mention is a moved node's `<class>/<name>` with nothing joined to either end, with or without `.yml`.",
+          "properties": {
+            "decisions": {
+              "type": "array",
+              "description": "Decision records, `.yidam/decisions/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "skills": {
+              "type": "array",
+              "description": "Skills, `.yidam/skills/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "questions": {
+              "type": "array",
+              "description": "Bench sets, `.yidam/bench/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "bindings": {
+              "type": "array",
+              "description": "Bindings and collations, `.yidam/intersections/`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "nodes"
+                ],
+                "description": "One file.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Repository-relative."
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "description": "The moved nodes it names, as `<class>/<name>`, each once.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "classes": {
+                    "type": "array",
+                    "description": "The moved classes a `classes` table of the binding names. Absent where it names none.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "seams": {
+          "type": "object",
+          "required": [
+            "as",
+            "holder",
+            "as_written",
+            "rewritten",
+            "rewritten_share",
+            "other"
+          ],
+          "description": "Which side would hold the seams under `as`, and what that costs (RFC-0100 \u00a71.3).",
+          "properties": {
+            "as": {
+              "enum": [
+                "dependent",
+                "dependency"
+              ],
+              "description": "The `--as` this cost is for."
+            },
+            "holder": {
+              "enum": [
+                "new",
+                "origin"
+              ],
+              "description": "The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`."
+            },
+            "as_written": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges the holder already authors. Each becomes a seam as written."
+            },
+            "rewritten": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link."
+            },
+            "rewritten_share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "`rewritten` over `edges.crossing`, to four places. 0 where nothing crosses."
+            },
+            "other": {
+              "type": "object",
+              "required": [
+                "as",
+                "holder",
+                "as_written",
+                "rewritten",
+                "rewritten_share"
+              ],
+              "description": "The same cut under the other `--as`.",
+              "properties": {
+                "as": {
+                  "enum": [
+                    "dependent",
+                    "dependency"
+                  ],
+                  "description": "The `--as` this cost is for."
+                },
+                "holder": {
+                  "enum": [
+                    "new",
+                    "origin"
+                  ],
+                  "description": "The corpus that would write every seam: `new` under `dependent`, `origin` under `dependency`."
+                },
+                "as_written": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Crossing edges the holder already authors. Each becomes a seam as written."
+                },
+                "rewritten": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Crossing edges the other side authors. Each is rewritten from the far end, and the node that wrote it loses the link."
+                },
+                "rewritten_share": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "`rewritten` over `edges.crossing`, to four places. 0 where nothing crosses."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "directory": {
+      "x-commands": ["serve"],
+      "type": "string",
+      "description": "`serve --list` only. The per-user directory the announcements were read from (RFC-0104)."
+    },
+    "servers": {
+      "x-commands": ["serve"],
+      "type": "array",
+      "description": "`serve --list` only. The announced servers that answered `/healthz` as themselves. A program that wants running servers reads this list and nothing else.",
+      "items": {
+        "type": "object",
+        "required": [
+          "state",
+          "format",
+          "instance",
+          "pid",
+          "started",
+          "endpoint",
+          "bind",
+          "port",
+          "auth",
+          "version",
+          "contract",
+          "corpora"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "running"
+            ],
+            "description": "Always `running`: the server answered, and named the instance its file holds."
+          },
+          "format": {
+            "type": "integer",
+            "description": "The version of the announcement file. A reader lists a newer one as `unread`."
+          },
+          "instance": {
+            "type": "string",
+            "description": "128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header."
+          },
+          "pid": {
+            "type": "integer",
+            "description": "The server's process id. Reported, and never used as proof that the server is up."
+          },
+          "started": {
+            "type": "string",
+            "description": "When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "The MCP endpoint, as a URL a program on this machine can connect to."
+          },
+          "bind": {
+            "type": "string",
+            "description": "The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`."
+          },
+          "port": {
+            "type": "integer",
+            "description": "The port the server holds."
+          },
+          "auth": {
+            "type": "string",
+            "description": "`none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of the binary that is serving."
+          },
+          "contract": {
+            "type": "string",
+            "description": "The MCP contract version that binary speaks."
+          },
+          "corpora": {
+            "type": "array",
+            "description": "The corpora the server serves. One today.",
+            "items": {
+              "type": "object",
+              "required": [
+                "root",
+                "domain",
+                "bundle"
+              ],
+              "properties": {
+                "root": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The checkout served, or null under `--bundle`."
+                },
+                "domain": {
+                  "type": "string",
+                  "description": "The handshake's `corpus.domain`."
+                },
+                "bundle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What `--bundle` was given, or null for a checkout."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "not_running": {
+      "x-commands": ["serve"],
+      "type": "array",
+      "description": "`serve --list` only. Every other announcement file, and what became of it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "stale",
+              "unanswered",
+              "unread"
+            ],
+            "description": "`stale`: the connection was refused, or the answer named another instance or none, so the server is gone and its file was removed. `unanswered`: no answer in time, so nothing is known and the file was left. `unread`: a newer format or not an announcement, and the file was left."
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "True when this reader removed the file, which it does for a `stale` entry and no other. Absent otherwise."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file, for an `unread` entry. Absent otherwise."
+          },
+          "format": {
+            "type": "integer",
+            "description": "The version of the announcement file. A reader lists a newer one as `unread`."
+          },
+          "instance": {
+            "type": "string",
+            "description": "128 random bits as hex, made for one run of the server and derived from nothing. `/healthz` answers it in the `Yidam-Instance` header."
+          },
+          "pid": {
+            "type": "integer",
+            "description": "The server's process id. Reported, and never used as proof that the server is up."
+          },
+          "started": {
+            "type": "string",
+            "description": "When the endpoint began to answer, UTC, as `2026-12-28T14:03:11Z`."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "The MCP endpoint, as a URL a program on this machine can connect to."
+          },
+          "bind": {
+            "type": "string",
+            "description": "The address `--bind` asked for. `endpoint` names loopback where this is `0.0.0.0` or `::`."
+          },
+          "port": {
+            "type": "integer",
+            "description": "The port the server holds."
+          },
+          "auth": {
+            "type": "string",
+            "description": "`none`, `token` or `oauth`: what a caller of the endpoint must present. Never the token, nor anything it can be derived from."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of the binary that is serving."
+          },
+          "contract": {
+            "type": "string",
+            "description": "The MCP contract version that binary speaks."
+          },
+          "corpora": {
+            "type": "array",
+            "description": "The corpora the server serves. One today.",
+            "items": {
+              "type": "object",
+              "required": [
+                "root",
+                "domain",
+                "bundle"
+              ],
+              "properties": {
+                "root": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The checkout served, or null under `--bundle`."
+                },
+                "domain": {
+                  "type": "string",
+                  "description": "The handshake's `corpus.domain`."
+                },
+                "bundle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What `--bundle` was given, or null for a checkout."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "vendor": {
+      "x-commands": [
+        "vendor status"
+      ],
+      "type": "object",
+      "description": "The commit of yidam this repository is pinned to, against what its origin has.",
+      "required": [
+        "pin",
+        "against",
+        "state",
+        "behind",
+        "left_behind",
+        "pin_days",
+        "prelude_files",
+        "verbs",
+        "adopt"
+      ],
+      "properties": {
+        "pin": {
+          "type": "object",
+          "description": "The pin as `.yidam.toml` records it.",
+          "required": [
+            "origin",
+            "commit",
+            "committed",
+            "release"
+          ],
+          "properties": {
+            "origin": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The repository yidam was vendored from."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The pinned commit."
+            },
+            "committed": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The date of the pinned commit."
+            },
+            "release": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The release at the pinned commit, or null where the pin names none."
+            }
+          }
+        },
+        "against": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "What the pin was compared with. Null where the origin did not answer.",
+          "required": [
+            "ref",
+            "commit"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The `--ref` given, else the newest `cli/v*` release, else `HEAD` where the origin has no release."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The commit it names. Null where only a clone could resolve it and there was none."
+            }
+          }
+        },
+        "state": {
+          "enum": [
+            "up-to-date",
+            "newer",
+            "ahead",
+            "diverged",
+            "pin-not-held",
+            "not-fetched",
+            "unreachable"
+          ],
+          "description": "Where the ref stands. `up-to-date`: it is the pin. `newer`: it contains the pin. `ahead`: the pin contains it. `diverged`: neither contains the other. `pin-not-held`: the origin lacks the pinned commit. `not-fetched`: the origin answered and could not be cloned. `unreachable`: it did not answer."
+        },
+        "behind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Commits the ref has that the pin does not. Null unless `newer` or `diverged`."
+        },
+        "left_behind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Commits the pin has that the ref does not. Null unless `diverged`."
+        },
+        "pin_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "How many days old the pinned commit is. Null unless `newer` or `diverged`."
+        },
+        "prelude_files": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Prelude files that differ between the two. Null unless `newer` or `diverged`."
+        },
+        "verbs": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "What the move does to the closed commit vocabulary. Null where it does nothing, or was not compared.",
+          "required": [
+            "added",
+            "removed"
+          ],
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Verbs the ref has and the pin does not."
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Verbs the pin has and the ref does not."
+            }
+          }
+        },
+        "adopt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The command that adopts the ref. Null where there is nothing to adopt."
+        }
+      }
     }
   }
 }

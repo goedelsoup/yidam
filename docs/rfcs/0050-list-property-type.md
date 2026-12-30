@@ -4,7 +4,8 @@
 - **Surface:** `check list-declaration-invalid`, `check entry-source-unresolved`
 - **Track:** G14
 - **Relates to:**
-  - RFC-0040 and RFC-0046 (the precedent for a new declared type: one arm in `property_type_violation`, one in each SDK's schema compiler, one parity fixture)
+  - RFC-0040 (the `number` property type)
+  - RFC-0046 (the quotation property type). Both set the precedent for a new declared type — one arm in `property_type_violation`, one in each SDK’s schema compiler, one parity fixture.
   - RFC-0044 (the declared value set, which this RFC applies to each item of a list)
   - RFC-0018 (the query surface, which refuses an operator it cannot answer on a list)
   - RFC-0049 (the warehouse contract, which today refuses a `list` property outright)
@@ -107,8 +108,8 @@ quotation already accepts a list of itself.
 `fields:` is a list of property declarations, in the grammar class properties already use:
 `name`, `type`, `required`, `values`, `unit` and `description`. Each item must be a mapping:
 
-- each declared field is checked by the arm for its type
-- a field declared `required: true` must be present in every item
+- each declared field is checked by the arm for its type.
+- a field declared `required: true` must be present in every item.
 - **a key the declaration does not name is reported**, by `property-type`. A record follows
   the rule a class follows. `undeclared-property` gates a key the class did not name, once the
   class names any. Silence still constrains nothing: a bare `list` declares no fields and
@@ -128,8 +129,8 @@ This is the #1382 fix.
 any property. `named_values`, the walk it replaced, is gone. The document root stays a level
 because the edge-claim fixtures write `status:` there. That covers both cases:
 
-- a property declared `list`
-- an undeclared property whose value is a list or mapping
+- a property declared `list`.
+- an undeclared property whose value is a list or mapping.
 
 GRAPH.md already says that "a node's standing here is a property its class declared `type:
 claim`", and `agent-conduct.md` calls it "the declared claim-typed field". A tag inside an

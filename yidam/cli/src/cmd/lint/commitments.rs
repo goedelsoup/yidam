@@ -37,8 +37,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use super::lineage::git;
+use anyhow::Result;
+
 use super::model::{Check, CheckSpec, Severity, Violation};
+use super::unread;
 use crate::git::RefKind;
 
 const SANGHA: &str = ".yidam/sangha";
@@ -62,6 +64,9 @@ pub(crate) struct Commitments {
     pub unindexed: Vec<String>,
     /// `(position path, short sha)` — a ground that left `holds` and entered neither section.
     pub vanished: Vec<(String, String)>,
+    /// Why git could not be asked about this branch, where it could not (#3106). Every other
+    /// field but the names then says nothing, and [`absent`] reports it.
+    pub unread: Option<String>,
 }
 
 // ── the checks ────────────────────────────────────────────────────────────────
@@ -83,8 +88,19 @@ pub const ELECTOR_COMMITMENTS_ABSENT: CheckSpec = CheckSpec {
 pub(crate) fn absent(seats: &[Commitments]) -> Check {
     let violations = seats
         .iter()
-        .filter(|c| !c.present && c.filed > 0)
+        .filter(|c| c.unread.is_some() || (!c.present && c.filed > 0))
         .map(|c| {
+            // The one check of the four that says whether there was a file to read, so it is
+            // the one that says when git could not tell. The other three are silent about it.
+            if let Some(why) = &c.unread {
+                return Violation::new(
+                    c.branch.clone(),
+                    format!(
+                        "git could not be asked what this seat holds, so nothing about its \
+                         commitments was checked — {why}"
+                    ),
+                );
+            }
             Violation::new(
                 c.branch.clone(),
                 format!(
@@ -241,18 +257,11 @@ pub(crate) fn index(elector: &str, text: &str) -> Indexed {
     let mut out = Indexed::default();
     let (mut saw_holds, mut saw_withdrawn) = (false, false);
     let mut section: Option<bool> = None; // Some(true) = holds, Some(false) = withdrawn
-    let mut fence: Option<String> = None;
+    let mut fences = crate::markdown::Fences::default();
 
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed.chars().take(3).collect());
+        if fences.shows(line) {
             continue;
         }
         // Only `#` and `##` close a section: a seat is free to group its grounds under `###`
@@ -334,19 +343,18 @@ fn vanished(
     git_ref: &str,
     path: &str,
     elector: &str,
-) -> Vec<(String, String)> {
-    let shas: Vec<String> = git(
-        root,
-        &["log", "--reverse", "--format=%H", git_ref, "--", path],
-    )
-    .lines()
-    .map(str::to_string)
-    .collect();
+) -> Result<Vec<(String, String)>> {
+    let shas = crate::git::Git::new(root)
+        .args(["log", "--reverse", "--format=%H", git_ref])
+        .paths([path])
+        .run()
+        .map_err(|why| unread::said("log", &why))?;
+    let shas: Vec<&str> = shas.lines().collect();
     if shas.len() < 2 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let revs: Vec<String> = shas.iter().map(|s| format!("{s}:{prefix}{path}")).collect();
-    let blobs = super::history::read_blobs(root, &revs);
+    let blobs = super::history::files_at(root, &revs)?;
 
     let mut out = Vec::new();
     let mut held: Option<BTreeSet<String>> = None;
@@ -377,7 +385,7 @@ fn vanished(
         }
         held = next.map(|idx| idx.holds);
     }
-    out
+    Ok(out)
 }
 
 /// What every seat's branch says it holds.
@@ -387,7 +395,24 @@ fn vanished(
 /// set exists. The commitments file is read from the branch, which is the only place it exists —
 /// it is never transported, deliberately, and [`crate::cmd::sangha`]'s protocol says why.
 pub(crate) fn read(root: &Path) -> Vec<Commitments> {
-    let seats: Vec<crate::git::PhaseRef> = crate::git::phase_refs(root)
+    let not_read = |branch: &str, why: &anyhow::Error| {
+        Some(Commitments {
+            branch: branch.to_string(),
+            unread: Some(unread::reason(root, why)?),
+            ..Commitments::default()
+        })
+    };
+    let refs = match crate::git::read_phase_refs(root) {
+        Ok(refs) => refs,
+        Err(why) => {
+            let why = unread::said("for-each-ref", &why);
+            return unread::seats(root, &[])
+                .iter()
+                .filter_map(|branch| not_read(branch, &why))
+                .collect();
+        }
+    };
+    let seats: Vec<crate::git::PhaseRef> = refs
         .into_iter()
         .filter(|r| r.kind == RefKind::Position)
         .collect();
@@ -410,42 +435,51 @@ pub(crate) fn read(root: &Path) -> Vec<Commitments> {
 
     seats
         .iter()
-        .map(|seat| {
-            let elector = seat.name.strip_prefix("ma/").unwrap_or(&seat.name);
-            let file = format!("{SANGHA}/commitments/{elector}.md");
-            let mine = filed.get(elector).cloned().unwrap_or_default();
-            let text = blob(root, &prefix, &seat.git_ref, &file);
-            let idx = text.as_deref().map(|t| index(elector, t));
-            let unindexed = idx
-                .as_ref()
-                .map(|i| {
-                    let mut out: Vec<String> = mine
-                        .iter()
-                        .filter(|p| !i.holds.contains(*p) && !i.withdrawn.contains(*p))
-                        .map(|p| format!("{SANGHA}/positions/{p}"))
-                        .collect();
-                    out.sort();
-                    out
-                })
-                .unwrap_or_default();
-            Commitments {
-                branch: seat.name.clone(),
-                present: text.is_some(),
-                filed: mine.len(),
-                missing_sections: idx.map(|i| i.missing).unwrap_or_default(),
-                unindexed,
-                vanished: vanished(root, &prefix, &seat.git_ref, &file, elector),
-                file,
-            }
+        .filter_map(|seat| {
+            read_seat(root, &prefix, seat, &filed)
+                .map_or_else(|why| not_read(&seat.name, &why), Some)
         })
         .collect()
 }
 
-/// One file at one ref, or `None` when that ref does not carry it. `prefix` is
-/// [`crate::git::prefix`].
-fn blob(root: &Path, prefix: &str, git_ref: &str, path: &str) -> Option<String> {
-    let rev = format!("{git_ref}:{prefix}{path}");
-    super::history::read_blobs(root, std::slice::from_ref(&rev)).remove(&rev)
+/// One seat's file, or why git could not be asked for it.
+fn read_seat(
+    root: &Path,
+    prefix: &str,
+    seat: &crate::git::PhaseRef,
+    filed: &HashMap<String, Vec<String>>,
+) -> Result<Commitments> {
+    let elector = seat.name.strip_prefix("ma/").unwrap_or(&seat.name);
+    let file = format!("{SANGHA}/commitments/{elector}.md");
+    let mine = filed.get(elector).cloned().unwrap_or_default();
+    // First, because a branch whose commit git cannot find fails here, and `cat-file` below
+    // would call its file missing.
+    let vanished = vanished(root, prefix, &seat.git_ref, &file, elector)?;
+    let at_tip = format!("{}:{prefix}{file}", seat.git_ref);
+    let text = super::history::files_at(root, std::slice::from_ref(&at_tip))?.remove(&at_tip);
+    let idx = text.as_deref().map(|t| index(elector, t));
+    let unindexed = idx
+        .as_ref()
+        .map(|i| {
+            let mut out: Vec<String> = mine
+                .iter()
+                .filter(|p| !i.holds.contains(*p) && !i.withdrawn.contains(*p))
+                .map(|p| format!("{SANGHA}/positions/{p}"))
+                .collect();
+            out.sort();
+            out
+        })
+        .unwrap_or_default();
+    Ok(Commitments {
+        branch: seat.name.clone(),
+        present: text.is_some(),
+        filed: mine.len(),
+        missing_sections: idx.map(|i| i.missing).unwrap_or_default(),
+        unindexed,
+        vanished,
+        file,
+        unread: None,
+    })
 }
 
 #[cfg(test)]
@@ -505,6 +539,11 @@ mod tests {
             "{HOLDS}\n\n```markdown\n- [x](../positions/advocate-a.md)\n```\n\n{WITHDRAWN}\n"
         );
         assert!(index("advocate", &text).holds.is_empty());
+
+        let text = format!(
+            "{HOLDS}\n\n````md\n```\nx\n```\n- [x](../positions/advocate-a.md)\n````\n\n{WITHDRAWN}\n"
+        );
+        assert!(index("advocate", &text).holds.is_empty());
     }
 
     #[test]
@@ -549,6 +588,7 @@ mod tests {
                 .iter()
                 .map(|(p, s)| (p.to_string(), s.to_string()))
                 .collect(),
+            unread: None,
         }
     }
 

@@ -1,7 +1,7 @@
 # Web agent — offline browser agent UI
 
 Design specification for the static, offline-capable browser agent produced by
-`yidam export --format web` (#39/#40). A single page carries the corpus as the
+`yidam export --format web` (goedelsoup/yidam#39, goedelsoup/yidam#40). A single page carries the corpus as the
 CLI read it, takes the vector index from the `.yiz` bundle beside it when asked,
 embeds queries in-browser (transformers.js), searches the packed vector index,
 and — when WebGPU is available — drives a WebLLM model for RAG-grounded
@@ -50,7 +50,7 @@ navigation; search is the navigation.
 ### 1 and 2 · Retired
 
 The page used to start empty, with a drop target for a bundle, and then list the
-stages of loading one. The corpus is now in the page (#2659), so it opens in
+stages of loading one. The corpus is now in the page (goedelsoup/yidam#2659), so it opens in
 state 3, from a server or from disk. The other states keep their numbers.
 
 ### 3 · Ready / search
@@ -82,6 +82,8 @@ is clicked. Contents top-to-bottom:
 - class badge + `[verified]`/`[inference]`/`[open]` markers found in the body
 - the description as prose in serif, 16px/1.7, each claim marker drawn where it
   is written, so it reads against its own sentence
+- a relative link in prose opens the entry it names. One to a file the page does
+  not hold shows its words alone, and never its path
 - properties as a definition list; unknown fields shown, not hidden. A file the
   CLI cannot parse says so
 - the file as written, in a closed disclosure group
@@ -103,6 +105,9 @@ tabs). Before first use, an explicit consent card: model name, download size
 and enable" action and a ghost "Not now". No download starts without consent.
 
 Thread: user turns right-aligned ui font; assistant turns serif, streamed.
+The model is given the index's five best rows. With no index loaded it is given
+what the corpus holds, then the nodes themselves: those sharing words with the
+question first, then the rest, up to 8,000 bytes. A small corpus fits whole.
 Below each assistant turn, a **sources row**: node chips (label + class
 badge) for every node passed as context — click opens detail. Grounding is
 visible, always.

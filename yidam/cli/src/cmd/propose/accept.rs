@@ -465,7 +465,9 @@ impl Gate {
         let checks = super::checks(root)?;
         let files = Files::committed(root)?;
         let baseline::Gated { baseline, diff } = baseline::gate(root, &checks)?;
-        let commits = lint::history::corpus_commits(root);
+        // Read as none, no baselined entry has an age, and one past its limit passes the gate.
+        let commits = lint::unread::asked(root, lint::history::read_corpus_commits(root))
+            .context("git could not be asked for the corpus's commits")?;
         let said = judged(&checks, &baseline, &commits);
         Ok(Self {
             checks,

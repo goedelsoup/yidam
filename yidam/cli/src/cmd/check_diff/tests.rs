@@ -52,6 +52,7 @@ fn class(name: &str, properties: &[&str], edges: &[&str]) -> Class {
         aliases: None,
         alias_properties: None,
         malformed: None,
+        targets_not_strings: None,
     }
 }
 

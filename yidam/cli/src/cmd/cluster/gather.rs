@@ -269,7 +269,7 @@ pub(super) fn place(
             .with_context(|| format!("fetching {sha256} from {}", store.describe()))?;
         Source::Vault
     } else {
-        let bytes = fetch(url).with_context(|| format!("fetching {url}"))?;
+        let bytes = fetch(url).with_context(|| format!("fetching {}", without_userinfo(url)))?;
         std::fs::write(&file, &bytes).with_context(|| format!("writing {}", file.display()))?;
         Source::Fetched
     };
@@ -286,6 +286,20 @@ pub(super) fn place(
     crate::deps::extract_bundle(&bytes, &dir)?;
     std::fs::remove_file(&file).ok();
     Ok(source)
+}
+
+/// `url` without its user name and password, for the reason a record holds. Text and not a parse,
+/// since a build without the `tonpa` feature has no URL parser. The authority is read as the
+/// client reads it: after any run of slashes, up to the next `/`, `\`, `?` or `#`.
+fn without_userinfo(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return url.to_string();
+    };
+    let from = rest.trim_start_matches(['/', '\\', '\t', '\r', '\n']);
+    let slashes = &rest[..rest.len() - from.len()];
+    let end = from.find(['/', '\\', '?', '#']).unwrap_or(from.len());
+    let host = from[..end].rfind('@').map_or(0, |at| at + 1);
+    format!("{scheme}:{slashes}{}", &from[host..])
 }
 
 fn render_ask(a: &AskOutput) -> String {

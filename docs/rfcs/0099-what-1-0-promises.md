@@ -329,6 +329,12 @@ each `outputSchema`, refusal codes and profile tool names. Something gone, or ne
 needs a higher minor below 1.0.0 and a higher major from it. The digest ledger stays as it
 is. It says a document changed, and this says which kind of change it was.
 
+> **Amended 2026-12-29 (#2736): the gate reads what a schema allows, and `capabilities`.** This is
+> the owner's decision. It also reads each `type` and `enum`, the result keys that `required` does
+> not list, `additionalProperties` on an argument, and the keys of `capabilities`. An argument that
+> allows less is a break, and so is a result that allows more. A refusal added for a call that used
+> to work is not in the document, so whoever makes the bump places it.
+
 **Answers.**
 
 - Whether the contract reaches 1.0 with the CLI: yes, in the same release.
@@ -363,6 +369,26 @@ comparison. The upgrade floor for 1.x stays `cli/v0.15.0`.
 > Over MCP, the `cycle` and `propose` tools repeat the whole cause of a refused config, so their
 > message carries the line. The refusal codes do not change. No MCP tool reads a binding or a
 > collation.
+
+> **Amended 2026-12-28 (#2749): every strict reader of an authored file gives the line.** This
+> replaces the list of files in the note above. The line also answers for a refused key in:
+>
+> - `.yidam/capabilities.toml`, with the two refusals of a `run` table that the binary words
+>   itself, and a gather.
+> - A seat's dispatch declaration, against the pin at the seat's own tip.
+> - `authorship.yml`, a warehouse feed, `corpus.toml`, `interval:` in a class file, and
+>   `refusals:` in `universal.yml`.
+> - A source pack. A vendored pack, a kuten profile's `policy:` and `routes.yml` too: a re-vendor
+>   writes them from the release the pin names.
+> - The `serve --oauth` file, against the served corpus's pin. The file is the deployment's, and
+>   that pin names the release the deployment should run.
+>
+> **An installed dependency gets a different line.** Its copy carries no pin. The host's pin names
+> what the host installs, so comparing with it would send a reader to a release that may not help.
+> The refusal says that the copy records no release and that the binary cannot tell. It names
+> nothing to install. #3039 is for a copy that records one.
+>
+> The records the CLI writes keep the plain error, as an example's `history.toml` does.
 
 **Why.** A format number needs a rule for when it moves. Every config key an older binary
 would refuse is such a move, so the number would track the CLI's minor. The pin already

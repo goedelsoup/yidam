@@ -32,7 +32,7 @@ export function Textarea({
           borderRadius: 'var(--radius-md)',
           padding: '8px 12px',
           outline: 'none', resize: 'vertical',
-          boxShadow: focused ? 'var(--shadow-focus-gold)' : 'var(--shadow-inset)',
+          boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
           lineHeight: 'var(--leading-relaxed)',
           transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
           cursor: disabled ? 'not-allowed' : 'text',

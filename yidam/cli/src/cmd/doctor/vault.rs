@@ -191,7 +191,7 @@ pub(super) fn check_vault_kx(root: &Path, config: &crate::config::Config, remote
 }
 
 /// The report, over `probe` so a test can stand in for the network.
-#[cfg(any(feature = "vault-s3", test))]
+#[cfg(feature = "vault-s3")]
 fn kx_report(
     root: &Path,
     config: &crate::config::Config,
@@ -216,7 +216,7 @@ fn kx_report(
     }
 }
 
-#[cfg(any(feature = "vault-s3", test))]
+#[cfg(feature = "vault-s3")]
 fn describe_kx(
     cfg: &crate::vault::VaultConfig,
     bucket: &str,
@@ -249,7 +249,7 @@ fn describe_kx(
 }
 
 /// `host`, `host:port` or `[v6]:port` as the endpoint's authority spells it; 443 when no port.
-#[cfg(any(feature = "vault-s3", test))]
+#[cfg(feature = "vault-s3")]
 fn split_host_port(authority: &str) -> (String, u16) {
     let authority = authority.rsplit('@').next().unwrap_or(authority);
     if let Some(rest) = authority.strip_prefix('[') {
@@ -267,7 +267,7 @@ fn split_host_port(authority: &str) -> (String, u16) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vault-s3"))]
 mod kx_tests {
     use super::*;
     use crate::outbound::Negotiated;

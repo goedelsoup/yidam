@@ -1,23 +1,23 @@
-# Connecting an agent
+# MCP server and tools
 
-*How to put a corpus behind an MCP server and point an agent at it. Five minutes.*
+[Connect an agent to a local graph](connect-an-agent.md) to set up a client and verify its first answer.
+Use this reference for client settings, server permissions and tool responses.
 
-`yidam serve --mcp` is the surface that makes a corpus reachable by an agent. That is close to the
-point of the whole system. [RFC-0005](rfcs/0005-mcp-tool-contract.md) specifies the tool contract:
-the names, the arguments, the response shapes. That is what someone implementing a second server
-needs. This is the other document. It covers what to put in a client configuration. It says which
-tool to reach for, and how to tell what you are connected to.
-
----
-
-The [snapshot experiment](inside-a-query.md#three-views-of-one-edit) shows when a running server sees an edit.
-[Inside retrieval](inside-retrieval.md) compares `retrieve`, `query` and `pack` on the same two stations.
+| Task | Where to look |
+|---|---|
+| Register a local client | [Claude Desktop](#claude-desktop-as-a-bundle), [Claude Code](#claude-code-by-hand), [Codex](#codex), [Antigravity](#antigravity) or [another client](#configuring-other-clients) |
+| Select a graph | [Working directory and `--root`](#the-working-directory-is-load-bearing) or [Git worktrees](#in-a-git-worktree) |
+| Run a remote server | [HTTP transport](#over-http-for-a-client-that-cannot-spawn-a-process), [bearer tokens](#a-bearer-token) and [identity providers](#behind-an-identity-provider) |
+| Control access | [Limit the tool list](#serving-fewer-tools), [allow local drafts](configuration.md#serve-act) or [configure remote drafts](#drafting-for-callers-on-other-machines) |
+| Choose a tool | [Compare tools by question](#3-choose-the-right-tool) or [compare search, query and context selection](inside-retrieval.md) |
+| Diagnose results | [Check the active repository](#4-check-what-you-are-connected-to), [interpret an empty answer](#5-when-it-answers-nothing) or [check the server snapshot](inside-a-query.md#three-views-of-one-edit) |
+| Implement a client | [Tool names, arguments and response formats](rfcs/0005-mcp-tool-contract.md) |
 
 ## 1. Check which binary carries `serve`
 
-**Any of them.** `serve --mcp` is in the default build. The install script, the Homebrew tap, mise
-and `cargo binstall` all give you that one. It includes semantic retrieval and needs no C
-toolchain. Through mise, that is:
+Both the default and keyword builds include `serve --mcp`.
+[Choose a build for your platform](installation.md) before installing.
+For example, on macOS or Linux with glibc 2.39 or newer, you can use mise.
 
 ```sh
 mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
@@ -27,11 +27,10 @@ mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
 `@latest` resolves the editor release, which ships only a `.vsix` — so it fails rather than
 installing something stale. See [installation](installation.md#mise).
 
-The `vector-read` feature is in the default set. What it adds is not the server but the
-*quality of one tool*. With it,
-`retrieve` fuses semantic search over a vector index with keyword search. Without it, `retrieve` falls back to
-keyword search and says so on every call. `get_node`, `neighbors`, `list_nodes`,
-`open_questions` and every resource are identical in both builds.
+Run `yidam --version` to look for `vector-read`. With that feature and an index, `retrieve` combines semantic and keyword search.
+The keyword build uses keyword search alone. Both builds support `get_node`, `neighbors`, `list_nodes` and `open_questions`.
+
+The following examples show abbreviated feature lists.
 
 ```sh
 yidam --version
@@ -39,9 +38,8 @@ yidam --version
 # 0.2.1 (a1b2c3d) [reports vector-read index tonpa]    ← serves; retrieve is semantic
 ```
 
-A binary from before `vector-read` joined the default set prints the first form; reinstalling
-from any channel gives the second. On an Intel Mac, semantic retrieval also needs ONNX Runtime
-installed (`brew install onnxruntime`) — see [Installation](installation.md#check-which-build-you-have).
+On an Intel Mac, install ONNX Runtime for semantic search with `brew install onnxruntime`.
+[Check the requirements for your build](installation.md#check-which-build-you-have).
 
 Inside a yidam checkout, `mise install && mise run yidam-build` provisions the toolchain and
 installs a `--features full` binary into `.local/bin`.
@@ -57,20 +55,18 @@ installs a `--features full` binary into `.local/bin`.
 
 ### Claude Desktop, as a bundle
 
-The one route with no terminal in it. Download the `.mcpb` for your machine from the [latest CLI
-release](https://github.com/goedelsoup/yidam/releases) . Drag it onto Claude Desktop's
+Download the `.mcpb` for your machine from the [latest CLI
+release](https://github.com/goedelsoup/yidam/releases). Drag it onto Claude Desktop's
 Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
-open yidam-0.36.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.36.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.38.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.38.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
-your `PATH` and writes no configuration file by hand. **The installer asks which corpus to
-serve**: a directory picker fills `--root`, replacing the `cd` incantation two sections below.
-That question is the whole reason this channel exists. It is the one thing every other route
-leaves to the working directory.
+your `PATH` and writes no configuration file by hand. Select your repository when the installer asks which graph to serve.
+The directory picker sets `--root` for you.
 
 Two things to know. The Mac bundles carry the **default build**, so `retrieve` is semantic once
 the corpus has an index (§1). On an Intel Mac that also needs `brew install onnxruntime`.
@@ -78,16 +74,13 @@ Without it, `retrieve` over an index answers with an error that says so. The **W
 [keyword build](installation.md#windows), so its `retrieve` matches words only. A Linux user wants one of
 the routes below.
 
-The version is the CLI's own: `yidam-0.36.0-…` carries `yidam 0.36.0`. A bundle installed six
+The version is the CLI's own: `yidam-0.38.0-…` carries `yidam 0.38.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
 file onto the same pane.
 
 ### Claude Code, as a plugin
 
-This is the one that gives you both halves. Four of the seventeen read tools the contract
-freezes exist for one reason. The practice is documented in the prelude. But *an agent that has
-to hold that prose in context complies by having remembered*. The plugin puts the prose and the
-tools in the same install.
+Install the CLI first. In Claude Code, register the plugin to add the server and its workflow instructions.
 
 ```
 /plugin marketplace add goedelsoup/yidam
@@ -232,8 +225,9 @@ root. It takes the same `type`, `command` and `args`. Its documentation marks `.
 the older destination, so check which one your VS Code version offers.
 
 **Codex**: `.codex/config.toml` in the project, or `~/.codex/config.toml` for every project. The
-table is `mcp_servers`, with an underscore. In a derived repository, ask for it rather than typing
-it. [Codex](#codex) says what it writes.
+table is `mcp_servers`, with an underscore. For Codex alone, [copy the table below](#codex).
+To install the standard scaffold hooks for Claude Code as well, run the following command.
+Preview all changes first with `yidam migrate --dry-run scaffold --entry codex-mcp`.
 
 ```bash
 yidam migrate scaffold --entry codex-mcp
@@ -260,8 +254,8 @@ server starts in; see [the working directory](#the-working-directory-is-load-bea
 
 ### Codex
 
-`yidam migrate scaffold --entry codex-mcp` writes `.codex/config.toml`. Nothing writes it unless
-you ask, and nothing touches `~/.codex/config.toml`.
+Add this table to `.codex/config.toml`. If you ran `yidam migrate scaffold --entry codex-mcp`, check for the table before adding it.
+The migration leaves `~/.codex/config.toml` alone.
 
 ```toml
 [mcp_servers.yidam]
@@ -274,8 +268,7 @@ The command names no directory, so it survives a move and can be committed. It t
 from `YIDAM_BIN`, else `.yidam/bin/`, else `PATH`, else `.local/bin/`. `env_vars` hands the server
 the three variables from your shell. It runs `sh`, and it has not been tried on Windows.
 
-A file of your own is not edited. The command prints the table to add, or to replace a bare
-`yidam` with. `yidam doctor` warns about a bare one where the repository holds a pin.
+If you already have a project configuration, the migration prints the table for you to merge. `yidam doctor` warns about a bare one where the repository holds a pin.
 
 **Trust the project.** Codex reads a project's `.codex/config.toml` only once you do. `codex mcp
 list` shows whether `yidam` is configured, and `/mcp` shows it inside a session. Check both if you
@@ -283,7 +276,8 @@ also have a `yidam` entry in `~/.codex/config.toml`. `codex mcp add yidam -- yid
 writes the bare form, which skips the pin.
 
 **Check what it serves.** The [banner](#4-check-what-you-are-connected-to) names the binary and the
-corpus. From a shell in the project, this prints it and exits:
+corpus. If you installed yidam on `PATH`, run `yidam serve --mcp </dev/null`.
+For a project with a pinned binary, run this command instead.
 
 ```bash
 .yidam/bin/yidam serve --mcp </dev/null
@@ -354,25 +348,13 @@ named `yidam` therefore does not replace it, as it does in Codex. Disable the on
 
 ### The working directory is load-bearing
 
-`serve` locates the corpus with `git rev-parse --show-toplevel`, from wherever the process was
-started. It falls back to the current directory when that fails.
+Start the server from the project directory. Without `--root` or `YIDAM_ROOT`, it uses the Git root.
+Outside Git, it uses the current directory.
 
-**It now refuses to serve a directory that is not a corpus.** Started somewhere with no
-`.yidam/`, it fails at the command and names the repair. On the HTTP transport it fails before
-the socket is bound. It does not start.
+The server needs a `.yidam/` directory, even for an empty graph.
+If that directory is missing, startup fails before the server opens an HTTP socket.
 
-That is a change, and worth knowing if you are upgrading. A client configuration pointing at the
-wrong directory used to produce a server that answered every tool with nothing. It now produces a
-server that does not come up. The second is the same misconfiguration, reported. The first was
-worse than it sounds. Its handshake matched a real corpus that was merely empty. It showed the
-same `nodes: 0`, and a `domain` field derived from the directory's own name. An agent had no way
-to know a folder was answering it.
-
-A repository bootstrapped an hour ago with nothing written into it yet is still served. The
-test is `.yidam/`, not corpus content.
-
-The entries above are correct for a client that starts its servers in the project
-directory. For one that does not, or when you are unsure, **say which corpus you mean**:
+If the client starts elsewhere, set `--root` to the absolute path of the directory containing `.yidam/`.
 
 ```json
 {
@@ -385,15 +367,11 @@ directory. For one that does not, or when you are unsure, **say which corpus you
 }
 ```
 
-`--root` takes the corpus directory, or any directory inside one. The nearest `.yidam/` at or
-above it wins — the same corpus `cd`-ing there would have found. This is not `git rev-parse
---show-toplevel`, and the difference matters for a corpus inside another repository. Pointed at
-one of those, toplevel resolution answers with the *outer* repository, which is no corpus at
-all.
+`--root` overrides [`YIDAM_ROOT`](configuration.md#corpus-and-runtime). With either setting, the server searches the named directory and its parents for the nearest `.yidam/`.
+If it finds none, startup fails.
 
-**A `--root` that names no corpus is refused, like a working directory that is not one.** A
-typo, or a path that moved, fails at startup. It is not served empty. Every other command that
-takes `--root` refuses the same way.
+For a graph in a subdirectory of a larger Git repository, pass `--root` explicitly.
+Changing directories alone still selects the outer Git root.
 
 This replaces the shell form these docs used to prescribe:
 
@@ -548,14 +526,25 @@ yidam serve --mcp --http --bind 0.0.0.0 --oauth oauth.toml
 
 The file lives outside the corpus. A bundle carries its corpus, not its deployer's provider.
 
-**At startup** the server fetches the key set at `jwks_uri`. If the fetch fails, it refuses to
-start. The banner says `auth: OAuth access token for <resource> from <issuer>`. `--oauth` beside
+**At startup** the server fetches the key set at `jwks_uri`. It follows a redirect only on the same
+scheme, host and port. If the fetch fails, it refuses to start. The banner says `auth: OAuth access token for <resource> from <issuer>`. `--oauth` beside
 `YIDAM_SERVE_TOKEN` or `--token-file` is refused too. One way in, never two.
 
 **On every request** the token must be a JWT signed by a key in that set. Its `iss` must match
 `issuer`. One `aud` must equal `resource` exactly. It needs a future `exp` and a non-empty `sub`.
+A token with a `crit` header is refused, because the server understands no JWS extension.
 A token minted for another server is refused, even from the same provider. An unknown `kid`
-re-fetches the key set, at most once a minute.
+re-fetches the key set, at most once a minute. If that fails, the server says so on stderr and keeps
+the keys it holds. It does the same if the new set has no signing key for `algorithms`.
+
+**A withdrawn key** is accepted until the server next fetches the key set. So a set also has a
+maximum age. The next request with a token fetches it again once it is older. The age is the
+`max-age` in the key set's `Cache-Control`, and never more than an hour. It is an hour where none is
+stated. It is never less than a minute, even for `no-store`.
+
+If that fetch fails, the server keeps using the keys it holds. It tries again a minute later at the
+soonest. Each time, stderr says `serving on a stale key set`, and how old the set is. To drop a key
+at once, restart the server.
 
 **Discovery.** `GET /.well-known/oauth-protected-resource` answers without a token. It is the
 RFC 9728 document: `resource`, `authorization_servers`, and the signing algorithms. A `401` points
@@ -648,7 +637,7 @@ orchestrator's probe carries neither. So neither reads anything from the corpus:
 | | |
 |---|---|
 | `/healthz` | `200 live` once the port is bound. That is before the corpus is loaded. |
-| `/readyz` | `503` until the corpus is loaded, then `200 ready`. It is `503` again if the graph stops answering. |
+| `/readyz` | `503` until the corpus is loaded, then `200 ready`. It is `503` again if the graph stops answering, and once the server is [told to stop](#stopping). |
 
 The server binds first and loads second. A large corpus takes a while to load, and `/mcp` answers
 `503` until it is done. A `POST` to either probe path is an ordinary request, checked like `/mcp`.
@@ -656,7 +645,155 @@ The server binds first and loads second. A large corpus takes a while to load, a
 Both paths and their statuses are in the contract's `transport` section, so a manifest may rely on
 them.
 
-Tool calls run one at a time, and both probes answer while one runs.
+Both probes answer while tool calls run.
+
+### Finding a running server
+
+A server on loopback announces itself to the other programs you run. `yidam serve --list` prints
+the servers that are up:
+
+```bash
+yidam serve --list
+yidam serve --list --format json
+```
+
+**What is written.** One JSON file for each running server, named `<instance>.json`. The server
+writes it once the corpus has loaded, just before it prints its address. It removes the file when
+it is told to stop.
+
+```json
+{
+  "format": 1,
+  "instance": "5f0c2b9e7a414d0c9d3e6a1b8c2f7e55",
+  "pid": 41873,
+  "started": "2026-12-28T14:03:11Z",
+  "endpoint": "http://127.0.0.1:8787/mcp",
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "auth": "none",
+  "version": "0.38.0",
+  "contract": "0.71.0",
+  "corpora": [
+    { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
+  ]
+}
+```
+
+`auth` is `none`, `token` or `oauth`. The file never holds a token, a digest of one, or the path
+of `--token-file`. Under `--bundle`, `root` is null and `bundle` holds what the flag was given.
+The commit and the node count are left out, because a reload changes them. Read those from the
+handshake.
+
+**Where.** In a directory that belongs to you, outside every checkout:
+
+| Platform | Directory |
+|---|---|
+| Linux | `$XDG_RUNTIME_DIR/yidam/serve`, else `$XDG_STATE_HOME/yidam/serve`, else `~/.local/state/yidam/serve` |
+| macOS | `~/Library/Application Support/yidam/serve` |
+| Windows | `%LOCALAPPDATA%\yidam\serve` |
+
+`YIDAM_ANNOUNCE_DIR` names another directory. On Linux and macOS the directory has mode `700` and
+each file `600`. The server and `--list` both refuse a directory that another user can enter. On
+Windows nothing is set or checked: your profile directory's own access list keeps others out.
+
+**How to turn it off.** Each row outranks the rows below it:
+
+| Setting | Effect |
+|---|---|
+| `--no-announce` | This server does not announce |
+| `--announce` | This server announces, whatever its bind |
+| `YIDAM_SERVE_ANNOUNCE=0` | No server you start announces. `1` makes every one announce |
+| `[serve] announce = false` | No server of this corpus announces. `true` makes every one announce |
+| none of them | A loopback bind announces. Any other bind does not |
+
+A server that does not announce writes nothing and answers as it always has. A server that cannot
+write its file says why on stderr and serves anyway. Only `--http` servers announce. A stdio
+server has no endpoint, so `serve --mcp` and `serve --lsp` never do.
+
+**What a reader may rely on.** A killed server leaves its file behind. So `--list` asks each
+announced address for `/healthz` before it reports anything. A server that announces answers with
+a `Yidam-Instance` header that holds its `instance`.
+
+| `state` | What `--list` saw | What it does |
+|---|---|---|
+| `running` | An answer that names the file's instance | Lists it under `servers` |
+| `stale` | A refused connection, or an answer that names another instance or none | Lists it under `not_running` and removes the file |
+| `unanswered` | No answer within two seconds | Lists it under `not_running` and leaves the file |
+| `unread` | A file with a newer `format`, or one it cannot parse | Lists its `path` under `not_running` and leaves it |
+
+`--format json` is a report like any other, in the same envelope. It adds `directory`, `servers`
+and `not_running`. Each entry holds the file's keys and a `state`. A program that wants running
+servers reads `servers` and nothing else. The envelope's `root` is where the command stood, and
+is not a served corpus. The pid is reported and never used as proof, since another process can
+reuse it.
+
+Use the command, and not the files, from a program. A program that reads the directory itself has
+to make the same checks. The flags, the key and both variables are `experimental`. The
+report's fields are in `report.schema.json` for `serve`, and change as that contract does. [RFC-0104](rfcs/0104-a-running-server-announces-itself.md)
+has the design.
+
+### Calls at once
+
+`serve --http` answers each connection's call beside the others. It holds at most 128
+connections, so that is the most calls it answers at once. A call that waits on a remote service
+holds up no other call. A `get_node` is answered while a `propose` waits on a vault, or a
+`retrieve` on an index, that never answers.
+
+Every call answers from one snapshot of the corpus, from its start to its end. `propose` and
+`doubt` are the calls that write. They take turns: one runs at a time, in the order they arrived.
+A write that made a branch reads the corpus again, and puts the new snapshot in place before it
+answers.
+
+| A read that | answers from |
+|---|---|
+| is in progress when a write finishes | the corpus as it was before the write |
+| arrives while a write runs | the corpus as it was before the write, without waiting |
+| arrives after the write was answered | the corpus as it is after the write |
+
+No read answers from part of each. So a caller that waits for its `propose` to answer reads what
+it wrote. A caller that sends a read beside its own `propose` may get the corpus from before it.
+
+Three things still wait:
+
+- **A write behind a write.** A `propose` on a server started with `--drafts` reaches the vault.
+  If the vault never answers, the call fails after up to 122 seconds. The writes behind it wait
+  that long.
+- **A search behind the first search.** Searches share one embedding model, which the first
+  `retrieve` loads. Over `[index.remote]` that call also fetches the index's witness, for up to
+  about 30 seconds. Other searches wait for it, and then embed one at a time.
+- **The server's memory.** Two snapshots are held from a write until the last read of the old one
+  ends.
+
+The stdio server reads one line and answers it before it reads the next, as before.
+
+### Stopping
+
+`serve --http` stops on `SIGTERM` or `SIGINT`. It finishes the calls in progress first:
+
+1. It takes no new call. `/readyz` and a new request to `/mcp` answer `503 stopping`.
+2. `/healthz` still answers `200 live`, and the port stays open, so a caller is told why.
+3. Each call in progress is answered, and its connection then closes.
+4. The process exits 0.
+
+| | Limit |
+|---|---|
+| The calls in progress | 130 seconds |
+| Their answers, to be written | 2 seconds more |
+
+A server with nothing in progress exits at once. After 130 seconds it exits anyway, still with 0,
+and says on stderr how many calls it cut off. A second signal ends the wait at once. A call that
+is cut off may already have written its branch or left its draft.
+
+The limit is longer than a call waits on a remote that never answers. A first `retrieve`
+over `[index.remote]` waits 61 seconds. A `propose` that leaves a draft in S3 waits 122. Each of
+those then answers with an error. So a call that is cut off is one still moving bytes, such as a
+large upload.
+
+Whatever runs the server must wait longer than 132 seconds before it kills the process. The
+[cluster component](cluster-runs.md) sets `terminationGracePeriodSeconds: 150`. Kubernetes' default
+is 30, which would cut off most calls that reach a remote. Under `docker stop`, pass `--time 150`.
+
+The stdio server handles no signal. It stops when its client closes stdin, or at once on a signal.
 
 ### Its stderr, and who reads it
 
@@ -850,7 +987,7 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 | `list_nodes` | Nodes a page at a time (`limit`, `offset`), optionally in one class, each description cut to its first paragraph, with `total` and `next_offset` | You want the shape of the corpus |
 | `open_questions` | Nodes flagged as unsettled, and beside them the open asks to dependencies | You are looking for what is *not* known |
 | `claims` | Assertions with the standing each is made at, filterable by standing | You want what the corpus *holds*, not the documents holding it |
-| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words |
+| `covers` | Which content words of a plain-language question the corpus has a name for, and which it has none for. With `across`, which installed dependency names each word. Advisory: a pass is not an answer | You are about to ask `retrieve` or `query` and want to know first whether the corpus uses your words, or which corpus does |
 | `check_subject` | Whether a commit subject is in the closed vocabulary | Before you write the commit |
 | `check_citation` | Whether a `cites:` into a dependency would hold, and which of the four checks would fire | Before you write the citation |
 | `claim_tags` | The three tags, their meanings, and how each may be written | Before you tag a claim |
@@ -914,6 +1051,12 @@ here are the values it does have. The relationship is declared and no instance a
 edges exist and go somewhere else. **An empty result is where an agent invents**, and this is the
 field that stops it. `absence.elsewhere` names installed packages holding what this corpus does
 not. It is a pointer, and whatever it names is that corpus's claim, not this one's.
+
+**`elsewhere` finds a class by any of its names.** Each dependency is asked whether it names the
+class. It may do so by its slug, by its label, or by a name it declares with `aliases:`. It is listed only
+where it also holds an instance. Where the dependency uses another slug, the message gives it.
+`across: true` asks by the same names, so it reaches that class. Where the word names two of the
+dependency's classes, it chooses neither, and the message names both.
 
 **Every read tool answers from the corpus the server loaded at startup, or from its own last
 write.** `retrieve`, `get_node`, `neighbors` and `query` all read the corpus and index built on
@@ -980,12 +1123,31 @@ crosses between corpora. Two corpora sharing a class name is not agreement, so t
 inside whichever corpus it started in. `scope` on the response says what actually happened. Asking
 to span a repository with no dependencies installed answers `local`, and that is not an error.
 
+**Each dependency is asked for a class by its own name for it** (contract 0.69.0). A dependency can
+file your `organization` as `company` and declare `organization` in that class's `aliases:`. It is
+then asked for `company`. Its rows show `company`, and a `class-resolved` diagnostic says which word
+matched. A label counts as well, and the dependency's own slug wins over both. A word that names
+two of its classes chooses neither, and that corpus is left out as `corpus-excluded`.
+
 **An anchor spans too** (contract 0.59.0). `concept~"telemetry"` with `across: true` enters each
 corpus through its own nodes, and each walk starts from its own entries. `anchor_k` counts per
 corpus, so the anchor can open on more entries than `anchor_k`, and `anchor.k_per` reads
 `corpus`. Each entry carries `origin`, like a result. Without an index, every corpus is entered
 by keyword and `degraded` says so once. A remote index holds no dependency's rows, so it refuses
 the call `anchor-across`. So does a local index built before the dependency was installed.
+
+**`covers` takes `across` too** (contract 0.68.0). Each word is then looked up in this corpus and
+in each installed dependency, one vocabulary per corpus. A row gains `corpora`, the corpora that
+name the word, each with the word and kinds it has there. This corpus is `.`. The answer gains
+`across.corpora`, every corpus that was read, and `across.spans`. `spans` is the fewest corpora
+that between them name every matched word. One entry means one corpus has names for all of them.
+
+A live path dependency is read, and carries `unpinned: true` wherever it is named. A server with
+no dependency installed answers for its own corpus, and `across.corpora` then has one entry. A
+call without `across` carries neither key.
+
+**A class's declared other names count** (contract 0.70.0). `covers` reads the names a class gives
+in `aliases:`, with `across` or without it. It does not read the `aliases:` of a node.
 
 `pack` and `estimate` have no `across`, deliberately. A pack is what you write *from*. One mixing
 two corpora would put a dependency's prose under this repository's class names. The
@@ -1376,9 +1538,9 @@ vector index: absent (no_index) — `retrieve` degrades to keyword search; run `
 serving MCP over stdio — corpus /home/you/streamflow
 ```
 
-That first line is the check that matters. A domain you do not recognise, or `0 node(s)`, means
-the working directory was wrong — see above. It also warns when HEAD has advanced past the commit
-the index was built at. It keeps serving the stale index rather than refusing.
+Compare the domain and node count with your repository. An empty graph legitimately reports `0 node(s)`.
+If either value surprises you, [check the working directory](#the-working-directory-is-load-bearing).
+The server warns when HEAD advances past the indexed commit. It continues using that index.
 
 **Over HTTP there is no banner to read.** The server is on another machine, so the same facts
 are in the handshake — see `capabilities.yidam.corpus` below. Nothing about the check changes;
@@ -1394,7 +1556,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.66.0",
+{"contract": "0.71.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},
@@ -1492,16 +1654,14 @@ The reason says which repair you need, and they are not the same repair:
 
 | `degraded_reason` | What it means | What to do |
 |---|---|---|
-| `no_index` | This corpus has no vector index | `yidam embed && yidam index build` |
-| `no_vector_support` | An index exists; this binary cannot read it | Reinstall from any channel; a build from before `vector-read` joined the default set, or one built `--no-default-features`, lacks it |
+| `no_index` | This corpus has no vector index | With `vector-read`, run `yidam embed && yidam index build`. Otherwise, keep using keyword search. |
+| `no_vector_support` | An index exists but this binary cannot read it | Keep using keyword search or [choose a build with `vector-read`](installation.md#check-which-build-you-have). |
 | `stale_contract` | An index exists and was built with different embedding settings than this server uses, so answering from it would be answering in another vector space | `yidam embed && yidam index build` with this binary |
 | `remote_unavailable` | This corpus is served out of a remote vector index and the service did not answer — a permission, a throttle, an outage, no network | Check `[index.remote]` and its credentials; `yidam doctor` |
 | `model_unavailable` | An index exists and this binary can read it, but the embedding model is not cached and could not be downloaded | Seed the cache: `yidam model fetch --from <dir>` (see [the model cache](configuration.md#index-cache_dir)) |
 
-The distinction is why the field exists. Both answer keyword-degraded. Being told to build an
-index you already built is the kind of advice that costs an afternoon. Note the precedence. A
-binary without `vector-read` on a corpus with *no* index reports `no_index`, not `no_vector_support`. Indexing is
-the repair under either build, so the reason names the nearer cause.
+A keyword build also reports `no_index` when the corpus lacks an index.
+Check the server’s features before building one. Restart the server after changing the binary or local index.
 
 `remote_unavailable` and `model_unavailable` are different in kind from the other three. It is
 worth knowing which you are looking at. Those three are properties of a deployment: they are

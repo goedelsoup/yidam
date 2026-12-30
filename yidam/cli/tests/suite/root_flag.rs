@@ -1,8 +1,9 @@
 //! `--root <DIR>` reads the corpus it names, on every command that offers it.
 //!
-//! Fifty commands accept the flag: forty-two since #918, where two did before it, six
+//! Fifty-one commands accept the flag: forty-two since #918, where two did before it, six
 //! more since RFC-0064 §7 gave a producer's CI a reason to point every reader at a site,
-//! `model` since #1516 put the model cache under the corpus root, and `import` since #1675. Declaring it is a
+//! `model` since #1516 put the model cache under the corpus root, `import` since #1675, and
+//! `vendor status` since #2711. Declaring it is a
 //! line in `main.rs`; *honouring* it is a parameter threaded from that line through the
 //! command function to [`yidam::paths::resolve_root`], and the two are independent. A command
 //! that declares the flag and drops the value compiles, accepts `--root`, prints a plausible
@@ -10,8 +11,8 @@
 //! output says which corpus it read, so no reader can tell — which is the silent failure
 //! `export` was measured against in #428 and the one worth a gate.
 //!
-//! **The roster is discovered**: every command whose own `--help` lists `--root`, read from the
-//! built binary. A list here would stop covering new commands without ever going red, which is
+//! **The roster is discovered**: every command that declares `--root`, asked of the clap
+//! tree this build parses with. A list here would stop covering new commands without ever going red, which is
 //! the rot #448 names. The table below supplies only what a command needs to *run* — a range, a
 //! query, a subcommand — and which observable answers "did it read that corpus". Both
 //! directions are asserted, so a forty-third rooted command fails this file until somebody
@@ -214,6 +215,8 @@ const INVOCATIONS: &[(&str, &[&str], Tell)] = &[
     ("tonpa", &["list"], Tell::Names),
     ("vault", &["list"], Tell::Names),
     ("vault-status", &[], Tell::Stale("README.md")),
+    // Refused on the missing pin, so no origin is asked.
+    ("vendor status", &[], Tell::Names),
     ("vocabulary", &["--format", "json"], Tell::Envelope),
 ];
 
@@ -232,70 +235,54 @@ fn seed_block(command: &str) -> String {
 
 const PLACEHOLDER: &str = "_nothing any generator would write_";
 
-/// The subcommands a group's own `--help` lists under clap's `Commands:`, bar `help`.
-fn subcommands(help: &str) -> Vec<String> {
-    help.lines()
-        .skip_while(|l| l.trim_end() != "Commands:")
-        .skip(1)
-        .take_while(|l| !l.trim().is_empty())
-        .filter_map(|l| l.split_whitespace().next())
-        .filter(|name| *name != "help")
-        .map(String::from)
-        .collect()
-}
-
-/// Every command whose own `--help` lists `--root`.
+/// Every command that declares `--root`, asked of clap ([`common::command_tree`]).
 ///
-/// Per-command `--help` rather than the top-level listing: the flag is declared per
-/// subcommand (a global would change `yidam --help`, which seven other tests parse), so the
-/// top level says nothing about who takes it.
+/// The flag is declared per subcommand, so a group that takes none of its own, as `index` and
+/// `catalog` do not (#2446), is read one level down and the roster is its subcommands'.
+/// `vault`, `model` and `policy` take it on the group and are found there.
 fn rooted_commands() -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for name in common::commands_from_help() {
-        let out = crate::common::yidam()
-            .args([&name, "--help"])
-            .output()
-            .unwrap_or_else(|e| panic!("running `yidam {name} --help`: {e}"));
-        let help = String::from_utf8_lossy(&out.stdout);
-        if help.contains("--root <DIR>") {
+    for name in common::commands() {
+        if common::takes_flag(&[&name], "root") {
             found.insert(name);
             continue;
         }
-        // A group that takes no `--root` of its own, as `index` and `catalog` do not (#2446):
-        // its subcommands declare it, one level down, and the roster is theirs. `vault`,
-        // `model` and `policy` take it on the group and are found above.
-        for sub in subcommands(&help) {
-            let out = crate::common::yidam()
-                .args([&name, &sub, "--help"])
-                .output()
-                .unwrap_or_else(|e| panic!("running `yidam {name} {sub} --help`: {e}"));
-            if String::from_utf8_lossy(&out.stdout).contains("--root <DIR>") {
+        for sub in common::subcommands_of(&[&name]) {
+            if common::takes_flag(&[&name, &sub], "root") {
                 found.insert(format!("{name} {sub}"));
             }
         }
     }
     assert!(
         found.len() > 30,
-        "only {} command(s) parsed as taking `--root` — either the flag's spelling changed or \
-         this is no longer reading the help: {found:?}",
+        "only {} command(s) declare `--root`, so the flag's name changed or this is not the \
+         tree the binary parses with: {found:?}",
         found.len()
     );
     found
 }
 
+/// The commands that declare `--root` and have no row in [`INVOCATIONS`], each as one line of
+/// `command_roster.rs`'s single failure. A declaration that is never threaded through accepts
+/// the flag and reports on the wrong corpus.
+pub(crate) fn decisions_owed() -> Vec<String> {
+    let covered: BTreeSet<String> = INVOCATIONS.iter().map(|(c, ..)| c.to_string()).collect();
+    rooted_commands()
+        .difference(&covered)
+        .map(|command| {
+            format!(
+                "`{command}` declares `--root`, and nothing proves it reads the corpus named. \
+                 In tests/suite/root_flag.rs, add a row to INVOCATIONS with the arguments it \
+                 needs and the observable that answers for it"
+            )
+        })
+        .collect()
+}
+
 #[test]
-fn every_rooted_command_has_an_invocation_here() {
+fn no_invocation_names_a_command_without_the_flag() {
     let declared = rooted_commands();
     let covered: BTreeSet<String> = INVOCATIONS.iter().map(|(c, ..)| c.to_string()).collect();
-
-    let unchecked: Vec<_> = declared.difference(&covered).collect();
-    assert!(
-        unchecked.is_empty(),
-        "these commands declare `--root` and nothing here proves they read it: {unchecked:?}\n\
-         Add a row to INVOCATIONS with the arguments it needs and the observable that answers \
-         for it. A declaration that is never threaded through accepts the flag and reports on \
-         the wrong corpus."
-    );
 
     let stale: Vec<_> = covered.difference(&declared).collect();
     assert!(

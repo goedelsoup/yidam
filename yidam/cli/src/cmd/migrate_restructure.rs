@@ -15,8 +15,9 @@ use std::path::Path;
 use yidam_core::yaml::Value;
 
 use super::migrate::{record_file, record_text, MigrateReport, Operation, Unfinished};
+use super::migrate_op::Kind;
 use super::migrate_write::{perform, Record, Step, Text};
-use super::yaml_text::{needs_escape, quoted};
+use crate::yaml_text::{needs_escape, quoted};
 
 /// One file as a plan read it and as it leaves it. `None` is a file that does not exist.
 #[derive(Debug, Clone)]
@@ -42,11 +43,17 @@ pub struct DecisionNote {
 ///
 /// Uncommitted files do not block it: [`super::migrate_write`] keeps each original on disk or in
 /// the record throughout, so nothing here is git's to recover (RFC-0093 §3).
-pub(crate) fn apply(root: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
-    apply_by(root, op, report, &mut || Ok(()))
+pub(crate) fn apply(root: &Path, kind: Kind, report: &mut MigrateReport) -> Result<()> {
+    apply_by(root, kind, report, &mut || Ok(()))
 }
 
-fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step) -> Result<()> {
+fn apply_by(
+    root: &Path,
+    kind: impl Into<Kind>,
+    report: &mut MigrateReport,
+    step: Step,
+) -> Result<()> {
+    let kind = kind.into();
     for c in &report.changes {
         if read(root, &c.file)? != c.was {
             report.blocked.push(format!(
@@ -78,12 +85,13 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
     };
     let record = Record {
         file: report.record.clone(),
-        unfinished: record_text(op, report, files.clone(), Some(unfinished))?,
-        finished: record_text(op, report, files, None)?,
+        unfinished: record_text(kind, report, files.clone(), Some(unfinished))?,
+        finished: record_text(kind, report, files, None)?,
     };
     perform(root, &report.changes, draft.as_ref(), &record, step)?;
     // A class that is gone leaves no directory: an empty one reads as a class with no
     // instances. Anything still in it stays, and the directory with it.
+    remove_emptied(root, report);
     for c in report.changes.iter().filter(|c| c.now.is_none()) {
         if let Some(class) = c.file.strip_suffix(".ont.yml") {
             let _ = std::fs::remove_dir(root.join(class));
@@ -92,6 +100,20 @@ fn apply_by(root: &Path, op: &Operation, report: &mut MigrateReport, step: Step)
     let files: Vec<String> = report.changes.iter().map(|c| c.file.clone()).collect();
     report.finish(root, files);
     Ok(())
+}
+
+/// Remove each directory below the corpus that the moves left empty, and no other.
+pub(super) fn remove_emptied(root: &Path, report: &MigrateReport) {
+    let corpus = Path::new(&report.corpus_dir);
+    for m in &report.moves {
+        let above = Path::new(&m.from).ancestors().skip(1);
+        for dir in above.take_while(|d| *d != corpus && d.starts_with(corpus)) {
+            // Refused for one that holds anything, and then so is each above it.
+            if std::fs::remove_dir(root.join(dir)).is_err() {
+                break;
+            }
+        }
+    }
 }
 
 /// A file's text, or `None` where there is no file. Any other failure is an error: read as
@@ -180,7 +202,7 @@ fn draft(id: &str, record: &str, report: &MigrateReport) -> String {
 
 /// `value` as a YAML scalar on one line that reads back as exactly that text.
 pub(super) fn token(value: &str) -> String {
-    super::migrate::yaml_token(value)
+    crate::yaml_text::scalar(value)
 }
 
 /// Whether `text` reads as `want`: the check every rewritten file passes before it is planned.

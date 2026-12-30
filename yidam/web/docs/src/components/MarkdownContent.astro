@@ -2,6 +2,35 @@
 import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
 
 const kind = Astro.locals.searchKind;
+const home = Astro.locals.starlightRoute.id === '';
 ---
 <span hidden data-pagefind-filter={`kind:${kind}`} data-pagefind-meta={`kind:${kind}`}></span>
-<MarkdownContent><slot /></MarkdownContent>
+<MarkdownContent>
+  {home && (
+    <svg class="history" aria-hidden="true" viewBox="0 0 180 88" fill="none" stroke-width="2">
+      <path stroke="var(--border-ui-strong)" d="M0 54H180"/>
+      <path stroke="var(--text-accent)" d="M28 54C52 54 48 16 72 16H108C132 16 128 54 152 54"/>
+      <path stroke="var(--text-link)" d="M72 54C92 54 88 76 108 76S132 54 152 54"/>
+      <g fill="var(--surface-base)" stroke="var(--text-primary)">
+        <circle cx="28" cy="54" r="5"/>
+        <circle cx="72" cy="54" r="5"/>
+        <circle cx="72" cy="16" r="5"/>
+        <circle cx="108" cy="16" r="5"/>
+        <circle cx="108" cy="76" r="5"/>
+        <circle cx="152" cy="54" r="9"/>
+      </g>
+      <circle cx="152" cy="54" r="4" fill="var(--text-primary)"/>
+    </svg>
+  )}
+  <slot />
+</MarkdownContent>
+<style>
+  .history {
+    float: right;
+    width: 25%;
+    margin: 0 0 1rem 1.5rem;
+  }
+  @media (max-width: 40rem) {
+    .history { display: none; }
+  }
+</style>

@@ -25,11 +25,19 @@
 
 use std::path::Path;
 
-use super::migrate::{raw_scalar_on, rel, unquoted, MigrateReport};
+use super::migrate::refused;
+use super::migrate::{rel, MigrateReport};
+use super::migrate::{write_edits, write_record, Lines};
+use super::migrate_op::edited_files;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::parse::{parse_frontmatter, CATALOG_LOCATION_KINDS_RETIRED};
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
+use crate::yaml_text::{raw_scalar_on, unquoted};
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 /// The kind every retired one becomes.
 const IDENTIFIER: &str = "identifier";
@@ -74,15 +82,7 @@ fn plan_entry(file: &str, text: &str) -> (Vec<Edit>, Vec<Unhandled>) {
     let lines: Vec<&str> = text.lines().collect();
     let mut edits = Vec::new();
     let mut skipped = Vec::new();
-    if lines.first().map(|l| l.trim_end()) != Some("---") {
-        return (edits, skipped);
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| l.trim_end() == "---")
-        .map(|i| i + 1)
-    else {
+    let Some(close) = crate::parse::closing_fence_line(text) else {
         return (edits, skipped);
     };
     let skip = |line: usize, why: String| Unhandled {
@@ -248,6 +248,120 @@ fn reads_back(text: &str, edits: &[Edit]) -> bool {
         }
     }
     rewritten == edits.iter().filter(|e| e.to == IDENTIFIER).count()
+}
+
+/// `migrate locations`: every catalog location of kind `doi` or `pmc` becomes `kind: identifier`.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Locations
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "doi and pmc catalog locations into identifiers".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::LOCATIONS]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // Two edits per location, one when its value already carried the scheme: counting
+        // edits would report a number that means neither.
+        Counted {
+            count: rewritten(report),
+            unit: "location",
+            files: edited_files(report),
+        }
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        // Its edits are a location's `kind:` and its `value:`, as written: quotes included, so
+        // a quoted value keeps its quotes around the new one.
+        let place = |line: &str, e: &Edit| {
+            ["kind", "value"].iter().find_map(|key| {
+                raw_scalar_on(line, key)
+                    .filter(|(_, _, v)| *v == e.from)
+                    .map(|(s, t, _)| (s, t))
+            })
+        };
+        let how = Lines {
+            place: &place,
+            ..Lines::PLAIN
+        };
+        match write_edits(at.root, report, how)? {
+            Some(files) => write_record(at.root, self.kind(), report, files),
+            None => Ok(()),
+        }
+    }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A locations migration, one line per location rather than one per edit.
+fn render(r: &MigrateReport) -> String {
+    let n = rewritten(r);
+    let mut out = if n == 0 {
+        // Not "would migrate 0": this ran, and found nothing to move.
+        "Nothing to migrate — no catalog location of kind `doi` or `pmc` is written in a form \
+         this rewrites.\n"
+            .to_string()
+    } else {
+        format!(
+            "{} {}\n{n} location(s) across {} entr(ies)\n",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+            r.edits
+                .iter()
+                .map(|e| e.file.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+        )
+    };
+    for e in &r.edits {
+        let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} location(s) NOT rewritten — `catalog-location-malformed` still reports \
+             these:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

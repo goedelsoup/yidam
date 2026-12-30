@@ -422,7 +422,7 @@ impl<'a> Cited<'a> {
         let nodes = nodes
             .iter()
             .filter_map(|n| {
-                let key = crate::corpus::NodeId::of_rel(&crate::paths::slash_str(&n.rel))?;
+                let key = crate::corpus::NodeId::of_rel(&n.rel)?;
                 Some((key.into_string(), n))
             })
             .collect();

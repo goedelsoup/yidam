@@ -11,7 +11,7 @@
 - **Versioning layers touched:** template (`guidelines/directories.md` and `docs/domain-computer.md`
   gain the second arm's field) / tooling (`yidam` CLI, behind a cargo feature **outside** the
   default set) — no parity-surface change, no MCP contract change. The bootstrap protocol was
-  untouched until #1184; see *Amended: a calculator declared before it is built*
+  untouched until #1184; see *Amended: a calculator declared before it is built*.
 - **Downstream reference case:** `examples/streamflow`'s calculators — 170 lines of `sh` and `awk`
   in `travel-tier.sh` and 110 in `disclosure-envelope.sh`, most of which is not the rule either one
   computes. **Landed in #1102 as `travel-tier-typed.glu`**, a third capability declaring
@@ -23,15 +23,15 @@
   `a_second_stage_computes_from_a_previous_step_s_signal` in `tests/gates/gluon_arm.rs` is that rule in
   the typed arm. It is not declared beside the shell one, for the same reason the tier is not:
   the whole of its output is `reaches`, and unlike the chain rule it has no intermediate fact left
-  to commit under another name
+  to commit under another name.
 - **Specifies:** #1079. Depends on nothing; #1080 is the gluon-independent half of the same
-  finding and lands first if it lands at all
+  finding and lands first if it lands at all.
 
 ## Summary
 
 A calculator is a shell command. RFC-0026 said so on purpose, and the executor's own doc comment
 gives the reason — *"a vertical slice that needed a build system to demonstrate would be
-demonstrating the build system"* ([`process`](../../yidam/cli/src/cmd/run/exec.rs#L520-L538)). What
+demonstrating the build system"* ([`process`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/exec.rs#L747-L765)). What
 it costs is that the property `docs/domain-computer.md` states about the whole kind is
 unenforceable. This RFC proposes a **second arm** on the same manifest field — a script in an
 embedded, statically typed, effect-tracked language, `run = { gluon = "…" }` beside
@@ -61,10 +61,10 @@ and the title changed with it. Nothing about the cost measurement or the decisio
 > Pure, deterministic transforms — No network, no filesystem; same input always produces same
 > output
 >
-> — [`Calculators`](../domain-computer.md#L23-L30)
+> — [`Calculators`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/domain-computer.md#L23-L30)
 
 Three of those four are unenforced. `materialize` checks out the declared `reads` into a scratch
-tree, [`process`](../../yidam/cli/src/cmd/run/exec.rs#L520-L538) spawns `run[0]` in it with five
+tree, [`process`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/exec.rs#L747-L765) spawns `run[0]` in it with five
 environment variables, and the executor afterwards refuses a step that wrote outside `writes`.
 That is a real guarantee about **writes** and about nothing else. A calculator may read the
 clock, resolve a hostname, open a socket, or read any path on the machine outside its scratch
@@ -171,9 +171,9 @@ claim about composition, not an audit of the host's registrations.
 So the guarantee lives in two mechanisms, and the scope is the primary one:
 
 - **A closed prelude.** The script is evaluated with a fixed prefix binding fifteen named pure
-  modules — [`PRELUDE_MODULES`](../../yidam/cli/src/gluon_arm/mod.rs#L108-L111) — and any macro
+  modules — [`PRELUDE_MODULES`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/gluon_arm/mod.rs#L108-L111) — and any macro
   invocation *in the script* is refused lexically by
-  [`refuse_macros`](../../yidam/cli/src/gluon_arm/entry.rs#L213-L215). Since gluon reaches a native
+  [`refuse_macros`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/gluon_arm/entry.rs#L213-L215). Since gluon reaches a native
   module only through `import!`, a script that cannot invoke a macro can only use the names the
   prelude bound. **Closed by default:** a module nobody listed is an undefined variable, so a
   module a future gluon registers is out of reach on the day it is added rather than on the day
@@ -184,7 +184,7 @@ So the guarantee lives in two mechanisms, and the scope is the primary one:
   signature and reports the type it found beside the type it wanted.
 
 A gluon calculator that so much as names `std.fs` still does not compile — but for the first
-reason, not the second. [`EXCLUDED`](../../yidam/cli/src/gluon_arm/mod.rs#L119-L123) records each
+reason, not the second. [`EXCLUDED`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/gluon_arm/mod.rs#L119-L123) records each
 module that is deliberately unreachable beside the reason, `debug` among them, and the reason
 given there is this subsection in one line. The claim that survives review is therefore weaker
 than the earlier draft's and *stronger* than a denylist's, and it is the one the module doc now
@@ -215,7 +215,7 @@ writes = [".yidam/computed/**"]
 verb   = "compute"
 ```
 
-A sum on [`run`](../../yidam/cli/src/capabilities.rs#L215-L241), so the sequence form parses
+A sum on [`run`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/capabilities.rs#L215-L241), so the sequence form parses
 byte-identically to today and no existing manifest changes. The table form takes `gluon` and an
 optional `calls`, and an unknown key is refused at load with the arms named — the manifest's
 `deny_unknown_fields` rule applied to a field that now has a shape rather than a type.
@@ -239,16 +239,16 @@ transfer. That argument was *a build that cannot evaluate policy is a build that
 — the light binary must be able to apply a rule, so the engine that applies rules belongs in it.
 A light build that cannot run a gluon calculator is in no such position: it refuses the step by
 name, commits nothing, and says which feature would run it, which is exactly what
-[`Kind::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L123-L137) already does for a
+[`Kind::unrunnable_because`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/capabilities.rs#L123-L137) already does for a
 connector and a featurizer.
 
 That is a third case on an existing mechanism rather than a new one, with one difference worth
 stating: a connector's refusal is a decision and a featurizer's is an absence, and this one is
 neither — it is a property of the build in hand. Which is why the predicate gained a **sibling**
 rather than a third arm. `Kind::unrunnable_because` is a property of the taxonomy and the same in
-every build; [`Run::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L415-L435) is a
+every build; [`Run::unrunnable_because`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/capabilities.rs#L424-L444) is a
 property of this binary; and only the whole declaration knows it has to ask both, so
-[`Capability::unrunnable_because`](../../yidam/cli/src/capabilities.rs#L537-L548) asks the kind
+[`Capability::unrunnable_because`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/capabilities.rs#L546-L557) asks the kind
 first. A featurizer declaring a `.glu` is refused for being a featurizer, because no build has that
 executor and the feature is not the thing its author can act on. So the sentence names the feature, and the
 manifest still **parses** in a light build, because a corpus that declares a gluon calculator is
@@ -317,6 +317,20 @@ says why, and a second arm does not make it a parity function. The MCP contract,
 capability's implementation. The receipt format, whose input hash already covers the corpus
 commit. `policy/` and `regorus`, which decide a different question and share no code with this.
 And the bootstrap scaffold, which writes the manifest with no capability in it.
+
+## Amended: the arm joins the default set (#2834)
+
+The decision rule above made exclusion from the default set a kill criterion. The owner set it
+aside on 2026-12-29, for a reason this RFC did not have: source packs (RFC-0048 §6) run their
+transforms in this arm's closed prelude, all six shipped packs declare transforms, and the
+released binary ran none of them. The cost was measured again on every release target first.
+It is 69 to 76 packages and 6.5 to 8.0 MB, on binaries of 46 to 87 MB before it, and RFC-0048 §6 holds
+the table. The bar the owner set was 10 MB and a build on every target.
+
+So `default` names `calculators-gluon`, and the released binary runs a typed calculator. What
+"Behind a feature" describes still holds for a build made without it: the manifest parses, and
+the step is refused by name. `tests/gates/gluon_arm.rs` now asserts that the arm is in `default`
+and is still a feature a build can leave out.
 
 ## Amended: a calculator declared before it is built (#1184)
 
@@ -444,7 +458,7 @@ subsection above for the measurement that settled which is which.
 
    The constraint this question turned on is satisfied by construction rather than by agreement.
    `lint` does not build a prelude, inject a type or decide what a calculator is: it calls
-   `entry::admit`, the one function [`evaluate`](../../yidam/cli/src/gluon_arm/mod.rs#L199)
+   `entry::admit`, the one function [`evaluate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/gluon_arm/mod.rs#L199)
    opens with, and `tests/gates/gluon_arm.rs::one_admission_answers_both_callers` asserts those are the
    only two callers. There is no second opinion to diverge, so the paragraph below — a gate that
    either passes something `run` refuses or refuses something `run` would have accepted — names a

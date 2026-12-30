@@ -44,13 +44,28 @@
 //! by their own digest — so an attempt that failed on the wire can simply be made again.
 //! [`super::retry`] holds the schedule and the reason it is per request.
 //!
-//! Each attempt re-signs and builds a fresh client, which is not incidental: the connection
-//! pool is what held the reset socket, and a retry that reused it would reuse the fault.
+//! # A store holds its clients, and a retry gets a new one
+//!
+//! Until #2716 each attempt built a client, so every request opened a connection and read the
+//! operating system's root store. On macOS that reading took about 0.1 s, so it was nearly all of
+//! what a push of many small artifacts cost.
+//! A store now builds a client when a request first needs one, and later requests reuse its
+//! connection. There are two, because an upload and a download need different limits: see
+//! [`Way`]. A push that sends therefore uses two connections, one for each `HEAD` and one for
+//! each `PUT`.
+//!
+//! An attempt that fails in a way worth repeating drops its client, and the pool with it
+//! ([`S3Store::attempts`]). So a retry always opens a connection, as it did when nothing was
+//! held (#830). A reset connection leaves the pool by itself, but whatever ended it may have
+//! ended the others there. The same goes for a busy answer: a new connection may reach another
+//! of the store's servers, and the pause before the retry costs more than the handshake.
+//!
+//! Each attempt also signs again, because a web identity's lease may have ended.
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -108,6 +123,33 @@ pub fn parse_s3_url(url: &str) -> Result<S3Location> {
     })
 }
 
+/// Which way the bytes go, which decides what ends a request that has stalled.
+#[derive(Debug, Clone, Copy)]
+enum Way {
+    /// A `HEAD`, a `GET` or a listing. Ended by reqwest's read timeout, [`Limit::Idle`].
+    Down,
+    /// A `PUT`. Ended by [`S3Store::upload`]'s own check, with [`UPLOAD_CEILING`] behind it.
+    Up,
+}
+
+/// The clients a store holds, each absent until a request needs it and after one has failed.
+#[derive(Default)]
+struct Clients {
+    down: Mutex<Option<reqwest::Client>>,
+    up: Mutex<Option<reqwest::Client>>,
+}
+
+impl Clients {
+    fn of(&self, way: Way) -> MutexGuard<'_, Option<reqwest::Client>> {
+        let held = match way {
+            Way::Down => &self.down,
+            Way::Up => &self.up,
+        };
+        // What the lock guards is a whole client or none, so a panic elsewhere spoils nothing.
+        held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
 pub struct S3Store {
     location: S3Location,
     region: String,
@@ -117,6 +159,7 @@ pub struct S3Store {
     path_style: bool,
     /// Asked per request, because a web identity's lease ends during a long push.
     creds: Provider,
+    clients: Clients,
     /// [`IDLE`], injected so a test need not wait it out.
     idle: Duration,
     /// A clock, injected so the signing path is exercisable at a fixed time.
@@ -138,6 +181,7 @@ impl S3Store {
             endpoint,
             path_style,
             creds,
+            clients: Clients::default(),
             idle: IDLE,
             now: unix_now,
         })
@@ -211,18 +255,45 @@ impl S3Store {
         })
     }
 
-    fn client(&self) -> Result<reqwest::Client> {
-        self.client_within(Limit::Idle(self.idle))
-    }
-
-    fn client_within(&self, limit: Limit) -> Result<reqwest::Client> {
-        crate::outbound::client(crate::outbound::Options {
+    /// The client for `way`: the one held, or a new one that is held from here.
+    fn client(&self, way: Way) -> Result<reqwest::Client> {
+        let mut held = self.clients.of(way);
+        if let Some(client) = held.as_ref() {
+            return Ok(client.clone());
+        }
+        let client = crate::outbound::client(crate::outbound::Options {
             user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
             connect_timeout: CONNECT_TIMEOUT,
-            limit,
-            redirect: None,
+            limit: match way {
+                Way::Down => Limit::Idle(self.idle),
+                Way::Up => Limit::Total(UPLOAD_CEILING),
+            },
+            // A signature covers the host and the path, so a request sent on to another address
+            // is one the store cannot accept.
+            redirect: Some(reqwest::redirect::Policy::none()),
         })
-        .context("building the HTTP client")
+        .context("building the HTTP client")?;
+        *held = Some(client.clone());
+        Ok(client)
+    }
+
+    /// Make one request, up to [`retry::ATTEMPTS`] times, each retry on a new connection.
+    ///
+    /// Every request of this store goes through here, so no verb can retry on the client that
+    /// failed. The module header says why that matters.
+    fn attempts<T>(
+        &self,
+        way: Way,
+        mut attempt: impl FnMut(&reqwest::Client) -> Attempt<T>,
+    ) -> Result<T> {
+        retry::Policy::default().run(|| {
+            let client = self.client(way)?;
+            let tried = attempt(&client);
+            if matches!(&tried, Err(f) if f.fault == Fault::Transient) {
+                *self.clients.of(way) = None;
+            }
+            tried
+        })
     }
 
     /// Send `size` bytes of `body` as one `PUT`, and check the answer.
@@ -231,6 +302,7 @@ impl S3Store {
     /// `idle` rather than timed from the last byte, so a stall is found within twice it.
     async fn upload(
         &self,
+        client: &reqwest::Client,
         req: &SignedRequest,
         size: u64,
         body: impl AsyncRead + Send + Unpin + 'static,
@@ -240,13 +312,13 @@ impl S3Store {
             inner: body,
             taken: Arc::clone(&taken),
         };
-        let mut r = self
-            .client_within(Limit::Total(UPLOAD_CEILING))?
-            .put(&req.url)
-            .header("content-length", size)
-            .body(reqwest::Body::wrap_stream(
-                tokio_util::io::ReaderStream::new(body),
-            ));
+        let mut r =
+            client
+                .put(&req.url)
+                .header("content-length", size)
+                .body(reqwest::Body::wrap_stream(
+                    tokio_util::io::ReaderStream::new(body),
+                ));
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
@@ -315,12 +387,30 @@ fn unix_now() -> u64 {
 /// S3 reports failures as an XML body, and a bare status code sends a reader hunting. The
 /// body is included verbatim and truncated, because it is the only place a `SignatureDoesNotMatch`
 /// says which header it disagreed about.
+///
+/// A redirect is a failure too, as none is followed. S3 answers one for a bucket in a region
+/// other than the endpoint's, with a `Location` or without, and names the region in a header.
 async fn check(resp: reqwest::Response, what: &str) -> Attempt<reqwest::Response> {
     if resp.status().is_success() {
         return Ok(resp);
     }
     let status = resp.status();
     let fault = status_fault(status.as_u16());
+    if status.is_redirection() {
+        let region = bucket_region(resp.headers());
+        if let Some(said) = crate::outbound::unfollowed(&resp) {
+            return Err(Failed::of(
+                fault,
+                anyhow::anyhow!("{what} failed: {said}{region}"),
+            ));
+        }
+        if !region.is_empty() {
+            return Err(Failed::of(
+                fault,
+                anyhow::anyhow!("{what} failed: HTTP {status}{region}"),
+            ));
+        }
+    }
     let body = resp.text().await.unwrap_or_default();
     let body = body.trim();
     let shown: String = body.chars().take(600).collect();
@@ -335,6 +425,22 @@ async fn check(resp: reqwest::Response, what: &str) -> Attempt<reqwest::Response
             }
         ),
     ))
+}
+
+/// The region S3 says a bucket is in, for the end of an error's first line, or nothing where it
+/// did not say. On that line because `vault get` shows no other.
+fn bucket_region(headers: &reqwest::header::HeaderMap) -> String {
+    headers
+        .get("x-amz-bucket-region")
+        .and_then(|r| r.to_str().ok())
+        .filter(|r| r.len() <= 32 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .map(|r| {
+            format!(
+                "; the store says the bucket is in region `{r}`, so set the vault's `region` to it, \
+                 and `endpoint` to match where one is set"
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// Which HTTP statuses are the store being busy rather than the request being wrong.
@@ -386,9 +492,8 @@ impl Store for S3Store {
     }
 
     fn has(&self, hash: &ContentHash) -> Result<bool> {
-        retry::Policy::default().run(|| -> Attempt<bool> {
+        self.attempts(Way::Down, |client| {
             let req = self.sign("HEAD", hash, EMPTY_PAYLOAD_SHA256)?;
-            let client = self.client()?;
             crate::runtime::block_on(async {
                 let mut r = client.head(&req.url);
                 for (k, v) in &req.headers {
@@ -414,9 +519,8 @@ impl Store for S3Store {
         // The partial file is cleaned up per attempt rather than per call, so the invariant
         // the module header states — a reader never finds a partial artifact — holds between
         // two attempts as well as after the last one.
-        retry::Policy::default().run(|| -> Attempt<()> {
+        self.attempts(Way::Down, |client| {
             let req = self.sign("GET", hash, EMPTY_PAYLOAD_SHA256)?;
-            let client = self.client()?;
             let attempt =
                 crate::runtime::block_on(async {
                     let mut r = client.get(&req.url);
@@ -468,7 +572,7 @@ impl Store for S3Store {
                 src.display()
             );
         }
-        retry::Policy::default().run(|| -> Attempt<()> {
+        self.attempts(Way::Up, |client| {
             // The payload hash is the artifact's own name, which is the property that makes a
             // streamed body signable at all — see the module header. It is also what makes a
             // retry safe: the same digest is the same key holding the same bytes.
@@ -477,7 +581,7 @@ impl Store for S3Store {
                 let file = tokio::fs::File::open(src)
                     .await
                     .with_context(|| format!("opening {}", src.display()))?;
-                self.upload(&req, size, file).await
+                self.upload(client, &req, size, file).await
             })
         })
     }
@@ -513,9 +617,8 @@ impl S3Store {
         query: &str,
         max: u64,
     ) -> Result<Option<std::result::Result<Vec<u8>, ()>>> {
-        retry::Policy::default().run(|| {
+        self.attempts(Way::Down, |client| {
             let req = self.sign_key("GET", key, query, EMPTY_PAYLOAD_SHA256)?;
-            let client = self.client()?;
             crate::runtime::block_on(async {
                 let mut r = client.get(&req.url);
                 for (k, v) in &req.headers {
@@ -614,10 +717,10 @@ impl Drafts for S3Store {
     fn write(&self, area: Area, name: &str, bytes: &[u8]) -> Result<()> {
         let key = format!("{}{name}", self.drafts_prefix(area));
         let payload = crate::deps::sha256_hex(bytes);
-        retry::Policy::default().run(|| {
+        self.attempts(Way::Up, |client| {
             let req = self.sign_key("PUT", &key, "", &payload)?;
             let body = std::io::Cursor::new(bytes.to_vec());
-            crate::runtime::block_on(self.upload(&req, bytes.len() as u64, body))
+            crate::runtime::block_on(self.upload(client, &req, bytes.len() as u64, body))
         })
     }
 }
@@ -675,6 +778,77 @@ mod tests {
         }
     }
 
+    /// Each verb takes a redirect as its answer, asks once, and names the origin it points at.
+    /// `has` in particular does not read one as an artifact that is not there.
+    #[test]
+    fn no_verb_follows_a_redirect() {
+        use crate::outbound::listening::{listen, ok, redirect};
+        type Verb = fn(&S3Store, &Path) -> Result<()>;
+        // An upload's body is a stream, which no client can send twice, so a redirect that asks
+        // for a `GET` is the one it could be sent on by.
+        let verbs: [(&str, u16, Verb); 6] = [
+            ("has", 307, |s, _| s.has(&hash()).map(|_| ())),
+            ("get", 307, |s, d| s.get(&hash(), &d.join("got"))),
+            ("get", 301, |s, d| s.get(&hash(), &d.join("got"))),
+            ("put", 303, |s, d| {
+                std::fs::write(d.join("x"), b"x")?;
+                s.put(&hash(), &d.join("x"))
+            }),
+            ("list", 307, |s, _| s.list(Area::Incoming).map(|_| ())),
+            ("write", 303, |s, _| {
+                Drafts::write(s, Area::Incoming, "x", b"x")
+            }),
+        ];
+        let mut wrong = Vec::new();
+        for (name, status, verb) in verbs {
+            let other = listen(|_| ok(""));
+            let to = other.origin.clone();
+            let asked = listen(move |_| {
+                redirect(status, &format!("{to}/x?a=b")).replacen(
+                    "\r\n",
+                    "\r\nx-amz-bucket-region: eu-west-1\r\n",
+                    1,
+                )
+            });
+            let mut s = store("s3://bucket", Some(&asked.origin), None);
+            s.creds = sigv4::Credentials {
+                access_key_id: "AKIDEXAMPLE".into(),
+                secret_access_key: "secret".into(),
+                session_token: Some("SESSION".into()),
+            }
+            .into();
+            let dir = tempfile::tempdir().unwrap();
+            let got = verb(&s, dir.path());
+            let said = got.map_or_else(|e| format!("{e:#}"), |()| "no error".into());
+            let named = said.contains(&format!("a redirect to {}, which", other.origin))
+                && said.contains(&asked.origin)
+                && said.contains("in region `eu-west-1`")
+                && !said.contains("SESSION");
+            if !named || !other.seen().is_empty() || asked.seen().len() != 1 {
+                wrong.push(format!(
+                    "{name} {status}: {said}\nasked: {:?}\nother: {:?}",
+                    asked.seen(),
+                    other.seen()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    }
+
+    /// S3's 301 for a bucket in another region carries no `Location`, and a `HEAD` has no body.
+    #[test]
+    fn a_redirect_with_no_location_names_the_region() {
+        let asked = crate::outbound::listening::listen(|_| {
+            "HTTP/1.1 301 Moved Permanently\r\nx-amz-bucket-region: eu-west-1\r\n\
+             content-length: 0\r\nconnection: close\r\n\r\n"
+                .to_string()
+        });
+        let s = store("s3://bucket", Some(&asked.origin), None);
+        let e = s.has(&hash()).unwrap_err().to_string();
+        assert!(e.contains("HTTP 301"), "{e}");
+        assert!(e.contains("in region `eu-west-1`"), "{e}");
+    }
+
     /// An upload that keeps moving outlasts the silence allowed, on its first attempt. reqwest's
     /// own read timeout would end it: that clock runs from the start of the request.
     #[test]
@@ -711,6 +885,132 @@ mod tests {
             took > idle * 2,
             "the upload was too quick to show it: {took:?}"
         );
+    }
+
+    /// A store that keeps its connections open, as S3 does. It records each request it was sent
+    /// as the number of the connection it came on and its method.
+    struct Kept {
+        endpoint: String,
+        seen: Arc<Mutex<Vec<(usize, String)>>>,
+    }
+
+    impl Kept {
+        fn seen(&self) -> Vec<(usize, String)> {
+            self.seen.lock().unwrap().clone()
+        }
+
+        fn connections(&self) -> std::collections::BTreeSet<usize> {
+            self.seen().into_iter().map(|(on, _)| on).collect()
+        }
+    }
+
+    /// What [`keep`] does with a request.
+    enum Say {
+        /// Answer with this status and no body.
+        Status(&'static str),
+        /// Close with the request unread, which resets the connection.
+        Reset,
+    }
+
+    /// Listen until the test process ends. `say` is given how many requests came before.
+    fn keep(say: impl Fn(usize) -> Say + Send + Sync + 'static) -> Kept {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        let say = Arc::new(say);
+        std::thread::spawn(move || {
+            for (on, sock) in listener.incoming().enumerate() {
+                let mut sock = sock.unwrap();
+                let (record, say) = (Arc::clone(&record), Arc::clone(&say));
+                std::thread::spawn(move || {
+                    let mut first = [0u8; 4];
+                    while sock.peek(&mut first).is_ok_and(|n| n > 0) {
+                        let method = String::from_utf8_lossy(&first).trim().to_string();
+                        let before = {
+                            let mut record = record.lock().unwrap();
+                            record.push((on, method));
+                            record.len() - 1
+                        };
+                        let Say::Status(status) = say(before) else {
+                            return;
+                        };
+                        crate::outbound::listening::read_request(&mut sock);
+                        let answer = format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n");
+                        if sock.write_all(answer.as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Kept { endpoint, seen }
+    }
+
+    /// What `vault push` asks of a store that holds none of its artifacts: a `HEAD` and a `PUT`
+    /// each. The requests share a connection for each direction (#2716); before, each had one.
+    #[test]
+    fn a_push_of_many_small_artifacts_reuses_its_connections() {
+        const ARTIFACTS: usize = 50;
+        let kept = keep(|before| match before % 2 {
+            0 => Say::Status("404 Not Found"),
+            _ => Say::Status("200 OK"),
+        });
+        let endpoint = kept.endpoint.clone();
+        bounded(move || {
+            let s = store("s3://bucket", Some(&endpoint), None);
+            let dir = tempfile::tempdir().unwrap();
+            for n in 0..ARTIFACTS {
+                let bytes = n.to_string();
+                let hash = ContentHash::parse(&crate::deps::sha256_hex(bytes.as_bytes())).unwrap();
+                let src = dir.path().join(&bytes);
+                std::fs::write(&src, &bytes).unwrap();
+                assert!(!s.has(&hash).unwrap());
+                s.put(&hash, &src).unwrap();
+            }
+        });
+        assert_eq!(kept.seen().len(), ARTIFACTS * 2);
+        // Two, and room for a few more: hyper returns a connection to its pool from another
+        // task, so a request sent at once can find the pool empty and open one.
+        let opened = kept.connections().len();
+        assert!((2..=6).contains(&opened), "{opened} connections");
+    }
+
+    /// The second of three requests fails, and is made again on a connection not used before.
+    /// The third shares the retry's. A `503` is the harder case: its connection still works and
+    /// would be used again if the client were kept.
+    #[test]
+    fn a_retry_opens_a_new_connection_and_the_next_request_reuses_it() {
+        type Verb = fn(&S3Store) -> Result<()>;
+        let verbs: [(&str, Verb); 2] = [
+            ("HEAD", |s| s.has(&hash()).map(|_| ())),
+            ("PUT", |s| Drafts::write(s, Area::Incoming, "x", b"x")),
+        ];
+        for (method, verb) in verbs {
+            for reset in [true, false] {
+                let kept = keep(move |before| match (before, reset) {
+                    (1, true) => Say::Reset,
+                    (1, false) => Say::Status("503 Slow Down"),
+                    _ => Say::Status("200 OK"),
+                });
+                let endpoint = kept.endpoint.clone();
+                bounded(move || {
+                    let s = store("s3://bucket", Some(&endpoint), None);
+                    for _ in 0..3 {
+                        verb(&s).unwrap();
+                        // Long enough for hyper to have put the connection back in its pool.
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                });
+                let on = |n: usize| (n, method.to_string());
+                assert_eq!(
+                    kept.seen(),
+                    [on(0), on(0), on(1), on(1)],
+                    "{method}, reset: {reset}"
+                );
+            }
+        }
     }
 
     /// A listing is signed over its query, so the keys are sorted and `/` is encoded.
@@ -888,6 +1188,7 @@ mod tests {
                 session_token: None,
             }
             .into(),
+            clients: Clients::default(),
             idle: IDLE,
             // A fixed clock, so a signature is a function of its inputs and a golden can pin
             // the canonical request. 2015-08-30T12:36:00Z.

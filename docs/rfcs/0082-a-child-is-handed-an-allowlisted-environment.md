@@ -3,8 +3,8 @@
 - **Status:** Implemented
 - **Track:** I65
 - **Relates to:**
-  - #2245, which this answers, and its epic #2236 (environment variables have no standard).
-    The epic's first open decision chose a denylist now and an allowlist through an RFC.
+  - #2245, which this answers.
+  - #2236 (parent epic, environment variables have no standard). The epic's first open decision chose a denylist now and an allowlist through an RFC.
   - #2237, the denylist. It removed the caller's credentials from a step's process. This RFC
     replaces it with a rule that covers those credentials and everything else.
   - RFC-0026 (the orchestrator layer). Its `reads` give a step exactly the files it declares.

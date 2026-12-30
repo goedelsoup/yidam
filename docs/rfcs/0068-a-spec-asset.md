@@ -3,12 +3,14 @@
 - **Status:** Implemented
 - **Track:** I51
 - **Relates to:**
-  - #1565 (publish the node and ontology schema and conformance cases as a release asset),
-    parent epic #1513
-  - #1510 and RFC-0064, which this was split from. RFC-0064 lets a corpus be produced from
-    outside yidam, and states that a producer "still reads the Rust parser as the spec".
-  - #1501 and RFC-0056 (the calculator kit), the other half of the reach theme
-  - RFC-0016 (the report envelope) and RFC-0065 (a pin names its release)
+  - #1565 (publish the node and ontology schema and conformance cases as a release asset)
+  - #1513 (parent epic)
+  - #1510 (the projected corpus proposal this was split from)
+  - RFC-0064 lets a corpus be produced from outside yidam, and states that a producer "still reads the Rust parser as the spec".
+  - #1501 (the other half of the reach theme)
+  - RFC-0056 (the calculator kit)
+  - RFC-0016 (the report envelope)
+  - RFC-0065 (a template pin names its release)
 - **Versioning layers touched:**
   - **Release.** Each `cli/v*` release gains one asset, `yidam-spec-<version>.tar.gz`, with
     its `.sha256`. It is listed in `SHA256SUMS` and attested like the binaries (§5).

@@ -3,9 +3,11 @@
 - **Status:** Implemented
 - **Track:** I47
 - **Relates to:**
-  - #1510 (a projection mode for generated corpora), parent epic #1513
+  - #1510 (a projection mode for generated corpora)
+  - #1513 (parent epic)
   - #126 (`authorship.yml generated:`, which this subsumes for the corpus directory)
-  - #421 and #1000 (`--root`, and a named root that finds no corpus fails)
+  - #421 (`--root`)
+  - #1000 (a named root that finds no corpus fails)
   - RFC-0033 (vector keys built from the first twelve characters of the genesis hash)
   - RFC-0047 (sealed articles, which read the corpus's history)
   - RFC-0028 §6 (`direction: projected`, an edge whose far side is computed; a different

@@ -280,7 +280,7 @@ fn a_file_whose_name_git_quotes_is_named_as_it_is() {
     produced.sort();
     produced.iter().for_each(|p| write(root, p, "x"));
     commit(root, "extract: outputs");
-    assert_eq!(outputs(root, "main", "phase/p", "p"), produced);
+    assert_eq!(outputs(root, "main", "phase/p", "p").unwrap(), produced);
     assert_eq!(landed_since(root, "main"), produced);
 
     let mut staged = ODD.map(|name| format!("staged/{name}"));

@@ -49,7 +49,7 @@ enum CatalogCommand {
     ///
     /// An artifact fetched from an identifier whose source pack declares an `extract`
     /// transform is read by that transform. Running one needs the `source-transforms`
-    /// feature, which is outside the default build; without it the artifact is reported as
+    /// feature, which is in the default build; without it the artifact is reported as
     /// skipped. A reading already taken is kept. PDF extraction needs the `pdf-text`
     /// feature, which is in the default build.
     ///

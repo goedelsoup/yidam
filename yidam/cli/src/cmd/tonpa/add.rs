@@ -25,6 +25,7 @@ pub async fn cmd_add(
     source: &str,
     name_override: Option<&str>,
     export: Option<&str>,
+    remote: Option<&str>,
     tonpa_dir: &Path,
     config_path: &Path,
     lock_path: &Path,
@@ -40,6 +41,16 @@ pub async fn cmd_add(
             bail!("{}", super::config::export_refusal(&dep, export));
         }
         dep.export = Some(export.to_string());
+    }
+    // A remote is where a pin is fetched from, so only a pinned path has one (#3088).
+    if let Some(remote) = remote {
+        if dep.pinned_path().is_none() {
+            bail!("{}", super::pinned::remote_needs_a_pin(remote));
+        }
+        if let Some(why) = super::pinned::remote_refusal(remote) {
+            bail!("{why}");
+        }
+        dep.remote = Some(remote.to_string());
     }
 
     // A path dependency is declared, not installed. There is nothing to fetch and nothing
@@ -76,13 +87,23 @@ pub async fn cmd_add(
         // Pinned: resolve the commit, write the corpus as it stood there, and lock it.
         if let Some(rev) = dep.rev.clone() {
             refuse_links(tonpa_dir, &name)?;
+            // With a remote and no sibling, the commit is fetched, and `rev` has to be whole.
             let sibling = crate::worktree::sibling(&root_of(tonpa_dir), &rel);
-            let sha = super::pinned::resolve(&sibling, &rev)?;
+            let token = super::install::token_for(&crate::env::Env::process(), &name);
+            let objects = super::pinned::objects(
+                &name,
+                &sibling,
+                dep.remote.as_deref(),
+                &rev,
+                tonpa_dir,
+                token.as_ref(),
+            )?;
+            let sha = super::pinned::resolve(objects.path(), &rev)?;
             println!("Adding {name} at {sha}");
             let locked = super::pinned::materialize(
                 &name,
                 &rel,
-                &sibling,
+                objects.path(),
                 &sha,
                 dep.export.as_deref(),
                 tonpa_dir,
@@ -130,7 +151,9 @@ pub async fn cmd_add(
     // naming it could not be installed from again; the tagged address keeps serving these.
     let resolved_latest = match (&dep.github, &dep.tag) {
         (Some(github), None) => {
-            let tag = latest_tag(&github_base(&crate::env::Env::process())?, github).await?;
+            let env = crate::env::Env::process();
+            let token = super::install::token_for(&env, &name);
+            let tag = latest_tag(&github_base(&env)?, github, token.as_ref()).await?;
             dep.tag = Some(tag.clone());
             Some((github.clone(), tag))
         }

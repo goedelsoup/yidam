@@ -86,10 +86,15 @@ binary replaced by the released one, and `export --format rdf` would start answe
 the capability is absent goes on passing while asserting nothing. It was caught by a derived
 repository reading the change before adopting it, not by anything here (#532).
 
-`yidam-vendor-update` preserves this table across the re-vendor that rewrites everything else
-in the file.
+`yidam-vendor-update` moves the `[yidam]` fields in place and leaves the rest of the file as it is.
 
 [Configuration](configuration.md#yidamtoml) has the field-by-field detail.
+
+### Which commit a new repository starts on
+
+`yidam clone` and `yidam overlay` pin the newest `cli/v*` release the template checkout holds.
+A release has a binary, so `yidam-build` downloads it. `--ref` names another tag, branch or commit.
+With `--ref HEAD` they take the commit the checkout is on, and `yidam-build` compiles an unreleased one.
 
 ### How a derived repo adopts a newer one
 
@@ -105,7 +110,7 @@ there.
 
 [`YIDAM_REF`](configuration.md#install-and-tooling) is in the environment reference.
 
-This re-vendors `.yidam/.vendor/prelude/` and rewrites `.yidam.toml`. Domain content is
+This re-vendors `.yidam/.vendor/prelude/` and moves the pin in `.yidam.toml`. Domain content is
 untouched.
 
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
@@ -117,6 +122,14 @@ bootstrapped, or a later one did. The floor may rise at a major release, and not
 - The corpus's config, or its dependency manifest.
 - A role file, or one of the role's fixtures.
 - A binding or a collation under `.yidam/intersections/`.
+- The capability manifest, or a gather under `.yidam/gathers/`.
+- A seat's declaration under `.yidam/sangha/dispatch/`, against the pin on the seat's own branch.
+- The authorship manifest, or a feed under `.yidam/warehouse/feeds/`.
+- A projection's `corpus.toml`, the `interval:` of a class file, or the `refusals:` of
+  `universal.yml`. The rest of those two YAML files ignores a key it does not know.
+- A source pack's `pack.toml`, whether you wrote it or a re-vendor did.
+- `routes.yml`, or the `policy:` of a kuten profile, in the vendored prelude.
+- The file `yidam serve --oauth` names, against the pin of the corpus it serves.
 
 ```text
 Error: this corpus is pinned to cli/v<later>, newer than this binary (yidam <version>), which may be why it is refused: install cli/v<later>
@@ -131,9 +144,15 @@ These cases get the plain error, with no such line:
 - A repository authored with a newer binary than the one it pins.
 - A pin that is commits past the binary's own release, such as `cli/v<version>+5`. No later release
   holds those commits yet.
-- A role read from an installed dependency, because the installed copy carries no pin.
 - A value of the wrong type, or a word refused by a rule of its own, such as `act` under `[serve]`.
-- Any other file under `.yidam/`, such as `capabilities.toml`.
+- A record the CLI writes, such as a landed derivation or a draft.
+
+A role read from an installed dependency gets a line of its own. The installed copy carries no pin,
+and yours says nothing about it, so the line names no release to install:
+
+```text
+Error: the installed copy of `<name>` does not record the yidam release it was written for, so this binary (yidam <version>) cannot tell whether a later one added what it refuses
+```
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
 Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):
@@ -169,6 +188,12 @@ Only the Rust package is released, tagged `sdk/rust/v{x.y.z}`. The other two are
 their manifests and move with the parity surface; they carry no release tag, because a tag whose
 only meaning is "CI publishes this" would name nothing.
 
+**Two modules of the Rust crate are outside its version promise.** `yidam_core::yaml` and
+`yidam_core::frontmatter` are the CLI's own library, published because the CLI's publish needs
+them. Since `yidam-core` 0.27.0 both are hidden from the crate's documentation and the semver
+check skips them, so any release may change or remove what they hold. Every other module is
+checked as before. Pin an exact version if you read YAML through this crate.
+
 **npm and PyPI were considered and reversed, not deferred.** This table names registries the
 project *delivers to*, never ones it intends to — a registry named in a versioning document is
 read as a promise, and `cargo binstall yidam` once stood in the README for a whole release cycle
@@ -198,7 +223,7 @@ so a VS Code user installs the `.vsix` from the GitHub release, which is why tha
 attached before either registry is tried. Restoring the Marketplace means restoring three things
 together, and a test refuses any subset: the table row, the publish path, and the channel check.
 
-**The CLI's five channels are one artifact reached five ways**, and only the first is built. The
+**The CLI's five channels are one release artifact reached five ways**, and only the first is built. The
 release workflow cross-compiles the default build for four targets and publishes them as
 release assets; `install.sh`, the Homebrew formula, mise's `github:` backend and `cargo binstall`
 all download *those* assets. The two Linux targets also get a `-keyword` asset without
@@ -213,7 +238,7 @@ recently — and an `editor/v*` release ships only a `.vsix`, so the install doe
 fails. See [installation](installation.md#mise).
 
 **`@goedelsoup/yidam-edit` publishes no GitHub release at all**, because npm is its only channel
-and the package *is* the artifact. That makes it the one layer whose version cannot be read off
+and the package *is* the release artifact. That makes it the one layer whose version cannot be read off
 the release list — the channel check resolves it from the `edit/v*` tag instead. `edit/v*` and
 `editor/v*` are four characters apart and disjoint as patterns, so neither tag starts the
 other's workflow; a test holds that, because a workflow firing on the wrong tag publishes

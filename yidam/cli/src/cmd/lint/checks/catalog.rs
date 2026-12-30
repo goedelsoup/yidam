@@ -471,6 +471,16 @@ pub fn catalog_expired(
         .iter()
         .filter_map(|a| {
             let on = resting_clause(resting.get(a.entry.as_str()).copied().unwrap_or(&empty));
+            if let (true, Some(why)) = (a.undatable(), &a.unread) {
+                return Some(Violation::new(
+                    &a.entry,
+                    format!(
+                        "declares a {}-day TTL and no `retrieved:`, and git could not be asked \
+                         when the entry was committed: {why}.{on}",
+                        a.ttl_days.unwrap_or(0)
+                    ),
+                ));
+            }
             if a.undatable() {
                 return Some(Violation::new(
                     &a.entry,
@@ -1338,6 +1348,7 @@ mod tests {
         ttl: Option<u32>,
     ) -> super::super::super::ttl::Age {
         super::super::super::ttl::Age {
+            unread: None,
             entry: entry.to_string(),
             retrieved: retrieved.map(str::to_string),
             dated,

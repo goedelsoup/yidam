@@ -7,7 +7,7 @@ arrows into **Low flow**, then check your prediction against the CLI.
 
 [Start with the diagram](#the-repository) or [choose a question](#where-to-go-next).
 
-[Explore streamflow in your browser](https://goedelsoup.github.io/yidam/main/corpora/streamflow/)
+[Explore streamflow in your browser](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
 to follow along without installing anything. For the commands, [install the CLI](installation.md)
 and start in a directory where you can create a fresh copy.
 
@@ -103,7 +103,7 @@ link, so the Base-flow separation file needs no edit.
 [Enlarge the rename paths](../yidam/web/docs/public/diagrams/gate.svg)
 
 The left path shows what happens if you move only the file. The
-[quickstart](quickstart.md#3-watch-the-gate-stop-you--three-minutes) shows the three errors. Take the right path in your fresh copy.
+[quickstart](quickstart.md#3-find-and-repair-broken-links) shows the three errors. Take the right path in your fresh copy.
 Preview the change first.
 
 ```sh
@@ -170,7 +170,7 @@ For a small start, run `yidam init` in a new empty Git repository.
 [Build your first corpus by hand](first-corpus-by-hand.md) to replace the placeholders
 and write your own genesis commit.
 
-For a repository with inherited guidance and CI, follow the [bootstrap dialogue](quickstart.md#4-make-your-own--the-bootstrap-dialogue).
+For a repository with inherited guidance and CI, follow the [bootstrap dialogue](quickstart.md#design-a-graph-with-an-agent).
 You and an agent decide which classes belong in the domain and which relationships they allow.
 Try drawing one arrow between two examples before you name the relationship.
 Which file should hold the link?

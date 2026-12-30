@@ -475,11 +475,10 @@ fn upgrade_notes_are_staged_as_files_and_not_under_an_unreleased_heading() {
 /// mattering, or the moment it stopped.
 #[test]
 fn a_staged_upgrade_note_refuses_the_tag_and_an_empty_directory_does_not() {
-    // The same arguments `a_version_the_manifest_does_not_declare_is_refused` uses, so the
-    // whole suite makes one release.sh invocation and one packaged-build check. The layer and
-    // version are irrelevant here: this refusal is raised before either is consulted, and a
-    // dry run reports every refusal rather than stopping at the first.
-    let (out, _) = release(&["sdk/rust", "9.9.9"]);
+    // The `editor` layer, because it builds nothing: a `cli` dry run packages the crate, and
+    // the refusal is raised the same way for every layer but `sdk/rust`. The version is
+    // irrelevant: a dry run reports every refusal rather than stopping at the first.
+    let (out, _) = release(&["editor", "9.9.9"]);
 
     let staged = staged_notes();
     let refused = out.contains("staged-upgrade-note");
@@ -499,21 +498,71 @@ fn a_staged_upgrade_note_refuses_the_tag_and_an_empty_directory_does_not() {
     }
 }
 
+/// An `sdk/rust` tag is never refused over a staged note (#3242).
+///
+/// Only `release.yml` prints a filed section, and only on a `cli/v*` tag. The crate is
+/// sometimes released between two CLI releases, when the staged notes are mostly the CLI's.
+/// Refusing then left two ways out: file the CLI's notes under an SDK tag, where no release
+/// prints them, or tag by hand around the script. It met `sdk/rust/v0.27.0` with 67 staged.
+#[test]
+fn an_sdk_tag_is_not_refused_over_a_staged_upgrade_note() {
+    // The invocation `a_version_the_manifest_does_not_declare_is_refused` makes, so the suite
+    // still runs one packaged-build check.
+    let (out, _) = release(&["sdk/rust", "9.9.9"]);
+    assert!(
+        out.contains("version-mismatch"),
+        "the dry run did not get as far as its refusals, so this proves nothing:\n{out}"
+    );
+    assert!(
+        !out.contains("staged-upgrade-note"),
+        "release.sh refused an sdk/rust tag over staged upgrade notes. publish-crates.yml reads \
+         none, and filing them under an SDK tag hides the CLI's notes from its release:\n{out}"
+    );
+}
+
 // ── the filing task ──────────────────────────────────────────────────────────────
 
-/// A scratch repository holding this repository's `docs/upgrading.md` and filing script, plus
-/// the given notes. The script needs a git work tree (it stages its result) and nothing else.
+/// The two files a new range page is registered in.
+const SIDEBAR: &str = "yidam/web/docs/astro.config.mjs";
+const PROSE_BASELINE: &str = "yidam/web/docs/scripts/prose-baseline.json";
+
+/// Every page that holds upgrade notes in the work tree at `root`: `upgrading.md`, then the
+/// range pages `scripts/trim-upgrade-notes.py` moves older releases to.
+fn note_pages(root: &std::path::Path) -> Vec<String> {
+    let mut ranges: Vec<String> = std::fs::read_dir(root.join("docs"))
+        .expect("docs/ lists")
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("upgrading-") && n.ends_with(".md"))
+        .map(|n| format!("docs/{n}"))
+        .collect();
+    ranges.sort();
+    ranges.insert(0, "docs/upgrading.md".to_string());
+    ranges
+}
+
+/// A scratch repository holding this repository's upgrade notes and filing scripts, plus the
+/// given staged notes. The scripts need a git work tree, since they stage their result, and the
+/// two files a new page is registered in.
 fn filing_fixture(notes: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let root = dir.path();
-    for sub in ["docs", "scripts", STAGED_NOTES] {
-        std::fs::create_dir_all(root.join(sub)).expect("a fixture directory");
+    let mut copied = note_pages(&repo_root());
+    copied.extend(
+        [
+            "scripts/file-upgrade-notes.sh",
+            "scripts/trim-upgrade-notes.py",
+            "scripts/upgrade_sections.py",
+            SIDEBAR,
+            PROSE_BASELINE,
+        ]
+        .map(str::to_string),
+    );
+    std::fs::create_dir_all(root.join(STAGED_NOTES)).expect("a fixture directory");
+    for rel in copied {
+        let to = root.join(&rel);
+        std::fs::create_dir_all(to.parent().unwrap()).expect("a fixture directory");
+        std::fs::copy(repo_root().join(&rel), to).expect("a file copies");
     }
-    std::fs::write(root.join("docs/upgrading.md"), read("docs/upgrading.md"))
-        .expect("the document copies");
-    let script = root.join("scripts/file-upgrade-notes.sh");
-    std::fs::copy(repo_root().join("scripts/file-upgrade-notes.sh"), &script)
-        .expect("the script copies");
     for (name, body) in notes {
         std::fs::write(root.join(STAGED_NOTES).join(name), body).expect("a note writes");
     }
@@ -537,16 +586,29 @@ fn file_notes(root: &std::path::Path, tag: &str) -> (String, bool) {
 
 /// The `### ` headings under `## <heading>` in a document, in order.
 fn notes_under(doc: &str, heading: &str) -> Vec<String> {
-    let mut inside = false;
-    let mut out = Vec::new();
-    for line in doc.lines() {
-        if let Some(h) = line.strip_prefix("## ") {
-            inside = h.trim() == heading;
-        } else if let Some(note) = line.strip_prefix("### ").filter(|_| inside) {
-            out.push(note.trim().to_string());
-        }
-    }
-    out
+    let on = upgrade_sections(doc).into_iter();
+    on.filter(|(tag, _)| tag == heading)
+        .flat_map(|(_, notes)| notes)
+        .collect()
+}
+
+/// What `release.yml` puts above the generated list for `tag`: its own command, run in `root`.
+fn published(root: &std::path::Path, tag: &str) -> String {
+    let workflow = read(".github/workflows/release.yml");
+    let command = workflow
+        .split_once("# The lines under `## <tag>`")
+        .and_then(|(_, rest)| rest.split_once("if [ -s upgrade.md ]"))
+        .expect("release.yml writes upgrade.md, under a comment that says what goes in it")
+        .0;
+    let out = common::cleared("bash")
+        .args(["-euc", &format!("#{command}")])
+        .env("GITHUB_REF_NAME", tag)
+        .current_dir(root)
+        .output()
+        .expect("bash runs the workflow's command");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{tag}: {said}");
+    std::fs::read_to_string(root.join("upgrade.md")).expect("upgrade.md is written")
 }
 
 /// Every note staged today is one the filing task accepts, and filing it loses no line of it.
@@ -587,26 +649,13 @@ fn every_staged_upgrade_note_files_whole() {
     let (out, ok) = file_notes(dir.path(), "cli/v99.0.0");
     assert!(ok, "the filing task refuses a staged note:\n{out}");
 
-    let doc = std::fs::read_to_string(dir.path().join("docs/upgrading.md")).expect("reads");
-    let section: String = {
-        let mut inside = false;
-        doc.lines()
-            .filter(|l| {
-                if let Some(h) = l.strip_prefix("## ") {
-                    inside = h.trim() == "cli/v99.0.0";
-                    return false;
-                }
-                inside
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+    let section = published(dir.path(), "cli/v99.0.0");
     for (name, body) in &staged {
         for line in body.lines().filter(|l| !l.trim().is_empty()) {
             assert!(
                 section.lines().any(|l| l == line),
-                "{STAGED_NOTES}/{name}: the line {line:?} did not reach the filed section — \
-                 the release would publish the note without it"
+                "{STAGED_NOTES}/{name}: the line {line:?} is not in what release.yml \
+                 copies — the release would publish the note without it"
             );
         }
     }
@@ -686,7 +735,8 @@ fn filing_again_adds_to_the_existing_section() {
 /// Each shape is one that would go wrong silently if filed: no issue number leaves the order
 /// undefined, no `### ` heading leaves the note without a title, and a `##` heading ends the
 /// release section early — `release.yml` reads up to the next `## `, so what follows it would
-/// reach no release.
+/// reach no release. A code block that never closes runs to the end of the page, so the release
+/// would publish every older note as part of this one.
 #[test]
 fn a_malformed_note_refuses_the_filing_and_changes_nothing() {
     for (name, body, says) in [
@@ -696,6 +746,16 @@ fn a_malformed_note_refuses_the_filing_and_changes_nothing() {
             "13-outer.md",
             "### Fine\n\n## A section of its own\n",
             "split the release section",
+        ),
+        (
+            "15-after-a-long-fence.md",
+            "### Fine\n\n````md\n```\n````\n\n## A section of its own\n",
+            "split the release section",
+        ),
+        (
+            "16-open.md",
+            "### Fine\n\n```md\n## An example\n",
+            "never closed",
         ),
     ] {
         let dir = filing_fixture(&[("1-good.md", "### Good\n\nText.\n"), (name, body)]);
@@ -713,10 +773,320 @@ fn a_malformed_note_refuses_the_filing_and_changes_nothing() {
             "{name}: a refused filing removed a good note"
         );
     }
-    // A `##` inside a fenced block is an example, not a heading.
-    let dir = filing_fixture(&[("14-fenced.md", "### Fine\n\n```md\n## not a heading\n```\n")]);
+}
+
+/// Notes that show a heading in a code block, one for each way a block is written: backticks,
+/// tildes, a fence longer than the one it shows, and a fence inside a list item. Each ends with
+/// a line that is lost if its block is read wrongly.
+const FENCED: [(&str, &str); 8] = [
+    (
+        "8-backticks.md",
+        "### Backticks\n\n```md\n## cli/v0.30.0\n```\n\nEnd 8.\n",
+    ),
+    (
+        "7-tildes.md",
+        "### Tildes\n\n~~~md\n## x\n```\n## x\n~~~\n\nEnd 7.\n",
+    ),
+    (
+        "6-long-backticks.md",
+        "### Long\n\n````md\n```md\n## x\n```\n## x\n````\n\nEnd 6.\n",
+    ),
+    (
+        "5-long-tildes.md",
+        "### Long tildes\n\n~~~~~\n~~~\n## x\n~~~~ x\n## x\n~~~~~~\n\nEnd 5.\n",
+    ),
+    (
+        "4-under-a-bullet.md",
+        "### Bullet\n\n- Write:\n\n  ```md\n  ## x\n  ```\n\nEnd 4.\n",
+    ),
+    (
+        "3-under-a-nested-bullet.md",
+        "### Nested\n\n10. One\n    - Two\n\n      ~~~~\n      ~~~\n      ## x\n      ~~~~\n\nEnd 3.\n",
+    ),
+    // The block opens on the bullet's own line, so what closes it could be taken to open one.
+    (
+        "2-on-the-bullet-line.md",
+        "### On the line\n\n- ```md\n  ## x\n  ```\n\nEnd 2.\n",
+    ),
+    // Markdown ends a block with the list item it is in.
+    (
+        "1-ended-by-its-item.md",
+        "### Ended\n\n- ```md\n  ## x\n\nEnd 1.\n",
+    ),
+];
+
+/// A heading in a code block reaches the release, with everything after it (#3079).
+///
+/// Run with the workflow's own command. It was a program written in the workflow, which stopped
+/// at the first of these and was never run by a test.
+#[test]
+fn a_heading_in_a_code_block_does_not_cut_the_note() {
+    let dir = filing_fixture(&FENCED);
+    let root = dir.path();
+    let (out, ok) = file_notes(root, "cli/v99.0.0");
+    assert!(ok, "{out}");
+    let whole: String = FENCED.iter().map(|(_, body)| format!("\n{body}")).collect();
+    assert_eq!(published(root, "cli/v99.0.0").trim_end(), whole.trim_end());
+
+    // The trim reads the same headings: the section moves whole, and nothing in it is taken for
+    // a release that already has its notes on another page.
+    for tag in ["cli/v99.1.0", "cli/v99.2.0", "cli/v99.3.0"] {
+        std::fs::write(
+            root.join(STAGED_NOTES).join("1-note.md"),
+            "### Next\n\nText.\n",
+        )
+        .unwrap();
+        let (out, ok) = file_notes(root, tag);
+        assert!(ok, "filing {tag} failed:\n{out}");
+    }
+    let after = release_sections(root);
+    assert_eq!(
+        tags_on(&after, "docs/upgrading-99-0-to-99-4.md"),
+        ["cli/v99.0.0"],
+        "the section took older releases with it"
+    );
+    let moved: Vec<_> = after
+        .iter()
+        .filter(|(_, t, _)| t == "cli/v99.0.0")
+        .collect();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].0, "docs/upgrading-99-0-to-99-4.md");
+    assert_eq!(moved[0].2.trim(), whole.trim());
+
+    // And the gates place the notes after an example under the release that holds them.
+    let page = std::fs::read_to_string(root.join(&moved[0].0)).unwrap();
+    assert_eq!(
+        notes_under(&page, "cli/v99.0.0"),
+        FENCED.map(|(_, b)| b[4..b.find('\n').unwrap()].to_string())
+    );
+}
+
+/// A release with no notes publishes the generated list alone, so nothing is printed and nothing
+/// is refused.
+#[test]
+fn a_release_with_no_notes_publishes_none() {
+    let dir = filing_fixture(&[]);
+    assert_eq!(published(dir.path(), "cli/v99.0.0"), "");
+    // `.` is not any character, and a tag is not found by its beginning.
+    assert_eq!(published(dir.path(), "cli/v0.3"), "");
+}
+
+/// A second filing goes under the release's heading, not under an example of that heading.
+#[test]
+fn filing_again_does_not_file_into_an_example() {
+    let first = "### First\n\n```md\n## cli/v99.0.0\n```\n";
+    let dir = filing_fixture(&[("1000-first.md", first)]);
+    assert!(file_notes(dir.path(), "cli/v99.0.0").1);
+    let late = "### Late\n\nMerged after.\n";
+    std::fs::write(dir.path().join(STAGED_NOTES).join("1001-late.md"), late).unwrap();
     let (out, ok) = file_notes(dir.path(), "cli/v99.0.0");
-    assert!(ok, "a fenced `##` was read as a heading:\n{out}");
+    assert!(ok, "{out}");
+    assert_eq!(
+        published(dir.path(), "cli/v99.0.0").trim_end(),
+        format!("\n{late}\n{first}").trim_end()
+    );
+}
+
+// ── the page is trimmed as it grows (#2784) ──────────────────────────────────────
+
+/// How many minor series `docs/upgrading.md` keeps, stated here as well as in the script so that
+/// changing it is a decision made twice.
+const KEPT_SERIES: usize = 3;
+
+/// A release tag's numbers, or `None` for a heading that is not a `cli/v*` release.
+fn numbers(tag: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = tag.strip_prefix("cli/v")?.split('.').map(|n| n.parse());
+    Some((
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    ))
+}
+
+/// Each `## cli/v…` section in `root`, as (page, tag, text), in the order the pages hold them.
+fn release_sections(root: &std::path::Path) -> Vec<(String, String, String)> {
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for page in note_pages(root) {
+        let mut inside = false;
+        let held = std::fs::read_to_string(root.join(&page)).unwrap();
+        let mut headings = common::note_headings(&held).into_iter().peekable();
+        for (n, line) in held.lines().enumerate() {
+            let heading = headings.next_if(|(at, _)| *at == n + 1);
+            if let Some(tag) = heading.as_ref().and_then(|(_, h)| h.strip_prefix("## ")) {
+                inside = numbers(tag).is_some();
+                if inside {
+                    out.push((page.clone(), tag.to_string(), String::new()));
+                }
+            } else if inside {
+                let text = &mut out.last_mut().unwrap().2;
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    for (_, _, text) in &mut out {
+        text.truncate(text.trim_end().len());
+    }
+    out
+}
+
+/// The tags on one page, in order.
+fn tags_on(sections: &[(String, String, String)], page: &str) -> Vec<String> {
+    let on = sections.iter().filter(|(p, _, _)| p == page);
+    on.map(|(_, tag, _)| tag.clone()).collect()
+}
+
+/// The pages as committed are what the trim would leave, and hold to the rule it states.
+///
+/// The first half catches a hand edit: a section moved to the wrong page, an index row or a
+/// sidebar entry missing. The second does not ask the script, so that a script which stopped
+/// trimming would not agree with itself.
+#[test]
+fn the_upgrade_notes_are_already_trimmed() {
+    let dir = filing_fixture(&[]);
+    let root = dir.path();
+    let sections = release_sections(root);
+    let main = tags_on(&sections, "docs/upgrading.md");
+
+    let run = common::cleared("python3")
+        .args(["scripts/trim-upgrade-notes.py", "--filed", &main[0]])
+        .current_dir(root)
+        .output()
+        .expect("python3 runs the trim");
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "the trim refuses this tree:\n{said}");
+    assert_eq!(
+        said, "",
+        "the pages are not as the trim leaves them; run scripts/trim-upgrade-notes.py"
+    );
+
+    // The first section may be a patch to an older series that was filed last.
+    let mut series: Vec<_> = main[1..]
+        .iter()
+        .map(|t| numbers(t).map(|(major, minor, _)| (major, minor)))
+        .collect();
+    series.dedup();
+    assert!(
+        series.len() <= KEPT_SERIES,
+        "docs/upgrading.md holds more than {KEPT_SERIES} minor series: {main:?}"
+    );
+
+    let mut tags: Vec<_> = sections.iter().map(|(_, tag, _)| tag).collect();
+    let held = tags.len();
+    tags.sort();
+    tags.dedup();
+    assert_eq!(tags.len(), held, "a release has its notes in two places");
+    assert!(held >= 30, "only {held} release sections were read");
+}
+
+/// Filing a release moves what is no longer among the newest, and changes no byte of any note.
+///
+/// Three releases are cut in a row, so the last must make a page nothing here has yet: that page
+/// is registered by the same run, or the docs build fails on the release commit.
+#[test]
+fn filing_a_release_moves_the_oldest_to_its_range_page() {
+    let dir = filing_fixture(&[]);
+    let root = dir.path();
+    let before = release_sections(root);
+
+    for tag in ["cli/v98.4.0", "cli/v98.5.0", "cli/v98.6.0", "cli/v99.0.0"] {
+        std::fs::write(
+            root.join(STAGED_NOTES).join("1-note.md"),
+            format!("### About {tag}\n\nText. See [the reference](cli-reference.md).\n"),
+        )
+        .unwrap();
+        let (out, ok) = file_notes(root, tag);
+        assert!(ok, "filing {tag} failed:\n{out}");
+    }
+
+    let after = release_sections(root);
+    assert_eq!(
+        tags_on(&after, "docs/upgrading.md"),
+        ["cli/v99.0.0", "cli/v98.6.0", "cli/v98.5.0"]
+    );
+    let new_page = "docs/upgrading-98-0-to-98-4.md";
+    assert_eq!(tags_on(&after, new_page), ["cli/v98.4.0"]);
+
+    for (_, tag, text) in &before {
+        let now: Vec<_> = after.iter().filter(|(_, t, _)| t == tag).collect();
+        assert_eq!(now.len(), 1, "{tag} is in {} places", now.len());
+        assert_eq!(&now[0].2, text, "{tag}: moving its notes changed them");
+    }
+    for page in note_pages(root).iter().skip(1) {
+        let tags = tags_on(&after, page);
+        assert!(
+            tags.windows(2).all(|w| numbers(&w[0]) > numbers(&w[1])),
+            "{page} is not newest first: {tags:?}"
+        );
+    }
+
+    // Reachable from the page it left, and known to the site and to the prose gate.
+    let main = std::fs::read_to_string(root.join("docs/upgrading.md")).unwrap();
+    assert!(
+        main.contains("(upgrading-98-0-to-98-4.md#cliv9840)"),
+        "{main}"
+    );
+    for registry in [SIDEBAR, PROSE_BASELINE] {
+        let text = std::fs::read_to_string(root.join(registry)).unwrap();
+        assert!(
+            text.contains("upgrading-98-0-to-98-4"),
+            "{registry} was not given the new page"
+        );
+    }
+    let unstaged = common::git::out(root, &["diff", "--name-only"]);
+    assert_eq!(unstaged, "", "the move must be staged with the filing");
+}
+
+/// The release being cut stays where `release.yml` reads it, even when it patches an old series.
+#[test]
+fn a_patch_to_an_old_series_stays_until_the_next_release() {
+    let dir = filing_fixture(&[("1-patch.md", "### A patch\n\nText.\n")]);
+    let root = dir.path();
+    let (out, ok) = file_notes(root, "cli/v0.30.9");
+    assert!(ok, "{out}");
+    assert_eq!(
+        tags_on(&release_sections(root), "docs/upgrading.md")[0],
+        "cli/v0.30.9"
+    );
+
+    std::fs::write(
+        root.join(STAGED_NOTES).join("2-next.md"),
+        "### Next\n\nText.\n",
+    )
+    .unwrap();
+    assert!(file_notes(root, "cli/v99.0.0").1);
+    let tags = tags_on(&release_sections(root), "docs/upgrading-0-30-to-0-34.md");
+    let at = tags.iter().position(|t| t == "cli/v0.30.9");
+    assert_eq!(
+        at.map(|i| tags[i + 1].as_str()),
+        Some("cli/v0.30.0"),
+        "{tags:?}"
+    );
+}
+
+/// A tree the trim cannot place refuses the filing before a note is written.
+#[test]
+fn a_trim_that_would_be_refused_refuses_the_filing_and_changes_nothing() {
+    let note = [("1-good.md", "### Good\n\nText.\n")];
+    let dir = filing_fixture(&note);
+    let root = dir.path();
+    let config = std::fs::read_to_string(root.join(SIDEBAR)).unwrap();
+    std::fs::write(
+        root.join(SIDEBAR),
+        config.replace("// trim-upgrade-notes\n", "\n"),
+    )
+    .unwrap();
+    let before = std::fs::read_to_string(root.join("docs/upgrading.md")).unwrap();
+    let (out, ok) = file_notes(root, "cli/v99.0.0");
+    assert!(!ok && out.contains(SIDEBAR), "{out}");
+
+    // And a release whose notes have already moved is not given a second section.
+    std::fs::write(root.join(SIDEBAR), config).unwrap();
+    let (out, ok) = file_notes(root, "cli/v0.30.0");
+    assert!(!ok && out.contains("already has its notes on"), "{out}");
+    let after = std::fs::read_to_string(root.join("docs/upgrading.md")).unwrap();
+    assert_eq!(before, after, "a refused filing changed the document");
+    assert!(root.join(STAGED_NOTES).join("1-good.md").exists());
 }
 
 /// The release must publish the note for the tag it is cutting, and must not lose the list.
@@ -735,8 +1105,8 @@ fn the_release_publishes_the_upgrade_note_for_the_tag_it_cuts() {
         .join("\n");
 
     assert!(
-        commands.contains("docs/upgrading.md"),
-        "release.yml never reads docs/upgrading.md, so a filed upgrade note reaches the docs \
+        commands.contains("scripts/upgrade_sections.py \"$GITHUB_REF_NAME\" > upgrade.md"),
+        "release.yml never reads docs/upgrading.md's section for the tag, so a filed upgrade note reaches the docs \
          site and not the release anyone is reading before they upgrade"
     );
     assert!(
@@ -768,13 +1138,23 @@ fn git_out(args: &[&str]) -> std::process::Output {
     common::git::raw(&repo_root(), args)
 }
 
-/// The `## ` sections of `docs/upgrading.md` at HEAD, each with its `### ` note headings.
+/// Every page of upgrade notes HEAD carries, the range pages included.
+fn pages_at_head() -> Vec<String> {
+    let listed = common::git::raw(&repo_root(), &["ls-tree", "--name-only", "HEAD:docs"]);
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter(|n| *n == "upgrading.md" || (n.starts_with("upgrading-") && n.ends_with(".md")))
+        .map(|n| format!("docs/{n}"))
+        .collect()
+}
+
+/// The `## ` sections of one page, each with its `### ` note headings.
 ///
 /// **Discovered, not listed.** A hardcoded set of tags stops covering new releases without
 /// ever going red — the shape #680 is about one layer up.
-fn upgrade_sections() -> Vec<(String, Vec<String>)> {
+fn upgrade_sections(page: &str) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    for line in at_head("docs/upgrading.md").lines() {
+    for (_, line) in common::note_headings(page) {
         if let Some(heading) = line.strip_prefix("## ") {
             out.push((heading.trim().to_string(), Vec::new()));
         } else if let Some(note) = line.strip_prefix("### ") {
@@ -788,11 +1168,8 @@ fn upgrade_sections() -> Vec<(String, Vec<String>)> {
 
 /// A note filed under a release that had already shipped reaches no release at all.
 ///
-/// `release.yml` reads the section matching the tag **at tag time**:
-///
-/// ```sh
-/// awk '/^## '"$GITHUB_REF_NAME"'$/{inside=1;next} /^## /{inside=0} inside' docs/upgrading.md
-/// ```
+/// `release.yml` reads the section matching the tag **at tag time**, with
+/// `scripts/upgrade_sections.py`.
 ///
 /// So a note written after `cli/v0.10.0` was tagged and filed under `## cli/v0.10.0` was
 /// generated-and-published before it existed, and the next tag reads a different heading. It is
@@ -822,7 +1199,19 @@ fn no_upgrade_note_is_filed_under_a_release_that_already_shipped() {
          (`git fetch --tags`) rather than reading this as a pass."
     );
 
-    let sections = upgrade_sections();
+    // Older releases move to range pages (#2784), and a note is no better placed for having moved.
+    let pages = pages_at_head();
+    let mut sections = Vec::new();
+    for page in &pages {
+        let on = upgrade_sections(&at_head(page));
+        // Asked of each page: `upgrading.md` alone clears the floor below, so a page this could
+        // not read would go unnoticed.
+        assert!(
+            on.iter().any(|(_, notes)| !notes.is_empty()),
+            "no note was read from {page}"
+        );
+        sections.extend(on);
+    }
     let mut checked = 0usize;
     let mut stranded: Vec<String> = Vec::new();
 
@@ -846,14 +1235,13 @@ fn no_upgrade_note_is_filed_under_a_release_that_already_shipped() {
             // string — not the latest. A later typo fix or reflow of an already-correct note
             // must not fail, and moving a stranded note into the right section must pass, which
             // is what makes the repair verifiable.
-            let log = git_out(&[
-                "log",
-                "--format=%H",
-                "-S",
-                &format!("### {note}"),
-                "--",
-                "docs/upgrading.md",
-            ]);
+            //
+            // Over every page, not only the one that holds it: a note that was moved has its
+            // introduction in the history of the page it left.
+            let introduced = format!("### {note}");
+            let mut args = vec!["log", "--format=%H", "-S", &introduced, "--"];
+            args.extend(pages.iter().map(String::as_str));
+            let log = git_out(&args);
             let commits = String::from_utf8_lossy(&log.stdout);
             let Some(introduced) = commits.split_whitespace().last() else {
                 // A heading `-S` cannot find is one this test cannot place. Reported, because
@@ -896,7 +1284,7 @@ fn no_upgrade_note_is_filed_under_a_release_that_already_shipped() {
 /// A job that runs the CLI test suite must check out tags and history.
 ///
 /// Part of that suite reads *this repository's* git rather than a fixture: the misfiled-note gate
-/// above resolves `cli/v*` tags and walks `docs/upgrading.md` with `git log -S`. `actions/checkout`
+/// above resolves `cli/v*` tags and walks the upgrade notes with `git log -S`. `actions/checkout`
 /// is shallow and tagless by default, so a job with a bare checkout cannot answer, and the gate
 /// refuses — by design, rather than passing over nothing.
 ///

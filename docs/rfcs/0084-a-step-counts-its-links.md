@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I67
 - **Relates to:**
-  - #2298, which this answers, and its epic #2313 (uses outside research).
+  - #2298, which this answers.
+  - #2313 (parent epic, uses outside research).
   - RFC-0018 (the query surface). Its third exclusion declines aggregation. This RFC amends
     that exclusion for one count, and leaves the other six as they are.
   - RFC-0072 (an edge declares how many). Its bound and this predicate count the same thing:

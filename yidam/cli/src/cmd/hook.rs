@@ -36,6 +36,13 @@
 //! `vendor-guard`, `commit-subject` and `lint-edit` (#2555) answer a harness's `PreToolUse` and
 //! `PostToolUse`. They share the harness formats here and nothing of the round. See [`tools`].
 //!
+//! # A slow read costs one part of a round
+//!
+//! A hook past its scaffolded timeout is killed, and the turn waits for all of it. So both hooks
+//! stop reading at [`limit::READ_SECS`], record the round with what they have, and say which
+//! part they did not read (#2724). Such a round keeps its fingerprint like any other: the next
+//! stop is silent until something moves, and does not spend the same time on the same tree again.
+//!
 //! # Cheap when nothing moved
 //!
 //! Stop fires after every turn, and a `cycle` read cost 0.6 s to 5.6 s on the corpora
@@ -46,9 +53,10 @@ use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Read as _};
 use std::path::{Path, PathBuf};
 
+use super::cycle::limit::{self, Limit};
 use super::cycle::round::{self, Round, SinceLast};
 use super::cycle::session;
-use super::cycle::{read_cycle_with, render_brief, BRIEF_BUDGET};
+use super::cycle::{render_brief, CycleReport, BRIEF_BUDGET};
 
 mod shell;
 mod tools;
@@ -288,13 +296,16 @@ pub(crate) fn hook(
     named: Option<Harness>,
     unless_wired: bool,
 ) -> anyhow::Result<()> {
+    // Counted from here, because the harness has been counting since before it.
+    let limit = Limit::hook();
     let input = read_input();
     let env = crate::env::Env::process();
     let harness = Harness::choose(named, &input);
-    let session =
-        |event: fn(&Path, Harness, &serde_json::Value, &crate::env::Env) -> Option<String>| {
-            let root = hook_root(root, &input, &env, harness).ok()?;
-            event(&root, harness, &input, &env)
+    let mut read = None;
+    let mut session =
+        |event: &dyn Fn(&Path, &serde_json::Value, &crate::env::Env) -> Option<String>| {
+            let root = read.insert(hook_root(root, &input, &env, harness).ok()?);
+            event(root, &input, &env)
         };
     let out = match event {
         HookEvent::SessionStart
@@ -304,7 +315,7 @@ pub(crate) fn hook(
         {
             None
         }
-        HookEvent::SessionStart => session(|root, harness, input, env| {
+        HookEvent::SessionStart => session(&|root, input, env| {
             let today = crate::dates::today_days();
             session_start(
                 root,
@@ -313,10 +324,11 @@ pub(crate) fn hook(
                 env,
                 today,
                 super::cycle::session::now_secs(),
+                &limit,
             )
         }),
-        HookEvent::Stop => session(|root, harness, input, _| {
-            stop(root, harness, input, crate::dates::today_days())
+        HookEvent::Stop => session(&|root, input, _| {
+            stop(root, harness, input, crate::dates::today_days(), &limit)
         }),
         HookEvent::VendorGuard => tools::vendor_guard(harness, &input),
         HookEvent::CommitSubject => tools::commit_subject(harness, &input),
@@ -324,6 +336,9 @@ pub(crate) fn hook(
     };
     if let Some(out) = out.or_else(|| harness.silence()) {
         println!("{out}");
+    }
+    if let Some(root) = read {
+        limit::clear_scratch(&root);
     }
     Ok(())
 }
@@ -342,19 +357,24 @@ fn read_input() -> serde_json::Value {
     serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
 }
 
-/// The round as read now, with the fingerprint taken **before** the read: a file changed
-/// mid-read then makes the next stop's fingerprint differ, never match a round that missed it.
+/// The round as read now, as much of it as `limit` allows.
+///
+/// `fingerprint` is the caller's, taken **before** the read: a file changed mid-read then makes
+/// the next stop's fingerprint differ, never match a round that missed it.
 ///
 /// The template clock reads the listing the hooks kept, refreshed at most once a day and then
 /// for two seconds at most (#2257): the one network read in a `cycle` is the one part of it
 /// whose cost the machine does not decide, and a hook killed at its timeout prints nothing.
-fn read_round(root: &Path, today: i64) -> Option<(super::cycle::CycleReport, Round)> {
-    crate::paths::require_yidam_repo(root).ok()?;
-    let fingerprint = round::fingerprint(root, today);
+fn read_round(
+    root: &Path,
+    today: i64,
+    fingerprint: Option<String>,
+    limit: &Limit,
+) -> Option<(CycleReport, Round)> {
     let origin = crate::cmd::due::TemplateRead::Kept {
         now_secs: session::now_secs(),
     };
-    let report = read_cycle_with(root, false, today, origin).ok()?;
+    let report = limit::read_within(root, today, origin, limit)?;
     let mut now = Round::of(root, &report);
     now.fingerprint = fingerprint;
     Some((report, now))
@@ -371,15 +391,16 @@ pub(crate) fn session_start(
     env: &crate::env::Env,
     today: i64,
     now_secs: u64,
+    limit: &Limit,
 ) -> Option<String> {
-    let (mut report, now) = read_round(root, today)?;
+    crate::paths::require_yidam_repo(root).ok()?;
+    let fingerprint = round::fingerprint(root, today);
+    let (mut report, mut now) = read_round(root, today, fingerprint, limit)?;
     let source = harness.source(input);
     let ledger = session::begin(root, env, now_secs, source);
-    match round::load(root, now.branch.as_deref()) {
-        Ok(Some(last)) => report.since_last = Some(SinceLast::between(&last, &now)),
-        Ok(None) => report.since_last_unread = Some(round::no_record(now.branch.as_deref())),
-        Err(why) => report.since_last_unread = Some(why),
-    }
+    let last = round::load(root, now.branch.as_deref());
+    now.carry(last.as_ref().ok().and_then(Option::as_ref));
+    report.compare(last, &now);
     // A record that cannot be written costs the next stop its comparison, not this brief.
     let _ = round::store(root, &now);
     Some(harness.session_start_output(render_brief(
@@ -390,46 +411,63 @@ pub(crate) fn session_start(
     )))
 }
 
-/// What moved this turn, worded for the harness, and the round recorded. `None` when nothing
-/// moved, when there was no round to compare with, or when the harness skips this stop.
+/// What moved this turn and what was not read, worded for the harness, and the round recorded.
+/// `None` when nothing moved or there was no round to compare with, and all of it was read; and
+/// when the harness skips this stop.
 pub(crate) fn stop(
     root: &Path,
     harness: Harness,
     input: &serde_json::Value,
     today: i64,
+    limit: &Limit,
 ) -> Option<String> {
     if harness.skips_stop(input) {
         return None;
     }
-    stop_message(root, today).and_then(|m| harness.stop_output(&m))
+    stop_message(root, today, limit).and_then(|m| harness.stop_output(&m))
 }
 
 /// The plain text of what moved since the last round, with the round recorded: the logic
 /// every harness shares.
-fn stop_message(root: &Path, today: i64) -> Option<String> {
+fn stop_message(root: &Path, today: i64, limit: &Limit) -> Option<String> {
     crate::paths::require_yidam_repo(root).ok()?;
     let branch = crate::cmd::propose::write::current_branch(root);
     let last = round::load(root, branch.as_deref()).ok().flatten();
-    if let Some(last) = &last {
-        if last.fingerprint.is_some() && last.fingerprint == round::fingerprint(root, today) {
-            return None;
-        }
+    let fingerprint = round::fingerprint(root, today);
+    if last
+        .as_ref()
+        .is_some_and(|last| last.fingerprint.is_some() && last.fingerprint == fingerprint)
+    {
+        return None;
     }
     // A kill at the scaffolded timeout leaves this marker and nothing else (#2217); `yidam doctor`
     // reads it. Cleared on every path that returns from the read.
     round::mark_started(root, branch.as_deref());
-    let read = read_round(root, today);
-    if let Some((_, now)) = &read {
+    let mut read = read_round(root, today, fingerprint, limit);
+    if let Some((_, now)) = &mut read {
+        now.carry(last.as_ref());
         let _ = round::store(root, now);
     }
     round::clear_started(root, branch.as_deref());
     let (report, now) = read?;
-    let delta = SinceLast::between(last.as_ref()?, &now);
+    let moved = last
+        .and_then(|last| SinceLast::of(&last, &now).ok())
+        .and_then(|delta| moved_message(&delta, &report));
+    let unread = (!now.unread.is_empty()).then(|| round::not_read(&now.unread));
+    match (moved, unread) {
+        (Some(moved), Some(unread)) => Some(format!("{moved}\n{unread}")),
+        (None, Some(unread)) => Some(format!("yidam: {unread}")),
+        (moved, None) => moved,
+    }
+}
+
+/// The delta as a stop words it. `None` when nothing moved.
+fn moved_message(delta: &SinceLast, report: &CycleReport) -> Option<String> {
     let lines = delta.lines();
     if lines.is_empty() {
         return None;
     }
-    let mut msg = format!("yidam: since the round at {}", delta.short_head());
+    let mut msg = format!("yidam: since the round at {}", delta.since());
     for l in lines.iter().take(STOP_LINES) {
         msg.push_str("\n  ");
         msg.push_str(l);

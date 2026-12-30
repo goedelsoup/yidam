@@ -703,6 +703,25 @@ pub struct DueConfig {
     /// superseded_after = 14
     /// ```
     pub superseded_after: Option<u32>,
+    /// The relationships by which a node rests on what it links to, for the `superseded` clock
+    /// (#2874).
+    ///
+    /// **The corpus names them, because nothing else says.** A class declares a relationship's
+    /// name and its two ends, and not whether the one supports the other. Each name is one the
+    /// classes already license, read in the direction a link is written: the node that writes
+    /// `depends-on` rests on its target.
+    ///
+    /// Named, the clock also lists each node resting on one that cites a changed source, until a
+    /// commit touches it at or after the one that touched the citing node. Absent, the clock looks
+    /// one link out from the source, as it always has.
+    ///
+    /// ```toml
+    /// [due]
+    /// superseded_after = 14
+    /// rests_on = ["depends-on"]
+    /// ```
+    #[serde(default)]
+    pub rests_on: Vec<String>,
     /// Days an open ask may stand against a pin its corpus has since moved from before it is
     /// due a re-read (#1467).
     ///
@@ -1166,6 +1185,26 @@ pub struct ServeConfig {
     /// ```
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    /// Whether an HTTP server started against this corpus announces itself to the other
+    /// programs its user runs (RFC-0104), or the bind decides when absent.
+    ///
+    /// **Absent is not `false`.** With no key a server on loopback announces and one on any
+    /// other bind does not, because the first is started by hand and the second is a
+    /// deployment. `false` is for a corpus whose servers should never be listed, and `true`
+    /// for one whose deployment has a reader on the same machine. `--announce` and
+    /// `--no-announce` override it for one run, and `YIDAM_SERVE_ANNOUNCE` for one person.
+    ///
+    /// The announcement is one file outside the checkout, readable by the user who started
+    /// the server, and it never holds a token.
+    ///
+    /// ```toml
+    /// [serve]
+    /// announce = false
+    /// ```
+    // Read by the HTTP transport, which a light build does not have.
+    #[cfg_attr(not(feature = "serve-http"), allow(dead_code))]
+    #[serde(default)]
+    pub announce: Option<bool>,
     /// `[serve.oauth]`: what this corpus says about the people an OAuth subject names (#427).
     ///
     /// Only the corpus half. The identity provider a deployment trusts — its issuer, its keys,

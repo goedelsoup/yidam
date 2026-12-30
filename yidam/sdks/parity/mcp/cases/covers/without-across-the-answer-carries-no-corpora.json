@@ -1,0 +1,24 @@
+{
+  "tool": "covers",
+  "why": "`across` absent is `across` false, and the answer is then the one this tool gave before the argument existed. `telemetry` is matched, because installed nodes are in the one vocabulary a plain call reads, and nothing says which corpus: the row has no `corpora` key and the answer no `across` key. Absent and not null, so a client written against the earlier contract reads the same object.",
+  "call": {
+    "question": "telemetry"
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "covered"
+    ],
+    "equalsAt": {
+      "covered": true,
+      "words.0.matched": true
+    },
+    "absentAt": [
+      "across",
+      "words.0.corpora"
+    ],
+    "count": {
+      "words": 1
+    }
+  }
+}

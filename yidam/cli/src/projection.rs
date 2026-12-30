@@ -149,7 +149,8 @@ fn remedy(generated_by: &str) -> String {
 pub fn declared_id(root: &Path, generated_by: &str) -> Result<String> {
     let path = root.join(CORPUS_TOML);
     match std::fs::read_to_string(&path) {
-        Ok(text) => parse_declared_id(&text, generated_by),
+        Ok(text) => parse_declared_id(&text, generated_by)
+            .map_err(|e| crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf()))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!(
             "this corpus is a projection and {CORPUS_TOML} is missing, so it has no name to be \
              published under.\n  {}.",

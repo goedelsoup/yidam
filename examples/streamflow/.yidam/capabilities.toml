@@ -79,10 +79,10 @@ verb   = "compute"
 # executor enforces on the way out.
 #
 # It is *beside* `travel-tier` and not a replacement for it, and that is a property of the
-# feature and not a preference. `calculators-gluon` is outside the default set, so the released
-# binary declines this step by name and commits nothing — which is the right behaviour and also
-# the reason the shell arm has to stay: a corpus whose only route to the chain rule was a typed
-# one would have no route to it in most builds. Two arms over one rule is what the reference
+# feature and not a preference. `calculators-gluon` is a feature a build can leave out, and a
+# release before `cli/v0.38.0` did. Such a binary declines this step by name and commits nothing —
+# which is the right behaviour and also the reason the shell arm has to stay: a corpus whose only
+# route to the chain rule was a typed one would have no route to it in those builds. Two arms over one rule is what the reference
 # case is for.
 #
 # It declares no `after`. It is not the pipeline's second stage and nothing reads it; it reads

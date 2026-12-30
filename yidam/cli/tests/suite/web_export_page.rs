@@ -163,7 +163,10 @@ const edges = () => $('detail').all((c) => c.classes.has('rel')).map((r) => [r.t
 const shown = (group) => $('detail').children
   .filter((c) => (group ? c.tag === 'details' && c.textContent.startsWith(group) : c.tag !== 'details'))
   .map((c) => c.textContent).join('\n');
-const panel = () => ({ open: $('panel').classes.has('open'), text: shown(''), edges: edges(), links: links($('detail')),
+// Every link drawn inside a stretch of prose: its words, and where it leads.
+const said = () => $('detail').all((c) => c.classes.has('prose'))
+  .flatMap((c) => c.all((a) => a.tag === 'a')).map((a) => [a.textContent, a.href]);
+const panel = () => ({ open: $('panel').classes.has('open'), text: shown(''), edges: edges(), links: links($('detail')), said: said(),
                        claims: $('detail').all((c) => c.parent.tag === 'p' && c.classes.has('marker')).length,
                        fields: $('detail').all((c) => c.tag === 'dt').map((t) => [t.textContent, t.parent.children[t.parent.children.indexOf(t) + 1].textContent]),
                        stated: shown('claims ·'), written: shown('the file as written') });
@@ -188,7 +191,7 @@ const closed = { open: panel().open, hash };
 $('query').value = site.query;
 for (const f of $('query').on.input) f();
 await settle(300);
-const results = { links: links($('results')), text: $('results').textContent, browseHidden: $('browse').classes.has('hidden') };
+const results = { links: links($('results')), anchors: $('results').all((c) => c.tag === 'a').length, text: $('results').textContent, browseHidden: $('browse').classes.has('hidden') };
 const before = { fetched: [...asked.fetched], imported: [...asked.imported] };
 const offer = $('semantic').all((c) => c.tag === 'button')[0];
 const semantic = { offered: !!offer, note: $('semantic').textContent };
@@ -633,6 +636,97 @@ fn corpus_text_is_shown_as_the_text_it_is() {
     }
 }
 
+/// A relative link in prose opens the entry it names. It was shown as raw Markdown, so a corpus
+/// that cites its sources beside its sentences read as a page of paths.
+#[test]
+fn a_relative_link_in_prose_opens_its_entry() {
+    let source = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = source.path().join(".yidam").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("config.toml", "");
+    for class in ["sign", "site"] {
+        write(
+            &format!("corpus/{class}.ont.yml"),
+            &format!("class: {class}\nlabel: {class}\n"),
+        );
+    }
+    let node = |class: &str, name: &str, description: &str| {
+        write(
+            &format!("corpus/{class}/{name}.yml"),
+            &format!(
+                "class: {class}\nlabel: {name}\ndescription: |\n  {}\nlinks:\n  \
+                 - target: ../{class}.ont.yml\n    relationship: instance-of\n",
+                description.replace('\n', "\n  ")
+            ),
+        );
+    };
+    node(
+        "sign",
+        "one",
+        "Cited. [verified] [A source](../../catalog/a.md) and **[in bold](two.yml)**.\n\n\
+         - [`other` class](../site/here.yml#L3-L4)\n\
+         - [titled](<../../catalog/a.md> \"A title\")\n\
+         - [from the root](../../../.yidam/catalog/a.md)\n\
+         - [verified](two.yml)\n\n\
+         Off the page: [a class](../site.ont.yml), [a program](../../computed/x.yml), \
+         [gone](../../catalog/gone.md), [a heading](#part), [rooted](/catalog/a.md), \
+         [outside](../../../../../.yidam/catalog/a.md), ![a picture](p.png).\n\n\
+         [The web](https://example.org/a), [mail](mailto:a@example.org), \
+         `[in code](two.yml)` and it is [open].",
+    );
+    node("sign", "two", "Plain.");
+    node("site", "here", "Plain.");
+    write(
+        "catalog/a.md",
+        "---\nname: A\n---\n[Its sign](../corpus/sign/one.yml), [beside it](b.md)\n",
+    );
+    write("catalog/b.md", "---\nname: B\n---\nPlain.\n");
+    let page = open(source.path(), json!({ "query": "cited" }));
+
+    let one = &page.shown["opened"]["#sign/one"];
+    assert_eq!(
+        one["said"],
+        json!([
+            ["A source", "#catalog/a.md"],
+            ["in bold", "#sign/two"],
+            ["other class", "#site/here"],
+            ["titled", "#catalog/a.md"],
+            ["from the root", "#catalog/a.md"],
+            ["verified", "#sign/two"],
+            ["The web", "https://example.org/a"],
+        ])
+    );
+    let text = one["text"].as_str().unwrap();
+    for shown in [
+        "Cited. [verified] A source and in bold.",
+        "Off the page: a class, a program, gone, a heading, rooted, outside, a picture.",
+        "The web, [mail](mailto:a@example.org), [in code](two.yml) and it is [open].",
+    ] {
+        assert!(text.contains(shown), "{shown:?} is not in {text}");
+    }
+    assert_eq!(
+        one["claims"], 2,
+        "a claim tag beside a link is still marked"
+    );
+    // A link in a source is read from the catalog, not from the corpus.
+    assert_eq!(
+        page.shown["opened"]["#catalog/a.md"]["said"],
+        json!([["Its sign", "#sign/one"], ["beside it", "#catalog/b.md"]])
+    );
+
+    // A result card is itself a link, so it holds none, even inside bold text.
+    let results = &page.shown["results"];
+    assert_eq!(results["anchors"], 1);
+    let card = results["text"].as_str().unwrap();
+    assert!(
+        card.contains("Cited. [verified] A source and in bold."),
+        "{card}"
+    );
+}
+
 #[test]
 fn a_node_has_an_address_and_a_missing_one_says_so() {
     let page = boot(
@@ -692,47 +786,136 @@ fn an_index_is_offered_and_loads_nothing_until_it_is_asked_for() {
     assert_eq!(strings(&semantic["results"]), ["#reach/tailwater"]);
 }
 
-/// Chat's prompt is a baseline another measurement compares against (#2638), so it is held word
-/// for word: the index's own rows, whether or not search by meaning was turned on first.
+/// The opening of chat's system prompt, on both of its routes.
+const ASKED: &str = "You answer questions about a specific knowledge corpus. Ground every answer in \
+                     the provided corpus nodes; if they do not contain the answer, say so plainly.\n\n";
+
+/// Chat's prompt over an index is a baseline another measurement compares against (#2638), so it
+/// is held word for word: the index's own rows, whether or not search by meaning was turned on
+/// first.
 #[test]
-fn chat_is_grounded_in_the_index_rows_and_says_when_there_are_none() {
-    let system = "You answer questions about a specific knowledge corpus. Ground every answer in \
-                  the provided corpus nodes; if they do not contain the answer, say so plainly.\n\n\
-                  Corpus nodes:\n";
-    for (site, context) in [
-        (
-            json!({ "indexed": true, "skip_semantic": true }),
-            "- near: t",
-        ),
+fn chat_over_an_index_is_grounded_in_its_rows() {
+    let page = boot(
+        "streamflow",
+        json!({ "indexed": true, "skip_semantic": true, "near": "reach/tailwater", "ask": "why?" }),
+    );
+    let chat = &page.shown["chat"];
+    assert_eq!(
+        chat["prompt"],
+        json!([
+            { "role": "system", "content": format!("{ASKED}Corpus nodes:\n- near: t") },
+            { "role": "user", "content": "why?" },
+        ])
+    );
+    assert!(chat["consent"].as_str().unwrap().contains("test/model"));
+    assert!(!chat["text"].as_str().unwrap().contains("did not load"));
+}
+
+/// Without an index the model was handed no nodes at all, and answered that the corpus was empty.
+/// None of the published examples has one.
+#[test]
+fn chat_without_an_index_is_grounded_in_the_nodes_the_page_holds() {
+    for (site, ask) in [
+        (json!({}), "What is this corpus about?"),
+        (json!({}), "Who are the Marburys?"),
         (
             json!({ "indexed": true, "offline": true }),
-            "(no vector index available)",
+            "Who are the Marburys?",
         ),
-        (json!({}), "(no vector index available)"),
     ] {
         let mut site = site;
-        site["near"] = json!("reach/tailwater");
-        site["ask"] = json!("why?");
-        let page = boot("streamflow", site.clone());
+        site["ask"] = json!(ask);
+        let page = boot("genealogy", site.clone());
         let chat = &page.shown["chat"];
-        assert_eq!(
-            chat["prompt"],
-            json!([
-                { "role": "system", "content": format!("{system}{context}") },
-                { "role": "user", "content": "why?" },
-            ]),
-            "{site}"
+        let prompt = chat["prompt"][0]["content"].as_str().unwrap();
+        assert_eq!(chat["prompt"][1]["content"], ask);
+        assert!(prompt.starts_with(ASKED), "{prompt}");
+        assert!(
+            prompt.contains(
+                "is titled \"a page to read\" and holds 9 nodes: 3 event, 3 person, 3 record. What"
+            ),
+            "{prompt}"
         );
-        let says = |key: &str, what: &str| chat[key].as_str().unwrap().contains(what);
-        assert_eq!(
-            says("consent", "test/model"),
-            site["indexed"] == true,
-            "{site}"
+        let text = chat["text"].as_str().unwrap();
+        for node in page.data["nodes"].as_array().unwrap() {
+            let description = node["description"].as_str().unwrap().trim();
+            assert!(
+                prompt.contains(description),
+                "{} is not in {prompt}",
+                node["id"]
+            );
+            // Every node the answer could draw on is named under it.
+            assert!(text.contains(node["label"].as_str().unwrap()), "{text}");
+        }
+        assert!(
+            prompt.contains("date: 1873-06-11"),
+            "no properties: {prompt}"
         );
         assert_eq!(
-            says("text", "index did not load"),
+            text.contains("index did not load"),
             site["offline"] == true,
             "{site}"
         );
+        let imported = strings(&chat["imported"]);
+        assert_eq!(imported, ["webllm"], "{site}");
     }
+}
+
+/// A corpus larger than the model can read is cut to what fits, the best matches first. A search
+/// finds the same node by the same words.
+#[test]
+fn chat_over_a_large_corpus_is_given_the_nodes_that_match() {
+    let source = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = source.path().join(".yidam").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("config.toml", "");
+    write("corpus/note.ont.yml", "class: note\nlabel: Note\n");
+    let node = |name: &str, label: &str, description: &str| {
+        write(
+            &format!("corpus/note/{name}.yml"),
+            &format!("class: note\nlabel: {label}\ndescription: {description}\n"),
+        );
+    };
+    for n in 0..60 {
+        node(
+            &format!("n{n:02}"),
+            &format!("Filler {n:02}"),
+            &"padding ".repeat(60),
+        );
+    }
+    node("zz", "Zebra", "The one that was asked for.");
+    // Longer than the whole allowance, in letters of three bytes each.
+    node("zzz", "Okapi", &"\u{3042}".repeat(5000));
+
+    let page = open(
+        source.path(),
+        json!({ "query": "zebras?", "ask": "Any Zebra's?" }),
+    );
+    assert_eq!(strings(&page.shown["results"]["links"]), ["#note/zz"]);
+    let prompt = page.shown["chat"]["prompt"][0]["content"].as_str().unwrap();
+    let (_, nodes) = prompt.split_once("Corpus nodes:\n").unwrap();
+    assert!(
+        nodes.starts_with("- Zebra (note): The one that was asked for.\n"),
+        "{nodes}"
+    );
+    assert!(nodes.len() < 8200 && nodes.contains("Filler 00"), "{nodes}");
+    assert!(!nodes.contains("Okapi"), "{nodes}");
+    let given = nodes.lines().filter(|l| l.starts_with("- ")).count();
+    assert!(
+        prompt.contains(&format!(
+            "holds 62 nodes: 62 note. {given} of them are below."
+        )),
+        "{prompt}"
+    );
+
+    // The best match is cut rather than left out, and never through a letter.
+    let page = open(source.path(), json!({ "ask": "okapi" }));
+    let prompt = page.shown["chat"]["prompt"][0]["content"].as_str().unwrap();
+    let (_, nodes) = prompt.split_once("Corpus nodes:\n").unwrap();
+    assert!(nodes.starts_with("- Okapi (note): \u{3042}"), "{nodes}");
+    assert!((7000..=8000).contains(&nodes.len()), "{}", nodes.len());
+    assert!(!nodes.contains('\u{fffd}'), "{nodes}");
 }

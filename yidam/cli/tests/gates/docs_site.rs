@@ -46,8 +46,8 @@ fn published_url() -> String {
 /// The README advertises the address the site is actually built for.
 ///
 /// `base` is not cosmetic. Every route Starlight emits and every repository link the loader
-/// rewrites is prefixed with it, so a `base` of `/yidam` and a README promising
-/// `goedelsoup.github.io/docs` are not two spellings of one address — they are a working
+/// rewrites is prefixed with it, so a `base` of `/docs` and a README promising
+/// `yidam.goedelsoup.io/manual` are not two spellings of one address — they are a working
 /// site and a dead link, and only the second is visible in a diff.
 #[test]
 fn the_readme_advertises_the_url_the_site_is_built_for() {
@@ -61,14 +61,17 @@ fn the_readme_advertises_the_url_the_site_is_built_for() {
     );
 }
 
-/// The repository's homepage is the address the site is built for.
+/// The repository's homepage is the host the site is built for.
 ///
 /// GitHub's About box is the one link a reader finds without already having one, and it was
 /// empty on a repository with a published site (#949). `.github/repository.json` holds it so a
 /// change is reviewed; `mise run repo-metadata` applies it. This keeps it from naming a site
 /// that moved, which nothing applying it would notice.
+///
+/// The host and not `/docs/`: the About box uses the GitHub Pages address, which is the root of the
+/// domain. `old-paths.mjs` puts a redirect to the docs there.
 #[test]
-fn the_repository_homepage_is_the_url_the_site_is_built_for() {
+fn the_repository_homepage_is_the_host_the_site_is_built_for() {
     let declared: serde_json::Value = serde_json::from_str(&read(".github/repository.json"))
         .unwrap_or_else(|e| panic!(".github/repository.json is not JSON ({e})"));
     let homepage = declared["homepage"]
@@ -77,9 +80,9 @@ fn the_repository_homepage_is_the_url_the_site_is_built_for() {
 
     assert_eq!(
         homepage,
-        published_url(),
-        ".github/repository.json's homepage is not where astro.config.mjs's `site` + `base` \
-         put the docs site."
+        format!("{}/", astro_const("SITE")),
+        ".github/repository.json's homepage is not the root of astro.config.mjs's `site`, which is \
+         the GitHub Pages address."
     );
 }
 
@@ -193,6 +196,103 @@ fn the_site_root_is_spelled_once() {
         base, root,
         "astro.config.mjs builds for `{base}` and versions.mjs publishes under `{root}`. \
          Every version would be served from a prefix the site was not built for."
+    );
+    let (site, published) = (astro_const("SITE"), js_const("src/versions.mjs", "SITE"));
+    assert_eq!(
+        site, published,
+        "astro.config.mjs builds for `{site}` and versions.mjs publishes at `{published}`. \
+         Canonical links would name one host and the deploy would wait for the other."
+    );
+}
+
+/// A named step of a job in `docs.yml`, and its place in that job.
+fn step_named(job: &str, name: &str) -> (usize, yidam_core::yaml::Value) {
+    let workflow: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/workflows/docs.yml")).expect("docs.yml parses");
+    let (at, step) = workflow["jobs"][job]["steps"]
+        .as_sequence()
+        .unwrap_or_else(|| panic!("docs.yml has a {job} job with steps"))
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s["name"].as_str() == Some(name))
+        .unwrap_or_else(|| panic!("docs.yml's {job} job has no step named `{name}`"));
+    (at, step.clone())
+}
+
+/// Every version is built for the address it will be served from.
+///
+/// A released tag's config names the origin it was cut under and cannot be edited, so both
+/// halves of the address are passed. Without `--site`, `/docs/v0.35/` publishes canonical links
+/// and a sitemap for `goedelsoup.github.io`, and every page still renders.
+#[test]
+fn each_version_is_told_the_whole_address_it_is_served_from() {
+    let build = script_of(&step_named("build", "Build").1);
+    for flag in [
+        r#"--site "${{ matrix.site }}""#,
+        r#"--base "${{ matrix.base }}""#,
+    ] {
+        assert!(
+            build.contains(flag),
+            "docs.yml's build does not pass `{flag}`, so a released tag is built for the \
+             address in its own config: {build}"
+        );
+    }
+
+    let assemble = script_of(&step_named("assemble", "Assemble one site").1);
+    let out = format!("--out site{} ", astro_const("BASE"));
+    assert!(
+        assemble.contains(&out),
+        "docs.yml does not assemble into `{out}`. Pages serves the artifact from the root of \
+         the domain, so the site has to sit in it at the path it is built for."
+    );
+}
+
+/// The addresses the site had before it moved are published with it.
+///
+/// What each one serves is graded by `yidam/web/docs/test/old-paths.mjs`. This is the half
+/// that file cannot see: that the workflow runs the script, over the finished site, before the
+/// upload.
+#[test]
+fn the_old_addresses_are_written_into_the_site_that_is_uploaded() {
+    let (written, step) = step_named("assemble", "Keep the old addresses working");
+    assert!(
+        script_of(&step).contains("scripts/old-paths.mjs --site site"),
+        "the step does not run `old-paths.mjs` over `site`. Every address printed by a \
+         released binary would be a 404."
+    );
+    let (assembled, _) = step_named("assemble", "Assemble one site");
+    let (uploaded, _) = step_named("assemble", "Upload the site");
+    assert!(
+        assembled < written && written < uploaded,
+        "the old addresses are written at step {written}, and have to come after the assembly \
+         ({assembled}) and before the upload ({uploaded})."
+    );
+}
+
+/// Nothing is deployed to a host the site was not built for.
+///
+/// The custom domain is a repository setting, so no file here can hold it in step with
+/// `SITE`. A site deployed without it is served at `goedelsoup.github.io/yidam/` with every
+/// link pointing at `/docs/…` there, which is all 404s from a green run.
+#[test]
+fn the_deploy_refuses_a_domain_the_site_was_not_built_for() {
+    let (guard, step) = step_named("deploy", "Pages serves the address this site was built for");
+    let script = script_of(&step);
+    for fragment in [".cname", r#"[ "$got" = "$want" ]"#, "exit 1"] {
+        assert!(
+            script.contains(fragment),
+            "the domain check does not contain `{fragment}`, so it does not compare the Pages \
+             setting with the address this site was built for, or does not stop on a mismatch."
+        );
+    }
+    assert!(
+        step["if"].is_null() && step["continue-on-error"].is_null(),
+        "the domain check can be skipped or ignored, and then the deploy goes ahead."
+    );
+    let (deploy, _) = step_named("deploy", "Deploy to GitHub Pages");
+    assert!(
+        guard < deploy,
+        "the domain is checked at step {guard}, after the deploy at step {deploy}."
     );
 }
 
@@ -723,19 +823,32 @@ fn the_deploy_is_checked_against_the_site_it_claims_to_have_published() {
 
 // ── the README and the site say the shared part once ──────────────────────────
 
-/// The one passage the README and the site are meant to share, taken from the site's copy.
+/// The header row of the table the README and `docs/what-yidam-is.md` both hold. `readme.rs`
+/// keeps the same row, to find the README's model section.
+const MODEL_TABLE_HEADER: &str = "| In Git | In the knowledge graph |";
+
+/// The one passage the README and the site are meant to share, taken from the site's copy: the
+/// table that maps Git onto the knowledge graph.
+///
+/// It was that table and the paragraph introducing it until the page was rewritten around the
+/// streamflow study (#3190). The page now reaches the table through the study and the README
+/// through its own paragraph, so the table is the part both still say, and the part whose
+/// drift #947 was about.
 ///
 /// Extracted rather than written here, so this file is not a third place the text lives.
 fn shared_passage() -> String {
     let page = read("docs/what-yidam-is.md");
-    let start = page
-        .find("Most knowledge systems keep the graph")
-        .expect("docs/what-yidam-is.md no longer opens its argument with the database paragraph");
+    let start = page.find(MODEL_TABLE_HEADER).unwrap_or_else(|| {
+        panic!(
+            "docs/what-yidam-is.md no longer holds the table headed `{MODEL_TABLE_HEADER}`. It \
+             is the passage the README repeats, and `readme.rs` finds the README's model \
+             section by the same row; change the header in all three or in none"
+        )
+    });
     let mut lines: Vec<&str> = Vec::new();
     let mut seen_table = false;
     for line in page[start..].lines() {
-        // The passage is the paragraph plus the table that follows it, and it ends where the
-        // table does.
+        // The passage is the table, and it ends where the table does.
         if line.trim_start().starts_with('|') {
             seen_table = true;
         } else if seen_table {
@@ -745,15 +858,16 @@ fn shared_passage() -> String {
     }
     let passage = lines.join("\n");
     // Vacuity guard: this is the text every assertion below is written in terms of, and an
-    // extractor that returned the paragraph alone would compare almost nothing.
+    // extractor that returned the header row alone would compare almost nothing.
     let rows = passage
         .lines()
         .filter(|l| l.trim_start().starts_with('|'))
         .count();
     assert!(
-        rows >= 6 && passage.contains("| Git | Graph |"),
-        "the extractor found {rows} table row(s) and no Git/Graph header; it is reading the \
-         wrong part of the page and every comparison built on it is vacuous:\n{passage}"
+        rows >= 6 && passage.starts_with(MODEL_TABLE_HEADER),
+        "the extractor found {rows} table row(s), or a passage that does not open on \
+         `{MODEL_TABLE_HEADER}`; it is reading the wrong part of the page and every comparison \
+         built on it is vacuous:\n{passage}"
     );
     passage
 }
@@ -817,7 +931,7 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
 
     assert!(
         readme.contains(&passage),
-        "the README's copy of the Git/Graph passage has drifted from \
+        "the README's copy of the Git/Graph table has drifted from \
          `docs/what-yidam-is.md`.\n\nThe site's copy reads:\n\n{passage}\n\nEdit both or neither. \
          The site's copy is the one under the prose checks, so it is the one to change first."
     );
@@ -850,7 +964,12 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
                 if run.iter().filter(|l| l.trim().len() > 12).count() < 4 {
                     continue;
                 }
-                if run.iter().all(|l| allowed.contains(l)) {
+                // The blank line on either side of the table is in both files and in neither
+                // copy of the passage, now that the passage is the table alone.
+                if run
+                    .iter()
+                    .all(|l| l.trim().is_empty() || allowed.contains(l))
+                {
                     continue;
                 }
                 repeats.push(format!(
@@ -867,7 +986,7 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
         repeats.is_empty(),
         "{} passage(s) in the README repeat a published page:\n{}\n\nThe README is not a copy \
          of the site. Where a subject has a page, say the one thing specific to the repository \
-         and link out; the Git/Graph pitch is the single exception, and it is held identical \
+         and link out; the Git/Graph table is the single exception, and it is held identical \
          rather than merely similar.",
         repeats.len(),
         repeats.join("\n")
@@ -903,7 +1022,8 @@ fn sidebar_entries(literal: &str) -> Vec<(&'static str, String)> {
         }
         for key in ["slug", "link"] {
             let needle = format!("{key}: '");
-            if let Some((_, rest)) = line.split_once(&needle) {
+            // Every one on the line: the older upgrade notes are listed on a single line.
+            for rest in line.split(&needle).skip(1) {
                 let value = rest
                     .split_once('\'')
                     .expect("an unterminated sidebar string")
@@ -947,14 +1067,14 @@ fn rendered_llms_txt() -> String {
 }
 
 /// `llms.txt` lists every page the sidebar does, at the URL the site serves it from, with
-/// "Start here" first.
+/// "YIDAM" first.
 ///
 /// The file exists so that an agent gets the reading order a person gets from the navigation.
 /// A page the sidebar names and the file omits is a page the agent is never told about, and
 /// nothing about the build would show it: the site renders, the file is written, and it is
 /// short by one line.
 #[test]
-fn llms_txt_lists_every_sidebar_page_start_here_first() {
+fn llms_txt_lists_every_sidebar_page_yidam_first() {
     let text = rendered_llms_txt();
     let root = published_url();
     let entries = sidebar_entries(&sidebar_literal());
@@ -990,8 +1110,8 @@ fn llms_txt_lists_every_sidebar_page_start_here_first() {
     let first = text.lines().find(|l| l.starts_with("## "));
     assert_eq!(
         first,
-        Some("## Start here"),
-        "llms.txt should open on the sidebar's \"Start here\" group, which is the order a reader \
+        Some("## YIDAM"),
+        "llms.txt should open on the sidebar's \"YIDAM\" group, which is the order a reader \
          of the site is given"
     );
 }
@@ -1078,7 +1198,7 @@ fn the_site_root_is_a_page_with_three_routes() {
 /// `.github/repository.json` holds it (#2274): it is what `mise run repo-metadata` applies to
 /// GitHub's About box, so changing the sentence is a one-line edit there plus the copies below.
 /// The repository, the docs site and `yidam --help` once gave three different answers, and the
-/// CLI's defined yidam by a term its reader meets first in that sentence. `main.rs` takes its
+/// CLI's defined yidam by a term its reader meets first in that sentence. `cli.rs` takes its
 /// `about` from `Cargo.toml`'s `description` (`CARGO_PKG_DESCRIPTION`), so that one copy is
 /// checked here rather than the Rust string.
 #[test]
@@ -1130,8 +1250,8 @@ fn every_surface_that_describes_the_whole_says_the_same_sentence() {
     }
 
     assert!(
-        read("yidam/cli/src/main.rs").contains("about = env!(\"CARGO_PKG_DESCRIPTION\")"),
-        "yidam/cli/src/main.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
+        read("yidam/cli/src/cli.rs").contains("about = env!(\"CARGO_PKG_DESCRIPTION\")"),
+        "yidam/cli/src/cli.rs's `about` no longer reads CARGO_PKG_DESCRIPTION, so `yidam --help` \
          can say something other than the sentence in .github/repository.json."
     );
 }
@@ -1159,7 +1279,7 @@ fn every_example_is_published_and_linked_from_the_quickstart() {
         .iter()
         .filter(|name| {
             !section.contains(&format!(
-                "](https://goedelsoup.github.io/yidam/main/corpora/{name}/)"
+                "](https://yidam.goedelsoup.io/docs/main/corpora/{name}/)"
             ))
         })
         .collect();

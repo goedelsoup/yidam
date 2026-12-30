@@ -323,16 +323,20 @@ pub(crate) fn open_questions_data(corpus: &Corpus) -> OpenQuestionsReport {
 
 pub fn corpus_index(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let corpus = Corpus::open(&root);
+    corpus_index_from(&Corpus::open(&root), format)
+}
+
+pub(crate) fn corpus_index_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
+    let root = read.root();
     if format.is_json() {
-        return crate::report::emit(&root, corpus_index_data(&corpus));
+        return crate::report::emit(root, corpus_index_data(read));
     }
     // Prefix "": the README this writes to sits in `corpus/`, so a row's path relative
     // to `corpus/` is already the link a reader's client resolves.
-    let content = render_corpus_index("", &corpus);
+    let content = render_corpus_index("", read);
     crate::regen::emit(&content);
     update_file_regen(
-        &corpus.dir().join("README.md"),
+        &read.dir().join("README.md"),
         "yidam corpus-index",
         &content,
     )
@@ -340,11 +344,15 @@ pub fn corpus_index(root: Option<&std::path::Path>, format: crate::report::Forma
 
 pub fn open_questions(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let corpus = Corpus::open(&root);
+    open_questions_from(&Corpus::open(&root), format)
+}
+
+pub(crate) fn open_questions_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
+    let root = read.root();
     if format.is_json() {
-        return crate::report::emit(&root, open_questions_data(&corpus));
+        return crate::report::emit(root, open_questions_data(read));
     }
-    let content = render_open_questions(&corpus);
+    let content = render_open_questions(read);
     crate::regen::emit(&content);
     update_file_regen(&root.join("README.md"), "yidam open-questions", &content)
 }

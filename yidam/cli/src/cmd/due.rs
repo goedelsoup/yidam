@@ -73,7 +73,7 @@
 //! | catalog | `yidam propose`, which already drafts an `open:` per expired source. |
 //! | questions | A person. Deciding a question is answered is the resolution event Article V confines to a sangha, and `propose` says so. |
 //! | phases | A person. Merging a phase, or abandoning it, is not a mechanical consequence of a finding. |
-//! | superseded | A person re-reading the source, and committing to the node. Whether a claim survives a new edition is a judgement. |
+//! | superseded | A person re-reading the source, and committing to the node; then the same for each node resting on it, where `rests_on` names how. Whether a claim survives a new edition is a judgement. |
 //! | asks | A person reading the far side at its new pin, then marking the ask `answered` or moving its `pin:`. Whether a corpus answered a question is a reading of its text. |
 //! | coverage | A person adding an instance per missing member, or narrowing the universe. Whether a listed bill belongs in this corpus is scope, which is a judgement. |
 //! | template | A person re-vendoring with `mise run yidam-vendor-update`. A release can change the commit vocabulary or a check's severity, and whether to take it now is a judgement. |
@@ -84,7 +84,8 @@
 //! than this command growing a `--propose` that would shell into a command a reader can run.
 
 use crate::cmd::cycle::acts::ToolAct;
-use crate::paths::{require_yidam_repo, yidam_catalog_dir};
+use crate::corpus::Corpus;
+use crate::paths::require_yidam_repo;
 use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -260,6 +261,47 @@ pub struct Expired {
     pub cited_by: Vec<String>,
 }
 
+/// One node resting on a node that cites a changed source, and not looked at since that node was.
+///
+/// The superseded clock's second list (#2874). A row is a candidate for review: that a path
+/// reaches a node says it may no longer hold, and not that it does not.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Dependent {
+    /// The owed node, repo-relative: the last of [`Self::path`].
+    pub node: String,
+    /// The changed source, by the name [`Clock::subjects`] gives it.
+    pub entry: String,
+    /// Days since the commit that recorded the source's new version.
+    pub changed_days: i64,
+    /// The nodes from the one citing the source to this one, repo-relative. Each rests on the one
+    /// before it. The shortest such path, where there are several.
+    pub path: Vec<String>,
+}
+
+impl Dependent {
+    /// The row as one line, owed node first, as each of [`Clock::subjects`] is written.
+    fn line(&self) -> String {
+        let on: Vec<&str> = self
+            .path
+            .iter()
+            .rev()
+            .skip(1)
+            .map(|p| {
+                p.strip_prefix(".yidam/corpus/")
+                    .and_then(|p| p.strip_suffix(".yml"))
+                    .unwrap_or(p)
+            })
+            .collect();
+        format!(
+            "{} — rests on {}, which cites {}, changed {} day(s) ago",
+            self.node,
+            on.join(", on "),
+            self.entry,
+            self.changed_days
+        )
+    }
+}
+
 /// The nodes citing each catalog entry, keyed by the entry's normalized path.
 type Citing = std::collections::HashMap<std::path::PathBuf, Vec<String>>;
 
@@ -317,13 +359,21 @@ pub struct Clock {
     /// claims rest on sorts above the one nothing does.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<Expired>,
+    /// The nodes resting on one that cites a changed source, and not looked at since. Omitted
+    /// when empty.
+    ///
+    /// Only `superseded` fills it, and only where `[due] rests_on` names a relationship. Beside
+    /// [`Self::subjects`] rather than in it, since a different commit discharges each. Nearest to
+    /// the source first within an entry.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dependents: Vec<Dependent>,
 }
 
 impl Clock {
     const INDEX: &'static str = "index";
     const CATALOG: &'static str = "catalog";
     const QUESTIONS: &'static str = "questions";
-    const PHASES: &'static str = "phases";
+    pub(crate) const PHASES: &'static str = "phases";
     const SUPERSEDED: &'static str = "superseded";
     const ASKS: &'static str = "asks";
     const COVERAGE: &'static str = "coverage";
@@ -349,7 +399,17 @@ impl Clock {
             record: None,
             subjects: Vec::new(),
             expired: Vec::new(),
+            dependents: Vec::new(),
         }
+    }
+
+    /// Every subject an act on this clock would visit, one line each.
+    pub(crate) fn targets(&self) -> Vec<String> {
+        self.subjects
+            .iter()
+            .cloned()
+            .chain(self.dependents.iter().map(Dependent::line))
+            .collect()
     }
 
     fn at(mut self, interval: impl Into<String>) -> Self {
@@ -607,7 +667,7 @@ fn clock_index(root: &Path, after: Option<usize>, can_build: bool) -> Clock {
 /// `catalog-audit` reports as `cited_by`. It is asked for only once something has expired, so
 /// a corpus with nothing past its TTL walks nothing for this.
 fn clock_catalog<'a>(
-    root: &Path,
+    read: &Corpus,
     deps: &crate::deps::TonpaConfig,
     default_ttl: Option<u32>,
     today: i64,
@@ -615,18 +675,18 @@ fn clock_catalog<'a>(
     citing: impl FnOnce() -> &'a Citing,
 ) -> Clock {
     const Q: &str = "Have any source records aged past their TTL?";
-    let dir = yidam_catalog_dir(root);
-    let sources =
-        crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
+    let (root, dir) = (read.root(), read.catalog_dir());
+    let sources = read.sources();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
+    let committed = history.dates(root, dir);
     let ages = crate::cmd::lint::ttl::ages(
-        &sources,
-        history.dates(root, &dir),
+        sources,
+        committed,
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
 
-    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
+    let pins = crate::cmd::lint::pins::staleness(root, sources, deps);
     let governed = ages.iter().filter(|a| a.ttl_days.is_some()).count();
     if governed == 0 && pins.pinned + pins.unread == 0 {
         return Clock::new(
@@ -663,7 +723,11 @@ fn clock_catalog<'a>(
     // knows. A pin that cannot be compared is the same gap, measured by change.
     let mut measured = format!("{governed} of {} source(s) under a TTL", ages.len());
     if undatable > 0 {
-        let _ = write!(measured, "; {undatable} with no date to measure against");
+        let _ = write!(
+            measured,
+            "; {undatable} with no date to measure against{}",
+            committed.because()
+        );
     }
     if pins.pinned > 0 {
         let _ = write!(measured, "; {} pinned read(s) compared", pins.pinned);
@@ -788,13 +852,14 @@ fn expired_rows<'a>(
 /// The replay is the expensive read here, and it runs only when this corpus declared an
 /// interval *and* there is at least one question to date. A corpus that never set the clock
 /// pays for a directory walk and nothing else.
-fn clock_questions(root: &Path, after: Option<usize>) -> Clock {
+fn clock_questions(read: &Corpus, after: Option<usize>) -> Clock {
+    let root = read.root();
     const Q: &str = "How long has a question gone unanswered?";
     let Questions {
         owed: open,
         total,
         unanswerable,
-    } = open_at_head(root);
+    } = open_at_head(read);
     // The excluded figure, named whenever there is one so the clock is never silent about
     // what it left out (RFC-0061 §2.4). At zero the line reads as it always has.
     let tail = match unanswerable {
@@ -906,8 +971,8 @@ struct Owed {
 /// would be the third implementation of one predicate this repository has had to consolidate.
 /// The near-miss it avoids is small and real: a node whose YAML does not parse still counts
 /// there, because the tag is found in its prose.
-fn open_at_head(root: &Path) -> Questions {
-    let listed = crate::cmd::corpus::open_questions_data(&crate::corpus::Corpus::open(root));
+fn open_at_head(read: &Corpus) -> Questions {
+    let listed = crate::cmd::corpus::open_questions_data(read);
     let total = listed.open_questions.len() + listed.class_questions.len();
     let owed: Vec<Owed> = listed
         .open_questions
@@ -929,6 +994,18 @@ fn open_at_head(root: &Path) -> Questions {
     }
 }
 
+const PHASES_QUESTION: &str = "How long has a bounded inquiry been in flight?";
+
+/// [`clock_phases`] where git could not list the rows, which is not nothing in flight (#3138).
+fn clock_phases_unread(why: &str, after: Option<u32>) -> Clock {
+    let detail = format!("git could not be asked for the inquiry branches: {why}");
+    let clock = |state| Clock::new(Clock::PHASES, PHASES_QUESTION, state, detail);
+    match after {
+        Some(after) => clock(State::Unmeasurable).at(format!("[due] phases_after = {after}")),
+        None => clock(State::Undeclared).unset("`[due] phases_after` in .yidam/config.toml"),
+    }
+}
+
 /// How long has a bounded inquiry been in flight?
 ///
 /// Reads `yidam phases`' own rows rather than the refs directly, so the two commands cannot
@@ -943,7 +1020,7 @@ fn open_at_head(root: &Path) -> Questions {
 /// The rows are passed in so that `cycle`, which reports the same rows as its in-flight half,
 /// reads them once (#2261).
 fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today: i64) -> Clock {
-    const Q: &str = "How long has a bounded inquiry been in flight?";
+    const Q: &str = PHASES_QUESTION;
     let active: Vec<&crate::cmd::phases::PhaseRow> =
         rows.iter().filter(|r| r.is_in_flight()).collect();
 
@@ -1018,25 +1095,54 @@ fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today
 /// whether any claim resting on them did — a feed that re-serialized its whitespace is a new
 /// version here. That is the reason this is a clock and not a lint finding: the node is owed a
 /// look, and is not wrong.
+///
+/// **Where `rests_on` names a relationship, the nodes resting on a citing node are owed too**
+/// (#2874), until each is touched at or after it. Reading `ok` once the citing nodes were
+/// revised was a statement about them, and the conclusion drawn from them is the one a reader
+/// acts on. With none named, the row is what it was before the key existed.
 fn clock_superseded<'a>(
     root: &Path,
     deps: &crate::deps::TonpaConfig,
     after: Option<u32>,
+    rests_on: &[String],
     today: i64,
-    citing: impl FnOnce() -> &'a Citing,
+    history: &crate::cmd::lint::ttl::History,
+    cites: impl FnOnce() -> &'a crate::cmd::catalog::superseded::Cites,
 ) -> Clock {
     const Q: &str = "Does a node cite a source it read before its latest version?";
-    let read = crate::cmd::catalog::superseded::read(root, deps, citing);
+    let read = crate::cmd::catalog::superseded::read(root, deps, history, cites);
     let nodes: usize = read.superseded.iter().map(|s| s.nodes.len()).sum();
+    let resting: usize = read.superseded.iter().map(|s| s.dependents.len()).sum();
 
     let mut measured = match read.versioned {
         0 => "no source holds a second version".to_string(),
         _ => format!(
             "{nodes} node(s) cite {} of {} source(s) from before its latest version",
-            read.superseded.len(),
+            read.superseded
+                .iter()
+                .filter(|s| !s.nodes.is_empty())
+                .count(),
             read.versioned
         ),
     };
+    // Only beside a source that changed: with none, nothing was walked and the line is the one a
+    // corpus without the key reads.
+    if read.versioned > 0 && !rests_on.is_empty() {
+        let named: Vec<String> = rests_on.iter().map(|r| format!("`{r}`")).collect();
+        let _ = write!(
+            measured,
+            "; {resting} node(s) rest on a citing one by {}, untouched since",
+            named.join(", ")
+        );
+    }
+    if !read.unknown.is_empty() {
+        let names: Vec<String> = read.unknown.iter().map(|r| format!("`{r}`")).collect();
+        let _ = write!(
+            measured,
+            "; `rests_on` names {}, which no class declares and no link carries",
+            names.join(", ")
+        );
+    }
     // Said rather than folded into zero. A clone that cannot see an entry's history has not
     // shown that nothing is owed, and a count that silently excluded it would.
     if read.unread > 0 {
@@ -1062,11 +1168,13 @@ fn clock_superseded<'a>(
     overdue.sort_by_key(|(s, days)| (std::cmp::Reverse(*days), s.entry.clone()));
 
     let Some((worst, days)) = overdue.first().copied() else {
-        let state = match read.unread {
+        // A misspelt relationship walks nothing, so a clean row over one has not shown that
+        // nothing rests there.
+        let state = match read.unread + read.unknown.len() {
             0 => State::Ok,
             _ => State::Unmeasurable,
         };
-        let detail = match nodes {
+        let detail = match nodes + resting {
             0 => measured,
             _ => format!("none past {after} day(s); {measured}"),
         };
@@ -1084,13 +1192,37 @@ fn clock_superseded<'a>(
             })
         })
         .collect();
+    let dependents: Vec<Dependent> = overdue
+        .iter()
+        .flat_map(|(s, days)| {
+            s.dependents.iter().map(move |path| Dependent {
+                node: path.last().cloned().unwrap_or_default(),
+                entry: s.entry.clone(),
+                changed_days: *days,
+                path: path.clone(),
+            })
+        })
+        .collect();
+    let owed = subjects.len() + dependents.len();
+    let remedy = match (subjects.is_empty(), dependents.is_empty()) {
+        (_, true) => {
+            "re-read the source, and commit to each node below — a commit touching it discharges it"
+        }
+        (false, false) => {
+            "re-read the source, and commit to each node below that cites it; then to each that \
+             rests on one, in the same commit or a later one"
+        }
+        (true, false) => {
+            "re-read each node below against the one it rests on, and commit to it — a commit \
+             touching it discharges it"
+        }
+    };
     let mut clock = Clock::new(
         Clock::SUPERSEDED,
         Q,
         State::Due,
         format!(
-            "{} node(s) past {after} day(s), longest {days} ({}); {measured}",
-            subjects.len(),
+            "{owed} node(s) past {after} day(s), longest {days} ({}); {measured}",
             worst.entry
         ),
     )
@@ -1098,12 +1230,9 @@ fn clock_superseded<'a>(
     // Not `propose`. Whether a claim survives a new edition is the judgement the version
     // asks for, and a drafted commit touching the node would discharge the clock without
     // anybody having made it.
-    .owing(
-        subjects.len(),
-        "re-read the source, and commit to each node below — a commit touching it discharges it",
-        Actor::Person,
-    );
+    .owing(owed, remedy, Actor::Person);
     clock.subjects = subjects;
+    clock.dependents = dependents;
     clock
 }
 
@@ -1252,7 +1381,7 @@ fn clock_asks(
 /// its TTL" would be the same predicate in two places. The walk and the TTL read happen only
 /// when a universe is declared.
 fn clock_coverage(
-    root: &Path,
+    read: &Corpus,
     deps: &crate::deps::TonpaConfig,
     decls: &[crate::config::CoverageConfig],
     default_ttl: Option<u32>,
@@ -1263,19 +1392,18 @@ fn clock_coverage(
     if decls.is_empty() {
         return coverage::clock(&[]);
     }
-    let dir = yidam_catalog_dir(root);
-    let sources =
-        crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
+    let (root, dir) = (read.root(), read.catalog_dir());
+    let sources = read.sources();
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
     let ages = crate::cmd::lint::ttl::ages(
-        &sources,
-        history.dates(root, &dir),
+        sources,
+        history.dates(root, dir),
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
     // A pinned registry has no TTL: it is stale when its file changed after the read
     // (RFC-0051 §6), which is the catalog clock's §4 comparison, called rather than restated.
-    let pins = crate::cmd::lint::pins::staleness(root, &sources, deps);
+    let pins = crate::cmd::lint::pins::staleness(root, sources, deps);
     let stale = |rel: &str| -> Option<String> {
         if let Some(changed) = pins.changed.iter().find(|c| c.entry == rel) {
             return Some(format!("{} — stale coverage, not zero gap", changed.line()));
@@ -1286,10 +1414,9 @@ fn clock_coverage(
             "its source is {over} day(s) past its TTL — stale coverage, not zero gap"
         ))
     };
-    let corpus = crate::corpus::Corpus::open(root);
     let universes: Vec<coverage::Universe> = decls
         .iter()
-        .map(|d| coverage::read_universe(root, deps, d, corpus.nodes(), &stale, cache))
+        .map(|d| coverage::read_universe(root, deps, d, read.nodes(), &stale, cache))
         .collect();
     coverage::clock(&universes)
 }
@@ -1316,12 +1443,12 @@ fn clock_coverage(
 /// (#2003). It is loaded once, here, and handed to each clock, so no clock can answer for a
 /// file this did not read. A missing file is not an error: it declares nothing.
 pub(crate) fn read_clocks(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
 ) -> Result<Vec<Clock>> {
-    read_clocks_with(root, cfg, today, env, |root, origin| {
+    read_clocks_with(read, cfg, today, env, |root, origin| {
         template::list_releases(root, origin, env)
     })
 }
@@ -1329,14 +1456,15 @@ pub(crate) fn read_clocks(
 /// [`read_clocks`], with the template clock's one network read passed in, so a test reads a
 /// listing it wrote and never an origin.
 pub(crate) fn read_clocks_with(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<Vec<Clock>> {
-    let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
-    read_clocks_given(root, cfg, today, env, list, &phases, &Default::default())
+    let phases = crate::cmd::phases::collect_phases(read.root()).map_err(|why| why.to_string());
+    let phases = phases.as_deref().map_err(String::as_str);
+    read_clocks_given(read, cfg, today, env, list, phases, &Default::default())
 }
 
 /// [`read_clocks`], over phase rows the caller already read.
@@ -1346,16 +1474,16 @@ pub(crate) fn read_clocks_with(
 /// clock asks the origin now or reads what a hook kept (#2257). The catalog history is the same
 /// kind of thing: `cycle`'s lint half dates the catalog too, from the same `history` (#2256).
 pub(crate) fn read_clocks_with_phases(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
-    phases: &[crate::cmd::phases::PhaseRow],
+    phases: Result<&[crate::cmd::phases::PhaseRow], &str>,
     origin: TemplateRead,
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
     read_clocks_given(
-        root,
+        read,
         cfg,
         today,
         env,
@@ -1366,14 +1494,16 @@ pub(crate) fn read_clocks_with_phases(
 }
 
 fn read_clocks_given(
-    root: &Path,
+    read: &Corpus,
     cfg: &crate::config::YidamConfig,
     today: i64,
     env: &crate::env::Env,
     list: impl FnOnce(&Path, &str) -> Option<String>,
-    phases: &[crate::cmd::phases::PhaseRow],
+    phases: Result<&[crate::cmd::phases::PhaseRow], &str>,
     history: &crate::cmd::lint::ttl::History,
 ) -> Result<Vec<Clock>> {
+    // One corpus for every clock that reads it, which is the caller's (#2701).
+    let root = read.root();
     let deps = crate::deps::load_config(&crate::paths::tonpa_config_path(root))?;
     let decisions = crate::paths::yidam_decisions_dir(root);
     // The config is the caller's, loaded strictly: the TTL the catalog and coverage clocks
@@ -1384,21 +1514,33 @@ fn read_clocks_given(
     // Read on the first that needs it, and by neither where nothing has expired and no entry
     // holds a second version.
     let cited = std::cell::OnceCell::new();
-    let citing = || cited.get_or_init(|| crate::cmd::catalog::superseded::citing_nodes(root));
+    let cites =
+        || cited.get_or_init(|| crate::cmd::catalog::superseded::Cites::read(read, &cfg.rests_on));
     let mut clocks = vec![
         // The one place the build fact is read. See [`clock_index`] for why it is an argument
         // and not a `cfg!` inside the function.
         clock_index(root, cfg.index_after, cfg!(feature = "vector-read")),
-        clock_catalog(root, &deps, ttl, today, history, citing),
-        clock_questions(root, cfg.questions_after),
-        clock_phases(phases, cfg.phases_after, today),
-        clock_superseded(root, &deps, cfg.superseded_after, today, citing),
+        clock_catalog(read, &deps, ttl, today, history, || &cites().by_entry),
+        clock_questions(read, cfg.questions_after),
+        match phases {
+            Ok(rows) => clock_phases(rows, cfg.phases_after, today),
+            Err(why) => clock_phases_unread(why, cfg.phases_after),
+        },
+        clock_superseded(
+            root,
+            &deps,
+            cfg.superseded_after,
+            &cfg.rests_on,
+            today,
+            history,
+            cites,
+        ),
         clock_asks(root, &deps, cfg.asks_after, today),
         // The cache is the machine's, resolved from the environment passed in, so a
         // test reads a scratch directory and never a developer's real one. A cache that cannot
         // be located reads every universe as unfetched, which is what it is.
         clock_coverage(
-            root,
+            read,
             &deps,
             &cfg.coverage,
             ttl,
@@ -1415,8 +1557,8 @@ fn read_clocks_given(
         list,
     ));
     // After the row that may be absent, so the eight before them keep their order.
-    clocks.push(dates::clock(root, &cfg.dates, today));
-    clocks.push(ontology::clock(root, cfg.ontology_after));
+    clocks.push(dates::clock(read, &cfg.dates, today));
+    clocks.push(ontology::clock(read, cfg.ontology_after));
     Ok(clocks
         .into_iter()
         .map(|c| match cfg.declined.get(c.id) {
@@ -1449,10 +1591,10 @@ pub fn due(
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     require_yidam_repo(&root)?;
-    let config = crate::config::Config::at(&root);
-    let cfg = config.strict()?;
+    let at = crate::corpus::Invocation::new(root.clone(), crate::config::Config::at(&root));
+    let cfg = at.config().strict()?;
     let clocks = read_clocks(
-        &root,
+        at.corpus(),
         cfg,
         crate::dates::today_days(),
         &crate::env::Env::process(),
@@ -1499,6 +1641,20 @@ pub(crate) fn render(report: &DueReport, root: &Path) -> String {
                 "",
                 "",
                 c.subjects.len() - SUBJECTS_SHOWN
+            );
+        }
+        // Capped apart from the subjects, so a long list of citing nodes does not hide that
+        // anything rests on them.
+        for row in c.dependents.iter().take(SUBJECTS_SHOWN) {
+            let _ = writeln!(out, "  {:<5} {:<10}   {}", "", "", row.line());
+        }
+        if c.dependents.len() > SUBJECTS_SHOWN {
+            let _ = writeln!(
+                out,
+                "  {:<5} {:<10}   … and {} more resting on those (`--format json` lists every one)",
+                "",
+                "",
+                c.dependents.len() - SUBJECTS_SHOWN
             );
         }
         // After the pinned files, which are the lines the remedy's "each file below" means.

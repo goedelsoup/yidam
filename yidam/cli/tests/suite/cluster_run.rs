@@ -31,6 +31,8 @@ use serde_json::{json, Value};
 
 mod drafts;
 mod report;
+#[cfg(unix)]
+mod scratch;
 #[cfg(feature = "serve-http")]
 mod served;
 

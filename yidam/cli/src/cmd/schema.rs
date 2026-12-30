@@ -167,10 +167,12 @@ pub fn corpus_node_schema() -> Value {
         // does not look like the closed shape this used to declare.
         //
         // `CorpusInstance` has no `deny_unknown_fields`: unknown keys are ignored by design,
-        // which is what makes a projecting consumer's provenance lossless. `claims.rs` walks
-        // the whole document for the fields a class declared, explicitly not requiring them
-        // to be nested. And nothing reads a nested `properties:` on an instance at all —
-        // `properties` is a conventional home, not the only one.
+        // which is what makes a projecting consumer's provenance lossless. The claim reader
+        // (`declared_values` in `claims/fields.rs`) reads a field its class declared at the
+        // top of `properties:` or of the document, a field of a declared `list` in that
+        // list's entries under `properties:`, and neither anywhere else. `properties:` is
+        // therefore a home for a declared field, not a requirement, and no other key here
+        // is one it looks inside.
         //
         // Measured: with `false`, one derived repository was rejected 117 nodes of 117
         // (`summary`, `findings`, `revisions`, `unfilled` at the top level), a projecting
@@ -1200,7 +1202,8 @@ fn compiled_classes(root: &Path) -> (Vec<(String, String, Value)>, Vec<Unreadabl
         // against, and hands that stem to the SDK's reader. A compiler that followed the
         // field once emitted `class/station.json` for a class whose instances live in
         // `gage/`: a schema the editor applied to nothing.
-        let read = crate::corpus::Class::parse(rel.clone(), text);
+        let read = crate::corpus::Class::parse(rel.clone(), text)
+            .explained(&crate::newer::PinAt::Disk(root.to_path_buf()));
         let mut class = match read.contract() {
             Ok(class) => class,
             Err(reason) => {

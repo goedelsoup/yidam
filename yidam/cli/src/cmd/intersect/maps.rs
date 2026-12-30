@@ -202,7 +202,7 @@ pub(crate) fn translate(query: &lang::Query, maps: &Maps) -> Translation {
 mod tests {
     use super::*;
     use crate::cmd::gather::Correspondence;
-    use crate::cmd::intersect::LayerDecl;
+    use crate::cmd::intersect::decl::LayerDecl;
 
     #[test]
     fn a_flat_peer_table_and_a_layer_that_say_the_same_thing_translate_a_query_alike() {

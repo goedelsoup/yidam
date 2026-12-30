@@ -4,7 +4,8 @@
 - **Track:** I52
 - **Relates to:**
   - #1517 (the vector index is per checkout, so retrieval silently degrades in git worktrees)
-  - RFC-0005 (the MCP tool contract) and RFC-0029 (the server reloads its snapshot)
+  - RFC-0005 (the MCP tool contract)
+  - RFC-0029 (the server reloads its snapshot)
   - RFC-0060 (passages), whose `meta.json` fields this reads unchanged
 - **Versioning layers touched:**
   - **CLI.** No command or flag is added. `index-status` and `doctor` say when the index they

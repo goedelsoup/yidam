@@ -4,14 +4,16 @@
 - **Surface:** `path yidam/cli/src/cmd/due/ontology.rs`
 - **Track:** I77
 - **Relates to:**
-  - #2132, which this answers, and its epic #2130 (the ontology is written once).
+  - #2132, which this answers.
+  - #2130 (parent epic, the ontology is written once).
   - RFC-0080 (the ontology fit report). It is what a review reads, and it said the interval
     would be the corpus's to declare. Its sections and its JSON are unchanged.
   - RFC-0078 (the review state of a declaration). §4 says why the clock does not read it.
   - RFC-0028 (kutens). §3 says why the `inquiry` kuten proposes no interval.
   - RFC-0090 (the `dates` clock). It took the ninth place after #2132 was written, so this
     clock is the tenth.
-  - #2134 and #2135, which build on the fit report and on this clock.
+  - #2134 (ontology dialogue). It builds on the fit report and on this clock.
+  - #2135 (questions outside the model). It builds on both too.
 - **Versioning layers touched:**
   - **Config.** `.yidam/config.toml` gains `[due] ontology_after`. Absent by default, like
     every other `due` interval.

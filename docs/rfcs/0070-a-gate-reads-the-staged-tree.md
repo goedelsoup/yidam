@@ -5,8 +5,10 @@
 - **Relates to:**
   - #1519 (no `--staged` mode for graph-check and lint, so pre-commit gates export the index by
     hand)
-  - #693 and RFC-0028's correction, which record that this project ships no hook
-  - RFC-0004 (*conformance, not hooks*) and RFC-0016 (the report envelope)
+  - #693 (this project ships no hook)
+  - RFC-0028’s correction, which records the same decision
+  - RFC-0004 (*conformance, not hooks*)
+  - RFC-0016 (the report envelope)
 - **Versioning layers touched:**
   - **CLI.** `graph-check`, `lint` and `regen --check` each gain `--staged` (§1, §3). `doctor`'s
     `ci` check counts a local hook that runs a corpus gate (§5).

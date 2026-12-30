@@ -1,0 +1,47 @@
+{
+  "tool": "covers",
+  "why": "The answer `across` exists to give. `telemetry` is a node of the installed `upstream` and of nothing local, and `retrieval` is the reverse. Without `across` both rows read `matched` and say nothing of where. With it each row names its corpus, and `across.spans` lists the two, which is how a caller learns that no single corpus has names for the whole question. `.` is the corpus being served, listed first. `upstream` is a fetched dependency, so `unpinned` is false.",
+  "call": {
+    "question": "telemetry retrieval",
+    "across": true
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "matched",
+      "unmatched",
+      "share",
+      "covered",
+      "rejected",
+      "absence",
+      "across"
+    ],
+    "equalsAt": {
+      "covered": true,
+      "matched": 2,
+      "words.0.word": "telemetry",
+      "words.0.corpora.0.corpus": "upstream",
+      "words.0.corpora.0.unpinned": false,
+      "words.0.corpora.0.as": "telemetry",
+      "words.0.corpora.0.kinds": [
+        "label",
+        "slug"
+      ],
+      "words.1.corpora.0.corpus": ".",
+      "across.corpora.0.corpus": ".",
+      "across.corpora.0.matched": 1,
+      "across.corpora.1.corpus": "upstream",
+      "across.corpora.1.matched": 1,
+      "across.spans": [
+        ".",
+        "upstream"
+      ]
+    },
+    "count": {
+      "words": 2,
+      "words.0.corpora": 1,
+      "words.1.corpora": 1,
+      "across.corpora": 2
+    }
+  }
+}

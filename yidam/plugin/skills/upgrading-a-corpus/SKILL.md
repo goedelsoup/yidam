@@ -24,7 +24,8 @@ Write the pin down before anything moves. It is the lower bound for the notes yo
 ## Read the notes before running anything
 
 `docs/upgrading.md` in the template is the page: one section per release, each saying what
-changes for a setup that worked yesterday and the repair. It is **not vendored**, so a corpus
+changes for a setup that worked yesterday and the repair. It holds the newest releases, and links
+the pages beside it that hold the older ones. It is **not vendored**, so a corpus
 does not have it on disk. Read it on the docs site, or in a template checkout, from the section
 after your pin to the one you are taking.
 
@@ -94,6 +95,6 @@ run green.
 
 ## Where the reasoning is
 
-[Upgrade notes](https://goedelsoup.github.io/yidam/upgrading/) for the notes themselves, and
-[the CLI reference](https://goedelsoup.github.io/yidam/cli-reference/) for what each migration
+[Upgrade notes](https://yidam.goedelsoup.io/docs/upgrading/) for the notes themselves, and
+[the CLI reference](https://yidam.goedelsoup.io/docs/cli-reference/) for what each migration
 does. `VERSIONING.md` in the template says what each layer's pin means.

@@ -1,27 +1,33 @@
 # RFC-0100 — A corpus is split along a measured cut, and an edge crosses it as a pinned seam
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Commands:** `tonpa split`
 - **Surface:** `check seam-unresolved`, `check seam-unlicensed`, `check seam-pin-moved`, `check seam-unpinned`
 - **Track:** I83
 - **Relates to:**
-  - #2689, which this answers in part, and its parent epic #2690. "What this does not touch"
-    says which of its questions are left.
+  - #2689, which this answers in part. "What this does not touch" says which of its questions are left.
+  - #2690 (parent epic).
   - RFC-0019 (`cites:`). It rejected a foreign node as an edge target, with three reasons. §2
     keeps the rule for `links:` and answers each reason for a new key.
-  - RFC-0018 (the query surface) and #268 (`--across`). A query runs once per corpus, so no
-    hop can cross. §2.5 keeps that and joins two runs.
+  - RFC-0018 (the query surface)
+  - #268 (`--across`). A query runs once per corpus, so no hop can cross. §2.5 keeps that and joins two runs.
   - RFC-0063 (a pinned path dependency). §1.4 pins the new dependency the way it does.
   - RFC-0093 (`migrate`). §1.2 composes with `migrate split`, and §1.5 uses its rule for
     drafting a decision record.
-  - RFC-0077 (`covers`) and RFC-0076 (other names). §3 reads both across the dependency set.
-  - RFC-0092 (a session names the corpus it holds) and RFC-0083. Both declined a registry of
-    corpora. §3.4 keeps that answer.
+  - RFC-0077 (`covers`)
+  - RFC-0076 (other names). §3 reads both across the dependency set.
+  - The RFC-0092 draft leaves the choice of corpora to the session host. §3.4 keeps that answer.
+  - The [RFC-0083 draft](https://github.com/goedelsoup/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
+    argued against a registry for dependency names. [PR #2331](https://github.com/goedelsoup/yidam/pull/2331)
+    closed without merging.
   - RFC-0098 (`answer`). Its router reads what §3.1 reports. Nothing there is changed.
-  - #476 (`gather`) and RFC-0079 (`intersect`), the two reads that already span corpora. Neither
-    is changed.
+  - #476 (`gather`)
+  - RFC-0079 (`intersect`). These two reads already span corpora. Neither is changed.
 - **Versioning layers touched:**
-  - **The bump.** None while this is a Draft. It adds no command, key, check or file yet.
+  - **The bump.** Phase 0 adds one subcommand, `tonpa split --dry-run`, marked experimental
+    (#2799). It adds no key, check or file. Phase 1 adds `covers --across` and one argument on the
+    MCP `covers` tool, under contract 0.68.0 (#2800). Phases 2 to 4 are not built, and each is
+    still a reason to stop.
   - **CLI, when built.** Minor. One subcommand, `tonpa split`. `covers` and `query --across`
     change what they report.
   - **Node model, when built.** Minor. One optional key on an instance, `seams:`, and one
@@ -138,7 +144,7 @@ where the rest is.
 #### 1.1 The report comes first
 
 ```sh
-yidam tonpa split --dry-run parameter profile-point --into ../land-use-parameters
+yidam tonpa split --dry-run parameter profile-point --into ../land-use-parameters --as dependent
 ```
 
 The report is the first deliverable, and it is useful with nothing else built. It gives:
@@ -347,9 +353,10 @@ and the `--across` form of the same query.
 
 #### 3.4 Only declared corpora are routed to
 
-Nothing here lists the corpora on a machine. RFC-0083 and RFC-0092 §2.4 declined that, and a
-split does not need it. Every split leaves a declaration on the side that depends, so the
-question "does this span the part we carved out" is answerable from `tonpa.toml`.
+Nothing here lists the corpora on a machine. [RFC-0092 §2.4](0092-a-session-names-the-corpus-it-holds.md#24-what-stays-with-the-host)
+leaves that list out of the session protocol. A split does not need it either.
+Every split leaves a declaration on the side that depends, so the question
+"does this span the part we carved out" is answerable from `tonpa.toml`.
 
 The other side is not told who depends on it. A person asking there holds both roots in one
 session, which RFC-0092 §3 provides.
@@ -388,7 +395,8 @@ A corpus that already composes others by hand, as `city-engine` does, is not mig
 - **Rewrite history into the new repository.** Rejected in §1.4.
 - **Split by a query, or by a subgraph.** More precise than classes. Rejected because the
   result has no rule a later node can be placed by. A class is that rule.
-- **A registry of corpora, so routing reaches undeclared ones.** Declined twice already.
+- **A registry of corpora, so routing reaches undeclared ones.** A split already records
+  the dependency in `tonpa.toml` (§3.4).
 - **Do nothing, and wait for a corpus to outgrow one repository.** #2689 measured 64,000
   nodes with nothing failing, so size is not yet the reason. The reasons present today are
   a different sangha, a part to publish alone, and a composing corpus with no edges.
@@ -398,8 +406,10 @@ A corpus that already composes others by hand, as `city-engine` does, is not mig
 Each phase ships alone, and each is a reason to stop.
 
 0. **The cut report.** `tonpa split --dry-run`, run over the six composed corpora and the
-   two largest derived ones. No writes.
-1. **Routing.** `covers --across`, and the hint by name (§3.1, §3.2).
+   two largest derived ones. No writes. Built in #2799, and "Phase 0: what the report found"
+   has the results.
+1. **Routing.** `covers --across`, and the hint by name (§3.1, §3.2). Built in #2800, and
+   "Phase 1: what routing found" has the decisions and the measurement.
 2. **Seams as a field.** The key, `package:` on an edge declaration, and the four checks.
 3. **Seams under `--across`.** The joined run (§2.5), and §3.3.
 4. **The split.** `tonpa split` writes.
@@ -415,6 +425,201 @@ The split is last on purpose. Built before seams, it could only destroy edges.
   the one corpus with the need measured.
 - **Routing is wrong** if `spans` names more than one corpus for most questions in a composed
   corpus's bench set. A signal that always fires routes nothing.
+
+## Phase 0: what the report found
+
+Phase 0 is built (#2799). Evidence here is of two kinds. **Run** is the output of
+`yidam tonpa split --dry-run`, at the commit that added it, on 2026-12-28. **Read only** is a
+figure this phase did not measure again.
+
+### The Problem section's counts reproduce
+
+The Problem section counted with a script that reads `links:` by regular expression. The
+command counts through `corpus::Edges`, the reader `query` and `graph-check` use. **Run**, at
+the commits the Problem section names:
+
+| Figure | The script | `tonpa split --dry-run` |
+|---|---|---|
+| `land-use-activity` at `4f2110f`: nodes, classes, edges | 1,062, 17, 1,658 | 1,062, 17, 1,658 |
+| Edges that join two nodes of one class | 31 | 31 |
+| `parameter` alone: nodes, leaving, arriving | 686, 883, 0 | 686, 883, 0 |
+| `profile-point` alone | 208, 208, 0 | 208, 208, 0 |
+| `model` alone | 9, 83, 687 | 9, 83, 687 |
+| `finding` alone | 25, 109, 212 | 25, 109, 212 |
+| Catalog entries `parameter` cites, and those another class cites too | 21, 21 | 21, 21 |
+| `traffic-design` at `7c568cb6`: nodes, classes, edges | 744, 22, 2,152 | 744, 22, 2,152 |
+| Edges within a class there | 234 | 234 |
+| Classes there with edges one way only | `parameter`: 218 out, 0 in | `parameter`: 218 out, 0 in |
+| `city-engine` at `ea2e3112`: nodes, classes | 368, 7 | 368, 7 |
+
+No figure differs, so there is no disagreement to settle. The two readers can differ on a
+link written in flow style, on a target with a backslash, and on a target that names no node.
+On these two corpora at these commits, none of those moved a count.
+
+The six dependencies hold 2,577 nodes at the commits `city-engine` pins. That count is of
+tracked instance files at each pin, read with `git ls-tree`, and it matches. **Read only:** the
+other `city-engine` figures. The report does not count prose mentions of a dependency, `cites:`
+keys or asks.
+
+The counts also agree with `query`. **Run**, on `land-use-activity`, moving `parameter`: the
+report gives 686 `parameter-of` edges, 172 `estimated-by` and 25 `related-to`. The queries
+`model <-parameter-of- parameter`, `finding <-estimated-by- parameter` and
+`trip-generation-rate <-related-to- parameter` match 686, 172 and 25 nodes. A query counts
+nodes and the report counts edges. They are equal here because each `parameter` authors one
+edge of each kind. `graph --format json` lists every link, and gives the same three counts.
+
+### The first falsifier is not met
+
+**Run**, at each corpus's `HEAD`. Each class was moved alone, once per class. A cut is "within a
+tenth" where one choice of `--as` rewrites at most a tenth of its crossing edges. It is "one
+way" where one choice rewrites none.
+
+| Corpus | Commit | Nodes | Classes | Edges | Within a class | Cuts that cross | Within a tenth | One way |
+|---|---|---|---|---|---|---|---|---|
+| `civic-infrastructure` | `3dbe0599` | 253 | 14 | 354 | 14 | 14 | 6 | 4 |
+| `land-use-activity` | `4f2110f6` | 1,062 | 17 | 1,658 | 31 | 17 | 8 | 6 |
+| `traffic-design` | `578332bd` | 783 | 22 | 2,305 | 238 | 22 | 2 | 1 |
+| `travel-demand` | `e3815a15` | 190 | 14 | 428 | 16 | 14 | 6 | 4 |
+| `urban-environment-health` | `a5657484` | 106 | 13 | 149 | 3 | 13 | 4 | 3 |
+| `urban-land-markets` | `478cb8ba` | 222 | 12 | 491 | 6 | 12 | 4 | 2 |
+| `ohio-legislation-tracker` | `630e1a8a` | 2,546 | 15 | 24,728 | 65 | 15 | 9 | 5 |
+| `google-data-centers-and-defense` | `e0163cbe` | 1,752 | 10 | 4,024 | 242 | 10 | 3 | 3 |
+
+The first six are the corpora `city-engine` composes, at `HEAD` and not at its pins. The last
+two are the two corpora with the most nodes among the derived corpora on the machine that ran
+this.
+
+Of 117 single-class cuts, 42 are within a tenth and 28 run one way. Every corpus has one. The
+falsifier asked for a corpus with none, so §1.3 stands: a cut can run one way.
+
+The largest such cut in each corpus:
+
+| Corpus | Class | Nodes | Leaving | Arriving | `--as` | Rewritten |
+|---|---|---|---|---|---|---|
+| `civic-infrastructure` | `parameter` | 130 | 132 | 0 | `dependent` | 0 |
+| `land-use-activity` | `parameter` | 686 | 883 | 0 | `dependent` | 0 |
+| `traffic-design` | `parameter` | 196 | 218 | 0 | `dependent` | 0 |
+| `travel-demand` | `finding` | 56 | 171 | 17 | `dependent` | 17 (9.0%) |
+| `urban-environment-health` | `parameter` | 70 | 70 | 0 | `dependent` | 0 |
+| `urban-land-markets` | `parameter` | 53 | 105 | 0 | `dependent` | 0 |
+| `ohio-legislation-tracker` | `bill` | 1,570 | 21,993 | 224 | `dependent` | 224 (1.0%) |
+| `google-data-centers-and-defense` | `event` | 603 | 1,858 | 0 | `dependent` | 0 |
+
+Two things the tables do not show. First, `traffic-design` is the weak case: 20 of its 22
+classes exchange edges both ways, and the best of those rewrites 16.3%. A corpus shaped like it
+has one clean cut and no second. Second, the cut in §1.1, `parameter` with `profile-point`
+out of `land-use-activity`, crosses 1,091 edges and rewrites none under `--as dependent`.
+
+A moved class shares most of its sources. Moving `parameter` out of `land-use-activity` leaves
+21 catalog entries cited from both sides and none cited from the moved part alone. So the copy
+rule of §1.4 is the common case, not the exception.
+
+### What phase 0 decided
+
+- **Edges are read through `corpus::Edges`.** An edge is a `links:` entry that lands on an
+  instance. A link to a class file, to the catalog, or to a file that is absent is not one.
+- **`--into` is optional on a dry run.** Nothing is written there. Given, the report says
+  whether the directory exists.
+- **A missing `--as` is refused, and the report gives both.** The cost of the other choice is
+  in `seams.other`, so one run answers which side should depend.
+- **The report is one object, `cut`,** declared in `report.schema.json`. Phase 4 reads it back.
+- **Four kinds of file are read as text.** A decision record, a skill, a bench set and a
+  binding have no field that holds a node. A mention is a whole `<class>/<name>`.
+- **The command is experimental.** Open question 4 is its name.
+
+"Whether that side can" hold the seams (§1.1) is not in the report. On a dry run both sides are
+corpora the command would write, so the answer is always yes. The refusal in §1.6 belongs to
+phase 4.
+
+## Phase 1: what routing found
+
+Phase 1 is built (#2800): `covers --across`, `across` on the MCP `covers` tool, and the
+`elsewhere` hint by name. This section is a note dated 2026-12-28.
+
+### Three decisions §3.1 left open
+
+- **`across` and `corpus` are refused together on `covers`, as on `query`.** RFC-0092 §2.1
+  proposes `corpus` for this tool, and §2.2 refuses it with `across` on `query`. `covers` follows
+  that. `corpus` reads one dependency in place of the host and merges nothing. `across` reads
+  the host and what the host declares, and names each. Under `corpus`, the dependencies to read
+  would be that dependency's own, which the host has not declared and which need not be
+  installed (§3.4, and §2.5's one corpus deep). The alternative rejected was to let `corpus`
+  narrow `across` to the host and one dependency. Each row's `corpora` already says that.
+  `corpus` is not built, so nothing refuses the pair yet: the tool refuses any argument its
+  schema does not list. The refusal lands with RFC-0092.
+- **A live path dependency is read, and every row that names it is marked `unpinned`.** It is
+  in the set `query --across` reads, and `covers --across` reads that set from the same
+  snapshot. Leaving it out would report a word unmatched that the next call finds. The mark is
+  `unpinned: true` on the row's entry and in `across.corpora`, and `(unpinned)` in the text,
+  the word `intersect run` and RFC-0092 §2.1 use. The alternative rejected was to read pinned
+  dependencies only. `examples/journalism` holds `property` as a live path, and would then
+  name nothing.
+- **With no dependency installed, `covers --across` answers for the host alone.** It is not
+  refused. `across.corpora` has one entry, and the text says that only this corpus was read.
+  `query --across` does the same and reports `scope: local`. The alternative rejected was a
+  refusal. The command is advisory and exits 0 on a miss, so a script that always passes the
+  flag should not fail on a corpus with nothing installed.
+
+### What else phase 1 decided
+
+- **The host is named `.`.** `intersect` and `gather` already spell it so, and `tonpa.toml`
+  refuses a dependency of that name.
+- **`spans` is the fewest corpora that name every matched word.** Among sets of one size the
+  one holding the host is taken, then the earliest by name. A word two corpora name needs one
+  of them. Listing every corpus that matched anything would fire on nearly every question, and
+  the third falsifier is about exactly that. `spans` says nothing of an unmatched word.
+- **A hyphenated term is matched only where one corpus names every part.**
+- **A dependency's class files are its vocabulary, with each class's declared other names.**
+  `corpus::Class::names` is the one list. `covers --across` takes its class words from it, and
+  the hint resolves against it through `corpus::classes_named`. Plain `covers` read no alias when
+  this landed. Since 2026-12-29 it reads the same list (#3098, contract 0.70.0).
+- **A dependency that is declared and not installed is not read and not listed.**
+- **The hint asks for the slug the query wrote, and requires an instance.** A dependency that
+  names the class and holds nothing in it is not listed. One with no class file is still found
+  by a directory of the name, as before.
+
+### The hint finds a class `--across` does not reach
+
+§3.2 is built as written, and it found a limit. A dependency that calls the class something
+else is checked against its own ontology under `--across`, by the word the query wrote. It is
+excluded as `corpus-excluded`. So for that dependency the hint does not offer `--across`. Its
+message gives the dependency's own slug and says to query that corpus for it. Where the slug
+is the same, the offer is the one it was. A test holds both halves. #3097 tracks the spanning
+run, which no phase here covers: §3.3 is about a class the host knows through `package:`.
+
+**Closed 2026-12-29 (#3097, contract 0.69.0).** `query --across` now asks each dependency for a
+class by the names the hint reads, so the hint offers `--across` for it again. A match by label or
+alias is said in a `class-resolved` diagnostic, and the rows keep the dependency's own class. A
+name two of its classes share chooses neither.
+
+### The third falsifier is not met where it could be measured
+
+`city-engine` at `ea2e3112` has no bench set, and none in its history. So the falsifier is not
+measured on the corpus this RFC names. #3099 tracks that.
+
+Three composed corpora on the machine that ran this have a question set, and all three are
+examples in this repository. **Run**, at the commit that added `covers --across`, on 2026-12-28:
+`yidam covers --across --format json` once for each `question:` in
+`.yidam/bench/questions.yml`.
+
+| Corpus | Dependencies read | Questions | `spans` of one corpus | `spans` of two | `spans` names a dependency |
+|---|---|---|---|---|---|
+| `examples/journalism` | `property`, a live path | 19 | 19 | 0 | 0 |
+| `examples/cloud-inventory` | `fleet-controls` and `site-controls`, live paths | 13 | 10 | 3 | 4 |
+| `examples/incidents` | `cloud-inventory`, a live path | 22 | 21 | 1 | 1 |
+
+`spans` named more than one corpus for 4 of 54 questions, which is 7%. It named a dependency at
+all for 5. The falsifier asked for "most", so on these corpora it is not met.
+
+Two things limit what that says. Each of these corpora holds about a dozen nodes. And their
+question sets were written to ask only about the host's own nodes, which rule 6 at the head of
+`examples/journalism/.yidam/bench/questions.yml` states. A low count was the likely result.
+The measurement shows the signal does not always fire. It does not show how often it fires on
+questions written without that rule.
+
+`covers --across` was also run once on `city-engine`, on a question made up for the purpose. It
+read all seven corpora and gave `spans: ., traffic-design`. That is a check that the command
+runs there, and no part of the measurement.
 
 ## Open questions
 

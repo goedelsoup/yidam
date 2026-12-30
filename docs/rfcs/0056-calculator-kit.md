@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Track:** I39
 - **Relates to:**
-  - #1501 (five derived repos wrote their own `$YIDAM_GRAPH` reader or output writer; the evidence this answers), parent epic #1513
+  - #1501 (five derived repos wrote their own `$YIDAM_GRAPH` reader or output writer; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0026 (the capability manifest and `yidam run`, whose §4.2 signal table and §4.3 graph this keeps)
   - RFC-0042 (the typed gluon arm, which already hands a calculator a parsed corpus and needs nothing here)
   - RFC-0052 §2.6 (the doctor check on an output that stamps its own input commit)
@@ -87,7 +88,7 @@ writer's failure that only a writer can prevent, and the kit's writer quotes eve
 ### 1.3 What the template checks, and when
 
 `yidam run` checks two things about an output before it commits it.
-[`check_declared`](../../yidam/cli/src/cmd/run/exec.rs#L625) checks that `writes` covers it.
+[`check_declared`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/exec.rs#L868) checks that `writes` covers it.
 `build_commit` checks that it is UTF-8. A `.yml` that does not parse is committed.
 
 The rules a later reader applies already exist, in

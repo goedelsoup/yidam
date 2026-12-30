@@ -66,8 +66,10 @@ mod lsp;
 mod migrate;
 mod migrate_blocks;
 pub(crate) mod migrate_findings;
+pub(crate) mod migrate_lifts;
 pub(crate) mod migrate_locations;
 pub(crate) mod migrate_move;
+mod migrate_op;
 pub(crate) mod migrate_pins;
 pub(crate) mod migrate_promote;
 pub(crate) mod migrate_reclass;
@@ -84,6 +86,9 @@ pub(crate) mod native_skills;
 pub(crate) mod operational;
 mod overlay;
 pub(crate) mod pack;
+// What of the template `clone` copies and what it withholds (#2710). It uses nothing from
+// the crate, so that a second reader can include the file itself.
+pub(crate) mod payload;
 pub(crate) mod phase;
 pub(crate) mod phases;
 pub(crate) mod policy;
@@ -110,6 +115,7 @@ mod show;
 pub(crate) mod signal;
 pub(crate) mod source;
 pub(crate) mod status;
+pub(crate) mod template_source;
 mod to_stage;
 #[cfg(feature = "tonpa")]
 pub mod tonpa;
@@ -120,9 +126,9 @@ pub(crate) mod tracked;
 // build every derived repository installs is the one that most needs to read a vault it
 // cannot push to.
 mod vault;
+mod vendor;
 mod vocabulary;
 mod web;
-mod yaml_text;
 
 pub use args::{FormatArg, GateFormatArg, RootArg};
 pub use backfill::BackfillArgs;
@@ -137,14 +143,12 @@ pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as 
 pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
 pub use bundle::BundleArgs;
 pub use catalog::args::CatalogFetchArgs;
-pub use catalog::{
-    catalog_audit, CatalogArgs, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs,
-};
+pub use catalog::{CatalogArgs, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs};
 pub use check_diff::CheckDiffArgs;
-pub use clone::{CloneArgs, NOT_INHERITED, TEMPLATE_MARKERS};
+pub use clone::{CloneArgs, INHERITED, NOT_INHERITED, TEMPLATE_MARKERS};
 pub use cohort::{CohortArgs, Norm as PreludeNorm, NORMS as PRELUDE_NORMS};
 pub use corpus::args::GraphCheckArgs;
-pub use corpus::{corpus_index, open_questions, CorpusIndexArgs, OpenQuestionsArgs};
+pub use corpus::{CorpusIndexArgs, OpenQuestionsArgs};
 pub use count::CountArgs;
 pub use covers::CoversArgs;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
@@ -203,8 +207,8 @@ pub use native_skills::{native_skills, NativeSkillsArgs};
 pub use policy::PolicyArgs;
 pub use record::RecordArgs;
 pub(crate) use regen::{
-    carries_a_block, fold_for, stale_blocks, unclaimed_blocks, unclaimed_blocks_at, Refreshed,
-    RegenFailed,
+    carries_a_block, fold_for, stale_blocks, stale_blocks_from, unclaimed_blocks,
+    unclaimed_blocks_at, Refreshed, RegenFailed,
 };
 pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
@@ -219,11 +223,12 @@ pub use serve::ServeArgs;
 pub use show::{ClaimsArgs, ShowArgs};
 pub use signal::SignalArgs;
 pub use source::SourceArgs;
-pub use status::{index_status, status, IndexStatusArgs, StatusArgs};
+pub use status::{index_status, IndexStatusArgs, StatusArgs};
 pub(crate) use status::{index_status_data, index_status_from};
 #[cfg(feature = "tonpa")]
 pub use tonpa::TonpaArgs;
 pub use vault::{vault_status, VaultArgs, VaultStatusArgs};
+pub use vendor::VendorArgs;
 pub use vocabulary::{VocabularyArgs, COMMIT_KINDS};
 pub use web::{bundle_status, BundleStatusArgs};
 

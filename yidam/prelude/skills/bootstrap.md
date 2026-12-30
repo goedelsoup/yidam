@@ -388,6 +388,13 @@ They are templates for directories created on first use, not at genesis — see 
 
 **Then create the derived-repo structure:**
 
+**Existing-repo mode: the target's files stay.** `yidam overlay` stages nothing, so every path
+`git ls-files` names was the target's before it. Install below only at a path it does not
+name. At one it names, keep every line and append what the template adds: its `REGEN` and
+`YIDAM` blocks under a heading, its ignore and attribute lines not already there, and the
+`[task_config]` line `overlay` printed. Replace and delete nothing, and name each such path in
+step 9. [why](bootstrap.evidence.md#the-targets-files-stay)
+
 Top-level directories (created directly from sadhana templates):
 ```
 crates/README.md
@@ -444,24 +451,31 @@ sadhana/root/gitignore            → .gitignore           (overwrites yidam's)
 sadhana/root/PRACTICE.md          → PRACTICE.md          (yidam keeps no copy)
 ```
 
-Overwrite all six now. Do not merge yidam's content into them. `PRACTICE.md`,
+In empty-repo mode, overwrite all six now. Do not merge yidam's content into them. `PRACTICE.md`,
 `mise.overrides.toml` and `.claude/settings.json` install new rather than overwriting;
 step 8.5's `yidam regen` fills `PRACTICE.md`'s block. In existing-repo mode, keep an existing
 `.claude/settings.json` and run `yidam migrate scaffold` after step 8 to add the hooks.
 [why](bootstrap.evidence.md#overwrite-do-not-merge)
 
-**`.github/workflows/` — replace the directory, do not overwrite files inside it.** In
-existing-repo mode the target's own workflows are there and are not this scaffold's; in
-template mode `yidam clone` now excludes `.github/` outright, so the directory arrives
-empty. Either way the instruction is the same one, and it is a replacement rather than a
-merge. [why](bootstrap.evidence.md#replace-the-workflows-directory)
-
-Delete the directory entirely and replace it wholesale:
+**`.github/workflows/` — in empty-repo mode, replace the directory; do not overwrite files
+inside it.** `yidam clone` now excludes `.github/` outright, so the directory arrives empty,
+and the instruction is still a replacement rather than a merge.
+[why](bootstrap.evidence.md#replace-the-workflows-directory)
 
 ```
 rm -rf .github/workflows/
 mkdir -p .github/workflows/
 cp sadhana/github/workflows/*.yml .github/workflows/
+```
+
+**In existing-repo mode the directory is the target's.** Add each scaffold workflow whose
+name is free, and delete nothing:
+
+```
+mkdir -p .github/workflows/
+for f in sadhana/github/workflows/*.yml; do
+  [ -e ".github/workflows/$(basename "$f")" ] || cp "$f" .github/workflows/
+done
 ```
 
 **Enumerate `sadhana/github/workflows/`; do not name its files in prose.** `ls
@@ -472,18 +486,17 @@ nothing of yidam's own remains beside it. [why](bootstrap.evidence.md#enumerate-
 `gitattributes` and `gitignore` are spelled without their dots, and install with them.
 [why](bootstrap.evidence.md#dotless-template-names)
 
-`.gitignore` is the one of the six overwrites most easily mistaken for generic, and it is not:
-overwrite it too. [why](bootstrap.evidence.md#gitignore-is-not-generic)
+`.gitignore` is the one of the six most easily mistaken for generic, and it is not: install
+it too. [why](bootstrap.evidence.md#gitignore-is-not-generic)
 
 Each README may contain a `<!-- TEMPLATE -->` comment block marking fields that need
 domain-specific content. Fill every such block now, before proceeding. These are the only
 edits made to the scaffolded content in this step — do not add or remove files beyond what
 sadhana provides.
 
-**Existing-repo mode**: if `sadhana/` is absent, skip the template reads and directory
-creation for top-level dirs — they either already exist or are not applicable to this repo.
-Create only the `.yidam/` subdirectories that are missing. Do not overwrite any existing
-file; if a target path already exists with content, leave it and note the conflict.
+**If `sadhana/` is absent** — an existing repository overlaid without the template tree —
+skip the template reads and directory creation for top-level dirs: they either already exist
+or are not applicable to this repo. Create only the `.yidam/` subdirectories that are missing.
 
 ### 4. Formalize the ontology
 

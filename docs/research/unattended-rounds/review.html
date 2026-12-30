@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claim review</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f3);--soft:light-dark(#56606a,#a3adb6);
+  --line:light-dark(#d9dee2,#303840);--panel:light-dark(#f3f5f6,#181e24);--mark:light-dark(#ffe272,#665208);
+  --go:light-dark(#101418,#eef1f3);--on-go:light-dark(#ffffff,#101418);--link:light-dark(#0b4f8a,#8cc4f5);
+  --bad:light-dark(#a4161a,#ff9a94)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+button:hover{border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+a{color:var(--link);overflow-wrap:anywhere}
+h1,h2,p{margin:0}
+[hidden]{display:none!important}
+
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 24px;border-bottom:1px solid var(--line)}
+header strong{font-size:17px}
+#steps{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 280px}
+#steps button{min-height:32px;min-width:34px;padding:0 6px;font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft)}
+#steps button.done{background:var(--panel);color:var(--ink);font-weight:650}
+#steps button.done::after{content:" ✓"}
+#steps button[aria-current]{background:var(--go);border-color:var(--go);color:var(--on-go)}
+#clock{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+main{overflow-y:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,380px);grid-template-rows:minmax(0,1fr);max-width:1320px;width:100%;margin-inline:auto}
+#read{padding:24px 0 0 24px;display:flex;flex-direction:column;min-height:0}
+#context{overflow-y:auto;flex:1;padding:14px 40px 24px 0;border-top:1px solid var(--line)}
+#side{padding:24px 24px 40px;border-left:1px solid var(--line);overflow-y:auto}
+#where{color:var(--soft)}
+#claim{font-size:clamp(21px,2.1vw,27px);line-height:1.35;font-weight:600;margin:6px 40px 20px 0;max-width:34em;text-wrap:pretty;overflow-wrap:anywhere}
+h2{font-size:16px;margin-bottom:10px}
+#context p{margin-bottom:14px;max-width:70ch;overflow-wrap:anywhere}
+#context mark{background:var(--mark);color:inherit;padding:2px 0;font-weight:600}
+.tag{color:var(--soft);font-size:14px}
+#side section{margin-bottom:28px}
+ul{list-style:none;margin:0;padding:0}
+#side li{padding:10px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45}
+#side li span{display:block;color:var(--soft);font-size:14px}
+#side li a{display:block;font-size:14px;padding:3px 0}
+summary{cursor:pointer;padding:10px 0;min-height:44px}
+pre{overflow-x:auto;background:var(--panel);padding:12px;font-size:13px;line-height:1.45;max-height:420px;border-radius:6px}
+.quiet{color:var(--soft);font-size:15px}
+textarea{width:100%;min-height:76px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
+
+footer{border-top:1px solid var(--line);background:var(--panel);padding:14px 24px}
+footer>div{max-width:1272px;margin-inline:auto}
+#verdicts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+#verdicts button{text-align:left;padding:10px 12px;line-height:1.3;height:100%}
+#verdicts b{display:block}
+#verdicts span{font-size:14px;color:var(--soft)}
+#verdicts kbd{float:right;font:inherit;font-size:13px;color:var(--soft)}
+#tip{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;justify-content:space-between}
+#tip button{min-height:36px;padding:4px 12px;font-size:15px}
+#after{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+#after p+p{margin-top:4px}
+#passage{max-height:7.5em;overflow-y:auto}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.go{background:var(--go);color:var(--on-go);border-color:var(--go);font-weight:600}
+#error{background:var(--bad);color:var(--bg);padding:10px 24px;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);max-width:440px;padding:24px}
+dialog::backdrop{background:#0008}
+dialog p{margin-bottom:18px}
+#finish{padding:48px 24px;max-width:760px}
+#finish h1{font-size:34px;line-height:1.15;margin-bottom:14px}
+#finish p{margin-bottom:14px}
+
+@media(max-width:860px){
+  main{display:block}
+  #read{padding:20px 16px;display:block}#context{overflow:visible;padding-right:0}#claim{margin-right:0}
+  #side{overflow:visible;border-left:0;border-top:1px solid var(--line);padding:20px 16px}
+  header,footer{padding-inline:16px}
+  #steps{flex-wrap:nowrap;overflow-x:auto;flex-basis:100%;order:3}#steps button{flex:none}
+  #verdicts{grid-template-columns:repeat(3,minmax(0,1fr))}#verdicts span,#verdicts kbd{display:none}#verdicts button{text-align:center;padding-inline:4px;font-size:15px}
+  #after{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div>
+  <header>
+    <strong id="count">Loading claims…</strong>
+    <nav id="steps" aria-label="Claims"></nav>
+    <span id="clock"></span>
+    <button id="pause">Pause</button>
+  </header>
+  <div id="error" role="alert" hidden></div>
+</div>
+
+<main id="main" tabindex="-1">
+  <article id="read">
+    <p id="where"></p>
+    <h1 id="claim"></h1>
+    <h2>Where it stands in the node</h2>
+    <p id="lost" class="quiet" hidden>The claim could not be found word for word here, so nothing is highlighted.</p>
+    <div id="context"></div>
+  </article>
+  <aside id="side">
+    <section>
+      <h2>Sources, likeliest first</h2>
+      <ul id="sources"></ul>
+      <details id="more"><summary></summary><ul id="others"></ul></details>
+    </section>
+    <section id="results" hidden></section>
+    <section>
+      <h2><label for="note">Your note (optional)</label></h2>
+      <textarea id="note" placeholder="Page, table or the words that settled it"></textarea>
+    </section>
+  </aside>
+</main>
+
+<footer id="dock">
+  <div id="before">
+    <div id="verdicts"></div>
+    <div id="tip">
+      <span class="quiet">Judge the source, not the agent. Unsure between two? Take the worse one.</span>
+      <button id="peek">Show what the agent said</button>
+    </div>
+  </div>
+  <div id="after" hidden>
+    <div><p id="compare"></p><p id="passage" class="quiet"></p></div>
+    <div class="actions"><button id="change"></button><button id="next" class="go">Next claim</button></div>
+  </div>
+</footer>
+
+<dialog id="away">
+  <h2>Were you reading a source?</h2>
+  <p id="awaytext"></p>
+  <div class="actions"><button id="keep" class="go">Yes, count it</button><button id="drop">No, leave it out</button></div>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const VERDICTS = [
+  ["held", "A listed source states it"],
+  ["overstated", "The source is weaker or narrower"],
+  ["wrong", "The source says otherwise"],
+  ["unsupported", "No listed source says it"],
+  ["unreadable", "You could not reach the text"],
+  ["not-a-claim", "About a tag, or badly cut"],
+];
+const AWAY = 10 * 60;
+let claims = [], total = 0, at = 0, open = false, paused = false, last = Date.now(), unsaved = 0, hiddenAt = 0, busy = false, turn = 0;
+
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), text == null ? {} : {textContent: text}, props);
+const now = () => claims[at];
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+async function ask(path, body) {
+  try {
+    const r = await fetch(path, body ? {method: "POST", body: JSON.stringify(body), keepalive: true} : {});
+    if (!r.ok) throw new Error((await r.json()).error);
+    $("error").hidden = true;
+    return await r.json();
+  } catch (e) {
+    $("error").textContent = `Not saved or loaded: ${e.message}. Check that review.py is still running, then try again.`;
+    $("error").hidden = false;
+    throw e;
+  }
+}
+
+function tick() {
+  const t = Date.now();
+  if (open && !paused && !document.hidden && !$("away").open && now()) {
+    const s = (t - last) / 1000;
+    now().seconds += s;
+    unsaved += s;
+    if (unsaved > 15) keepTime();
+  }
+  last = t;
+  $("clock").textContent = `${clock(claims.reduce((a, c) => a + c.seconds, 0))} spent`;
+}
+function keepTime() {
+  unsaved = 0;
+  return ask(`claim/${now().number}`, {seconds: now().seconds, note: $("note").value}).catch(() => {});
+}
+
+function steps() {
+  const done = claims.filter(c => c.ruling).length;
+  $("count").textContent = `${done} of ${claims.length} ruled`;
+  $("steps").replaceChildren(...claims.map((c, i) => {
+    const b = el("button", c.number, {onclick: () => go(i)});
+    b.setAttribute("aria-label", `Claim ${c.number}${c.ruling ? ", ruled " + c.ruling : ""}`);
+    if (c.ruling) b.className = "done";
+    if (i === at) b.setAttribute("aria-current", "step");
+    return b;
+  }));
+  $("steps").querySelector("[aria-current]")?.scrollIntoView({block: "nearest", inline: "center"});
+}
+
+function linked(c) {
+  const [kind, target = ""] = c.edge.split(" -> ");
+  return `“${c.label}” is linked to “${target.split("/").pop().replace(/\.\w+$/, "")}” as ${kind}`;
+}
+
+function source(s) {
+  const li = el("li", s.name);
+  if (s.via) li.append(el("span", `Cited through the linked node “${s.via}”`));
+  if (s.links.length) li.append(...s.links.slice(0, 4).map(u => el("a", u.replace(/^https?:\/\/(www\.)?/, ""), {href: u, target: "_blank", rel: "noopener noreferrer"})));
+  else li.append(el("span", "No address recorded"));
+  return li;
+}
+
+async function go(i) {
+  if (busy) return;
+  if (open) await keepTime();
+  const mine = ++turn, c = await ask(`claim/${claims[i].number}`);
+  if (mine !== turn) return;
+  at = i;
+  open = !now().ruling;
+  $("finish")?.remove();
+  for (const id of ["read", "side", "dock"]) $(id).hidden = false;
+  $("where").textContent = `Claim ${c.number}, from ${c.label === c.claim ? c.node : c.label}`;
+  $("claim").textContent = c.edge ? linked(c) : c.claim;
+  $("lost").hidden = c.found || !!c.edge;
+  $("context").replaceChildren(...c.paragraphs.map(p => {
+    const out = el("p");
+    for (const x of p) {
+      let n = x.href ? el("a", x.text, {href: x.href, target: "_blank", rel: "noopener noreferrer"}) : x.tag ? el("span", `[${x.tag}]`, {className: "tag"}) : document.createTextNode(x.text);
+      if (x.claim) { const m = el("mark"); m.append(n); n = m; }
+      out.append(n);
+    }
+    return out;
+  }));
+  $("sources").replaceChildren(...(c.sources.length ? c.sources.slice(0, 4).map(source) : [el("li", "This node cites no source.")]));
+  $("more").hidden = c.sources.length < 5;
+  $("more").open = false;
+  $("more").firstElementChild.textContent = `${c.sources.length - 4} more from this node`;
+  $("others").replaceChildren(...c.sources.slice(4).map(source));
+  $("results").hidden = !c.results.length;
+  $("results").replaceChildren(el("h2", "Result files, as they stood"), ...c.results.map(f => {
+    const d = el("details");
+    d.append(el("summary", f.name), el("pre", f.text));
+    return d;
+  }));
+  $("note").value = now().note;
+  last = Date.now();
+  steps();
+  dock();
+  $("main").scrollTop = $("side").scrollTop = $("context").scrollTop = 0;
+  const m = $("context").querySelector("mark"), box = $("context");
+  if (m && box.scrollHeight > box.clientHeight) box.scrollTop = m.offsetTop - box.offsetTop - box.clientHeight / 3;
+}
+
+function dock() {
+  const c = now(), a = c.agent;
+  $("before").hidden = !open;
+  $("after").hidden = open && !a;
+  $("peek").hidden = !!a;
+  $("verdicts").replaceChildren(...VERDICTS.map(([v, why], i) => {
+    const b = el("button", null, {onclick: () => rule(v)});
+    b.append(el("kbd", i + 1), el("b", v), el("span", why));
+    return b;
+  }));
+  if (!a) return;
+  const same = a.verdict === c.ruling;
+  $("compare").textContent = open ? `The agent said ${a.verdict}.`
+    : `You ruled ${c.ruling}. The agent ${same ? "said the same" : "said " + a.verdict}.` + (a.check ? " This claim was a check on the agent." : "");
+  $("passage").textContent = a.passage || "The agent left no passage.";
+  $("change").hidden = $("next").hidden = open;
+  $("change").textContent = "Change my ruling";
+  $("next").textContent = claims.some(x => !x.ruling) ? "Next claim" : "Finish";
+}
+
+async function rule(v) {
+  if (!open || busy) return;
+  busy = true;
+  try {
+    tick();
+    claims[at] = await ask(`claim/${now().number}`, {ruling: v, seconds: now().seconds, note: $("note").value});
+    open = false;
+    unsaved = 0;
+    steps();
+    dock();
+    $("next").focus();
+  } catch {} finally { busy = false; }
+}
+
+function next() {
+  if (open) return;
+  const n = claims.length, i = claims.findIndex((_, k) => !claims[(at + 1 + k) % n].ruling);
+  if (i >= 0) return go((at + 1 + i) % n);
+  finish();
+}
+
+function finish() {
+  open = false;
+  const mins = Math.round(claims.reduce((a, c) => a + c.seconds, 0) / 60);
+  const checks = claims.filter(c => c.agent?.check && c.agent.verdict === "held");
+  const over = checks.filter(c => ["overstated", "wrong", "unsupported"].includes(c.ruling)).length;
+  const peeked = claims.filter(c => c.peeked).length, changed = claims.filter(c => c.first && c.first !== c.ruling).length;
+  const box = el("section", null, {id: "finish"});
+  box.append(
+    el("h1", `All ${claims.length} claims are ruled`),
+    el("p", `You spent ${mins} minute${mins === 1 ? "" : "s"}. Record that with the corpus's results.`),
+    el("p", `You overturned ${over} of the ${checks.length} checks the agent had marked held.` + (over >= 2 ? " Its reading is not reliable enough to use: see AUDIT.md, step 3." : "")),
+    el("p", `You saw the agent's verdict before ruling on ${peeked}, and changed ${changed} after your first ruling.`),
+    el("p", "Your rulings are in sheet.md, with the times and notes in rulings.json. You can close this page and stop review.py. Pick a number above to look at a claim again."),
+  );
+  for (const id of ["read", "side", "dock"]) $(id).hidden = true;
+  $("finish")?.remove();
+  $("main").append(box);
+}
+
+$("next").onclick = next;
+$("change").onclick = () => { open = true; last = Date.now(); dock(); };
+$("peek").onclick = async () => {
+  claims[at] = await ask(`claim/${now().number}`, {peek: true, seconds: now().seconds, note: $("note").value});
+  dock();
+};
+$("pause").onclick = () => { tick(); paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; if (open) keepTime(); };
+$("note").onchange = async () => { const c = now(); c.note = $("note").value; await ask(`claim/${c.number}`, {seconds: c.seconds, note: c.note}).catch(() => {}); };
+
+// Reading a source hides this page, so time away counts. A long absence is asked about.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { tick(); hiddenAt = Date.now(); if (open && now()) keepTime(); return; }
+  const gone = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0;
+  hiddenAt = 0;
+  last = Date.now();
+  if (!open || paused || !gone) return;
+  if (gone < AWAY) { now().seconds += gone; return; }
+  $("awaytext").textContent = `You were away for ${Math.round(gone / 60)} minutes. Count them as time spent on this claim?`;
+  $("away").dataset.gone = gone;
+  $("away").showModal();
+});
+$("keep").onclick = () => { now().seconds += Number($("away").dataset.gone); $("away").close(); last = Date.now(); };
+$("drop").onclick = () => $("away").close();
+$("away").onclose = () => { last = Date.now(); };
+
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches("textarea") || $("away").open || $("finish")) return;
+  if (/^[1-6]$/.test(e.key) && open) rule(VERDICTS[e.key - 1][0]);
+  else if (e.key === "ArrowRight" && at < claims.length - 1) go(at + 1);
+  else if (e.key === "ArrowLeft" && at > 0) go(at - 1);
+});
+setInterval(tick, 1000);
+
+ask("state").then(s => {
+  claims = s.claims;
+  total = s.total;
+  const first = claims.findIndex(c => !c.ruling);
+  return go(first < 0 ? 0 : first);
+}).catch(() => {});
+}
+</script>
+</body>
+</html>

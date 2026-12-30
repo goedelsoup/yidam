@@ -4,6 +4,7 @@ use std::path::Path;
 use crate::provenance::Provenance;
 
 use super::clone::require_template_root;
+use super::template_source::{count_seeds, TemplateSource};
 use super::tracked;
 
 /// The three subtrees `overlay` copies, in the order it reports them.
@@ -12,34 +13,15 @@ use super::tracked;
 /// what does git track under it — and a list of three is how that stays one question. What
 /// makes them the three is that they are yidam's contribution to a repository that already
 /// has its own content: the prelude and harness, the scaffold, and the seeds.
+///
+/// With [`BOOTSTRAP_FILE`] and [`TASK_LAYER_FILE`] this is a subset of what `clone` copies, and a test holds it to
+/// [`super::payload::INHERITED`]: `overlay` reaches no path `clone` withholds.
 const SUBTREES: &[&str] = &["yidam", "sadhana", "samudaya"];
 
-/// Seed files the bootstrap will read, counted over the tracked set.
-///
-/// `samudaya/examples/` is excluded and nothing else is, which is the whole of why the domain
-/// seed sets live there — `samudaya/examples/README.md` argues it at length, and
-/// `yidam samudaya-audit` skips exactly the same one subdirectory. A set placed anywhere else
-/// under `samudaya/` would be read as a **live seed of this repository** and copied into every
-/// repository `overlay` is run against.
-///
-/// The count is over `paths`, so an uncommitted seed file does not raise it. That is the same
-/// answer the copy gives: a file git does not track is not going to be copied either, and a
-/// count that disagreed with the copy would announce a seed over a directory that arrived
-/// empty.
-fn count_seeds(paths: &[String]) -> usize {
-    paths
-        .iter()
-        .filter(|p| !p.starts_with("samudaya/examples/"))
-        .filter(|p| !p.ends_with("/README.md"))
-        .filter(|p| {
-            let name = p.rsplit('/').next().unwrap_or(p);
-            matches!(
-                name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or(""),
-                "md" | "toml" | "yml"
-            )
-        })
-        .count()
-}
+/// The two files `overlay` copies from the template root, each under a rule of its own in
+/// [`overlay`]. Named here so the test that holds `overlay` to `clone`'s list reads them.
+const BOOTSTRAP_FILE: &str = "BOOTSTRAP.md";
+const TASK_LAYER_FILE: &str = "mise.yidam.toml";
 
 /// What `overlay` tells a reader to run instead.
 ///
@@ -152,12 +134,18 @@ fn refuse_the_template_as_target(root: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn overlay(target: &Path, backfill: bool, backfill_ref: Option<&str>) -> Result<()> {
+pub fn overlay(
+    target: &Path,
+    git_ref: Option<&str>,
+    backfill: bool,
+    backfill_ref: Option<&str>,
+) -> Result<()> {
     // The target is what an overlay writes, so it is the target whose mode is asked.
     crate::projection::refuse_if_projection(target, "overlay")?;
     overlay_from(
         &crate::paths::working_root()?,
         target,
+        git_ref,
         backfill,
         backfill_ref,
     )
@@ -168,6 +156,10 @@ pub fn overlay(target: &Path, backfill: bool, backfill_ref: Option<&str>) -> Res
 pub struct OverlayArgs {
     /// Root of an existing git repository
     target: std::path::PathBuf,
+    /// Copy the template at this tag, branch or commit of the checkout, not at its newest
+    /// release. `HEAD` is the commit the checkout is on; uncommitted changes are left out
+    #[arg(long = "ref", value_name = "REF")]
+    git_ref: Option<String>,
     /// Scan the repo's git history and write a decision record into
     /// .yidam/decisions/ for each epistemic commit (heuristic verb
     /// classification; corpus nodes are not extracted)
@@ -181,7 +173,12 @@ pub struct OverlayArgs {
 impl OverlayArgs {
     /// Run `yidam overlay` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        overlay(&self.target, self.backfill, self.backfill_ref.as_deref())
+        overlay(
+            &self.target,
+            self.git_ref.as_deref(),
+            self.backfill,
+            self.backfill_ref.as_deref(),
+        )
     }
 }
 
@@ -206,14 +203,24 @@ mod args_tests {
     fn a_bare_target_is_overlaid_without_a_backfill() {
         let a = try_parse(&["existing"]).unwrap();
         assert_eq!(a.target, Path::new("existing"));
+        assert!(a.git_ref.is_none());
         assert!(!a.backfill);
         assert!(a.backfill_ref.is_none());
     }
 
     #[test]
     fn each_flag_lands_in_its_own_field() {
-        let a = try_parse(&["--backfill", "existing", "--backfill-ref", "v1.0.0"]).unwrap();
+        let a = try_parse(&[
+            "--backfill",
+            "existing",
+            "--backfill-ref",
+            "v1.0.0",
+            "--ref",
+            "HEAD",
+        ])
+        .unwrap();
         assert_eq!(a.target, Path::new("existing"));
+        assert_eq!(a.git_ref.as_deref(), Some("HEAD"));
         assert!(a.backfill);
         assert_eq!(a.backfill_ref.as_deref(), Some("v1.0.0"));
     }
@@ -235,6 +242,7 @@ mod args_tests {
 fn overlay_from(
     root: &Path,
     target: &Path,
+    git_ref: Option<&str>,
     backfill: bool,
     backfill_ref: Option<&str>,
 ) -> Result<()> {
@@ -256,6 +264,8 @@ fn overlay_from(
 
     require_template_root(root, "overlay", OVERLAY_REMEDY)?;
     refuse_the_template_as_target(root, target)?;
+    // The pin is written last, and the refusal has to come before the first copy.
+    Provenance::require_replaceable(target)?;
 
     // What travels is what git tracks, asked once and sliced per subtree below (#984). The
     // copy used to walk the working tree and subtract a list of names, which is a list of
@@ -264,18 +274,17 @@ fn overlay_from(
     // pytest cache into every repository `overlay` was run against — all gitignored, all
     // absent from `git ls-files` the whole time. This is the half of bootstrap where the
     // target already holds someone else's work, so it is the worse place to deposit debris.
-    let tracked = tracked::paths(root)?;
-
-    // Recorded before anything is copied — the copy never carries `.git`, and the target's
-    // own `.git` belongs to the existing repo, not to yidam.
-    let provenance = Provenance::read(root);
+    //
+    // Asked of the commit the pin will name, and not of the checkout the shell is in.
+    let template = TemplateSource::open(root, git_ref)?;
+    let source = template.root();
 
     // The one absence [`require_delivered`] is allowed to forgive, recorded where it is
     // decided rather than asked again afterwards.
     let mut seedless = false;
 
     for subtree in SUBTREES {
-        let paths = tracked::under(&tracked, subtree);
+        let paths = tracked::under(&template.tracked, subtree);
 
         // `samudaya/` is the one subtree with a condition beyond being tracked: it travels
         // only when this checkout holds seeds of its own, which this one must not. Asked
@@ -296,11 +305,9 @@ fn overlay_from(
             continue;
         }
 
-        // No exclusions: `tracked::copy_into` matches them against a path's first segment,
-        // and every path here already has this subtree's name there. `clone`'s
-        // `NOT_INHERITED` is about what a *root* copy leaves behind, and none of its entries
-        // is one of these three.
-        let copied = tracked::copy_into(root, target, &paths, &[])?;
+        // The whole subtree: its name is one `clone` inherits (`INHERITED`), which a test
+        // below holds it to.
+        let copied = tracked::copy_into(source, target, &paths)?;
         println!(
             "{subtree}/ → {}/{subtree}/ ({copied} tracked file(s))",
             target.display()
@@ -310,8 +317,8 @@ fn overlay_from(
     require_delivered(root, target, seedless)?;
 
     // BOOTSTRAP.md — skip if target already has one
-    let bootstrap_dst = target.join("BOOTSTRAP.md");
-    let bootstrap_src = root.join("BOOTSTRAP.md");
+    let bootstrap_dst = target.join(BOOTSTRAP_FILE);
+    let bootstrap_src = source.join(BOOTSTRAP_FILE);
     if bootstrap_src.exists() {
         if bootstrap_dst.exists() {
             println!("BOOTSTRAP.md already exists in target — skipping (existing file kept)");
@@ -322,14 +329,15 @@ fn overlay_from(
     }
 
     // mise.yidam.toml — yidam CLI task definitions
-    let mise_src = root.join("mise.yidam.toml");
+    let mise_src = source.join(TASK_LAYER_FILE);
     if mise_src.exists() {
-        std::fs::copy(&mise_src, target.join("mise.yidam.toml"))
+        std::fs::copy(&mise_src, target.join(TASK_LAYER_FILE))
             .context("copying mise.yidam.toml")?;
         println!("mise.yidam.toml → {}/mise.yidam.toml", target.display());
     }
 
     // .yidam.toml — provenance pin (see VERSIONING.md, Layer 1)
+    let provenance = &template.provenance;
     provenance.write(target)?;
     println!(
         ".yidam.toml → {}/.yidam.toml (pinned to {} · {})",
@@ -363,6 +371,20 @@ fn overlay_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2710. `overlay` names what it copies and `clone` reads a list, so the two could
+    /// come to disagree: a subtree added here would reach an existing repository while a
+    /// new one went without it.
+    #[test]
+    fn overlay_copies_nothing_clone_does_not_inherit() {
+        for name in SUBTREES.iter().chain(&[BOOTSTRAP_FILE, TASK_LAYER_FILE]) {
+            assert!(
+                crate::cmd::payload::INHERITED.contains(name),
+                "`overlay` copies `{name}`, which `INHERITED` in cmd/payload.rs does not \
+                 list: `clone` withholds it from a new repository"
+            );
+        }
+    }
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -452,7 +474,7 @@ mod tests {
         std::fs::write(project.join("README.md"), "hi").unwrap();
         crate::git::fixture::repo(&project, "init");
 
-        let err = overlay_from(&project, &project, false, None)
+        let err = overlay_from(&project, &project, None, false, None)
             .unwrap_err()
             .to_string();
 
@@ -494,7 +516,7 @@ mod tests {
         std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
         crate::git::fixture::repo(&dst, "init");
 
-        overlay_from(&root, &dst, false, None).expect("a template checkout overlays");
+        overlay_from(&root, &dst, None, false, None).expect("a template checkout overlays");
 
         assert!(dst.join("yidam/prelude/GRAPH.md").is_file());
         assert!(dst.join("sadhana/root/README.md").is_file());
@@ -507,6 +529,82 @@ mod tests {
             dst.join("README.md").is_file(),
             "the target's own work survives the overlay"
         );
+    }
+
+    /// A `.yidam.toml` that holds anything a person wrote is refused before the first copy
+    /// (#3131). The overlay used to write a new one over it and exit 0.
+    #[test]
+    fn a_pin_file_with_anything_added_is_refused_before_the_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        let dst = tmp.path().join("existing-repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        template(&root, &[]);
+        std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&dst, "init");
+        let pin = Provenance::read(&root).render();
+        let build = "[build]\nfeatures = [\"export-graph\"]\n";
+
+        for (what, text) in [
+            (
+                "the reported case",
+                format!("[yidam]\norigin = \"x\"\ncommit = \"a1\"\n\n{build}"),
+            ),
+            ("a table after a generated pin", format!("{pin}\n{build}")),
+            ("a comment", format!("{pin}# ours\n")),
+            ("a sixth field", format!("{pin}mine = \"x\"\n")),
+            ("another spelling of the pin", pin.replace("    = ", " = ")),
+            ("no pin", build.to_string()),
+            ("nothing", String::new()),
+            ("not TOML", format!("{pin}<<<<<<< ours\n")),
+        ] {
+            std::fs::write(dst.join(".yidam.toml"), &text).unwrap();
+            let err = overlay_from(&root, &dst, None, false, None)
+                .expect_err(what)
+                .to_string();
+            assert!(
+                err.starts_with(".yidam.toml already exists in ") && err.contains("move"),
+                "{what}: the refusal names the file and the way on: {err}"
+            );
+            let left: BTreeSet<_> = delivered(&dst, &dst)
+                .into_iter()
+                .filter(|p| !p.starts_with(".git/"))
+                .collect();
+            let had = [".yidam.toml", "README.md"].map(str::to_string);
+            assert_eq!(
+                left,
+                had.into(),
+                "{what}: the refused overlay copied something"
+            );
+            let now = std::fs::read_to_string(dst.join(".yidam.toml")).unwrap();
+            assert_eq!(now, text, "{what}");
+        }
+    }
+
+    /// An overlay run twice, or run again from a newer template, still works: the first one's pin
+    /// holds nothing to lose.
+    #[test]
+    fn a_pin_file_nobody_touched_is_moved_to_the_new_pin() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        let dst = tmp.path().join("existing-repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        template(&root, &[]);
+        std::fs::write(dst.join("README.md"), "someone else's work").unwrap();
+        crate::git::fixture::repo(&dst, "init");
+
+        overlay_from(&root, &dst, None, false, None).expect("the first overlay");
+        let first = Provenance::read(&root);
+        std::fs::write(root.join("yidam/prelude/GRAPH.md"), "a newer graph").unwrap();
+        crate::git::fixture::commit(&root, "later");
+        overlay_from(&root, &dst, None, false, None).expect("a second overlay");
+
+        let second = Provenance::read(&root);
+        assert_ne!(first.commit, second.commit);
+        let now = std::fs::read_to_string(dst.join(".yidam.toml")).unwrap();
+        assert_eq!(now, second.render());
     }
 
     /// The reported case (#1880): a template checkout named as its own target, by three
@@ -539,7 +637,7 @@ mod tests {
         }
 
         for (how, target) in spellings {
-            let err = overlay_from(&root, &target, false, None)
+            let err = overlay_from(&root, &target, None, false, None)
                 .unwrap_err()
                 .to_string();
             assert!(
@@ -574,7 +672,7 @@ mod tests {
         crate::git::fixture::write(&root, "yidam/README.md", "the yidam directory's page");
         template(&root, &[]);
 
-        let err = overlay_from(&root, &project, false, None)
+        let err = overlay_from(&root, &project, None, false, None)
             .unwrap_err()
             .to_string();
 
@@ -606,7 +704,8 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         template(&root, &[]);
 
-        overlay_from(&root, &project, false, None).expect("the copy lands outside the template");
+        overlay_from(&root, &project, None, false, None)
+            .expect("the copy lands outside the template");
 
         assert!(project.join("yidam/prelude/GRAPH.md").is_file());
         assert_eq!(
@@ -615,8 +714,8 @@ mod tests {
         );
     }
 
-    /// The gap the marker gate does not close, and the reason [`require_delivered`] reads the
-    /// tree rather than trusting the loop.
+    /// The gap the marker gate does not close on its own. [`TemplateSource`] asks the same
+    /// question again of the commit, where a gitignored directory is not there to be found.
     ///
     /// `require_template_root` asks the filesystem whether two directories exist; the copy
     /// asks git what it tracks. A checkout where both markers are present and gitignored
@@ -643,16 +742,14 @@ mod tests {
         require_template_root(&root, "overlay", OVERLAY_REMEDY)
             .expect("both markers are directories here");
 
-        let err = overlay_from(&root, &dst, false, None)
+        let err = overlay_from(&root, &dst, None, false, None)
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with(
-                "overlay delivered no `yidam/`, `sadhana/`: they are not in the target"
-            ),
-            "the refusal must name the subtrees that did not arrive, and agree with itself \
-             about how many: {err}"
+            err.starts_with("the template at `HEAD` has no `yidam/prelude/` or `sadhana/`"),
+            "the refusal must name what the commit does not hold: {err}"
         );
+        assert!(!dst.join("yidam").exists(), "something was copied first");
         assert!(
             !dst.join(".yidam.toml").exists(),
             "the pin was written over a target the infrastructure never reached"
@@ -694,7 +791,7 @@ mod tests {
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
             let paths = tracked::under(&all, subtree);
-            tracked::copy_into(&root, &dst, &paths, &[]).unwrap();
+            tracked::copy_into(&root, &dst, &paths).unwrap();
             assert_eq!(
                 delivered(&dst, &dst.join(subtree)),
                 paths.iter().cloned().collect::<BTreeSet<_>>(),
@@ -717,7 +814,7 @@ mod tests {
 
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
-            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree), &[]).unwrap();
+            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree)).unwrap();
         }
 
         // The debris is in the source, so the loop below is asking a question with an answer.
@@ -757,7 +854,7 @@ mod tests {
 
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
-            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree), &[]).unwrap();
+            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree)).unwrap();
         }
 
         assert!(

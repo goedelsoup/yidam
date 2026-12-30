@@ -252,10 +252,10 @@ fn yidam_keys(manifest: &str) -> Vec<String> {
 
 /// `yidam clone` and `yidam-vendor-update` write the same `[yidam]` table.
 ///
-/// The vendor task overwrites `.yidam.toml` wholesale, so a field only the CLI writes is a
-/// field the first re-vendor deletes. `cli` was added to both (#1076); this is what keeps
-/// the next one from reaching only one. The keys are spelled out, so `template` cannot come
-/// back into both at once.
+/// The vendor task moves the keys it names in `.yidam.toml` and leaves the rest (#3118), so a
+/// field only the CLI writes is one a re-vendor leaves at the old pin's value. It also writes the
+/// file where there is none. `cli` was added to both (#1076); this is what keeps the next one from
+/// reaching only one. The keys are spelled out, so `template` cannot come back into both at once.
 #[test]
 fn the_vendor_task_writes_every_key_clone_writes() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -284,6 +284,16 @@ fn the_vendor_task_writes_every_key_clone_writes() {
         clone_keys,
         "`yidam-vendor-update` and `yidam clone` write different `[yidam]` keys; a re-vendor \
          would drop or invent a field"
+    );
+    let mut owned: Vec<&str> = run
+        .split_once("\npin_keys=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(keys, _)| keys.split(' ').collect())
+        .expect("yidam-vendor-update names the keys it owns");
+    owned.sort_unstable();
+    assert_eq!(
+        owned, clone_keys,
+        "`yidam-vendor-update` moves other keys than `yidam clone` writes"
     );
 }
 

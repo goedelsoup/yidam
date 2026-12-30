@@ -125,7 +125,12 @@ pub struct Foreign {
 
 impl Graph {
     pub fn load(root: &std::path::Path) -> Self {
-        let read = crate::corpus::Corpus::open(root);
+        Self::from_corpus(crate::corpus::Corpus::open(root))
+    }
+
+    pub(crate) fn from_corpus(read: crate::corpus::Corpus) -> Self {
+        let root_buf = read.root().to_path_buf();
+        let root = root_buf.as_path();
         let corpus_dir = read.dir().to_path_buf();
         let (nodes, classes, edges) = read.into_parts();
         let rel = crate::paths::slash(corpus_dir.strip_prefix(root).unwrap_or(&corpus_dir));
@@ -349,12 +354,17 @@ fn run_scoped(
         true => Graph::across(root)?,
         false => Graph::load(root),
     };
+    run_graph(&graph, text, opts)
+}
+
+pub(crate) fn run_graph(graph: &Graph, text: &str, opts: &Options) -> Result<QueryReport> {
+    let root = &graph.root;
     let anchored = lang::parse(text).is_ok_and(|q| q.steps.iter().any(|s| s.anchor.is_some()));
     if !anchored {
-        return Ok(run_on(&Context::now(&graph, None)?, text, opts));
+        return Ok(run_on(&Context::now(graph, None)?, text, opts));
     }
     Ok(match load_index(root) {
-        Ok(retrieval) => run_on(&Context::now(&graph, Some(&retrieval))?, text, opts),
+        Ok(retrieval) => run_on(&Context::now(graph, Some(&retrieval))?, text, opts),
         // Not a degraded anchor: a degraded one loaded fine and will answer badly. This is an
         // index that could not be read at all, and answering the class scan instead would be
         // answering a different question under the query the caller typed.
@@ -714,6 +724,78 @@ fn precheck(
     Ok(parsed)
 }
 
+/// The query as one dependency spells it: each step's class under the slug that dependency
+/// files it by (#3097).
+///
+/// A class is found by its slug, its label or a name it declares, through
+/// [`crate::corpus::class_meant`]: the reading the `elsewhere` hint makes before it offers a
+/// spanning run. A class found by another name is said in `diagnostics`, once, because whose
+/// word matched is the reader's to judge: a shared alias is less agreement than a shared slug.
+/// A row then shows the class its own corpus files it under, as it always has.
+///
+/// `Err` is the exclusion for a name two classes share. Neither is chosen. A name no class goes
+/// by is left as written, and the check refuses it in its own words.
+fn in_the_words_of(
+    foreign: &Foreign,
+    parsed: &lang::Query,
+    diagnostics: &mut Vec<check::Diagnostic>,
+) -> Result<lang::Query, check::Diagnostic> {
+    use crate::corpus::{class_meant, Meant, NamedBy};
+    let mut asked = parsed.clone();
+    let mut said: Vec<(usize, String, String, NamedBy)> = Vec::new();
+    for (index, step) in asked.steps.iter_mut().enumerate() {
+        if step.class == "*" {
+            continue;
+        }
+        match class_meant(&foreign.classes, &step.class) {
+            Meant::Nothing | Meant::One(_, NamedBy::Slug) => {}
+            Meant::One(slug, by) => {
+                let word = std::mem::replace(&mut step.class, slug.clone());
+                if !said.iter().any(|(_, w, ..)| *w == word) {
+                    said.push((index, word, slug, by));
+                }
+            }
+            Meant::Several(slugs, by) => {
+                return Err(excluded(
+                    foreign,
+                    index,
+                    &format!(
+                        "`{}` is {} of {} of its classes, `{}`, and none is chosen",
+                        step.class,
+                        by.noun(),
+                        slugs.len(),
+                        slugs.join("`, `")
+                    ),
+                ));
+            }
+        }
+    }
+    diagnostics.extend(
+        said.into_iter()
+            .map(|(step, word, slug, by)| check::Diagnostic {
+                level: check::level::INFO,
+                step,
+                code: check::diagnostic_code::CLASS_RESOLVED,
+                message: format!(
+                    "`{}` calls `{word}` `{slug}`, matched by {}, and was asked for `{slug}`",
+                    foreign.package,
+                    by.phrase()
+                ),
+            }),
+    );
+    Ok(asked)
+}
+
+/// The diagnostic that names a dependency a spanning query left out.
+fn excluded(foreign: &Foreign, step: usize, why: &str) -> check::Diagnostic {
+    check::Diagnostic {
+        level: check::level::INFO,
+        step,
+        code: check::diagnostic_code::CORPUS_EXCLUDED,
+        message: format!("`{}` was not queried: {why}", foreign.package),
+    }
+}
+
 /// The report for a query that has already passed [`precheck`], and every node that matched.
 ///
 /// The second half of the pair is the **full** match list, not the prefix `--limit` projects:
@@ -762,8 +844,16 @@ fn run_checked(
 
     // Every dependency is checked before the anchor is resolved, because the anchor enters
     // each one through the classes *its own* check narrowed the step to (#2348).
-    let mut queried: Vec<(&Foreign, check::Checked)> = Vec::with_capacity(graph.across.len());
+    let mut queried: Vec<(&Foreign, lang::Query, check::Checked)> =
+        Vec::with_capacity(graph.across.len());
     for foreign in &graph.across {
+        let asked = match in_the_words_of(foreign, parsed, &mut diagnostics) {
+            Ok(asked) => asked,
+            Err(excluded) => {
+                diagnostics.push(excluded);
+                continue;
+            }
+        };
         let schema = check::Schema {
             classes: &foreign.classes,
             universal: &foreign.universal,
@@ -774,17 +864,13 @@ fn run_checked(
         // agreement — `concept` here and `concept` there are two names — so a dependency that
         // declares neither is not a defect in the query, and a dependency that declares one
         // and licenses the hop differently is answering a question about itself.
-        match check::check(parsed, &schema) {
-            Ok(checked) => queried.push((foreign, checked)),
-            Err(rejection) => diagnostics.push(check::Diagnostic {
-                level: check::level::INFO,
-                step: rejection.step.unwrap_or(0),
-                code: check::diagnostic_code::CORPUS_EXCLUDED,
-                message: format!(
-                    "`{}` was not queried: {} ({})",
-                    foreign.package, rejection.message, rejection.code
-                ),
-            }),
+        match check::check(&asked, &schema) {
+            Ok(checked) => queried.push((foreign, asked, checked)),
+            Err(rejection) => diagnostics.push(excluded(
+                foreign,
+                rejection.step.unwrap_or(0),
+                &format!("{} ({})", rejection.message, rejection.code),
+            )),
         }
     }
 
@@ -819,7 +905,7 @@ fn run_checked(
                 corpus_dir: &graph.corpus_dir,
                 classes: checked.narrowed.first().unwrap_or(&empty),
             })
-            .chain(queried.iter().map(|(foreign, checked)| anchor::Corpus {
+            .chain(queried.iter().map(|(foreign, _, checked)| anchor::Corpus {
                 origin: Some(foreign.package.as_str()),
                 nodes: &foreign.nodes,
                 corpus_dir: &foreign.corpus_dir,
@@ -888,9 +974,9 @@ fn run_checked(
     }
     let mut cost = outcome.cost.clone();
 
-    for (index, (foreign, checked)) in queried.iter().enumerate() {
+    for (index, (foreign, asked, checked)) in queried.iter().enumerate() {
         let outcome = exec::execute(
-            parsed,
+            asked,
             checked,
             &foreign.nodes,
             &foreign.edges,

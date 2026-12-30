@@ -42,11 +42,18 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
-use super::migrate::{file_eol, raw_scalar_on, rel, settle_ends, unquoted, MigrateReport};
+use super::migrate::refused;
+use super::migrate::write_record;
+use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
+use super::migrate_op::edited_files;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::parse::parse_frontmatter;
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
+use crate::yaml_text::{raw_scalar_on, unquoted};
+use std::fmt::Write as _;
 
 const COMMIT: &str = "commit";
 const REPO: &str = "repo";
@@ -206,15 +213,7 @@ fn key_column(line: &str) -> usize {
 /// Read one entry: its unpinned `file` locations, and the reads its body dates.
 fn scan(file: &str, text: &str) -> Scan {
     let lines: Vec<&str> = text.lines().collect();
-    if lines.first().map(|l| l.trim_end()) != Some("---") {
-        return Scan::Nothing;
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| l.trim_end() == "---")
-        .map(|i| i + 1)
-    else {
+    let Some(close) = crate::parse::closing_fence_line(text) else {
         return Scan::Nothing;
     };
     let skip = |line: usize, why: String| Unhandled {
@@ -415,7 +414,7 @@ fn confirm(
     let mut commits: BTreeSet<String> = BTreeSet::new();
     // The object's own id must start with the word: a branch named `defaced` resolves too.
     let mut ask = |dir: &Path, words: &mut Vec<String>| -> Option<()> {
-        let answers = resolve_commits(dir, words)?;
+        let answers = resolve_commits(dir, words).ok()?;
         let mut answers = answers.into_iter();
         words.retain(|w| {
             let named = match answers.next() {
@@ -494,11 +493,15 @@ fn locate(
             .collect()
     };
     let all: Vec<&Dated> = dated.iter().map(|(d, _)| d).collect();
-    let Some(here) = resolve(root, &queries(&all)) else {
-        report
-            .blocked
-            .push("git cannot read this repository, so no commit can be resolved".into());
-        return None;
+    let here = match resolve(root, &queries(&all)) {
+        Ok(here) => here,
+        Err(why) => {
+            report.blocked.push(format!(
+                "git cannot read this repository, so no commit can be resolved: {}",
+                crate::yaml_text::one_line(&why.to_string())
+            ));
+            return None;
+        }
     };
     let mut out: Vec<Vec<(usize, String, Option<String>)>> = vec![Vec::new(); dated.len()];
     let say = |report: &mut MigrateReport, d: &Dated, u: &Unpinned, why: String| {
@@ -517,15 +520,15 @@ fn locate(
         match mine.first().map(|a| &a.commit) {
             Some(Lookup::Found { oid, .. }) => {
                 for (u, a) in d.locations.iter().zip(&mine) {
-                    if matches!(a.object, Lookup::Found { .. }) {
-                        out[n].push((u.value_line, oid.clone(), None));
-                    } else {
-                        say(
+                    match &a.object {
+                        Lookup::Found { .. } => out[n].push((u.value_line, oid.clone(), None)),
+                        Lookup::Unread(why) => say(report, d, u, why.clone()),
+                        _ => say(
                             report,
                             d,
                             u,
                             format!("not in this repository at {}", d.commit()),
-                        );
+                        ),
                     }
                 }
             }
@@ -562,7 +565,7 @@ fn locate(
     let mut owners: Vec<Vec<(String, String, Vec<bool>)>> = vec![Vec::new(); missing.len()];
     for (name, dep) in &config.dependencies {
         let Some(path) = &dep.path else { continue };
-        let Some(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
+        let Ok(there) = resolve(&crate::worktree::sibling(root, path), &qs) else {
             continue;
         };
         let mut answers = there.into_iter();
@@ -696,6 +699,114 @@ fn reads_back(text: &str, edits: &[Edit]) -> bool {
         pinned.push((a.commit.clone().unwrap_or_default(), a.repo.clone()));
     }
     pinned == meant
+}
+
+/// `migrate pins`: every unpinned `file` location whose entry dates its read in prose gains `commit:`.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Pins
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "reads dated in catalog prose into commit pins".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::PINS]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // One or two inserted lines per location: counting them would report a number
+        // that means neither.
+        Counted {
+            count: pinned(report),
+            unit: "pin",
+            files: edited_files(report),
+        }
+    }
+    // It inserts lines below a `value:`, which a one-for-one line edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        let written = apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, written)
+    }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A pins migration, one line per location rather than one per inserted line.
+fn render(r: &MigrateReport) -> String {
+    let n = pinned(r);
+    let mut out = if n == 0 {
+        // Not "would migrate 0": this ran, and found nothing to pin.
+        "Nothing to migrate — no unpinned `file` location has a read its entry dates at a \
+         commit that resolves.\n"
+            .to_string()
+    } else {
+        format!(
+            "{} {}\n{n} location(s) across {} entr(ies)\n",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+            r.edits
+                .iter()
+                .map(|e| e.file.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+        )
+    };
+    let mut lines: Vec<(&str, usize, String)> = Vec::new();
+    for e in &r.edits {
+        match lines.last_mut() {
+            Some((f, l, text)) if *f == e.file && *l == e.line && e.to.starts_with("repo: ") => {
+                let _ = write!(text, ", {}", e.to);
+            }
+            _ => lines.push((&e.file, e.line, e.to.clone())),
+        }
+    }
+    for (file, line, text) in lines {
+        let _ = writeln!(out, "  {file}:{line}  {text}");
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} location(s) left unpinned — the reason is on each:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

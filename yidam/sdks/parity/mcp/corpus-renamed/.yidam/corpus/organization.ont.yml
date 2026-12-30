@@ -1,0 +1,3 @@
+class: organization
+label: Organization
+description: A body this corpus names. The dependency files the same kind of thing as `company`.

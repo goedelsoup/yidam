@@ -123,6 +123,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -166,7 +167,7 @@ pub(crate) struct Record {
     /// full disk is not a reason to stop answering; but a record that has silently stopped
     /// recording is a file somebody will later read as evidence that nothing was retrieved.
     /// The warning is the difference, and it is on stderr where the startup banner is.
-    broken: bool,
+    broken: AtomicBool,
 }
 
 impl Record {
@@ -211,7 +212,7 @@ impl Record {
             file,
             path,
             words,
-            broken: false,
+            broken: false.into(),
         }))
     }
 
@@ -221,7 +222,7 @@ impl Record {
     /// `act` call reloads that snapshot and a record naming the commit the server *started* at
     /// would attribute a post-write read to the pre-write corpus.
     pub(crate) fn append(
-        &mut self,
+        &self,
         commit: &str,
         tool: &str,
         args: &Value,
@@ -229,23 +230,25 @@ impl Record {
         reason: &Reason,
         elapsed: Duration,
     ) {
-        if self.broken {
+        if self.broken.load(Ordering::Relaxed) {
             return;
         }
         let mut line = entry(commit, tool, args, outcome, reason, self.words, elapsed).to_string();
         line.push('\n');
         // One `write_all` of one line, on a handle opened `O_APPEND`, so two concurrent
-        // appenders cannot interleave halves of a line. Today they cannot be concurrent at all
-        // — `handle` takes `&mut ServerState` and the HTTP arm holds it behind a lock — and
-        // that is a property of the caller rather than of the file.
-        if let Err(e) = self.file.write_all(line.as_bytes()) {
+        // appenders cannot interleave halves of a line. Over HTTP they are concurrent (#2715):
+        // two calls answered at once each append here, in the order they finish.
+        if let Err(e) = (&self.file).write_all(line.as_bytes()) {
+            // Said by the first appender to fail and by no other.
+            if self.broken.swap(true, Ordering::Relaxed) {
+                return;
+            }
             log_line!(
                 "warning: could not append to {} ({e}) — this server is still answering, and \
                  has stopped recording. The record below this point is not evidence that \
                  nothing was retrieved.",
                 self.path.display()
             );
-            self.broken = true;
         }
     }
 }
@@ -417,7 +420,7 @@ pub(crate) fn refuse_unless_ignored(
 ) -> Result<()> {
     let out = match crate::git::Git::new(root)
         .args(["check-ignore", "-q"])
-        .paths([file])
+        .names([file])
         .output()
     {
         Ok(o) => o,

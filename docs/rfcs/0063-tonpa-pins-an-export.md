@@ -3,8 +3,8 @@
 - **Status:** Implemented
 - **Track:** I46
 - **Relates to:**
-  - #1508 (a dependency pinned in two places, and a consumer that re-implements `derive check`
-    against JSON exports), parent epic #1513
+  - #1508 (a dependency pinned in two places, and a consumer that re-implements `derive check` against JSON exports)
+  - #1513 (parent epic)
   - #1466 (the pinned path dependency, `rev = "<sha>"`, which this builds on)
   - #1483 (unpacked dependencies are build products, which the unpacked export is too)
   - #1467 (the asks outbox, already shipped as `.yidam/asks/`; see §5)

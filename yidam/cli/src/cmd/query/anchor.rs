@@ -1095,8 +1095,8 @@ mod tests {
                 }],
                 model_id: "m".to_string(),
                 embed_config: None,
-                embedder: std::cell::RefCell::new(None),
-                space: std::cell::RefCell::new(None),
+                embedder: Default::default(),
+                space: Default::default(),
                 properties_indexed: false,
                 runtime: crate::embedding::Runtime::default(),
             }))

@@ -9,7 +9,21 @@ at genesis. It is the seed set at
 [`samudaya/examples/genealogy/`](../../samudaya/examples/genealogy/) after a bootstrap, and
 every `console` block on this page is re-run against it by the test suite.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/genealogy/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/genealogy/), with nothing installed.
+
+<details>
+<summary>Runnable example · Set up genealogy locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main genealogy && cd genealogy
+yidam init --example genealogy
+```
+
+Run the walkthrough commands from `genealogy`.
+
+</details>
 
 ## The work, before a corpus
 
