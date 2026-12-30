@@ -12,7 +12,7 @@
 use anyhow::Result;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
-use yidam::cli::{command, command_with, Cli, Command};
+use yidam::cli::{command, command_with, Cli};
 use yidam::help;
 
 #[cfg(test)]
@@ -94,7 +94,7 @@ fn run() -> Result<()> {
     // end, so a panic in one of them is heard as one in the server is (#2914).
     #[cfg(feature = "serve-http")]
     let _heard = match &command {
-        Command::Serve(args) => Some(args.never_wait_for_stderr()?),
+        yidam::cli::Command::Serve(args) => Some(args.never_wait_for_stderr()?),
         _ => None,
     };
     // Before doing any work, and for every subcommand: a `yidam` from elsewhere answering
