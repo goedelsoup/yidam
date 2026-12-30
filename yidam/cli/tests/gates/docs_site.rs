@@ -823,19 +823,32 @@ fn the_deploy_is_checked_against_the_site_it_claims_to_have_published() {
 
 // ── the README and the site say the shared part once ──────────────────────────
 
-/// The one passage the README and the site are meant to share, taken from the site's copy.
+/// The header row of the table the README and `docs/what-yidam-is.md` both hold. `readme.rs`
+/// keeps the same row, to find the README's model section.
+const MODEL_TABLE_HEADER: &str = "| In Git | In the knowledge graph |";
+
+/// The one passage the README and the site are meant to share, taken from the site's copy: the
+/// table that maps Git onto the knowledge graph.
+///
+/// It was that table and the paragraph introducing it until the page was rewritten around the
+/// streamflow study (#3190). The page now reaches the table through the study and the README
+/// through its own paragraph, so the table is the part both still say, and the part whose
+/// drift #947 was about.
 ///
 /// Extracted rather than written here, so this file is not a third place the text lives.
 fn shared_passage() -> String {
     let page = read("docs/what-yidam-is.md");
-    let start = page
-        .find("Most knowledge systems keep the graph")
-        .expect("docs/what-yidam-is.md no longer opens its argument with the database paragraph");
+    let start = page.find(MODEL_TABLE_HEADER).unwrap_or_else(|| {
+        panic!(
+            "docs/what-yidam-is.md no longer holds the table headed `{MODEL_TABLE_HEADER}`. It \
+             is the passage the README repeats, and `readme.rs` finds the README's model \
+             section by the same row; change the header in all three or in none"
+        )
+    });
     let mut lines: Vec<&str> = Vec::new();
     let mut seen_table = false;
     for line in page[start..].lines() {
-        // The passage is the paragraph plus the table that follows it, and it ends where the
-        // table does.
+        // The passage is the table, and it ends where the table does.
         if line.trim_start().starts_with('|') {
             seen_table = true;
         } else if seen_table {
@@ -845,15 +858,16 @@ fn shared_passage() -> String {
     }
     let passage = lines.join("\n");
     // Vacuity guard: this is the text every assertion below is written in terms of, and an
-    // extractor that returned the paragraph alone would compare almost nothing.
+    // extractor that returned the header row alone would compare almost nothing.
     let rows = passage
         .lines()
         .filter(|l| l.trim_start().starts_with('|'))
         .count();
     assert!(
-        rows >= 6 && passage.contains("| Git | Graph |"),
-        "the extractor found {rows} table row(s) and no Git/Graph header; it is reading the \
-         wrong part of the page and every comparison built on it is vacuous:\n{passage}"
+        rows >= 6 && passage.starts_with(MODEL_TABLE_HEADER),
+        "the extractor found {rows} table row(s), or a passage that does not open on \
+         `{MODEL_TABLE_HEADER}`; it is reading the wrong part of the page and every comparison \
+         built on it is vacuous:\n{passage}"
     );
     passage
 }
@@ -917,7 +931,7 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
 
     assert!(
         readme.contains(&passage),
-        "the README's copy of the Git/Graph passage has drifted from \
+        "the README's copy of the Git/Graph table has drifted from \
          `docs/what-yidam-is.md`.\n\nThe site's copy reads:\n\n{passage}\n\nEdit both or neither. \
          The site's copy is the one under the prose checks, so it is the one to change first."
     );
@@ -950,7 +964,12 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
                 if run.iter().filter(|l| l.trim().len() > 12).count() < 4 {
                     continue;
                 }
-                if run.iter().all(|l| allowed.contains(l)) {
+                // The blank line on either side of the table is in both files and in neither
+                // copy of the passage, now that the passage is the table alone.
+                if run
+                    .iter()
+                    .all(|l| l.trim().is_empty() || allowed.contains(l))
+                {
                     continue;
                 }
                 repeats.push(format!(
@@ -967,7 +986,7 @@ fn the_readme_shares_one_passage_with_the_site_and_repeats_nothing_else() {
         repeats.is_empty(),
         "{} passage(s) in the README repeat a published page:\n{}\n\nThe README is not a copy \
          of the site. Where a subject has a page, say the one thing specific to the repository \
-         and link out; the Git/Graph pitch is the single exception, and it is held identical \
+         and link out; the Git/Graph table is the single exception, and it is held identical \
          rather than merely similar.",
         repeats.len(),
         repeats.join("\n")

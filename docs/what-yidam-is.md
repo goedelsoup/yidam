@@ -5,112 +5,122 @@
 > A yidam is not found. It is chosen — and in the choosing, it begins to choose back. The form
 > does not complete itself. It completes *through* being held.
 
-yidam is a template and a toolchain for **living knowledge artifacts**: git repositories whose
-history *is* a knowledge graph, maintained collaboratively by humans and agents.
+yidam is a template and a set of tools for building a **knowledge graph in Git**.
+People and agents write claims in files, link them to evidence, and commit the reasons
+they changed their minds. The body of knowledge they build together is the *corpus*.
 
-Most knowledge systems keep the graph in a database and the prose in files, then spend their
-lives keeping the two in agreement. yidam removes the database. In a yidam-derived repository
-the graph is the repository:
+Consider the fictional [streamflow study](visual-guide.md). A dam changes its release rules.
+**Should the study pool low-flow readings from before and after the change?**
 
-| Git | Graph |
+The [Canyon Outlet gage](../examples/streamflow/.yidam/corpus/gage/canyon-outlet.yml)
+is the only station in the study with a record spanning the change. That makes it especially
+valuable. It also makes it tempting to pool the readings into a single distribution.
+The study argues for keeping the two periods separate — the dam's operating rules
+help determine how low the river runs downstream.
+
+What did the station record? What did the researchers make of it? And if they later
+change their minds, what persuaded them? A living knowledge artifact keeps all three
+questions within reach.
+
+## How the repository holds an argument
+
+In the study, the gage and [Low flow](../examples/streamflow/.yidam/corpus/concept/low-flow.yml)
+each have a file. The gage file links to Low flow. The name of the relationship,
+`sources-from`, tells us how to read the link — the study uses this station's record
+to compute low-flow statistics.
+
+That one link is a claim. It also gives us a way to ask a question of the whole corpus.
+Which concepts draw on measurements from any gage in the study?
+
+```sh
+yidam query 'gage -sources-from-> concept' --select label
+```
+
+The query follows the links from both stations. Canyon Outlet supplies **Hydropeaking**
+and **Low flow**. Valley Bridge supplies **Base-flow separation**.
+[Inside a query](inside-a-query.md) follows the same question through the working tree
+and a past commit.
+
+| In Git | In the knowledge graph |
 |---|---|
-| a file | a node — one concept, relation, artifact node, or open question |
-| a `links:` entry | a typed, directional edge |
-| a commit | a knowledge event |
-| a branch | a parallel inquiry thread |
-| a merge | a synthesis |
+| A corpus file such as `gage/canyon-outlet.yml` | A node representing one thing in the study |
+| A `links:` entry | A named, directional relationship between nodes |
+| A commit and its message | A record of what changed and why |
+| A `phase/` branch | A bounded inquiry that can proceed alongside others |
+| A merge into the baseline branch | The point where the inquiry joins the shared record |
 
-Provenance, attribution, review, blame, and time travel come for free, because git already does
-all of them. What yidam adds is the model that makes a repository legible as *knowledge* rather
-than as code — and the tooling to query, lint, index, and export it.
-
-**This is not a software project. It is a research instrument.** There may be software in it —
-most derived repositories grow a [domain computer](domain-computer.md) of connectors and
-calculators — but that is not its nature.
-
-## What it is not
-
-- **Not a static document collection.** A wiki accumulates; a corpus is gated. Orphan nodes,
-  dangling edges and unlabelled classes fail a build.
-- **Not a scratchpad.** Every commit is a permanent node in the graph. There is no draft area
-  whose contents do not count.
-- **Not a database with a git front-end.** Nothing is projected into or out of a store. The
-  files are the data, and `git log` is the audit trail.
+The files and their Git history are enough to reconstruct the graph at any commit.
+You can read an earlier conclusion in its own words, with the evidence the authors
+had linked at the time.
 
 ## Two kinds of commits, and no others
 
-**Epistemic** — what the corpus knows has changed. A change in understanding. The commit message
-is *testimony*, not a changelog.
+Suppose a new station log turns up. Importing it and deciding what it means for the study
+are two different events. Each deserves a place in the history.
 
-**Operational** — the pipeline advanced. An extraction ran, an index rebuilt. Legitimate
-provenance, but not a knowledge event.
+| Kind | Example commit subject |
+|---|---|
+| **Operational** — a pipeline step ran | `extract: transcribe the release dates from the Canyon Outlet station log` |
+| **Epistemic** — the interpretation changed | `revise: split the low-flow record a month earlier to match the first release` |
 
-The distinction is carried by a **closed vocabulary of leading verbs** (`establish:`, `revise:`,
-`open:`, `close:`, `synthesize:` … versus `extract:`, `refresh:`, `index:`, `regen:` …), and it
-is enforced rather than encouraged: `yidam lint --commits` gates on it, and `yidam vocabulary`
-prints the list with the reasoning behind closing it.
-
-Closing the vocabulary is what makes the history queryable. `yidam log --epistemic` shows the
-testimony and nothing else — which is only possible because "and nothing else" is decidable.
+The leading verb tells yidam which kind of event it is. Run `yidam log --epistemic`
+to follow the argument, or `yidam log --operational` to retrace the work that supplied
+its evidence. The distinction holds because the vocabulary is closed.
+`yidam vocabulary` lists the verbs and `yidam lint --commits` flags unknown ones.
 
 ## What a corpus is made of
 
-A derived repository keeps its knowledge under `.yidam/`:
+The repository keeps its knowledge under `.yidam/`.
 
-- **`corpus/`** — the graph itself. Class definitions in `<class>.ont.yml`, instances in
-  `<class>/<instance>.yml`. One concept per file; nodes are short by rule, and a node with no
-  outgoing edge is a finding.
-- **`catalog/`** — one node per external source, so a claim can point at where it came from.
-- **`decisions/`** — structured records of choices made at bootstrap and after.
-- **`sangha/`** — governance: electors, their positions, and settled resolutions.
+- **`corpus/`** holds the nodes and the rules for linking them. In the study,
+  `gage.ont.yml` defines the class of gages and `gage/canyon-outlet.yml` describes one instance.
+- **`catalog/`** holds a record for each external source. Several nodes can cite the same source.
+- **`decisions/`** records why the maintainers chose this model and how they changed it.
+- **`sangha/`** records electors, positions and resolutions in repositories that use
+  [collective governance](constitutional-governance.md).
 
-Claims carry their epistemic status inline: `[verified]` is supported by a committed primary
-source, `[inference]` is a reasonable conclusion from verified facts, and `[open]` is a live
-question. [Information architecture](information-architecture.md) has the full shapes;
-[Vocabulary](vocabulary.md) defines every term.
+Even within one file, claims can rest on different grounds. A writer marks a claim
+`[verified]` when a linked, committed primary source supports it. A conclusion drawn
+from verified facts carries `[inference]`. A question still under investigation carries
+`[open]`. At Canyon Outlet, the recommendation to keep the periods separate is an
+inference. You can accept the measurements and still dispute that judgment.
 
 ## Where the ontology comes from
 
-A yidam repository does not ship with an ontology, and it does not infer one. It is
-**bootstrapped**: an agent reads the inherited prelude, runs an ontology-discovery dialogue with
-you, and only then writes the genesis commit — a faithful rendering of the model you confirmed
-together. Scaffolding before that dialogue is the failure the process is shaped against.
+Which things deserve files of their own? Which relationships can hold between them?
+Your answers define the *ontology*. A study of river flow might give each gage its own
+file. A study of instrument failures might need a file for each sensor installed there.
 
-See [Bootstrap flow](bootstrap-flow.md) for the sequence, and [Quickstart](quickstart.md) to
-watch one happen.
+During [bootstrap](bootstrap-flow.md), an agent works through those questions with you.
+You confirm the model before the agent writes the first commit. You can also
+[build a small corpus by hand](first-corpus-by-hand.md) to see how the choices fit together.
 
 ## What you get for holding the discipline
 
-The constraints are the point: because the corpus is gated, it can be *computed over*.
+Once the relationships are explicit, people and agents can follow the same paths.
 
-- **Typed traversal.** `yidam query 'reach -measured-by-> gage'` walks the resolved graph, at any
-  commit, and optionally across installed dependencies.
-- **Context packs.** `yidam pack` fills a token budget with a query's answer and reports what did
-  not fit — which is what an agent needs and what flat retrieval cannot say.
-- **An agent surface.** `yidam serve --mcp` serves the corpus to any MCP-capable agent, with an
-  anchored traversal instead of a similarity guess.
-- **Time.** `yidam replay` reconstructs corpus health across the whole history, which is where a
-  corpus quietly accumulating uncited nodes becomes visible.
+- **Check a change.** `yidam graph-check` finds links that no longer resolve.
+  It can tell you that the gage file is missing. Deciding whether the readings belong
+  together still takes judgment.
+- **Give an agent context.** `yidam pack` fits query results into a token budget and
+  reports what it left out. `yidam serve --mcp` lets an agent query the corpus directly.
+- **Review the history.** `yidam replay` reconstructs corpus health over time, so you
+  can see when uncited nodes began to accumulate.
 
-None of that needs a database, and none of it is a projection that can fall out of sync.
-
-**The anchored walk is an argument, not an assumption.**
-[Ontology-anchored path resolution](research/system/README.md) is the paper this design is built
-on: it claims that anchoring a goal to a concept the corpus already represents turns an O(*n*)
-scan into a walk whose depth is bounded by the ontology rather than by the corpus size, and that
-where a full lookup is impossible, ontological context still bounds the scan. It is an early
-draft with most of its sections open, so it is cited here as the reasoning rather than as a
-result — `yidam bench` is what scores the claim against a committed goal set, and it reports the
-parameters that make its answer arguable.
+How much work can a query save by starting from a known concept and following its links?
+[Ontology-anchored path resolution](research/system/README.md) makes the case that the
+ontology can bound the depth of the search even as the corpus grows. The paper is an
+early draft. You can test the claim against a committed set of goals with `yidam bench`.
 
 ## Reading on
 
 | If you want to | Go to |
 |---|---|
-| Try it | [Quickstart](quickstart.md) — about twenty minutes |
+| Try it | [Quickstart](quickstart.md) |
 | Install the CLI | [Installation](installation.md) |
 | Understand the file shapes | [Information architecture](information-architecture.md) |
 | Bootstrap a repository | [Bootstrap flow](bootstrap-flow.md) |
+| Build connectors and calculators | [Domain computer](domain-computer.md) |
 | Read the argument this is built on | [Ontology-anchored path resolution](research/system/README.md) — early draft |
-| Point an agent at a corpus | [Connecting an agent](mcp-server.md) |
+| Point an agent at a corpus | [Connecting an agent](connect-an-agent.md) |
 | Look up a term | [Vocabulary](vocabulary.md) |
