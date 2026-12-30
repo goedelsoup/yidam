@@ -324,7 +324,7 @@ The decision rule above made exclusion from the default set a kill criterion. Th
 aside on 2026-12-29, for a reason this RFC did not have: source packs (RFC-0048 §6) run their
 transforms in this arm's closed prelude, all six shipped packs declare transforms, and the
 released binary ran none of them. The cost was measured again on every release target first.
-It is 69 to 76 packages and 6.5 to 8.0 MB, on binaries of 46 to 87 MB, and RFC-0048 §6 holds
+It is 69 to 76 packages and 6.5 to 8.0 MB, on binaries of 46 to 87 MB before it, and RFC-0048 §6 holds
 the table. The bar the owner set was 10 MB and a build on every target.
 
 So `default` names `calculators-gluon`, and the released binary runs a typed calculator. What

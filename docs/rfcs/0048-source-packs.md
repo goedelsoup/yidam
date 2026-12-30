@@ -487,7 +487,7 @@ and without the feature, on the runner `release.yml` gives that row:
 | Release row | Packages | Binary, MB | Added, MB |
 |---|---|---|---|
 | `aarch64-apple-darwin` | 316 to 385 | 74.8 to 81.6 | 6.8 |
-| `x86_64-apple-darwin` | 315 to 384 | @@X86BASE@@ to @@X86WITH@@ | @@X86DELTA@@ |
+| `x86_64-apple-darwin` | 315 to 384 | 54.1 to 61.1 | 7.0 |
 | `x86_64-unknown-linux-gnu` | 314 to 383 | 87.1 to 94.7 | 7.6 |
 | `aarch64-unknown-linux-gnu` | 314 to 383 | 83.4 to 91.4 | 8.0 |
 | `x86_64-unknown-linux-gnu`, keyword | 226 to 301 | 51.0 to 59.0 | 8.0 |
