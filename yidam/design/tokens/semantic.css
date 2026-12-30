@@ -22,8 +22,10 @@
   --text-link:       var(--rigpa-600);
   --text-link-hover: var(--rigpa-700);
 
-  /* ── Borders ─────────────────────────────────────────────────────── */
+  /* ── Borders and fields ─────────────────────────────────────────────────────── */
   --border-ui:         var(--ink-200);
+  --control-border:    var(--ink-200);
+  --field-error-text:  var(--vermilion-500);
   --border-ui-strong:  var(--ink-300);
   --border-ui-subtle:  var(--ink-100);
   --border-focus:      var(--gold-400);
@@ -64,7 +66,7 @@
      `unmeasured` is neutral rather than a status colour on purpose. A file the
      build did not compile is a statement about the build, not about the tests,
      and drawing it in the failure family is the number goedelsoup/yidam#464 exists to prevent. */
-  /* ── danger ── a destructive action, or a field that is not valid ─────
+  /* ── danger ── only an irreversible action ─────
      Declared at :root and deliberately absent from every [data-theme] block
      below. Each theme restyles `--action-*`, so a danger button drawn from the
      action family changes hue with the theme and, under kal, becomes the same
@@ -75,7 +77,7 @@
      interchangeable. That family says a test run reported a failure — a
      measurement, in the past tense, drawn in the crimson the report pages use.
      This one is an affordance: a control that will destroy something if
-     pressed, and an input that will be rejected if submitted.
+     pressed. Validation and error notices have separate roles.
 
      `--danger-text` carries the same primitive as `--danger-bg` because the
      colour is used both as a fill and as ink; the roles differ even where the
@@ -135,6 +137,8 @@
   /* ── Parent roles ── what `Toast` and `Avatar` read ─────────────── */
   --notice-success-bg:   var(--status-verified-fg);
   --notice-warning-bg:   var(--status-inference-fg);
+  --notice-error-bg:     var(--vermilion-500);
+  --notice-error-fg:     #ffffff;
   --avatar-human-bg:     var(--tone-ma-bg);
   --avatar-human-fg:     var(--tone-ma-fg);
   --avatar-human-border: var(--tone-ma-border);
@@ -282,6 +286,8 @@
     --text-link-hover: var(--rigpa-200);
 
     --border-ui:         var(--ink-700);
+    --control-border:    var(--ink-700);
+    --field-error-text:  var(--vermilion-300);
     --border-ui-strong:  var(--ink-500);
     --border-ui-subtle:  var(--ink-800);
     --border-focus:      var(--gold-400);
@@ -359,6 +365,8 @@
     /* ── Parent roles on a dark ground ───────────────────────────── */
     --notice-success-bg:   var(--status-verified-fg);
     --notice-warning-bg:   var(--status-inference-fg);
+    --notice-error-bg:     var(--vermilion-600);
+    --notice-error-fg:     #ffffff;
     --avatar-human-bg:     var(--tone-ma-bg);
     --avatar-human-fg:     var(--tone-ma-fg);
     --avatar-human-border: var(--tone-ma-border);
@@ -394,6 +402,8 @@
   --text-link-hover: var(--rigpa-200);
 
   --border-ui:         var(--ink-700);
+  --control-border:    var(--ink-700);
+  --field-error-text:  var(--vermilion-300);
   --border-ui-strong:  var(--ink-500);
   --border-ui-subtle:  var(--ink-800);
   --border-focus:      var(--gold-400);
@@ -471,6 +481,8 @@
   /* ── Parent roles on a dark ground ───────────────────────────── */
   --notice-success-bg:   var(--status-verified-fg);
   --notice-warning-bg:   var(--status-inference-fg);
+  --notice-error-bg:     var(--vermilion-600);
+  --notice-error-fg:     #ffffff;
   --avatar-human-bg:     var(--tone-ma-bg);
   --avatar-human-fg:     var(--tone-ma-fg);
   --avatar-human-border: var(--tone-ma-border);

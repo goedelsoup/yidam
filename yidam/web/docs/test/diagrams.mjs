@@ -18,6 +18,7 @@ const guides = {
   'agent-walkthrough': ['agent-gap', 'agent-review', 'agent-refresh'],
   'two-agents': ['team-race', 'team-review', 'team-merge'],
   'when-agents-disagree': ['claims-merge', 'claims-evidence', 'claims-rounds', 'claims-check'],
+  'anatomy-of-a-tag': ['tag-marker', 'tag-scope', 'tag-history', 'tag-reach'],
   'new-evidence': ['evidence-clocks', 'evidence-impact', 'evidence-history'],
   'across-repositories': ['tonpa-boundary', 'tonpa-pin', 'tonpa-history'],
   'trace-a-claim': ['trace-sources', 'trace-standing', 'trace-cascade'],
