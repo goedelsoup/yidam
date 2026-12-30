@@ -2114,8 +2114,6 @@ fn migrate_scaffold_reads_vscode_s_mcp_file_as_vscode_does() {
     assert!(out.contains(".vscode/mcp.json  already in place"), "{out}");
     assert_eq!(c.read(CONFIG), OWNER);
 
-    c.git(&["add", "-A"]);
-    c.git(&["commit", "-q", "-m", "migrate: scaffold"]);
     std::fs::write(c.path().join(CONFIG), "{ \"servers\": {").unwrap();
     c.git(&["commit", "-q", "-am", "edit: half a file"]);
     let (ok, out) = c.run(&ASK);

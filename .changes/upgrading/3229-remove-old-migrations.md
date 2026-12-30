@@ -20,11 +20,15 @@ and three of them can be fixed by hand:
 written before `cli/v0.27.0`, so it is older than these removals.
 
 Removed: `yidam migrate references`, `yidam migrate findings`, `yidam migrate routes`,
-`yidam migrate locations`, `yidam migrate pins`, `yidam migrate used-by`, report field `migrate: lifted`,
-report field `migrate: prose_details`, report field `migrate: findings`, report field
-`migrate: prose_findings`, report field `migrate: routes`, report field `migrate: claimed`, report field
-`migrate: scaffold.files[].absent`, report field `migrate: scaffold.files[].owned`, report field
-`migrate: operation = findings`, report field `migrate: operation = locations`, report field
-`migrate: operation = pins`, report field `migrate: operation = references`, report field
-`migrate: operation = routes`, report field `migrate: operation = used-by`. Use the same commands in
-`cli/v0.38.0`.
+`yidam migrate locations`, `yidam migrate pins`, `yidam migrate used-by`.
+
+Removed: report field `migrate: lifted`, report field `migrate: prose_details`,
+report field `migrate: findings`, report field `migrate: prose_findings`,
+report field `migrate: routes`, report field `migrate: claimed`.
+
+Removed: report field `migrate: scaffold.files[].absent`,
+report field `migrate: scaffold.files[].owned`, report field `migrate: operation = findings`,
+report field `migrate: operation = locations`, report field `migrate: operation = pins`,
+report field `migrate: operation = references`.
+
+Removed: report field `migrate: operation = routes`, report field `migrate: operation = used-by`.

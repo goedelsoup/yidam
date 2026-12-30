@@ -11,9 +11,9 @@
 //!
 //! Codex, Cursor and Copilot read `AGENTS.md` themselves. Gemini CLI reads `GEMINI.md` unless
 //! its `context.fileName` is set, and VS Code reads MCP servers from `.vscode/mcp.json`. Each
-//! is **asked for** with `--entry`, and nothing here writes one unasked. `GEMINI.md` is one line, `@AGENTS.md`,
-//! which Gemini CLI's memory import resolves, so `AGENTS.md` stays the one copy and a re-vendor
-//! has nothing to update in it. A file the owner already wrote is refused with what to add: this
+//! is **asked for** with `--entry`, and nothing here writes one unasked. `GEMINI.md` is
+//! one line, `@AGENTS.md`, which Gemini CLI's memory import resolves, so `AGENTS.md` stays the one
+//! copy and a re-vendor has nothing to update in it. A file the owner already wrote is refused with what to add: this
 //! does not edit an owner's own.
 //!
 //! Antigravity reads its hooks from `.agents/hooks.json` (#2554), so `--entry antigravity-hooks`
