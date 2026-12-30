@@ -1835,6 +1835,41 @@ fn a_catalog_fetch_step_run_as_a_pod_lands_a_refresh_commit_with_its_receipt() {
     );
 }
 
+/// #3281: a pod holds a receipt to the rule `run` does, for a built-in and for a declared step,
+/// so an older image cannot write over what a newer one recorded.
+#[test]
+fn a_pod_stops_on_a_receipt_a_later_yidam_wrote() {
+    let c = Cluster::new();
+    c.declare_a_file_location();
+    let steps = ["catalog-fetch", "travel-tier"];
+    c.push_to_main("compute: receipts from a later yidam", |root| {
+        for step in steps {
+            let at = root.join(format!(".yidam/runs/{step}.yml"));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "format_version: 4\ninput_state: x\n").unwrap();
+        }
+    });
+    let mut admit = vec!["cluster".to_string(), "admit".to_string()];
+    admit.extend(c.remote_args());
+    let admit: Vec<&str> = admit.iter().map(String::as_str).collect();
+    let (out, err, code) = c.yidam(&admit);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("travel-tier.yml is in format 4"), "{err}");
+
+    let pin = c.pin();
+    for step in steps {
+        let mut args: Vec<String> = ["cluster", "step", step, "--bundle", s(&pin["bundle"])]
+            .map(str::to_string)
+            .to_vec();
+        args.extend(c.vault_args());
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (out, err, code) = c.yidam(&args);
+        assert_eq!(code, 2, "{step}: {out}{err}");
+        let said = format!("{step}.yml is in format 4, and this yidam reads format 3");
+        assert!(err.contains(&said), "{step}: {err}");
+    }
+}
+
 /// Every built-in the binary compiles in runs in a pod against streamflow, and whatever it
 /// builds lands. Derived from the set, so a built-in added there is run here.
 #[test]

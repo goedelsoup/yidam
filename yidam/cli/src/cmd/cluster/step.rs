@@ -299,6 +299,8 @@ fn builtin_in(
         bundle,
     };
 
+    // An argv step is held to this by the plan it is the end of. A built-in has none (#3281).
+    crate::cmd::run::refuse_later(root, &[format!("{input}:{receipt_path}")])?;
     let chain = b.invoke_detached(root, input)?;
     if !chain.moved() {
         return Ok(record(StepOutcome::Unchanged, None, None));
