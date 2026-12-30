@@ -34,6 +34,16 @@
           ],
           "description": "What this step's pod requests, may use and may run for on a cluster, over\n`[cluster.pod]` key by key (#1231). A calculator knows its own cost better than the\ncorpus-wide default does. Read only by `yidam cluster workflow`; a local run ignores it."
         },
+        "deadline_seconds": {
+          "default": null,
+          "description": "How many seconds this step's process may run before it is killed (#2698).\n\nAbsent, a local `yidam run` allows [`DEFAULT_DEADLINE_SECONDS`]. A step that legitimately\nruns longer says so here. Past the deadline the process is killed with its process group,\nthe run fails naming the step, and nothing is committed. Only an argv step has a process:\na typed calculator is bounded by its call budget, and declaring this beside one is refused.\n\nNot `[capability.<name>.cluster] deadline_seconds`, which bounds the pod a cluster gives\nthe step. In a pod this key holds as well where it is declared, and the default does not\napply.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "kind": {
           "$ref": "#/definitions/Kind"
         },

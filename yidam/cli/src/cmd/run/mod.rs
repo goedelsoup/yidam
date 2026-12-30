@@ -2617,6 +2617,7 @@ mod tests {
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         };
         let landing = vec![(".yidam/computed/x.yml".to_string(), b"x".to_vec())];
         for route in [Route::Branch, Route::Proposal] {

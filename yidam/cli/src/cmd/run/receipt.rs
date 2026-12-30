@@ -459,6 +459,7 @@ mod tests {
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         }
     }
 
@@ -707,6 +708,7 @@ mod tests {
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         };
         let files = vec![
             File {
